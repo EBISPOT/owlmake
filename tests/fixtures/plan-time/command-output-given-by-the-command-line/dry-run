@@ -8,4 +8,5 @@ echo "tag v2, kind a b" > out.txt
 echo 'http://example.org/releases/v2/x.owl' v2 >> out.txt
 if [ v2 = v1 ]; then echo first >> out.txt; else echo another >> out.txt; fi
 echo "in the environment: $TAG $KIND" >> out.txt
-cat a.txt sub.txt >> out.txt
+echo "same same" >> out.txt
+cat a.txt parts/1.txt parts/2.txt sub.txt >> out.txt

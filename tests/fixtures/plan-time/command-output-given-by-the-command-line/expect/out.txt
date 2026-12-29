@@ -2,6 +2,9 @@ tag v2, kind a b
 http://example.org/releases/v2/x.owl v2
 another
 in the environment: v2 a b
+same same
 data
+one
+two
 inner v2 a b
 inner v3 a b

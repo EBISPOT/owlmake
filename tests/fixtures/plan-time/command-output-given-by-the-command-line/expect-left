@@ -1,6 +1,8 @@
 Makefile
 a.txt
 out.txt
+parts/1.txt
+parts/2.txt
 runs.txt
 sub.txt
 tag.txt

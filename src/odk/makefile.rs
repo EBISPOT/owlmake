@@ -741,6 +741,10 @@ pub struct MakeModel {
     /// ([`MakeModel::run_for_what_it_does`]): what one of them prints may be another thing
     /// below it.
     named_before: std::cell::Cell<usize>,
+    /// The captures that stand for more than a value the variable of their name has: what
+    /// decides part of the plan's shape, and is stated there, or the value of another
+    /// variable that the same command makes.
+    more_than_a_variable: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// Where the line being read stands: its number in the text it is part of, below that
     /// of the line which includes that text, and so on up to which of the texts the
     /// configuration is made of it is. It is the same whatever half of a conditional is taken.
@@ -8147,7 +8151,10 @@ impl MakeModel {
                 continue;
             }
             let command = match held.kind {
-                HeldKind::Named => self.named_command(&held.key),
+                HeldKind::Named => {
+                    self.more_than_a_variable.borrow_mut().insert(held.key.clone());
+                    self.named_command(&held.key)
+                }
                 _ => held.command.clone(),
             };
             // What a command holds is part of it, answered first.
@@ -8351,6 +8358,9 @@ impl MakeModel {
         };
         if let Some(there) = named.iter_mut().skip(self.named_before.get()).find(same) {
             there.on_demand &= on_demand;
+            if there.name != variable {
+                self.more_than_a_variable.borrow_mut().insert(there.name.clone());
+            }
             return there.name.clone();
         }
         let mut name = variable.to_string();
@@ -11446,7 +11456,9 @@ impl MakeModel {
     /// that name, and a command line that gives the variable a value gives them that
     /// ([`crate::plan::step::Capture::given_by_command_line`]). It is not where a line inside a
     /// conditional names it, a line gives a single target one of its own, or the command only
-    /// reads a file, which a step may name in its place.
+    /// reads a file, which a step may name in its place. Nor is it where the capture stands for
+    /// more than the variable, or where a line is the variable alone, which a value would make
+    /// a line no build reads.
     pub(super) fn is_what_a_command_prints(&self, name: &str) -> bool {
         let is_its_own = |var: &Variable| {
             matches!(&pieces(&var.value)[..], [Piece::Held(held)] if held.kind == HeldKind::Named && held.key == name && self.read_by(held).is_none())
@@ -11454,6 +11466,8 @@ impl MakeModel {
         self.vars.get(name).is_some_and(is_its_own)
             && self.has_one_value_but_a_command_lines(name)
             && !self.leaves_a_file_unread
+            && !self.more_than_a_variable.borrow().contains(name)
+            && !self.named.borrow().iter().any(|made| made.name == name && made.prints_nothing)
             && !Self::names_it(&self.in_conditionals, name)
             && !self.target_variables.iter().any(|line| line.name == name)
             && !self.read_under_another_value().contains(name)
