@@ -7,6 +7,11 @@
 #                    refused, or nothing is recorded.
 #   bare-classes.out.ofn
 #                    bare-classes.omn, which uses `Thing` and `Nothing` on their own
+#   other-sides.out.ofn
+#                    other-sides.omn, whose frames list the individuals of a class, its
+#                    subclasses and the subproperties of a property, and say `p some Self`
+#   of-owltools.out.ofn
+#                    owltools-profile/manchester.owltools.omn, which OWLTools wrote
 #   names/read.txt   for each names/NAME.omn, a document that uses a name, `NAME read`
 #                    or `NAME refused`. ROBOT tries every syntax it knows in turn, and
 #                    a document it refuses as Manchester syntax may still give it an
@@ -20,7 +25,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 image="${ODK_IMAGE:-obolibrary/odklite:v1.6.1}"
 
-docker run --rm -i -v "$here/tests/fixtures/manchester-read:/files" -w /files "$image" bash -s <<'IN_IMAGE'
+docker run --rm -i -v "$here/tests/fixtures:/fixtures" -w /fixtures/manchester-read "$image" bash -s <<'IN_IMAGE'
 set -euo pipefail
 export ROBOT_JAVA_ARGS=-Xmx1G
 robot convert -i facets.omn -f ofn -o facets.out.ofn
@@ -30,6 +35,8 @@ if robot --prefix "e: http://e.org/" template -i properties.ofn -t refused-cell.
   exit 1
 fi
 robot convert -i bare-classes.omn -f ofn -o bare-classes.out.ofn
+robot convert -i other-sides.omn -f ofn -o other-sides.out.ofn
+robot convert -i ../owltools-profile/manchester.owltools.omn -f ofn -o of-owltools.out.ofn
 cd names
 for file in *.omn; do
   name="${file%.omn}"

@@ -4869,6 +4869,21 @@ fn a_bare_literal_is_of_the_datatype_it_bounds() {
     assert!(written_in(&fixture, &refused, "refused-cell.ofn").is_err());
 }
 
+/// A frame may list what is of the class it is about, or below it: `Individuals:` and
+/// `SuperClassOf:` in a `Class:` frame, `SuperPropertyOf:` in an `ObjectProperty:` one.
+/// Each item states what a frame of its own would, its annotations with it, and declares
+/// nothing. `p some Self` is `p Self`. OWLTools writes documents so. The readings are
+/// ROBOT's.
+#[test]
+fn a_manchester_frame_lists_what_is_below_its_subject() {
+    let read = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let written = written_in(&read, &["convert", "-i", "other-sides.omn"], "other-sides.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(read.join("other-sides.out.ofn")).unwrap());
+    let of_owltools = "../owltools-profile/manchester.owltools.omn";
+    let written = written_in(&read, &["convert", "-i", of_owltools], "of-owltools.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(read.join("of-owltools.out.ofn")).unwrap());
+}
+
 /// `Thing` and `Nothing` standing alone are the classes of OWL where a class stands, in
 /// a document of Manchester syntax, and names of its default prefix anywhere else: an
 /// individual, an annotation property, the value of an annotation. The document is
@@ -4894,6 +4909,7 @@ fn a_manchester_document_declares_the_names_it_uses() {
         ("datatype", "line 17: `e:u` is used as a datatype, and has no `Datatype:` frame"),
         ("import-without", "line 18: `e:C` is used as a class, and has no `Class:` frame"),
         ("individual", "line 17: `e:j` is used as an individual, and has no `Individual:` frame"),
+        ("individual-of-a-class", "line 4: `:i` is used as an individual, and has no `Individual:` frame"),
         ("object-property", "line 17: `e:r` is used as an object property, and has no `ObjectProperty:` frame"),
         ("other-kind", "line 17: `e:p` is used as a class, and has no `Class:` frame"),
         ("rule", "line 17: `e:B` is used as a class, and has no `Class:` frame"),

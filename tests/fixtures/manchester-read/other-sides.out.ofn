@@ -1,0 +1,58 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Class(<http://e.org/A>))
+Declaration(Class(<http://e.org/B>))
+Declaration(ObjectProperty(<http://e.org/p>))
+Declaration(ObjectProperty(<http://e.org/q>))
+Declaration(ObjectProperty(<http://e.org/r>))
+Declaration(DataProperty(<http://e.org/d>))
+Declaration(NamedIndividual(<http://e.org/i>))
+Declaration(AnnotationProperty(<http://e.org/note>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://e.org/q> (<http://e.org/q>)
+
+SubObjectPropertyOf(<http://e.org/q> <http://e.org/p>)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/A> (<http://e.org/A>)
+
+SubClassOf(<http://e.org/A> ObjectIntersectionOf(<http://e.org/B> ObjectHasSelf(ObjectInverseOf(<http://e.org/p>))))
+SubClassOf(<http://e.org/A> ObjectHasSelf(<http://e.org/p>))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/i> (<http://e.org/i>)
+
+ClassAssertion(<http://e.org/A> <http://e.org/i>)
+ClassAssertion(DataSomeValuesFrom(<http://e.org/d> xsd:integer) <http://e.org/i>)
+
+
+SubClassOf(ObjectComplementOf(<http://e.org/A>) <http://e.org/B>)
+SubClassOf(Annotation(<http://e.org/note> "above") ObjectHasSelf(<http://e.org/p>) <http://e.org/B>)
+ClassAssertion(Annotation(<http://e.org/note> "1, 2") Annotation(<http://e.org/note> "vier"@de) Annotation(<http://e.org/note> "3") <http://e.org/A> _:genid2147483648)
+ClassAssertion(<http://e.org/B> _:genid2147483648)
+ClassAssertion(<http://e.org/B> _:genid2147483649)
+ObjectPropertyAssertion(<http://e.org/p> _:genid2147483648 <http://e.org/i>)
+SubObjectPropertyOf(ObjectInverseOf(<http://e.org/r>) <http://e.org/p>)
+)

@@ -9,6 +9,7 @@ declared read
 import-without refused
 import read
 individual refused
+individual-of-a-class refused
 object-property refused
 other-kind refused
 rule refused
