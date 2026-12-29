@@ -1700,7 +1700,17 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // own, and that of a pattern's files one.
         let mut subtractions: Vec<Step> = Vec::new();
         if let Step::Op(Op::Unmerge { second_input, matching, catalog }) = &mut step {
-            let of = |second_input, matching| Step::Op(Op::Unmerge { second_input, matching, catalog: catalog.clone() });
+            // Each says what is so of its own files: one of the ontology's folder has the
+            // catalog there, which is said where the chain opened by another.
+            let stated = catalog.take();
+            let by = |file: &str| match stated.as_deref() == Some(CATALOG_BESIDE_EACH) && catalog_beside(file).is_none() {
+                true => chain_catalog.as_ref().map(|_| super::planner::CONVENTIONAL_CATALOG.to_string()),
+                false => stated.clone(),
+            };
+            let of = |second_input: Option<String>, matching: Option<String>| {
+                let catalog = second_input.as_deref().or(matching.as_deref()).and_then(&by);
+                Step::Op(Op::Unmerge { second_input, matching, catalog })
+            };
             let named = |keys: &[&str]| -> Vec<String> {
                 opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
             };
@@ -1709,6 +1719,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
             let pattern = named(&["--inputs"]).into_iter().next();
             *second_input = subtracted.next();
+            *catalog = second_input.as_deref().or(pattern.as_deref()).and_then(&by);
             subtractions.extend(subtracted.map(|input| of(Some(input), None)));
             match second_input {
                 None => *matching = pattern,

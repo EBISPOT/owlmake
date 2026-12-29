@@ -540,6 +540,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let groups = said.rebuild.iter().map(|g| (g, true)).chain(said.keep.iter().map(|g| (g, false)));
         make_vars.groups.extend(groups.map(|(group, on)| (group.clone(), on)));
     }
+    let imports_said = options.imports.as_deref().or(handed_down.options.imports.as_deref());
+    make_vars.imports_cached = imports_said == Some("cached");
     // The assignments are NOT written into owlmake's own environment. They belong
     // to the recipes that read them, so they are carried on `ExecOpts` and applied
     // per spawn — a process-global `set_var` would make this run's invocation
@@ -1558,7 +1560,8 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // that tests it (`if [ $(MIR) = true ]`) finds it so too.
     let switches = plan.switches();
     for (name, value) in values.iter_mut().filter(|(name, _)| switches.contains(name.as_str()) && !named.contains_key(name)) {
-        let Some(on) = run.option(name) else { continue };
+        let cached = || (name == "IMP" && run.imports_cached).then_some(false);
+        let Some(on) = run.option(name).or_else(cached) else { continue };
         let said = on.to_string();
         if plan.turned_on(name, value) != on && plan.turned_on(name, &said) == on {
             *value = said;
@@ -2642,6 +2645,9 @@ struct MakeVars {
     /// it: `--rebuild` and `--keep`, and those of the make that started this one
     /// after them.
     groups: Vec<(String, bool)>,
+    /// `--imports cached`: a recipe that tests the switch of the imports finds it off. The
+    /// module there is is kept as [`GroupOptions::imports`] says.
+    imports_cached: bool,
 }
 
 impl MakeVars {

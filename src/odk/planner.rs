@@ -2677,9 +2677,17 @@ fn read_own_catalog(plan: &mut Plan) {
     };
     let is_own = |file: &str| path(file) == own;
     fn read(steps: &mut Vec<Step>, names_own: &dyn Fn(&str) -> bool, is_own: &dyn Fn(&str) -> bool) {
+        // Whether the chain opened by the plan's own: what a `merge` or an `unmerge` states
+        // is another catalog than its chain's.
+        let mut chains_is_own = true;
         steps.retain_mut(|s| match s {
             Step::Boundary { catalog, .. } => {
                 *catalog = catalog.take().filter(|file| !is_own(file));
+                chains_is_own = catalog.is_none();
+                true
+            }
+            Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) => {
+                *catalog = catalog.take().filter(|file| !(chains_is_own && is_own(file)));
                 true
             }
             Step::UnsupportedOptions { options, .. } => {

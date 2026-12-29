@@ -3065,7 +3065,8 @@ fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String
 /// fails for want of it.
 fn made_by_its_rule(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> bool {
     let whatever_imp_is = repo.imports_off && !decided_by_imp(repo, name);
-    repo.target(name).is_some() && (imp.by_its_rule || whatever_imp_is || imp.opens().is_some() || mirror_not_there(repo, imp).is_some())
+    let opens_another = || imp.opens().is_some_and(|file| !names_one_file(repo, file, &mirror_file(repo.plan, imp)));
+    repo.target(name).is_some() && (imp.by_its_rule || whatever_imp_is || opens_another() || mirror_not_there(repo, imp).is_some())
 }
 
 /// Bring the import module `name` into being for a build that reads it, and say
@@ -4481,6 +4482,16 @@ fn cut_import_module(
     // come from anywhere else: a step that names none is judged as the command
     // is, which refuses an `extract` without terms.
     let steps: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
+
+    // A pipeline whose first command opens the mirror by a catalog of its own says so: the
+    // mirror is opened once, by that.
+    let (steps, opened_by) = match steps {
+        [Step::Boundary { input: Some(file), catalog: Some(named) }, rest @ ..] if names_one_file(repo, file, &mirror_file(plan, imp)) => {
+            (rest, Some(OpenedBy::for_file(repo, named, Some(src_path))))
+        }
+        _ => (steps, None),
+    };
+    let catalog = opened_by.as_ref().map_or(catalog, |by| &by.catalog);
 
     // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
     // `<…/GOCHE_*>`). The module's steps read the source without them.

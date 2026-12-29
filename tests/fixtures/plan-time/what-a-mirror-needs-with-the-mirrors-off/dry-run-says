@@ -1,0 +1,13 @@
+# `make -n` prints the line of `mirror/a.owl` and of `mirror/b.owl`, whose tests are false:
+# `if [ … ] && [ -f tmp/mirror-a.owl ]; then cp tmp/mirror-a.owl mirror/a.owl; fi`. owlmake
+# makes the mirrors itself, and says on standard error that the run leaves each as it is.
+if [ false = true ] && [ true = true ]; then cp a.txt mirror/a.nt; fi
+sed s/TERMS/terms/ a.rq.template > a.rq
+mkdir -p got
+if [ false = true ] && [ true = true ]; then cp b.txt got/b.nt; fi
+mkdir -p tmp
+if [ false = true ] && [ true = true ]; then cat mirror/a.nt a.rq got/b.nt > tmp/mirror-a.owl; fi
+if [ false = true ] && [ true = true ]; then cp b.txt tmp/mirror-b.owl; fi
+if [ true = true ]; then cat mirror/a.owl mirror/b.owl > mirror/merged.owl; fi
+if [ true = true ]; then mkdir -p imports; cp mirror/merged.owl imports/merged_import.owl; fi
+cat edit.txt > out.txt
