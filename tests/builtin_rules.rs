@@ -2813,9 +2813,6 @@ fn differences_under(
     let planned = || repo.plan_from(rules, &|_, parameter| parameter.default.clone());
     let plan = planned()?;
     let Some(mut repo_there) = repo.under(values) else { return Ok(Vec::new()) };
-    // The build of these values and no others: a plan that says besides what a run which
-    // changes one more switch builds holds a parameter it cannot tell both ways of.
-    repo_there.one_half = true;
     let there = repo_there.plan(&[])?;
     let said = |flag: &str| values.get(flag).map(|value| plan.turned_on(flag, value));
     let given: BTreeMap<String, bool> = plan
@@ -2881,12 +2878,16 @@ fn differences_under(
         plan.parameters.iter().filter(|(_, p)| p.fixed).map(|(name, _)| name.clone()).collect()
     };
     let held = fixed(&plan_here);
-    out.extend(
-        fixed(&plan_there)
-            .into_iter()
-            .filter(|name| !held.contains(name) && !values.contains_key(name))
-            .map(|name| format!("`{name}` is free in the plan and held in the configuration")),
-    );
+    let mut held_there = fixed(&plan_there);
+    held_there.retain(|name| !held.contains(name) && !values.contains_key(name));
+    if !held_there.is_empty() {
+        // A plan that says besides what a run which changes one more switch builds holds a
+        // parameter it cannot tell both ways of. The build of these values alone does not.
+        repo_there.one_half = true;
+        let alone = fixed(&repo_there.plan(&[])?);
+        held_there.retain(|name| alone.contains(name));
+    }
+    out.extend(held_there.iter().map(|name| format!("`{name}` is free in the plan and held in the configuration")));
     if goal_here != goal_there {
         out.push(format!("a bare build makes other targets:\n  plan: {goal_here:?}\n  configuration: {goal_there:?}"));
     }
