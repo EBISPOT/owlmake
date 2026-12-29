@@ -35,10 +35,13 @@
 //! output nor a part of it.
 
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
+
+use crate::io::spool::{pour, Spool, Stopped, Store as _};
 
 #[derive(Parser)]
 #[command(name = "odk-helper", about = "Helper commands for a repository's recipes", args_override_self = true)]
@@ -231,16 +234,17 @@ impl Download {
             std::fs::remove_file(&output).with_context(|| format!("removing {}", output.display()))?;
         }
         let shown = output.display();
+        let folder = output.parent().unwrap_or(Path::new("."));
         for (i, (url, compression)) in addresses.iter().enumerate() {
-            match self.fetch(url, *compression, &last) {
+            match self.fetch(url, *compression, &last, folder) {
                 Ok(None) => {
                     status!("{shown}: {url} has nothing newer");
                     return Ok(());
                 }
-                Ok(Some((bytes, info))) => {
-                    write_whole(&output, &bytes)?;
+                Ok(Some((mut document, info))) => {
+                    write_whole(&output, &mut document)?;
                     std::fs::write(&kept, info.text()).with_context(|| format!("writing {}", kept.display()))?;
-                    status!("fetched {url} → {shown} ({} bytes)", bytes.len());
+                    status!("fetched {url} → {shown} ({} bytes)", document.held());
                     return Ok(());
                 }
                 Err(Failed::Here(e)) if i + 1 < addresses.len() => status!("{shown}: {url}: {e:#}"),
@@ -251,29 +255,39 @@ impl Download {
     }
 
     /// The document at `url` and what it is, or `None` where it is what `last`
-    /// says the last one was.
+    /// says the last one was. It is held in `folder` meanwhile.
     fn fetch(
         &self,
         url: &str,
         compression: Compression,
         last: &Info,
-    ) -> std::result::Result<Option<(Vec<u8>, Info)>, Failed> {
+        folder: &Path,
+    ) -> std::result::Result<Option<(Spool, Info)>, Failed> {
         let retries = self.max_retry.max(0) as u32;
-        let answer = crate::io::http_get_unless_current(url, last.etag.as_deref(), last.time.as_deref(), retries);
+        let (etag, time) = (last.etag.as_deref(), last.time.as_deref());
+        let mut sent = Spool::new(folder);
+        let answer = crate::io::http_get_unless_current(url, etag, time, retries, &mut sent);
         let Some(answer) = answer.map_err(Failed::Here)? else { return Ok(None) };
-        let bytes = match compression {
-            Compression::None => answer.body,
-            Compression::Gzip => gunzip(&answer.body)?,
-            Compression::Bzip2 => crate::util::bunzip2::bunzip2(&answer.body)
-                .context("reading the bzip2 file it answers with")
-                .map_err(Failed::Altogether)?,
-        };
-        let sha256 = Some(super::config_check::sha256_hex(&bytes));
+        let mut document = Spool::new(folder);
+        match compression {
+            Compression::None => document = sent,
+            Compression::Gzip => {
+                gunzip(&mut std::io::BufReader::with_capacity(1 << 16, sent.read().map_err(unheld)?), &mut document)?
+            }
+            Compression::Bzip2 => {
+                let mut whole = Vec::new();
+                sent.copy_to(&mut whole).map_err(unheld)?;
+                let read = crate::util::bunzip2::bunzip2(&whole).context("reading the bzip2 file it answers with");
+                document.write_all(&read.map_err(Failed::Altogether)?).map_err(unheld)?;
+            }
+        }
+        let hashed = document.read().map_err(unheld)?;
+        let sha256 = Some(super::config_check::hash_reader(&mut { hashed }).map_err(Failed::Altogether)?);
         if sha256 == last.sha256 {
             return Ok(None);
         }
         let time = Some(jiff::Timestamp::now().strftime("%a, %d %b %Y %H:%M:%S GMT").to_string());
-        Ok(Some((bytes, Info { sha256, etag: answer.etag, time })))
+        Ok(Some((document, Info { sha256, etag: answer.etag, time })))
     }
 }
 
@@ -294,39 +308,58 @@ fn with_after(path: &Path, more: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Write `bytes` to `path` whole, or leave what is there: they go to a file
+/// Write `document` to `path` whole, or leave what is there: it goes to a file
 /// beside it that then takes its name.
-fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
+fn write_whole(path: &Path, document: &mut Spool) -> Result<()> {
     let beside = with_after(path, ".tmp");
-    let written = std::fs::write(&beside, bytes).and_then(|()| std::fs::rename(&beside, path));
+    let written = std::fs::File::create(&beside)
+        .and_then(|mut to| document.copy_to(&mut to))
+        .and_then(|()| std::fs::rename(&beside, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&beside);
     }
     written.with_context(|| format!("writing {}", path.display()))
 }
 
-/// The document `bytes` holds as a gzip file: that of each member after the
-/// other, with zeros between and after them passed over, and nothing where there
-/// are no bytes. A server that has no `.gz` may answer for one with a page that
-/// says so, so bytes that are no gzip file leave the next address to be asked.
+/// The failure of a download that this machine cannot hold.
+fn unheld(e: std::io::Error) -> Failed {
+    Failed::Altogether(anyhow::Error::new(e).context("holding what it answers with"))
+}
+
+/// Put the document that `file` holds as a gzip file into `document`: that of each
+/// member after the other, with zeros between and after them passed over, and nothing
+/// where there are no bytes. A server that has no `.gz` may answer for one with a page
+/// that says so, so bytes that are no gzip file leave the next address to be asked.
 /// One that stops part-way is a download that failed.
-fn gunzip(mut bytes: &[u8]) -> std::result::Result<Vec<u8>, Failed> {
+fn gunzip(file: &mut impl std::io::BufRead, document: &mut Spool) -> std::result::Result<(), Failed> {
     use std::io::Read as _;
-    let mut out = Vec::new();
-    while !bytes.is_empty() {
-        if !bytes.starts_with(&[0x1f, 0x8b]) {
-            return Err(Failed::Here(anyhow::anyhow!("what it answers with is not a gzip file")));
+    loop {
+        let mut opening = Vec::new();
+        file.by_ref().take(2).read_to_end(&mut opening).map_err(unheld)?;
+        match opening.as_slice() {
+            [] => return Ok(()),
+            [0x1f, 0x8b] => {}
+            _ => return Err(Failed::Here(anyhow::anyhow!("what it answers with is not a gzip file"))),
         }
-        let read = flate2::bufread::GzDecoder::new(&mut bytes).read_to_end(&mut out);
-        read.map_err(|e| {
-            let cut_short = e.kind() == std::io::ErrorKind::UnexpectedEof;
-            let e = anyhow::Error::new(e).context("reading the gzip file it answers with");
-            if cut_short { Failed::Altogether(e) } else { Failed::Here(e) }
+        let member = flate2::bufread::GzDecoder::new(opening.as_slice().chain(&mut *file));
+        pour(member, 0, document).map_err(|stopped| match stopped {
+            Stopped::Reading(e) => {
+                let cut_short = e.kind() == std::io::ErrorKind::UnexpectedEof;
+                let e = anyhow::Error::new(e).context("reading the gzip file it answers with");
+                if cut_short { Failed::Altogether(e) } else { Failed::Here(e) }
+            }
+            Stopped::Writing(e) => unheld(e),
         })?;
-        let zeros = bytes.iter().take_while(|b| **b == 0).count();
-        bytes = &bytes[zeros..];
+        loop {
+            let next = file.fill_buf().map_err(unheld)?;
+            let zeros = next.iter().take_while(|b| **b == 0).count();
+            let more = zeros > 0 && zeros == next.len();
+            file.consume(zeros);
+            if !more {
+                break;
+            }
+        }
     }
-    Ok(out)
 }
 
 // ─────────────────────────────── check-rdfxml ───────────────────────────────
@@ -483,5 +516,36 @@ impl ApplyPatches {
             say(&["--check", "false"]);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The members of a gzip file are read one after the other, with the zeros between and
+    /// after them passed over, wherever one ends in what is read of the file at a time.
+    #[test]
+    fn a_gzip_file_of_several_members_is_read_whole() {
+        let member = |text: &str| {
+            let mut coded = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            coded.write_all(text.as_bytes()).unwrap();
+            coded.finish().unwrap()
+        };
+        let zeros = |n: usize| vec![0; n];
+        let file = [member("one\n"), zeros(5), member(""), member("two\n"), zeros(9)].concat();
+        let read = |file: &[u8], at_a_time: usize| {
+            let mut document = Spool::new(Path::new("."));
+            let outcome = gunzip(&mut std::io::BufReader::with_capacity(at_a_time, file), &mut document);
+            let mut text = Vec::new();
+            document.copy_to(&mut text).unwrap();
+            outcome.map(|()| String::from_utf8(text).unwrap())
+        };
+        for at_a_time in 1..=file.len() + 1 {
+            assert!(read(&file, at_a_time).is_ok_and(|text| text == "one\ntwo\n"), "{at_a_time} at a time");
+            assert!(read(&[], at_a_time).is_ok_and(|text| text.is_empty()));
+            assert!(matches!(read(b"x", at_a_time), Err(Failed::Here(_))));
+            assert!(matches!(read(&file[..file.len() - 12], at_a_time), Err(Failed::Altogether(_))));
+        }
     }
 }

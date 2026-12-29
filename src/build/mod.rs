@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd;
 use crate::identity::Held;
+use crate::io::spool::Spool;
 
 mod claims;
 mod dry_run;
@@ -6512,8 +6513,9 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
         status!("mirror: downloading {} ← {}", imp.id, imp.source);
     }
     // A download to a file: the mirror holds the bytes as the server sent them.
-    let bytes = crate::io::http_get(&imp.source, crate::io::Coding::AsSent)?;
-    std::fs::write(dest, &bytes)?;
+    let mut fetched = Spool::new(&repo.dir);
+    crate::io::http_get_into(&imp.source, crate::io::Coding::AsSent, &mut fetched)?;
+    fetched.copy_to(&mut std::fs::File::create(dest)?)?;
     Ok(())
 }
 
