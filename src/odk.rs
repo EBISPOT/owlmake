@@ -198,7 +198,11 @@ pub struct OdkRepo {
 
 /// What the rules of a repository give ([`OdkRepo::worked_out`]): its plan, with the names
 /// of the files its patterns name still to be read.
-pub struct WorkedOut(crate::plan::Plan);
+pub struct WorkedOut {
+    plan: crate::plan::Plan,
+    /// What there is to say of the lines of the configuration that the plan leaves out.
+    pub left_out: Vec<String>,
+}
 
 /// The standard build a repository's file leans on ([`OdkRepo::plan_file`]).
 struct Underlying {
@@ -1058,7 +1062,7 @@ impl OdkRepo {
                 if own.builtin.as_ref().is_some_and(|config| config.reasoner != reasoner) {
                     spec.options.insert("reasoner".into(), reasoner.into());
                 }
-                rules.0
+                rules.plan
             }
             None => self.symbolic_plan(&[])?,
         };
@@ -1532,7 +1536,8 @@ impl OdkRepo {
     /// The rules of this repository worked out once, for more than one plan of the
     /// whole of it ([`OdkRepo::plan_from`]).
     pub fn worked_out(&self) -> Result<WorkedOut> {
-        Ok(WorkedOut(self.symbolic_plan(&[])?))
+        let (plan, left_out) = self.symbolic(&[])?;
+        Ok(WorkedOut { plan, left_out })
     }
 
     /// [`OdkRepo::plan_for`] such a run, from `rules`, this repository's.
@@ -1541,19 +1546,26 @@ impl OdkRepo {
         rules: &WorkedOut,
         given: &dyn Fn(&str, &crate::plan::Parameter) -> String,
     ) -> Result<crate::plan::Plan> {
-        resolve(&rules.0, &self.dir, &self.root, given)
+        resolve(&rules.plan, &self.dir, &self.root, given)
     }
 
     /// The plan with a stand-in name wherever a name of a listed pattern would
     /// be ([`crate::plan::listing`]): what a plan file is written from, and
     /// what [`OdkRepo::plan`] reads the tree for.
     pub(crate) fn symbolic_plan(&self, only: &[String]) -> Result<crate::plan::Plan> {
-        let mut plan = match planner::build(&self.to_plan(), only) {
+        Ok(self.symbolic(only)?.0)
+    }
+
+    /// [`OdkRepo::symbolic_plan`], with what there is to say of the lines of the configuration
+    /// that it leaves out.
+    fn symbolic(&self, only: &[String]) -> Result<(crate::plan::Plan, Vec<String>)> {
+        let mut read = self.to_plan();
+        let mut plan = match planner::build(&read, only) {
             // Another half of a conditional may use the names a run fills a list with
             // as no plan can state.
             Err(refused) if !self.make.lists_left().is_empty() => {
-                let without = self.to_plan().leaving_no_list().context("internal: the configuration was not read again")?;
-                planner::build(&without, only).map_err(|_| refused)?
+                read = self.to_plan().leaving_no_list().context("internal: the configuration was not read again")?;
+                planner::build(&read, only).map_err(|_| refused)?
             }
             built => built?,
         };
@@ -1599,7 +1611,7 @@ impl OdkRepo {
                 }
             }
         }
-        Ok(plan)
+        Ok((plan, read.make.left_out()))
     }
 }
 

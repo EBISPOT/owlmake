@@ -2369,7 +2369,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    make.say_what_is_left_out();
     // A name the plan holds outside its steps, a prerequisite's, that is what a
     // file holds is read when a run starts. A file a step of the build writes holds
     // something else by then.

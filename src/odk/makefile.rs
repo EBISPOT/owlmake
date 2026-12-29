@@ -956,10 +956,9 @@ pub struct MakeModel {
     /// parameters are, since a conditional inside a branch only another case
     /// selects is read only there.
     pub(super) tests: Shared<std::collections::BTreeMap<String, Compared>>,
-    /// The lines whose messages no plan states, each with why and whether that has been said
-    /// ([`MakeModel::say`]). One for every resolution of the one configuration, since each may
-    /// read others, and for every copy of one, since it is said once.
-    left_out: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, (String, bool)>>>,
+    /// The lines whose messages no plan states, each with why ([`MakeModel::say`]). Shared by
+    /// every resolution of the one configuration, since each may read others.
+    left_out: Shared<std::collections::BTreeMap<String, String>>,
     /// What each parameter read so far is where a run names no value: the text the first
     /// reading of it gave. A reading that gives another, or none a plan can state, is of
     /// a default the configuration makes. Shared by every resolution of the one
@@ -8130,7 +8129,7 @@ impl MakeModel {
     ///
     /// A message makes no file, so one that no plan can state (`$(info $(MAKEFLAGS))`) costs
     /// the build nothing but itself: what was refused of it, beside `refused`, refuses no
-    /// plan, and is said as one is written ([`MakeModel::say_what_is_left_out`]).
+    /// plan, and is said as one is written ([`MakeModel::left_out`]).
     fn say(&self, messages: Vec<Message>, line: &str, refused: &std::collections::BTreeSet<String>) {
         messages.iter().for_each(|message| {
             self.written(message.text(), &mut Captures::default(), Some(""));
@@ -8138,19 +8137,19 @@ impl MakeModel {
         let why: Vec<String> = self.uncarried.borrow().difference(refused).cloned().collect();
         if !why.is_empty() {
             self.uncarried.borrow_mut().retain(|reason| refused.contains(reason));
-            self.left_out.borrow_mut().entry(line.to_string()).or_insert_with(|| (why.join("; "), false));
+            self.left_out.borrow_mut().insert(line.to_string(), why.join("; "));
             return;
         }
         messages.into_iter().for_each(|message| self.say_one(message));
     }
 
-    /// Say which lines of the configuration a build from the plan prints nothing of.
-    pub(super) fn say_what_is_left_out(&self) {
-        for (line, (why, is_said)) in self.left_out.borrow_mut().iter_mut() {
-            if !std::mem::replace(is_said, true) {
-                status!("make: warning: a build from the plan does not print what `{line}` says: {why}");
-            }
-        }
+    /// What there is to say of the lines of the configuration a build from the plan prints
+    /// nothing of.
+    pub(super) fn left_out(&self) -> Vec<String> {
+        let say = |(line, why): (&String, &String)| {
+            format!("make: warning: a build from the plan does not print what `{line}` says: {why}")
+        };
+        self.left_out.borrow().iter().map(say).collect()
     }
 
     fn say_one(&self, message: Message) {
@@ -10845,12 +10844,9 @@ impl MakeModel {
         }
         self.params = first.params.share();
         self.tests = first.tests.share();
-        if !std::rc::Rc::ptr_eq(&self.left_out, &first.left_out) {
-            for (line, why) in self.left_out.borrow().iter() {
-                first.left_out.borrow_mut().entry(line.clone()).or_insert_with(|| why.clone());
-            }
-            self.left_out = first.left_out.clone();
-        }
+        let left_out = self.left_out.borrow().clone();
+        first.left_out.borrow_mut().extend(left_out);
+        self.left_out = first.left_out.share();
         first.inputs_held.borrow_mut().extend(self.inputs_held.borrow().iter().cloned());
         self.inputs_held = first.inputs_held.share();
         // A variable only this resolution read is read by the build.

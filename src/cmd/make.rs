@@ -1695,6 +1695,7 @@ fn bind_run_version(
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
     let rules = repo.worked_out()?;
+    rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
     let spec = repo.plan_file(&full)?;
     if write == PlanWrite::Check {
