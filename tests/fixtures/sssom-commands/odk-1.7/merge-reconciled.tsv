@@ -1,0 +1,21 @@
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://w3id.org/sssom/license/unspecified
+# mapping_set_id: https://w3id.org/sssom/mappings/owlmake
+subject_id	predicate_id	predicate_modifier	object_id	mapping_justification	confidence	mapping_source
+X:4	skos:narrowMatch		Y:4	semapv:LexicalMatching	0.3	https://example.org/z
+X:1	skos:exactMatch		Y:1	semapv:ManualMappingCuration	0.8	https://example.org/z
+X:1	skos:exactMatch	Not	Y:1	semapv:LexicalMatching	0.8	https://example.org/z
+X:1	skos:exactMatch		Y:1	semapv:LexicalMatching	0.8	https://example.org/z
+X:0	skos:exactMatch		Y:4	semapv:LexicalMatching	0.3	https://example.org/z
+X:2	skos:relatedMatch	Not	Y:2	semapv:LexicalMatching	0.3	https://example.org/z
+X:2	skos:exactMatch		Y:2	semapv:LexicalMatching	0.3	https://example.org/z
+X:3	skos:exactMatch		Y:3	semapv:LexicalMatching		https://example.org/z
+X:3	skos:closeMatch		Y:3	semapv:LexicalMatching		https://example.org/z

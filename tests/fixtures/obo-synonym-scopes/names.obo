@@ -1,0 +1,17 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+synonym: "s" foo []
+is_a: X:2 {foo="q"}
+
+[Term]
+id: X:2
+synonym: "t" bar baz [] {baz="q"}
+
+[Typedef]
+id: r
+synonym: "u" bar []
+bar: v

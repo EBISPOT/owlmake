@@ -1,0 +1,11 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/w
+#license: https://example.org/lic
+subject_id	subject_label	predicate_id	object_id	object_label	confidence	similarity_score	author_id	match_string	comment
+X:1	a "quoted" word	skos:exactMatch	Y:1	plain	1	0.50	orcid:1 | orcid:2	a|b	x, y
+X:2	"all quoted"	skos:exactMatch	Y:2	it's	0.90	1e-7	orcid:1	c 	 lead
+X:10	ünï	skos:exactMatch	Y:2	N/A	0.1234567890123	10			back\slash
+X:2	two	skos:closeMatch	Y:2		.5	2	orcid:1		

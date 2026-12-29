@@ -177,8 +177,9 @@ pub struct OwlmakeSpec {
     /// of the [`Self::standard_build`] whatever this says.
     ///
     /// A release settles more than a tool version does — the OBO extended prefix
-    /// map is baked into the image, and the two releases' maps differ by 388
-    /// prefixes — and a release neither writes nor reads OBO `[Instance]` frames.
+    /// map a recipe copies out of the image, and the one `sssom parse` takes the
+    /// namespaces of its prefixes from, are other ones in each — and a release
+    /// neither writes nor reads OBO `[Instance]` frames.
     /// Absent, the artefacts are written under owlmake's own conventions: the
     /// current tool generation, and `[Instance]` frames written and read, unless
     /// `emulate_robot_version` states a tool version. A repository migrating from
@@ -1912,6 +1913,11 @@ pub enum StepSpec {
     Template {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         templates: Vec<String>,
+        /// The table whose second row holds the template strings of every table
+        /// of `templates`, which then have the same header row and only data
+        /// below it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        external_template: Option<String>,
         /// The input, keeping its IRIs, annotations and prefixes, with the
         /// generated axioms added, counts as changed whatever they add.
         #[serde(default)]
@@ -2216,12 +2222,13 @@ pub enum StepSpec {
         /// --create-dirs`). Absent: a missing folder fails the step.
         #[serde(default, skip_serializing_if = "is_false")]
         create_dirs: bool,
-        /// Log in to a server the URL gives no login with the one the
-        /// `~/.netrc` of whoever runs the build has for it (wget over FTP, and
-        /// `curl --netrc`). Absent, or where it has none: log in to an FTP
-        /// server as `anonymous`, and give an HTTP server no login.
-        #[serde(default, skip_serializing_if = "is_false")]
-        netrc: bool,
+        /// When a server the URL gives no login is given the one the `~/.netrc`
+        /// of whoever runs the build has for it: `sent` with the request (`curl
+        /// --netrc`), or `when_asked`, which an HTTP server does by the answer 401
+        /// and an FTP server always (`wget`). Absent, or where it has none: log in
+        /// to an FTP server as `anonymous`, and give an HTTP server no login.
+        #[serde(default, skip_serializing_if = "crate::io::Netrc::is_never")]
+        netrc: crate::io::Netrc,
         /// The limits its recipe gives the fetch (`curl --retry 4 --max-time 200` is
         /// `{tries: 5, time: 200}`). Absent: owlmake's own.
         #[serde(default, skip_serializing_if = "crate::io::Limits::are_none", deserialize_with = "crate::io::Limits::stated")]
@@ -3712,7 +3719,7 @@ const DATA_FIELDS: [&str; 16] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 111] = [
+const STATED_FIELDS: [&str; 112] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3747,6 +3754,7 @@ const STATED_FIELDS: [&str; 111] = [
     "excluding",
     "expand_term_files",
     "expand_terms",
+    "external_template",
     "fields",
     "file",
     "filename",
@@ -4231,8 +4239,9 @@ impl StepSpec {
                 output: output.clone(),
                 check: *check,
             },
-            Op::Template { templates, merge, collapse_import_closure, ancestors, force } => StepSpec::Template {
+            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => StepSpec::Template {
                 templates: templates.clone(),
+                external_template: external_template.clone(),
                 merge: *merge,
                 collapse_import_closure: *collapse_import_closure,
                 ancestors: *ancestors,
@@ -4567,8 +4576,8 @@ impl StepSpec {
             StepSpec::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
                 Step::Op(Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source })
             }
-            StepSpec::Template { templates, merge, collapse_import_closure, ancestors, force } => {
-                Step::Op(Op::Template { templates, merge, collapse_import_closure, ancestors, force })
+            StepSpec::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
             }
             StepSpec::Rename { mappings, mapping, prefix_mappings, allow_missing, allow_duplicates } => {
                 Step::Op(Op::Rename {
@@ -6382,7 +6391,7 @@ mod tests {
                 form: Vec::new(),
                 server_time: false,
                 create_dirs: false,
-                netrc: false,
+                netrc: Default::default(),
                 limits: Default::default(),
             })],
         )];
@@ -6513,7 +6522,7 @@ mod tests {
             form: form.clone(),
             server_time: true,
             create_dirs: true,
-            netrc: true,
+            netrc: crate::io::Netrc::Sent,
             limits,
         })];
         let path = dir.join("owlmake.yaml");
@@ -6527,7 +6536,7 @@ mod tests {
             "Accept: text/turtle",
             "server_time: true",
             "create_dirs: true",
-            "netrc: true",
+            "netrc: sent",
             "limits: {tries: 5, time: 200, connect: 1.5}",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
@@ -6539,7 +6548,7 @@ mod tests {
             dst,
             server_time: true,
             create_dirs: true,
-            netrc: true,
+            netrc: crate::io::Netrc::Sent,
             limits: l,
             ..
         })) = back
@@ -7734,7 +7743,8 @@ mod format_floor_tests {
         // it, and one that does not may serve another file. No released build
         // reads the field, and a floor above this build's own version would
         // refuse the plans it writes, so the floor stays; the release that ships
-        // `netrc` is the version to raise it to.
+        // `netrc` is the version to raise it to. Its value says when the login is
+        // given (`sent`, `when_asked`), and a value a build does not know is refused.
         //
         // `extends` may be said of a target whose name holds `{stem}`: one more
         // target for the names of that pattern, beside the standard one. The
@@ -8061,6 +8071,13 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
+        //
+        // A template step names the table that holds the template strings of its tables
+        // (`external_template`). 0.5.0, which lists that table among the others, takes the
+        // first row of data of each for its strings. As for `netrc`, no released build reads
+        // the field, so the floor stays, and the release that ships it is the version to
+        // raise it to.
+        //
         // The default of a parameter is the text the configuration gives it, as a value of
         // `assigned` is, and no path of the repository. 0.5.0 takes one that reads as a path
         // to be named from the root, and writes it so: it reads the default of such a file as
@@ -8075,7 +8092,7 @@ mod format_floor_tests {
         // does with the file it writes itself, which says nothing of the second. As for
         // `netrc`, the floor stays, and the release that ships it is the version to raise it
         // to.
-        const PLAN_SCHEMA_DIGEST: &str = "ab8d13093d3a739e";
+        const PLAN_SCHEMA_DIGEST: &str = "2d028cf6c106a67a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8655,6 +8672,7 @@ mod round_trip_tests {
             Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()), catalog: None }),
             Step::Op(Op::Template {
                 templates: vec!["t.tsv".into()],
+                external_template: Some("e.tsv".into()),
                 merge: true,
                 collapse_import_closure: true,
                 ancestors: true,
@@ -8718,7 +8736,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: false, limits: Default::default() });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: Default::default(), limits: Default::default() });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {
