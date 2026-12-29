@@ -1,0 +1,7 @@
+exit 0
+make one.txt GREETING=goodbye
+echo "goodbye" > one.txt
+make two.txt WHO=bob
+echo "hello bob" > two.txt
+cat one.txt two.txt > out.txt
+echo "hello carol" >> out.txt

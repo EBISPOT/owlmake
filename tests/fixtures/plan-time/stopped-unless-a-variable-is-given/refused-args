@@ -1,0 +1,4 @@
+OTHER=1 :: WHO is unset: say who runs the build
+WHO= ; WHERE=here :: WHO is unset
+WHO=ann :: ann runs the build, and WHERE is unset
+WHO=bob ; WHERE=   :: bob runs the build, and WHERE is unset

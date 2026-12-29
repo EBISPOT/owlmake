@@ -1,0 +1,7 @@
+exit 0
+make sub.txt F=b
+echo two with > sub.txt
+make other.txt F=c X=four
+echo four with > other.txt
+cat sub.txt other.txt > out.txt
+echo one with >> out.txt

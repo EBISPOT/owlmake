@@ -1,0 +1,18 @@
+imports:
+a_import.owl
+
+mirror:
+a.owl
+made kept.txt
+# again
+# a module that is not there
+made later.txt
+# a file cut from a mirror that is not there
+# the switch on
+made mirror/a.owl
+made imports/a_import.owl
+made kept.txt
+made cut.txt
+# a new source, the switch off
+# a new source, the mirrors off
+Ontology(<http://example.org/a.owl>)

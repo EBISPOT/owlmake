@@ -1,0 +1,2 @@
+FORMATS=tmp x :: FORMATS
+env CLEANFILES=c.tmp ; PRODUCTS=c :: PRODUCTS
