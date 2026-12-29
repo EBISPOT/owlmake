@@ -7952,8 +7952,14 @@ fn is_intermediate(make: &MakeModel, target: &str, by_pattern: bool) -> bool {
 /// made from the names of a pattern is the same whichever reading of the pattern it is of.
 #[derive(Default)]
 struct LeftBehind {
-    /// What the special targets keep, whether they name a file or a pattern.
-    precious: Vec<String>,
+    /// The names the special targets keep, and the patterns.
+    precious: std::collections::HashSet<String>,
+    patterns: Vec<String>,
+    /// The names of `.SECONDARY`, which keeps the files it names. One that names nothing
+    /// says it of every file.
+    secondary: Option<Vec<String>>,
+    /// The names of `.INTERMEDIATE`.
+    intermediate: Vec<String>,
     /// Each name of a rule, as a target or as what it needs.
     named: std::collections::HashSet<String>,
     /// What follows a `/` in one of those.
@@ -7962,19 +7968,26 @@ struct LeftBehind {
 
 impl LeftBehind {
     fn of(make: &MakeModel) -> LeftBehind {
-        use crate::plan::listing::{holds_stand_in, of_any_reading};
-        let plain = |name: String| if holds_stand_in(&name) { of_any_reading(&name) } else { name };
-        let mut out = LeftBehind::default();
-        let special = [".PRECIOUS", super::makefile::KEPT].into_iter().filter_map(|special| make.rules.get(special));
-        out.precious.extend(special.flat_map(|r| &r.prereqs).flat_map(|p| make.names_in(p)).map(plain));
+        let names_of = |special: &str| {
+            let rule = make.rules.get(special)?;
+            Some(rule.prereqs.iter().flat_map(|p| make.names_in(p)).map(of_one_reading).collect::<Vec<String>>())
+        };
+        let kept = [".PRECIOUS", super::makefile::KEPT].into_iter().filter_map(names_of).flatten();
+        let (patterns, precious): (Vec<String>, Vec<String>) = kept.partition(|name| crate::plan::is_pattern(name));
         // A pattern is kept for being the target of a pattern rule, as it is written there.
         let of_a_rule = |pattern: &String| make.pattern_rules.iter().any(|rule| rule.targets.contains(pattern));
-        out.precious.retain(|name| !crate::plan::is_pattern(name) || of_a_rule(name));
+        let mut out = LeftBehind {
+            precious: precious.into_iter().collect(),
+            patterns: patterns.into_iter().filter(of_a_rule).collect(),
+            secondary: names_of(".SECONDARY"),
+            intermediate: names_of(".INTERMEDIATE").unwrap_or_default(),
+            ..Default::default()
+        };
         let mut read: std::collections::HashSet<&String> = Default::default();
         for (target, rule) in &make.rules {
-            out.named.insert(plain(target.clone()));
+            out.named.insert(of_one_reading(target.clone()));
             for need in rule.prereqs.iter().chain(&rule.order_only).filter(|need| read.insert(need)) {
-                out.named.extend(make.names_in(need).into_iter().map(plain));
+                out.named.extend(make.names_in(need).into_iter().map(of_one_reading));
             }
         }
         out.ends = out.named.iter().flat_map(|name| after_each_slash(name)).map(str::to_string).collect();
@@ -7983,22 +7996,31 @@ impl LeftBehind {
 
     /// Whether `path` is left behind by a build that `make` states.
     fn keeps(&self, make: &MakeModel, path: &str) -> bool {
-        let path = &crate::plan::listing::of_any_reading(path);
-        let covers = |kept: &String| {
-            let fits = |path: &str| super::makefile::match_pattern(kept, path).is_some();
-            fits(path) || path.rsplit_once('/').is_some_and(|(_, base)| fits(base))
-        };
-        // `.SECONDARY` keeps the files it names, as `.PRECIOUS` does.
-        if self.precious.iter().any(covers) || is_secondary(make, path) {
+        let path = &of_one_reading(path.to_string());
+        let names_it = |names: &Vec<String>| names.iter().any(|name| crate::build::same_path(name, path));
+        let fits = |path: &str| self.patterns.iter().any(|kept| super::makefile::match_pattern(kept, path).is_some());
+        let base = path.rsplit_once('/').map(|(_, base)| base);
+        let covers = |path: &str| self.precious.contains(path) || fits(path);
+        let is_secondary =
+            || self.secondary.as_ref().is_some_and(|names| names.is_empty() || names_it(names)) && !make.phony.contains(path);
+        if covers(path) || base.is_some_and(covers) || is_secondary() {
             return true;
         }
         // `.INTERMEDIATE` makes a file an intermediate however it is named: a
         // standard file records its repository's intermediates this way, since
         // every target it records is a rule of its own.
-        if is_named_by(make, ".INTERMEDIATE", path) {
+        if names_it(&self.intermediate) {
             return false;
         }
         self.named.contains(path) || self.ends.contains(path) || after_each_slash(path).any(|end| self.named.contains(end))
+    }
+}
+
+/// `name`, with nothing in it to say which reading of a pattern it is of.
+fn of_one_reading(name: String) -> String {
+    match crate::plan::listing::holds_stand_in(&name) {
+        true => crate::plan::listing::of_any_reading(&name),
+        false => name,
     }
 }
 
@@ -8103,18 +8125,17 @@ fn transient_cases<'a>(
         let here = here.get_or_insert_with(|| made.iter().filter(|name| !left.keeps(make, name)).cloned().collect());
         let mut said = here.clone();
         crate::plan::take_transient_cases(&mut said, &cases, &|flag| half.has_on(flag));
-        let differs = |name: &&String| {
-            alt.rule_for(name).is_some() && half.leaves(name) == said.contains(name)
-        };
+        let said: std::collections::HashSet<String> = said.into_iter().collect();
+        let differs = |name: &&String| half.leaves(name) == said.contains(*name) && alt.rule_for(name).is_some();
         let (targets, mut kept): (Vec<&String>, Vec<&String>) =
-            made.iter().filter(differs).partition(|name| !said.contains(name));
+            made.iter().filter(differs).partition(|name| !said.contains(*name));
         // A file may be made by its own name and for being one a pattern names. One the run
         // keeps by either stays, so what may be another name of one it does not is said too.
         let may_be_one_of = |name: &&String| {
             let one_file = |target: &&String| {
                 (holds_stand_in(target) || holds_stand_in(name)) && could_name_one(target, name)
             };
-            !said.contains(name) && !targets.contains(name) && targets.iter().any(one_file) && half.leaves(name)
+            !said.contains(*name) && !targets.contains(name) && targets.iter().any(one_file) && half.leaves(name)
         };
         kept.extend(made.iter().filter(may_be_one_of));
         if !(targets.is_empty() && kept.is_empty()) {
