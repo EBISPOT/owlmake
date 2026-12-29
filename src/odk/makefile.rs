@@ -1907,6 +1907,11 @@ impl MakeModel {
         ways
     }
 
+    /// The variables that a line which stops the build was read under, but for the switches.
+    pub(super) fn stopped_by(&self) -> impl Iterator<Item = &String> {
+        self.stopped_by.iter().filter(|name| !self.switch_vars.contains(name.as_str()))
+    }
+
     /// The case this resolution is told to take the parameter `name` to be of.
     pub(super) fn assumed_case(&self, name: &str) -> Option<crate::plan::Case> {
         self.assumed.get(name).cloned()

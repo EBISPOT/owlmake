@@ -130,6 +130,12 @@ impl<'r> Stops<'r> {
         };
         let rows: Vec<Row> = choices.into_iter().map(|choice| Row { stops: each(&choice), choice }).collect();
         if rows.iter().all(|row| !row.goes_on()) {
+            // A run that gives a value to a parameter such a line asks about may go on, though
+            // no case of the parameter is told from another here.
+            let assumed = self.repo.assumed.iter().map(|(name, _)| name);
+            if let Some(name) = assumed.chain(self.repo.make.stopped_by()).find(|name| !names.contains(name)) {
+                bail!("{}", by_a_value_that_decides_more(name));
+            }
             let text = rows.iter().flat_map(|row| &row.stops).flatten().next();
             bail!("{}", super::super::makefile::stops_every_build(text.map_or("", String::as_str)));
         }
@@ -218,6 +224,15 @@ impl<'r> Stops<'r> {
             }
         }
     }
+}
+
+/// What is said of a configuration that stops a build by the value of the parameter `name`,
+/// where a plan cannot tell the values of that apart.
+pub(super) fn by_a_value_that_decides_more(name: &str) -> String {
+    format!(
+        "the build configuration stops a build by the value of `{name}` (`$(error …)`), and another part of the plan is \
+         decided under that value in a way no plan states"
+    )
 }
 
 /// What the runs of one choice of parameter cases stop with.

@@ -586,10 +586,7 @@ fn refuse_what_is_not_stopped(repo: &OdkRepo, plan: &Plan) -> Result<()> {
         plan.stops.iter().any(|stop| stop.of.cases().is_some_and(|cases| cases.iter().any(|(of, _)| of == name)))
     };
     if let Some((name, _)) = repo.assumed.iter().find(|(name, _)| !is_stated(name)) {
-        anyhow::bail!(
-            "the build configuration stops a build by the value of `{name}` (`$(error …)`), and another part of the \
-             plan is decided under that value in a way no plan states"
-        );
+        anyhow::bail!("{}", stops::by_a_value_that_decides_more(name));
     }
     Ok(())
 }
@@ -8208,18 +8205,18 @@ fn transient_targets(
     only_there: &[OnlyThere],
     cases: &mut Vec<crate::plan::TransientCase>,
 ) -> Vec<String> {
-    let kept_there = |name: &String| {
-        let there: Vec<bool> = only_there.iter().filter(|there| there.target.target == *name).map(|there| there.kept).collect();
-        let is_said = |says: fn(&crate::plan::TransientCase) -> &Vec<String>| cases.iter().any(|case| says(case).contains(name));
-        let is_made_there_alone = there.iter().all(|kept| *kept) && make.rule_for(name).is_none() && !is_said(|case| &case.targets);
-        there.contains(&true) && (is_made_there_alone || !is_said(|case| &case.kept))
+    let there = |name: &String| only_there.iter().filter(|there| there.target.target == *name).map(|there| there.kept).collect::<Vec<bool>>();
+    let made_there_alone = |name: &&String| {
+        let there = there(name);
+        let is_removed_there = there.contains(&false) || cases.iter().any(|case| case.targets.contains(name));
+        !there.is_empty() && !is_removed_there && make.rule_for(name).is_none()
     };
-    let left = LeftBehind::of(make);
-    let on_the_way: Vec<String> = made.iter().filter(|name| !left.keeps(make, name) && !kept_there(name)).cloned().collect();
-    let removed: std::collections::BTreeSet<String> = on_the_way.iter().chain(cases.iter().flat_map(|case| &case.targets)).cloned().collect();
-    cases.iter_mut().for_each(|case| case.kept.retain(|name| removed.contains(name)));
+    let made_there_alone: std::collections::BTreeSet<String> = made.iter().filter(made_there_alone).cloned().collect();
+    cases.iter_mut().for_each(|case| case.kept.retain(|name| !made_there_alone.contains(name)));
     cases.retain(|case| !(case.targets.is_empty() && case.kept.is_empty()));
-    on_the_way
+    let kept_there = |name: &String| there(name).contains(&true) && !cases.iter().any(|case| case.kept.contains(name));
+    let left = LeftBehind::of(make);
+    made.iter().filter(|name| !left.keeps(make, name) && !kept_there(name)).cloned().collect()
 }
 
 /// Every path the build writes that may be on the way to something else: what it makes of
