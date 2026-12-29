@@ -62,7 +62,12 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
 ///
 /// A build that emulates an earlier release writes what the sssom of that release does: the
 /// namespaces `parse` gives the prefixes the lists of the releases differ in, the inverse
-/// of `rdfs:subClassOf`, and the header's characters outside ASCII.
+/// of `rdfs:subClassOf`, and the header's characters outside ASCII. Under ODK 1.6 a set has
+/// the slots of the first version of the schema alone, a merged set says in its rows what
+/// the header of each says, and no command lifts what every row says into the header.
+///
+/// A set in Turtle has the mappings with no IRI in the order of the set, and the recorded
+/// ones are in the order of their texts: they are compared so.
 ///
 /// `diff` has its rows in an order of its own, and they are compared sorted.
 #[test]
@@ -94,7 +99,9 @@ fn the_set_commands_write_what_is_recorded_of_them() {
     for (release, emulated, line) in commands {
         let (name, command) = line.split_once('\t').unwrap();
         let split = name.starts_with("split-") || name.starts_with("partition-");
-        let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { ".tsv" }));
+        let is_turtle = name.starts_with("ttl-") || name.starts_with("owl-");
+        let extension = if is_turtle { ".ttl" } else { ".tsv" };
+        let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { extension }));
         let _ = std::fs::remove_dir_all(&out);
         let run = Command::new(BIN)
             .args(emulated)
@@ -107,7 +114,7 @@ fn the_set_commands_write_what_is_recorded_of_them() {
             .unwrap();
         assert!(run.status.success(), "{release} {command}: {}", String::from_utf8_lossy(&run.stderr));
         let recorded = dir.join(release);
-        let mut pairs = vec![(out.clone(), recorded.join(format!("{name}.tsv")))];
+        let mut pairs = vec![(out.clone(), recorded.join(format!("{name}{extension}")))];
         if split {
             let files = |dir: &std::path::Path| {
                 let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().file_name()).collect();
@@ -119,13 +126,33 @@ fn the_set_commands_write_what_is_recorded_of_them() {
         }
         for (written, recorded) in pairs {
             let texts = [&written, &recorded].map(|path| read(path));
-            let [ours, theirs] = if name.starts_with("diff-") { texts.map(sorted) } else { texts };
+            let [ours, theirs] = match texts {
+                texts if name.starts_with("diff-") => texts.map(sorted),
+                [ours, theirs] if is_turtle => [mappings_in_order(&ours), theirs],
+                texts => texts,
+            };
             if ours != theirs {
                 wrong.push(format!("{release} {command}: compare {} and {}", recorded.display(), written.display()));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A set in Turtle with the mappings that have no IRI in the order of their texts: those
+/// the set lists (`[ a owl:Axiom … ]`), or those of an ontology, with the ontology's own
+/// statement (`[] a owl:…`).
+fn mappings_in_order(text: &str) -> String {
+    let within = regex::Regex::new(r"(?s)\[ a owl:Axiom ;.*? \](?:,\n| ;\n| \.\n)").unwrap();
+    let apart = regex::Regex::new(r"(?ms)^\[\] a owl:(?:Axiom|Ontology) ;.*? \.\n\n").unwrap();
+    [(within, " ]"), (apart, " .\n\n")].iter().fold(text.to_string(), |text, (one, end)| {
+        let body = |found: &str| found[..found.rfind(end).unwrap()].to_string();
+        let mut bodies: Vec<String> = one.find_iter(&text).map(|found| body(found.as_str())).collect();
+        bodies.sort_unstable();
+        let mut bodies = bodies.into_iter();
+        let place = |found: &regex::Captures| format!("{}{}", bodies.next().unwrap(), &found[0][body(&found[0]).len()..]);
+        one.replace_all(&text, place).into_owned()
+    })
 }
 
 /// A mapping whose prefix nobody declares is refused where mappings are removed, and a
@@ -246,8 +273,8 @@ fn convert_to_owl_turtle() {
     assert_eq!(rc, 0, "stderr: {err}");
     assert!(out.contains("owl:Axiom"), "{out}");
     assert!(out.contains("owl:annotatedSource"), "{out}");
-    // Hydrated direct triple present in OWL mode.
-    assert!(out.contains("HP:0000010 skos:exactMatch MP:0000010"), "{out}");
+    // The statement each mapping makes, turned round, is one of the ontology's.
+    assert!(out.contains("MP:0000010 skos:exactMatch HP:0000010"), "{out}");
 }
 
 #[test]

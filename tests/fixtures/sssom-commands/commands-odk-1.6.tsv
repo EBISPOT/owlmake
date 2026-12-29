@@ -6,3 +6,33 @@ correlations	correlations clique.sssom.tsv
 correlations-transposed	correlations clique.sssom.tsv -t true -f predicate_id subject_category
 crosstab-transposed	crosstab clique.sssom.tsv -t true -f predicate_id subject_category
 reconcile-prefixes	reconcile-prefixes clique.sssom.tsv -p reconcile.yaml
+annotate-value	annotate header.sssom.tsv --mapping_set_version 2.0
+annotate-list	annotate header.sssom.tsv --creator_id orcid:7 --replace-multivalued true
+annotate-twice	annotate header.sssom.tsv --mapping_set_title one --mapping_set_title two
+convert-header	convert header.sssom.tsv
+convert-records	convert records.sssom.tsv
+convert-every-slot	convert every-slot.sssom.tsv
+parse-texts	parse texts.sssom.tsv
+sort-told	sort -k true --by-rows yes every-slot.sssom.tsv
+invert-to-prefix	invert no-identity.sssom.tsv --subject-prefix X --no-merge-inverted
+invert-by-map	invert no-identity.sssom.tsv --inverse-map inverse.yaml
+merge-two	merge predicates.sssom.tsv other.sssom.tsv
+merge-three	merge other.sssom.tsv predicates.sssom.tsv two.sssom.tsv
+merge-with-itself	merge header.sssom.tsv header.sssom.tsv
+merge-reconciled	merge confidences.sssom.tsv confidences.sssom.tsv --reconcile true
+merge-not-reconciled	merge confidences.sssom.tsv other.sssom.tsv -R false
+partition-clique	partition clique.sssom.tsv
+constant-convert	convert constant.sssom.tsv
+constant-merge	merge constant.sssom.tsv constant.sssom.tsv
+ttl-cells	convert cells.sssom.tsv -O ttl
+ttl-every-slot	convert every-slot.sssom.tsv -O ttl
+ttl-header	convert header.sssom.tsv -O ttl
+ttl-negated	convert negated.sssom.tsv -O ttl
+ttl-predicates	convert predicates.sssom.tsv -O ttl
+ttl-records	convert records.sssom.tsv -O ttl
+owl-cells	convert cells.sssom.tsv -O owl
+owl-header	convert header.sssom.tsv -O owl
+owl-predicates	convert predicates.sssom.tsv -O owl
+owl-records	convert records.sssom.tsv -O owl
+ttl-constant	convert constant.sssom.tsv -O ttl
+owl-confidences	convert confidences.sssom.tsv -O owl

@@ -28,9 +28,11 @@ pub mod io;
 pub mod owl;
 mod prefixes;
 pub mod release;
+mod schema;
 pub mod sssom_cli;
 pub mod table;
 mod text;
+pub mod turtle;
 pub mod typed;
 
 pub use cli::main;
@@ -186,11 +188,6 @@ pub fn slot_predicate(slot: &str) -> String {
         Some((_, uri)) => (*uri).to_string(),
         None => format!("sssom:{slot}"),
     }
-}
-
-/// Whether a slot's RDF object is a resource rather than a literal.
-pub fn is_uri_valued(slot: &str) -> bool {
-    is_entity_reference(slot) || URI_SLOTS.contains(&slot)
 }
 
 /// The slots whose range is a number. A missing cell of one of these is no value

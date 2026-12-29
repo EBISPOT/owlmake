@@ -649,8 +649,8 @@ pub fn sssom_convert(input: &str, from: &str, to: &str) -> Result<String> {
         "tsv" | "sssom" => io::write_table(&ms, '\t', false, false)?,
         "csv" => io::write_table(&ms, ',', false, false)?,
         "json" => io::to_json(&ms, false)?,
-        "ttl" | "turtle" => io::to_turtle(&ms, false)?,
-        "owl" => io::to_turtle(&ms, true)?,
+        "ttl" | "turtle" => crate::sssom::turtle::to_turtle(&ms, false)?,
+        "owl" => crate::sssom::turtle::to_turtle(&ms, true)?,
         other => return Err(Error::Unknown { param: "to", value: other.to_string() }),
     })
 }

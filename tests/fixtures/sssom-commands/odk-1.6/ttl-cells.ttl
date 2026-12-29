@@ -1,0 +1,61 @@
+@prefix X: <http://example.org/x_> .
+@prefix Y: <http://example.org/y_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix orcid: <https://orcid.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix pav: <http://purl.org/pav/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a sssom:MappingSet ;
+    dcterms:license "https://example.org/lic"^^xsd:anyURI ;
+    sssom:mapping_set_id "https://example.org/w"^^xsd:anyURI ;
+    sssom:mappings [ a owl:Axiom ;
+            pav:authoredBy orcid:1 ;
+            owl:annotatedProperty skos:closeMatch ;
+            owl:annotatedSource X:2 ;
+            owl:annotatedTarget Y:2 ;
+            sssom:confidence 5e-01 ;
+            sssom:mapping_justification semapv:UnspecifiedMatching ;
+            sssom:similarity_score 2e+00 ;
+            sssom:subject_label "two" ],
+        [ a owl:Axiom ;
+            pav:authoredBy orcid:1 ;
+            rdfs:comment " lead" ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:2 ;
+            owl:annotatedTarget Y:2 ;
+            sssom:confidence 9e-01 ;
+            sssom:mapping_justification semapv:UnspecifiedMatching ;
+            sssom:match_string "c" ;
+            sssom:object_label "it's" ;
+            sssom:similarity_score 1e-07 ;
+            sssom:subject_label "all quoted" ],
+        [ a owl:Axiom ;
+            pav:authoredBy orcid:1,
+                orcid:2 ;
+            rdfs:comment "x, y" ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:1 ;
+            owl:annotatedTarget Y:1 ;
+            sssom:confidence 1e+00 ;
+            sssom:mapping_justification semapv:UnspecifiedMatching ;
+            sssom:match_string "a",
+                "b" ;
+            sssom:object_label "plain" ;
+            sssom:similarity_score 5e-01 ;
+            sssom:subject_label "a \"quoted\" word" ],
+        [ a owl:Axiom ;
+            rdfs:comment "back\\slash" ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:10 ;
+            owl:annotatedTarget Y:2 ;
+            sssom:confidence 1.234568e-01 ;
+            sssom:mapping_justification semapv:UnspecifiedMatching ;
+            sssom:similarity_score 1e+01 ;
+            sssom:subject_label "ünï" ] .
+
+

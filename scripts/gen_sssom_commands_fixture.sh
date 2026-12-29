@@ -9,7 +9,8 @@
 #
 # The set a command makes has a random identifier where its input has none, which is
 # recorded as the one owlmake gives. `diff` writes its rows in the order of a hash with a
-# random seed: they are recorded sorted. Needs docker, for the images of the releases.
+# random seed: they are recorded sorted. So are the mappings of a set in Turtle, which are
+# in the order of random identifiers. Needs docker, for the images of the releases.
 #
 # tests/sssom.rs holds owlmake to them.
 set -euo pipefail
@@ -29,6 +30,7 @@ record() {
     local name="${1%%$'\t'*}" command="${1#*$'\t'}" to
     case "$name" in
         split-* | partition-*) mkdir "odk-$release/$name" && to="-d odk-$release/$name" ;;
+        ttl-* | owl-*) to="-o odk-$release/$name.ttl" ;;
         *) to="-o odk-$release/$name.tsv" ;;
     esac
     sssom $command $to < /dev/null 2> /tmp/"$name".log || { cat /tmp/"$name".log >&2; return 1; }
@@ -42,6 +44,16 @@ for file in "$into"/diff-*.tsv; do
     awk '/^#/ || !columns++ { print; fflush(); next } { print | "LC_ALL=C sort" }' "$file" > /tmp/sorted
     cat /tmp/sorted > "$file"
 done
+python3 - "$into"/*.ttl <<'IN_PYTHON'
+import re, sys
+for path in sys.argv[1:]:
+    text = open(path, encoding="utf-8").read()
+    # The mappings with no IRI: those a set lists, and those of an ontology.
+    for one in (r"\[ a owl:Axiom ;.*?(?= \](?:,\n| ;\n| \.\n))", r"(?m)^\[\] a owl:(?:Axiom|Ontology) ;.*?(?= \.\n\n)"):
+        ordered = iter(sorted(re.findall(one, text, re.S)))
+        text = re.sub(one, lambda _: next(ordered), text, flags=re.S)
+    open(path, "w", encoding="utf-8").write(text)
+IN_PYTHON
 chown -R "$owner" "$into"
 IN_IMAGE
 done
