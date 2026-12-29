@@ -7977,6 +7977,7 @@ fn transient_cases<'a>(
     halves: impl Iterator<Item = &'a OtherHalf>,
     made: &std::collections::BTreeSet<String>,
 ) -> Vec<crate::plan::TransientCase> {
+    use crate::plan::listing::{could_name_one, holds_stand_in};
     // What a run under more values does is said over what one under fewer of them does.
     let mut halves: Vec<&OtherHalf> = halves.collect();
     halves.sort_by_key(|half| half.values.len());
@@ -7995,8 +7996,17 @@ fn transient_cases<'a>(
         let differs = |name: &&String| {
             alt.rule_for(name).is_some() && half.leaves(name) == said.contains(name)
         };
-        let (targets, kept): (Vec<&String>, Vec<&String>) =
+        let (targets, mut kept): (Vec<&String>, Vec<&String>) =
             made.iter().filter(differs).partition(|name| !said.contains(name));
+        // A file may be made by its own name and for being one a pattern names. One the run
+        // keeps by either stays, so what may be another name of one it does not is said too.
+        let may_be_one_of = |name: &&String| {
+            let one_file = |target: &&String| {
+                (holds_stand_in(target) || holds_stand_in(name)) && could_name_one(target, name)
+            };
+            !said.contains(name) && !targets.contains(name) && targets.iter().any(one_file) && half.leaves(name)
+        };
+        kept.extend(made.iter().filter(may_be_one_of));
         if !(targets.is_empty() && kept.is_empty()) {
             let owned = |names: Vec<&String>| names.into_iter().cloned().collect();
             cases.push(crate::plan::TransientCase { of: half.this_value(), targets: owned(targets), kept: owned(kept) });

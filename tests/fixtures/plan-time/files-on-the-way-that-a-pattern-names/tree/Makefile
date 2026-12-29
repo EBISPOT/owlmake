@@ -1,6 +1,6 @@
 # Of the files on the way to out.txt, `one.y` stays for being one a pattern says, and `one.x`
 # for being one a pattern names among prerequisites. `one.v` stays where IMP is on, since a
-# line names it there.
+# line names it there. The other line inside the conditional keeps nothing more.
 IMP = true
 
 out.txt: one.z
@@ -14,6 +14,8 @@ listed.txt: $(patsubst %.w,%.x,$(wildcard *.w))
 ifeq ($(IMP),true)
 named.txt: one.v
 	cp $< $@
+
+.PRECIOUS: one.y
 endif
 
 %.z: %.v

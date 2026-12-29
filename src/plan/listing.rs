@@ -451,9 +451,9 @@ pub fn as_one_unit(words: &[&str]) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Whether two words that each hold a stand-in could be one name: neither
+/// Whether two words, one of which holds a stand-in or both, could be one name: neither
 /// opens nor closes with text the other does not.
-fn could_name_one(a: &str, b: &str) -> bool {
+pub fn could_name_one(a: &str, b: &str) -> bool {
     let plain = |p: &str| p.strip_prefix("./").unwrap_or(p).to_string();
     let ((a_opens, a_closes), (b_opens, b_closes)) = (literal_ends(a), literal_ends(b));
     let (a_opens, b_opens) = (plain(a_opens), plain(b_opens));
