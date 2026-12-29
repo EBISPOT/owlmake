@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Record the order in which ROBOT and OWLTools write what a document holds, and where in the
 # document: the values of a data range, the pairs of an equivalence, the declarations an
-# ontology that imports others needs, annotations of annotations, anonymous individuals.
+# ontology that imports others needs, annotations of annotations, anonymous individuals, the
+# atoms of a rule, equivalences that state a pair in common.
 #
 #   scripts/gen_written_order_fixture.sh
 #
@@ -49,10 +50,14 @@ by_robot annotated-chains.ofn owl ttl
 by_robot general-classes.ofn omn
 by_robot importing-kinds.ofn owl ttl
 by_robot diamond-root.ofn owx ofn
+by_robot rule-atoms.ofn owl ttl
+by_robot shared-pairs.ofn owl ttl
 by_owltools prefixes-alone.ofn ofn
 by_owltools annotated-chains.ofn owl ttl
 by_owltools annotated-annotations.ofn owl ttl
 by_owltools anonymous-individuals.ofn owl ttl
 by_owltools general-classes.ofn omn
+by_owltools rule-atoms.ofn owl ttl
+by_owltools shared-pairs.ofn owl ttl
 chown -R "$(stat -c %u:%g .)" robot owltools
 IN_IMAGE
