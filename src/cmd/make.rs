@@ -304,14 +304,13 @@ fn mirror_targets(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
     };
     let exists = |file: &str| repo.dir.join(file).exists();
     let can_be_had = |need: &String| {
-        let need = build::mirror_input_path(need);
-        exists(&need)
-            || plan_target(plan, &need)
-            || plan.is_phony(&need)
-            || is_pattern_product(plan, &need)
-            || mirror_target_id(plan, &need).is_some()
-            || build::image::is_served(&need)
-            || build::image::is_left_out(&need)
+        exists(need)
+            || plan_target(plan, need)
+            || plan.is_phony(need)
+            || is_pattern_product(plan, need)
+            || mirror_target_id(plan, need).is_some()
+            || build::image::is_served(need)
+            || build::image::is_left_out(need)
     };
     let has_a_rule = |id: &str| {
         let made = |i: &crate::plan::ImportPlan| {

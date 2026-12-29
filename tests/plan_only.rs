@@ -7433,11 +7433,12 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
         .split("- target: ")
         .find(|t| t.starts_with("src/ontology/tmp/q_sub.ttl\n"))
         .unwrap_or_else(|| panic!("the file the mirror merges is not a target of the plan:\n{plan_text}"));
-    let url = format!("url: http://127.0.0.1:{port}/sparql/");
+    let endpoint = format!("ENDPOINT: {{default: http://127.0.0.1:{port}/sparql/,");
+    assert!(plan_text.contains(&endpoint), "the address a run may give is not the endpoint's:\n{plan_text}");
     for expected in [
         "  needs: [src/ontology/tmp/q_sub.sparql]\n",
         "op: fetch",
-        url.as_str(),
+        "url: '{param:ENDPOINT}'",
         "accept:text/turtle",
         "- command: tr '\\n' ' ' < tmp/q_sub.sparql | sed 's/\\#/\\\\#/g'\n",
         "as_assignment: {before: nothing, after: nothing}\n",
@@ -7763,6 +7764,71 @@ fn serve_there_or_404() -> u16 {
         }
     });
     port
+}
+
+/// A variable the build configuration assigns and only recipes read is a run's to give
+/// where it is the address of a download or the file one is written to, with the quotes
+/// the value brings, and where it is the one name a rule needs: `make
+/// TABLE_URL='"http://…"' TABLE=terms.tsv sync merge`. A run that gives none has the
+/// configuration's.
+#[test]
+fn a_plan_only_repo_takes_the_address_of_a_download_and_the_one_file_a_rule_needs() {
+    let root = scratch("named_download");
+    let port = serve_there_or_404();
+    let u = format!("http://127.0.0.1:{port}");
+    write(
+        &root.join("Makefile"),
+        &[
+            format!("TABLE_URL = \"{u}/gone?gid=0&output=tsv\""),
+            format!("PLAIN_URL = {u}/gone"),
+            "TABLE = NOFILE".into(),
+            "all: table.tsv plain.tsv quoted.tsv".into(),
+            "table.tsv:".into(),
+            "\twget $(TABLE_URL) -O $@".into(),
+            "plain.tsv:".into(),
+            "\tcurl -sSL $(PLAIN_URL) -o $@".into(),
+            "quoted.tsv:".into(),
+            "\twget \"$(PLAIN_URL)\" -O $@".into(),
+            "sync:".into(),
+            "\twget $(TABLE_URL) -O $(TABLE)".into(),
+            "merge: $(TABLE)".into(),
+            "\tcat $< >> merged.txt".into(),
+            "".into(),
+        ]
+        .join("\n"),
+    );
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", log(&out));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+
+    for target in ["table.tsv", "plain.tsv", "quoted.tsv", "sync"] {
+        let out = om(&[target]);
+        assert!(!out.status.success(), "`{target}` got the configuration's address, which answers 404:\n{}", log(&out));
+        assert!(!root.join(target).exists() && !root.join("NOFILE").exists(), "`{target}` left a file");
+    }
+    let out = om(&["merge"]);
+    assert!(!out.status.success() && log(&out).contains("NOFILE"), "{}", log(&out));
+
+    let table_url = format!("TABLE_URL=\"{u}/there?gid=0&output=tsv\"");
+    let plain_url = format!("PLAIN_URL={u}/there");
+    let out = om(&["all", &table_url, &plain_url]);
+    assert!(out.status.success(), "{}", log(&out));
+    for target in ["table.tsv", "plain.tsv", "quoted.tsv"] {
+        assert_eq!(std::fs::read_to_string(root.join(target)).unwrap(), "there\n", "{target}");
+        std::fs::remove_file(root.join(target)).unwrap();
+    }
+    // An address a run gives in quotes, where the configuration's has none.
+    let out = om(&["plain.tsv", &format!("PLAIN_URL=\"{u}/there?gid=0&output=tsv\"")]);
+    assert!(out.status.success(), "{}", log(&out));
+    assert_eq!(std::fs::read_to_string(root.join("plain.tsv")).unwrap(), "there\n");
+    let out = om(&["sync", "merge", &table_url, "TABLE=terms.tsv"]);
+    assert!(out.status.success(), "{}", log(&out));
+    assert_eq!(std::fs::read_to_string(root.join("merged.txt")).unwrap(), "there\n");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A download that gets an HTTP error fails its target and leaves no file a
@@ -8986,7 +9052,8 @@ fn a_target_made_from_the_definitions_has_them_brought_up_to_date_first() {
 /// What each run makes, and which of three terms the list then holds, is what
 /// GNU Make 4.3 did with the generated Makefile and these files, with the tools
 /// of `obolibrary/odkfull:v1.7`. The last two are given an option of owlmake's own,
-/// `--rebuild patterns`, which makes again what the goal needs of the patterns.
+/// `--rebuild patterns`, which makes again what the goal needs of the patterns. The
+/// terms of the kept definitions are in the order ROBOT 1.9.11 gives them.
 #[test]
 fn the_pattern_terms_of_the_import_seed_are_made_by_the_rule_of_the_run() {
     let root = scratch("seed_pattern_terms");
@@ -9006,7 +9073,10 @@ fn the_pattern_terms_of_the_import_seed_are_made_by_the_rule_of_the_run() {
     write(
         &root.join("src/patterns/definitions.owl"),
         "Ontology(<http://purl.obolibrary.org/obo/pats/patterns/definitions.owl>\n\
-         Declaration(Class(<http://purl.obolibrary.org/obo/CL_7777777>))\n)\n",
+         <http://purl.obolibrary.org/obo/pats/releases/2026-10-05/patterns/definitions.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/CL_7777777>))\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/CL_7777778>))\n\
+         SubClassOf(<http://purl.obolibrary.org/obo/CL_7777777> <http://purl.obolibrary.org/obo/CL_7777778>)\n)\n",
     );
     write(
         &ont.join("imports/ro_import.owl"),
@@ -9099,6 +9169,18 @@ fn the_pattern_terms_of_the_import_seed_are_made_by_the_rule_of_the_run() {
         };
         let how = format!("run {}, `om make {}`", step + 1, args.join(" "));
         assert_eq!(files.iter().filter(new).map(|f| f.0).collect::<String>(), made, "made by {how}:\n{said}");
+        if step == 2 {
+            let listed = std::fs::read_to_string(ont.join("tmp/all_pattern_terms.txt")).unwrap();
+            let terms = [
+                "http://www.w3.org/2002/07/owl#Class",
+                "http://purl.obolibrary.org/obo/pats/releases/2026-10-05/patterns/definitions.owl",
+                "http://www.w3.org/2002/07/owl#Ontology",
+                "http://purl.obolibrary.org/obo/CL_7777778",
+                "http://purl.obolibrary.org/obo/pats/patterns/definitions.owl",
+                "http://purl.obolibrary.org/obo/CL_7777777",
+            ];
+            assert_eq!(listed, format!("term\r\n{}\r\n", terms.join("\r\n")));
+        }
         for list in ["tmp/all_pattern_terms.txt", seed] {
             if held.is_empty() {
                 assert!(!ont.join(list).exists(), "{list} was made by {how}:\n{said}");
@@ -10810,9 +10892,10 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     om(&["--plan-only", "--regenerate"]);
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(!plan.contains("planner") && !plan.contains("frozen"), "the plan holds a login:\n{plan}");
-    // A step that reads the file says when, and a shell line says it itself.
+    // A step that reads the file says when, and a shell line says it itself. Where a run
+    // may give the address, wget's step says what it does over HTTP.
     for step in [
-        "dst: wget.obo, netrc: when_asked}",
+        "dst: wget.obo, coding: identity, server_time: true, netrc: when_asked}",
         "dst: curl-netrc.obo, netrc: sent}",
         "dst: http-netrc.txt, netrc: sent}",
         "dst: curl.obo}",

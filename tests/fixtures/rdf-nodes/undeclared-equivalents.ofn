@@ -1,0 +1,73 @@
+Prefix(:=<http://example.org/undeclared-equivalents#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/undeclared-equivalents>
+
+Declaration(Class(ex:a1))
+Declaration(Class(ex:a2))
+Declaration(Class(ex:b1))
+Declaration(Class(ex:b2))
+Declaration(Class(ex:c1))
+Declaration(Class(ex:c2))
+Declaration(Class(ex:d1))
+Declaration(Class(ex:d2))
+Declaration(Class(ex:h1))
+Declaration(ObjectProperty(ex:c1))
+Declaration(ObjectProperty(ex:e1))
+Declaration(ObjectProperty(ex:e2))
+Declaration(DataProperty(ex:f1))
+Declaration(DataProperty(ex:f2))
+Declaration(NamedIndividual(ex:d1))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:e1 (ex:e1)
+
+EquivalentObjectProperties(ex:e1 ex:e2)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:f1 (ex:f1)
+
+DisjointDataProperties(ex:f1 ex:f2)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:a1 (ex:a1)
+
+EquivalentClasses(ex:a1 ex:a2)
+
+# Class: ex:b1 (ex:b1)
+
+EquivalentClasses(Annotation(rdfs:comment "b") ex:b1 ex:b2)
+
+# Class: ex:c1 (ex:c1)
+
+EquivalentClasses(ex:c1 ex:c2)
+
+# Class: ex:d1 (ex:d1)
+
+EquivalentClasses(ex:d1 ex:d2)
+
+# Class: ex:h1 (ex:h1)
+
+
+
+
+
+)

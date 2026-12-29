@@ -1,0 +1,47 @@
+Prefix(:=<http://example.org/beside.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+
+Ontology(<http://example.org/beside.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/D>))
+Declaration(AnnotationProperty(oboInOwl:is_inferred))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+SubClassOf(Annotation(oboInOwl:is_inferred "false"^^xsd:boolean) <http://example.org/A> <http://example.org/B>)
+SubClassOf(Annotation(oboInOwl:is_inferred "true") <http://example.org/A> <http://example.org/B>)
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+SubClassOf(Annotation(oboInOwl:is_inferred "true") <http://example.org/B> <http://example.org/C>)
+SubClassOf(Annotation(oboInOwl:is_inferred "false"^^xsd:boolean) <http://example.org/B> <http://example.org/C>)
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+SubClassOf(Annotation(oboInOwl:is_inferred <http://example.org/c>) <http://example.org/C> <http://example.org/D>)
+SubClassOf(Annotation(oboInOwl:is_inferred "a") <http://example.org/C> <http://example.org/D>)
+SubClassOf(Annotation(oboInOwl:is_inferred "b"@en) <http://example.org/C> <http://example.org/D>)
+SubClassOf(Annotation(oboInOwl:is_inferred "d"^^xsd:anyURI) <http://example.org/C> <http://example.org/D>)
+SubClassOf(Annotation(oboInOwl:is_inferred "5"^^xsd:integer) <http://example.org/C> <http://example.org/D>)
+SubClassOf(Annotation(oboInOwl:is_inferred "true") <http://example.org/C> <http://example.org/D>)
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+SubClassOf(Annotation(oboInOwl:is_inferred "true") <http://example.org/D> owl:Thing)
+
+
+)

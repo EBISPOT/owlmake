@@ -22,6 +22,7 @@ use horned_owl::ontology::set::SetOntology;
 
 use crate::io::entities::Kind;
 use crate::io::natural_order::{iri_cmp, NaturalOrder};
+use crate::io::prefix_names::StandIns;
 use crate::model::{Model, Onto};
 
 // === Reader ==============================================================
@@ -34,7 +35,43 @@ use crate::model::{Model, Onto};
 pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let mut text = String::new();
     reader.read_to_string(&mut text)?;
-    let text = with_typed_facets(&with_every_prefix_first(&text));
+    let text = with_every_prefix_first(&text);
+    let Some((text, names)) = renamed(&text) else { return load_named(&text, cfg) };
+    let mut model = load_named(&text, cfg).map_err(|e| anyhow::anyhow!(names.said(&e.to_string())))?;
+    model.prefixes = names.declared(&model.prefixes);
+    model.rdf_prefixes = declared(&model.prefixes);
+    Ok(model)
+}
+
+/// The prefixes of a document, in the order it declares them.
+fn declared(prefixes: &horned_owl::curie::PrefixMapping) -> Vec<(String, String)> {
+    prefixes.mappings().map(|(p, ns)| (p.clone(), ns.clone())).collect()
+}
+
+/// `text` with what stands for each name it declares a prefix by that the parser does not
+/// take, or `None` where it takes them all.
+fn renamed(text: &str) -> Option<(String, StandIns)> {
+    let tokens = tokens(text);
+    let words = || tokens.iter().filter(|(token, ..)| *token == Token::Word).map(|&(_, from, to)| (from, &text[from..to]));
+    let of_prefixes = words().zip(words().skip(1)).filter(|((_, word), _)| word.eq_ignore_ascii_case("Prefix:"));
+    let names = StandIns::of(text, of_prefixes.filter_map(|(_, (_, name))| name.strip_suffix(':')))?;
+    let mut renamed = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (from, word) in words() {
+        if let Some((len, stand_in)) = names.of_word(word) {
+            renamed.push_str(&text[copied..from]);
+            renamed.push_str(stand_in);
+            copied = from + len;
+        }
+    }
+    renamed.push_str(&text[copied..]);
+    Some((renamed, names))
+}
+
+/// Load the document `text`, every prefix of which is declared at its start by a name the
+/// parser takes.
+fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
+    let text = with_typed_facets(text);
     // The imports stand ahead of every node id, so what they hold is numbered
     // first. The header's imports are a set, read in the order a hash set of
     // their IRIs holds them.
@@ -49,11 +86,10 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
         horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
     let ont = give_bare_classes(ont.into_ontology(), &prefixes)?;
-    let declared: Vec<(String, String)> = prefixes.mappings().map(|(p, ns)| (p.clone(), ns.clone())).collect();
     let mut model = Model::from_parts(normalise(ont), prefixes);
     // The document's `Prefix:` declarations are its format prefixes, which a
     // write in another format carries over.
-    model.rdf_prefixes = declared;
+    model.rdf_prefixes = declared(&model.prefixes);
     refuse_undeclared(&model, &text, &imported)?;
     Ok(model)
 }

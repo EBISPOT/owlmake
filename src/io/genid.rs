@@ -569,6 +569,9 @@ pub struct Genids {
     pub anon_home_kind: HashMap<u64, Kind>,
     /// The axioms of `anon_home`, in the order they were numbered.
     pub anon_order: Vec<u64>,
+    /// The place of each axiom of `anon_home`, and of each other sameness and difference of
+    /// individuals, among those the pass has numbered, by its `axiom_identity`.
+    pub places: HashMap<u64, usize>,
     /// The node of each anonymous individual.
     pub anon_ids: HashMap<String, u64>,
     /// For each axiom that names an anonymous individual (by
@@ -2784,6 +2787,11 @@ impl Genids {
             self.anon_home_kind.extend(self.cur_kind.map(|kind| (key, kind)));
             self.anon_order.push(key);
         }
+        let identifies = matches!(&ac.component, Component::SameIndividual(_) | Component::DifferentIndividuals(_));
+        if let Some(axiom) = anon_key.or_else(|| identifies.then(|| axiom_identity(ac))) {
+            let next = self.places.len();
+            self.places.entry(axiom).or_insert(next);
+        }
         // An axiom reached from an annotation is numbered inside the axiom
         // that annotation is on, which goes on after it.
         let outer = std::mem::replace(&mut self.cur_anon_axiom, anon_key);
@@ -3662,7 +3670,7 @@ impl Genids {
                 if let Some(axiom) = chain {
                     let place = firsts.iter().position(|first| *first == a).unwrap_or(0);
                     self.chain_reif.entry((axiom, place)).or_insert(rid);
-                } else if let (Individual::Named(_), Individual::Named(o)) = (a, b) {
+                } else if let (None, Individual::Named(_), Individual::Named(o)) = (self.cur_anon_axiom, a, b) {
                     let sig = format!("{pred}\u{1}R\u{1}{}", crate::io::owlrdf::esc_attr(o.0.as_ref()));
                     self.reif.entry(self.cur_owner.clone()).or_default().push((sig, rid));
                 }
