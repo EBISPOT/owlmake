@@ -1,0 +1,30 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:equivalent-kinds a owl:Ontology .
+
+# What is equivalent to a datatype is one, whatever the document has it as.
+ex:a1 owl:equivalentClass ex:a2 .
+ex:a2 a rdfs:Datatype .
+ex:b1 a owl:Class ; owl:equivalentClass ex:b2 .
+ex:b2 a rdfs:Datatype .
+ex:c1 a owl:Class , owl:NamedIndividual ; owl:equivalentClass xsd:string .
+[] a owl:Axiom ;
+  owl:annotatedSource ex:c1 ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget xsd:string ;
+  rdfs:comment "c" .
+ex:d1 a owl:ObjectProperty ; owl:equivalentClass ex:d2 .
+ex:d2 a rdfs:Datatype .
+
+# And what is equivalent to a class is a class.
+ex:e1 a owl:ObjectProperty ; owl:equivalentClass ex:e2 .
+ex:e2 a owl:Class .
+ex:f1 a owl:NamedIndividual ; owl:equivalentClass ex:f2 .
+ex:f2 a owl:Class .
+ex:g1 a owl:AnnotationProperty ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:e1 ; owl:someValuesFrom ex:e2 ] .
+
+# One is both.
+ex:h1 a owl:Class ; owl:equivalentClass ex:h2 , ex:h3 .
+ex:h2 a rdfs:Datatype .
+ex:h3 a owl:Class .
