@@ -12,7 +12,7 @@
 
 
 # Fingerprint of the configuration file when this Makefile was last generated
-CONFIG_HASH               = fcf62458805d8dd66eefbb7f6656bc2df38f8f042b437c369b10f95912427722
+CONFIG_HASH               = 16ada882a4116ea284595ef43da9d6c5143d8fd2e83202ba7e3aa38e24e1c9bf
 
 # ----------------------------------------
 # Common variables
@@ -296,23 +296,70 @@ endif
 # Imports
 # ----------------------------------------
 
-IMPORTS =
+IMPORTS = ro
 
 # Mirrors
 # ----------------------------------------
 
 ifeq ($(MIR),true)
+## ONTOLOGY: ro
+.PHONY: download-mirror-ro
+download-mirror-ro: | $(TMPDIR)
+	odk-helper download --output $(TMPDIR)/$@.owl \
+	                    --reference $(MIRRORDIR)/ro.owl \
+	                    --max-retry 4 \
+	                    $(OBOBASE)/ro.owl
+
+$(MIRRORDIR)/ro.owl: download-mirror-ro
+	@if [ -f $(TMPDIR)/download-mirror-ro.owl ]; then \
+	        $(ROBOT) convert --input $(TMPDIR)/download-mirror-ro.owl \
+	                         --format ofn --output $@ ; \
+	fi
+.PRECIOUS: $(MIRRORDIR)/ro.owl
+
 endif # MIR=true
+
+# Imports seeding system
+# ----------------------------------------
+
+# All entities referenced from the -edit file and any component
+PRESEED                 = $(TMPDIR)/pre_seed.txt
+# All entities to import in addition to defined in the individual _terms.txt files
+IMPORTSEED              = $(TMPDIR)/seed.txt
+T_IMPORTSEED            = --term-file $(IMPORTSEED)
+
+$(PRESEED): $(SRCMERGED) | $(TMPDIR)
+	$(ROBOT) query --input $< --format --csv \
+	               --query $(SPARQLDIR)/terms.sparql $@
+
+$(IMPORTSEED): $(PRESEED) | $(TMPDIR)
+	cat $^ | sort | uniq > $@
 
 # Import modules
 # ----------------------------------------
 
-IMPORT_ROOTS          = 
+IMPORT_ROOTS          = $(IMPORTDIR)/ro_import
 IMPORT_FILES          = $(foreach r, $(IMPORT_ROOTS), $(r).owl)
 
 ifeq ($(IMP),true)
 
-## Default module type ()
+ANNOTATION_PROPERTIES = rdfs:label IAO:0000115 OMO:0002000
+## Default module type (slme)
+$(IMPORTDIR)/%_import.owl: $(MIRRORDIR)/%.owl $(IMPORTDIR)/%_terms.txt \
+                           $(IMPORTSEED) | all_robot_plugins
+	$(ROBOT) annotate --input $< --remove-annotations \
+	         odk:normalize --add-source true \
+	         extract --term-file $(IMPORTDIR)/$*_terms.txt $(T_IMPORTSEED) \
+	                 --force true --copy-ontology-annotations true \
+	                 --individuals include --method BOT \
+	         remove $(foreach p, $(ANNOTATION_PROPERTIES), --term $(p)) \
+	                --term-file $(IMPORTDIR)/$*_terms.txt $(T_IMPORTSEED) \
+	                --select complement --select annotation-properties \
+	         odk:normalize --base-iri http://purl.obolibrary.org/obo \
+	                       --subset-decls true --synonym-decls true \
+	         repair --merge-axiom-annotations true \
+	         $(ANNOTATE_CONVERT_FILE)
+
 .PRECIOUS: $(IMPORTDIR)/%_import.owl
 
 endif # IMP=true
@@ -376,7 +423,7 @@ $(ONT).owl: $(ONT)-full.owl
 
 # Base: A version of the ontology in which axioms outside of the
 # ontology's namespace(s) are forcibly removed.
-$(ONT)-base.owl: $(EDIT_PREPROCESSED)
+$(ONT)-base.owl: $(EDIT_PREPROCESSED) $(IMPORT_FILES)
 	$(ROBOT_RELEASE_IMPORT_MODE) \
 	         reason --reasoner $(REASONER) \
 	                --equivalent-classes-allowed asserted-only \
@@ -393,7 +440,7 @@ $(ONT)-base.owl: $(EDIT_PREPROCESSED)
 	                  --output $@
 
 # Full: The full artefacts with imports merged, reasoned.
-$(ONT)-full.owl: $(EDIT_PREPROCESSED)
+$(ONT)-full.owl: $(EDIT_PREPROCESSED) $(IMPORT_FILES)
 	$(ROBOT_RELEASE_IMPORT_MODE) \
 	         reason --reasoner $(REASONER) \
 	                --equivalent-classes-allowed asserted-only \
@@ -429,6 +476,7 @@ $(ONT)-base.obo: $(ONT)-base.owl
 # ----------------------------------------
 
 ASSETS          = $(MAIN_FILES) \
+                  $(IMPORT_FILES) \
                   $(REPORT_FILES)
 
 # All the files that are part of a release (excepted mappings).
@@ -600,6 +648,18 @@ Core commands:
 * help:			Print ODK Usage information.
 * public_release:	Uploads the release file to a release management system, such as GitHub
 			releases. Must be configured.
+
+Imports management:
+* refresh-imports:			Refresh all imports and mirrors.
+* recreate-components:			Recreate all components.
+* no-mirror-refresh-imports:		Refresh all imports without downloading mirrors.
+* refresh-imports-excluding-large:	Refresh all imports and mirrors, but skipping the ones labelled
+					as 'is_large'.
+* refresh-%:				Refresh a single import
+					(i.e. refresh-go will refresh 'imports/go_import.owl').
+* no-mirror-refresh-%:			Refresh a single import without updating the mirror
+					(i.e. refresh-go will refresh 'imports/go_import.owl').
+* $(MIRRORDIR)/%.owl:				Refresh a single mirror.
 
 Editor utilities:
 * validate_idranges:	Make sure your ID ranges file is formatted correctly.

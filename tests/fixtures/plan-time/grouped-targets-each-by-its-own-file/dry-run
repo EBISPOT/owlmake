@@ -1,0 +1,38 @@
+exit 0
+make a.txt e.txt
+echo d > d.txt
+echo made d.txt >> runs.txt
+echo "a run for a.txt, made from c.txt" >> runs.txt
+echo a > a.txt; echo b > b.txt
+echo "one run for two" >> runs.txt
+echo e > e.txt; echo f > f.txt
+echo "# one of each two is gone" >> runs.txt
+rm b.txt f.txt
+make a.txt e.txt
+echo d > d.txt
+echo made d.txt >> runs.txt
+echo "a run for a.txt, made from c.txt" >> runs.txt
+echo a > a.txt; echo b > b.txt
+echo "one run for two" >> runs.txt
+echo e > e.txt; echo f > f.txt
+make a.txt b.txt
+echo d > d.txt
+echo made d.txt >> runs.txt
+echo "a run for a.txt, made from c.txt" >> runs.txt
+echo a > a.txt; echo b > b.txt
+make e.txt f.txt
+echo d > d.txt
+echo made d.txt >> runs.txt
+echo "a run for a.txt, made from c.txt" >> runs.txt
+echo a > a.txt; echo b > b.txt
+echo "one run for two" >> runs.txt
+echo e > e.txt; echo f > f.txt
+echo "# all of them again" >> runs.txt
+make -B e.txt f.txt b.txt a.txt
+echo d > d.txt
+echo made d.txt >> runs.txt
+echo "a run for a.txt, made from c.txt" >> runs.txt
+echo a > a.txt; echo b > b.txt
+echo "one run for two" >> runs.txt
+echo e > e.txt; echo f > f.txt
+cat runs.txt > out.txt

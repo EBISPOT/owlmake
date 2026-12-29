@@ -14,3 +14,10 @@ jars.txt: tools/x.jar | $(ROBOT_PLUGINS_DIRECTORY)/own.jar $(ROBOT_PLUGINS_DIREC
 
 wanting.txt: gone.jar
 	cp $< $@
+
+# The download of a mirror, by the name either release gives it, which waits for the plugins.
+.PHONY: mirror-ro download-mirror-ro
+mirror-ro download-mirror-ro: | $(TMPDIR) all_robot_plugins $(ROBOT_PLUGINS_DIRECTORY)/odk.jar
+	cp tools/ro.owl $(TMPDIR)/$@.owl
+
+$(MIRRORDIR)/ro.owl: | all_robot_plugins $(ROBOT_PLUGINS_DIRECTORY)/odk.jar

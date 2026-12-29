@@ -621,6 +621,7 @@ fn a_jar_a_repository_has_a_rule_for_is_a_target_of_its_build() {
         let ont = root.join("src/ontology");
         std::fs::create_dir_all(ont.join("tools")).unwrap();
         std::fs::write(ont.join("tools/x.txt"), "x\n").unwrap();
+        std::fs::write(ont.join("tools/ro.owl"), "Ontology(<http://example.org/ro.owl>)\n").unwrap();
         let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
         assert!(out.status.success(), "{release}: {said}");
         remove_build_files(&root);
@@ -629,6 +630,9 @@ fn a_jar_a_repository_has_a_rule_for_is_a_target_of_its_build() {
         assert!(out.status.success(), "{release}: {said}");
         assert_eq!(std::fs::read_to_string(ont.join("jars.txt")).unwrap(), "x\nown\n", "{release}");
         assert!(ont.join("tmp/plugins/own.jar").exists() && !ont.join("tmp/plugins/odk.jar").exists(), "{release}");
+        // A mirror waits for no plugin either.
+        let (out, said) = om_in(&root, &["make", "mirror/ro.owl"]);
+        assert!(out.status.success() && ont.join("mirror/ro.owl").exists(), "{release}: {said}");
 
         for (target, why) in [
             ("wanting.txt", "no rule to make target `gone.jar`, needed by `wanting.txt`"),
@@ -2932,7 +2936,7 @@ fn differences_under(
         let off = |flag: &str| given.get(flag) == Some(&false);
         let groups: Vec<String> =
             plan.refresh_groups.iter().filter(|g| off(&g.flag)).map(|g| g.name.clone()).collect();
-        let without = owlmake::build::ruleless(&plan, off("MIR"), off("IMP"), false, &groups);
+        let without = owlmake::build::ruleless(&plan, off("MIR"), false, off("IMP"), false, &groups);
         let made = |a: &&ArtefactPlan| !a.missing_rule && !without.contains(&a.target);
         let how = |a: &ArtefactPlan| {
             let spec = owlmake::spec::ArtefactSpec::from_plan(a);

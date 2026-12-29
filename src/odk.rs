@@ -284,6 +284,7 @@ fn parse_configuration_under(
     // against the process cwd.
     make.base_dir = Some(dir.to_path_buf());
     make.refuse_files_not_read();
+    make.refuse_a_search_by_vpath();
     if under.flags.is_empty() {
         make.take_switches_of_another_half();
     }
@@ -520,6 +521,7 @@ fn configuration_under(
         }
     }
     make.refuse_files_not_read();
+    make.refuse_a_search_by_vpath();
     if under.flags.is_empty() {
         make.take_switches_of_another_half();
     }
