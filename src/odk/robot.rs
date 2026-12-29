@@ -553,10 +553,9 @@ pub(crate) fn parse_recipe_line(line: &str, robot_prefix: &str) -> Vec<Step> {
 
 /// The step that hands a line of a recipe to its shell whole.
 pub(crate) fn whole_line(line: &str) -> Step {
-    match recipe_prefix(line) {
-        (command, true) => Step::MayFail(vec![shell_step(command.trim_end().to_string())]),
-        (_, false) => shell_step(line.trim().to_string()),
-    }
+    let (command, may_fail) = recipe_prefix(line);
+    let step = shell_step(command.trim_end().to_string());
+    if may_fail { Step::MayFail(vec![step]) } else { step }
 }
 
 /// Whether the steps [`parse_recipe_line`] reads `line` as go on past a command of it
@@ -950,7 +949,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             // reports/x.txt -B`. Exactly the `robot`→om rewrite, for the other tool a
             // recipe can invoke.
             let args = make_args(&toks[1..]);
-            steps.push(Step::OwlmakeCli { name: "make".to_string(), args, environment });
+            steps.push(Step::OwlmakeCli { name: "make".to_string(), args, environment, not_started_in_dry_run: false });
         } else if only_prints(&toks) {
             steps.push(Step::Inert(sub.to_string()));
         } else {
@@ -1949,7 +1948,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 add_annotation_iri: all("--add-annotation-iri"),
             })),
             "create-species-subset" => {
-                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
+                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new(), not_started_in_dry_run: false }
             }
             // `kgcl:mint` is a pipeline op rather than a CLI re-invocation: EFO's
             // `allocate-definitive-ids` chains it into `convert`, so it has to
@@ -1967,7 +1966,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // its own output — a command that THREADS a model (`mint`) must be a
             // real op instead, or the chain it sits in loses the model.
             name if TERMINAL_COMMANDS.contains(&name) => {
-                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
+                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new(), not_started_in_dry_run: false }
             }
             _ => Step::UnsupportedSubcommand(name.to_string()),
         };
@@ -1988,7 +1987,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         }
         // It reads the ontology it is given and hands on another, which the commands
         // after it work on.
-        "extract-orcids" => Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() },
+        "extract-orcids" => Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new(), not_started_in_dry_run: false },
         "merge-equivalent-sets" => Step::Op(Op::MergeEquivalentSets {
             iri_priority: all2("-s", "--iri-priority"),
             label_priority: all2("-l", "--label-priority"),
@@ -2285,7 +2284,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             if refusal.borrow().is_none() && (creates || given("--tdb-directory")) {
                 // The folder of a dataset is the command's own to make, to read and to
                 // remove.
-                break 'query Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() };
+                break 'query Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new(), not_started_in_dry_run: false };
             }
             let (use_graphs, tdb) = if switch("--tdb", true, false) == Some(true) {
                 switch("--keep-tdb-mappings", false, false);
@@ -2329,7 +2328,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // the ontology untouched — so dispatching a fresh `om` subcommand IS the
         // operation, and no model has to thread through.
         name if TERMINAL_COMMANDS.contains(&name) => {
-            Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
+            Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new(), not_started_in_dry_run: false }
         }
         other => Step::UnsupportedSubcommand(other.to_string()),
     };

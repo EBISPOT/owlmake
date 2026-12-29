@@ -2382,6 +2382,11 @@ pub enum StepSpec {
         command: CliCommand,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
+        /// Of a `make`: a run that only says what it would do (`om make -n`) prints the
+        /// command and does not start it. Any other make is started there, to say what it
+        /// would do in its turn.
+        #[serde(default, skip_serializing_if = "is_false")]
+        not_started_in_dry_run: bool,
     },
 }
 
@@ -4096,12 +4101,13 @@ impl StepSpec {
                 side_effect_only: *side_effect_only,
                 stdout_file: stdout_file.clone(),
             },
-            Step::OwlmakeCli { name, args, environment } => {
+            Step::OwlmakeCli { name, args, environment, not_started_in_dry_run } => {
                 let command = match environment.is_empty() {
                     true => CliCommand::Named(name.clone()),
                     false => CliCommand::With { name: name.clone(), environment: environment.clone() },
                 };
-                StepSpec::OwlmakeCli { command, args: args.clone() }
+                let not_started_in_dry_run = *not_started_in_dry_run;
+                StepSpec::OwlmakeCli { command, args: args.clone(), not_started_in_dry_run }
             }
         }
     }
@@ -4888,12 +4894,12 @@ impl StepSpec {
             StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file } => {
                 Step::Rule { needs, order_only, input, side_effect_only, stdout_file }
             }
-            StepSpec::OwlmakeCli { command, args } => {
+            StepSpec::OwlmakeCli { command, args, not_started_in_dry_run } => {
                 let (name, environment) = match command {
                     CliCommand::Named(name) => (name, Vec::new()),
                     CliCommand::With { name, environment } => (name, environment),
                 };
-                Step::OwlmakeCli { name, args, environment }
+                Step::OwlmakeCli { name, args, environment, not_started_in_dry_run }
             }
         }
     }
@@ -8261,7 +8267,12 @@ mod format_floor_tests {
         // (`annotate_expansion_axioms`), which no step stated and a plan refused. 0.5.0
         // passes over both and keeps the whole ontology. As for `netrc`, the floor stays,
         // and the release that ships them is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "52c8fc5eaa92c1b7";
+        //
+        // A make that a dry run prints and does not start says so (`not_started_in_dry_run`).
+        // An older build ignores the key, and its `om make -n` says what that make would do
+        // as well, as it does with the file it writes itself. It builds the same, so the floor
+        // stays.
+        const PLAN_SCHEMA_DIGEST: &str = "cab3e47173accef0";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8885,6 +8896,7 @@ mod round_trip_tests {
             name: "make".into(),
             args: vec!["notes".into()],
             environment: environment.iter().map(|given| given.to_string()).collect(),
+            not_started_in_dry_run: false,
         };
         for (given, written) in [
             (&["WHO=me", "TEAM=a b"][..], r#""command":{"name":"make","environment":["WHO=me","TEAM=a b"]}"#),
