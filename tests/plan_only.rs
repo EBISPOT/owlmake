@@ -10839,10 +10839,9 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     }
     let (_, http) = logins();
     let (asks, given) = ("GET /locked.txt".to_string(), format!("GET /locked.txt{login}"));
-    let as_user = "GET /locked.txt Authorization=Basic c29tZW9uZTo=".to_string();
     assert_eq!(
         http,
-        [&asks, &given, &"GET /moved.txt".to_string(), &asks, &given, &asks, &given, &as_user, &given].map(String::clone)
+        [&asks, &given, &"GET /moved.txt".to_string(), &asks, &given, &asks, &given, &asks, &given].map(String::clone)
     );
     let refused = |target: &str, netrc: &str| {
         write(&home.join(".netrc"), netrc);

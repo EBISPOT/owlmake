@@ -1,0 +1,17 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  XX: http://example.org/x_x
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/typ
+#license: https://example.org/lic
+#subject_type: owl class
+#object_type: owl class
+#mapping_tool_version: 1.10
+#mapping_set_version: 7
+subject_id	predicate_id	object_id	mapping_justification	predicate_modifier
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching	Not
+X:2	skos:closeMatch	Y:2	semapv:LexicalMatching	
+X:2	semapv:crossSpeciesCloseMatch	Y:3	semapv:LexicalMatching	
+X:3	owl:sameAs	Y:3	semapv:LexicalMatching	
+X:4	skos:broadMatch	sssom:NoTermFound	semapv:LexicalMatching	

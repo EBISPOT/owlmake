@@ -8176,7 +8176,8 @@ mod format_floor_tests {
         // run of a recipe (`made_with`). An older build refuses the first two keys, and the
         // third where the name is no pattern target's, so the floor stays. So it does for an
         // exported variable that a process has only from a command line (`command_line_only`),
-        // and for a parameter no environment gives a value (`held_in_environment`).
+        // and for a parameter that says what no plan holds of a value a run's environment
+        // gives it (`held_in_environment`: its `value`, or which `processes` have it).
         //
         // A parameter may say what its default is under values a recipe of the build gives
         // other variables (`defaults_given`). A parameter takes no key an older build does not
@@ -8469,7 +8470,7 @@ mod round_trip_tests {
                     default: "false".into(),
                     no_pattern: true,
                     command_line_only: true,
-                    held_in_environment: true,
+                    held_in_environment: Some(crate::plan::HeldInEnvironment::Processes),
                     defaults_given: vec![crate::plan::DefaultGiven {
                         assigned: [("TSV".to_string(), "data.tsv".to_string())].into(),
                         default: "{param:SLOW} true".into(),

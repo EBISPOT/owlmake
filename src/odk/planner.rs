@@ -278,10 +278,6 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&switches))?,
         ))
     };
-    // The variables a resolution assigns itself.
-    let assigned_by = |make: &super::makefile::MakeModel| -> std::collections::BTreeSet<String> {
-        make.vars.keys().filter(|name| make.assigns(name)).cloned().collect()
-    };
     let first = make.parameters();
     'cases: loop {
         // Where the plan cannot tell a value a command line gives a variable the
@@ -351,7 +347,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             }
             for choice in wanted {
                 let reading = if choice.iter().all(|case| *case == 0) {
-                    Reading::of(choice, plan, assigned_by(make), &rest, &written)?
+                    Reading::of(choice, plan, make.all_it_assigns(), &rest, &written)?
                 } else {
                     let assumed: Vec<(String, Case)> =
                         choice.iter().enumerate().map(|(p, case)| (names[p].clone(), cases[p][*case].clone())).collect();
@@ -361,7 +357,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                         continue;
                     }
                     let planned =
-                        alt.and_then(|alt| build_as_resolved(&alt, only).ok().map(|plan| (plan, assigned_by(&alt.make))));
+                        alt.and_then(|alt| build_as_resolved(&alt, only).ok().map(|plan| (plan, alt.make.all_it_assigns())));
                     let Some((planned, assigns)) = planned else {
                         (0..names.len()).filter(|p| choice[*p] != 0).for_each(|p| make.fix_parameter(names[p]));
                         continue 'cases;
@@ -377,8 +373,10 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 continue 'cases;
             }
             readings.sort_by(|a, b| a.choice.iter().rev().cmp(b.choice.iter().rev()));
-            // Any of the readings may be the first to read a parameter.
-            let told_apart = ToldApart::by(&readings, names.len(), &make.parameters());
+            // Another case may have made a variable a parameter that the readings before it
+            // did not know for one.
+            let parameters = make.parameters();
+            let told_apart = ToldApart::by(&readings, names.len(), &|name| parameters.contains_key(name));
             // What depends on several parameters is built some way under each choice of
             // their cases.
             wanted = Vec::new();
@@ -735,9 +733,7 @@ struct ToldApart {
 }
 
 impl ToldApart {
-    /// What `readings` under the cases of so many `parameters` tell apart. `read` are the
-    /// parameters of the build, the ones that any of the readings read.
-    fn by(readings: &[Reading], parameters: usize, read: &std::collections::BTreeMap<String, crate::plan::Parameter>) -> ToldApart {
+    fn by(readings: &[Reading], parameters: usize, is_parameter: &dyn Fn(&String) -> bool) -> ToldApart {
         // The pairs of readings that differ in the case of one parameter alone.
         let mut pairs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); parameters];
         for (i, one) in readings.iter().enumerate() {
@@ -766,9 +762,11 @@ impl ToldApart {
             targets: among(readings.iter().flat_map(|r| r.targets.keys()).collect(), &depends, &|target, a, b| {
                 a.targets.get(target) == b.targets.get(target)
             }),
-            assigned: among(readings.iter().flat_map(|r| &r.assigns).filter(|name| read.contains_key(*name)).collect(), &depends, &|name, a, b| {
-                a.assigns.contains(name) == b.assigns.contains(name)
-            }),
+            assigned: among(
+                readings.iter().flat_map(|r| &r.assigns).filter(|name| is_parameter(name)).collect(),
+                &depends,
+                &|name, a, b| a.assigns.contains(name) == b.assigns.contains(name),
+            ),
         }
     }
 

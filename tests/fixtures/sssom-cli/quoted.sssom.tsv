@@ -1,0 +1,14 @@
+#curie_map:
+#  EX: http://example.org/a/
+#  C1: "http://example.org/x:"
+#mapping_set_id: http://example.org/s
+#mapping_set_title: "a: b"
+#mapping_set_description: "- it's # a \"thing\"\nand more"
+#mapping_set_version: "2024-01-01"
+#other: "12"
+#mapping_tool: "[x]"
+#mapping_tool_version: "1.0"
+#creator_label: ["a, b", "true", " lead", "x: y", "", "é", "#c", "a #c", "{", "*a", "&b", "!c", "|", ">", "%d", "@e", "`f", "'g'", "\"h\"", "-", "- i", "?j", "? k", ":l", "m:", "tail ", "1e3", "2024-01-01", "a\tb", "a\\b", "...", "---", "-1", "a]b", "a}b", "a,b"]
+#license: http://example.org/l
+subject_id	predicate_id	object_id	mapping_justification
+EX:1	skos:exactMatch	EX:2	semapv:LexicalMatching

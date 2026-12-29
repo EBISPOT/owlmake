@@ -1,0 +1,51 @@
+#curie_map:
+#  EX: http://example.org/a/
+#sssom_version: "1.1"
+#cardinality_scope:
+#  - cardinality_scope x
+#comment: comment x
+#creator_id:
+#  - EX:creator_id
+#creator_label:
+#  - creator_label x
+#curation_rule:
+#  - EX:curation_rule
+#curation_rule_text:
+#  - curation_rule_text x
+#issue_tracker: http://example.org/issue_tracker
+#license: http://example.org/license
+#mapping_date: 2024-01-01
+#mapping_provider: http://example.org/mapping_provider
+#mapping_set_confidence: 0.51239
+#mapping_set_description: mapping_set_description x
+#mapping_set_id: http://example.org/mapping_set_id
+#mapping_set_source:
+#  - http://example.org/mapping_set_source
+#mapping_set_title: mapping_set_title x
+#mapping_set_version: mapping_set_version x
+#mapping_tool: mapping_tool x
+#mapping_tool_id: EX:mapping_tool_id
+#mapping_tool_version: mapping_tool_version x
+#object_match_field:
+#  - EX:object_match_field
+#object_preprocessing:
+#  - EX:object_preprocessing
+#object_source: EX:object_source
+#object_source_version: object_source_version x
+#object_type: owl class
+#other: other x
+#predicate_type: owl class
+#publication_date: 2024-01-01
+#see_also:
+#  - http://example.org/see_also
+#similarity_measure: similarity_measure x
+#subject_match_field:
+#  - EX:subject_match_field
+#subject_preprocessing:
+#  - EX:subject_preprocessing
+#subject_source: EX:subject_source
+#subject_source_version: subject_source_version x
+#subject_type: owl class
+#mapping_set_group: mapping_set_group x
+subject_id	predicate_id	object_id	mapping_justification
+EX:1	skos:exactMatch	EX:2	semapv:LexicalMatching

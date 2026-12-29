@@ -1,0 +1,10 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  XX: http://example.org/x_x
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/empty
+#license: https://example.org/lic
+#mapping_tool: t
+#subject_source: X:src
+subject_id	predicate_id	object_id	mapping_justification

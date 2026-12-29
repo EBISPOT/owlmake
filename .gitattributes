@@ -1,5 +1,4 @@
-src/sssom/obo.epm.json -diff linguist-generated
-src/sssom/obo.epm.1.9.8.json -diff linguist-generated
+src/sssom/prefix_maps/*.json -diff linguist-generated
 # Fixtures whose bytes include a lone carriage return inside a value.
 tests/fixtures/robot-1.9.11/export-quoting.* -text
 # The tables dosdp query writes: each line ends CRLF, and a value may hold a
@@ -7,3 +6,5 @@ tests/fixtures/robot-1.9.11/export-quoting.* -text
 tests/fixtures/dosdp-query/0.19.3/* -text
 # What a query writes as CSV: each line ends CRLF.
 tests/fixtures/pattern-seed/make/* -text
+# A mapping set whose lines end CRLF.
+tests/fixtures/sssom-cli/crlf.sssom.tsv -text
