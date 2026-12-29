@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::robot::{folder_named, folders_of_makes};
+use super::workflows::{odk_robot_version, Version};
 use super::OdkRepo;
 use crate::plan::step::Tolerated;
 use crate::plan::{Plan, Step};
@@ -55,6 +56,21 @@ impl OdkRepo {
     /// The directory the plan file of this build stands in.
     pub fn plan_dir(&self) -> PathBuf {
         plan_dir(&self.root, &self.dir)
+    }
+
+    /// The releases of the ODK and of its ontology command that the repository's own build
+    /// says it follows, where this is the build of another directory: the release that
+    /// generated its Makefile, or what its plan file states.
+    pub(super) fn releases_of_its_repository(&self) -> Option<(Option<Version>, Option<Version>)> {
+        let of = crate::spec::build_dir_of(&self.root);
+        if real(&of) == real(&self.dir) {
+            return None;
+        }
+        if let Some(odk) = super::generated_by(&of) {
+            return Some((Some(odk), Some(odk_robot_version(odk))));
+        }
+        let plan = crate::spec::load(&crate::spec::find_in(&self.root).ok()??).ok()?;
+        Some(plan.emulated_releases()).filter(|(odk, robot)| odk.is_some() || robot.is_some())
     }
 
     /// The directories the recipes of `plan`, which is this build's, start a make in, where

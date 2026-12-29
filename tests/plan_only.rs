@@ -11822,7 +11822,8 @@ fn a_make_started_in_another_directory_builds_what_that_directory_says() {
         write(&ont.join("a.ref"), "a\n");
         write(
             &ont.join("Makefile"),
-            ".PHONY: all report\n\
+            "ODK_VERSION_MAKEFILE = v1.7\n\
+             .PHONY: all report\n\
              all: report\n\
              x.txt:\n\techo x > $@\n\
              report: x.txt\n\tcd diffs && make all\n\t$(MAKE) -C ../../tables WHO=me totals.txt\n",
@@ -11833,6 +11834,9 @@ fn a_make_started_in_another_directory_builds_what_that_directory_says() {
              all: diff.txt\n\
              diff.txt: $(FROM)/x.txt $(wildcard ../*.ref)\n\tcat $^ > $@\n\tcd ../../../tables && $(MAKE) deep.txt\n",
         );
+        // A release a workflow installs for something else is none of the build's.
+        let installs = "run: curl -L https://raw.githubusercontent.com/ontodev/robot/v1.9.7/bin/robot -o robot\n";
+        write(&root.join(".github/workflows/agent.yml"), installs);
         write(&root.join("tables/Makefile"), "WHO = none\n%.txt:\n\techo $* of $(WHO) > $@\n");
         root
     };
@@ -11856,11 +11860,18 @@ fn a_make_started_in_another_directory_builds_what_that_directory_says() {
     for dir in ["", "src/ontology/diffs", "tables"] {
         assert!(root.join(dir).join("owlmake.yaml").is_file(), "`{dir}` has no plan file:\n{said}");
     }
+    // It follows the release the repository's own build does, whose recipe starts it.
+    let of_diffs = || std::fs::read_to_string(root.join("src/ontology/diffs/owlmake.yaml")).unwrap();
+    let written = of_diffs();
+    assert!(written.contains("emulate_odk_version: 1.7.0") && !written.contains("1.9.7"), "{written}");
     let (ok, said) = run(&root, &[]);
     assert!(ok && read(&root) == expected, "with the Makefiles: {:?}\n{said}", read(&root));
 
     clean(&root);
-    for dir in ["src/ontology", "src/ontology/diffs", "tables"] {
+    std::fs::remove_file(root.join("src/ontology/Makefile")).unwrap();
+    let again = bin().args(["make", "--regenerate", "--plan-only"]).current_dir(root.join("src/ontology/diffs")).output().unwrap();
+    assert!(again.status.success() && of_diffs() == written, "{}\n{}", String::from_utf8_lossy(&again.stderr), of_diffs());
+    for dir in ["src/ontology/diffs", "tables"] {
         std::fs::remove_file(root.join(dir).join("Makefile")).unwrap();
     }
     let (ok, said) = run(&root, &[]);

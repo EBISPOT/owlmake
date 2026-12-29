@@ -5875,6 +5875,14 @@ impl OwlmakeSpec {
         self.emulate_odk_version.as_deref().and_then(parse_version)
     }
 
+    /// The releases of the ODK and of its ontology command whose conventions this file
+    /// has its build follow, each where it says one.
+    pub(crate) fn emulated_releases(&self) -> (Option<(u32, u32, u32)>, Option<(u32, u32, u32)>) {
+        let odk = self.emulated_odk_release();
+        let stated = self.emulate_robot_version.as_deref().and_then(parse_version);
+        (odk, stated.or_else(|| implied_robot_version(odk)))
+    }
+
     /// The options as one document: the keys this struct holds as fields of its
     /// own, and the rest as written.
     pub fn options(&self) -> serde_json::Value {

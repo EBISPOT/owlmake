@@ -4422,8 +4422,14 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// A repo that says none of these has neither, and its outputs follow owlmake's own
 /// conventions. So has one that launches a program of its own (`java -jar ../robot.jar`) and
 /// does not say which release it is: an image named beside it does not provide that program.
+///
+/// The build of another directory, which a recipe starts, runs where the repository's own
+/// does and follows what that one does ([`OdkRepo::releases_of_its_repository`]).
 fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
+    if let Some(releases) = repo.releases_of_its_repository() {
+        return releases;
+    }
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     // Whether it has the variable is all that is asked: what a repository adds to it may be
     // for a command to say when the recipe runs.
