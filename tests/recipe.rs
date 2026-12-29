@@ -952,10 +952,11 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     }
     std::fs::copy(fixtures.join("input-order-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
     let iri = "http://example.org/input-order/a.owl";
+    let by_catalog = "robot --catalog catalog-v001.xml";
     let commands = [
-        ("merge", format!("robot merge -I {iri} -i input-order-b.ofn -o $@")),
-        ("unmerge", format!("robot unmerge -I {iri} --input=input-order-b.ofn -o $@")),
-        ("chain", format!("robot merge -I {iri} merge -i input-order-b.ofn -o $@")),
+        ("merge", format!("{by_catalog} merge -I {iri} -i input-order-b.ofn -o $@")),
+        ("unmerge", format!("{by_catalog} unmerge -I {iri} --input=input-order-b.ofn -o $@")),
+        ("chain", format!("{by_catalog} merge -I {iri} merge -i input-order-b.ofn -o $@")),
     ];
     let before = "robot convert -i input-order-b.ofn -o before.ofn";
     let mut makefile = String::from("all:");
@@ -2013,11 +2014,12 @@ fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
     std::fs::copy(fixtures.join("merge-mentions-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
     let iri = |name: &str| format!("http://example.org/merge-mentions/{name}.owl");
     let file = "merge-mentions-b.owl";
+    let by_catalog = "robot --catalog catalog-v001.xml";
     let commands = [
-        ("iri", format!("robot merge -I {} -o $@", iri("b"))),
-        ("iri-twice", format!("robot merge -I {0} -I {0} -o $@", iri("b"))),
+        ("iri", format!("{by_catalog} merge -I {} -o $@", iri("b"))),
+        ("iri-twice", format!("{by_catalog} merge -I {0} -I {0} -o $@", iri("b"))),
         ("file-twice", format!("robot merge -i {file} -i {file} -o $@")),
-        ("imported", format!("robot merge -I {} -i {file} -o $@", iri("a"))),
+        ("imported", format!("{by_catalog} merge -I {} -i {file} -o $@", iri("a"))),
         ("after-remove", format!("robot merge -i {file} remove --term http://example.org/B merge -i {file} -o $@")),
         ("after-template", format!("robot template --template merge-mentions.tsv merge -i {file} -o $@")),
     ];
