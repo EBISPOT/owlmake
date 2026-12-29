@@ -25,6 +25,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::limits::Waits;
+use super::Netrc;
 use anyhow::{bail, Context, Result};
 use std::env::VarError;
 use std::net::IpAddr;
@@ -176,10 +177,16 @@ impl Proxy {
 /// The login `~/.netrc` gives `host`, as `USER:PASSWORD`; `None` where it gives
 /// none, or where there is no such file.
 pub(crate) fn netrc_login(host: &str) -> Result<Option<String>> {
+    Ok(netrc_text(host)?.and_then(|text| login_in(&text, host)))
+}
+
+/// What `~/.netrc` holds, to read the login of `host` in it; `None` where there is no
+/// such file.
+fn netrc_text(host: &str) -> Result<Option<String>> {
     let Some((_, home)) = variable("HOME", std::env::var("HOME")) else { return Ok(None) };
     let path = std::path::Path::new(&home).join(".netrc");
     match std::fs::read(&path) {
-        Ok(text) => Ok(login_in(&String::from_utf8_lossy(&text), host)),
+        Ok(text) => Ok(Some(String::from_utf8_lossy(&text).into_owned())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading the login of {host} from {}", path.display())),
     }
@@ -189,6 +196,22 @@ pub(crate) fn netrc_login(host: &str) -> Result<Option<String>> {
 /// (`machine HOST`), or one for any host (`default`). An entry that names no
 /// user gives none, and one that names a user alone gives an empty password.
 fn login_in(netrc: &str, host: &str) -> Option<String> {
+    let (user, password) = entry_in(netrc, host, true);
+    user.map(|user| format!("{user}:{}", password.unwrap_or_default()))
+}
+
+/// The login `netrc` has for an HTTP server that asks for one ([`Netrc::WhenAsked`]):
+/// that of the first entry that names `host`, where it gives a user and a password, and
+/// where the user is `user`, if the URL names one.
+fn login_asked_for(netrc: &str, host: &str, user: &str) -> Option<String> {
+    let (login, password) = entry_in(netrc, host, false);
+    let login = login.filter(|login| user.is_empty() || login == user)?;
+    Some(format!("{login}:{}", password?))
+}
+
+/// The user and the password of the first entry of `netrc` for `host`, `default` ones
+/// among them where `any` says so.
+fn entry_in(netrc: &str, host: &str, any: bool) -> (Option<String>, Option<String>) {
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let mut words = Vec::new();
     let mut lines = netrc.lines();
@@ -207,14 +230,21 @@ fn login_in(netrc: &str, host: &str) -> Option<String> {
         match word.as_str() {
             "machine" | "default" if its_own => break,
             "machine" => its_own = words.next().is_some_and(|name| name.eq_ignore_ascii_case(host)),
-            "default" => its_own = true,
+            "default" => its_own = any,
             "login" => user = words.next().filter(|_| its_own),
             "password" => password = words.next().filter(|_| its_own),
             "account" => drop(words.next()),
             _ => {}
         }
     }
-    user.map(|user| format!("{user}:{}", password.unwrap_or_default()))
+    (user, password)
+}
+
+/// Whether the answer 401 asks for a login as basic authorization takes one.
+#[cfg(not(target_arch = "wasm32"))]
+fn asks_for_a_basic_login(answer: &ureq::Response) -> bool {
+    let schemes = answer.all("WWW-Authenticate").into_iter().flat_map(|header| header.split(','));
+    schemes.filter_map(|part| part.split_whitespace().next()).any(|scheme| scheme.eq_ignore_ascii_case("basic"))
 }
 
 /// Add the words of one line of a `.netrc` to `words`: separated by blanks, or
@@ -286,9 +316,9 @@ const MOST_ADDRESSES: usize = 5;
 ///
 /// A request that is no GET or HEAD goes on from a 301, 302 or 303 as a GET
 /// without its body, and not at all from a 307 or 308, which is then the
-/// answer. Credentials the headers give go to the first address alone. With
-/// `netrc`, each address that is given none is sent the login `~/.netrc` gives
-/// its host.
+/// answer. Credentials the headers give go to the first address alone. `netrc`
+/// says when an address that is given none is sent the login `~/.netrc` gives its
+/// host: with its request, or in a second one where the first is answered 401.
 ///
 /// The outer error is a request that could not be sent: a proxy that cannot be
 /// used, or a redirect that leads nowhere.
@@ -300,7 +330,7 @@ pub(crate) fn send(
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
     waits: Waits,
-    netrc: bool,
+    netrc: Netrc,
 ) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
     send_through(MOST_ADDRESSES, method, url, headers, body, waits, netrc)
 }
@@ -315,7 +345,7 @@ pub(crate) fn send_through(
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
     waits: Waits,
-    netrc: bool,
+    netrc: Netrc,
 ) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
     let (mut method, mut body, mut headers) = (method, body, headers.to_vec());
     let mut address = url.to_string();
@@ -347,25 +377,42 @@ pub(crate) fn send_through(
                 std::net::ToSocketAddrs::to_socket_addrs(&(at.0.as_str(), at.1)).map(|found| found.collect())
             });
         }
-        let mut request = agent.build().request_url(method, target);
-        for (name, value) in &headers {
-            request = request.set(name, value);
-        }
-        let logged_in = !target.username().is_empty() || headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("Authorization"));
-        if netrc && !logged_in {
-            if let Some(login) = netrc_login(target.host_str().unwrap_or_default())? {
+        let agent = agent.build();
+        let ask = |login: Option<String>| {
+            let mut request = agent.request_url(method, target);
+            for (name, value) in &headers {
+                request = request.set(name, value);
+            }
+            if let Some(login) = login {
                 request = request.set("Authorization", &basic_authorization(login.as_bytes()));
             }
-        }
-        // Over https it goes with the request for a tunnel, which the client
-        // makes itself.
-        if let Some(given) = proxy.as_ref().filter(|_| target.scheme() == "http").and_then(Proxy::authorization) {
-            request = request.set("Proxy-Authorization", &given);
-        }
-        let answer = match body {
-            Some(body) => request.send_bytes(body),
-            None => request.call(),
+            // Over https it goes with the request for a tunnel, which the client
+            // makes itself.
+            if let Some(given) = proxy.as_ref().filter(|_| target.scheme() == "http").and_then(Proxy::authorization) {
+                request = request.set("Proxy-Authorization", &given);
+            }
+            match body {
+                Some(body) => request.send_bytes(body),
+                None => request.call(),
+            }
         };
+        let host = target.host_str().unwrap_or_default();
+        let login_in_headers = headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("Authorization"));
+        let sent = match netrc {
+            Netrc::Sent if target.username().is_empty() && !login_in_headers => netrc_login(host)?,
+            _ => None,
+        };
+        let mut answer = ask(sent);
+        if let (Netrc::WhenAsked, false, None, Err(ureq::Error::Status(401, asks))) =
+            (netrc, login_in_headers, target.password(), &answer)
+        {
+            if asks_for_a_basic_login(asks) {
+                let login = netrc_text(host)?.and_then(|text| login_asked_for(&text, host, target.username()));
+                if login.is_some() {
+                    answer = ask(login);
+                }
+            }
+        }
         let answer = match answer {
             Ok(answer) => answer,
             Err(e) => return Ok(Err(e)),
@@ -467,6 +514,25 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(login_in(netrc, "ftp.example.org").as_deref(), login, "{netrc}");
+        }
+    }
+
+    /// An HTTP server that asks for a login is given what wget 1.21.4 gives it: the
+    /// login of the first entry that names the host, with a password, and for the user
+    /// the URL names if it names one. A `default` entry is for FTP alone.
+    #[test]
+    fn a_server_that_asks_is_given_a_login_of_its_own() {
+        for (netrc, user, login) in [
+            ("machine example.org login a password b", "", Some("a:b")),
+            ("machine example.org login a password b", "a", Some("a:b")),
+            ("machine example.org login a password b", "c", None),
+            ("machine example.org login a password b machine example.org login c password d", "c", None),
+            ("machine example.org login a", "", None),
+            ("default login a password b", "", None),
+            ("default login a password b machine example.org login c password d", "", Some("c:d")),
+            ("machine other login a password b", "", None),
+        ] {
+            assert_eq!(login_asked_for(netrc, "example.org", user).as_deref(), login, "{netrc}, as `{user}`");
         }
     }
 

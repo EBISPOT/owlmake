@@ -14477,7 +14477,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Additional template file(s), treated exactly like `--template`"
+          "help": "The table that holds the row of template strings for every `--template`, under the same header row; the tables then hold only the header and data"
         },
         {
           "id": "ontology_iri",
@@ -24606,7 +24606,8 @@
             "true": "--reconcile",
             "false": null,
             "default": false,
-            "help": "Drop lower-confidence redundant rows."
+            "help": "Drop lower-confidence redundant rows.",
+            "value": true
           }
         ]
       },
@@ -24637,22 +24638,24 @@
             "name": "by_columns",
             "true": "--by-columns",
             "false": null,
-            "default": false,
-            "help": "Sort columns into canonical order."
+            "default": true,
+            "help": "Sort columns into canonical order.",
+            "value": true
           },
           {
             "name": "by_rows",
             "true": "--by-rows",
             "false": null,
-            "default": false,
-            "help": "Sort rows."
+            "default": true,
+            "help": "Sort rows.",
+            "value": true
           }
         ]
       },
       {
         "name": "filter",
         "supported": true,
-        "help": "Filter mappings by one or more mapping-slot constraints (glob `*` supported).",
+        "help": "Filter mappings by one or more mapping-slot patterns (`%` for any text, `_` for one character).",
         "positionals": [
           {
             "name": "input",
@@ -24702,7 +24705,8 @@
             "true": "--replace-multivalued",
             "false": null,
             "default": false,
-            "help": "Replace rather than append multi-valued slots."
+            "help": "Replace rather than append multi-valued slots.",
+            "value": true
           }
         ],
         "dynamic_slots": true

@@ -1,0 +1,52 @@
+# comment: a text with 'single' and "double" quotation marks that is long enough to
+#   go past the eightieth column of its line
+# creator_id:
+# - X:1
+# - X:2
+# creator_label:
+# - 'null'
+# - '#hash'
+# - 'a: b'
+# - 'ends with:'
+# - 'x #y'
+# - 1e3
+# - "\ttab"
+# - https://example.org/a/very/long/address/that/goes/on/and/on/and/on/beyond/eighty/columns/in/one/word
+# - ''
+# - '[flow]'
+# - '@at'
+# - '*star'
+# - ?q
+# - '%pct'
+# - '~'
+# - a, b
+# - '!bang'
+# - it's
+# - é 😀 ​
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# extension_definitions:
+# - property: http://example.org/p
+#   slot_name: ext
+#   type_hint: http://www.w3.org/2001/XMLSchema#string
+# issue_tracker: https://example.org/issues
+# license: https://example.org/lic
+# mapping_provider: https://example.org/provider
+# mapping_set_id: https://example.org/k
+# mapping_set_title: '- dash'
+# mapping_set_version: '2020-01-02'
+# object_source_version: '0012'
+# other: '  lead and trail  '
+# publication_date: 2020-01-02
+# sssom_version: '1.1'
+# subject_source_version: '1.0'
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
+X:2	skos:exactMatch	Y:2	semapv:LexicalMatching

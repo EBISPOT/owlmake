@@ -1,0 +1,8 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#mapping_set_id: https://example.org/m
+#license: https://example.org/lic
+subject_id	predicate_id	object_id	predicate_modifier	mapping_justification
+X:1	skos:exactMatch	Y:1	Not	semapv:LexicalMatching
+X:2	skos:exactMatch	Y:2		semapv:LexicalMatching

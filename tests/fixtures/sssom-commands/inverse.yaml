@@ -1,0 +1,3 @@
+inverse_predicate_map:
+  skos:exactMatch: skos:closeMatch
+  ex:foo: ex:bar
