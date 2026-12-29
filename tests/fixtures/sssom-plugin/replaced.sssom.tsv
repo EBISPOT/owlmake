@@ -1,0 +1,12 @@
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#  IAO: http://purl.obolibrary.org/obo/IAO_
+#mapping_set_id: http://x.org/set
+#license: http://x.org/l
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification
+EX:1	one	IAO:0100001	XA:1	xa one	semapv:ManualMappingCuration
+EX:2	two	skos:exactMatch	XA:2	xa two	semapv:ManualMappingCuration
+EX:3	three	owl:equivalentClass	XA:3		semapv:ManualMappingCuration
+EX:op	op	IAO:0100001	XA:op	xa op	semapv:ManualMappingCuration
+EX:4		IAO:0100001	XA:4	xa four	semapv:ManualMappingCuration

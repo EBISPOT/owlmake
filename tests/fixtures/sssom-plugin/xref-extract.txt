@@ -1,0 +1,22 @@
+
+--all-xrefs
+--permissive
+--permissive --all-xrefs
+--ignore-treat-xrefs
+--ignore-treat-xrefs --all-xrefs
+--map-prefix-to-predicate "MA skos:broadMatch"
+--map-prefix-to-predicate "MA http://x.org/p"
+--map-prefix-to-predicate "GO skos:broadMatch" --map-prefix-to-predicate "MA owl:sameAs"
+--drop-duplicates
+--drop-duplicates --all-xrefs
+--include-obsoletes
+--set-id http://x.org/new
+--set-license http://x.org/newl
+--set-id http://x.org/new --set-license http://x.org/newl
+--metadata meta.yml
+--metadata meta.yml --set-license http://x.org/newl
+--append
+--replace
+--add-prefix "ZZ: http://z.org/Z_"
+--prefix "ZZ: http://z.org/Z_"
+--add-prefix "EX: http://x.org/EX_"

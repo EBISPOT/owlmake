@@ -31,7 +31,7 @@ use sparopt::algebra::{
     AggregateExpression, Expression, GraphPattern, JoinAlgorithm, LeftJoinAlgorithm,
     MinusAlgorithm, OrderExpression,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 use std::iter::{Peekable, empty, once};
@@ -462,6 +462,9 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     custom_functions: Rc<CustomFunctionRegistry>,
     custom_aggregate_functions: Rc<CustomAggregateFunctionRegistry>,
     run_stats: bool,
+    /// The variables that a pattern under evaluation is given terms of that join only
+    /// themselves, by the join around it.
+    exact: RefCell<Vec<Variable>>,
 }
 
 impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
@@ -483,6 +486,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             custom_functions,
             custom_aggregate_functions,
             run_stats,
+            exact: RefCell::default(),
         })
     }
 
@@ -677,6 +681,76 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         (Ok(evaluator), stats)
     }
 
+    /// The rows of a `VALUES` block. `asked` where they are what the pattern before it is
+    /// asked for, with the variables that are compared all the same; the terms of any
+    /// other block are.
+    fn values_evaluator(
+        &self,
+        variables: &[Variable],
+        bindings: &[Vec<Option<GroundTerm>>],
+        asked: Option<&[Variable]>,
+        encoded_variables: &mut Vec<Variable>,
+    ) -> Result<InternalTupleEvaluator<'a, D::InternalTerm>, QueryEvaluationError> {
+        let encoding = variables
+            .iter()
+            .map(|v| encode_variable(encoded_variables, v))
+            .collect::<Vec<_>>();
+        let encoded_tuples = bindings
+            .iter()
+            .map(|row| {
+                let mut result = InternalTuple::with_capacity(variables.len());
+                for (key, value) in row.iter().enumerate() {
+                    if let Some(term) = value {
+                        result.set(
+                            encoding[key],
+                            match term {
+                                GroundTerm::NamedNode(node) => {
+                                    self.encode_term(node.clone())
+                                }
+                                GroundTerm::Literal(literal) => {
+                                    self.encode_term(literal.clone())
+                                }
+                                #[cfg(feature = "sparql-12")]
+                                GroundTerm::Triple(triple) => self.encode_triple(triple),
+                            }?,
+                        );
+                    }
+                }
+                Ok(result)
+            })
+            .collect::<Result<Vec<_>, QueryEvaluationError>>()?;
+        let dataset = self.dataset.clone();
+        let asked = asked.map(|exact| {
+            let exact = exact.iter().map(|v| encode_variable(encoded_variables, v));
+            exact.collect::<Vec<_>>()
+        });
+        let compared = move |key: usize| asked.as_ref().is_none_or(|exact| exact.contains(&key));
+        Ok(Rc::new(move |from| {
+            // A row joins the solutions a triple pattern would, and a solution takes the
+            // spelling the row has. One that is compared joins the term it has.
+            let combine = |row: &InternalTuple<D::InternalTerm>| {
+                let mut combined = from.clone();
+                for (key, value) in row.iter().enumerate() {
+                    let Some(value) = value else { continue };
+                    if let Some(known) = combined.get(key) {
+                        if known != &value && (compared(key) || !dataset.is_match(known, &value)?) {
+                            return Ok(None);
+                        }
+                    }
+                    combined.set(key, value);
+                }
+                Ok(Some(combined))
+            };
+            Box::new(
+                encoded_tuples
+                    .iter()
+                    .filter_map(|row| combine(row).transpose())
+                    .collect::<Vec<_>>()
+                    .into_iter(),
+            )
+        }))
+    }
+
     fn build_graph_pattern_evaluator(
         &self,
         pattern: &GraphPattern,
@@ -688,59 +762,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 variables,
                 bindings,
             } => {
-                let encoding = variables
-                    .iter()
-                    .map(|v| encode_variable(encoded_variables, v))
-                    .collect::<Vec<_>>();
-                let encoded_tuples = bindings
-                    .iter()
-                    .map(|row| {
-                        let mut result = InternalTuple::with_capacity(variables.len());
-                        for (key, value) in row.iter().enumerate() {
-                            if let Some(term) = value {
-                                result.set(
-                                    encoding[key],
-                                    match term {
-                                        GroundTerm::NamedNode(node) => {
-                                            self.encode_term(node.clone())
-                                        }
-                                        GroundTerm::Literal(literal) => {
-                                            self.encode_term(literal.clone())
-                                        }
-                                        #[cfg(feature = "sparql-12")]
-                                        GroundTerm::Triple(triple) => self.encode_triple(triple),
-                                    }?,
-                                );
-                            }
-                        }
-                        Ok(result)
-                    })
-                    .collect::<Result<Vec<_>, QueryEvaluationError>>()?;
-                let dataset = self.dataset.clone();
-                Rc::new(move |from| {
-                    // A row joins the solutions a triple pattern would, and a solution
-                    // takes the spelling the row has.
-                    let combine = |row: &InternalTuple<D::InternalTerm>| {
-                        let mut combined = from.clone();
-                        for (key, value) in row.iter().enumerate() {
-                            let Some(value) = value else { continue };
-                            if let Some(known) = combined.get(key) {
-                                if !dataset.is_match(known, &value)? {
-                                    return Ok(None);
-                                }
-                            }
-                            combined.set(key, value);
-                        }
-                        Ok(Some(combined))
-                    };
-                    Box::new(
-                        encoded_tuples
-                            .iter()
-                            .filter_map(|row| combine(row).transpose())
-                            .collect::<Vec<_>>()
-                            .into_iter(),
-                    )
-                })
+                self.values_evaluator(variables, bindings, None, encoded_variables)?
             }
             GraphPattern::QuadPattern {
                 subject,
@@ -763,6 +785,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     encoded_variables,
                     &self.dataset,
                 )?;
+                let object_is_compared =
+                    matches!(object, GroundTermPattern::Variable(v) if self.exact.borrow().contains(v));
                 let graph_name_selector = if let Some(graph_name) = graph_name.as_ref() {
                     Some(TupleSelector::from_named_node_pattern(
                         graph_name,
@@ -821,7 +845,8 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     let predicate_selector = predicate_selector.clone();
                     // An object that is known already keeps the spelling it has: the
                     // dataset may answer with another literal of the same value.
-                    let object_selector = input_object.is_none().then(|| object_selector.clone());
+                    let object_selector =
+                        (object_is_compared || input_object.is_none()).then(|| object_selector.clone());
                     let graph_name_selector = graph_name_selector.clone();
                     #[cfg(feature = "sparql-12")]
                     let dataset = dataset.clone();
@@ -1272,9 +1297,12 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let left = left?;
                 let right = right?;
 
-                let joined = self.dataset.joined();
                 match algorithm {
-                    JoinAlgorithm::HashBuildLeftProbeRight { keys } => {
+                    JoinAlgorithm::HashBuildLeftProbeRight { keys, exact } => {
+                        let joined = match exact.is_empty() {
+                            true => self.dataset.joined(),
+                            false => Joined::exactly(),
+                        };
                         let build = left;
                         let probe = right;
                         if keys.is_empty() {
@@ -1344,7 +1372,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 }
             }
             #[cfg(feature = "sep-0006")]
-            GraphPattern::Lateral { left, right } => {
+            GraphPattern::Lateral { left, right, exact } => {
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let left = left?;
@@ -1374,9 +1402,21 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         }));
                     }
                 }
-                let (right, right_stats) = self.graph_pattern_evaluator(right, encoded_variables);
-                stat_children.push(right_stats);
-                let right = right?;
+                let right = if let GraphPattern::Values {
+                    variables,
+                    bindings,
+                } = right.as_ref()
+                {
+                    self.values_evaluator(variables, bindings, Some(exact), encoded_variables)
+                } else {
+                    let outer = self.exact.borrow().clone();
+                    self.exact.borrow_mut().extend(exact.iter().cloned());
+                    let (right, right_stats) =
+                        self.graph_pattern_evaluator(right, encoded_variables);
+                    self.exact.replace(outer);
+                    stat_children.push(right_stats);
+                    right
+                }?;
                 Rc::new(move |from| {
                     let right = Rc::clone(&right);
                     Box::new(left(from).flat_map(move |t| match t {
@@ -2196,6 +2236,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             custom_functions: Rc::clone(&self.custom_functions),
             custom_aggregate_functions: Rc::clone(&self.custom_aggregate_functions),
             run_stats: self.run_stats,
+            exact: RefCell::default(),
         }
     }
 }
@@ -2233,9 +2274,11 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
         &mut self,
         plan: &GraphPattern,
     ) -> Result<impl Fn(&InternalTuple<D::InternalTerm>) -> bool + 'a, QueryEvaluationError> {
+        let around = self.evaluator.exact.take();
         let (eval, stats) = self
             .evaluator
             .graph_pattern_evaluator(plan, self.encoded_variables);
+        self.evaluator.exact.replace(around);
         self.stat_children.push(stats);
         let eval = eval?;
         Ok(move |tuple: &InternalTuple<D::InternalTerm>| eval(tuple.clone()).next().is_some())
@@ -4633,7 +4676,7 @@ fn eval_node_label(node: &GraphPattern) -> String {
             )
         }
         GraphPattern::Join { algorithm, .. } => match algorithm {
-            JoinAlgorithm::HashBuildLeftProbeRight { keys } => format!(
+            JoinAlgorithm::HashBuildLeftProbeRight { keys, .. } => format!(
                 "LeftJoin(HashBuildLeftProbeRight, keys = {})",
                 format_list(keys)
             ),

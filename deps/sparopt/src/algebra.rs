@@ -658,8 +658,16 @@ pub enum GraphPattern {
         algorithm: LeftJoinAlgorithm,
     },
     /// Lateral join i.e. evaluate right for all result row of left
+    ///
+    /// `exact` are the variables of both sides whose terms join only themselves. A term
+    /// of any other joins the ones the dataset finds by it, another literal of its value
+    /// among them.
     #[cfg(feature = "sep-0006")]
-    Lateral { left: Box<Self>, right: Box<Self> },
+    Lateral {
+        left: Box<Self>,
+        right: Box<Self>,
+        exact: Vec<Variable>,
+    },
     /// [Filter](https://www.w3.org/TR/sparql11-query/#defn_algFilter).
     Filter {
         expression: Expression,
@@ -768,7 +776,7 @@ impl GraphPattern {
     }
 
     #[cfg(feature = "sep-0006")]
-    pub fn lateral(left: Self, right: Self) -> Self {
+    pub fn lateral(left: Self, right: Self, exact: Vec<Variable>) -> Self {
         if left.is_empty() || right.is_empty() {
             return Self::empty();
         }
@@ -781,6 +789,55 @@ impl GraphPattern {
         Self::Lateral {
             left: Box::new(left),
             right: Box::new(right),
+            exact,
+        }
+    }
+
+    /// Whether the solutions of this pattern can be asked for by a term of `variable`,
+    /// which the dataset then finds, another literal of the same value among its answers.
+    /// A pattern that computes the variable, or has to be complete before it gives a
+    /// solution, is not asked so: its solutions are compared.
+    pub fn looks_up(&self, variable: &Variable) -> bool {
+        let is = |term: &GroundTermPattern| matches!(term, GroundTermPattern::Variable(v) if v == variable);
+        let names = |name: &NamedNodePattern| matches!(name, NamedNodePattern::Variable(v) if v == variable);
+        match self {
+            Self::QuadPattern {
+                subject,
+                predicate,
+                object,
+                graph_name,
+            } => is(subject) || names(predicate) || is(object) || graph_name.as_ref().is_some_and(names),
+            Self::Path {
+                subject,
+                object,
+                graph_name,
+                ..
+            } => is(subject) || is(object) || graph_name.as_ref().is_some_and(names),
+            Self::Graph { graph_name } => names(graph_name),
+            Self::Join { left, right, .. } => left.looks_up(variable) || right.looks_up(variable),
+            #[cfg(feature = "sep-0006")]
+            Self::Lateral { left, right, .. } => left.looks_up(variable) || right.looks_up(variable),
+            Self::Union { inner } => {
+                let names = |branch: &Self| {
+                    let mut named = false;
+                    branch.lookup_used_variables(&mut |v| named |= v == variable);
+                    named
+                };
+                inner.iter().any(names) && inner.iter().all(|branch| !names(branch) || branch.looks_up(variable))
+            }
+            // What an optional part binds is compared.
+            Self::LeftJoin { left, .. } => left.looks_up(variable),
+            Self::Extend { inner, variable: computed, .. } => computed != variable && inner.looks_up(variable),
+            Self::Project { inner, variables } => variables.contains(variable) && inner.looks_up(variable),
+            Self::Filter { inner, .. } | Self::Distinct { inner } | Self::Reduced { inner } => {
+                inner.looks_up(variable)
+            }
+            Self::Values { .. }
+            | Self::Minus { .. }
+            | Self::OrderBy { .. }
+            | Self::Slice { .. }
+            | Self::Group { .. }
+            | Self::Service { .. } => false,
         }
     }
 
@@ -1060,7 +1117,7 @@ impl GraphPattern {
                 right.lookup_used_variables(callback);
             }
             #[cfg(feature = "sep-0006")]
-            Self::Lateral { left, right } => {
+            Self::Lateral { left, right, .. } => {
                 left.lookup_used_variables(callback);
                 right.lookup_used_variables(callback);
             }
@@ -1172,6 +1229,7 @@ impl GraphPattern {
             AlGraphPattern::Lateral { left, right } => Self::Lateral {
                 left: Box::new(Self::from_sparql_algebra(left, graph_name, blank_nodes)),
                 right: Box::new(Self::from_sparql_algebra(right, graph_name, blank_nodes)),
+                exact: Vec::new(),
             },
             AlGraphPattern::Filter { inner, expr } => Self::Filter {
                 inner: Box::new(Self::from_sparql_algebra(inner, graph_name, blank_nodes)),
@@ -1449,7 +1507,7 @@ impl From<&GraphPattern> for AlGraphPattern {
                 }
             }
             #[cfg(feature = "sep-0006")]
-            GraphPattern::Lateral { left, right } => {
+            GraphPattern::Lateral { left, right, .. } => {
                 match (left.as_ref().into(), right.as_ref().into()) {
                     (Self::Bgp { patterns: mut left }, Self::Bgp { patterns: right }) => {
                         left.extend(right);
@@ -1547,13 +1605,18 @@ impl From<&GraphPattern> for AlGraphPattern {
 /// The join algorithm used (c.f. [`GraphPattern::Join`]).
 #[derive(Eq, PartialEq, Debug, Clone, Hash)]
 pub enum JoinAlgorithm {
-    HashBuildLeftProbeRight { keys: Vec<Variable> },
+    /// `exact` as in [`GraphPattern::Lateral`].
+    HashBuildLeftProbeRight {
+        keys: Vec<Variable>,
+        exact: Vec<Variable>,
+    },
 }
 
 impl Default for JoinAlgorithm {
     fn default() -> Self {
         Self::HashBuildLeftProbeRight {
             keys: Vec::default(),
+            exact: Vec::default(),
         }
     }
 }

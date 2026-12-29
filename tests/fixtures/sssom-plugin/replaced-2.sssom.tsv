@@ -1,0 +1,8 @@
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#  IAO: http://purl.obolibrary.org/obo/IAO_
+#mapping_set_id: http://x.org/set
+#license: http://x.org/l
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification
+EX:1	one	IAO:0100001	XA:7	xa seven	semapv:ManualMappingCuration
