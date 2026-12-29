@@ -136,6 +136,48 @@ impl<'r> Stops<'r> {
         Ok(Table { depends, rows })
     }
 
+    /// The choice of parameter cases whose reading says what the runs of `choice` build: that
+    /// one, or another that `alike` finds to build the same.
+    ///
+    /// A run of `choice` may stop under the values of the switches the plan is written under and
+    /// go on under others. What the configuration comes to for it under the plan's own is then
+    /// built by no run, and is nothing the plan has to state. So where each run of `choice` that
+    /// goes on builds what one does that has a parameter of those that decide what stops, or all
+    /// of them, at the case the plan is written under, and that goes on under the plan's own
+    /// values, the reading of that one is taken.
+    pub(super) fn instead_of(
+        &self,
+        table: &Table,
+        choice: &[usize],
+        assumed: &dyn Fn(&[usize]) -> Cases,
+        alike: &dyn Fn(&OdkRepo, &OdkRepo) -> Result<bool>,
+    ) -> Vec<usize> {
+        let row_of = |choice: &[usize]| table.rows.iter().find(|row| table.depends.iter().all(|p| row.choice[*p] == choice[*p]));
+        let Some(row) = row_of(choice).filter(|row| row.stops[0].is_some()) else {
+            return choice.to_vec();
+        };
+        let with_the_plans_own = |of: &[usize]| {
+            let mut other = choice.to_vec();
+            of.iter().for_each(|p| other[*p] = 0);
+            other
+        };
+        let others = table.depends.chunks(1).chain([table.depends.as_slice()]).map(with_the_plans_own);
+        let goes_on = |other: &Vec<usize>| row_of(other).is_some_and(|row| row.stops[0].is_none());
+        let half = |choice: &[usize], others: &Values| -> Option<OdkRepo> {
+            let half = self.repo.assuming(&assumed(choice))?.half(others)?;
+            Some(OdkRepo { one_half: true, ..half })
+        };
+        let values = self.values();
+        let builds_the_same = |other: &Vec<usize>| {
+            let mut going_on = values.iter().zip(&row.stops).filter(|(_, stops)| stops.is_none());
+            going_on.all(|(others, _)| match (half(choice, others), half(other, others)) {
+                (Some(here), Some(there)) => alike(&here, &there).unwrap_or(false),
+                _ => false,
+            })
+        };
+        others.filter(goes_on).find(builds_the_same).unwrap_or_else(|| choice.to_vec())
+    }
+
     /// Have `plan` say which runs stop, which `table` holds for the parameters `names` and their
     /// `cases`.
     pub(super) fn state(&self, plan: &mut Plan, table: &Table, names: &[&String], cases: &[Vec<Case>]) {

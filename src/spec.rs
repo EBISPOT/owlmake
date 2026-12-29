@@ -6861,7 +6861,7 @@ mod tests {
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
         plan.prerequisites[0].steps = vec![
             Step::Capture { commands: vec![capture("date"), capture("cat version.txt"), capture("ls")] },
-            Step::MayFail(vec![Step::Shell { command: line.to_string(), requires: Vec::new() }]),
+            Step::MayFail(vec![Step::Shell { command: line.to_string(), requires: Vec::new(), not_started_in_dry_run: false }].into()),
         ];
         let referred = refer_to_version(&plan, "version.txt", Path::new(".")).unwrap().expect("it refers to the file");
         assert_eq!(referred.captures.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["ID"]);
@@ -6951,7 +6951,7 @@ mod tests {
     #[test]
     fn a_command_that_may_fail_is_written_with_the_steps_it_is_made_of() {
         use crate::plan::step::Op;
-        let step = Step::MayFail(vec![
+        let steps = vec![
             Step::Boundary { input: Some("a.owl".into()), catalog: Some("other.xml".into()) },
             Step::Op(Op::Merge {
                 inputs: vec!["a.owl".into(), "b.owl".into()],
@@ -6963,17 +6963,19 @@ mod tests {
                 catalog: None,
             }),
             Step::Op(Op::Write { path: "out.owl".into() }),
-        ]);
+        ];
+        let step = Step::MayFail(crate::plan::step::Tolerated { steps, marked: true });
 
         let yaml = serde_yaml::to_string(&StepSpec::from_step(&step)).unwrap();
         assert!(yaml.contains("op: may-fail"), "the command is one step that may fail: {yaml}");
+        assert!(yaml.contains("marked: true"), "the mark of its line is what lets it fail: {yaml}");
         for op in ["op: boundary", "op: merge", "op: write"] {
             assert!(yaml.contains(op), "`{op}` is not among the command's steps: {yaml}");
         }
 
         let back: StepSpec = serde_yaml::from_str(&yaml).unwrap();
         assert!(
-            matches!(back.into_step(), Step::MayFail(cmd) if matches!(
+            matches!(back.into_step(), Step::MayFail(cmd) if cmd.marked && matches!(
                 cmd.as_slice(),
                 [Step::Boundary { .. }, Step::Op(Op::Merge { .. }), Step::Op(Op::Write { .. })]
             )),
@@ -8501,7 +8503,22 @@ mod format_floor_tests {
         // the rule stands outside `MIR` (`mirror_outside_its_switch`). An older build refuses
         // each of the keys. A target `made_by` another lists what it needs, and
         // not that one, which an older build refuses by name. So the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "cb7b322a90b630ef";
+        //
+        // The pattern target for any name at all says which it makes none of (`not_for`), and
+        // a case that stops the build may name no parameter (`stops` without `given`). An
+        // older build knows no key of the first name, needs the second, and refuses either
+        // file. A target may need a file that a run names (`{param:NAME}` anywhere in a path
+        // of the repository): an older build finds no such file and stops by its name. So
+        // the floor stays. A text a parameter is told apart by may hold the version of the
+        // run (`cases: ['v{version}']`). An older build compares the value with that text as
+        // it stands, and builds the case of every other value. As for `netrc`, the floor
+        // stays, and the release that ships it is the version to raise it to.
+        //
+        // A line that its mark alone lets fail says so (`may-fail`: `marked`), and one that
+        // make does not start in a dry run (`shell`: `not_started_in_dry_run`). An older
+        // build ignores both, and its `om make -n` prints the first with `|| true` and notes
+        // that it does not print the second. It builds the same, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "a9bfd1a4e6dd9184";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8610,9 +8627,9 @@ mod round_trip_tests {
                         side_effect_only: true,
                         stdout_file: Some("tmp/said.txt".into()),
                     },
-                    Step::Shell { command: "./say.sh a.txt".into(), requires: vec![] },
+                    Step::Shell { command: "./say.sh a.txt".into(), requires: vec![], not_started_in_dry_run: false },
                     Step::Rule { needs: vec![], order_only: vec![], input: None, side_effect_only: false, stdout_file: None },
-                    Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![] },
+                    Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![], not_started_in_dry_run: true },
                 ],
                 ..ArtefactSpec::named("tmp/log.txt").into_plan()
             }],
@@ -8686,7 +8703,7 @@ mod round_trip_tests {
                 target: "diffr-{stem}".into(),
                 made_with: vec!["diffl-{stem}".into()],
                 needs: vec!["tmp/left-{stem}".into()],
-                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![] }],
+                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![], not_started_in_dry_run: false }],
                 stem_values: vec![crate::plan::stem_values::StemValue::LookUp {
                     of: "{stem}".into(),
                     values: [("human".to_string(), "NCBITaxon:9606".to_string())].into_iter().collect(),
