@@ -6686,7 +6686,7 @@ fn a_build_copies_the_prefix_map_of_the_release_it_emulates() {
     ];
     for (standard_build, emulates, release) in cases {
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("tmp")).unwrap();
         std::fs::write(dir.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n").unwrap();
         let file = format!("id: tiny\nedit_format: obo\nstandard_build: {standard_build}\n{emulates}");
         std::fs::write(dir.join("owlmake.yaml"), &file).unwrap();

@@ -7913,7 +7913,7 @@ mod format_floor_tests {
         // first row of data of each for its strings. As for `netrc`, no released build reads
         // the field, so the floor stays, and the release that ships it is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "9ac879502d708b1a";
+        const PLAN_SCHEMA_DIGEST: &str = "3a2d16378695468b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
