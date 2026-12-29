@@ -32,6 +32,20 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 /// what reads the file has to know the two apart. It sorts where `xsd:string` does.
 const HANDED_ON_STRING: &str = "http://www.w3.org/2001/XMLSchema#string.stated";
 
+/// The literal a command makes of a text alone: it states that it is an `xsd:string`.
+pub(crate) fn stated(build: &Build<RcStr>, text: &str) -> Literal<RcStr> {
+    Literal::Datatype { literal: text.to_string(), datatype_iri: build.iri(XSD_STRING) }
+}
+
+/// Have `ont` hold `ac`, unless it does already, with its strings stated or untyped.
+/// Returns whether it was added.
+pub(crate) fn insert(ont: &mut Onto, ac: Axiom) -> bool {
+    match untyped(&ac) {
+        Cow::Owned(form) if ont.i().contains(&form) => false,
+        _ => ont.insert(ac),
+    }
+}
+
 fn states_string(l: &Literal<RcStr>) -> bool {
     matches!(l, Literal::Datatype { datatype_iri, .. } if datatype_iri.as_ref() as &str == XSD_STRING)
 }

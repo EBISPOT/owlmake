@@ -2957,6 +2957,14 @@ pub(crate) fn read_as_more(c: char, word: bool, field: &str) -> bool {
     "\"$`\\".contains(c) || (word && (c.is_whitespace() || bare.contains(c)))
 }
 
+/// The address `value` is where it is one in quotes of its own, as a run may give it and a
+/// shell reads it: `"http://x.org/a?b=1&c=2"`.
+fn quoted_address(value: &str) -> Option<&str> {
+    let within = |quote: char| value.strip_prefix(quote)?.strip_suffix(quote);
+    let is_text = |text: &&str| !text.is_empty() && !text.contains(['"', '\'', '$', '`', '\\']);
+    within('"').or_else(|| within('\'')).filter(is_text)
+}
+
 /// Whether `value` is, in double quotes as out of them, the text it is: each backslash
 /// of it stands ahead of a character it takes no meaning from there, so that a shell
 /// leaves both. The message of an `echo` may hold one, which the `echo` reads.
@@ -3063,8 +3071,12 @@ impl Bound<'_> {
                     );
                 }
                 let word = (self.word)(&name);
+                let is_alone = (self.refs)(text).len() == 1 && (self.line)(text)? == given;
+                if let Some(address) = quoted_address(&given).filter(|_| word && is_alone && field == "url") {
+                    return Ok(Some(address.to_string()));
+                }
                 // A word of a command line that is the reference alone.
-                let is_the_word = word && (self.may_be_a_word)(field) && (self.refs)(text).len() == 1 && (self.line)(text)? == given;
+                let is_the_word = word && (self.may_be_a_word)(field) && is_alone;
                 if is_the_word && (given.is_empty() || given.starts_with('-')) {
                     bail!(
                         "target `{target}`: `{name}={given}` is no word of the command line where a step takes it as \

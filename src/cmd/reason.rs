@@ -1133,7 +1133,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                 if !imported {
                     target.ont.remove(&plain);
                 }
-                inferred(&infer_prop)
+                inferred(&target.build, &infer_prop)
             } else {
                 // An inference the root's imports assert is asserted in the root as
                 // well.
@@ -2243,17 +2243,19 @@ fn insert_axiom(
         model.ont.remove(&plain);
     }
     model.mark_root_changed();
-    Ok(model.ont.insert(AnnotatedComponent { component, ann: inferred(infer_prop) }))
+    let ann = inferred(&model.build, infer_prop);
+    Ok(crate::strings::insert(&mut model.ont, AnnotatedComponent { component, ann }))
 }
 
 /// The annotation that marks an inferred axiom.
 fn inferred(
+    build: &horned_owl::model::Build<crate::model::Str>,
     infer_prop: &horned_owl::model::AnnotationProperty<crate::model::Str>,
 ) -> std::collections::BTreeSet<Annotation<crate::model::Str>> {
     std::collections::BTreeSet::from([Annotation {
         ann: Default::default(),
         ap: infer_prop.clone(),
-        av: AnnotationValue::Literal(Literal::Simple { literal: "true".to_string() }),
+        av: AnnotationValue::Literal(crate::strings::stated(build, "true")),
     }])
 }
 

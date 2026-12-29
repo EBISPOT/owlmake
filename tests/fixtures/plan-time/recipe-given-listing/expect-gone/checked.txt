@@ -1,1 +1,2 @@
 checked data/b.tsv
+checked rules.txt

@@ -1,0 +1,70 @@
+remove definition for T:0000005
+rename T:0000005 from 'to be obsoleted' to 'obsolete to be obsoleted'
+obsolete T:0000005
+delete edge T:0000005 rdfs:subClassOf T:0000001
+delete old_link
+create T:0000011
+obsolete T:0000011
+create synonym 'yes' for T:0000001
+create synonym '123' for T:0000001
+create synonym '1:30' for T:0000001
+create synonym '1.5' for T:0000001
+create synonym '2026-01-01' for T:0000001
+create synonym '~' for T:0000001
+create synonym '- a dash' for T:0000001
+create synonym '-a dash' for T:0000001
+create synonym 'a colon: here' for T:0000001
+create synonym 'a colon:here' for T:0000001
+create synonym 'ends in a colon:' for T:0000001
+create synonym 'a # sign' for T:0000001
+create synonym 'a#sign' for T:0000001
+create synonym '[in brackets]' for T:0000001
+create synonym 'ends in a blank ' for T:0000001
+create synonym 'two  blanks' for T:0000001
+create synonym "it's one 'quote'" for T:0000001
+create synonym "'quoted'" for T:0000001
+create synonym 'a \\"double\\" quote' for T:0000001
+create synonym 'both \' and \\"' for T:0000001
+create synonym 'a \\\\ backslash' for T:0000001
+create synonym "Ménière's disease" for T:0000001
+create synonym 'a no-break\xa0blank' for T:0000001
+create synonym 'β2 μm 𝛼' for T:0000001
+create synonym 'one | two' for T:0000001
+create synonym '%' for T:0000001
+create synonym '?' for T:0000001
+create synonym '?what' for T:0000001
+create synonym '=' for T:0000001
+create synonym '' for T:0000001
+create edge T:0000006 rdfs:subClassOf T:0000001
+unobsolete T:0000006
+change definition of T:0000007 from 'Only its source changes.' to 'Only its source changes.'
+rename T:0000007 from None to 'gets a name'
+create T:0000010
+add definition 'New.' to T:0000010
+add T:0000010 to subset slim
+create edge T:0000010 rdfs:subClassOf T:0000001
+create edge T:0000010 BFO:0000050 T:0000001
+create edge T:0000010 new_link T:0000009
+create synonym 'newest' for T:0000010
+create node new_link 'new link'
+change definition of T:0000002 from 'A definition that is long enough for a line of the report to be broken, more than once, before it has come to its end, which is here.' to 'A \\"definition\\" that is long enough for a line of the report to be broken, more than once, before it has come to its end: which is here, and which has it\'s own quotes and  double  blanks in it, so that it can not be written plain.'
+rename T:0000002 from 'renamed term' to 'renamed: "term"'
+remove T:0000002 from subset gold
+add T:0000002 to subset silver
+delete edge T:0000002 rdfs:subClassOf T:0000001
+create edge T:0000002 rdfs:subClassOf T:0000009
+delete edge T:0000002 BFO:0000050 T:0000001
+delete edge T:0000002 BFO:0000051 T:0000003
+create edge T:0000002 BFO:0000050 T:0000009
+remove synonym 'goes' for T:0000002
+remove synonym 'changes scope' for T:0000002
+create synonym 'changes scope' for T:0000002
+create nameless
+add definition 'Gets a definition whose characters are not all ASCII, such as those of Ménière and Sjögren, and is broken in the lines of the report as it is written there, by the length its characters have as they are escaped – with a long dash.' to T:0000008
+delete T:0000008
+rename T:0000004 from 'to be replaced' to 'obsolete to be replaced'
+obsolete T:0000004 with replacement T:0000009
+delete edge T:0000004 rdfs:subClassOf T:0000001
+delete T:0000003
+delete edge T:0000003 rdfs:subClassOf T:0000001
+delete edge T:0000003 T:old T:0000001

@@ -1,0 +1,5 @@
+exit 0
+cat other.tsv > rest.txt
+make check TSV=data.tsv
+echo "checked data.tsv of data.tsv" >> checked.txt
+echo done > out.txt
