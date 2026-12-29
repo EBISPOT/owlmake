@@ -1,0 +1,11 @@
+format-version: 1.2
+ontology: x
+saved-by: someone
+subsetdef: foo "the id before its qualifiers" {foo="v"}
+property_value: X:1 bar {bar="the qualifiers before the ids"}
+
+[Term]
+id: X:1
+is_a: foo
+is_a: bar
+is_a: saved-by
