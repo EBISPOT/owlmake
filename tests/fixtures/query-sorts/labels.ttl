@@ -1,0 +1,47 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://example.org/labels> a owl:Ontology .
+:size a owl:AnnotationProperty .
+:synonym a owl:AnnotationProperty .
+:C39 a owl:Class ; rdfs:label "zeta" .
+:C16 a owl:Class ; rdfs:label "gamma" .
+:C22 a owl:Class ; rdfs:label "alpha"@en ; :size 10 ; :synonym "zeta"@en .
+:C33 a owl:Class ; rdfs:label "2"@fr ; :size 1e1 .
+:C1 a owl:Class ; :size "10" .
+:C29 a owl:Class ; rdfs:label "gamma"@de ; :size 10 ; :synonym "alpha"@en .
+:C15 a owl:Class ; rdfs:label "eta" .
+:C3 a owl:Class ; rdfs:label "2"@de ; rdfs:label "alpha" .
+:C10 a owl:Class ; rdfs:label "beta" .
+:C32 a owl:Class ; rdfs:label "10"@en ; :synonym "a b"@en .
+:C11 a owl:Class .
+:C36 a owl:Class ; rdfs:label "Alpha" ; :size 2 ; :synonym "10"@en .
+:C27 a owl:Class ; rdfs:label "gamma"@en ; :size "x"@en .
+:C7 a owl:Class ; rdfs:label "1x"@en ; :size 2 .
+:C12 a owl:Class ; rdfs:label "a b" ; :synonym "2"@en .
+:C17 a owl:Class ; rdfs:label "alpha"@fr ; rdfs:label "delta"@en .
+:C30 a owl:Class ; rdfs:label "gamma" ; rdfs:label "alpha"@de ; :size 2.5 ; :synonym "2"@en .
+:C18 a owl:Class ; rdfs:label "1x"@de ; :size "1x" ; :synonym "alpha"@en .
+:C26 a owl:Class ; rdfs:label "Alpha"@de ; rdfs:label "gamma"@fr .
+:C0 a owl:Class ; rdfs:label "a b"@de ; rdfs:label "zeta"@en ; :size "1x" .
+:C6 a owl:Class ; :size "2020-01-01"^^xsd:date .
+:C13 a owl:Class ; rdfs:label "zeta" ; rdfs:label "gamma"@de ; :size "2020-01-01"^^xsd:date .
+:C8 a owl:Class ; rdfs:label "beta"@en .
+:C5 a owl:Class ; rdfs:label "zeta"@fr ; :synonym "a b"@en .
+:C25 a owl:Class ; rdfs:label "Alpha"@en .
+:C2 a owl:Class ; :size "10" ; :synonym "Alpha"@en .
+:C28 a owl:Class ; rdfs:label "Alpha"@en ; rdfs:label "10"@en ; :size "2" .
+:C37 a owl:Class ; rdfs:label "zeta"@de ; rdfs:label "gamma"@en .
+:C35 a owl:Class ; rdfs:label "delta"@en .
+:C14 a owl:Class .
+:C9 a owl:Class ; rdfs:label "2"@fr .
+:C21 a owl:Class ; rdfs:label "2"@fr .
+:C31 a owl:Class ; :size "2019-05-05"^^xsd:date .
+:C34 a owl:Class ; rdfs:label "delta" ; :synonym "a b"@en .
+:C20 a owl:Class ; rdfs:label "gamma" ; :synonym "gamma"@en .
+:C38 a owl:Class ; rdfs:label "delta" ; rdfs:label "10"@de ; :size "1x" .
+:C19 a owl:Class ; :synonym "zeta"@en .
+:C4 a owl:Class ; :size "10" .
+:C24 a owl:Class .
+:C23 a owl:Class ; :synonym "Alpha"@en .

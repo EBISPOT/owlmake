@@ -1,0 +1,15 @@
+name: Of this repository
+description: What this repository does with an obsolete term.
+removeLogicalDefinition: false
+removeAnnotationAssertions: true
+rewireAxioms: true
+labelPrefix: old_
+annotationValuePrefix: "Was: "
+onlyLanguage: fr
+labelPropertyIris: [rdfs:label, EX:other_label]
+preservedAnnotationAssertionPropertyIris:
+  - IAO:0000115
+  - http://www.geneontology.org/formats/oboInOwl#hasExactSynonym
+replacedByAnnotationPropertyIri: EX:replaced_by
+alternateEntityAnnotationPropertyIri: EX:see
+somethingElse: 4

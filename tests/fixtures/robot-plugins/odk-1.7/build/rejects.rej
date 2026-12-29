@@ -1,0 +1,66 @@
+# Label "liver" not found on <http://purl.obolibrary.org/obo/EX_0000003>
+rename EX:0000003 from "liver"@en to "hepar"^^xsd:token
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+create exact synonym "it's \"so\""@en for EX:0000099
+# Node <http://example.org/unknown> not found in signature
+create synonym "x" for <http://example.org/unknown>
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+create narrow synonym "x" for EX:0000099
+# Synonym "nothing" not found on <http://purl.obolibrary.org/obo/EX_0000001>
+remove synonym "nothing" for EX:0000001
+# Synonym "nothing" not found on <http://purl.obolibrary.org/obo/EX_0000001>
+change synonym from "nothing" to "something" for EX:0000001
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+add label "nothing" to EX:0000099
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+add definition "nothing" to EX:0000099
+# Definition not found on <http://purl.obolibrary.org/obo/EX_0000003>
+remove definition for EX:0000003
+# Definition not found on <http://purl.obolibrary.org/obo/EX_0000003>
+change definition of EX:0000003 to "nothing"
+# Definition not found on <http://purl.obolibrary.org/obo/EX_0000001>
+change definition of EX:0000001 from "nothing" to "something"
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+obsolete EX:0000099
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+obsolete EX:0000099 with replacement EX:0000001
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+obsolete EX:0000099 with alternative EX:0000001,EX:0000002
+# Class <http://purl.obolibrary.org/obo/EX_0000001> already exists
+create class EX:0000001 "organ"
+# Object property <http://purl.obolibrary.org/obo/BFO_0000050> already exists
+create relation BFO:0000050 "part of"
+# Invididual <http://purl.obolibrary.org/obo/EX_specimen> already exists
+create instance EX:specimen "specimen"
+# Annotation property <http://purl.obolibrary.org/obo/EX_slim> already exists
+create annotation property EX:slim "slim"
+# Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+create edge EX:0000099 rdfs:subClassOf EX:0000001
+# Edge predicate <http://purl.obolibrary.org/obo/EX_unknown> not found
+create edge EX:0000001 EX:unknown EX:0000002
+# No edge found between <http://purl.obolibrary.org/obo/EX_0000001> and <http://purl.obolibrary.org/obo/EX_0000002>
+delete edge EX:0000001 rdfs:subClassOf EX:0000002
+# Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+delete edge EX:0000099 rdfs:subClassOf EX:0000098
+# Class <http://purl.obolibrary.org/obo/EX_0000098> not found in signature
+delete edge EX:0000099 rdfs:subClassOf EX:0000098
+# No <http://purl.obolibrary.org/obo/BFO_0000050> edge found between <http://purl.obolibrary.org/obo/EX_0000003> and <http://purl.obolibrary.org/obo/EX_0000002>
+change relationship between EX:0000003 and EX:0000002 from BFO:0000050 to EX:adjacent_to
+# Expected annotation value not found for property <http://www.w3.org/2000/01/rdf-schema#comment> on node <http://purl.obolibrary.org/obo/EX_0000001>
+change annotation of EX:0000001 with rdfs:comment from "nothing" to "something"
+# Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+move EX:0000003 from EX:0000099 to EX:0000098
+# Class <http://purl.obolibrary.org/obo/EX_0000098> not found in signature
+move EX:0000003 from EX:0000099 to EX:0000098
+# No edge found between <http://purl.obolibrary.org/obo/EX_0000003> and <http://purl.obolibrary.org/obo/EX_0000006>
+move EX:0000003 from EX:0000006 to EX:0000001
+# <http://purl.obolibrary.org/obo/EX_0000001> is not an ancestor of <http://purl.obolibrary.org/obo/EX_0000005>
+deepen EX:0000008 from EX:0000001 to EX:0000005
+# <http://purl.obolibrary.org/obo/EX_0000005> is not an ancestor of <http://purl.obolibrary.org/obo/EX_0000002>
+shallow EX:0000003 from EX:0000002 to EX:0000005
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+add EX:0000099 to subset EX:slim
+# Node <http://purl.obolibrary.org/obo/EX_0000003> not found in subset <http://purl.obolibrary.org/obo/EX_slim>
+remove EX:0000003 from subset EX:slim
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+remove EX:0000099 from subset <http://example.org/subset>

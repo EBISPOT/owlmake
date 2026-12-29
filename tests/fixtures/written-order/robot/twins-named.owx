@@ -1,0 +1,377 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://example.org/twins"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     ontologyIRI="http://example.org/twins">
+    <Prefix name="ex" IRI="http://example.org/t#"/>
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Declaration>
+        <Class abbreviatedIRI="ex:A1"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:A11"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:A3"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:A6"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:A9"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:B1"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:B2"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:C2"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="ex:C3"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:p10"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:p4"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:p5"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:p6"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:p7"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:q4"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="ex:q5"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="ex:d8"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="ex:e8"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="ex:i10"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="ex:i9"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="ex:j10"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="ex:r"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="ex:r12"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="ex:s"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="ex:s12"/>
+    </Declaration>
+    <EquivalentClasses>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:B2"/>
+        <Class abbreviatedIRI="ex:C2"/>
+    </EquivalentClasses>
+    <EquivalentClasses>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>m</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:B2"/>
+        <Class abbreviatedIRI="ex:C2"/>
+    </EquivalentClasses>
+    <SubClassOf>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:A1"/>
+        <Class abbreviatedIRI="ex:B1"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:A1"/>
+        <Class abbreviatedIRI="ex:B1"/>
+    </SubClassOf>
+    <DisjointClasses>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>m</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:A3"/>
+        <Class abbreviatedIRI="ex:C3"/>
+    </DisjointClasses>
+    <DisjointClasses>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:A3"/>
+        <Class abbreviatedIRI="ex:C3"/>
+    </DisjointClasses>
+    <ClassAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>m</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:A9"/>
+        <NamedIndividual abbreviatedIRI="ex:i9"/>
+    </ClassAssertion>
+    <ClassAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class abbreviatedIRI="ex:A9"/>
+        <NamedIndividual abbreviatedIRI="ex:i9"/>
+    </ClassAssertion>
+    <ObjectPropertyAssertion>
+        <Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty abbreviatedIRI="ex:r"/>
+                    <Literal>x</Literal>
+                </Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p10"/>
+        <NamedIndividual abbreviatedIRI="ex:i10"/>
+        <NamedIndividual abbreviatedIRI="ex:j10"/>
+    </ObjectPropertyAssertion>
+    <ObjectPropertyAssertion>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p10"/>
+        <NamedIndividual abbreviatedIRI="ex:i10"/>
+        <NamedIndividual abbreviatedIRI="ex:j10"/>
+    </ObjectPropertyAssertion>
+    <EquivalentObjectProperties>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p5"/>
+        <ObjectProperty abbreviatedIRI="ex:q5"/>
+    </EquivalentObjectProperties>
+    <EquivalentObjectProperties>
+        <Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty abbreviatedIRI="ex:r"/>
+                    <Literal>x</Literal>
+                </Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p5"/>
+        <ObjectProperty abbreviatedIRI="ex:q5"/>
+    </EquivalentObjectProperties>
+    <SubObjectPropertyOf>
+        <Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty abbreviatedIRI="ex:r"/>
+                    <Literal>x</Literal>
+                </Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p4"/>
+        <ObjectProperty abbreviatedIRI="ex:q4"/>
+    </SubObjectPropertyOf>
+    <SubObjectPropertyOf>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p4"/>
+        <ObjectProperty abbreviatedIRI="ex:q4"/>
+    </SubObjectPropertyOf>
+    <TransitiveObjectProperty>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p7"/>
+    </TransitiveObjectProperty>
+    <TransitiveObjectProperty>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p7"/>
+    </TransitiveObjectProperty>
+    <ObjectPropertyDomain>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p6"/>
+        <Class abbreviatedIRI="ex:A6"/>
+    </ObjectPropertyDomain>
+    <ObjectPropertyDomain>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty abbreviatedIRI="ex:p6"/>
+        <Class abbreviatedIRI="ex:A6"/>
+    </ObjectPropertyDomain>
+    <EquivalentDataProperties>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <DataProperty abbreviatedIRI="ex:d8"/>
+        <DataProperty abbreviatedIRI="ex:e8"/>
+    </EquivalentDataProperties>
+    <EquivalentDataProperties>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>m</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <DataProperty abbreviatedIRI="ex:d8"/>
+        <DataProperty abbreviatedIRI="ex:e8"/>
+    </EquivalentDataProperties>
+    <AnnotationAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>ex:A11</AbbreviatedIRI>
+        <Literal>a</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty abbreviatedIRI="ex:r"/>
+                    <Literal>x</Literal>
+                </Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>ex:A11</AbbreviatedIRI>
+        <Literal>a</Literal>
+    </AnnotationAssertion>
+    <SubAnnotationPropertyOf>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty abbreviatedIRI="ex:r"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty abbreviatedIRI="ex:r12"/>
+        <AnnotationProperty abbreviatedIRI="ex:s12"/>
+    </SubAnnotationPropertyOf>
+    <SubAnnotationPropertyOf>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="ex:s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty abbreviatedIRI="ex:r12"/>
+        <AnnotationProperty abbreviatedIRI="ex:s12"/>
+    </SubAnnotationPropertyOf>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

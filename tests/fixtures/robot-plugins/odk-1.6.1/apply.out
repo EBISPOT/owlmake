@@ -1,0 +1,1976 @@
+==> 1 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+==> 2 <==
+--- terms.ofn
+log: KGCL apply error: Label "liver" not found on <http://purl.obolibrary.org/obo/EX_0000003>
+==> 3 <==
+--- terms.ofn
+88c88
+< # Class: obo:EX_0000002 (paired organ)
+---
+> # Class: obo:EX_0000002 (organe pair)
+93a94
+> AnnotationAssertion(rdfs:label obo:EX_0000002 "double organ"@en)
+95d95
+< AnnotationAssertion(rdfs:label obo:EX_0000002 "paired organ"@en)
+==> 4 <==
+--- terms.ofn
+88c88
+< # Class: obo:EX_0000002 (paired organ)
+---
+> # Class: obo:EX_0000002 (organe pair)
+93a94
+> AnnotationAssertion(rdfs:label obo:EX_0000002 "double organ"@en)
+95d95
+< AnnotationAssertion(rdfs:label obo:EX_0000002 "paired organ"@en)
+==> 5 <==
+--- terms.ofn
+log: KGCL apply error: Label "paired organ" not found on <http://purl.obolibrary.org/obo/EX_0000002>
+==> 6 <==
+--- terms.ofn
+log: KGCL apply error: Label "paired organ" not found on <http://purl.obolibrary.org/obo/EX_0000002>
+==> 7 <==
+--- terms.ofn
+log: KGCL apply error: Label "kidney" not found on <http://purl.obolibrary.org/obo/EX_0000003>
+==> 8 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros"@en)
+==> 9 <==
+--- terms.ofn
+log: KGCL apply error: Label "kidney" not found on <http://purl.obolibrary.org/obo/EX_0000003>
+==> 10 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros"^^xsd:token)
+==> 11 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+==> 12 <==
+failed
+log: KGCL syntax error: line 1, column 7: Unresolved label twin
+==> 13 <==
+failed
+log: KGCL syntax error: line 1, column 7: Unresolved label nobody
+==> 14 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (ne"phros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "ne\"phros")
+==> 15 <==
+--- terms.ofn
+log: KGCL apply error: Label "it's "quoted"  here" not found on <http://purl.obolibrary.org/obo/EX_0000011>
+==> 16 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 17 <==
+--- terms.ofn
+log: KGCL apply error: Node <XX:1> not found in signature
+==> 18 <==
+--- terms.ofn
+156c156
+< # Individual: obo:EX_specimen (specimen)
+---
+> # Individual: obo:EX_specimen (sample)
+158c158
+< AnnotationAssertion(rdfs:label obo:EX_specimen "specimen")
+---
+> AnnotationAssertion(rdfs:label obo:EX_specimen "sample")
+==> 19 <==
+--- terms.ofn
+68d67
+< ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+98c97
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100,106c99,100
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+112,113d105
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+134,135d125
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+140d129
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+159d147
+< ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+==> 20 <==
+--- terms.ofn
+67d66
+< ObjectPropertyDomain(obo:EX_adjacent_to obo:EX_0000001)
+77c76
+< # Class: obo:EX_0000001 (organ)
+---
+> # Class: obo:EX_0000001 (obsolete organ)
+79,86c78,79
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+< AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000001 "body part")
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:2") oboInOwl:hasExactSynonym obo:EX_0000001 "viscus")
+< AnnotationAssertion(oboInOwl:hasNarrowSynonym obo:EX_0000001 "inner organ")
+< AnnotationAssertion(oboInOwl:hasRelatedSynonym obo:EX_0000001 "tissue mass")
+< AnnotationAssertion(oboInOwl:inSubset obo:EX_0000001 obo:EX_slim)
+< AnnotationAssertion(rdfs:comment obo:EX_0000001 "The root of the organs.")
+< AnnotationAssertion(rdfs:label obo:EX_0000001 "organ")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000001 "obsolete organ")
+> AnnotationAssertion(owl:deprecated obo:EX_0000001 "true"^^xsd:boolean)
+96d88
+< SubClassOf(obo:EX_0000002 obo:EX_0000001)
+133d124
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+164,165d154
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+==> 21 <==
+--- terms.ofn
+88c88
+< # Class: obo:EX_0000002 (paired organ)
+---
+> # Class: obo:EX_0000002 (obsolete paired organ)
+90,96c90,91
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "An organ of which there are two."@en)
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "Un organe double."@fr)
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ")
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@en)
+< AnnotationAssertion(rdfs:label obo:EX_0000002 "organe pair"@fr)
+< AnnotationAssertion(rdfs:label obo:EX_0000002 "paired organ"@en)
+< SubClassOf(obo:EX_0000002 obo:EX_0000001)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000002 "obsolete paired organ"@en)
+> AnnotationAssertion(owl:deprecated obo:EX_0000002 "true"^^xsd:boolean)
+104d98
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+==> 22 <==
+--- terms.ofn
+37d36
+< Declaration(AnnotationProperty(obo:IAO_0100001))
+124c123
+< # Class: obo:EX_0000007 (obsolete gland)
+---
+> # Class: obo:EX_0000007 (obsolete obsolete gland)
+126,127c125
+< AnnotationAssertion(obo:IAO_0100001 obo:EX_0000007 obo:EX_0000001)
+< AnnotationAssertion(rdfs:label obo:EX_0000007 "obsolete gland")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000007 "obsolete obsolete gland")
+145d142
+< SubClassOf(obo:EX_0000010 obo:EX_0000007)
+165d161
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+==> 23 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100,106c100,102
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000003 obo:EX_0000004)
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+112,113c108,109
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000004 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+> SubClassOf(obo:EX_0000004 obo:EX_0000004)
+134,135c130,131
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+---
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000004 obo:EX_0000005)))
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000004))
+140c136
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> DisjointUnion(obo:EX_0000009 obo:EX_0000004 obo:EX_0000008)
+==> 24 <==
+--- terms.ofn
+77c77
+< # Class: obo:EX_0000001 (organ)
+---
+> # Class: obo:EX_0000001 (obsolete organ)
+79,86c79,81
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+< AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000001 "body part")
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:2") oboInOwl:hasExactSynonym obo:EX_0000001 "viscus")
+< AnnotationAssertion(oboInOwl:hasNarrowSynonym obo:EX_0000001 "inner organ")
+< AnnotationAssertion(oboInOwl:hasRelatedSynonym obo:EX_0000001 "tissue mass")
+< AnnotationAssertion(oboInOwl:inSubset obo:EX_0000001 obo:EX_slim)
+< AnnotationAssertion(rdfs:comment obo:EX_0000001 "The root of the organs.")
+< AnnotationAssertion(rdfs:label obo:EX_0000001 "organ")
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000001 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000001 "obsolete organ")
+> AnnotationAssertion(owl:deprecated obo:EX_0000001 "true"^^xsd:boolean)
+96c91
+< SubClassOf(obo:EX_0000002 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000002 obo:EX_0000005)
+133c128
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000005)
+164,165c159,160
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+==> 25 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(oboInOwl:consider))
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100,106c101,103
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000003 obo:EX_0000004)
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+==> 26 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(oboInOwl:consider))
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100,106c101,104
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000003 obo:EX_0000004)
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000003 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+==> 27 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(oboInOwl:consider))
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100,106c101,105
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000003 <http://example.org/x>)
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000003 obo:EX_0000004)
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000003 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+==> 28 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000099))
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100,106c101,103
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000003 obo:EX_0000099)
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+112,113c109,110
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000099 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+> SubClassOf(obo:EX_0000004 obo:EX_0000099)
+134,135c131,132
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+---
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000005 obo:EX_0000099)))
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000099))
+140c137
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> DisjointUnion(obo:EX_0000009 obo:EX_0000008 obo:EX_0000099)
+==> 29 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 30 <==
+--- terms.ofn
+44d43
+< Declaration(AnnotationProperty(oboInOwl:shorthand))
+58c57
+< # Object Property: obo:BFO_0000050 (part of)
+---
+> # Object Property: obo:BFO_0000050 (obsolete part of)
+60,61c59,61
+< AnnotationAssertion(oboInOwl:shorthand obo:BFO_0000050 "part_of")
+< AnnotationAssertion(rdfs:label obo:BFO_0000050 "part of")
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:BFO_0000050 obo:EX_adjacent_to)
+> AnnotationAssertion(rdfs:label obo:BFO_0000050 "obsolete part of")
+> AnnotationAssertion(owl:deprecated obo:BFO_0000050 "true"^^xsd:boolean)
+==> 31 <==
+--- terms.ofn
+63c63
+< # Object Property: obo:EX_adjacent_to (adjacent to)
+---
+> # Object Property: obo:EX_adjacent_to (obsolete adjacent to)
+65,68c65,66
+< AnnotationAssertion(rdfs:label obo:EX_adjacent_to "adjacent to")
+< SubObjectPropertyOf(obo:EX_adjacent_to obo:BFO_0000050)
+< ObjectPropertyDomain(obo:EX_adjacent_to obo:EX_0000001)
+< ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+---
+> AnnotationAssertion(rdfs:label obo:EX_adjacent_to "obsolete adjacent to")
+> AnnotationAssertion(owl:deprecated obo:EX_adjacent_to "true"^^xsd:boolean)
+135d132
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+160d156
+< ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_specimen obo:EX_other_specimen)
+165d160
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+==> 32 <==
+--- terms.ofn
+156c156
+< # Individual: obo:EX_specimen (specimen)
+---
+> # Individual: obo:EX_specimen (obsolete specimen)
+158,161c158,159
+< AnnotationAssertion(rdfs:label obo:EX_specimen "specimen")
+< ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+< ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_specimen obo:EX_other_specimen)
+< DataPropertyAssertion(obo:EX_weight obo:EX_specimen "3"^^xsd:integer)
+---
+> AnnotationAssertion(rdfs:label obo:EX_specimen "obsolete specimen")
+> AnnotationAssertion(owl:deprecated obo:EX_specimen "true"^^xsd:boolean)
+==> 33 <==
+--- terms.ofn
+137c137
+< # Class: obo:EX_0000009 (twin)
+---
+> # Class: obo:EX_0000009 (obsolete twin)
+139,140c139,141
+< AnnotationAssertion(rdfs:label obo:EX_0000009 "twin")
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000009 obo:EX_0000010)
+> AnnotationAssertion(rdfs:label obo:EX_0000009 "obsolete twin")
+> AnnotationAssertion(owl:deprecated obo:EX_0000009 "true"^^xsd:boolean)
+164,165c165,166
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000010)
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000010)
+==> 34 <==
+--- importing.ofn
+38a39
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+45a47,48
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_direct_replacement>))
+122a126
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:14:07Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_direct_replacement> obo:IM_0000001) <https://w3id.org/kgcl/PendingChange> obo:EX_0000006 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 35 <==
+failed
+log: KGCL syntax error: line 1, column 9: Unresolved label imported child
+==> 36 <==
+failed
+log: KGCL syntax error: line 1, column 7: Unresolved label imported child
+==> 37 <==
+--- terms.ofn
+124c124
+< # Class: obo:EX_0000007 (obsolete gland)
+---
+> # Class: obo:EX_0000007 (gland)
+127,128c127
+< AnnotationAssertion(rdfs:label obo:EX_0000007 "obsolete gland")
+< AnnotationAssertion(owl:deprecated obo:EX_0000007 "true"^^xsd:boolean)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000007 "gland")
+==> 38 <==
+--- terms.ofn
+==> 39 <==
+--- terms.ofn
+==> 40 <==
+--- terms.ofn
+19d18
+< Declaration(Class(obo:EX_0000003))
+68d66
+< ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+98,107d95
+< # Class: obo:EX_0000003 (kidney)
+< 
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+< 
+112,113d99
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+134,135d119
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+140d123
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+159d141
+< ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+==> 41 <==
+--- terms.ofn
+==> 42 <==
+--- terms.ofn
+==> 43 <==
+--- terms.ofn
+21d20
+< Declaration(Class(obo:EX_0000005))
+105d103
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+115,118d112
+< # Class: obo:EX_0000005 (body)
+< 
+< AnnotationAssertion(rdfs:label obo:EX_0000005 "body")
+< 
+122d115
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+134d126
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+==> 44 <==
+--- terms.ofn
+101a102
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "ren")
+==> 45 <==
+--- terms.ofn
+101a102
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "ren")
+==> 46 <==
+--- terms.ofn
+101a102
+> AnnotationAssertion(oboInOwl:hasNarrowSynonym obo:EX_0000003 "ren"@la)
+==> 47 <==
+--- terms.ofn
+100a101
+> AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000003 "ren")
+==> 48 <==
+--- terms.ofn
+101a102
+> AnnotationAssertion(oboInOwl:hasRelatedSynonym obo:EX_0000003 "ren")
+==> 49 <==
+--- terms.ofn
+==> 50 <==
+--- terms.ofn
+82a83
+> AnnotationAssertion(oboInOwl:hasNarrowSynonym obo:EX_0000001 "viscus")
+==> 51 <==
+--- terms.ofn
+81a82
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000001 "viscus"@en)
+==> 52 <==
+--- terms.ofn
+92a93
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@de)
+==> 53 <==
+--- terms.ofn
+==> 54 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 55 <==
+--- terms.ofn
+81d80
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:2") oboInOwl:hasExactSynonym obo:EX_0000001 "viscus")
+==> 56 <==
+--- terms.ofn
+80d79
+< AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000001 "body part")
+==> 57 <==
+--- terms.ofn
+82d81
+< AnnotationAssertion(oboInOwl:hasNarrowSynonym obo:EX_0000001 "inner organ")
+==> 58 <==
+--- terms.ofn
+83d82
+< AnnotationAssertion(oboInOwl:hasRelatedSynonym obo:EX_0000001 "tissue mass")
+==> 59 <==
+--- terms.ofn
+log: KGCL apply error: Synonym "nothing" not found on <http://purl.obolibrary.org/obo/EX_0000001>
+==> 60 <==
+--- terms.ofn
+92,93d91
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ")
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@en)
+==> 61 <==
+--- terms.ofn
+93d92
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@en)
+==> 62 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 63 <==
+--- terms.ofn
+81c81
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:2") oboInOwl:hasExactSynonym obo:EX_0000001 "viscus")
+---
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000001 "viscera")
+==> 64 <==
+--- terms.ofn
+80c80
+< AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000001 "body part")
+---
+> AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000001 "part")
+==> 65 <==
+--- terms.ofn
+92,93c92,93
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ")
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@en)
+---
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "twofold organ")
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "twofold organ"@en)
+==> 66 <==
+--- terms.ofn
+93c93
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@en)
+---
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "twofold organ"@en)
+==> 67 <==
+--- terms.ofn
+92d91
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ")
+93a93
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "twofold organ"@fr)
+==> 68 <==
+--- terms.ofn
+log: KGCL apply error: Synonym "nothing" not found on <http://purl.obolibrary.org/obo/EX_0000002>
+==> 69 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 70 <==
+failed
+log: KGCL syntax error: line 1, column 17: no viable alternative at input 'add'Niere'@de'
+log: KGCL syntax error: line 1, column 4: token recognition error at: 'label '
+==> 71 <==
+failed
+log: KGCL syntax error: line 1, column 22: no viable alternative at input 'add'kidney'toEX:0000003'
+log: KGCL syntax error: line 1, column 4: token recognition error at: 'label '
+==> 72 <==
+failed
+log: KGCL syntax error: line 1, column 18: no viable alternative at input 'add'kidney'@en'
+log: KGCL syntax error: line 1, column 4: token recognition error at: 'label '
+==> 73 <==
+failed
+log: KGCL syntax error: line 1, column 23: no viable alternative at input 'add'nothing'toEX:0000099'
+log: KGCL syntax error: line 1, column 4: token recognition error at: 'label '
+==> 74 <==
+--- terms.ofn
+100a101
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000003 "An organ of the abdomen.")
+==> 75 <==
+--- terms.ofn
+==> 76 <==
+--- terms.ofn
+79a80
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "Another text.")
+==> 77 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 78 <==
+--- terms.ofn
+79d78
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+==> 79 <==
+--- terms.ofn
+90,91d89
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "An organ of which there are two."@en)
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "Un organe double."@fr)
+==> 80 <==
+--- terms.ofn
+log: KGCL apply error: Definition not found on <http://purl.obolibrary.org/obo/EX_0000003>
+==> 81 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 82 <==
+--- terms.ofn
+79c79
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "A new text.")
+==> 83 <==
+--- terms.ofn
+79c79
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "A new text.")
+==> 84 <==
+--- terms.ofn
+log: KGCL apply error: Definition not found on <http://purl.obolibrary.org/obo/EX_0000001>
+==> 85 <==
+--- terms.ofn
+90,91c90
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "An organ of which there are two."@en)
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "Un organe double."@fr)
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "A new text.")
+==> 86 <==
+--- terms.ofn
+90,91c90
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "An organ of which there are two."@en)
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "Un organe double."@fr)
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "A new text."@en)
+==> 87 <==
+--- terms.ofn
+90,91c90
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "An organ of which there are two."@en)
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "Un organe double."@fr)
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "A new text."@de)
+==> 88 <==
+--- terms.ofn
+log: KGCL apply error: Definition not found on <http://purl.obolibrary.org/obo/EX_0000003>
+==> 89 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 90 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000020))
+149a151,154
+> 
+> # Class: obo:EX_0000020 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000020 "liver")
+==> 91 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000020))
+149a151,154
+> 
+> # Class: obo:EX_0000020 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000020 "liver"@en)
+==> 92 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000003> already exists
+==> 93 <==
+--- terms.ofn
+16a17
+> Declaration(Class(<http://example.org/liver>))
+75a77,80
+> 
+> # Class: <http://example.org/liver> (liver)
+> 
+> AnnotationAssertion(rdfs:label <http://example.org/liver> "liver")
+==> 94 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_adjacent_to))
+63c64
+< # Object Property: obo:EX_adjacent_to (adjacent to)
+---
+> # Object Property: obo:EX_adjacent_to (liver)
+65a67
+> AnnotationAssertion(rdfs:label obo:EX_adjacent_to "liver")
+==> 95 <==
+--- terms.ofn
+29a30
+> Declaration(ObjectProperty(obo:EX_touches))
+68a70,73
+> 
+> # Object Property: obo:EX_touches (touches)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_touches "touches")
+==> 96 <==
+--- terms.ofn
+log: KGCL apply error: Object property <http://purl.obolibrary.org/obo/BFO_0000050> already exists
+==> 97 <==
+--- terms.ofn
+30a31
+> Declaration(NamedIndividual(obo:EX_a_kidney))
+154a156,159
+> 
+> # Individual: obo:EX_a_kidney (a kidney)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_a_kidney "a kidney")
+==> 98 <==
+--- terms.ofn
+log: KGCL apply error: Invididual <http://purl.obolibrary.org/obo/EX_specimen> already exists
+==> 99 <==
+--- terms.ofn
+32a33
+> Declaration(AnnotationProperty(obo:EX_note))
+47a49,52
+> 
+> # Annotation Property: obo:EX_note (note)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_note "note")
+==> 100 <==
+--- terms.ofn
+log: KGCL apply error: Annotation property <http://purl.obolibrary.org/obo/EX_slim> already exists
+==> 101 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000155))
+149a151,154
+> 
+> # Class: obo:EX_0000155 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000155 "liver")
+==> 102 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000052))
+149a151,154
+> 
+> # Class: obo:EX_0000052 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000052 "liver")
+==> 103 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0080))
+149a151,154
+> 
+> # Class: obo:EX_0080 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0080 "liver")
+==> 104 <==
+failed
+==> 105 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000042))
+149a151,154
+> 
+> # Class: obo:EX_0000042 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000042 "liver")
+==> 106 <==
+failed
+==> 107 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000112))
+149a151,154
+> 
+> # Class: obo:EX_0000112 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000112 "liver")
+==> 108 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000092))
+149a151,154
+> 
+> # Class: obo:EX_0000092 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000092 "liver")
+==> 109 <==
+failed
+==> 110 <==
+failed
+==> 111 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000159))
+149a151,154
+> 
+> # Class: obo:EX_0000159 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000159 "liver")
+==> 112 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000089))
+149a151,156
+> 
+> # Class: obo:EX_0000089 (liver)
+> 
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000089 "hepar")
+> AnnotationAssertion(rdfs:label obo:EX_0000089 "liver")
+> SubClassOf(obo:EX_0000089 obo:EX_0000001)
+==> 113 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000020))
+149a151,155
+> 
+> # Class: obo:EX_0000020 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000020 "liver")
+> SubClassOf(obo:EX_0000020 obo:EX_0000001)
+log: KGCL apply error: No edge found between <http://purl.obolibrary.org/obo/EX_0000020> and <http://purl.obolibrary.org/obo/EX_0000001>
+==> 114 <==
+--- terms.ofn
+29a30
+> Declaration(ObjectProperty(obo:EX_touches))
+69a71,74
+> # Object Property: obo:EX_touches (touches)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_touches "touches")
+> 
+105a111
+> SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:EX_touches obo:EX_0000005))
+==> 115 <==
+--- terms.ofn
+32a33
+> Declaration(AnnotationProperty(obo:EX_note))
+48a50,53
+> # Annotation Property: obo:EX_note (note)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_note "note")
+> 
+99a105
+> AnnotationAssertion(obo:EX_note obo:EX_0000003 obo:EX_0000005)
+log: KGCL apply error: Property <http://purl.obolibrary.org/obo/EX_note> not found in signature
+==> 116 <==
+--- terms.ofn
+117a118
+> SubClassOf(obo:EX_0000005 obo:EX_0000001)
+==> 117 <==
+--- terms.ofn
+117a118
+> SubClassOf(obo:EX_0000005 obo:EX_0000001)
+==> 118 <==
+--- terms.ofn
+117a118
+> SubClassOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000001))
+==> 119 <==
+--- terms.ofn
+117a118
+> SubClassOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000001))
+==> 120 <==
+--- terms.ofn
+117a118
+> SubClassOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000001))
+==> 121 <==
+--- terms.ofn
+116a117
+> AnnotationAssertion(obo:EX_seen_with obo:EX_0000005 obo:EX_0000001)
+==> 122 <==
+--- terms.ofn
+116a117
+> AnnotationAssertion(obo:EX_seen_with obo:EX_0000005 <http://example.org/elsewhere>)
+==> 123 <==
+--- terms.ofn
+log: KGCL apply error: Edge predicate <http://purl.obolibrary.org/obo/EX_weight> not found
+==> 124 <==
+--- terms.ofn
+log: KGCL apply error: Edge predicate <http://purl.obolibrary.org/obo/EX_unknown> not found
+==> 125 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 126 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000099))
+117a119
+> SubClassOf(obo:EX_0000005 obo:EX_0000099)
+==> 127 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_specimen> not found in signature
+==> 128 <==
+--- terms.ofn
+==> 129 <==
+--- terms.ofn
+104d103
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+==> 130 <==
+--- terms.ofn
+105d104
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+==> 131 <==
+--- terms.ofn
+100d99
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+==> 132 <==
+--- terms.ofn
+log: KGCL apply error: No edge found between <http://purl.obolibrary.org/obo/EX_0000008> and <http://purl.obolibrary.org/obo/EX_0000003>
+==> 133 <==
+--- terms.ofn
+log: KGCL apply error: No edge found between <http://purl.obolibrary.org/obo/EX_0000003> and <http://purl.obolibrary.org/obo/EX_0000008>
+==> 134 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 135 <==
+failed
+log: KGCL syntax error: line 1, column 12: Unresolved label imported child
+log: KGCL syntax error: line 1, column 45: Unresolved label imported root
+==> 136 <==
+--- terms.ofn
+104c104
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+---
+> SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000002))
+==> 137 <==
+--- terms.ofn
+105c105
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000005))
+==> 138 <==
+--- terms.ofn
+105c105
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> SubClassOf(obo:EX_0000003 obo:EX_0000005)
+==> 139 <==
+--- terms.ofn
+100d99
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+103a103
+> AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000005)
+==> 140 <==
+--- terms.ofn
+100d99
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+==> 141 <==
+--- terms.ofn
+log: KGCL apply error: Edge predicate <http://purl.obolibrary.org/obo/EX_unknown> not found
+==> 142 <==
+--- terms.ofn
+log: KGCL apply error: No <http://purl.obolibrary.org/obo/BFO_0000050> edge found between <http://purl.obolibrary.org/obo/EX_0000003> and <http://purl.obolibrary.org/obo/EX_0000002>
+==> 143 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 144 <==
+--- terms.ofn
+85c85
+< AnnotationAssertion(rdfs:comment obo:EX_0000001 "The root of the organs.")
+---
+> AnnotationAssertion(rdfs:comment obo:EX_0000001 "The root.")
+==> 145 <==
+--- terms.ofn
+log: KGCL apply error: Expected annotation value not found for property <http://www.w3.org/2000/01/rdf-schema#comment> on node <http://purl.obolibrary.org/obo/EX_0000001>
+==> 146 <==
+--- terms.ofn
+log: KGCL apply error: Property <http://www.w3.org/2000/01/rdf-schema#unknown> not found in signature
+==> 147 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 148 <==
+--- terms.ofn
+110c110
+< AnnotationAssertion(obo:IAO_0000233 obo:EX_0000004 "https://example.org/issues/4"^^xsd:anyURI)
+---
+> AnnotationAssertion(obo:IAO_0000233 obo:EX_0000004 "https://example.org/issues/5")
+==> 149 <==
+--- terms.ofn
+log: KGCL apply error: Expected annotation value not found for property <http://purl.obolibrary.org/obo/IAO_0000233> on node <http://purl.obolibrary.org/obo/EX_0000004>
+==> 150 <==
+--- terms.ofn
+110c110
+< AnnotationAssertion(obo:IAO_0000233 obo:EX_0000004 "https://example.org/issues/4"^^xsd:anyURI)
+---
+> AnnotationAssertion(obo:IAO_0000233 obo:EX_0000004 "https://example.org/issues/5"^^xsd:anyURI)
+==> 151 <==
+--- terms.ofn
+104c104
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+---
+> SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000001)
+==> 152 <==
+--- terms.ofn
+100c100
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+---
+> AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000006)
+105c105
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006))
+==> 153 <==
+--- terms.ofn
+103c103
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+---
+> AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000006)
+==> 154 <==
+--- terms.ofn
+log: KGCL apply error: No edge found between <http://purl.obolibrary.org/obo/EX_0000003> and <http://purl.obolibrary.org/obo/EX_0000006>
+==> 155 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 156 <==
+--- terms.ofn
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000098> not found in signature
+log: KGCL apply error: Class <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 157 <==
+--- terms.ofn
+133c133
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000002)
+==> 158 <==
+--- terms.ofn
+133c133
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000003)
+==> 159 <==
+--- terms.ofn
+log: KGCL apply error: <http://purl.obolibrary.org/obo/EX_0000001> is not an ancestor of <http://purl.obolibrary.org/obo/EX_0000005>
+==> 160 <==
+--- terms.ofn
+104c104
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+---
+> SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000001)
+==> 161 <==
+--- terms.ofn
+log: KGCL apply error: <http://purl.obolibrary.org/obo/EX_0000005> is not an ancestor of <http://purl.obolibrary.org/obo/EX_0000002>
+==> 162 <==
+--- terms.ofn
+log: KGCL apply error: <http://purl.obolibrary.org/obo/EX_0000005> is not an ancestor of <http://purl.obolibrary.org/obo/EX_0000002>
+==> 163 <==
+failed
+==> 164 <==
+--- terms.ofn
+133c133
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000003)
+==> 165 <==
+--- terms.ofn
+133c133
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000003)
+==> 166 <==
+--- terms.ofn
+101a102
+> AnnotationAssertion(oboInOwl:inSubset obo:EX_0000003 obo:EX_slim)
+==> 167 <==
+--- terms.ofn
+==> 168 <==
+--- terms.ofn
+101a102
+> AnnotationAssertion(oboInOwl:inSubset obo:EX_0000003 <http://example.org/other_slim>)
+==> 169 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 170 <==
+--- terms.ofn
+84d83
+< AnnotationAssertion(oboInOwl:inSubset obo:EX_0000001 obo:EX_slim)
+==> 171 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000003> not found in subset <http://purl.obolibrary.org/obo/EX_slim>
+==> 172 <==
+--- terms.ofn
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 173 <==
+failed
+log: KGCL syntax error: line 1, column 30: Unresolved label nobody
+==> 174 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (a)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "a")
+log: KGCL apply error: Label "a" not found on <http://purl.obolibrary.org/obo/EX_0000003>
+==> 175 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (b)
+102c102,103
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "a")
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "b")
+==> 176 <==
+--- terms.ofn
+101a102
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "ren")
+log: KGCL apply error: Synonym "ren" not found on <http://purl.obolibrary.org/obo/EX_0000003>
+==> 177 <==
+--- terms.ofn
+81d80
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:2") oboInOwl:hasExactSynonym obo:EX_0000001 "viscus")
+==> 178 <==
+--- terms.ofn
+19d18
+< Declaration(Class(obo:EX_0000003))
+68d66
+< ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+98,107d95
+< # Class: obo:EX_0000003 (kidney)
+< 
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+< 
+112,113d99
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+134,135d119
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+140d123
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+159d141
+< ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+165a148
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "a")
+==> 179 <==
+--- terms.ofn
+68d67
+< ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+98c97
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100,106c99,101
+< AnnotationAssertion(obo:EX_seen_with obo:EX_0000003 obo:EX_0000005)
+< AnnotationAssertion(oboInOwl:hasDbXref obo:EX_0000003 "XX:3")
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+< AnnotationAssertion(rdfs:seeAlso obo:EX_0000003 obo:EX_0000004)
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000003 obo:EX_0000004)
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+112,113d106
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+134,135d126
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+140d130
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+159d148
+< ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+==> 180 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000020))
+79c80
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "A part with one or more functions.")
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c103
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+112c113
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)))
+119c120
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+121,122c122,124
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+131a134
+> AnnotationAssertion(oboInOwl:inSubset obo:EX_0000008 obo:EX_slim)
+133c136
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000002)
+150a154,159
+> # Class: obo:EX_0000020 (liver)
+> 
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000020 "hepar"@la)
+> AnnotationAssertion(rdfs:label obo:EX_0000020 "liver")
+> SubClassOf(obo:EX_0000020 obo:EX_0000001)
+> 
+164c173
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)) obo:EX_0000009)
+==> 181 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000020))
+79c80
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "A part with one or more functions.")
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c103
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+105d105
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+112c112
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)))
+115c115
+< # Class: obo:EX_0000005 (body)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+117,122c117,119
+< AnnotationAssertion(rdfs:label obo:EX_0000005 "body")
+< 
+< # Class: obo:EX_0000006 (left half)
+< 
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+131a129
+> AnnotationAssertion(oboInOwl:inSubset obo:EX_0000008 obo:EX_slim)
+133,134c131
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000002)
+150a148,153
+> # Class: obo:EX_0000020 (liver)
+> 
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000020 "hepar"@la)
+> AnnotationAssertion(rdfs:label obo:EX_0000020 "liver")
+> SubClassOf(obo:EX_0000020 obo:EX_0000001)
+> 
+164c167
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)) obo:EX_0000009)
+==> 182 <==
+failed
+log: KGCL syntax error: line 8, column 23: missing 'subset' at 'EX:0000099'
+log: KGCL syntax error: line 8, column 4: token recognition error at: 'label '
+==> 183 <==
+failed
+log: KGCL syntax error: line 8, column 23: missing 'subset' at 'EX:0000099'
+log: KGCL syntax error: line 8, column 4: token recognition error at: 'label '
+==> 184 <==
+failed
+==> 185 <==
+failed
+==> 186 <==
+failed
+log: KGCL syntax error: line 8, column 23: missing 'subset' at 'EX:0000099'
+log: KGCL syntax error: line 8, column 4: token recognition error at: 'label '
+==> 187 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000020))
+79c80
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "A part with one or more functions.")
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c103
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+112c113
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)))
+119c120
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+121,122c122,124
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+131a134
+> AnnotationAssertion(oboInOwl:inSubset obo:EX_0000008 obo:EX_slim)
+133c136
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000002)
+150a154,159
+> # Class: obo:EX_0000020 (liver)
+> 
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000020 "hepar"@la)
+> AnnotationAssertion(rdfs:label obo:EX_0000020 "liver")
+> SubClassOf(obo:EX_0000020 obo:EX_0000001)
+> 
+164c173
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)) obo:EX_0000009)
+==> 188 <==
+--- terms.ofn
+==> 189 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+==> 190 <==
+--- terms.ofn
+25d24
+< Declaration(Class(obo:EX_0000009))
+98c97
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c101
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+137,141d135
+< # Class: obo:EX_0000009 (twin)
+< 
+< AnnotationAssertion(rdfs:label obo:EX_0000009 "twin")
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+< 
+164,165d157
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+==> 191 <==
+failed
+log: KGCL syntax error: line 2, column 18: mismatched input 'to' expecting 'from'
+log: KGCL syntax error: line 3, column 8: no viable alternative at input 'obsolete\n'
+log: KGCL syntax error: line 4, column 0: token recognition error at: 'make '
+log: KGCL syntax error: line 4, column 5: token recognition error at: 'a '
+log: KGCL syntax error: line 4, column 7: extraneous input 'class' expecting {<EOF>, 'rename', 'obsolete', 'unobsolete', 'delete', 'create', 'remove', 'change', 'add', 'move', 'deepen', 'shallow', NL}
+==> 192 <==
+failed
+==> 193 <==
+failed
+log: KGCL syntax error: line 4, column 32: Unresolved label twin
+==> 194 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000021))
+37a39
+> Declaration(AnnotationProperty(oboInOwl:consider))
+79c81,82
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+---
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "A text
+> of two lines.")
+98c101
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c105
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+108c111
+< # Class: obo:EX_0000004 (left kidney)
+---
+> # Class: obo:EX_0000004 (obsolete left kidney)
+110,113c113,116
+< AnnotationAssertion(obo:IAO_0000233 obo:EX_0000004 "https://example.org/issues/4"^^xsd:anyURI)
+< AnnotationAssertion(rdfs:label obo:EX_0000004 "left kidney")
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+---
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000004 obo:EX_0000003)
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000004 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000004 "obsolete left kidney")
+> AnnotationAssertion(owl:deprecated obo:EX_0000004 "true"^^xsd:boolean)
+149a153,156
+> 
+> # Class: obo:EX_0000021 (rename)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000021 "rename")
+==> 195 <==
+--- terms.ofn
+==> 196 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros"@en)
+==> 197 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros"@fr)
+==> 198 <==
+--- terms.ofn
+27a28
+> Declaration(Class(obo:EX_0000020))
+149a151,154
+> 
+> # Class: obo:EX_0000020 (liver)
+> 
+> AnnotationAssertion(rdfs:label obo:EX_0000020 "liver"@en)
+==> 199 <==
+--- terms.ofn
+93d92
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ"@en)
+==> 200 <==
+--- terms.ofn
+92d91
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000002 "double organ")
+==> 201 <==
+failed
+==> 202 <==
+failed
+==> 203 <==
+failed
+==> 204 <==
+failed
+==> 205 <==
+failed
+==> 206 <==
+failed
+==> 207 <==
+failed
+==> 208 <==
+failed
+==> 209 <==
+failed
+==> 210 <==
+failed
+==> 211 <==
+failed
+==> 212 <==
+failed
+==> 213 <==
+failed
+==> 214 <==
+failed
+==> 215 <==
+failed
+==> 216 <==
+failed
+==> 217 <==
+failed
+==> 218 <==
+failed
+==> 219 <==
+failed
+==> 220 <==
+failed
+==> 221 <==
+failed
+==> 222 <==
+failed
+==> 223 <==
+failed
+==> 224 <==
+failed
+==> 225 <==
+failed
+==> 226 <==
+failed
+==> 227 <==
+failed
+==> 228 <==
+--- /dev/null
+0a1,21
+> Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+> Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+> Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+> Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+> Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+> 
+> 
+> Ontology(
+> Declaration(Class(<http://example.org/liver>))
+> 
+> 
+> ############################
+> #   Classes
+> ############################
+> 
+> # Class: <http://example.org/liver> (liver)
+> 
+> AnnotationAssertion(rdfs:label <http://example.org/liver> "liver")
+> 
+> 
+> )
+\ No newline at end of file
+==> 229 <==
+--- /dev/null
+0a1,27
+> Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+> Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+> Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+> Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+> Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+> 
+> 
+> Ontology(
+> Declaration(Class(<http://example.org/liver>))
+> Declaration(Class(<http://example.org/organ>))
+> 
+> 
+> ############################
+> #   Classes
+> ############################
+> 
+> # Class: <http://example.org/liver> (liver)
+> 
+> AnnotationAssertion(rdfs:label <http://example.org/liver> "liver")
+> SubClassOf(<http://example.org/liver> <http://example.org/organ>)
+> 
+> # Class: <http://example.org/organ> (organ)
+> 
+> AnnotationAssertion(rdfs:label <http://example.org/organ> "organ")
+> 
+> 
+> )
+\ No newline at end of file
+==> 230 <==
+--- /dev/null
+0a1,21
+> Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+> Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+> Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+> Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+> Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+> 
+> 
+> Ontology(
+> Declaration(Class(<http://example.org/liver>))
+> 
+> 
+> ############################
+> #   Classes
+> ############################
+> 
+> # Class: <http://example.org/liver> (liver)
+> 
+> AnnotationAssertion(rdfs:label <http://example.org/liver> "liver")
+> 
+> 
+> )
+\ No newline at end of file
+==> 231 <==
+--- /dev/null
+0a1,9
+> Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+> Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+> Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+> Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+> Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+> 
+> 
+> Ontology(
+> )
+\ No newline at end of file
+==> 232 <==
+--- terms.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeRename
+==> 233 <==
+--- terms.ofn
+--- rejects.rej
+# Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeRename
+rename YY:0000003 from "liver" to "nephros"
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeRename
+==> 234 <==
+--- terms.ofn
+2a3
+> Prefix(YY:=<http://purl.obolibrary.org/obo/EX_>)
+98c99
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c103
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+==> 235 <==
+--- terms.ofn
+2c2
+< Prefix(EX:=<http://purl.obolibrary.org/obo/EX_>)
+---
+> Prefix(EX:=<http://example.org/>)
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (nephros)
+102c102
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "nephros")
+==> 236 <==
+--- terms.ofn
+117a118
+> SubClassOf(obo:EX_0000005 obo:EX_0000001)
+==> 237 <==
+--- terms.obo
+1a2
+> Prefix(EX:=<http://purl.obolibrary.org/obo/EX_>)
+100c101
+< # Class: <http://purl.obolibrary.org/obo/EX_0000003> (kidney)
+---
+> # Class: <http://purl.obolibrary.org/obo/EX_0000003> (nephros)
+104c105
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000003> "kidney")
+---
+> AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000003> "nephros")
+==> 238 <==
+--- terms.obo
+log: KGCL apply error: Node <EX:0000003> not found in signature
+==> 239 <==
+--- terms.obo
+100c100
+< # Class: <http://purl.obolibrary.org/obo/EX_0000003> (kidney)
+---
+> # Class: <http://purl.obolibrary.org/obo/EX_0000003> (nephros)
+104c104
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000003> "kidney")
+---
+> AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000003> "nephros")
+==> 240 <==
+--- terms.obo
+1a2
+> Prefix(EX:=<http://purl.obolibrary.org/obo/EX_>)
+15a17
+> Declaration(Class(<http://purl.obolibrary.org/obo/EX_0000020>))
+94c96
+< # Class: <http://purl.obolibrary.org/obo/EX_0000002> (paired organ)
+---
+> # Class: <http://purl.obolibrary.org/obo/EX_0000002> (obsolete paired organ)
+96,98c98,99
+< AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/EX_0000002> "EX:0000002")
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000002> "paired organ")
+< SubClassOf(<http://purl.obolibrary.org/obo/EX_0000002> <http://purl.obolibrary.org/obo/EX_0000001>)
+---
+> AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000002> "obsolete paired organ")
+> AnnotationAssertion(owl:deprecated <http://purl.obolibrary.org/obo/EX_0000002> "true"^^xsd:boolean)
+100c101
+< # Class: <http://purl.obolibrary.org/obo/EX_0000003> (kidney)
+---
+> # Class: <http://purl.obolibrary.org/obo/EX_0000003> (nephros)
+104,105c105
+< AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000003> "kidney")
+< SubClassOf(Annotation(rdfs:comment "said") <http://purl.obolibrary.org/obo/EX_0000003> <http://purl.obolibrary.org/obo/EX_0000002>)
+---
+> AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000003> "nephros")
+111a112,116
+> 
+> # Class: <http://purl.obolibrary.org/obo/EX_0000020> (liver)
+> 
+> AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/EX_0000020> "liver")
+> SubClassOf(<http://purl.obolibrary.org/obo/EX_0000020> <http://purl.obolibrary.org/obo/EX_0000001>)
+--- rejects.rej
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+rename EX:0000099 from "nothing" to "something"
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 241 <==
+failed
+log: KGCL syntax error: line 1, column 23: no viable alternative at input 'add'eine Wurzel'@de'
+log: KGCL syntax error: line 1, column 4: token recognition error at: 'label '
+==> 242 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeRename
+==> 243 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeRename
+==> 244 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.ClassCreation
+==> 245 <==
+--- importing.ofn
+38a39
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+45a47,49
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/object>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/predicate>))
+118a123
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:15:55Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/object> obo:IM_0000001) Annotation(<https://w3id.org/kgcl/predicate> rdfs:subClassOf) <https://w3id.org/kgcl/PendingChange> obo:EX_0000005 <https://w3id.org/kgcl/EdgeCreation>)
+==> 246 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.EdgeDeletion
+==> 247 <==
+--- importing.ofn
+38a39
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+45a47
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+152a155,158
+> 
+> # Class: obo:IM_0000002 (imported child)
+> 
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:15:56Z"^^xsd:dateTime) <https://w3id.org/kgcl/PendingChange> obo:IM_0000002 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 248 <==
+--- importing.ofn
+38a39
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+45a47,48
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_direct_replacement>))
+152a156,159
+> 
+> # Class: obo:IM_0000002 (imported child)
+> 
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:15:57Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_direct_replacement> obo:EX_0000005) <https://w3id.org/kgcl/PendingChange> obo:IM_0000002 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 249 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeDeletion
+==> 250 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeUnobsoletion
+==> 251 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeMove
+==> 252 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeDeepening
+==> 253 <==
+--- importing.ofn
+log: KGCL apply error: Change type not implemented: org.incenp.obofoundry.kgcl.model.NodeShallowing
+==> 254 <==
+failed
+log: KGCL syntax error: line 2, column 0: no viable alternative at input 'renameEX:0000003from'kidney'to'nephros'rename'
+log: KGCL syntax error: line 3, column 0: token recognition error at: '# the end'
+==> 255 <==
+failed
+log: KGCL syntax error: line 2, column 41: no viable alternative at input ''corpus''
+==> 256 <==
+--- terms.ofn
+16a17
+> Declaration(Class(<http://example.org/else>))
+27a29
+> Declaration(Class(<http://purl.obolibrary.org/obo/ex/some-thing>))
+101a104,106
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "a d in it")
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "backslash")
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "both \" and ' in it")
+103a109
+> SubClassOf(obo:EX_0000003 <http://example.org/else>)
+104a111
+> SubClassOf(obo:EX_0000003 <http://purl.obolibrary.org/obo/ex/some-thing>)
+--- rejects.rej
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+rename EX:0000099 from "ends with " to "a d in it"
+# Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+rename EX:0000099 from "one"@en-GB to "two"^^xsd:token
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+log: KGCL apply error: Node <http://purl.obolibrary.org/obo/EX_0000099> not found in signature
+==> 257 <==
+failed
+==> 258 <==
+failed
+==> 259 <==
+--- deprecated.ofn
+90d89
+< SubClassOf(obo:DP_0000002 obo:DP_0000005)
+98c97
+< # Class: obo:DP_0000005 (cinq)
+---
+> # Class: obo:DP_0000005 (obsolete five)
+100,102c99
+< AnnotationAssertion(rdfs:label obo:DP_0000005 "cinq"@fr)
+< AnnotationAssertion(rdfs:label obo:DP_0000005 "five"@en)
+< AnnotationAssertion(rdfs:label obo:DP_0000005 "fuenf"@de)
+---
+> AnnotationAssertion(rdfs:label obo:DP_0000005 "obsolete five"@en)
+141d137
+< DisjointClasses(obo:DP_0000005 obo:DP_1000002 ObjectComplementOf(obo:DP_0000004))
+==> 260 <==
+--- deprecated.ofn
+28a29
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+91c92
+< SubClassOf(Annotation(rdfs:comment "said") Annotation(rdfs:seeAlso obo:DP_0000006) obo:DP_0000002 obo:DP_0000006)
+---
+> SubClassOf(Annotation(rdfs:comment "said") Annotation(rdfs:seeAlso obo:DP_0000006) obo:DP_0000002 obo:DP_0000007)
+107,109c108,109
+< EquivalentClasses(obo:DP_0000006 obo:DP_0000007 ObjectMaxCardinality(1 obo:DP_new_relation obo:DP_0000006))
+< SubClassOf(obo:DP_0000006 obo:DP_0000007)
+< SubClassOf(obo:DP_0000006 DataSomeValuesFrom(obo:DP_old_data obo:DP_old_type))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:DP_0000006 obo:DP_0000007)
+> AnnotationAssertion(owl:deprecated obo:DP_0000006 "true"^^xsd:boolean)
+114c114
+< SubClassOf(obo:DP_1000001 ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000006))
+---
+> SubClassOf(obo:DP_1000001 ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000007))
+==> 261 <==
+--- deprecated.ofn
+20d19
+< Declaration(Class(obo:DP_0000007))
+91d89
+< SubClassOf(Annotation(rdfs:comment "said") Annotation(rdfs:seeAlso obo:DP_0000006) obo:DP_0000002 obo:DP_0000006)
+107,109c105
+< EquivalentClasses(obo:DP_0000006 obo:DP_0000007 ObjectMaxCardinality(1 obo:DP_new_relation obo:DP_0000006))
+< SubClassOf(obo:DP_0000006 obo:DP_0000007)
+< SubClassOf(obo:DP_0000006 DataSomeValuesFrom(obo:DP_old_data obo:DP_old_type))
+---
+> AnnotationAssertion(owl:deprecated obo:DP_0000006 "true"^^xsd:boolean)
+114d109
+< SubClassOf(obo:DP_1000001 ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000006))
+144d138
+< HasKey(obo:DP_0000006 (obo:DP_new_relation) ())
+==> 262 <==
+--- deprecated.ofn
+15d14
+< Declaration(Class(obo:DP_0000001))
+46d44
+< ObjectPropertyDomain(obo:DP_new_relation obo:DP_0000001)
+80,84d77
+< # Class: obo:DP_0000001 (obo:DP_0000001)
+< 
+< AnnotationAssertion(owl:deprecated obo:DP_0000001 "true"^^xsd:boolean)
+< SubClassOf(obo:DP_0000001 obo:DP_0000002)
+< 
+88d80
+< SubClassOf(obo:DP_0000002 obo:DP_0000001)
+113d104
+< AnnotationAssertion(rdfs:seeAlso obo:DP_1000001 "http://purl.obolibrary.org/obo/DP_0000001"^^xsd:anyURI)
+134d124
+< ClassAssertion(obo:DP_0000001 obo:DP_thing)
+140d129
+< SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000001) ObjectUnionOf(dp:two_b obo:DP_0000004))
+==> 263 <==
+--- deprecated.ofn
+19,20d18
+< Declaration(Class(obo:DP_0000006))
+< Declaration(Class(obo:DP_0000007))
+91d88
+< SubClassOf(Annotation(rdfs:comment "said") Annotation(rdfs:seeAlso obo:DP_0000006) obo:DP_0000002 obo:DP_0000006)
+105,110d101
+< # Class: obo:DP_0000006 (obo:DP_0000006)
+< 
+< EquivalentClasses(obo:DP_0000006 obo:DP_0000007 ObjectMaxCardinality(1 obo:DP_new_relation obo:DP_0000006))
+< SubClassOf(obo:DP_0000006 obo:DP_0000007)
+< SubClassOf(obo:DP_0000006 DataSomeValuesFrom(obo:DP_old_data obo:DP_old_type))
+< 
+114d104
+< SubClassOf(obo:DP_1000001 ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000006))
+144d133
+< HasKey(obo:DP_0000006 (obo:DP_new_relation) ())
+==> 264 <==
+--- twice.ofn
+28d27
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "second")
+==> 265 <==
+--- twice.ofn
+16d15
+< Declaration(AnnotationProperty(oboInOwl:hasBroadSynonym))
+30d28
+< AnnotationAssertion(oboInOwl:hasBroadSynonym obo:EX_0000001 "a")
+33d30
+< AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000001 "a"^^xsd:token)
+==> 266 <==
+--- twice.ofn
+34d33
+< AnnotationAssertion(rdfs:label obo:EX_0000001 "one")
+35a35
+> AnnotationAssertion(rdfs:label obo:EX_0000001 "uno")
+==> 267 <==
+--- twice.ofn
+28d27
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "second")
+29a29
+> AnnotationAssertion(obo:IAO_0000115 obo:EX_0000001 "new")

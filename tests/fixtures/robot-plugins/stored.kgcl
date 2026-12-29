@@ -1,0 +1,5 @@
+create exact synonym 'ren' for EX:0000003
+create synonym 'kidneys' for EX:0000003
+obsolete EX:0000006 with replacement EX:0000005
+obsolete EX:0000009 with alternative EX:0000010,EX:0000005
+create edge EX:0000005 BFO:0000050 EX:0000001

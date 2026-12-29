@@ -1,0 +1,2 @@
+rename <http://purl.obolibrary.org/obo/EX_0000002> from 'two' to 'due'
+rename <http://purl.obolibrary.org/obo/EX_0000099> from 'nothing' to 'something'

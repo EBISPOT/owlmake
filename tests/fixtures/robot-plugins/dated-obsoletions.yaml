@@ -1,0 +1,14 @@
+- id: CHANGE:001
+  type: NodeObsoletion
+  about_node: EX:0000003
+  change_date: 2026-01-02T03:04:05Z
+- id: CHANGE:002
+  type: NodeObsoletionWithDirectReplacement
+  about_node: EX:0000006
+  has_direct_replacement: EX:0000005
+  change_date: 2026-01-02T03:04:05Z
+- id: CHANGE:003
+  type: NodeObsoletionWithNoDirectReplacement
+  about_node: EX:0000009
+  has_nondirect_replacement: [EX:0000010, EX:0000005]
+  change_date: 2026-01-02T03:04:05Z

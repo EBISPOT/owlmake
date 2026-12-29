@@ -1530,8 +1530,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             let names_input = given("--input") || given("--input-iri");
             // A `query` of a folder's dataset opens what the folder holds.
             let of_a_folder = name == "query" && given("--tdb-directory") && !given("--update");
+            // A `kgcl:apply` that makes a new ontology opens none.
+            let creates = name == "kgcl:apply" && given("--create");
             if first_command && !names_input && super::robot_cli::needs_an_ontology(&name, &options) {
-                if !given("--inputs") && !of_a_folder {
+                if !given("--inputs") && !of_a_folder && !creates {
                     let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
                     steps.push(Step::Refused {
                         message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
@@ -1731,7 +1733,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // command line is given its `--output` and writes it, a report or a
         // table that is no ontology; every other command's `-o` is a process
         // boundary (see below).
-        let models_own_output = matches!(step, Step::Op(Op::Convert { .. }) | Step::OwlmakeCli { .. });
+        let models_own_output = matches!(step, Step::Op(Op::Convert { .. }) | Step::OwlmakeCli { .. })
+            && !super::robot_cli::is_of_a_plugin(&name);
         // An option the command is given that neither its step nor the chain
         // reads is something the plan cannot do: it refuses the step by name.
         for ((option, values), read) in opts.iter().zip(&read) {
@@ -1909,6 +1912,17 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         drop_axiom_annotations: all2("--drop-axiom-annotations", "-d"),
         ontology_iri: (name == "filter").then(|| val2("--ontology-iri", "-O")).flatten(),
     };
+
+    // These run from their own command lines and hand on the ontology they make, so an
+    // `--output` is one more write of it where the command stands.
+    if super::robot_cli::is_of_a_plugin(name) {
+        let mut args = argv();
+        while let Some(at) = args.iter().position(|arg| arg == "--output") {
+            args.drain(at..(at + 2).min(args.len()));
+        }
+        let step = Step::OwlmakeCli { name: name.to_string(), args, environment: Vec::new(), not_started_in_dry_run: false };
+        return (step, read.into_inner());
+    }
 
     // `odk:` is a plugin namespace a recipe can spell; owlmake serves those
     // commands itself, so strip the prefix and treat e.g. `odk:normalize` as
@@ -2270,7 +2284,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // that is on `--tdb`, then `--keep-tdb-mappings` on disk (`--tdb` or
             // a `--tdb-directory`) or `--use-graphs` in memory. A switch it does
             // not read is left alone, whatever it says. `tdb` records any
-            // on-disk dataset, which decides an unordered `SELECT`'s row order
+            // on-disk dataset, which is of the document as it stands
             // (see `Op::Query::tdb`).
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             let ignored = |keys: &[&str]| {

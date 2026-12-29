@@ -1,0 +1,123 @@
+Prefix(:=<http://example.org/twins#>)
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/twins>
+
+Declaration(Class(ex:A11))
+Declaration(Class(ex:A3))
+Declaration(Class(ex:A6))
+Declaration(Class(ex:A9))
+Declaration(Class(ex:B1))
+Declaration(Class(ex:B2))
+Declaration(Class(ex:C2))
+Declaration(Class(ex:C3))
+Declaration(Class(ex:Z1))
+Declaration(ObjectProperty(ex:p10))
+Declaration(ObjectProperty(ex:p4))
+Declaration(ObjectProperty(ex:p5))
+Declaration(ObjectProperty(ex:p6))
+Declaration(ObjectProperty(ex:p7))
+Declaration(ObjectProperty(ex:q4))
+Declaration(ObjectProperty(ex:q5))
+Declaration(DataProperty(ex:d8))
+Declaration(DataProperty(ex:e8))
+Declaration(NamedIndividual(ex:i10))
+Declaration(NamedIndividual(ex:i9))
+Declaration(NamedIndividual(ex:j10))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:r12))
+Declaration(AnnotationProperty(ex:s))
+Declaration(AnnotationProperty(ex:s12))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: ex:r12 (ex:r12)
+
+SubAnnotationPropertyOf(Annotation(Annotation(ex:r "n") ex:s "a") ex:r12 ex:s12)
+SubAnnotationPropertyOf(Annotation(ex:s "a") ex:r12 ex:s12)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p4 (ex:p4)
+
+SubObjectPropertyOf(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") ex:p4 ex:q4)
+SubObjectPropertyOf(Annotation(ex:s "a") ex:p4 ex:q4)
+
+# Object Property: ex:p5 (ex:p5)
+
+EquivalentObjectProperties(Annotation(Annotation(ex:r "n") ex:s "a") ex:p5 ex:q5)
+EquivalentObjectProperties(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") ex:p5 ex:q5)
+
+# Object Property: ex:p6 (ex:p6)
+
+ObjectPropertyDomain(Annotation(Annotation(ex:r "n") ex:s "a") ex:p6 ex:A6)
+ObjectPropertyDomain(Annotation(ex:s "a") ex:p6 ex:A6)
+
+# Object Property: ex:p7 (ex:p7)
+
+TransitiveObjectProperty(Annotation(ex:s "a") ex:p7)
+TransitiveObjectProperty(Annotation(Annotation(ex:r "n") ex:s "a") ex:p7)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d8 (ex:d8)
+
+EquivalentDataProperties(Annotation(Annotation(ex:r "n") ex:s "a") ex:d8 ex:e8)
+EquivalentDataProperties(Annotation(Annotation(ex:r "m") ex:s "a") ex:d8 ex:e8)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A11 (a)
+
+AnnotationAssertion(Annotation(Annotation(ex:r "n") ex:s "a") rdfs:label ex:A11 "a")
+AnnotationAssertion(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") rdfs:label ex:A11 "a")
+
+# Class: ex:A3 (ex:A3)
+
+DisjointClasses(Annotation(Annotation(ex:r "m") ex:s "a") ex:A3 ex:C3)
+DisjointClasses(Annotation(Annotation(ex:r "n") ex:s "a") ex:A3 ex:C3)
+
+# Class: ex:B2 (ex:B2)
+
+EquivalentClasses(Annotation(Annotation(ex:r "n") ex:s "a") ex:B2 ex:C2)
+EquivalentClasses(Annotation(Annotation(ex:r "m") ex:s "a") ex:B2 ex:C2)
+
+# Class: ex:Z1 (ex:Z1)
+
+SubClassOf(Annotation(ex:s "a") ex:Z1 ex:B1)
+SubClassOf(Annotation(Annotation(ex:r "n") ex:s "a") ex:Z1 ex:B1)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i10 (ex:i10)
+
+ObjectPropertyAssertion(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") ex:p10 ex:i10 ex:j10)
+ObjectPropertyAssertion(Annotation(ex:s "a") ex:p10 ex:i10 ex:j10)
+
+# Individual: ex:i9 (ex:i9)
+
+ClassAssertion(Annotation(Annotation(ex:r "m") ex:s "a") ex:A9 ex:i9)
+ClassAssertion(Annotation(Annotation(ex:r "n") ex:s "a") ex:A9 ex:i9)
+
+
+)

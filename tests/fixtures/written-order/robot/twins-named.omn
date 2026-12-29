@@ -1,0 +1,218 @@
+Prefix: ex: <http://example.org/t#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/twins>
+
+
+
+Ontology: <http://example.org/twins>
+
+
+AnnotationProperty: ex:r
+
+    
+AnnotationProperty: ex:r12
+
+    SubPropertyOf: 
+        ex:s12
+    
+    
+AnnotationProperty: ex:s
+
+    
+AnnotationProperty: ex:s12
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: ex:p10
+
+    
+ObjectProperty: ex:p4
+
+    SubPropertyOf: 
+        
+            Annotations: 
+                         Annotations: 
+                                     Annotations: ex:r "x"
+                                                 
+                                                 ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:q4
+    
+    
+ObjectProperty: ex:p5
+
+    EquivalentTo: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:q5
+    
+    
+ObjectProperty: ex:p6
+
+    Domain: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:A6
+    
+    
+ObjectProperty: ex:p7
+
+    Characteristics: 
+        
+            Annotations: ex:s "a"
+        Transitive
+    
+    
+ObjectProperty: ex:q4
+
+    
+ObjectProperty: ex:q5
+
+    EquivalentTo: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:p5
+    
+    
+DataProperty: ex:d8
+
+    EquivalentTo: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:e8
+    
+    
+DataProperty: ex:e8
+
+    EquivalentTo: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:d8
+    
+    
+Class: ex:A1
+
+    SubClassOf: 
+        
+            Annotations: ex:s "a"
+        ex:B1
+    
+    
+Class: ex:A11
+
+    Annotations: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        rdfs:label "a"
+    
+    
+Class: ex:A3
+
+    DisjointWith: 
+        
+            Annotations: 
+                         Annotations: ex:r "m"
+                                     
+                                     ex:s "a"
+        ex:C3
+    
+    
+Class: ex:A6
+
+    
+Class: ex:A9
+
+    
+Class: ex:B1
+
+    
+Class: ex:B2
+
+    EquivalentTo: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:C2
+    
+    
+Class: ex:C2
+
+    EquivalentTo: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:B2
+    
+    
+Class: ex:C3
+
+    DisjointWith: 
+        
+            Annotations: 
+                         Annotations: ex:r "m"
+                                     
+                                     ex:s "a"
+        ex:A3
+    
+    
+Individual: ex:i10
+
+    Facts:  
+     
+     Annotations: 
+                 Annotations: 
+                             Annotations: ex:r "x"
+                                         
+                                         ex:r "n"
+                             
+                             ex:s "a"
+                 
+                 ex:p10  ex:j10
+    
+    
+Individual: ex:i9
+
+    Types: 
+        
+            Annotations: 
+                         Annotations: ex:r "m"
+                                     
+                                     ex:s "a"
+        ex:A9
+    
+    
+Individual: ex:j10
+
+    

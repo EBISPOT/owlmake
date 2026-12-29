@@ -99,6 +99,34 @@ pub(crate) fn handed_over<T: Send, A: Send, B>(
     (take(&mut items.into_iter()), given)
 }
 
+/// A value of very many parts. It is taken apart on a thread of its own once nothing needs
+/// it, so that no work, and no process that has done its own, waits for that.
+pub(crate) struct Behind<T: Send + 'static>(Option<T>);
+
+impl<T: Send> Behind<T> {
+    pub(crate) fn new(value: T) -> Behind<T> {
+        Behind(Some(value))
+    }
+}
+
+impl<T: Send> std::ops::Deref for Behind<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.as_ref().expect("held until it is dropped")
+    }
+}
+
+impl<T: Send> Drop for Behind<T> {
+    fn drop(&mut self) {
+        let value = self.0.take();
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = std::thread::Builder::new().spawn(move || drop(value));
+        #[cfg(target_arch = "wasm32")]
+        drop(value);
+    }
+}
+
 /// The stable function API every frontend (CLI, Python, JS) wraps.
 pub mod api;
 /// The bundled SPARQL CLI (`om arq`): a query evaluated over RDF files.
@@ -107,11 +135,13 @@ pub mod arq;
 pub mod build;
 /// The bundled `jq` engine.
 pub mod jq;
+pub(crate) mod kgcl;
 /// The build plan: what owlmake executes.
 pub mod plan;
 /// `owlmake.yaml`/`owlmake.json` — the on-disk plan, the build's contract.
 pub mod spec;
 pub mod table;
+pub(crate) mod changes;
 pub mod cmd;
 /// The prefixes a command reads the CURIEs it is given with.
 pub mod context;

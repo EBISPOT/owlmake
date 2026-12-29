@@ -773,6 +773,8 @@ pub struct Model {
     /// keep in step: one that leaves the axiom as it is leaves it the node, and one that
     /// takes it out or rewrites it leaves an entry that no axiom answers to.
     pub cross_shared: std::collections::HashMap<String, u64>,
+    /// The order the document states axioms in that no other order tells apart.
+    pub stated_order: crate::io::stated_order::StatedOrder,
     /// Per axiom (`genid::axiom_identity`), the class expressions in it that
     /// are ONE object with the other recorded occurrences of the same group:
     /// `(signature hash, group)`, the hash being `io::anon_sig_hash` of
@@ -1033,6 +1035,7 @@ impl Model {
             context: Default::default(),
             span_shared: std::collections::HashMap::new(),
             cross_shared: std::collections::HashMap::new(),
+            stated_order: Default::default(),
             shared_occurrences: std::collections::HashMap::new(),
             format_prefixes_cleared: false,
             format_is_new: false,
@@ -1053,6 +1056,7 @@ impl Model {
     pub fn of_axioms(ont: Onto, source: &Model) -> Self {
         let mut model = Model::from_parts(ont, clone_prefixes(&source.prefixes));
         model.plain_literals_typed = source.plain_literals_typed;
+        model.stated_order = source.stated_order.clone();
         model
     }
 
@@ -1101,6 +1105,7 @@ impl Model {
             context: Default::default(),
             span_shared: std::collections::HashMap::new(),
             cross_shared: std::collections::HashMap::new(),
+            stated_order: Default::default(),
             shared_occurrences: std::collections::HashMap::new(),
             format_prefixes_cleared: false,
             format_is_new: false,
@@ -1155,6 +1160,7 @@ impl Model {
         self.context = other.context.clone();
         self.span_shared = other.span_shared.clone();
         self.cross_shared = other.cross_shared.clone();
+        self.stated_order = other.stated_order.clone();
         self.shared_occurrences = other.shared_occurrences.clone();
         self.format_prefixes_cleared = other.format_prefixes_cleared;
         self.format_is_new = other.format_is_new;
