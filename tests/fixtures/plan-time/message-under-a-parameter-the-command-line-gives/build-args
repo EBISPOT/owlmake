@@ -1,0 +1,2 @@
+VERBOSE=1
+env DEBUG=yes

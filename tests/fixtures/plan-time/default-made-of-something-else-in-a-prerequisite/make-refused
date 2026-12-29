@@ -1,3 +1,2 @@
 NAME=other :: exit 0 :: 
 env NAME=other :: exit 0 :: 
-BASE=other :: exit 0 :: 

@@ -1,1 +1,2 @@
-fixed: true
+EXTRA: {computed: true}
+"{param:EXTRA}"

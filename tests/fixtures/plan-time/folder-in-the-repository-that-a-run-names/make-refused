@@ -1,0 +1,2 @@
+DIR=data other :: exit 2 :: cat: data: Is a directory make: *** [Makefile:8: out.txt] Error 1
+env DIR=./other :: exit 0 :: 

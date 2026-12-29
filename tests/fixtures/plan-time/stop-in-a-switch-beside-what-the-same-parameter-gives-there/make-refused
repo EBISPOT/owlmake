@@ -1,0 +1,4 @@
+env OTHER=1 :: exit 2 :: Makefile:8: *** X is unset.  Stop.
+X= ; FAST=true :: exit 2 :: Makefile:8: *** X is unset.  Stop.
+X=a ; SLOW=true :: exit 2 :: Makefile:17: *** Y is unset.  Stop.
+FAST=false ; SLOW=true ; X=a :: exit 2 :: Makefile:17: *** Y is unset.  Stop.

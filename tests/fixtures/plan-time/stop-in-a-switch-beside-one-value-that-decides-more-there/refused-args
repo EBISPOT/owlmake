@@ -1,0 +1,2 @@
+env OTHER=1 :: X is unset
+X= ; MIR=true :: X is unset

@@ -1,0 +1,6 @@
+exit 0
+first
+verbose: v
+debug yes and d
+last: l
+echo hi > out.txt

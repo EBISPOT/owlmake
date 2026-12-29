@@ -259,7 +259,7 @@ fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     // Which names a pattern target is used for is no fact about one of them. The stem
     // [`MARK`] stands for them all.
     if stem.text != MARK {
-        (made.terminal, made.only_for, made.made_with) = (false, None, Vec::new());
+        (made.terminal, made.only_for, made.made_with, made.not_for) = (false, None, Vec::new(), Vec::new());
     }
     Ok(made)
 }
@@ -728,6 +728,7 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
     if fits.iter().any(|(i, _)| !is_for_any_name(&patterns[*i])) {
         fits.retain(|(i, _)| !is_for_any_name(&patterns[*i]));
     }
+    fits.retain(|(i, _)| !patterns[*i].not_for.iter().any(|kind| Stem::of(kind, STEM, name).is_some()));
     fits.sort_by_key(|(i, stem)| (stem.whole().len(), *i));
     fits
 }
@@ -1116,8 +1117,8 @@ impl PatternMade {
         }
         let mut wanting = Vec::new();
         for need in &self.made[target].1 {
-            // The reference image's plugins and data files are owlmake's own.
-            let served = crate::build::image::is_left_out(need) || crate::build::image::is_served(need);
+            // The data files of the image are owlmake's own.
+            let served = crate::build::image::is_served(need);
             if served || self.provided.contains(need) || self.named.contains(need) || exists(need) {
                 continue;
             }
@@ -1179,7 +1180,7 @@ mod tests {
     fn target(name: &str, needs: &[&str], command: &str) -> ArtefactPlan {
         let mut t = crate::spec::ArtefactSpec::named(name).into_plan();
         t.needs = needs.iter().map(|n| n.to_string()).collect();
-        t.steps = vec![Step::Shell { command: command.to_string(), requires: Vec::new() }];
+        t.steps = vec![Step::Shell { command: command.to_string(), requires: Vec::new(), not_started_in_dry_run: false }];
         t
     }
 
@@ -1545,7 +1546,7 @@ mod tests {
             vec![target("{stem}.res", &["{stem}.one"], "one {stem}"), target("{stem}.res", &["{stem}.two"], "two {stem}")];
         // The recipe of the first names every prerequisite it has.
         let mut stated = made_for(&patterns[0], &stem("", "a")).unwrap().joined_to(&own);
-        stated.steps = vec![Step::Shell { command: "one a.one extra".into(), requires: Vec::new() }];
+        stated.steps = vec![Step::Shell { command: "one a.one extra".into(), requires: Vec::new(), not_started_in_dry_run: false }];
         let chosen = |stated: &ArtefactPlan, files: &[&str]| {
             let dir = empty_dir("beside");
             files.iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());

@@ -253,7 +253,7 @@ fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_t
     assert!(
         body("    pub fn plan(&self").contains("self.plan_for(")
             && body("    pub fn plan_for(\n").contains("resolve(&self.symbolic_plan(")
-            && body("    pub fn plan_from(\n").contains("resolve(&rules.0,"),
+            && body("    pub fn plan_from(\n").contains("resolve(&rules.plan,"),
         "`OdkRepo::plan`, `OdkRepo::plan_for` and `OdkRepo::plan_from` resolve the plan the rules give"
     );
     let resolve = body("\nfn resolve(");
@@ -952,15 +952,16 @@ fn ingest_reads_of_the_tree_are_counted() {
     ];
     const COUNTED: [(&str, usize); 7] = [
         // Where the repository, its configuration and its plan file are; the
-        // configuration; whether a generated file stands beside the repository's own rules;
-        // a seeded ontology's IRI.
-        ("odk.rs", 22),
+        // configuration; a seeded ontology's IRI.
+        ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
         // The Makefile.
         ("odk/makefile.rs", 1),
-        // The files it includes, and whether one named under `$(wildcard …)` is there.
-        ("odk/makefile/included.rs", 2),
+        // The files it includes, and whether one named under `$(wildcard …)` is there. And
+        // whether a file is there that a pattern rule would make one of those from: the
+        // configuration is refused then, and says the same otherwise.
+        ("odk/makefile/included.rs", 3),
         ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first, and
         // each component to tell a placeholder.

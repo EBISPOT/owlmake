@@ -801,6 +801,11 @@ pub struct ArtefactSpec {
     /// make one of them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    /// Of the pattern target for any name at all (`{stem}`): the names it makes none of,
+    /// each a pattern (`{stem}.sh`). Those are of a kind the build knows by how they end, and
+    /// where no other pattern target is for one it is a file of the repository.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_for: Vec<String>,
     /// The others that its recipe makes with it. Of a pattern target (`{stem}`), where one
     /// rule is for several (`%.g %.h: %.a`): a run that makes one of them on the way to
     /// another target has made them all, and keeps those it does not ask for first. Of any
@@ -952,6 +957,7 @@ impl ArtefactSpec {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -1043,6 +1049,7 @@ impl ArtefactSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            not_for: self.not_for,
             made_with: self.made_with,
             only_for: self.only_for,
             own_variables: self.own_variables,
@@ -1068,6 +1075,7 @@ impl ArtefactSpec {
             by_pattern: a.by_pattern,
             always: a.always,
             terminal: a.terminal,
+            not_for: a.not_for.clone(),
             made_with: a.made_with.clone(),
             only_for: a.only_for.clone(),
             own_variables: a.own_variables.clone(),
@@ -1182,6 +1190,7 @@ impl BranchSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            not_for: self.not_for,
             made_with: self.made_with,
             own_variables: self.own_variables,
             stem_values: self.stem_values,
@@ -1209,6 +1218,7 @@ impl BranchSpec {
             by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
+            not_for: b.not_for.clone(),
             made_with: b.made_with.clone(),
             own_variables: b.own_variables.clone(),
             stem_values: b.stem_values.clone(),
@@ -1267,7 +1277,7 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `made_with`, `own_variables`
+    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`
     /// and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
@@ -1275,6 +1285,8 @@ pub struct BranchSpec {
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_for: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub made_with: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1363,7 +1375,8 @@ impl TransientCaseSpec {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StopSpec {
-    /// The case of each parameter that decides it.
+    /// The case of each parameter that decides it. Absent where none does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
     /// The values of rebuild switches it stops under, by the name of each (`MIR: 'true'`),
     /// where it goes on under others.
@@ -2165,6 +2178,10 @@ pub enum StepSpec {
         /// tool it knows. They must be present in the build environment.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
+        /// The line starts a make that a run which only says what it would do (`om make -n`)
+        /// has no more to say of: it names it as plain `make`, not as `$(MAKE)`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        not_started_in_dry_run: bool,
     },
     /// A list of commands and what runs in its place where it fails — a
     /// recipe's `LIST || command`. The `steps` of the list run in order, and the
@@ -2180,7 +2197,14 @@ pub enum StepSpec {
     /// or a `cmd` a `;` ends with more of the line to come — as the steps it is
     /// made of. They run in order, and the first that fails ends the command. See
     /// [`crate::plan::step::Step::MayFail`].
-    MayFail { steps: Vec<StepSpec> },
+    ///
+    /// `marked` says that the line is one the recipe marks so (`-cmd`): `om make -n` says it
+    /// without the `|| true` it says any other with.
+    MayFail {
+        steps: Vec<StepSpec>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        marked: bool,
+    },
     /// The bundled jq engine (`owlmake jq`) with its argument tokens.
     Jq { args: Vec<String> },
     /// The bundled SSSOM CLI (`owlmake sssom`) with its argument tokens
@@ -3000,6 +3024,53 @@ fn stands_in_quotes(value: &str) -> bool {
     true
 }
 
+/// How a step says that its target is refused for a value this run gives
+/// ([`refused_by_a_value`]).
+const BY_A_VALUE: &str = "by a value this run gives, ";
+
+/// Why a run of `goals` builds nothing: a target it comes to is one that a value of the run
+/// leaves no way to make, a file whose name is no name under it among what the target needs.
+/// `None` where it comes to none, whatever other targets the values are of no use to.
+pub fn refused_by_a_value(plan: &Plan, goals: &[String]) -> Option<String> {
+    let targets: std::collections::HashMap<&str, &ArtefactPlan> = plan
+        .artefacts
+        .iter()
+        .chain(&plan.prerequisites)
+        .map(|a| (crate::plan::plain_name(&a.target), a))
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut next: Vec<&str> = goals.iter().rev().map(String::as_str).collect();
+    while let Some(name) = next.pop() {
+        let Some(a) = targets.get(crate::plan::plain_name(name)).filter(|a| seen.insert(a.target.as_str())) else { continue };
+        if let [Step::Refused { message }] = a.steps.as_slice() {
+            if let Some(why) = message.strip_prefix(BY_A_VALUE) {
+                return Some(why.to_string());
+            }
+        }
+        next.extend(a.needs.iter().rev().map(String::as_str));
+    }
+    None
+}
+
+/// Why a target is not made in a run: a value it gives is one the target cannot take.
+#[derive(Debug)]
+struct OfAValue(String);
+
+impl std::fmt::Display for OfAValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for OfAValue {}
+
+/// Return [`OfAValue`], with what it says.
+macro_rules! refuse_value {
+    ($($said:tt)*) => {
+        return Err(OfAValue(format!($($said)*)).into())
+    };
+}
+
 /// References of one kind that the steps of a target hold, and the values a run gives
 /// them.
 struct Bound<'a> {
@@ -3018,20 +3089,76 @@ struct Bound<'a> {
 }
 
 impl Bound<'_> {
-    /// `path`, a path the plan states for `target`, a file of a folder a run names
-    /// ([`crate::plan::in_a_folder`]), with that folder in place of the reference. The
-    /// folder is part of a name there, so one that holds what make or a shell reads as more
+    /// `path`, a path the plan states for `target`, with what a run names in place of each
+    /// reference: the folder it is in ([`crate::plan::in_a_folder`]), or any other part of the
+    /// name. A name there is one word, so a value that holds what make or a shell reads as more
     /// is refused by its name.
     fn path(&self, target: &str, path: &str) -> Result<String> {
-        let Some((name, rest)) = crate::plan::in_a_folder(path) else { return Ok(path.to_string()) };
-        let given = (self.value)(name)?;
-        if !given.is_empty() && !crate::plan::is_plain_folder(&given) {
-            bail!(
-                "target `{target}`: `{name}={given}` names the folder of `{path}`, and a folder there is one path in \
-                 plain text"
-            );
+        for name in (self.refs)(path) {
+            let given = (self.value)(&name)?;
+            if !given.is_empty() && !crate::plan::is_plain_folder(&given) {
+                match crate::plan::in_a_folder(path) {
+                    Some(_) => refuse_value!(
+                        "target `{target}`: `{name}={given}` names the folder of `{path}`, and a folder there is one path in \
+                         plain text"
+                    ),
+                    None => refuse_value!(
+                        "target `{target}`: `{name}={given}` is part of the name of `{path}`, and a name there is one path in \
+                         plain text"
+                    ),
+                }
+            }
         }
-        Ok(crate::plan::plain_name(&format!("{given}{rest}")).to_string())
+        let bound = self.as_named(path)?;
+        if bound.is_empty() && !path.is_empty() {
+            refuse_value!("target `{target}`: `{path}` names nothing under what this run gives, and the target needs the file it names");
+        }
+        Ok(bound)
+    }
+
+    /// Refuse a value that opens with `./` where `steps` print the name of a file by it, one of
+    /// `named`: a file goes by its name without the `./`, and what the steps print of it, or
+    /// make of the value alone, is one of the two.
+    fn says_no_other_name(&self, target: &str, steps: &[Step], named: &std::collections::BTreeSet<String>) -> Result<()> {
+        for path in named {
+            let given = (self.line)(path)?;
+            if crate::plan::plain_name(&given) == given {
+                continue;
+            }
+            for name in (self.refs)(path).into_iter().take(1) {
+                let is_said = |text: &str| (self.refs)(text).contains(&name);
+                let prints = |line: &str| {
+                    crate::odk::robot::programs_of(line).iter().any(|(program, args)| {
+                        matches!(program.as_str(), "echo" | "printf") && args.iter().any(|arg| is_said(arg))
+                    })
+                };
+                let mut says = false;
+                let _ = rewrite_step_strings(steps, &mut |position, field, text| {
+                    says |= match position {
+                        StepText::ShellLine => prints(text),
+                        StepText::Data => field == "message" && is_said(text),
+                        StepText::Other => false,
+                    };
+                    Ok(None)
+                });
+                if says {
+                    let value = (self.value)(&name)?;
+                    refuse_value!(
+                        "target `{target}`: `{name}={value}` opens the name of `{path}`, which goes by the name without the \
+                         `./`, and a step prints one of the two: give `{name}` without it"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `path` with the values of a run in it, whatever it comes to.
+    fn as_named(&self, path: &str) -> Result<String> {
+        match (self.refs)(path).is_empty() {
+            true => Ok(path.to_string()),
+            false => Ok(crate::plan::plain_name(&(self.line)(path)?).to_string()),
+        }
     }
 
     /// The steps of `target` with each reference replaced by its value.
@@ -3041,8 +3168,8 @@ impl Bound<'_> {
     /// other text of a step takes it as plain text of the word it stands in, so a value
     /// a shell would have read otherwise there is refused, by its name. One in a name the
     /// plan states — a path, a target — is refused wherever a plan says it: the plan
-    /// names those.
-    fn steps(&self, target: &str, steps: &[Step]) -> Result<Vec<Step>> {
+    /// names those, but for a file the target needs, which a run may name (`needed`).
+    fn steps(&self, target: &str, steps: &[Step], needed: &dyn Fn(&str) -> bool) -> Result<Vec<Step>> {
         // The commands a capture step runs are command lines of a shell, and the value of
         // a variable in the environment is whatever text it is.
         let exported = |exported: &crate::plan::Exported| -> Result<crate::plan::Exported> {
@@ -3076,7 +3203,7 @@ impl Bound<'_> {
             if position == StepText::ShellLine || field == "requires" {
                 return (self.line)(text).map(Some);
             }
-            if position == StepText::Other && crate::plan::in_a_folder(text).is_some() {
+            if position == StepText::Other && (crate::plan::in_a_folder(text).is_some() || needed(text)) {
                 return self.path(target, text).map(Some);
             }
             for name in (self.refs)(text) {
@@ -3096,14 +3223,14 @@ impl Bound<'_> {
                 // A word of a command line that is the reference alone.
                 let is_the_word = word && (self.may_be_a_word)(field) && is_alone;
                 if is_the_word && (given.is_empty() || given.starts_with('-')) {
-                    bail!(
+                    refuse_value!(
                         "target `{target}`: `{name}={given}` is no word of the command line where a step takes it as \
                          its `{field}`"
                     );
                 }
                 let said = field == "message" && !word && stands_in_quotes(&given);
                 if !said && given.contains(|c| read_as_more(c, word, field)) {
-                    bail!(
+                    refuse_value!(
                         "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
                          plain text of {}, and a step takes it as that in its `{field}`",
                         if word { "one word" } else { "a quoted word" }
@@ -3173,7 +3300,7 @@ pub(crate) fn bind_given_variables(
         may_be_a_word: &|_| true,
         line: &line,
     };
-    let steps = run.steps(&a.target, &a.steps)?;
+    let steps = run.steps(&a.target, &a.steps, &|_| false)?;
     let of_a_value = |value: &Option<String>| value.as_deref().map(line).transpose();
     let gives = a.recipe_variables.gives.iter().map(|(name, value)| Ok((name.clone(), of_a_value(value)?)));
     let recipe_variables = RecipeVariables { gives: gives.collect::<Result<_>>()?, ..a.recipe_variables.clone() };
@@ -3316,6 +3443,8 @@ pub fn hold_folders_it_cannot_leave(plan: &mut Plan, dir: &Path) -> Result<()> {
 fn parameters_referred_to(plan: &Plan) -> Result<std::collections::BTreeSet<String>> {
     fn refs(v: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
         match v {
+            // One that says which value is of no use names the parameter as the plan does.
+            serde_json::Value::String(s) if s.starts_with(BY_A_VALUE) => {}
             serde_json::Value::String(s) => {
                 found.extend(crate::plan::param_refs(s).into_iter().map(str::to_string));
                 if s.contains(crate::plan::BUILD_DIR_REF) {
@@ -3357,7 +3486,6 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         may_be_a_word: &|field| field == "args",
         line: &line,
     };
-    let steps = |target: &str, steps: &[Step]| run.steps(target, steps);
     modules_that_test_their_switch(&mut bound, values);
     bound.version = line(&bound.version)?;
     // What a recipe gives and takes is text its steps, and those of others, are given.
@@ -3367,29 +3495,75 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         }
         Ok(())
     };
-    let paths = |target: &str, paths: [Option<&mut Vec<String>>; 4], input: &mut Option<String>| -> Result<()> {
-        for path in paths.into_iter().flatten().flatten().chain(input) {
-            *path = run.path(target, path)?;
+    // What a target needs, or a branch of one, and its steps, as this run names the files and
+    // gives the values. Where it gives one that no step can take, or that names no file, the
+    // target says so where it is made, and no other target is stopped by it.
+    type Lists<'l> = [Option<&'l mut Vec<String>>; 4];
+    let build = |target: &str, steps: &mut Vec<Step>, lists: Lists, input: &mut Option<String>| -> Result<()> {
+        let mut paths: Vec<&mut String> = lists.into_iter().flatten().flatten().chain(input).collect();
+        let named: std::collections::BTreeSet<String> =
+            paths.iter().filter(|path| !(run.refs)(path).is_empty()).map(|path| crate::plan::plain_name(path).to_string()).collect();
+        let bound = run.steps(target, steps, &|text| named.contains(crate::plan::plain_name(text)));
+        let each: Result<Vec<String>> = paths.iter().map(|path| run.path(target, path)).collect();
+        let bound = bound.and_then(|bound| run.says_no_other_name(target, steps, &named).map(|()| bound));
+        match bound.and_then(|steps| Ok((steps, each?))) {
+            Ok((bound, each)) => {
+                *steps = bound;
+                paths.into_iter().zip(each).for_each(|(path, bound)| *path = bound);
+            }
+            Err(e) => {
+                let OfAValue(why) = e.downcast()?;
+                *steps = vec![Step::Refused { message: format!("{BY_A_VALUE}{why}") }];
+                for path in &mut paths {
+                    **path = run.as_named(path)?;
+                }
+            }
         }
         Ok(())
     };
+    let stated_needs: Vec<Vec<String>> = bound.pattern_targets.iter().map(|a| a.needs.clone()).collect();
     for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
-        a.steps = steps(&a.target, &a.steps)?;
         let [own, own_order_only] = of_its_own(&mut a.own_rule);
-        paths(&a.target, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
+        build(&a.target, &mut a.steps, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
         of_recipes(&mut a.recipe_variables)?;
         for branch in a.branches.iter_mut() {
-            branch.steps = steps(&a.target, &branch.steps)?;
             let [own, own_order_only] = of_its_own(&mut branch.own_rule);
-            paths(&a.target, [Some(&mut branch.needs), Some(&mut branch.order_only), own, own_order_only], &mut branch.input)?;
+            let lists = [Some(&mut branch.needs), Some(&mut branch.order_only), own, own_order_only];
+            build(&a.target, &mut branch.steps, lists, &mut branch.input)?;
             of_recipes(&mut branch.recipe_variables)?;
         }
     }
-    for goals in std::iter::once(&mut bound.default_targets).chain(bound.default_target_cases.iter_mut().map(|case| &mut case.targets)) {
-        paths("the default build", [Some(goals), None, None, None], &mut None)?;
+    // Two pattern targets that this run has make a name from the same files are one rule given
+    // twice, of which the later alone counts, and a plan states both.
+    let from = |a: &ArtefactPlan| (a.target.clone(), a.needs.clone(), a.order_only.clone());
+    let is_one = |a: &ArtefactPlan| a.only_for.is_none() && !a.missing_rule;
+    let patterns = &bound.pattern_targets;
+    for (i, needs) in stated_needs.iter().enumerate() {
+        let named: Vec<&str> = needs.iter().flat_map(|need| param_refs(need)).collect();
+        let Some(name) = named.first().filter(|_| is_one(&patterns[i])) else { continue };
+        if (0..patterns.len()).any(|j| j != i && is_one(&patterns[j]) && from(&patterns[j]) == from(&patterns[i])) {
+            bail!(
+                "`{name}={}` asks for a build this plan does not describe: two rules for `{}` need the same files under it, \
+                 and are then one, the later. The plan states them as the two they are otherwise.",
+                value(name)?,
+                patterns[i].target
+            );
+        }
     }
+    for goals in std::iter::once(&mut bound.default_targets).chain(bound.default_target_cases.iter_mut().map(|case| &mut case.targets)) {
+        for goal in goals {
+            *goal = run.path("the default build", goal)?;
+        }
+    }
+    // An import's module and its mirror, which the engine makes, name files as a target does.
     for i in bound.imports.iter_mut() {
-        i.steps = steps(&i.output, &i.steps)?;
+        i.steps = run.steps(&i.output, &i.steps, &|_| false)?;
+        let mirror = format!("the mirror of `{}`", i.id);
+        let named: Vec<String> = i.mirror_inputs.iter().chain(&i.mirror_order_only).cloned().collect();
+        i.mirror_steps = run.steps(&mirror, &i.mirror_steps, &|text| named.iter().any(|name| name == text))?;
+        for path in i.mirror_inputs.iter_mut().chain(&mut i.mirror_order_only) {
+            *path = run.path(&mirror, path)?;
+        }
     }
     for (_, capture) in bound.captures.iter_mut() {
         *capture = capture.rewritten(&line)?;
@@ -3617,16 +3791,18 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
 /// A target that is built differently by the case of a parameter carries each
 /// way; this swaps in the one whose cases are exactly the run's, and a target
 /// with none for them is built as the plan's own entry says. What is left of the runs that
-/// stop is this one, where it does.
+/// stop is this one, where it does. `bound` gives a text that a parameter is told by with the
+/// release version and the day of the run in it.
 pub fn bind_cases(
     mut plan: Plan,
     values: &[(String, String)],
     named: &std::collections::BTreeMap<String, crate::plan::Named>,
+    bound: &dyn Fn(&str) -> String,
 ) -> Plan {
     use crate::plan::Case;
     let run: std::collections::BTreeMap<&str, Case> = values
         .iter()
-        .filter_map(|(name, value)| Some((name.as_str(), plan.parameters.get(name)?.case(value, named.get(name).copied()))))
+        .filter_map(|(name, value)| Some((name.as_str(), plan.parameters.get(name)?.case(value, named.get(name).copied(), bound))))
         .collect();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = a
@@ -3650,6 +3826,12 @@ pub fn bind_cases(
     plan.default_target_cases = of_switches;
     plan.stops.retain(|stop| {
         stop.of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+    });
+    plan.captures.retain(|(_, capture)| {
+        let is_the_runs = |given: &Vec<crate::plan::Given>| {
+            crate::plan::Given::cases(given.clone()).iter().all(|(name, case)| run.get(name.as_str()) == Some(case))
+        };
+        capture.given.is_empty() || capture.given.iter().any(is_the_runs)
     });
     let goal = of_cases.into_iter().find(|g| {
         g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
@@ -3870,7 +4052,7 @@ const DATA_FIELDS: [&str; 17] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 112] = [
+const STATED_FIELDS: [&str; 113] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3946,6 +4128,7 @@ const STATED_FIELDS: [&str; 112] = [
     "output_dir",
     "output_not_translated",
     "output_source_changed",
+    "parameter",
     "paths",
     "precious",
     "precious_files",
@@ -4089,7 +4272,9 @@ impl StepSpec {
             // An Op or a Partial both serialize by their operation; partial-ness
             // (the coverage gaps) is re-derived on load from the op's options.
             Step::Op(op) | Step::Partial { op, .. } => Self::from_op(op),
-            Step::MayFail(cmd) => StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect() },
+            Step::MayFail(cmd) => {
+                StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect(), marked: cmd.marked }
+            }
             Step::Boundary { input, catalog } => StepSpec::Boundary {
                 input: match catalog.clone() {
                     Some(catalog) => Some(InvocationInput::ByCatalog { file: input.clone(), catalog }),
@@ -4099,10 +4284,12 @@ impl StepSpec {
             Step::NextLine => StepSpec::NextLine,
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
-            Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![] },
-            Step::Shell { command, requires } => {
-                StepSpec::Shell { command: command.clone(), requires: requires.clone() }
-            }
+            Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![], not_started_in_dry_run: false },
+            Step::Shell { command, requires, not_started_in_dry_run } => StepSpec::Shell {
+                command: command.clone(),
+                requires: requires.clone(),
+                not_started_in_dry_run: *not_started_in_dry_run,
+            },
             Step::OrElse { steps, command, requires } => StepSpec::OrElse {
                 steps: steps.iter().map(StepSpec::from_step).collect(),
                 command: command.clone(),
@@ -4842,11 +5029,17 @@ impl StepSpec {
             StepSpec::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
                 Step::Op(Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner })
             }
-            StepSpec::Shell { command, requires } => Step::Shell { command, requires },
+            StepSpec::Shell { command, requires, not_started_in_dry_run } => {
+                Step::Shell { command, requires, not_started_in_dry_run }
+            }
             StepSpec::OrElse { steps, command, requires } => {
                 Step::OrElse { steps: steps.into_iter().map(StepSpec::into_step).collect(), command, requires }
             }
-            StepSpec::MayFail { steps } => Step::MayFail(steps.into_iter().map(StepSpec::into_step).collect()),
+            StepSpec::MayFail { steps, marked } => {
+                let mut steps: step::Tolerated = steps.into_iter().map(StepSpec::into_step).collect::<Vec<_>>().into();
+                steps.marked = marked;
+                Step::MayFail(steps)
+            }
             StepSpec::Jq { args } => Step::Jq(args),
             StepSpec::Sssom { args } => Step::Sssom(args),
             StepSpec::CopyFile { src, dst, recursive, relative, rsync } => {
@@ -5910,6 +6103,17 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            let of_a_kind = t.not_for.iter().chain(t.branches.iter().flat_map(|b| &b.not_for));
+            for name in of_a_kind {
+                use crate::plan::stems::{holds_stem, STEM};
+                if t.target != STEM || !holds_stem(name) {
+                    bail!(
+                        "target `{}` is `not_for` `{name}`, which says of the target made for any name at all (`{STEM}`) \
+                         which patterns of names it makes none of",
+                        t.target
+                    );
+                }
+            }
             let with = t.made_with.iter().chain(t.branches.iter().flat_map(|b| &b.made_with));
             for name in with {
                 use crate::plan::stems::{holds_stem, STEM};
@@ -6547,6 +6751,7 @@ mod tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -6658,12 +6863,13 @@ mod tests {
             prints_nothing: false,
             message: None,
             under: Default::default(),
+            given: Vec::new(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
         plan.prerequisites[0].steps = vec![
             Step::Capture { commands: vec![capture("date"), capture("cat version.txt"), capture("ls")] },
-            Step::MayFail(vec![Step::Shell { command: line.to_string(), requires: Vec::new() }]),
+            Step::MayFail(vec![Step::Shell { command: line.to_string(), requires: Vec::new(), not_started_in_dry_run: false }].into()),
         ];
         let referred = refer_to_version(&plan, "version.txt", Path::new(".")).unwrap().expect("it refers to the file");
         assert_eq!(referred.captures.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["ID"]);
@@ -6753,7 +6959,7 @@ mod tests {
     #[test]
     fn a_command_that_may_fail_is_written_with_the_steps_it_is_made_of() {
         use crate::plan::step::Op;
-        let step = Step::MayFail(vec![
+        let steps = vec![
             Step::Boundary { input: Some("a.owl".into()), catalog: Some("other.xml".into()) },
             Step::Op(Op::Merge {
                 inputs: vec!["a.owl".into(), "b.owl".into()],
@@ -6765,17 +6971,19 @@ mod tests {
                 catalog: None,
             }),
             Step::Op(Op::Write { path: "out.owl".into() }),
-        ]);
+        ];
+        let step = Step::MayFail(crate::plan::step::Tolerated { steps, marked: true });
 
         let yaml = serde_yaml::to_string(&StepSpec::from_step(&step)).unwrap();
         assert!(yaml.contains("op: may-fail"), "the command is one step that may fail: {yaml}");
+        assert!(yaml.contains("marked: true"), "the mark of its line is what lets it fail: {yaml}");
         for op in ["op: boundary", "op: merge", "op: write"] {
             assert!(yaml.contains(op), "`{op}` is not among the command's steps: {yaml}");
         }
 
         let back: StepSpec = serde_yaml::from_str(&yaml).unwrap();
         assert!(
-            matches!(back.into_step(), Step::MayFail(cmd) if matches!(
+            matches!(back.into_step(), Step::MayFail(cmd) if cmd.marked && matches!(
                 cmd.as_slice(),
                 [Step::Boundary { .. }, Step::Op(Op::Merge { .. }), Step::Op(Op::Write { .. })]
             )),
@@ -7139,6 +7347,7 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -7169,6 +7378,7 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -8302,9 +8512,28 @@ mod format_floor_tests {
         // each of the keys. A target `made_by` another lists what it needs, and
         // not that one, which an older build refuses by name. So the floor stays.
         //
+        // The pattern target for any name at all says which it makes none of (`not_for`), and
+        // a case that stops the build may name no parameter (`stops` without `given`). An
+        // older build knows no key of the first name, needs the second, and refuses either
+        // file. A target may need a file that a run names (`{param:NAME}` anywhere in a path
+        // of the repository): an older build finds no such file and stops by its name. So
+        // the floor stays. A text a parameter is told apart by may hold the version of the
+        // run (`cases: ['v{version}']`). An older build compares the value with that text as
+        // it stands, and builds the case of every other value. As for `netrc`, the floor
+        // stays, and the release that ships it is the version to raise it to.
+        //
+        // A line that its mark alone lets fail says so (`may-fail`: `marked`), and one that
+        // make does not start in a dry run (`shell`: `not_started_in_dry_run`). An older
+        // build ignores both, and its `om make -n` prints the first with `|| true` and notes
+        // that it does not print the second. It builds the same, so the floor stays.
+        //
+        // A capture of the plan's own may say the cases of the parameters it runs under
+        // (`given`). An older build knows no such key there and refuses the file, so the
+        // floor stays.
+        //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "5dbaabbc2497752e";
+        const PLAN_SCHEMA_DIGEST: &str = "fb41e3bf0532ff09";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8388,6 +8617,7 @@ mod round_trip_tests {
                 by_pattern: None,
                 always: true,
                 terminal: false,
+                not_for: Vec::new(),
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
@@ -8412,9 +8642,9 @@ mod round_trip_tests {
                         side_effect_only: true,
                         stdout_file: Some("tmp/said.txt".into()),
                     },
-                    Step::Shell { command: "./say.sh a.txt".into(), requires: vec![] },
+                    Step::Shell { command: "./say.sh a.txt".into(), requires: vec![], not_started_in_dry_run: false },
                     Step::Rule { needs: vec![], order_only: vec![], input: None, side_effect_only: false, stdout_file: None },
-                    Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![] },
+                    Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![], not_started_in_dry_run: true },
                 ],
                 ..ArtefactSpec::named("tmp/log.txt").into_plan()
             }],
@@ -8434,6 +8664,7 @@ mod round_trip_tests {
                 by_pattern: Some(true),
                 always: false,
                 terminal: false,
+                not_for: Vec::new(),
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: Default::default(),
@@ -8487,7 +8718,7 @@ mod round_trip_tests {
                 target: "diffr-{stem}".into(),
                 made_with: vec!["diffl-{stem}".into()],
                 needs: vec!["tmp/left-{stem}".into()],
-                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![] }],
+                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![], not_started_in_dry_run: false }],
                 stem_values: vec![crate::plan::stem_values::StemValue::LookUp {
                     of: "{stem}".into(),
                     values: [("human".to_string(), "NCBITaxon:9606".to_string())].into_iter().collect(),
@@ -8601,6 +8832,7 @@ mod round_trip_tests {
                             prints_nothing: true,
                             message: Some(crate::plan::step::Message::Warning("{capture:1} lines".into())),
                             under: [("MIR".to_string(), "false".to_string())].into(),
+                            given: vec![crate::plan::Given::of(&[("WHO".to_string(), crate::plan::Case::Other)])],
                         }],
                         overrides: true,
                         replaces: false,
@@ -9129,11 +9361,13 @@ mod parameter_tests {
     fn a_value_a_shell_would_read_otherwise_is_refused_where_no_shell_reads_it() {
         let shell_only = "  - op: shell\n    command: echo {param:WHO}\n";
         assert!(bound(shell_only, "a\"b $(date)", "v1").unwrap().contains("echo a\"b $(date)"));
-        let refused = bound(STEPS, "a\"b", "v1").unwrap_err().to_string();
+        // It is the target that is refused, and says so where a run comes to it.
+        let refused = bound(STEPS, "a\"b", "v1").unwrap();
+        assert!(refused.contains("op: refused") && !refused.contains("op: print"), "{refused}");
         assert!(refused.contains("WHO=a\"b") && refused.contains("message"), "{refused}");
         // One taken inside an unquoted word is one word, or the step is not
         // the step the line was.
-        let refused = bound(STEPS, "bob", "two words").unwrap_err().to_string();
+        let refused = bound(STEPS, "bob", "two words").unwrap();
         assert!(refused.contains("TAG=two words") && refused.contains("one word"), "{refused}");
     }
 
