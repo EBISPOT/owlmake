@@ -7292,15 +7292,28 @@ fn restrictions_of_an_object_and_a_data_property_are_both_written() {
     assert_rdf_nodes_as_robot("written-alike.ofn");
 }
 
+/// One node may annotate the annotations of several axioms, as where they are annotated
+/// alike. What it is annotated with itself is an annotation of the first axiom read.
+#[test]
+fn a_node_that_annotates_two_annotations_keeps_its_own_for_the_first() {
+    assert_rdf_nodes_as_robot("shared-annotation-nodes.owl");
+}
+
 /// A document of `written-order` beside what `tool`, ROBOT 1.9.11 or the ODK's OWLTools,
 /// converts it to (`scripts/gen_written_order_fixture.sh`), in each of `formats`.
 fn assert_written_in_order(tool: &str, input: &str, formats: &[&str]) {
-    let name = input.rsplit_once('.').unwrap().0;
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    assert_written_as("written-order", tool, input, formats);
+}
+
+/// The document `input` of the folder `fixtures` beside what `tool` converts it to, in each
+/// of `formats`: the file of its name in the folder of the tool's.
+fn assert_written_as(fixtures: &str, tool: &str, input: &str, formats: &[&str]) {
+    let name = std::path::Path::new(input).file_stem().unwrap().to_str().unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixtures);
     let mut wrong = Vec::new();
     for format in formats {
         let expected = format!("{tool}/{name}.{format}");
-        let out = tmp(&format!("written-order-{}", expected.replace('/', "-")));
+        let out = tmp(&format!("{fixtures}-{}", expected.replace('/', "-")));
         let mut run = bin();
         match (tool, *format) {
             ("robot", _) => run.args(["convert", "-i"]).arg(dir.join(input)).arg("-o"),
@@ -7316,6 +7329,94 @@ fn assert_written_in_order(tool: &str, input: &str, formats: &[&str]) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Equivalences of three or more members of one class, or property, that state a pair in
+/// common state it once, and each has the rest of its members: in a node of its own where
+/// the pair is another's, which two plain axioms write in full and an annotated one names.
+#[test]
+fn equivalences_that_state_a_pair_in_common_keep_their_other_members() {
+    assert_written_in_order("robot", "shared-pairs.ofn", &["owl", "ttl"]);
+    assert_written_in_order("owltools", "shared-pairs.ofn", &["owl", "ttl"]);
+}
+
+/// A rule read from functional syntax has its atoms in the order it states them, and
+/// `owltools` has them in that of a hash set.
+#[test]
+fn the_atoms_of_a_rule_are_in_the_order_each_tool_keeps_them_in() {
+    assert_written_in_order("robot", "rule-atoms.ofn", &["owl", "ttl"]);
+    assert_written_in_order("owltools", "rule-atoms.ofn", &["owl", "ttl"]);
+}
+
+/// The element of a property is named by the XML name its IRI ends in, which stops at a
+/// character no XML name has, as `×` and a dash, and goes on past a letter of any script.
+/// Turtle gives the IRI as it is, an `&` in it and one that is all name among them.
+/// (`scripts/gen_element_names_fixture.sh`)
+#[test]
+fn a_property_is_named_by_the_xml_name_its_iri_ends_in() {
+    for tool in ["robot", "owltools"] {
+        for input in ["names.ofn", "ampersand.ofn", "attributes.ofn"] {
+            assert_written_as("element-names", tool, input, &["owl", "ttl"]);
+        }
+    }
+}
+
+/// Turtle binds the prefixes `xml` and `xmlns` to any namespace, though XML has its own for
+/// each.
+#[test]
+fn turtle_has_the_prefixes_xml_reserves() {
+    for tool in ["robot", "owltools"] {
+        assert_written_as("element-names", tool, "reserved-prefixes.ofn", &["ttl"]);
+    }
+}
+
+/// RDF/XML names an element by the property of an assertion or an annotation. Where the
+/// property has no XML name, or a prefix that is none, nothing is written and the message
+/// names the property. Turtle states it.
+#[test]
+fn a_property_that_can_name_no_element_is_refused_in_rdfxml() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/element-names");
+    let refused = std::fs::read_to_string(dir.join("robot/refused.txt")).unwrap();
+    assert_eq!(refused.lines().count(), 8);
+    for line in refused.lines() {
+        let (document, message) = line.split_once('\t').unwrap();
+        // `owltools` writes a document of OWL/XML with none of the prefixes it has.
+        let tools: &[&str] = if document.ends_with(".owx") { &["robot"] } else { &["robot", "owltools"] };
+        for tool in tools {
+            let out = tmp(&format!("element-names-{tool}-{document}.owl"));
+            let mut run = bin();
+            match *tool {
+                "robot" => run.args(["convert", "-i"]),
+                _ => run.arg("owltools"),
+            };
+            let run = run.arg(dir.join("refused").join(document)).arg("-o").arg(&out).output().unwrap();
+            let said = String::from_utf8_lossy(&run.stderr);
+            assert!(!run.status.success(), "{document}, {tool}: {}", std::fs::read_to_string(&out).unwrap());
+            assert!(said.contains(message), "{document}, {tool}: {said}");
+            assert_eq!(std::fs::read_to_string(&out).unwrap_or_default(), "", "{document}, {tool}");
+        }
+        assert_written_as("element-names", "robot", &format!("refused/{document}"), &["ttl"]);
+    }
+}
+
+/// A mirrored document has the default namespace it had: an element without a prefix is a
+/// property of that one, and one of the ontology's own namespace has a prefix.
+#[test]
+fn an_element_without_a_prefix_is_of_the_default_namespace_of_its_document() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/element-names");
+    let out = tmp("element-names-mirror");
+    let run = bin()
+        .args(["mirror", "-i"])
+        .arg(dir.join("default-namespace.owl"))
+        .arg("-d")
+        .arg(&out)
+        .arg("-o")
+        .arg(out.join("catalog.xml"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap();
+    assert_eq!(read(out.join("example.org/o")), read(dir.join("robot/mirrored.owl")));
 }
 
 /// The literals of a list, and the facets of a datatype, are written in one order, whatever

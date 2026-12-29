@@ -267,7 +267,7 @@ pub fn absent_prerequisites(
         }
         // Plugin-JAR targets are deliberately not planned: owlmake implements
         // those plugin commands natively, so there are no JARs to fetch.
-        if n == "all_robot_plugins" || n.ends_with(".jar") {
+        if crate::build::image::is_left_out(n) {
             continue;
         }
         // A `.PHONY` prerequisite names no file: it declares "this rule is always
@@ -277,10 +277,12 @@ pub fn absent_prerequisites(
         if phony.contains(n) {
             continue;
         }
-        // A data asset owlmake serves from its own bytes is not a missing input.
-        // The path is the reference image's, so it never exists here, and the
-        // bytes arrive when the recipe runs — which is after this gate.
-        if crate::build::recipe::is_served_image_asset(n) {
+        // Whether a file of a folder the run names is there is for the run to find out.
+        if crate::plan::in_a_folder(n).is_some() {
+            continue;
+        }
+        // A file of the image that owlmake has the bytes of is not a missing input.
+        if crate::build::image::is_served(n) {
             continue;
         }
         if !planned.contains(n) && !dir.join(n).exists() && !recipes.may_write(n, Some(target)) {

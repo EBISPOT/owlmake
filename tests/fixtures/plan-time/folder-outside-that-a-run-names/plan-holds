@@ -1,0 +1,3 @@
+needs: ["{param:RESOURCES}/map.txt"]
+needs: [tmp/map.txt, "{param:RESOURCES}/lists/terms.txt", "{param:RESOURCES}/map.txt"]
+RESOURCES: {default: /nowhere/resources}
