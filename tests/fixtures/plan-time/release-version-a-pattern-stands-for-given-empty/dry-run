@@ -1,0 +1,4 @@
+exit 0
+mkdir -p r
+echo "[3]" > r/3.txt
+cat r/3.txt > out.txt

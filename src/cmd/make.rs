@@ -1540,7 +1540,7 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // does where the plan has it read there, but for one no run gives another value.
     let of_the_environment = run.inputs_of_the_environment(&plan);
     let input = |name: &str, assigned: &Option<String>| -> Option<String> {
-        let in_environment = || of_the_environment.iter().find(|(n, _)| n == name).map(|(_, value)| value.trim().to_string());
+        let in_environment = || of_the_environment.iter().find(|(n, _)| n == name).map(|(_, value)| value.clone());
         let overrides = plan.parameters.get(name).is_some_and(|parameter| parameter.overrides);
         assigned.clone().filter(|_| !overrides).or_else(in_environment)
     };
@@ -1958,7 +1958,7 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
             _ => false,
         };
         if !same {
-            out.insert(name.to_string(), value.trim().to_string());
+            out.insert(name.to_string(), value.trim_start().to_string());
         }
     }
     out
@@ -1981,7 +1981,7 @@ fn states_the_half(plan: &Plan, name: &str, value: &str) -> bool {
 /// Whether the configuration reads `name` where it does not assign it, and part of
 /// the plan was decided there under something other than `value`.
 fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
-    let otherwise = |p: &crate::plan::Parameter| p.fixed && (p.computed || p.default.trim() != value.trim());
+    let otherwise = |p: &crate::plan::Parameter| p.fixed && (p.computed || crate::plan::is_another_value(&p.default, value));
     plan.parameters.get(name).is_some_and(otherwise)
 }
 
@@ -2042,6 +2042,13 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     // line gives it one.
     if let Some(parameter) = plan.parameters.get(name).filter(|parameter| parameter.fixed) {
         let assigned = plan.assigned.get(name).cloned().flatten();
+        if parameter.computed {
+            bail!(
+                "`{name}={value}` asks for a build this plan does not describe: a line reads `{name}` above the last that \
+                 gives it a value, and has another there. The plan is written under both, and a command line gives the \
+                 one value in both places."
+            );
+        }
         if assigned.as_deref().map(str::trim) != Some(parameter.default.trim()) {
             bail!(
                 "`{name}={value}` asks for a build this plan does not describe: the build reads `{name}` where it \
@@ -2056,7 +2063,7 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         .assigned
         .get(name)
         .map_or_else(|| plan.gating_flags.get(name).map(String::as_str), |value| value.as_deref())
-        .map_or("a value it works out as it runs".to_string(), value_of);
+        .map(value_of);
     let others = given_by_recipes(name);
     let besides = match (others.is_empty(), others.contains(&value.to_string())) {
         (true, _) => String::new(),
@@ -2073,6 +2080,12 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
                 .collect::<Vec<_>>()
                 .join("; ")
         ),
+    };
+    let Some(written) = written else {
+        bail!(
+            "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` a value it works \
+             out as it runs, which no command line gives, and the plan is written under that{besides}."
+        );
     };
     bail!(
         "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` \
@@ -2159,7 +2172,7 @@ fn run_parameters(
         let stated = from == "the command line" && states_the_half(plan, name, &value);
         // What the configuration makes is worked out as a build runs, and no value is
         // known to be the same.
-        let differs = value.trim() != parameter.default.trim() || (parameter.computed && from != "the plan");
+        let differs = crate::plan::is_another_value(&parameter.default, &value) || (parameter.computed && from != "the plan");
         if parameter.fixed && differs && !settled_there && !stated {
             return Err(decided_under_another(name, &value, from, parameter));
         }
@@ -2736,11 +2749,11 @@ fn apply_make_var(vars: &mut MakeVars, name: &str, value: &str) {
         // is the day, which is the version too wherever the plan's version is
         // the day.
         "VERSION" => {
-            vars.version = Some(value.trim().to_string());
+            vars.version = Some(value.to_string());
             vars.env.push((name.to_string(), value.to_string()));
         }
         "TODAY" => {
-            vars.today = Some(value.trim().to_string());
+            vars.today = Some(value.to_string());
             vars.env.push((name.to_string(), value.to_string()));
         }
         // The calendar day for the recipes that read the clock itself rather
@@ -3347,10 +3360,11 @@ mod tests {
     #[test]
     fn a_word_that_assigns_a_variable_is_no_target() {
         let assigned = |vars: &MakeVars| -> Vec<String> { vars.all.iter().map(|(name, value)| format!("{name} {value}")).collect() };
-        let given = ["cl.owl", "1file=x", "a/b=2", "c.d-e=f=g", "r+s=t", ".a=2", "a,b=2", "a%b:=2", " x = y z ", "n=a$$b"];
+        let given =
+            ["cl.owl", "1file=x", "a/b=2", "c.d-e=f=g", "r+s=t", ".a=2", "a,b=2", "a%b:=2", " x = y z ", "n=a$$b", "1=2", "a;b=2"];
         let (targets, vars) = split(&given);
         assert_eq!(targets, vec!["cl.owl"]);
-        let all = ["1file x", "a/b 2", "c.d-e f=g", "r+s t", ".a 2", "a,b 2", "a%b 2", "x y z ", "n a$b"];
+        let all = ["1file x", "a/b 2", "c.d-e f=g", "r+s t", ".a 2", "a,b 2", "a%b 2", "x y z ", "n a$b", "1 2", "a;b 2"];
         assert_eq!(assigned(&vars), all);
         // Each operator, after what the words before it say of the variable.
         let (_, vars) = split(&["q:=1", "q+=2", "q?=3", "q::=4", "p+=5", "p+= 6", "o?=7", "o?=8", "e=", "e+=9"]);
@@ -3363,8 +3377,7 @@ mod tests {
         assert!(vars.all.is_empty() && vars.env.is_empty());
         for (word, said) in [
             ("=x", "names no variable"),
-            ("1=x", "`$(1)` is an argument"),
-            ("a;b=2", "has a `;`"),
+            ("a'b=2", "has a `'`"),
             ("@a=2", "has a `@`"),
             (".RECIPEPREFIX=>", "a variable of make's own"),
             ("a!=date", "what a command prints"),

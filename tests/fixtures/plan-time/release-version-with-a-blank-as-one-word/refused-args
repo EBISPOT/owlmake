@@ -1,0 +1,2 @@
+VERSION=2  :: takes the release version as one word
+VERSION=2 3 :: takes the release version as one word

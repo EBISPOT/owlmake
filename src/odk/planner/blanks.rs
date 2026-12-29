@@ -30,10 +30,9 @@ const MOST_DESCRIBED: usize = 3;
 /// on it. Where something besides steps differs (a file a target needs, `$(SRC).gz`), the
 /// build of a run that gives the variable the value without the blank is one of the sets of
 /// values the plan describes ([`Plan::recipe_assignments`]). Where the plan cannot hold both
-/// builds, it holds that one for every run, but for a blank a conditional reads
-/// (`ifeq ($(MIR),true)` under `MIR = true # note`): which rules there are depends on that
-/// one, and a run that names the variable is refused. It holds that one for every run too
-/// where the blank is one of the release version or the day (`out-$(VERSION).owl`).
+/// builds, it holds the one with the blank, and a run that names the variable without it is
+/// refused. Where the blank is one of the release version or the day
+/// (`out-$(VERSION).owl`), it holds the one without it for every run.
 pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -> Result<Plan> {
     let (mut plan, unsaid) = say(repo, only, plan)?;
     // A run may give a variable the value the plan is written under for it, and that has none
@@ -53,12 +52,6 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     }
     if unsaid.is_empty() || describe(repo, only, &mut plan, &unsaid)? {
         return Ok(plan);
-    }
-    let decides_the_rules = |name: &String| repo.make.tested_blanks.borrow().contains(name);
-    if !unsaid.iter().any(decides_the_rules) {
-        if let Ok(without) = super::build(&read_without(repo, &unsaid)?, only) {
-            return Ok(without);
-        }
     }
     // The plan holds no build without them: a run that names one is refused.
     plan.assigned.extend(unsaid.into_iter().map(|name| (name.clone(), Some(repo.make.default_of_assigned(&name)))));
@@ -154,10 +147,13 @@ fn describe(repo: &OdkRepo, only: &[String], plan: &mut Plan, names: &[String]) 
         let of = BranchOf::Assigned(values.clone());
         let mut of_the_set = super::OfTheSet::default();
         let branches = super::recipe_assignment_branches(plan, &without, &of, &mut of_the_set)?;
-        let Some(branches) = branches.filter(|_| of_the_set.defaults.is_empty()) else { return Ok(false) };
-        described.push((values, branches));
+        let Some(branches) = branches else { return Ok(false) };
+        described.push((values, branches, of_the_set.defaults));
     }
-    for (values, (branches, goal, exported)) in described {
+    for (values, (branches, goal, exported), defaults) in described {
+        for (name, default) in defaults {
+            plan.parameters.entry(name).or_default().defaults_given.push(default);
+        }
         super::add_branches(plan, branches);
         plan.default_target_cases.extend(goal);
         plan.exported_cases.extend(exported);
@@ -297,7 +293,7 @@ impl Blank<'_> {
                 }
                 let field = |(key, said): (&String, &Value)| {
                     let said = match (with.get(key), others.get(key)) {
-                        (_, Some(without)) if key == "parameters" => self.taken_from_defaults(said, without),
+                        (_, Some(without)) if key == "parameters" => self.taken_from_defaults(said, without)?,
                         _ if of_variables(key) => said.clone(),
                         // A choice between two texts has a text under each of the last two.
                         (Some(with), Some(without)) if said.is_array() && matches!(key.as_str(), "steps" | "then" | "else") => {
@@ -315,20 +311,20 @@ impl Blank<'_> {
     }
 
     /// [`Blank::taken_from`] for the parameters of a plan: the blank is said where the
-    /// default of one that is made of the variable holds it.
-    fn taken_from_defaults(&self, said: &Value, without: &Value) -> Value {
+    /// default of one that is made of the variable holds it. `None` where such a default is
+    /// other text without it (`I := $(subst b ,c,$(V))`).
+    fn taken_from_defaults(&self, said: &Value, without: &Value) -> Option<Value> {
         let mut said = said.clone();
         for (name, parameter) in said.as_object_mut().into_iter().flatten().filter(|(name, _)| *name != self.of) {
             let default = |of: &Value| of.get("default").cloned().unwrap_or_default();
-            let taken = without.get(name).and_then(|without| {
-                let said = default(parameter);
-                self.taken_from(&said, &said, &default(without))
-            });
-            if let (Some(taken), Some(default)) = (taken, parameter.get_mut("default")) {
+            let Some(without) = without.get(name) else { continue };
+            let said = default(parameter);
+            let taken = self.taken_from(&said, &said, &default(without))?;
+            if let Some(default) = parameter.get_mut("default") {
                 *default = taken;
             }
         }
-        said
+        Some(said)
     }
 
     /// [`Blank::taken_from`] for a list of steps: one that is another without the blank is

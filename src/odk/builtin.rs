@@ -1178,7 +1178,7 @@ impl Build<'_> {
     /// rule reads the variables the line names, so one no assignment gives a
     /// value is a parameter the names were decided under.
     fn names(&self, line: &str, why: &dyn Fn() -> super::gate::Structural) -> Vec<String> {
-        self.m.expand_words_for(line, why).split_whitespace().map(str::to_string).collect()
+        self.m.as_a_line(|| self.m.expand_words_for(line, why)).split_whitespace().map(str::to_string).collect()
     }
 
     /// `targets: needs | order_only`, built by `recipe`, existing only while every

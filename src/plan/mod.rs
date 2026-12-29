@@ -1785,7 +1785,15 @@ pub fn same_launcher(planned: &str, given: &str, catalog: Option<&str>) -> bool 
 pub fn same_value(stated: &str, given: &str) -> bool {
     let ends_with_one = |value: &str| value.ends_with([' ', '\t']);
     // Blanks ahead of a value are none of it, so a command line gives no blank alone.
-    stated.trim() == given.trim() && (!ends_with_one(stated) || ends_with_one(given.trim_start()))
+    stated.trim() == given.trim() && ends_with_one(stated) == ends_with_one(given.trim_start())
+}
+
+/// Whether `given`, a value a run gives, is another than `stated`, one part of the plan is
+/// decided under: other text, or the same with a blank after it, which `$(X).txt` reads as
+/// the end of a word.
+pub fn is_another_value(stated: &str, given: &str) -> bool {
+    let ends_with_one = |value: &str| value.trim_start().ends_with([' ', '\t']);
+    stated.trim() != given.trim() || (ends_with_one(given) && !ends_with_one(stated))
 }
 
 /// The variable whose value is the target a build given none makes.
@@ -1798,28 +1806,25 @@ const DOTTED: [&str; 10] = [
 ];
 
 /// Whether `name` can be a parameter: a name a command line can assign, and the environment
-/// can give a value. It opens with a letter, a digit, `_` or `.`, and holds these and `/`,
-/// `-`, `+`, `@`, `~`, `,` and `%` (`a/b`).
+/// can give a value. It holds none of the characters a reference to a variable, a listing or
+/// an assignment is told by, and no quote, and does not open as an automatic variable or an
+/// option does.
 pub fn is_parameter_name(name: &str) -> bool {
     why_no_parameter(name).is_none()
 }
 
 /// Why no run gives the variable `name` a value, where that is so.
 pub fn why_no_parameter(name: &str) -> Option<String> {
-    let is_plain = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
-    let is_held = |c: char| is_plain(c) || "/-+@~,%".contains(c);
+    let is_held = |c: char| !c.is_whitespace() && !c.is_control() && !"$(){}*:#=\\'\"`".contains(c);
     if name.is_empty() {
         return Some("it names no variable".to_string());
-    }
-    if name.chars().all(|c| c.is_ascii_digit()) {
-        return Some(format!("`$({name})` is an argument of the text a `$(call …)` gives, and no variable of a build"));
     }
     if DOTTED.contains(&name) {
         return Some(format!("`{name}` is a variable of make's own, which this build has none for"));
     }
-    let held = name.chars().find(|c| !is_held(*c)).or_else(|| name.chars().next().filter(|c| !is_plain(*c)));
-    // A `+` at the end is read as part of an operator (`NAME+=VALUE`).
-    let held = held.or_else(|| name.ends_with('+').then_some('+'));
+    let held = name.chars().find(|c| !is_held(*c)).or_else(|| name.chars().next().filter(|c| "@<^+?|%-".contains(*c)));
+    // One of these at the end is read as part of an operator (`NAME+=VALUE`).
+    let held = held.or_else(|| name.chars().last().filter(|c| "+?!".contains(*c)));
     held.map(|c| format!("the name `{name}` has a `{c}` where the name of a variable of a plan has none"))
 }
 
@@ -1893,7 +1898,7 @@ pub struct SwitchWords {
     /// (`ifeq ($(QUICK),true)`): `true` alone where a file does not say. One that ends with
     /// a blank is another value. The values that are none of these and none of
     /// `compared_stripped_with` all select the same.
-    #[serde(default = "SwitchWords::true_alone", skip_serializing_if = "SwitchWords::is_true_alone")]
+    #[serde(default = "SwitchWords::true_alone")]
     pub compared_with: std::collections::BTreeSet<String>,
     /// The texts it compares the switch with once the blanks around its value are taken off
     /// (`ifeq ($(strip $(QUICK)),true)`, and a recipe's `[ $(QUICK) = true ]`).
@@ -1915,10 +1920,6 @@ impl Default for SwitchWords {
 impl SwitchWords {
     fn true_alone() -> std::collections::BTreeSet<String> {
         ["true".to_string()].into()
-    }
-
-    fn is_true_alone(words: &std::collections::BTreeSet<String>) -> bool {
-        words.len() == 1 && words.contains("true")
     }
 
     /// The switch told apart by the texts `compared`.

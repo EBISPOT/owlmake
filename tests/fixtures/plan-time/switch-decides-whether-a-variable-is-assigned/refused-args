@@ -1,0 +1,2 @@
+FILES=b.txt :: FILES=b.txt
+PAT=false ; FILES=b.txt :: FILES=b.txt

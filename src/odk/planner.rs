@@ -793,7 +793,7 @@ fn record_recipe_assignments(
     // Whether `value` is what the plan is written under for `name`: also where
     // the configuration reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
-        _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
+        _ if parameters.get(name).is_some_and(|p| p.fixed && crate::plan::is_another_value(&p.default, value)) => false,
         Some(Some(own)) if crate::plan::same_value(own, value) => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
             crate::plan::same_launcher(own, value, catalog.as_deref())
@@ -813,7 +813,7 @@ fn record_recipe_assignments(
             }
             match own(&name, &value) {
                 true => values.remove(&name),
-                false => values.insert(name, value.trim().to_string()),
+                false => values.insert(name, value.trim_start().to_string()),
             };
         }
         (values, make_goals(args))
@@ -2024,10 +2024,16 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     //
     // `$(SRC)` when the configuration sets it, else the file its rules
     // read under an edit file's name.
+    //
+    // Any Makefile may call a variable `SRC`. One that names no ontology (`ONT`), of a build
+    // that makes no import module and no pattern product, which read the edit file, says
+    // nothing of one.
     let edit_file = {
-        // One file: a `$(SRC)` that lists the files of a pattern names no edit file.
+        // One file: a `$(SRC)` that lists several, or the files of a pattern, names no edit file.
         let src = make.expand("$(SRC)").trim().to_string();
-        if !src.is_empty() && !crate::plan::listing::holds_stand_in(&src) {
+        let is_one = src.split_whitespace().count() == 1 && !crate::plan::listing::holds_stand_in(&src);
+        let is_an_ontologys = !repo.yaml.id.is_empty() || !imports.is_empty() || pattern_pipeline_dir(make).is_some();
+        if is_one && is_an_ontologys {
             Some(src)
         } else if repo.own_build() {
             None

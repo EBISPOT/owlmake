@@ -861,10 +861,12 @@ pub struct MakeModel {
     /// step reads where it may show ([`MakeModel::as_words`]). Shared by every resolution
     /// of the one configuration, as the parameters are.
     pub(super) ending_blanks: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
-    /// Those of them whose blank a conditional reads, which may tell the value by it.
-    pub(super) tested_blanks: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// Whether a conditional is being read.
-    testing: std::cell::Cell<bool>,
+    /// The variables whose value ends with a blank that a reference to nothing leaves there
+    /// (`W = a $(EMPTY)`), and that a step reads where it may show.
+    left_with_a_blank: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The value each variable had where a line read it as the lines were read (`W := $(V)`,
+    /// a prerequisite): one a later line gives it is another.
+    read_early: std::cell::RefCell<std::collections::HashMap<String, std::collections::BTreeSet<String>>>,
     /// Those this resolution reads without such a blank ([`Under::without_blanks`]).
     pub(super) without_blanks: std::collections::BTreeSet<String>,
     /// Whether every value is read without the blank it ends with, being part of one that
@@ -1692,6 +1694,14 @@ impl MakeModel {
         Ok(())
     }
 
+    /// What `read` gives, which reads a line of the rules owlmake supplies.
+    pub(super) fn as_a_line<T>(&self, read: impl FnOnce() -> T) -> T {
+        let before = self.reads_its_lines.replace(true);
+        let made = read();
+        self.reads_its_lines.set(before);
+        made
+    }
+
     /// Whether a line read so far stops the build. `open` holds the conditionals the next
     /// line stands in, which are those of that line where it is the last one read.
     fn is_stopped(&mut self, open: &[CondFrame]) -> bool {
@@ -2281,7 +2291,6 @@ impl MakeModel {
                 true => self.comes_to_test.extend(Self::cond_var_names(k)),
                 false => self.tested_in_another_half(k),
             }
-            self.testing.set(true);
             let compares = self.tests_a_boolean(k);
             for name in Self::cond_var_names(k) {
                 let is_another_switch = |flag: &String| *flag != name && self.switch_vars.contains(flag);
@@ -2301,7 +2310,6 @@ impl MakeModel {
             self.halves += 1;
             frame.half = self.halves;
         }
-        self.testing.set(false);
         self.comparing.borrow_mut().clear();
     }
 
@@ -2523,7 +2531,8 @@ impl MakeModel {
                 true => self.value_of_input_as_it_is(&name),
                 false => self.under_the_release(value),
             };
-            match is_switch {
+            // The release version and the day have a value in each run, and no other half.
+            match is_switch && !Self::is_run_input(&name) {
                 true => self.switch_vars.insert(name.clone()),
                 false => self.tested_as_no_switch.insert(name.clone()),
             };
@@ -4449,7 +4458,8 @@ impl MakeModel {
         }
         let whole = var.map_or_else(String::new, |var| self.read_whole(|| self.value_anywhere(var)));
         let value = whole.trim().to_string();
-        if !self.comparing.borrow().iter().any(|(compared, _)| compared == name) {
+        let is_compared = self.comparing.borrow().iter().any(|(compared, _)| compared == name);
+        if !is_compared {
             self.inputs_read.borrow_mut().entry(name.to_string()).or_default().insert(shown(&value));
         }
         if self.release_as_read {
@@ -4460,7 +4470,9 @@ impl MakeModel {
             true => self.unassigned(name),
             false => {
                 let refers = the_runs(name, &whole);
-                self.with_its_blanks(name, || self.value_of(&refers, autos, depth + 1))
+                let read = || self.value_of(&refers, autos, depth + 1);
+                // A conditional tells the value by its blank in every resolution.
+                if is_compared { read() } else { self.with_its_blanks(name, read) }
             }
         }
     }
@@ -4537,6 +4549,9 @@ impl MakeModel {
                     true => self.read_whole(read),
                     false => self.with_its_blanks(name, read),
                 };
+                if self.reads_its_lines.get() {
+                    self.read_early.borrow_mut().entry(name.to_string()).or_default().insert(value.trim().to_string());
+                }
                 let compared = compared.is_some();
                 let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
                 if !compared && !tested && self.taken.borrow_mut().insert(name.to_string()) {
@@ -4579,12 +4594,14 @@ impl MakeModel {
         }
         let before = self.blanks_read.get();
         let value = read();
+        // One that a reference to nothing leaves (`a $(EMPTY)`) is stated with the value.
+        let is_left = self.blanks_read.get() == before && value.ends_with([' ', '\t']) && !value.trim().is_empty();
+        if is_left && !stands && !self.as_words.get() {
+            self.left_with_a_blank.borrow_mut().insert(name.to_string());
+        }
         // The names that share a blank are written a comma apart ([`crate::plan::blank_ref`]).
         if self.blanks_read.get() != before && !stands && !self.as_words.get() && !name.contains(',') {
             self.ending_blanks.borrow_mut().insert(name.to_string());
-            if self.testing.get() {
-                self.tested_blanks.borrow_mut().insert(name.to_string());
-            }
         }
         value
     }
@@ -4799,8 +4816,8 @@ impl MakeModel {
         }
         putting_back!(
             tested_with taken held inputs_read inputs_read_above read read_by unknown_functions undecided uncarried
-            by_recipes looked_up read_unassigned goals_read params reads ending_blanks tested_blanks engine_switches
-            tests defaults computed untold replaced_by_command_line
+            by_recipes looked_up read_unassigned goals_read params reads ending_blanks engine_switches
+            left_with_a_blank read_early tests defaults computed untold replaced_by_command_line
         )
     }
 
@@ -5211,6 +5228,8 @@ impl MakeModel {
             for (n, arg) in a[1..].iter().enumerate() {
                 sub.set(&(n + 1).to_string(), &self.read_as(false, || self.expand_inner(arg, autos, depth + 1)));
             }
+            // Those a call around it is given more of are nothing in this one.
+            (a.len()..=autos.parameters()).for_each(|n| sub.set(&n.to_string(), ""));
             // A simply expanded variable gives its value as it stands, so
             // the parameters bound here reach nothing in it.
             let value = self.value_of(called, &sub, depth + 1);
@@ -5730,9 +5749,11 @@ impl Autos {
     fn get(&self, k: &str) -> Option<&str> {
         self.map.get(k).map(|s| s.as_str())
     }
-    /// These variables without the parameters of a `$(call …)`: inside a call,
-    /// `$(3)` is empty when two arguments were given, whatever a call around it
-    /// was given.
+    /// How many arguments the `$(call …)` is given that reads the text these are bound for.
+    fn parameters(&self) -> usize {
+        self.map.keys().filter_map(|k| k.parse().ok()).max().unwrap_or(0)
+    }
+    /// These variables without the parameters of a `$(call …)`.
     fn without_parameters(&self) -> Autos {
         let map = self
             .map
@@ -9899,6 +9920,12 @@ impl MakeModel {
         spelled.then(|| if text.is_empty() { value } else { text }.to_string())
     }
 
+    /// [`MakeModel::stated_value`], and after it the blank `value` ends with.
+    fn stated_with_its_blank(&self, value: &str) -> Option<String> {
+        let blank = &value[value.trim_end_matches([' ', '\t']).len()..];
+        self.stated_value(value).map(|stated| if stated.trim().is_empty() { stated } else { stated + blank })
+    }
+
     /// What a reference to `name` expands to when no assignment of the
     /// configuration gives it a value.
     fn unassigned(&self, name: &str) -> String {
@@ -10332,7 +10359,24 @@ impl MakeModel {
             let by_command_line = assigned || of_its_recipes || (is_given_one && !read_above);
             parameter.command_line_only = by_command_line && !parameter.overrides;
         }
+        // A command line gives a variable one value, where a line reads it above the last
+        // that assigns it too (`W := $(V)` between `V = 0` and `V = 2`).
+        for name in self.read_under_another_value() {
+            let decided = crate::plan::Parameter { computed: true, fixed: true, command_line_only: true, ..Default::default() };
+            parameters.entry(name).or_insert(decided);
+        }
         parameters
+    }
+
+    /// The variables the configuration assigns that a line read under another value than the
+    /// one each has in the end.
+    fn read_under_another_value(&self) -> Vec<String> {
+        let read_early = self.read_early.borrow();
+        let is_another = |(name, read): &(&String, &std::collections::BTreeSet<String>)| {
+            let in_the_end = self.assigned_among(&|wanted| wanted == *name).get(*name).cloned().flatten();
+            in_the_end.is_some_and(|value| read.iter().any(|read| read != value.trim()))
+        };
+        read_early.iter().filter(is_another).map(|(name, _)| name.clone()).collect()
     }
 
     /// The variables this resolution reads as parameters only a command line
@@ -10552,7 +10596,7 @@ impl MakeModel {
     /// prints, the names a listing gives, the target or the arguments of a call, or where
     /// the value of a switch may change one of them.
     fn made_from(&self, name: &str) -> Option<(String, std::collections::BTreeSet<String>)> {
-        let var = self.vars.get(name)?;
+        let var = self.vars.get(name).filter(|_| !self.takes_arguments(name))?;
         let refused = self.uncarried.borrow().clone();
         let unknown = self.unknown_functions.borrow().clone();
         let before = self.read.take();
@@ -10574,8 +10618,7 @@ impl MakeModel {
                 || self.run_switches.contains_key(name)
                 || Self::WORKFLOW_FLAGS.contains(&name.as_str())
         };
-        let is_stated = is_known && is_text && !self.takes_arguments(name);
-        (is_stated && !from.iter().any(|name| is_of_a_switch(name) || self.takes_arguments(name))).then_some((value, from))
+        (is_known && is_text && !from.iter().any(|name| is_of_a_switch(name) || self.takes_arguments(name))).then_some((value, from))
     }
 
     /// Read those of the variables `made` ([`MakeModel::read_by_recipes_alone`]) whose value
@@ -11015,8 +11058,17 @@ impl MakeModel {
                 continue;
             }
             // Of one no plan can say the value of, each recipe that reads it says so.
-            let (value, met) = self.met_by(|| self.stated_value(&self.read_bare(|| self.value_of(var, &autos, 0))));
-            let value = value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none() && !self.takes_arguments(&name));
+            // What one that a line calls comes to is made of the arguments.
+            if self.takes_arguments(&name) {
+                out.insert(name, None);
+                continue;
+            }
+            let read = || self.value_of(var, &autos, 0);
+            let (value, met) = self.met_by(|| match self.left_with_a_blank.borrow().contains(&name) {
+                true => self.stated_with_its_blank(&read()),
+                false => self.stated_value(&self.read_bare(read)),
+            });
+            let value = value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none());
             out.insert(name, value);
         }
         out.extend(self.defined_by_their_text.iter().filter(|name| wanted(name)).map(|name| (name.clone(), None)));

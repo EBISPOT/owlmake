@@ -1,0 +1,2 @@
+VERSION=2  :: exit 2 :: cp: target 'out.txt': No such file or directory make: *** [Makefile:6: out.txt] Error 1
+VERSION=2 3 :: exit 2 :: cp: target 'out.txt': No such file or directory make: *** [Makefile:6: out.txt] Error 1

@@ -178,9 +178,9 @@ built from the plan alone under another's.
 
 A command line gives a value by every operator make reads there: `NAME:=value`, `NAME+=value`,
 which adds to what stands before it on the line or in the environment, and `NAME?=value`,
-which leaves both as they are. A name may hold a `,` or a `%` and may open with a dot. What is
+which leaves both as they are. A name is whatever make reads as one (`a,b`, `.a`, `1`). What is
 refused says why: a value a command prints (`NAME!=command`), one that refers to another
-variable (`NAME=$(OTHER)`), and a name no plan holds, as `1`, `a;b` or one of make's own
+variable (`NAME=$(OTHER)`), and a name no plan holds: one with a quote, or one of make's own
 (`.RECIPEPREFIX`).
 
 A variable only recipes read is carried instead, where the plan can hand a
@@ -304,6 +304,12 @@ alone with a text, a run may give any value that the text tells as it tells the
 configuration's: under `ifdef VERSION` that is every one but an empty one. The plan states
 the texts under `switch_words` as it does a switch's, and `defined` where the version is
 made of something else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text.
+
+A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
+version and the day may be given with a blank in them, which a line a shell reads has as it is,
+and a target that takes either as one word, a file's name for one, fails and says so. Where a
+line reads a variable between two that assign it (`V = 0`, `W := $(V)`, `V = 2`), the plan is
+written under both values, and a run that names it is refused by name, though it gives the last.
 
 A line of the configuration may stop a build itself: `$(error …)` inside `ifndef WHO`, or
 `$(if $(WHO),,$(error WHO is unset))`. Which runs it stops is a case of the parameters it

@@ -1,0 +1,2 @@
+VERSION= :: exit 2 :: make: *** No rule to make target 'r/.txt', needed by 'out.txt'.  Stop.
+env VERSION= :: exit 2 :: make: *** No rule to make target 'r/.txt', needed by 'out.txt'.  Stop.

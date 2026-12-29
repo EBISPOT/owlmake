@@ -1,0 +1,2 @@
+exit 0
+echo "main.c main.o" > out.txt
