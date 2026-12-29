@@ -811,6 +811,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let imports_pinned = matches!(imports, Some(ImportsMode::Cached))
         || options.keep.iter().any(|g| g == "imports")
         || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
+    let imports_kept = imports.is_none() && options.keeps("imports");
     let mirrors_pinned = mir == Some(false)
         || options.keep.iter().any(|g| g == "mirrors")
         || (mirrors_left_off && !refresh_mirrors);
@@ -838,7 +839,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         plan.replace_only_what_the_environment_has(&|name| parameter_in_environment(name).is_some(), &|name| {
             make_vars.all.iter().any(|(named, _)| named == name)
         });
-        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
+        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups(&plan));
         // A run asked for nothing is asked for what the plan names.
         let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
@@ -854,7 +855,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let kept_groups = kept_groups(&full_plan);
 
     if args.list_targets || args.list_files {
-        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, imports_pinned, &kept_groups);
+        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups);
         let mut names: Vec<String> = stated_targets(&repo, &full_plan, ruleless)?
             .into_iter()
             .filter(|a| !args.list_files || full_plan.writes_target(a))
@@ -942,9 +943,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // A goal that is neither a target nor a file fails when its turn comes: what
     // is named before it is built, as is what comes after it under `-k`. One
     // owlmake does not run is refused before anything is. There is nothing to be
-    // done for a phony name with no rule, as for a file.
+    // done for a phony name with no rule, as for a file, there or not, that the run takes
+    // as new (`-W FILE`).
+    let taken_as_new = |t: &str| assume_new.iter().any(|file| file == t.trim_start_matches("./"));
     let is_file = |t: &String| {
-        files_are_goals && targets.contains(t) && (repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t))
+        files_are_goals
+            && targets.contains(t)
+            && (repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t) || taken_as_new(t))
     };
     let kinds: Vec<(String, Kind)> = selection
         .iter()
@@ -1091,6 +1096,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         patterns_mode,
         refresh_mirrors,
         imports_pinned,
+        imports_kept,
         imports_off: switches.iter().any(|(flag, on)| flag == "IMP" && !on),
         mirrors_pinned,
         kept_groups,
@@ -1133,7 +1139,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if there(t) || is_a_name_alone(&full_plan, t) => {
+            Kind::Source if there(t) || is_a_name_alone(&full_plan, t) || taken_as_new(t) => {
                 if !defaulted {
                     status!("make: nothing to be done for `{t}`");
                 }

@@ -26,12 +26,11 @@ fn run(prog: &str, args: &[&str], input: &str) -> (String, i32) {
         .stderr(Stdio::null())
         .spawn()
         .expect("spawn");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
+    // A filter that reads no input (`-n`) may be done before all of it is written.
+    let written = child.stdin.take().unwrap().write_all(input.as_bytes());
+    if let Err(e) = written {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "writing the input of {prog} {args:?}: {e}");
+    }
     let out = child.wait_with_output().unwrap();
     (
         String::from_utf8_lossy(&out.stdout).into_owned(),
