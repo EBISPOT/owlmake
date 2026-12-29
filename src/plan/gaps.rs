@@ -277,8 +277,8 @@ pub fn absent_prerequisites(
         if phony.contains(n) {
             continue;
         }
-        // Whether a file of a folder the run names is there is for the run to find out.
-        if crate::plan::in_a_folder(n).is_some() {
+        // Whether a file the run names is there is for the run to find out.
+        if n.contains(crate::plan::PARAM_REF_OPEN) {
             continue;
         }
         // A file of the image that owlmake has the bytes of is not a missing input.

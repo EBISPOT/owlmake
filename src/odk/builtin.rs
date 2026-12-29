@@ -1612,7 +1612,7 @@ impl Build<'_> {
     /// parameter ([`MakeModel::path_stated`]).
     fn needed(&self, line: &str, targets: &str) -> Vec<String> {
         let why = || super::gate::Structural::prerequisites(targets);
-        let named = self.m.as_a_line(|| self.m.expand_needs_for(line, &why));
+        let named = self.m.as_a_line(|| self.m.expand_needs_for(line, true, &why));
         named.split_whitespace().map(|name| self.m.path_stated(name)).collect()
     }
 

@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
+use super::orders;
 use super::super::makefile::MakeModel;
 use super::OdkRepo;
 use crate::plan::{bind_params, blank_ref, param_ref, param_refs, read_blank_ref, BranchOf, Plan, PARAM_REF_OPEN};
@@ -146,7 +147,12 @@ fn describe(repo: &OdkRepo, only: &[String], plan: &mut Plan, names: &[String]) 
         let values: BTreeMap<String, String> = some.iter().map(|name| (name.clone(), repo.make.bare_default_of_assigned(name))).collect();
         let of = BranchOf::Assigned(values.clone());
         let mut of_the_set = super::OfTheSet::default();
-        let branches = super::recipe_assignment_branches(plan, &without, &of, &mut of_the_set)?;
+        let (order, places) = orders::in_one_order(&[orders::patterns_of(plan), orders::patterns_of(&without)]);
+        // Which pattern targets there are is the same with the blank and without it.
+        if order.len() != places[0].len() || order.len() != places[1].len() {
+            return Ok(false);
+        }
+        let branches = super::recipe_assignment_branches(plan, &without, &places, &of, &mut of_the_set)?;
         let Some(branches) = branches else { return Ok(false) };
         described.push((values, branches, of_the_set));
     }

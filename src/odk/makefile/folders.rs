@@ -38,6 +38,150 @@ impl MakeModel {
         }
     }
 
+    /// `word`, by which a line of the configuration names a file one of its rules needs and
+    /// which holds parameters, as this resolution states it. In a run that names one of them
+    /// the file is the run's to name, and the word holds what stands for the parameter; in one
+    /// that does not it has the text the configuration makes there
+    /// ([`MakeModel::told_by_name`]). `None` where the word holds none, or one that no run may
+    /// name so.
+    fn named_by_a_run(&self, word: &str) -> Option<String> {
+        let pieces = pieces(word);
+        let of_a_run = |piece: &Piece| match piece {
+            Piece::Text(text) => !text.contains(['$', ':', ';', '|', '&', '*', '?', '[', '\\', HELD_WORD]),
+            Piece::Held(held) => held.kind == HeldKind::Param && self.may_name_a_file(&held.key),
+        };
+        let holds_one = pieces.iter().any(|piece| matches!(piece, Piece::Held(_)));
+        (holds_one && pieces.iter().all(of_a_run)).then(|| {
+            let stated = |piece: Piece| match piece {
+                Piece::Text(text) => text.to_string(),
+                Piece::Held(held) => {
+                    let default = self.default_of(&held.key);
+                    self.named_in_needs.borrow_mut().insert(held.key.clone());
+                    self.tests.borrow_mut().entry(held.key.clone()).or_default();
+                    match self.is_assumed_named(&held.key) {
+                        true => hold(HeldKind::Param, &held.key, ""),
+                        false => default,
+                    }
+                }
+            };
+            pieces.into_iter().map(stated).collect()
+        })
+    }
+
+    /// Whether a run that names the parameter `name` may name a file by it: the configuration
+    /// gives it a default, or no value, and reads it as that and as nothing else.
+    fn may_name_a_file(&self, name: &str) -> bool {
+        (self.defaulted.contains(name) || !self.vars.contains_key(name))
+            && crate::plan::is_parameter_name(name)
+            && !Self::is_run_input(name)
+            && !matches!(name, CURDIR | crate::plan::LAUNCHER | crate::plan::MAKELEVEL | "MAKE" | "SHELL")
+            && !self.overriding.contains(name)
+            && !self.private.contains(name)
+            && !self.run_switches.contains_key(name)
+            && !self.replaced_by_command_line(name)
+            && !self.holds_to_its_default(name)
+    }
+
+    /// Hold to its default each parameter a run would name a file by, above the line where the
+    /// configuration assigns the variable: a command line gives the value of both.
+    pub(in crate::odk) fn hold_what_is_assigned_after_a_rule_needs_it(&self) {
+        let named = self.named_in_needs.borrow().clone();
+        named.iter().filter(|name| self.assigns(name) && !self.holds_to_its_default(name)).for_each(|name| self.fix_parameter(name));
+    }
+
+    /// Whether this resolution is of a run that names the parameter `name`.
+    pub(super) fn is_assumed_named(&self, name: &str) -> bool {
+        use crate::plan::Case;
+        matches!(self.assumed_case(name), Some(Case::Is(_) | Case::Other | Case::Replaced(_)))
+    }
+
+    /// `text`, a path that the parked words of `parked` stand in, as a plan states it, where
+    /// a rule needs the file and a run names it ([`MakeModel::named_by_a_run`]).
+    pub(super) fn needed_path_stated(&self, parked: &Parked, text: &str) -> Option<String> {
+        let mut stated = text.to_string();
+        for (n, (held, _)) in parked.held.iter().enumerate().filter(|(_, (held, _))| held.kind == HeldKind::Param) {
+            stated = stated.replace(&parked_word(n), &crate::plan::param_ref(&held.key));
+        }
+        self.is_a_file_needed(&stated).then_some(stated)
+    }
+
+    /// What the function `name` makes of `args`, where they hold the names of files the target
+    /// being read for needs and a run names ([`MakeModel::named_by_a_run`]), and it makes the
+    /// same of them whatever a run gives: `$(notdir $<)` is `terms.txt` where `$<` is
+    /// `$(RESOURCES)/terms.txt`. `None` where what it makes depends on the value, or takes more
+    /// than the text of the names.
+    ///
+    /// A value that is no part of one name is no value of such a target, which then says so
+    /// ([`crate::spec::bind_parameters`]). So each of these names is one word here.
+    pub(super) fn made_of_names(&self, name: &str, args: &[String], autos: &Autos) -> Option<String> {
+        let of_the_target = |key: &str| {
+            let named = ["+", "|"].into_iter().filter_map(|names| autos.get(names));
+            named.flat_map(pieces).any(|piece| matches!(piece, Piece::Held(held) if held.kind == HeldKind::Param && held.key == key))
+        };
+        // What stands for the `%` of a pattern target that is in no folder is part of one name,
+        // which any text is that has no `/`.
+        use crate::plan::stems::MARK;
+        let is_part_of_a_name = autos.target().is_some_and(|target| target.contains(MARK) && !target.contains('/'));
+        let args: Vec<String> = args.iter().map(|arg| if is_part_of_a_name { arg.replace(MARK, NO_FOLDER) } else { arg.clone() }).collect();
+        // What else a name of a pattern target holds, and the names of a listing, are told
+        // elsewhere.
+        let is_told = |arg: &String| crate::plan::stem_values::holds_mark(arg) || crate::plan::listing::holds_stand_in(arg);
+        if args.iter().any(is_told) {
+            return None;
+        }
+        // One character stands for each parameter, as no text of a configuration is written
+        // with one.
+        let mut keys: Vec<String> = Vec::new();
+        let mut texts: Vec<String> = Vec::new();
+        for arg in &args {
+            let mut text = String::new();
+            for piece in pieces(arg) {
+                match piece {
+                    Piece::Text(plain) => text.push_str(plain),
+                    Piece::Held(held) if held.kind == HeldKind::Param && of_the_target(&held.key) => {
+                        let at = keys.iter().position(|key| *key == held.key).unwrap_or_else(|| {
+                            keys.push(held.key.clone());
+                            keys.len() - 1
+                        });
+                        text.push(any_text(at));
+                    }
+                    Piece::Held(_) => return None,
+                }
+            }
+            texts.push(text);
+        }
+        if keys.is_empty() {
+            return None;
+        }
+        let made = function_of_names(name, &texts)?;
+        let back = |c: char| (0..keys.len()).find(|at| any_text(*at) == c);
+        let made: String = made.chars().map(|c| back(c).map_or(c.to_string(), |at| hold(HeldKind::Param, &keys[at], ""))).collect();
+        Some(made.replace(NO_FOLDER, MARK))
+    }
+
+    /// Whether `path`, which refers to parameters, is one a rule states among what it needs.
+    pub(super) fn is_a_file_needed(&self, path: &str) -> bool {
+        let is_it = |needed: &String| crate::plan::plain_name(needed) == crate::plan::plain_name(path);
+        self.files_needed.borrow().iter().any(is_it)
+    }
+
+    /// `text`, a recipe line, with each parameter in it at its default, but for the one that is
+    /// the folder of a file a rule needs ([`MakeModel::in_a_folder_of_the_run`]).
+    pub(super) fn settled_but_for_folders(&self, text: &str, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
+        let stays = |word: &str| self.in_a_folder_of_the_run(word).is_some() && self.is_a_file_needed(&self.path_stated(word));
+        let each = words_with_blanks(text).into_iter().map(|(word, blank)| match stays(word) {
+            true => format!("{word}{blank}"),
+            false => self.settle_parameters(word, why) + blank,
+        });
+        each.collect()
+    }
+
+    /// Note each of `names`, what a target needs as a plan states it, that a run names.
+    pub(in crate::odk) fn note_files_needed<'a>(&self, names: impl Iterator<Item = &'a String>) {
+        let of_a_run = names.filter(|name| name.contains(crate::plan::PARAM_REF_OPEN));
+        self.files_needed.borrow_mut().extend(of_a_run.cloned());
+    }
+
     /// Whether `held`, which opens a path a step names, and `rest`, what stands after it
     /// there, are a file of a folder of the run.
     pub(super) fn is_a_path_stated(&self, held: &Held, rest: &str) -> bool {
@@ -47,6 +191,9 @@ impl MakeModel {
     /// `file`, which the parked line `parked` opens with, as a plan states it: from the
     /// directory the build runs in, or in a folder of the run.
     pub(in crate::odk) fn input_stated(&self, parked: &Parked, file: String) -> String {
+        if let Some(stated) = self.needed_path_stated(parked, &file).filter(|_| file.contains(HELD_OPEN)) {
+            return stated;
+        }
         let file = parked.from_the_build_dir(file);
         let opens = parked.held.iter().enumerate().find_map(|(n, (held, _))| {
             file.strip_prefix(&parked_word(n)).filter(|rest| self.is_a_path_stated(held, rest)).map(|rest| (held, rest.to_string()))
@@ -57,18 +204,26 @@ impl MakeModel {
         }
     }
 
-    /// `named`, a path, as a plan states it: a file of a folder of the run with the
-    /// reference to its parameter, and any other as it is.
+    /// `named`, a path, as a plan states it: a file that a run names with the references to its
+    /// parameters, and any other as it is.
     pub(in crate::odk) fn path_stated(&self, named: &str) -> String {
-        match self.in_a_folder_of_the_run(named) {
-            Some((folder, rest)) => self.carried_parameter(&folder, Quoting::Quoted) + &rest,
-            None => named.to_string(),
+        let pieces = pieces(named);
+        let of_a_run = |piece: &Piece| matches!(piece, Piece::Held(held) if held.kind == HeldKind::Param);
+        let is_one = pieces.iter().any(of_a_run) && pieces.iter().all(|piece| of_a_run(piece) || matches!(piece, Piece::Text(_)));
+        if !is_one {
+            return named.to_string();
         }
+        let stated = |piece: Piece| match piece {
+            Piece::Text(text) => text.to_string(),
+            Piece::Held(held) => self.carried_parameter(&held.key, Quoting::Quoted),
+        };
+        pieces.into_iter().map(stated).collect()
     }
 
     /// As [`MakeModel::expand_words_for`], for the words that name what a rule needs: a
-    /// file of a folder of the run stays held, for [`MakeModel::path_stated`].
-    pub(in crate::odk) fn expand_needs_for(&self, s: &str, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
+    /// file of a folder of the run stays held, for [`MakeModel::path_stated`], and where `of_a_run`
+    /// so does one that a run names in any other way ([`MakeModel::named_by_a_run`]).
+    pub(in crate::odk) fn expand_needs_for(&self, s: &str, of_a_run: bool, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
         let expanded = self.read_as(true, || self.expand_inner(s, &Autos::default(), 0));
         if !holds_command(&expanded) {
             return expanded;
@@ -76,16 +231,139 @@ impl MakeModel {
         // What is settled is each stretch between the words that stay as they are.
         let (mut out, mut open) = (String::new(), String::new());
         for (word, blank) in words_with_blanks(&expanded) {
-            if self.in_a_folder_of_the_run(word).is_some() {
-                out.push_str(&self.settle(&std::mem::take(&mut open), why));
-                out.push_str(word);
-            } else {
-                open.push_str(word);
+            let stays = match self.in_a_folder_of_the_run(word).is_some() {
+                true => Some(word.to_string()),
+                false => Some(word).filter(|_| of_a_run).and_then(|word| self.named_by_a_run(word)),
+            };
+            match stays {
+                Some(word) => {
+                    out.push_str(&self.settle(&std::mem::take(&mut open), why));
+                    out.push_str(&word);
+                }
+                None => open.push_str(word),
             }
             open.push_str(blank);
         }
         out + &self.settle(&open, why)
     }
+}
+
+/// The character that stands for the text of the `n`th parameter in the name of a file
+/// ([`function_of_names`]).
+fn any_text(n: usize) -> char {
+    char::from_u32(0xF800 + n as u32).unwrap_or(char::REPLACEMENT_CHARACTER)
+}
+
+/// What stands for a text that has no `/` in it.
+const NO_FOLDER: &str = "\u{F8FF}";
+
+/// Whether `c` stands for any text at all, that of a parameter.
+fn is_any_text(c: char) -> bool {
+    ('\u{F800}'..='\u{F8FF}').contains(&c)
+}
+
+/// What the function `name` makes of `args`, whose words hold characters that each stand for
+/// some text without a blank ([`any_text`]), where that is the same whatever they stand for.
+fn function_of_names(name: &str, args: &[String]) -> Option<String> {
+    let each = |list: &str, made: &dyn Fn(&str) -> Option<String>| -> Option<String> {
+        let made: Option<Vec<String>> = list.split_whitespace().map(made).collect();
+        Some(made?.join(" "))
+    };
+    // The part of a word after the last character that stands for any text, with the word
+    // before it: what the word ends with, whatever that is.
+    let ending = |word: &str| -> (usize, bool) {
+        let at = word.char_indices().filter(|(_, c)| is_any_text(*c)).last();
+        at.map_or((0, false), |(at, c)| (at + c.len_utf8(), true))
+    };
+    // Where the last part of the path `word` opens, and where its suffix does.
+    let last_part = |word: &str| -> Option<usize> {
+        let known = word.replace(NO_FOLDER, "_".repeat(NO_FOLDER.len()).as_str());
+        let (from, holds_any) = ending(&known);
+        match known[from..].rfind('/') {
+            Some(at) => Some(from + at + 1),
+            None => (!holds_any).then_some(0),
+        }
+    };
+    let suffix_at = |word: &str| -> Option<usize> {
+        let (from, _) = ending(word);
+        match (word[from..].rfind('.'), last_part(word)) {
+            (Some(at), part) if part.is_none_or(|part| from + at >= part) => Some(from + at),
+            (_, Some(part)) if !word[part..].contains(is_any_text) => Some(word.len()),
+            _ => None,
+        }
+    };
+    let [first, ..] = args else { return None };
+    let without_any = |text: &String| !text.contains(is_any_text);
+    match (name, args) {
+        ("notdir", [_]) => each(first, &|word| Some(word[last_part(word)?..].to_string())),
+        ("dir", [_]) => each(first, &|word| Some(if last_part(word)? == 0 { "./" } else { &word[..last_part(word)?] }.to_string())),
+        ("suffix", [_]) => each(first, &|word| Some(word[suffix_at(word)?..].to_string())).map(|made| words_of(&made)),
+        ("basename", [_]) => each(first, &|word| Some(word[..suffix_at(word)?].to_string())),
+        ("strip" | "firstword" | "lastword", [_]) => {
+            let mut words = first.split_whitespace();
+            Some(match name {
+                "strip" => words_of(first),
+                "firstword" => words.next().unwrap_or_default().to_string(),
+                _ => words.next_back().unwrap_or_default().to_string(),
+            })
+        }
+        ("addprefix", [put, list]) if without_any(put) => each(list, &|word| Some(format!("{put}{word}"))),
+        ("addsuffix", [put, list]) if without_any(put) => each(list, &|word| Some(format!("{word}{put}"))),
+        ("filter" | "filter-out", [patterns, list]) => {
+            let mut kept = Vec::new();
+            for word in list.split_whitespace() {
+                let fits: Option<Vec<bool>> = patterns.split_whitespace().map(|p| Some(fits_whatever(p, word)?.is_some())).collect();
+                if fits?.contains(&true) == (name == "filter") {
+                    kept.push(word);
+                }
+            }
+            Some(kept.join(" "))
+        }
+        ("patsubst", [pattern, to, list]) if !pattern.contains('\\') && !to.contains('\\') => each(list, &|word| {
+            Some(match fits_whatever(pattern.trim(), word)? {
+                Some(stem) if pattern.contains('%') => to.replacen('%', &stem, 1),
+                Some(_) => to.clone(),
+                None => word.to_string(),
+            })
+        }),
+        _ => None,
+    }
+}
+
+/// The words of `text`, a blank between each two.
+fn words_of(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What the `%` of `pattern` stands for in `word`, or nothing where the word does not fit it,
+/// where that is so whatever the characters of either that stand for any text do
+/// ([`any_text`]). `None` where it depends on that.
+fn fits_whatever(pattern: &str, word: &str) -> Option<Option<String>> {
+    // Whether `text` opens with `part`, character by character from one end.
+    fn opens(text: &mut dyn Iterator<Item = char>, part: &mut dyn Iterator<Item = char>) -> Option<bool> {
+        for wanted in part {
+            match text.next() {
+                Some(c) if c == wanted => {}
+                Some(c) if is_any_text(c) || is_any_text(wanted) => return None,
+                None if is_any_text(wanted) => return None,
+                _ => return Some(false),
+            }
+        }
+        Some(true)
+    }
+    let Some((before, after)) = pattern.split_once('%') else {
+        return match opens(&mut word.chars(), &mut pattern.chars())? {
+            true if word.len() == pattern.len() => Some(Some(String::new())),
+            true if word[pattern.len()..].contains(|c| !is_any_text(c)) => Some(None),
+            true => None,
+            false => Some(None),
+        };
+    };
+    if !opens(&mut word.chars(), &mut before.chars())? || !opens(&mut word.chars().rev(), &mut after.chars().rev())? {
+        return Some(None);
+    }
+    let stem = word.get(before.len()..word.len().checked_sub(after.len())?)?;
+    Some(Some(stem.to_string()))
 }
 
 /// The words of `text`, each with the blanks after it. A blank within what is held
@@ -124,6 +402,43 @@ pub(super) fn as_a_recipe_reads(names: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `X` stands for any text in what follows, and `N` for any that has no `/`.
+    #[test]
+    fn a_function_of_names_gives_what_it_does_for_every_text() {
+        let made = |name: &str, args: &[&str]| -> Option<String> {
+            let any = any_text(0).to_string();
+            let args: Vec<String> = args.iter().map(|arg| arg.replace('X', &any).replace('N', NO_FOLDER)).collect();
+            function_of_names(name, &args).map(|made| made.replace(&any, "X").replace(NO_FOLDER, "N"))
+        };
+        for (name, args, gives) in [
+            ("notdir", &["X/a.txt b/c.txt"][..], Some("a.txt c.txt")),
+            ("notdir", &["Xa.txt"], None),
+            ("notdir", &["X/d/"], Some("")),
+            ("notdir", &["X/N.txt N"], Some("N.txt N")),
+            ("dir", &["X/N.txt"], Some("X/")),
+            ("suffix", &["X/N.txt"], Some(".txt")),
+            ("suffix", &["X/N"], None),
+            ("dir", &["X/a.txt c.txt"], Some("X/ ./")),
+            ("dir", &["X.txt"], None),
+            ("suffix", &["X/a.txt X/b"], Some(".txt")),
+            ("suffix", &["X.tsv"], Some(".tsv")),
+            ("suffix", &["X"], None),
+            ("basename", &["X/a.b.txt X.tsv X/c"], Some("X/a.b X X/c")),
+            ("patsubst", &["%.txt", "%.owl", "X/a.txt X/b.tsv"], Some("X/a.owl X/b.tsv")),
+            ("patsubst", &["X/%", "%", "X/a.txt"], Some("a.txt")),
+            ("patsubst", &["other/%", "%", "X/a.txt"], None),
+            ("patsubst", &["%.txt", "%", "Xt"], None),
+            ("patsubst", &["d/%", "%", "e/X"], Some("e/X")),
+            ("filter", &["%.txt", "X/a.txt X/b.tsv"], Some("X/a.txt")),
+            ("filter-out", &["X/a.txt", "X/a.txt X/b.tsv"], Some("X/b.tsv")),
+            ("filter", &["k.txt", "X/a.txt"], None),
+            ("subst", &[".txt", "", "X/a.txt"], None),
+            ("sort", &["X/b X/a"], None),
+        ] {
+            assert_eq!(made(name, args).as_deref(), gives, "$({name} {})", args.join(","));
+        }
+    }
 
     #[test]
     fn a_blank_within_a_held_command_parts_no_words() {

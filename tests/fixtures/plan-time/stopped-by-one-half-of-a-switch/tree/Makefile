@@ -1,18 +1,15 @@
-# A build that gives X no value stops under one value of a switch, and under the other builds
-# something else than one that does. A plan states what a run it is not stopped in builds, and
-# has no run of that kind to say the second of.
+# What X decides is another thing under each value of a switch, beside the line that stops a
+# build which gives it none. A plan states what a switch changes and what a parameter does, and
+# not what the two change together.
 MIR = true
 
 ifeq ($(MIR),true)
 ifndef X
 $(error X is unset)
 endif
+ifeq ($(X),a)
+SAID = made and a
 endif
-
-ifdef X
-SAID = given
-else
-SAID = none
 endif
 
 out.txt:

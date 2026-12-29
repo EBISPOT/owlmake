@@ -1651,9 +1651,23 @@ impl Parameter {
         (self.computed || self.replaced_by_command_line) && !self.fixed
     }
 
-    /// The case `value` is of, which `named` says where the run gives, where it does.
-    pub fn case(&self, value: &str, named: Option<Named>) -> Case {
+    /// Whether a text it is told by is made of the release version or of the day
+    /// (`v{version}`), and so is another one in a run of another version.
+    pub fn is_told_by_the_release(&self) -> bool {
+        self.cases.iter().chain(&self.stripped_cases).any(|text| text.contains(VERSION_REF) || text.contains(VERSION_TODAY))
+    }
+
+    /// The case `value` is of, which `named` says where the run gives, where it does. A text it
+    /// is told by is what `bound` gives for it, the release version and the day being the
+    /// run's, and its case goes by the text as the plan has it.
+    pub fn case(&self, value: &str, named: Option<Named>, bound: &dyn Fn(&str) -> String) -> Case {
         let replaced = self.replaced_by_command_line && named == Some(Named::OnTheCommandLine);
+        let of_the_release = |text: &&String| text.contains(VERSION_REF) || text.contains(VERSION_TODAY);
+        let is_exact = |text: &&String| bound(text) == value;
+        let is_stripped = |text: &&String| without_blanks(&bound(text)) == without_blanks(value);
+        let told = self.cases.iter().filter(of_the_release).find(is_exact);
+        let told = told.or_else(|| self.stripped_cases.iter().filter(of_the_release).find(is_stripped));
+        let value = told.map_or(value, String::as_str);
         let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), added_to: false };
         match compared.case(value) {
             _ if self.computed && named.is_none() => Case::Unnamed,
