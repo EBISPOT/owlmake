@@ -1,0 +1,25 @@
+exit 0
+make WHO=ann said.txt
+echo "start: who= tag=exported" > said.txt
+echo "start: who= tag=exported" >> said.txt
+echo "recipe: who= tag=exported" >> said.txt
+echo "backticks: `echo "who=$WHO tag=$TAG"`" >> said.txt
+echo "line: who=$WHO tag=$TAG" >> said.txt
+echo "text: ann" >> said.txt
+mv said.txt first.txt
+WHO=bob make said.txt
+echo "start: who=bob tag=exported" > said.txt
+echo "start: who=bob tag=exported" >> said.txt
+echo "recipe: who=bob tag=exported" >> said.txt
+echo "backticks: `echo "who=$WHO tag=$TAG"`" >> said.txt
+echo "line: who=$WHO tag=$TAG" >> said.txt
+echo "text: nobody" >> said.txt
+mv said.txt second.txt
+WHO=bob make WHO=ann said.txt
+echo "start: who=bob tag=exported" > said.txt
+echo "start: who=bob tag=exported" >> said.txt
+echo "recipe: who=bob tag=exported" >> said.txt
+echo "backticks: `echo "who=$WHO tag=$TAG"`" >> said.txt
+echo "line: who=$WHO tag=$TAG" >> said.txt
+echo "text: ann" >> said.txt
+cat first.txt second.txt said.txt > out.txt
