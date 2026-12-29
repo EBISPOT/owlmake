@@ -1,0 +1,11 @@
+#curie_map:
+#  ZQ: http://z.org/Q_
+#  EX: http://z.org/other_
+#sssom_version: "1.1"
+#mapping_set_id: http://x.org/zset
+#license: http://x.org/l
+#creator_id:
+#  - ZQ:me
+subject_id	predicate_id	object_id	mapping_justification	predicate_type
+ZQ:1	skos:exactMatch	EX:7	semapv:LexicalMatching	owl annotation property
+ZQ:2	ZQ:rel	ZQ:7	semapv:LexicalMatching	owl object property

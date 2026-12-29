@@ -51,7 +51,7 @@ pub fn infer_graph_pattern_types(
             output_types
         }
         #[cfg(feature = "sep-0006")]
-        GraphPattern::Lateral { left, right } => {
+        GraphPattern::Lateral { left, right, .. } => {
             infer_graph_pattern_types(right, infer_graph_pattern_types(left, types))
         }
         GraphPattern::LeftJoin { left, right, .. } => {

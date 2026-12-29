@@ -1,0 +1,492 @@
+==> 1 <==
+==> 2 <==
+==> 3 <==
+?v
+1
+==> 4 <==
+==> 5 <==
+?v	?s
+01	<http://x.org/A>
+01	<http://x.org/B>
+01	<http://x.org/C>
+==> 6 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 7 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 8 <==
+?s	?v
+<http://x.org/B>	01
+==> 9 <==
+?s	?v
+<http://x.org/A>	1
+==> 10 <==
+==> 11 <==
+?l	?s
+"a"@en-GB	<http://x.org/A>
+"a"@en-GB	<http://x.org/B>
+==> 12 <==
+?s	?l	?t
+<http://x.org/A>	"a"@en-gb	<http://x.org/A>
+<http://x.org/A>	"a"@en-gb	<http://x.org/B>
+<http://x.org/B>	"a"@en-gb	<http://x.org/A>
+<http://x.org/B>	"a"@en-gb	<http://x.org/B>
+<http://x.org/C>	"a"	<http://x.org/C>
+<http://x.org/D>	"b"@en	<http://x.org/D>
+==> 13 <==
+?s
+<http://x.org/A>
+<http://x.org/B>
+<http://x.org/C>
+==> 14 <==
+?s
+<http://x.org/A>
+<http://x.org/B>
+<http://x.org/C>
+==> 15 <==
+?s	?v
+<http://x.org/A>	1
+<http://x.org/B>	01
+<http://x.org/C>	1.0
+==> 16 <==
+?s	?v
+<http://x.org/A>	1
+<http://x.org/B>	01
+<http://x.org/C>	1.0
+==> 17 <==
+==> 18 <==
+?s	?v
+<http://x.org/A>	1
+<http://x.org/C>	1.0
+<http://x.org/D>	2
+==> 19 <==
+?s	?v
+<http://x.org/A>	1
+<http://x.org/C>	1.0
+<http://x.org/D>	2
+==> 20 <==
+?v
+01
+1
+1.0
+2
+==> 21 <==
+?v	?c
+01	1
+1	1
+1.0	1
+2	1
+==> 22 <==
+?s	?v	?y
+<http://x.org/A>	1	
+<http://x.org/B>	01	"y"
+<http://x.org/C>	1.0	
+<http://x.org/D>	2	
+==> 23 <==
+?v
+01
+==> 24 <==
+?a	?b
+01	2
+==> 25 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 26 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 27 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 28 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 29 <==
+?s	?v
+<http://x.org/B>	01
+<http://x.org/E>	01
+==> 30 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 31 <==
+==> 32 <==
+?s	?w	?v
+<http://x.org/B>	01	01
+==> 33 <==
+?v	?s	?w	?u
+01	<http://x.org/A>	1	1
+01	<http://x.org/B>	01	01
+01	<http://x.org/C>	1.0	1.0
+==> 34 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 35 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 36 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 37 <==
+?v	?c
+01	1
+==> 38 <==
+?v	?s
+01	<http://x.org/A>
+01	<http://x.org/B>
+01	<http://x.org/C>
+==> 39 <==
+?v	?s
+01	<http://x.org/B>
+==> 40 <==
+?v	?w	?s
+1	01	<http://x.org/A>
+1	01	<http://x.org/B>
+1	01	<http://x.org/C>
+1.0	01	<http://x.org/A>
+1.0	01	<http://x.org/B>
+1.0	01	<http://x.org/C>
+==> 41 <==
+?v	?x	?s
+01	"q"	<http://x.org/A>
+01	"q"	<http://x.org/B>
+01	"q"	<http://x.org/C>
+1	"p"	<http://x.org/A>
+1	"p"	<http://x.org/B>
+1	"p"	<http://x.org/C>
+==> 42 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/A>	1	<http://x.org/B>
+<http://x.org/A>	1	<http://x.org/C>
+<http://x.org/B>	01	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/B>	01	<http://x.org/C>
+<http://x.org/C>	1.0	<http://x.org/A>
+<http://x.org/C>	1.0	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 43 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/A>	1	<http://x.org/B>
+<http://x.org/A>	1	<http://x.org/C>
+<http://x.org/B>	01	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/B>	01	<http://x.org/C>
+<http://x.org/C>	1.0	<http://x.org/A>
+<http://x.org/C>	1.0	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 44 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/A>	1	<http://x.org/B>
+<http://x.org/A>	1	<http://x.org/C>
+<http://x.org/B>	01	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/B>	01	<http://x.org/C>
+<http://x.org/C>	1.0	<http://x.org/A>
+<http://x.org/C>	1.0	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 45 <==
+?s	?v
+<http://x.org/A>	1
+<http://x.org/B>	01
+<http://x.org/C>	1.0
+<http://x.org/D>	2
+==> 46 <==
+?s	?v	?t
+<http://x.org/A>	1	
+<http://x.org/B>	01	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/B>	01	<http://x.org/C>
+<http://x.org/C>	1.0	
+<http://x.org/D>	2	
+==> 47 <==
+?s	?v
+<http://x.org/B>	01
+==> 48 <==
+?s	?v
+<http://x.org/B>	01
+==> 49 <==
+?s	?v
+<http://x.org/A>	1
+<http://x.org/B>	01
+<http://x.org/C>	1.0
+<http://x.org/D>	2
+==> 50 <==
+?s	?v
+<http://x.org/A>	1
+<http://x.org/C>	1.0
+<http://x.org/D>	2
+==> 51 <==
+?l	?s
+"a"@en-GB	<http://x.org/A>
+"a"@en-GB	<http://x.org/B>
+==> 52 <==
+?s	?l
+<http://x.org/A>	"a"@en-GB
+<http://x.org/B>	"a"@en-GB
+==> 53 <==
+?s	?l	?y
+<http://x.org/A>	"a"@en-gb	
+<http://x.org/B>	"a"@en-gb	
+<http://x.org/C>	"a"	
+<http://x.org/D>	"b"@en	
+==> 54 <==
+?s	?l
+<http://x.org/A>	"a"@en-gb
+<http://x.org/B>	"a"@en-gb
+<http://x.org/C>	"a"
+<http://x.org/D>	"b"@en
+==> 55 <==
+?s	?l
+<http://x.org/A>	"a"@en-gb
+<http://x.org/B>	"a"@en-gb
+<http://x.org/C>	"a"
+<http://x.org/D>	"b"@en
+==> 56 <==
+==> 57 <==
+?l	?s
+"a"@en-gb	<http://x.org/A>
+"a"@en-gb	<http://x.org/B>
+==> 58 <==
+?v	?s
+01	<http://x.org/A>
+01	<http://x.org/B>
+01	<http://x.org/C>
+==> 59 <==
+?s	?v
+<http://x.org/B>	01
+==> 60 <==
+?s	?v
+<http://x.org/B>	01
+==> 61 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/A>	1
+<http://x.org/B>	01
+<http://x.org/B>	1
+<http://x.org/C>	01
+<http://x.org/C>	1
+==> 62 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+==> 63 <==
+?s	?v	?l
+<http://x.org/A>	01	"a"@en-gb
+<http://x.org/B>	01	"a"@en-gb
+<http://x.org/C>	01	"a"
+==> 64 <==
+?s	?l	?v
+<http://x.org/B>	"a"@en-GB	01
+==> 65 <==
+?v	?s
+01	<http://x.org/A>
+01	<http://x.org/B>
+01	<http://x.org/C>
+==> 66 <==
+==> 67 <==
+?v
+1.00
+==> 68 <==
+==> 69 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+==> 70 <==
+==> 71 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+==> 72 <==
+?s	?v
+<http://x.org/A>	1
+==> 73 <==
+?s	?v
+<http://x.org/A>	1
+==> 74 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/A>	1	<http://x.org/B>
+<http://x.org/A>	1	<http://x.org/C>
+==> 75 <==
+?s	?v	?t
+<http://x.org/C>	1.0	<http://x.org/C>
+==> 76 <==
+?s	?v	?c
+<http://x.org/A>	1	1
+<http://x.org/B>	01	1
+<http://x.org/C>	1.0	1
+<http://x.org/D>	2	1
+==> 77 <==
+?v	?c	?s
+01	1	<http://x.org/A>
+01	1	<http://x.org/B>
+01	1	<http://x.org/C>
+1	1	<http://x.org/A>
+1	1	<http://x.org/B>
+1	1	<http://x.org/C>
+1.0	1	<http://x.org/A>
+1.0	1	<http://x.org/B>
+1.0	1	<http://x.org/C>
+2	1	<http://x.org/D>
+==> 78 <==
+?v	?c	?d
+01	1	1
+1	1	1
+1.0	1	1
+2	1	1
+==> 79 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 80 <==
+?t	?v	?s
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/A>	1	<http://x.org/B>
+<http://x.org/A>	1	<http://x.org/C>
+<http://x.org/B>	01	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/B>	01	<http://x.org/C>
+<http://x.org/C>	1.0	<http://x.org/A>
+<http://x.org/C>	1.0	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 81 <==
+?t	?v	?s
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 82 <==
+?t	?v	?s
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/B>	1	<http://x.org/A>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 83 <==
+?s	?v
+<http://x.org/B>	01
+==> 84 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 85 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/B>
+<http://x.org/C>	1.0	<http://x.org/C>
+<http://x.org/D>	2	<http://x.org/D>
+==> 86 <==
+?s	?v
+<http://x.org/B>	01
+==> 87 <==
+?s	?v
+<http://x.org/B>	01
+==> 88 <==
+?v	?s
+01	<http://x.org/B>
+==> 89 <==
+?v	?s
+01	<http://x.org/B>
+01	<http://x.org/E>
+==> 90 <==
+?v	?s
+01	<http://x.org/A>
+01	<http://x.org/B>
+01	<http://x.org/C>
+==> 91 <==
+?v	?s
+01	<http://x.org/B>
+==> 92 <==
+?v	?s
+01	<http://x.org/A>
+01	<http://x.org/B>
+01	<http://x.org/C>
+==> 93 <==
+?v	?s
+01	<http://x.org/A>
+01	<http://x.org/B>
+01	<http://x.org/C>
+==> 94 <==
+?v	?s	?w
+01	<http://x.org/B>	01
+==> 95 <==
+?v	?c
+01	1
+==> 96 <==
+?s	?v	?t	?w
+<http://x.org/A>	01	<http://x.org/A>	1
+<http://x.org/A>	01	<http://x.org/B>	1
+<http://x.org/A>	01	<http://x.org/C>	1
+<http://x.org/B>	01	<http://x.org/A>	1
+<http://x.org/B>	01	<http://x.org/B>	1
+<http://x.org/B>	01	<http://x.org/C>	1
+<http://x.org/C>	01	<http://x.org/A>	1
+<http://x.org/C>	01	<http://x.org/B>	1
+<http://x.org/C>	01	<http://x.org/C>	1
+==> 97 <==
+==> 98 <==
+==> 99 <==
+==> 100 <==
+?s	?v
+<http://x.org/B>	01
+==> 101 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 102 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/B>	01
+<http://x.org/C>	01
+==> 103 <==
+?s	?v
+<http://x.org/B>	01
+==> 104 <==
+?s	?v	?y
+<http://x.org/A>	1	
+<http://x.org/B>	01	1
+<http://x.org/C>	1.0	
+<http://x.org/D>	2	
+==> 105 <==
+?s	?v
+<http://x.org/B>	01
+==> 106 <==
+?s	?v	?t
+<http://x.org/A>	1	<http://x.org/o>
+<http://x.org/B>	01	
+<http://x.org/B>	01	<http://x.org/o>
+<http://x.org/C>	1.0	<http://x.org/o>
+<http://x.org/D>	2	<http://x.org/o>
+==> 107 <==
+?s	?v
+01	01
+01	1
+01	1.0

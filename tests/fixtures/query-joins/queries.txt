@@ -1,0 +1,107 @@
+SELECT * { VALUES ?v {1} VALUES ?v {01} }
+SELECT * { VALUES ?v {1} VALUES ?v {1.0} }
+SELECT * { VALUES ?v {1} VALUES ?v {1} }
+SELECT * { VALUES ?v {"a"@en} VALUES ?v {"a"@EN} }
+SELECT * { VALUES ?v {01} ?s :n ?v }
+SELECT * { ?s :n ?v VALUES ?v {01} }
+SELECT * { ?s :n ?v } VALUES ?v {01}
+SELECT * { { SELECT ?s ?v { ?s :n ?v } LIMIT 10 } VALUES ?v {01} }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } LIMIT 10 } VALUES ?v {1} }
+SELECT * { { SELECT ?s ?l { ?s rdfs:label ?l } LIMIT 10 } VALUES ?l { "a"@en-GB } }
+SELECT * { VALUES ?l { "a"@en-GB } ?s rdfs:label ?l }
+SELECT * { { SELECT ?s ?l { ?s rdfs:label ?l } LIMIT 10 } { SELECT ?t ?l { ?t rdfs:label ?l } LIMIT 10 } }
+SELECT * { ?s :n 1 }
+SELECT * { ?s :n 01 }
+SELECT * { ?s :n ?v FILTER(?v = 01) }
+SELECT * { ?s :n ?v FILTER(?v IN (01)) }
+SELECT * { BIND(1 AS ?v) { SELECT ?v { VALUES ?v {01} } } }
+SELECT * { ?s :n ?v MINUS { VALUES ?v {01} } }
+SELECT * { ?s :n ?v FILTER NOT EXISTS { VALUES ?v {01} } }
+SELECT DISTINCT ?v { ?s :n ?v }
+SELECT ?v (COUNT(*) AS ?c) { ?s :n ?v } GROUP BY ?v
+SELECT * { ?s :n ?v OPTIONAL { VALUES ?v {01} BIND("y" AS ?y) } }
+SELECT * { { VALUES ?v {1 01} } { VALUES ?v {01 1.0} } }
+SELECT (MIN(?v) AS ?a) (MAX(?v) AS ?b) { ?s :n ?v }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } LIMIT 10 } { SELECT ?t ?v { ?t :n ?v } LIMIT 10 } }
+SELECT * { ?s :n ?v { VALUES ?v {01} } }
+SELECT * { { ?s :n ?v } { VALUES ?v {01} } }
+SELECT * { { ?s :n ?v } UNION { ?s :m ?v } VALUES ?v {01} }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?v } VALUES ?v {01} }
+SELECT * { ?s :n ?v FILTER(isLiteral(?v)) VALUES ?v {01} }
+SELECT * { BIND(1 AS ?v) VALUES ?v {01} }
+SELECT * { ?s :n ?w BIND(?w AS ?v) VALUES ?v {01} }
+SELECT * { VALUES ?v {01} ?s :n ?w BIND(?w AS ?u) FILTER(?u = ?v) }
+SELECT * { ?s rdfs:subClassOf*/:n ?v VALUES ?v {01} }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } } VALUES ?v {01} }
+SELECT * { { SELECT DISTINCT ?s ?v { ?s :n ?v } } VALUES ?v {01} }
+SELECT * { { SELECT ?v (COUNT(*) AS ?c) { ?s :n ?v } GROUP BY ?v } VALUES ?v {01} }
+SELECT * { VALUES ?v {01} { SELECT ?s ?v { ?s :n ?v } } }
+SELECT * { VALUES ?v {01} { SELECT ?s ?v { ?s :n ?v } LIMIT 10 } }
+SELECT * { VALUES ?v {1 1.0} VALUES ?w {01} ?s :n ?v, ?w }
+SELECT * { VALUES (?v ?x) {(1 "p") (01 "q")} ?s :n ?v }
+SELECT * { ?s :n ?v . ?t :n ?v }
+SELECT * { ?s :n ?v { ?t :n ?v } }
+SELECT * { ?s :n ?v OPTIONAL { ?t :n ?v } }
+SELECT * { ?s :n ?v OPTIONAL { VALUES ?v {01} } }
+SELECT * { ?s :n ?v OPTIONAL { ?t :n ?v VALUES ?v {01} } }
+SELECT * { ?s :n ?v FILTER EXISTS { VALUES ?v {01} } }
+SELECT * { ?s :n ?v FILTER EXISTS { ?t :n ?v VALUES ?v {01} } }
+SELECT * { ?s :n ?v FILTER EXISTS { ?t :n ?v } }
+SELECT * { ?s :n ?v MINUS { ?t :n ?v VALUES ?v {01} } }
+SELECT * { VALUES ?l {"a"@en-GB} { SELECT ?s ?l { ?s rdfs:label ?l } } }
+SELECT * { { ?s rdfs:label ?l } UNION { ?s :m ?l } VALUES ?l {"a"@en-GB} }
+SELECT * { ?s rdfs:label ?l OPTIONAL { VALUES ?l {"a"@en-GB} BIND(1 AS ?y) } }
+SELECT * { ?s rdfs:label ?l FILTER NOT EXISTS { VALUES ?l {"a"@en-GB} } }
+SELECT * { ?s rdfs:label ?l MINUS { VALUES ?l {"a"@en-GB} } }
+SELECT * { VALUES ?l {"a"@en-GB} VALUES ?l {"a"@en-gb} }
+SELECT * { BIND("a"@en-gb AS ?l) ?s rdfs:label ?l }
+SELECT * { BIND(01 AS ?v) ?s :n ?v }
+SELECT * { ?s :n ?v { BIND(01 AS ?v) } }
+SELECT * { ?s :n ?v { SELECT (01 AS ?v) {} } }
+SELECT * { ?s a owl:Class VALUES ?v {01 1} ?s :n ?v }
+SELECT * { ?s :n ?v VALUES (?s ?v) {(:A 01) (:B UNDEF)} }
+SELECT * { ?s :n ?v . FILTER(?v > 0) OPTIONAL { ?s rdfs:label ?l } VALUES ?v {01} }
+SELECT * { ?s rdfs:label ?l OPTIONAL { ?s :n ?v } VALUES ?v {01} VALUES ?l {"a"@en-GB} }
+SELECT * { VALUES ?v {01} OPTIONAL { ?s :n ?v } }
+SELECT * { VALUES ?v {01} MINUS { ?s :n ?v } }
+SELECT * { VALUES ?v {1.00} FILTER EXISTS { ?s :n ?v } }
+SELECT * { VALUES ?v {1.00} FILTER NOT EXISTS { ?s :n ?v } }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } ORDER BY ?s LIMIT 1 } { SELECT ?t ?v { ?t :n ?v } ORDER BY ?t LIMIT 1 } }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } ORDER BY DESC(?s) LIMIT 1 } { SELECT ?t ?v { ?t :n ?v } ORDER BY ?t LIMIT 1 } }
+SELECT * { ?s :n ?v { SELECT ?t ?v { ?t :n ?v } ORDER BY ?t LIMIT 1 } }
+SELECT * { ?s a owl:Class { SELECT ?s ?v { ?s :n ?v } ORDER BY ?s LIMIT 1 } }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } ORDER BY ?s LIMIT 1 } ?s a owl:Class }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } ORDER BY ?s LIMIT 1 } ?t :n ?v }
+SELECT * { ?s :n ?v { SELECT ?t ?v { ?t :n ?v } ORDER BY DESC(?t) OFFSET 1 LIMIT 1 } }
+SELECT * { ?s :n ?v { SELECT ?v (COUNT(*) AS ?c) { ?t :n ?v } GROUP BY ?v } }
+SELECT * { { SELECT ?v (COUNT(*) AS ?c) { ?t :n ?v } GROUP BY ?v } ?s :n ?v }
+SELECT * { { SELECT ?v (COUNT(*) AS ?c) { ?t :n ?v } GROUP BY ?v } { SELECT ?v (COUNT(*) AS ?d) { ?t :n ?v } GROUP BY ?v } }
+SELECT * { ?s :n ?v { SELECT ?t (?w AS ?v) { ?t :n ?w } } }
+SELECT * { { SELECT ?t (?w AS ?v) { ?t :n ?w } } ?s :n ?v }
+SELECT * { { SELECT ?t (?w AS ?v) { ?t :n ?w } } { SELECT ?s (?w AS ?v) { ?s :n ?w } } }
+SELECT * { { SELECT ?t (?w+0 AS ?v) { ?t :n ?w } } { SELECT ?s (?w AS ?v) { ?s :n ?w } } }
+SELECT * { { SELECT ?s ?v { ?s :n ?v } ORDER BY ?s } VALUES ?v {01} }
+SELECT * { { SELECT REDUCED ?s ?v { ?s :n ?v } } VALUES ?v {01} }
+SELECT * { ?s :n ?v { SELECT ?t ?v { ?t :n ?v } ORDER BY ?t } }
+SELECT * { { ?s :n ?v MINUS { ?s a owl:Ontology } } VALUES ?v {01} }
+SELECT * { ?s :n ?v MINUS { ?s a owl:Ontology } VALUES ?v {01} }
+SELECT * { VALUES ?v {01} { ?s :n ?v MINUS { ?s a owl:Ontology } } }
+SELECT * { VALUES ?v {01} { ?s a owl:Class OPTIONAL { ?s :n ?v } } }
+SELECT * { VALUES ?v {01} { SELECT DISTINCT ?s ?v { ?s :n ?v } } }
+SELECT * { VALUES ?v {01} { SELECT ?s ?v { ?s :n ?v } ORDER BY ?s } }
+SELECT * { VALUES ?v {01} { { ?s :n ?v } UNION { ?s :m ?v } } }
+SELECT * { VALUES ?v {01} { ?s :n ?v FILTER(?v < 2) } }
+SELECT * { VALUES ?v {01} { ?s :n ?w BIND(?w AS ?v) } }
+SELECT * { VALUES ?v {01} { SELECT ?v (COUNT(*) AS ?c) { ?t :n ?v } GROUP BY ?v } }
+SELECT * { ?s :n ?v . ?t a owl:Class . ?t :n ?w VALUES (?v ?w) {(01 1)} }
+SELECT * { ?s :n ?v { VALUES ?v {1 1.0} } { VALUES ?v {01} } }
+SELECT * { VALUES ?v {1 1.0} ?s :n ?v VALUES ?v {01} }
+SELECT * { VALUES ?v {1} VALUES ?v {01} ?s :n ?v }
+SELECT * { ?s :n ?v { ?s a owl:Class BIND(01 AS ?v) } }
+SELECT * { { ?s a owl:Class BIND(01 AS ?v) } ?s :n ?v }
+SELECT * { { ?s a owl:Class VALUES ?v {01} } ?s :n ?v }
+SELECT * { ?s :n ?v { ?s a owl:Class VALUES ?v {01} } }
+SELECT * { ?s :n ?v OPTIONAL { ?s a owl:Class VALUES ?v {01} BIND(1 AS ?y) } }
+SELECT * { ?s :n ?v FILTER EXISTS { ?s a owl:Class VALUES ?v {01} } }
+SELECT * { ?s :n ?v { ?t a owl:Ontology } UNION { VALUES ?v {01} } }
+SELECT * { ?s ^:n/:n ?v VALUES ?s {01} }

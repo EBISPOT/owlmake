@@ -1,0 +1,11 @@
+@prefix : <http://x.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+:o a owl:Ontology .
+:n a owl:AnnotationProperty . :m a owl:AnnotationProperty .
+:A a owl:Class ; :n 1 ; rdfs:label "a"@en-gb .
+:B a owl:Class ; :n "01"^^xsd:integer ; rdfs:label "a"@en-GB .
+:C a owl:Class ; :n 1.0 ; rdfs:label "a" .
+:D a owl:Class ; :n "2"^^xsd:integer ; rdfs:label "b"@en .
+:E a owl:Class ; :m :A , "x" , 5 .
