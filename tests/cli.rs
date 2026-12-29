@@ -15325,7 +15325,8 @@ fn query_writes_a_graph_with_the_prefixes_the_query_declares() {
 /// A language tag is written with the letters the query has. Two spellings of one tag
 /// are two terms: two rows, two groups, two to `DISTINCT` and to `MINUS`. An operator
 /// takes them for one language, and so does a triple pattern, which finds a text of the
-/// ontology, whose tags are in lower case, by any spelling. The `.robot.*` files are
+/// ontology by any spelling. The ontology's tags are in lower case, but for one that an
+/// `rdf:PlainLiteral` gives in its text (`plain-literals.ofn`). The `.robot.*` files are
 /// ROBOT 1.9.11's, the same three times over.
 #[test]
 fn query_writes_a_language_tag_as_the_query_spells_it() {
@@ -15335,13 +15336,14 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         .filter_map(|entry| entry.unwrap().file_name().to_str().filter(|n| n.contains(".robot.")).map(str::to_owned))
         .collect();
     answers.sort();
-    assert_eq!(answers.len(), 14);
+    assert_eq!(answers.len(), 17);
     for answer in answers {
         let (name, format) = answer.split_once(".robot.").unwrap();
+        let input = if name.starts_with("of-plain-literals") { "plain-literals.ofn" } else { "languages.ofn" };
         let out = tmp(&format!("languages-{name}.{format}"));
         let run = bin()
             .args(["query", "-i"])
-            .arg(fixtures.join("languages.ofn"))
+            .arg(fixtures.join(input))
             .arg("--query")
             .arg(fixtures.join(format!("{name}.sparql")))
             .arg(&out)
