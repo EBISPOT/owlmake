@@ -1,0 +1,10 @@
+exit 0
+make said.txt X=
+echo " none" > said.txt
+mv said.txt first.txt
+make said.txt X=a
+echo "a given" > said.txt
+mv said.txt second.txt
+make said.txt X=a MIR=true
+echo "a given" > said.txt
+cat first.txt second.txt said.txt > out.txt

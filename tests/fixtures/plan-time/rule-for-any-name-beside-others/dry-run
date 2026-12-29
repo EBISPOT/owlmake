@@ -1,0 +1,13 @@
+exit 0
+cat tool.gen > tool
+echo any name >> tool
+cat lib/tool.gen > lib/tool
+echo any name >> lib/tool
+cat z.bar > z.foo
+cat notes.txt.gen > notes.txt
+echo any name >> notes.txt
+cat tool lib/tool z.foo notes.txt > out.txt
+echo own here >> out.txt
+for name in a.sh a.kept a.log a.any y.foo; do \
+  if make $name > /dev/null 2>&1; then echo "$name is made"; else echo "$name is not"; fi; \
+done > kinds.txt

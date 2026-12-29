@@ -1,1 +1,1 @@
-NAME=two :: exit 0 :: 
+ALL_TSV_FILES=data/a.tsv :: exit 0 :: 

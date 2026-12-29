@@ -1,0 +1,13 @@
+exit 0
+make said.txt
+echo "   " > said.txt
+mv said.txt first.txt
+make said.txt FAST=true X=a
+echo "a quick  " > said.txt
+mv said.txt second.txt
+make said.txt SLOW=true Y=b
+echo "  b long" > said.txt
+mv said.txt third.txt
+make said.txt FAST=true X=a SLOW=true Y=b
+echo "a quick b long" > said.txt
+cat first.txt second.txt third.txt said.txt > out.txt

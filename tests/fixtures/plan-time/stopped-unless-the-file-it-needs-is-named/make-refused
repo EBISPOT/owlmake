@@ -1,0 +1,1 @@
+env OTHER=1 :: exit 2 :: Makefile:4: *** X is unset.  Stop.

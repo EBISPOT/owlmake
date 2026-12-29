@@ -1,0 +1,5 @@
+exit 0
+echo "made of $(cat src.txt)" > made.tsv
+cat made.tsv > out.txt
+echo "[made] .tsv" >> out.txt
+cat src.txt > copied.txt

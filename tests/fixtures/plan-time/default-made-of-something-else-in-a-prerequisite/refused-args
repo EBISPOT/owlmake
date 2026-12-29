@@ -1,3 +1,2 @@
 NAME=other :: `NAME=other`, from the command line
 env NAME=other :: `NAME=other`, from the environment
-BASE=other :: `BASE=other`, from the command line

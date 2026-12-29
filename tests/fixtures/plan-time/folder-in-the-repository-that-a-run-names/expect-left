@@ -1,0 +1,12 @@
+Makefile
+a.cp
+b.stat
+data/a.txt
+data/b.txt
+k.txt
+ordered.txt
+other/a.txt
+other/b.txt
+out.txt
+parts.txt
+src.txt

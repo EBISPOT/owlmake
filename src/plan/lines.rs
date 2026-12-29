@@ -82,7 +82,7 @@ fn settle_steps(steps: &mut Vec<Step>, input: Option<&str>, target: Option<&str>
     for line in lines {
         match line.iter().any(is_beyond_a_run) || line.iter().all(cannot_fail) {
             true => steps.extend(line),
-            false => steps.push(Step::MayFail(line)),
+            false => steps.push(Step::MayFail(line.into())),
         }
     }
 }
@@ -125,7 +125,7 @@ pub fn cannot_fail(step: &Step) -> bool {
 fn is_beyond_a_run(step: &Step) -> bool {
     match step {
         Step::UnsupportedOptions { .. } | Step::UnsupportedSubcommand(_) | Step::Partial { .. } => true,
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(is_beyond_a_run),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().any(is_beyond_a_run),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(is_beyond_a_run),
         _ => false,
     }

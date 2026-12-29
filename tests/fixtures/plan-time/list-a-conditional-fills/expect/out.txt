@@ -1,1 +1,1 @@
-from=
+from=data/c.tsv

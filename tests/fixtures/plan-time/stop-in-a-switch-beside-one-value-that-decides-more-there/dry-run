@@ -1,0 +1,16 @@
+exit 0
+make said.txt
+echo " " | cat - src.txt > said.txt
+mv said.txt first.txt
+make said.txt X=a
+echo "a " | cat - src.txt > said.txt
+mv said.txt second.txt
+make said.txt X=b
+echo "b " | cat - src.txt > said.txt
+mv said.txt third.txt
+make said.txt MIR=true X=a
+echo "a made and a" | cat - src.txt more.txt > said.txt
+mv said.txt fourth.txt
+make said.txt MIR=true X=b
+echo "b " | cat - src.txt > said.txt
+cat first.txt second.txt third.txt fourth.txt said.txt > out.txt

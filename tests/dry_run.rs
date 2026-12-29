@@ -398,7 +398,8 @@ fn plan_time_fixture(name: &str) -> PathBuf {
 }
 
 /// A line is said as `make -n` says it, word for word where the plan holds the line as it is
-/// written: without the `@`, `-` or `+` it opens with, which a variable may give it, and with
+/// written: without the `@`, `-` or `+` it opens with, which a variable may give it, with the
+/// `|| true` it ends with, and with
 /// what a make would do in its turn behind the line of that make, where the line names it as
 /// `$(MAKE)` or opens with a `+`. A make named by the value of another variable, or by its
 /// name, is said and not gone into.
@@ -410,10 +411,10 @@ fn a_line_is_said_as_make_says_it() {
         assert_eq!(status, "exit 0", "{name}");
         let dir = plan_time_repository(name);
         let goal = std::fs::read_to_string(plan_time_fixture(name).join("targets")).unwrap_or("out.txt".into());
-        // A line that may fail is said with what lets it (`|| true`), where make says nothing
-        // of the `-` that does.
-        let said = dry_run(&dir, &[goal.trim()]).replace(" || true\n", "\n");
-        assert_eq!(said, make_says, "{name}");
+        assert_eq!(dry_run(&dir, &[goal.trim()]), make_says, "{name}");
+        // Of a make that the line names by its name there is no more to say.
+        let run = om(&dir, &["make", "-n", goal.trim()]);
+        assert!(!err(&run).contains("is not printed"), "{name}: {}", err(&run));
     }
 }
 
