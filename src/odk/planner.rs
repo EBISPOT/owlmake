@@ -2005,6 +2005,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // Whether a pattern rule makes a name in a folder that fits it by its
             // last part, or it is a file, is known when the plan is run.
             planned.extend(a.needs.iter().filter(|n| make.fits_by_its_last_part(n)).cloned());
+            // One the plan keeps no mention of is waited for by nothing.
+            planned.extend(a.needs.iter().filter(|n| make.is_left_out(n)).cloned());
         }
         let products: Vec<String> =
             imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
@@ -2586,22 +2588,11 @@ fn native_patterns(
 
 /// Drop every mention of the targets a generated build configuration carries
 /// for managing ITSELF ([`MakeModel::is_left_out`]): the reader keeps
-/// no rule of theirs, and a rule of the build may still name one.
+/// no rule of theirs, and a rule of the build may still name one. A repository's
+/// own rule may wait on `all_robot_plugins`, and that wait means nothing here
+/// however the standard rules were obtained.
 fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
-    let inert = |a: &ArtefactPlan| make.is_left_out(&a.target);
-    // The names themselves go too, whether or not this plan has the target: a
-    // repository's own rule may wait on `all_robot_plugins`, and that wait means
-    // nothing here however the standard rules were obtained.
-    let dropped: std::collections::HashSet<String> = plan
-        .prerequisites
-        .iter()
-        .chain(plan.artefacts.iter())
-        .chain(plan.pattern_targets.iter())
-        .filter(|a| inert(a))
-        .map(|a| a.target.clone())
-        .chain(make.names_left_out().map(str::to_string))
-        .collect();
-    let keep = |t: &String| !dropped.contains(t);
+    let keep = |t: &String| !make.is_left_out(t);
     plan.prerequisites.retain(|a| keep(&a.target));
     plan.artefacts.retain(|a| keep(&a.target));
     plan.pattern_targets.retain(|a| keep(&a.target));
@@ -2610,7 +2601,7 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
             if let Step::Rule { needs, order_only, input, .. } = step {
                 needs.retain(keep);
                 order_only.retain(keep);
-                if input.as_ref().is_some_and(|i| dropped.contains(i)) {
+                if input.as_ref().is_some_and(|i| !keep(i)) {
                     *input = needs.iter().find(|n| !order_only.contains(n)).cloned();
                 }
             }
@@ -2621,14 +2612,14 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
         a.order_only.retain(keep);
         of_rules(&mut a.steps);
         // The input is the first prerequisite; with that one gone, the next is.
-        if a.input.as_ref().is_some_and(|i| dropped.contains(i)) {
+        if a.input.as_ref().is_some_and(|i| !keep(i)) {
             a.input = a.needs.iter().find(|n| !a.order_only.contains(n)).cloned();
         }
         for b in &mut a.branches {
             b.needs.retain(keep);
             b.order_only.retain(keep);
             of_rules(&mut b.steps);
-            if b.input.as_ref().is_some_and(|i| dropped.contains(i)) {
+            if b.input.as_ref().is_some_and(|i| !keep(i)) {
                 b.input = None;
             }
         }
@@ -4265,7 +4256,9 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
+    // Whether it has the variable is all that is asked: what a repository adds to it may be
+    // for a command to say when the recipe runs.
+    if make.default_of_assigned("ANNOTATE_ONTOLOGY_VERSION").trim().is_empty() {
         if let Some(installed) = ci_robot_version(&repo.root) {
             return (None, Some(installed));
         }

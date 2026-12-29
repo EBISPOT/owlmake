@@ -3244,8 +3244,7 @@ fn import_rule_prerequisites(
 /// makes by its own engines and serves from its own bytes is made, a phony name
 /// needs no file, and one the run takes as given (`--assume-new`) counts as there.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
-    image::is_left_out(need)
-        || repo.there(&repo.dir.join(need))
+    repo.there(&repo.dir.join(need))
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
         || image::is_served(need)
@@ -3472,11 +3471,6 @@ fn make_by_a_rule(
     let mut on_the_way = OnTheWay::to(&a.needs);
     on_the_way.look(repo);
     let mut make_each = |to_build: Vec<Looked>, seen: &mut std::collections::HashSet<String>, failures: &mut Vec<(String, anyhow::Error)>| {
-        // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a plugin
-        // directory. owlmake implements every one of those commands itself (`kgcl:mint`,
-        // `uberon:*`, …) and loads no JARs, so the target and its `*.jar` copies are left.
-        let is_a_plugin = |looked: &Looked| image::is_left_out(looked.need);
-        let to_build: Vec<Looked> = to_build.into_iter().filter(|looked| !is_a_plugin(looked)).collect();
         if repo.jobs > 1 && to_build.len() > 1 {
             let graph = schedule::Graph {
                 names: to_build.iter().map(|looked| looked.need.to_string()).collect(),
@@ -8263,9 +8257,6 @@ fn build_prerequisite(
     // nor has a rule fails the target BEFORE its recipe runs, so a doomed
     // recipe's redirect and staging files are never created.
     for pre in &p.needs {
-        if image::is_left_out(pre) {
-            continue;
-        }
         if repo.there(&repo.dir.join(pre))
             || repo.target(pre).is_some()
             || repo.plan.is_phony(pre)

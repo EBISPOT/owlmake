@@ -12,8 +12,9 @@
 //! They are named, not inferred: a rule of any other name that only prints is the
 //! repository's decision, and stays. So is a rule under one of these names that the
 //! repository wrote itself, in a file of its own or in a configuration nothing generated:
-//! `help` is the name many a Makefile prints its own text under. The plugins alone are
-//! left out whoever wrote their rules, since no build loads one.
+//! `help` is the name many a Makefile prints its own text under. A jar is a plugin where
+//! the generator's rules install it, and is a file like any other where the repository's own
+//! make it; the targets that install them all are left out whoever wrote their rules.
 
 use super::*;
 
@@ -22,6 +23,10 @@ const ABOUT_THE_FILE: &[&str] = &["odkversion", "config_check", "help", "update_
 
 /// The targets that provision plugins.
 const PLUGINS: &[&str] = &["all_robot_plugins", "custom_robot_plugins", "extra_robot_plugins"];
+
+/// The folder a generated configuration has the ontology command load its plugins from, as
+/// its rules name it.
+const PLUGINS_FOLDER: &str = "$(ROBOT_PLUGINS_DIRECTORY)/";
 
 /// Whether a configuration's `text` is one the generator wrote, as its opening comments or
 /// the version it records say.
@@ -69,7 +74,8 @@ impl MakeModel {
     /// Whether the rule being read, for `target`, is one the configuration keeps for
     /// managing itself: the generator's, or a plugin's.
     pub(super) fn is_for_managing(&self, target: &str) -> bool {
-        is_a_plugins(target) || (self.managing.generated && ABOUT_THE_FILE.contains(&target))
+        let installs_one = || target.starts_with(PLUGINS_FOLDER) && target.ends_with(".jar");
+        PLUGINS.contains(&target) || (self.managing.generated && (ABOUT_THE_FILE.contains(&target) || installs_one()))
     }
 
     /// Set aside the rule the generator has for `targets`, which `recipe` makes.
@@ -142,16 +148,16 @@ impl MakeModel {
     /// Whether `target` is one the configuration carries for managing itself, or a plugin:
     /// no target of the build.
     pub(in crate::odk) fn is_left_out(&self, target: &str) -> bool {
-        is_a_plugins(target) || (ABOUT_THE_FILE.contains(&target) && !self.managing.own.contains(target))
+        PLUGINS.contains(&target)
+            || (ABOUT_THE_FILE.contains(&target) && !self.managing.own.contains(target))
+            || self.is_a_plugin(target)
     }
 
-    /// The names a configuration keeps for managing itself that are no target of the build.
-    pub(in crate::odk) fn names_left_out(&self) -> impl Iterator<Item = &'static str> + '_ {
-        ABOUT_THE_FILE.iter().chain(PLUGINS).copied().filter(|name| self.is_left_out(name))
+    /// Whether `target` is a plugin of the ontology command: a jar of the folder the
+    /// configuration has it load its plugins from, which no rule the repository wrote makes.
+    /// Any other jar is a file like the rest.
+    fn is_a_plugin(&self, target: &str) -> bool {
+        let Some((folder, _)) = target.rsplit_once('/').filter(|_| target.ends_with(".jar")) else { return false };
+        folder == self.default_of_assigned("ROBOT_PLUGINS_DIRECTORY").trim() && self.rule_for(target).is_none()
     }
-}
-
-/// Whether `target` is a plugin, or one of [`PLUGINS`].
-fn is_a_plugins(target: &str) -> bool {
-    PLUGINS.contains(&target) || target.ends_with(".jar")
 }

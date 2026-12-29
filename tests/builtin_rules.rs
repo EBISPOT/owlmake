@@ -545,6 +545,38 @@ fn a_build_has_what_its_rules_read_out_of_the_image() {
     }
 }
 
+/// A jar a repository has a rule of its own for is a file of its build like any other, in
+/// the folder of the ontology command's plugins too: from the file alone it is made where
+/// something needs it. One the standard build installs in that folder is a plugin, which no
+/// build of owlmake's loads or waits for, and a jar nothing makes fails what needs it.
+#[test]
+fn a_jar_a_repository_has_a_rule_for_is_a_target_of_its_build() {
+    for release in ["odk-1.6.1", "odk-1.7"] {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release).join("own-jars");
+        let root = repository_for(&fixture, "own-jars");
+        let ont = root.join("src/ontology");
+        std::fs::create_dir_all(ont.join("tools")).unwrap();
+        std::fs::write(ont.join("tools/x.txt"), "x\n").unwrap();
+        let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+        assert!(out.status.success(), "{release}: {said}");
+        remove_build_files(&root);
+
+        let (out, said) = om_in(&root, &["make", "jars.txt"]);
+        assert!(out.status.success(), "{release}: {said}");
+        assert_eq!(std::fs::read_to_string(ont.join("jars.txt")).unwrap(), "x\nown\n", "{release}");
+        assert!(ont.join("tmp/plugins/own.jar").exists() && !ont.join("tmp/plugins/odk.jar").exists(), "{release}");
+
+        for (target, why) in [
+            ("wanting.txt", "no rule to make target `gone.jar`, needed by `wanting.txt`"),
+            ("tmp/plugins/odk.jar", "owlmake installs no ROBOT plugin"),
+        ] {
+            let (out, said) = om_in(&root, &["make", target]);
+            assert!(!out.status.success() && said.contains(why), "{release}, {target}: {said}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A mirror is made by an engine of owlmake's and not by the steps of a target, so one
 /// made from a file of a folder a run may name is made from that of the default folder.
 /// The plan says that it was written under it, and names no other folder in place of it: a

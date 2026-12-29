@@ -645,7 +645,8 @@ profile of the standard report are owlmake's own bytes, whichever release's fold
 recipe names: the map is that of the release the build writes as. A plugin of ROBOT's is
 none: owlmake has the commands of ODK's plugins and loads no plugin, so a build that asks
 for the file of one, or for `all_robot_plugins`, is refused by its name. A rule that only
-waits for one is built without it.
+waits for one is built without it. A jar the repository wrote a rule for is no plugin
+but a target of its build, in the folder of the plugins too.
 
 Two scripts of a repository's are owlmake's too: the OBO stanza filter and the ID
 range check. A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path
