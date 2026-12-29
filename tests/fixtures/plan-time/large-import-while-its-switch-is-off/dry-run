@@ -1,0 +1,47 @@
+exit 0
+make refresh-imports-excluding-large || echo "refresh-imports-excluding-large failed" >> runs.txt
+make IMP=true MIR=true PAT=false IMP_LARGE=false clean all_imports
+rm -rf mirror/* tmp/*
+mkdir -p mirror
+if [ -f tmp/mirror-big.owl ]; then if cmp -s tmp/mirror-big.owl mirror/big.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-big.owl mirror/big.owl; fi; fi
+cat mirror/big.owl > imports/big_import.owl
+echo cut imports/big_import.owl >> runs.txt
+mkdir -p tmp
+echo fetching small >> runs.txt
+cp small.txt tmp/mirror-small.owl
+if [ -f tmp/mirror-small.owl ]; then if cmp -s tmp/mirror-small.owl mirror/small.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-small.owl mirror/small.owl; fi; fi
+cat mirror/small.owl > imports/small_import.owl
+echo cut imports/small_import.owl >> runs.txt
+mkdir -p mirror tmp
+ls imports mirror tmp >> runs.txt
+cp kept.txt mirror/big.owl
+make all_imports IMP_LARGE=false
+mkdir -p mirror
+if [ -f tmp/mirror-big.owl ]; then if cmp -s tmp/mirror-big.owl mirror/big.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-big.owl mirror/big.owl; fi; fi
+cat mirror/big.owl > imports/big_import.owl
+echo cut imports/big_import.owl >> runs.txt
+mkdir -p tmp
+echo fetching small >> runs.txt
+cp small.txt tmp/mirror-small.owl
+if [ -f tmp/mirror-small.owl ]; then if cmp -s tmp/mirror-small.owl mirror/small.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-small.owl mirror/small.owl; fi; fi
+cat mirror/small.owl > imports/small_import.owl
+echo cut imports/small_import.owl >> runs.txt
+cat imports/big_import.owl imports/small_import.owl >> runs.txt
+make mirror-big IMP_LARGE=false
+make refresh-imports MIR=false IMP_LARGE=false
+make IMP=true MIR=true PAT=false IMP_LARGE=true clean all_imports
+rm -rf mirror/* tmp/*
+mkdir -p tmp
+echo fetching big >> runs.txt
+cp big.txt tmp/mirror-big.owl
+mkdir -p mirror
+if [ -f tmp/mirror-big.owl ]; then if cmp -s tmp/mirror-big.owl mirror/big.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-big.owl mirror/big.owl; fi; fi
+cat mirror/big.owl > imports/big_import.owl
+echo cut imports/big_import.owl >> runs.txt
+echo fetching small >> runs.txt
+cp small.txt tmp/mirror-small.owl
+if [ -f tmp/mirror-small.owl ]; then if cmp -s tmp/mirror-small.owl mirror/small.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-small.owl mirror/small.owl; fi; fi
+cat mirror/small.owl > imports/small_import.owl
+echo cut imports/small_import.owl >> runs.txt
+cat imports/big_import.owl imports/small_import.owl >> runs.txt
+cp runs.txt out.txt

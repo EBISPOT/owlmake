@@ -9059,6 +9059,59 @@ fn diff_writes_each_report_as_robot_does() {
     between("iri-labels.ofn", "iri-labels-right.ofn", &html, "iri-labels.diff.robot.html");
 }
 
+/// A report names each document by the path the command gives, made absolute and no more:
+/// `..` and the name of a link stay, separators that repeat are one, and what a URI path
+/// cannot hold is escaped. In a repository whose plan emulates an ODK release the path is
+/// the one the file has at `/work`, where that ODK has the repository. As ROBOT 1.9.10 in
+/// `odkfull:v1.6.1` names them.
+#[cfg(unix)]
+#[test]
+fn diff_names_each_document_by_the_path_it_was_given() {
+    let root = std::fs::canonicalize(scratch::dir()).unwrap().join("repository");
+    let ontology = root.join("src/ontology");
+    std::fs::create_dir_all(ontology.join("sub dir")).unwrap();
+    std::fs::create_dir_all(root.join("\u{e9}")).unwrap();
+    let declaring = |class: &str| format!("Ontology(<http://example.org/a.owl>\nDeclaration(Class(<http://example.org/{class}>))\n)\n");
+    std::fs::write(ontology.join("a.ofn"), declaring("A")).unwrap();
+    for file in ["b.ofn", "src/ontology/sub dir/b.ofn", "\u{e9}/b.ofn"] {
+        std::fs::write(root.join(file), declaring("B")).unwrap();
+    }
+    std::os::unix::fs::symlink("../../b.ofn", ontology.join("link.ofn")).unwrap();
+    let loaded_from = |command: &[&str], format: &str| -> Vec<String> {
+        let report = root.join("report");
+        let run = bin().current_dir(&ontology).args(command).args(["-f", format, "-o"]).arg(&report).output().unwrap();
+        assert!(run.status.success(), "{command:?}: {}", String::from_utf8_lossy(&run.stderr));
+        let report = std::fs::read_to_string(&report).unwrap();
+        report.lines().filter(|l| l.contains("Loaded from")).map(|l| l.trim().to_string()).collect()
+    };
+    // The document as the one on the right, and as the one a command before `diff` opens.
+    let named_as = |file: &str, format: &str| {
+        let right = loaded_from(&["diff", "--left", "a.ofn", "--right", file], format).pop().unwrap();
+        let chain = ["remove", "-i", file, "--term", "http://example.org/none", "diff", "--right", "a.ofn"];
+        assert_eq!(loaded_from(&chain, format)[0], right, "{file}");
+        right
+    };
+    let absolute = format!("{}//b.ofn", root.display());
+    let cases = [
+        ("../../b.ofn", "/src/ontology/../../b.ofn"),
+        ("..//..//b.ofn", "/src/ontology/../../b.ofn"),
+        ("sub dir/b.ofn", "/src/ontology/sub%20dir/b.ofn"),
+        ("link.ofn", "/src/ontology/link.ofn"),
+        ("../../\u{e9}/b.ofn", "/src/ontology/../../\u{e9}/b.ofn"),
+        (&absolute, "/b.ofn"),
+    ];
+    for (plan, at) in [("", root.to_str().unwrap()), ("emulate_odk_version: 1.6.1\n", "/work")] {
+        if !plan.is_empty() {
+            std::fs::write(root.join("owlmake.yaml"), plan).unwrap();
+        }
+        for (file, named) in cases {
+            assert_eq!(named_as(file, "markdown"), format!("- Loaded from: `file:{at}{named}`"), "{file}");
+            let named = named.replace('\u{e9}', "&eacute;");
+            assert_eq!(named_as(file, "html"), format!("<li>Loaded from: &lt;file:{at}{named}&gt;</li>"), "{file}");
+        }
+    }
+}
+
 /// A plan that states a release before 1.9.8 has a Markdown diff list the changes of a
 /// frame by the type of their axioms, those of one type in the order a set of the
 /// changes iterates in, and end without its last newline. The reports are ROBOT 1.9.7's.
@@ -18030,6 +18083,37 @@ fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     out
 }
 
+/// `om semsql make` writes the rows of `statements` and of `entailed_edge` that SemSQL
+/// writes. Each class of the ontology is below itself there, one that only a declaration
+/// or a disjointness names and one with no instances as well (`each`). What a property
+/// leads to is of the class that is its range, or of both that are; of a range that is one
+/// class or another nothing follows (`ranges`). Recorded by scripts/gen_semsql_fixture.sh.
+#[test]
+fn semsql_make_writes_the_rows_semsql_writes() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/semsql");
+    let blank = regex::Regex::new("_:[A-Za-z0-9]+").unwrap();
+    for name in ["each", "ranges"] {
+        let folder = scratch::dir();
+        std::fs::copy(fixtures.join(format!("{name}.owl")), folder.join(format!("{name}.owl"))).unwrap();
+        let out = bin().args(["semsql", "make", &format!("{name}.db")]).current_dir(&folder).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let database = rusqlite::Connection::open(folder.join(format!("{name}.db"))).unwrap();
+        for table in ["entailed_edge", "statements"] {
+            let mut query = database.prepare(&format!("select * from {table}")).unwrap();
+            let columns = query.column_count();
+            let row = |row: &rusqlite::Row| -> rusqlite::Result<String> {
+                let values: rusqlite::Result<Vec<Option<String>>> = (0..columns).map(|i| row.get(i)).collect();
+                Ok(values?.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>().join("\t"))
+            };
+            let rows = query.query_map([], row).unwrap().map(|row| blank.replace_all(&row.unwrap(), "_:").into_owned());
+            let mut rows: Vec<String> = rows.collect();
+            rows.sort();
+            let recorded = std::fs::read_to_string(fixtures.join(format!("{name}.{table}.tsv"))).unwrap();
+            assert_eq!(rows, recorded.lines().collect::<Vec<_>>(), "{name}: {table}");
+        }
+    }
+}
+
 /// The redundant graph `om ubergraph` writes is the relation graph of the ontology,
 /// each link of a class to itself in it: from a restriction on the class, a cycle, a
 /// property chain, a filler below the class, a range, a self restriction, an
@@ -19115,6 +19199,52 @@ fn an_obo_file_names_what_only_its_imports_label() {
     let catalog = robot_fixture("closure-names-catalog.xml");
     let args = ["--catalog", catalog.to_str().unwrap()];
     assert_eq!(convert_fixture("closure-names.ofn", "closure-names.obo", &args), fixture_text("closure-names.robot.obo"));
+}
+
+/// `owltools --ontology-to-markdown` writes a page for each class and property of the
+/// ontology and an index, in one folder, in one for each ID space, or in folders below
+/// those, which is where a run that names no level puts them. RO's own `markdown` target
+/// runs it. `tests/fixtures/owltools-markdown` holds what the `owltools` of the ODK 1.6
+/// image writes of an axiom of every kind (`scripts/gen_owltools_markdown_fixture.sh`).
+#[test]
+fn owltools_writes_an_ontology_as_markdown() {
+    fn pages(dir: &std::path::Path, below: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
+        for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pages(&path, below, out);
+            } else {
+                let name = path.strip_prefix(below).unwrap().to_string_lossy().replace('\\', "/");
+                out.insert(name, std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let read = |dir: &std::path::Path| {
+        let mut out = Default::default();
+        pages(dir, dir, &mut out);
+        out
+    };
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-markdown");
+    for (level, options) in [("level-0", &["-l", "0"][..]), ("level-1", &["--level", "1"]), ("level-2", &[])] {
+        let out = tmp(&format!("markdown-{level}"));
+        let _ = std::fs::remove_dir_all(&out);
+        let ran = bin()
+            .arg("owltools")
+            .arg(fixture.join("every.ofn"))
+            .arg("--ontology-to-markdown")
+            .args(options)
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{level}: {}", String::from_utf8_lossy(&ran.stderr));
+        let (wrote, wanted) = (read(&out), read(&fixture.join(level)));
+        assert_eq!(wrote.keys().collect::<Vec<_>>(), wanted.keys().collect::<Vec<_>>(), "{level}");
+        assert_eq!(wrote.len(), 35, "{level}");
+        for (name, text) in &wanted {
+            assert_eq!(&wrote[name], text, "{level}/{name}");
+        }
+        let _ = std::fs::remove_dir_all(&out);
+    }
 }
 
 /// `owltools --extract-properties` makes an ontology of the properties it is

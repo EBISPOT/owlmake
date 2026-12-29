@@ -17942,7 +17942,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Skip imports flagged `is_large_import` (`refresh-imports-excluding-large`)"
+          "help": "Leave the mirrors of imports marked `is_large` as they are (`refresh-imports-excluding-large`)"
         },
         {
           "id": "assignments",

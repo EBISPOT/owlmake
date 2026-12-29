@@ -710,6 +710,40 @@ fn a_recipe_measures_what_a_merge_left_of_an_import() {
     assert_eq!(compared(dir.join("measured.csv")), expected);
 }
 
+/// The unnamed individuals of an ontology keep their numbers through a command a build runs
+/// in a process of its own, and what a later command reads is numbered on from them. So do
+/// those of an import, which such a command reads again. As ROBOT 1.9.10 numbers them with
+/// UBERON's plugin (`scripts/gen_uberon_plugin_fixture.sh`).
+#[test]
+fn unnamed_individuals_keep_their_numbers_through_a_recipe() {
+    let dir = workdir("unnamed-through-a-recipe");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["unnamed.ofn", "unnamed-leaf.owl", "unnamed-more.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let makefile = "\
+APART = --collapse-import-closure false
+SUBSET = robot merge -i $< $(APART) uberon:create-species-subset --taxon NCBITaxon:9606 --reasoner ELK \\
+\t--root http://example.org/Root merge --input unnamed-more.ofn
+unnamed.out.ofn: unnamed.ofn
+\t$(SUBSET) $(APART) convert -o $@
+unnamed.merged.out.ofn: unnamed.ofn
+\t$(SUBSET) uberon:merge-equivalent-sets -s CL=9 merge --input unnamed-more.ofn convert -o $@
+unnamed.opened.out.ofn: unnamed.ofn
+\trobot uberon:merge-equivalent-sets -i $< -s CL=9 uberon:create-species-subset --taxon NCBITaxon:9606 \\
+\t--reasoner ELK --root http://example.org/Root merge --input unnamed-more.ofn convert -o $@
+";
+    let names = ["unnamed", "unnamed.merged", "unnamed.opened"];
+    let goals = names.map(|name| format!("{name}.out.ofn"));
+    let (built, said) = make_from_makefile(&dir, makefile, &goals.each_ref().map(String::as_str));
+    assert!(built, "{said}");
+    for name in names {
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.ofn"))).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{name}.out.ofn"))).unwrap(), expected, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// make's options for how it reports and when it starts a job change nothing of a build,
 /// and a line that has one builds what it builds without it. What a recipe starts is told
 /// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which

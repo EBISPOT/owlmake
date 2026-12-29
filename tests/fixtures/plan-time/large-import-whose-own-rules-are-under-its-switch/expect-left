@@ -1,0 +1,14 @@
+Makefile
+big.txt
+imports/.gitkeep
+imports/big_import.owl
+imports/small_import.owl
+kept.txt
+mirror/big.owl
+mirror/small.owl
+out.txt
+runs.txt
+small.txt
+tmp/download-mirror-big.owl
+tmp/download-mirror-small.owl
+x-edit.ofn

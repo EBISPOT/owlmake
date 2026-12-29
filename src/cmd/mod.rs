@@ -307,10 +307,10 @@ pub(crate) fn read_outliving_closure(model: &mut Model) -> Result<()> {
     }
     let mut held = crate::identity::Held::of(model.ont.iter());
     for source in sources {
-        let imported = match &source.path {
-            Some(path) => io::load_import(path)?,
-            None => io::load_import_iri(&source.iri)?,
-        };
+        let imported = io::numbered_aside(|| match &source.path {
+            Some(path) => io::load_import(path),
+            None => io::load_import_iri(&source.iri),
+        })?;
         lend_import(model, &mut held, source, &imported);
     }
     finish_lending(model);
@@ -1547,6 +1547,7 @@ pub mod mirror;
 pub mod make;
 pub mod make_options;
 pub mod oort;
+mod owltools_markdown;
 pub mod owltools_ops;
 pub mod query;
 pub mod reason;
