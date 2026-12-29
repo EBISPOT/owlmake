@@ -1,0 +1,5 @@
+exit 0
+echo "on no" > out.txt
+make sub.txt MIR=true
+echo "on true" > sub.txt
+cat sub.txt >> out.txt

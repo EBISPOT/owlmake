@@ -1,0 +1,1 @@
+X=a  :: exit 2 :: make: *** No rule to make target 'a', needed by 'out.txt'.  Stop.

@@ -1,5 +1,5 @@
-# A recipe gives F a value that a conditional compares with a text made of the version, so
-# that what is built under it is another thing for each version. No plan states that.
+# A recipe gives F a text made of the version, and a conditional compares it with the same text:
+# the two are alike whatever version a run gives, and F alone is the text of no version.
 VERSION = 3
 F = a
 

@@ -1,0 +1,2 @@
+FILES=b.txt :: exit 0 :: 
+PAT=false ; FILES=b.txt :: exit 0 :: 
