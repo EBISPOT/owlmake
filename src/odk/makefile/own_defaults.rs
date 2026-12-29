@@ -12,6 +12,7 @@
 //! the line changes, the plan is refused by name, or a run that gives the variable is.
 
 use super::*;
+use crate::plan::HeldInEnvironment;
 
 /// The lines that give a default and say something of a variable the run may give, and what
 /// they come to.
@@ -20,14 +21,17 @@ pub(super) struct OwnDefaults {
     /// Each line for a pattern, and each for a target where the configuration had not
     /// assigned the variable, with how the line gives it.
     lines: Vec<(String, String, Given)>,
+    /// The targets a line gives a default that counts for nothing in this resolution. One
+    /// under another value of a variable may give it, so each is a target here too.
+    pub(super) named: std::collections::BTreeSet<String>,
     /// The variables that are in the environment of a process only where a command line
     /// gives them.
     pub(super) given_alone: std::collections::BTreeSet<String>,
     /// The variables an `export` names that nothing had given a value: each has the one of
     /// the run's environment or none, and a default below gives it none.
     pub(super) declared: std::collections::BTreeSet<String>,
-    /// The variables whose value from a run's environment no plan says the end of.
-    pub(super) held_in_environment: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The variables of which no plan says what comes of a value from a run's environment.
+    pub(super) held_in_environment: std::cell::RefCell<std::collections::BTreeMap<String, HeldInEnvironment>>,
 }
 
 impl MakeModel {
@@ -37,6 +41,7 @@ impl MakeModel {
             self.own_defaults.lines.push((of.to_string(), name.to_string(), how));
             return;
         }
+        self.own_defaults.named.insert(of.to_string());
         self.say_whether_private(name, how.private);
         self.say_whether_exported(name, how.exported);
     }
@@ -74,8 +79,9 @@ impl MakeModel {
 
     /// Hold the plan to a run whose environment does not give the variable `name`
     /// ([`crate::plan::Parameter::held_in_environment`]).
-    pub(super) fn hold_in_environment(&self, name: &str) {
-        self.own_defaults.held_in_environment.borrow_mut().insert(name.to_string());
+    pub(super) fn hold_in_environment(&self, name: &str, of_what: HeldInEnvironment) {
+        let mut held = self.own_defaults.held_in_environment.borrow_mut();
+        held.entry(name.to_string()).and_modify(|held| *held = of_what.max(*held)).or_insert(of_what);
     }
 
     /// Hold the plan to what such lines say, once every line is read. What a line for a
@@ -123,7 +129,7 @@ impl MakeModel {
             } else if assigned && how.exported != exported {
                 self.refuse(what(&format!("whether the shell of a recipe has `{name}`, which one reads, is another thing than before")));
             } else if assigned || !how.exported {
-                self.hold_in_environment(&name);
+                self.hold_in_environment(&name, HeldInEnvironment::Processes);
             }
         }
     }

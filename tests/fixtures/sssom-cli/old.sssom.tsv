@@ -1,0 +1,10 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  XX: http://example.org/x_x
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/old
+#license: https://example.org/lic
+subject_id	predicate_id	object_id	match_type	match_term_type	semantic_similarity_score	semantic_similarity_measure
+X:1	skos:exactMatch	Y:1	Lexical	ClassMatch	0.5	m
+X:2	skos:exactMatch	Y:2	Logical	ConceptMatch	0.25	m

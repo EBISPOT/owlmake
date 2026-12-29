@@ -1,0 +1,12 @@
+#curie_map:
+#  FBbt: http://purl.obolibrary.org/obo/FBbt_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  WBls: "https://identifiers.org/WBls:"
+#  mesh: http://id.nlm.nih.gov/mesh/
+#  umls: http://linkedlifedata.com/resource/umls/id/
+#mapping_set_id: https://example.org/obo
+#license: https://example.org/lic
+subject_id	predicate_id	object_id	mapping_justification
+FBbt:1	skos:exactMatch	UBERON:1	semapv:LexicalMatching
+mesh:D1	skos:exactMatch	UBERON:1	semapv:LexicalMatching
+umls:C1	skos:exactMatch	WBls:1	semapv:LexicalMatching
