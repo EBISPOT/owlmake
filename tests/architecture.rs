@@ -253,7 +253,7 @@ fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_t
     assert!(
         body("    pub fn plan(&self").contains("self.plan_for(")
             && body("    pub fn plan_for(\n").contains("resolve(&self.symbolic_plan(")
-            && body("    pub fn plan_from(\n").contains("resolve(&rules.0,"),
+            && body("    pub fn plan_from(\n").contains("resolve(&rules.plan,"),
         "`OdkRepo::plan`, `OdkRepo::plan_for` and `OdkRepo::plan_from` resolve the plan the rules give"
     );
     let resolve = body("\nfn resolve(");
