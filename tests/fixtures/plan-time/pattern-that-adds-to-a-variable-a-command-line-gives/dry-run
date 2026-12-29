@@ -1,0 +1,6 @@
+exit 0
+echo "some.one [pattern][$V]" > some.one
+make own.one below.one V=given
+echo "own.one [given][$V]" > own.one
+echo "below.one [given][$V]" > below.one
+cat some.one own.one below.one > out.txt

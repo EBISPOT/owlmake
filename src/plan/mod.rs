@@ -385,7 +385,8 @@ pub enum Exported {
     /// the run's own environment has it or its command line gives it (`unexport`).
     Withheld(#[schemars(with = "bool")] Withheld),
     /// No process a step starts has the variable in its environment but where the run's
-    /// command line gives it: the run's own environment gives it to none.
+    /// command line gives it: the run's own environment gives it to none, and where it has
+    /// the variable the command line does not either.
     Given { command_line_only: bool },
     /// A text with more to say of it.
     Made {
@@ -635,6 +636,12 @@ impl Plan {
     /// it, and its processes have what the command line says.
     pub fn replace_only_what_the_environment_has(&mut self, has: &dyn Fn(&str) -> bool, named: &dyn Fn(&str) -> bool) {
         let stands = |name: &String, exported: &mut Exported, of_its_own: bool| {
+            // One only a command line gives a process is in none where the environment of
+            // the run has the variable as well, as that of a make a recipe starts does.
+            if exported.is_the_command_lines() {
+                *exported = Exported::Withheld(Withheld);
+                return has(name);
+            }
             let Exported::Made { overrides, replaces: replaces @ true, .. } = exported else { return true };
             match has(name) {
                 true => *replaces = false,
@@ -1449,6 +1456,18 @@ pub fn file_contents(text: &str) -> String {
     text.trim().replace('\n', " ")
 }
 
+/// What depends on the targets made before one where the environment of a run gives a
+/// variable that lines give to targets as a default ([`Parameter::held_in_environment`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeldInEnvironment {
+    /// The value a recipe reads. One the run's command line gives as well is that value.
+    Value,
+    /// Whether the processes of a recipe have the variable, whatever the run's command line
+    /// gives it.
+    Processes,
+}
+
 /// One parameter of a build: a value the build configuration reads and leaves
 /// to whoever runs the build.
 ///
@@ -1494,10 +1513,9 @@ pub struct Parameter {
     pub fixed: bool,
     /// A line of the build configuration gives the variable to targets as a default, and
     /// what a recipe finds of a value the environment of a run gives depends on what the
-    /// run made before it: a run whose environment gives it one is refused. One a command
-    /// line gives is taken as any parameter's is.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub held_in_environment: bool,
+    /// run made before it: a run whose environment gives it one is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_in_environment: Option<HeldInEnvironment>,
     /// It is `VERSION` or `TODAY`, and the build asks whether it is defined (`ifdef VERSION`),
     /// which what gives it its value says, whatever that comes to. A run may name any value
     /// but an empty one, under which it is not.
