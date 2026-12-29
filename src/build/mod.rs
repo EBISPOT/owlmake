@@ -1851,7 +1851,9 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // to date with the templates and the tables, so a bare build has a curator's edits
     // to them. `--patterns cached` (`PAT=false`) takes the committed file. They come
     // before the imports, whose seed is made from the merged edit file they are part of.
-    patterns::ensure_definitions(repo).with_context(|| "building the pattern definitions")?;
+    // A release artefact that nothing on its way needs them for, a mapping set asked for
+    // by name, is made without them.
+    patterns::ensure_definitions(repo, plan).with_context(|| "building the pattern definitions")?;
 
     // The modules something this release builds is made from by name
     // ([`named_by`]), in the order the plan lists them, each made where a target that

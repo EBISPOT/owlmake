@@ -1,0 +1,4 @@
+Prefix(:=<http://x.org/>)
+Ontology(<http://x.org/a>
+Declaration(Class(<http://x.org/A>))
+)

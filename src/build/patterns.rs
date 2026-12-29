@@ -163,12 +163,17 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
     }
 }
 
-/// Bring the definitions up to date where the plan generates patterns and this run
-/// does not keep them, as a release build does before anything else. The other
-/// products are made as a target needs them.
-pub(super) fn ensure_definitions(repo: &Repo) -> Result<()> {
+/// Bring the definitions up to date where the plan generates patterns, this run does not
+/// keep them and an artefact of `plan` needs them, as a release build does before anything
+/// else. The other products are made as a target needs them.
+pub(super) fn ensure_definitions(repo: &Repo, plan: &Plan) -> Result<()> {
     let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
     let Some(dosdp) = dosdp else { return Ok(()) };
+    let released: Vec<String> = plan.artefacts.iter().map(|a| a.target.clone()).collect();
+    let needs_of = |target: &str| repo.target(target).map(|a| a.needs.clone()).unwrap_or_default();
+    if !crate::plan::reaches(&released, &needs_of, &|target| target == dosdp.output) {
+        return Ok(());
+    }
     super::passed_over(repo, "the pattern definitions", make_definitions(repo, dosdp).map(|_| ()))
 }
 
