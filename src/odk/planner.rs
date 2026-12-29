@@ -1561,15 +1561,16 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             // names it.
             let ontology = runs_ontology_tools(&valued(&words), &robot_prefix);
             // A value with quotes of its own (`V = "x"`) opens and closes the ones it stands
-            // in (`echo "a $(V)"`), and the text of a message has none to say so.
-            let in_quotes = |name: &str| {
-                let open_at = |at: usize| super::makefile::quote_open_after(None, &words[..at]);
-                words.match_indices(&mark(name)).any(|(at, _)| matches!(open_at(at), Some('"' | '\'')))
+            // in (`echo "a $(V)"`), and the text of a message has none to say so. One that
+            // closes them has its line left to its shell, which is given a run's value too.
+            let stands = |name: &str, value: &str| {
+                let ahead: Vec<&str> = words.match_indices(&mark(name)).map(|(at, _)| &words[..at]).collect();
+                ahead.iter().all(|before| super::makefile::quote_open_after(None, before).is_none())
+                    || ahead.iter().any(|before| super::makefile::leaves_its_word(before, value))
             };
             let plain = |name: &str, field: &str| {
                 field != "message"
-                    || named.get(name).is_none_or(|value| crate::spec::stands_in_quotes(value))
-                    || !in_quotes(name)
+                    || named.get(name).is_none_or(|value| crate::spec::stands_in_quotes(value) || stands(name, value))
             };
             landings(
                 &steps,
