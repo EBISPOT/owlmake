@@ -12,6 +12,7 @@
 
 use super::recipe::{form_body, header_parts, http_date_secs, set_file_mtime, FileOp, FormField};
 use crate::io::ftp::{is_ftp, FtpUrl};
+use crate::io::spool::{Spool, Store};
 use crate::io::{Coding, Limits, Netrc, Transfer};
 use crate::odk::robot::SimpleCommand;
 use anyhow::{bail, Context, Result};
@@ -709,7 +710,7 @@ impl FetchLine {
         };
 
         // wget's one `-O` file holds every answer, so it is written whole.
-        let mut joined: Vec<u8> = Vec::new();
+        let mut joined = Spool::new(dir);
         let mut joined_date: Option<i64> = None;
         if !self.create_dirs {
             for file in self.outputs.iter().filter(|o| o.as_str() != "-") {
@@ -724,14 +725,18 @@ impl FetchLine {
             let part = match (self.resumes, self.outputs.last()) {
                 (false, _) => None,
                 (true, Some(o)) if o == "-" => None,
-                (true, Some(file)) => Some((dir.join(file), joined.len() as u64)),
+                (true, Some(file)) => Some((dir.join(file), joined.held())),
                 (true, None) => Some((self.named_after(url, dir)?, 0)),
             };
             let held = part.as_ref().map(|(file, more)| length_of(file) + more);
             let transfer = Transfer { limits: self.limits, held };
-            let (bytes, modified) = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated, transfer)
+            let into_one = self.tool == Tool::Wget && self.outputs.last().is_some_and(|o| o != "-");
+            let mut own = Spool::new(dir);
+            let into = if into_one { &mut joined } else { &mut own };
+            let before = into.held();
+            let modified = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated, transfer, into)
                 .with_context(|| format!("fetching {url}"))?;
-            if let (Some((file, _)), true) = (&part, bytes.is_empty() && held.is_some_and(|held| held > 0)) {
+            if let (Some((file, _)), true) = (&part, into.held() == before && held.is_some_and(|held| held > 0)) {
                 status!("{} holds all of {url}", file.display());
                 continue;
             }
@@ -743,29 +748,26 @@ impl FetchLine {
                 },
             };
             match (self.tool, output) {
-                (_, "-") => stdout.write_all(&bytes).context("writing to standard output")?,
+                (_, "-") => own.copy_to(stdout).context("writing to standard output")?,
                 (Tool::Wget, "") => {
                     let target = self.named_after(url, dir)?;
-                    write_dated(&target, &bytes, modified, true, self.resumes)?;
-                    status!("fetched {url} → {} ({} bytes)", target.display(), bytes.len());
+                    write_dated(&target, &mut own, modified, true, self.resumes)?;
+                    status!("fetched {url} → {} ({} bytes)", target.display(), own.held());
                 }
-                (Tool::Wget, _) => {
-                    joined.extend_from_slice(&bytes);
-                    joined_date = modified;
-                }
+                (Tool::Wget, _) => joined_date = modified,
                 (Tool::Curl, file) => {
-                    write_dated(&dir.join(file), &bytes, modified, self.create_dirs, false)?;
-                    status!("fetched {url} → {file} ({} bytes)", bytes.len());
+                    write_dated(&dir.join(file), &mut own, modified, self.create_dirs, false)?;
+                    status!("fetched {url} → {file} ({} bytes)", own.held());
                 }
             }
         }
         if let (Tool::Wget, Some(file)) = (self.tool, self.outputs.last().filter(|o| o.as_str() != "-")) {
             // A file that holds all there is keeps its date.
-            if self.resumes && joined.is_empty() && length_of(&dir.join(file)) > 0 {
+            if self.resumes && joined.held() == 0 && length_of(&dir.join(file)) > 0 {
                 return Ok(());
             }
-            write_dated(&dir.join(file), &joined, joined_date, self.create_dirs, self.resumes)?;
-            status!("fetched {} → {file} ({} bytes)", urls.join(" "), joined.len());
+            write_dated(&dir.join(file), &mut joined, joined_date, self.create_dirs, self.resumes)?;
+            status!("fetched {} → {file} ({} bytes)", urls.join(" "), joined.held());
         }
         stdout.flush().context("writing to standard output")
     }
@@ -896,11 +898,11 @@ pub(super) enum Login<'a> {
     Netrc(Netrc),
 }
 
-/// Fetch `url`. Over HTTP or HTTPS it is a `method` request with `headers` and
-/// `body`, whose answer's coding is kept or undone as `coding` says; over FTP
+/// Fetch `url` into `into`. Over HTTP or HTTPS it is a `method` request with `headers`
+/// and `body`, whose answer's coding is kept or undone as `coding` says; over FTP
 /// the file is retrieved.
-/// The bytes, and — where `dated` asks for it and the server says — the time
-/// the server dates them by, in seconds since 1970-01-01 UTC. `transfer` says
+/// What is given — where `dated` asks for it and the server says — is the time
+/// the server dates it by, in seconds since 1970-01-01 UTC. `transfer` says
 /// how often the fetch is tried, how long the server is waited for and which of the
 /// bytes are wanted: over FTP the whole file is retrieved, and those in hand left out.
 pub(super) fn fetch(
@@ -912,20 +914,18 @@ pub(super) fn fetch(
     login: Login,
     dated: bool,
     transfer: Transfer,
-) -> Result<(Vec<u8>, Option<i64>)> {
+    into: &mut dyn Store,
+) -> Result<Option<i64>> {
     let (given, netrc) = match login {
         Login::Given(given) => (Some(given), Netrc::Never),
         Login::Netrc(netrc) => (None, netrc),
     };
     if is_ftp(url) {
         let file = FtpUrl::parse(url).map_err(|why| anyhow::anyhow!("`{url}` {why}"))?;
-        let retrieved = crate::io::ftp::retrieve(&file, given, netrc, dated, &transfer.limits)?;
-        let held = transfer.held.map_or(0, |held| usize::try_from(held).unwrap_or(usize::MAX));
-        let rest = retrieved.bytes.into_iter().skip(held).collect();
-        return Ok((rest, retrieved.modified));
+        return crate::io::ftp::retrieve(&file, given, netrc, dated, &transfer.limits, transfer.held.unwrap_or(0), into);
     }
-    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body, netrc, transfer)?;
-    Ok((bytes, last_modified.as_deref().filter(|_| dated).and_then(http_date_secs)))
+    let answer = crate::io::http_transfer(method, url, coding, headers, body, netrc, transfer, into)?;
+    Ok(answer.last_modified.as_deref().filter(|_| dated).and_then(http_date_secs))
 }
 
 /// The name wget gives the file of a URL it is told no name for: the last
@@ -982,12 +982,12 @@ pub(super) fn folder_is_there(dir: &Path, file: &str) -> Result<()> {
     }
 }
 
-/// Write a fetched file, or with `append` the rest of one, making the folder it
+/// Write what was fetched to a file, or with `append` the rest of one, making the folder it
 /// goes in where `create_dirs` says to, and date it with the server's time
 /// (seconds since 1970-01-01 UTC) where one is given to date it by.
 pub(super) fn write_dated(
     target: &Path,
-    bytes: &[u8],
+    fetched: &mut Spool,
     modified: Option<i64>,
     create_dirs: bool,
     append: bool,
@@ -996,7 +996,7 @@ pub(super) fn write_dated(
         std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
     }
     let to = std::fs::OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(target);
-    to.and_then(|mut to| std::io::Write::write_all(&mut to, bytes))
+    to.and_then(|mut to| fetched.copy_to(&mut to))
         .with_context(|| format!("writing {}", target.display()))?;
     if let Some(t) = modified {
         let _ = set_file_mtime(target, t);

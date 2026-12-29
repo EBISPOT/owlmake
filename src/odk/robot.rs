@@ -1707,12 +1707,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             }
         }
         // `-O`/`--output-iri`, `--ontology-iri` and `-V`/`--version-iri` name the
-        // IRIs of the ontology a command writes, on many commands besides
-        // `annotate`: `extract … -O …`, `template … --ontology-iri …`. One the
-        // step does not read itself is recorded as the `annotate` it is
-        // equivalent to, after the step; `annotate` reads its own, and `repair`
-        // reads `--output-iri` and keeps the ontology's IRI. On `verify`, `-O` is
-        // `--output-dir` and names no IRI.
+        // IRIs of the ontology a command writes. A step that has them reads its own
+        // (`annotate`, `extract`, `filter` and `repair`); one the step does not read,
+        // as `template … --ontology-iri …`, is recorded as the `annotate` it is
+        // equivalent to, after the step. On `verify`, `-O` is `--output-dir` and
+        // names no IRI.
         let o_is_output_dir = name == "verify";
         let sets_iri = |option: &str| {
             !o_is_output_dir && matches!(option, "--output-iri" | "-O" | "--ontology-iri" | "--version-iri" | "-V")
@@ -1897,6 +1896,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         preserve_structure: val2("--preserve-structure", "-p").map(|s| Switch::parse(&s)),
         allow_punning: val("--allow-punning").map(|s| Switch::parse(&s)),
         drop_axiom_annotations: all2("--drop-axiom-annotations", "-d"),
+        ontology_iri: (name == "filter").then(|| val2("--ontology-iri", "-O")).flatten(),
     };
 
     // `odk:` is a plugin namespace a recipe can spell; owlmake serves those
@@ -2034,12 +2034,11 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         }),
         "extract" => {
             let method = val2("--method", "-m").unwrap_or_else(|| "BOT".into());
-            // MIREOT names no module IRI and neither trims nor annotates its
-            // module as a locality module's options do: given, they are read
-            // and set nothing.
+            // MIREOT neither trims nor annotates its module as a locality
+            // module's options do: given, they are read and set nothing.
             let mireot = method.eq_ignore_ascii_case("MIREOT");
             if mireot {
-                take(&["--output-iri", "--annotate-with-source", "--sources", "--imports"]);
+                take(&["--annotate-with-source", "--sources", "--imports"]);
             }
             Step::Op(Op::Extract {
                 method,
@@ -2059,6 +2058,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 exclude_imports: !mireot && val("--imports").is_some_and(|v| v.eq_ignore_ascii_case("exclude")),
                 annotate_with_source: !mireot && lenient("--annotate-with-source", true, false).unwrap_or(false),
                 sources: val("--sources").filter(|_| !mireot),
+                output_iri: val2("--output-iri", "-O"),
             })
         }
         "collapse" => Step::Op(Op::Collapse {
@@ -2309,8 +2309,6 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             })
         }
         "repair" => {
-            // Read and not used: the ontology keeps its IRI.
-            take(&["--output-iri"]);
             let repairs = crate::cmd::repair::RepairOptions::from_switches(
                 switch("--invalid-references", true, false),
                 switch("--merge-axiom-annotations", true, false),
@@ -2320,6 +2318,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 merge_axiom_annotations: repairs.merge_axiom_annotations,
                 annotation_properties: all2("--annotation-property", "-a"),
                 annotation_properties_file: val2("--annotation-properties-file", "-A"),
+                output_iri: val2("--output-iri", "-O"),
             })
         }
         // …and the same set on the non-chained path.
@@ -4004,7 +4003,7 @@ mod tests {
                    --sources s.txt --imports exclude -o x.owl";
         let Op::Extract {
             lower_terms, lower_term_files, upper_terms, upper_term_files, branch_from_terms, branch_from_term_files,
-            intermediates, ..
+            intermediates, output_iri, ..
         } = extract(cmd)
         else {
             unreachable!()
@@ -4021,14 +4020,18 @@ mod tests {
             )
         );
         assert_eq!(intermediates.as_deref(), Some("none"));
-        // MIREOT names no module IRI, and the options that trim or annotate a
-        // locality module set nothing: read, and nothing left over.
+        // The step has the IRI its module is said to be loaded from, and the options that
+        // trim or annotate a locality module set nothing: read, and nothing left over.
+        assert_eq!(output_iri.as_deref(), Some("http://x/o"));
         let steps = parse_command(cmd, "robot");
         assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{steps:?}");
-        assert!(!steps.iter().any(|s| matches!(s, Step::Op(Op::Annotate(_)))), "{steps:?}");
         let bot = parse_command("robot extract -i i.owl --method BOT -T t.txt -O http://x/o --imports exclude -o x.owl", "robot");
-        assert!(bot.iter().any(|s| matches!(s, Step::Op(Op::Annotate(_)))), "{bot:?}");
-        assert!(bot.iter().any(|s| matches!(s, Step::Op(Op::Extract { exclude_imports: true, .. }))), "{bot:?}");
+        assert!(
+            bot.iter().any(|s| matches!(s, Step::Op(Op::Extract { exclude_imports: true, output_iri: Some(iri), .. })
+                if iri == "http://x/o")),
+            "{bot:?}"
+        );
+        assert!(!bot.iter().chain(&steps).any(|s| matches!(s, Step::Op(Op::Annotate(_)))), "{steps:?} {bot:?}");
         assert!(bot.iter().all(|s| s.gaps().is_empty()), "{bot:?}");
         let ancestors = |cmd: &str| {
             parse_command(cmd, "robot").iter().find_map(|s| match s {
@@ -4276,8 +4279,7 @@ mod tests {
     }
 
     /// Every option `remove` and `filter` share reaches the step, spelt long or
-    /// short, its values in recipe order; a filter's `-O` is the annotate after
-    /// it.
+    /// short, its values in recipe order, and a filter's `-O` with them.
     #[test]
     fn remove_and_filter_record_every_option() {
         let options = "-t A --term B -T t.txt -n C --include-term D -N i.txt --include-terms j.txt \
@@ -4299,6 +4301,7 @@ mod tests {
             preserve_structure: Some(false.into()),
             allow_punning: Some(true.into()),
             drop_axiom_annotations: vec!["rdfs:comment".into(), "IAO:0000115=~^x".into()],
+            ontology_iri: None,
         };
         let steps = parse_command(&format!("robot remove -i x.owl {options} -o y.owl"), "robot");
         assert!(
@@ -4306,13 +4309,9 @@ mod tests {
             "{steps:?}"
         );
         let steps = parse_command(&format!("robot filter -i x.owl {options} -O http://example.org/y.owl -o y.owl"), "robot");
-        let filter = steps
-            .iter()
-            .position(|s| matches!(s, Step::Op(Op::Filter(spec)) if spec == &want))
-            .unwrap_or_else(|| panic!("{steps:?}"));
+        let want = SelectionSpec { ontology_iri: Some("http://example.org/y.owl".into()), ..want };
         assert!(
-            matches!(&steps[filter + 1], Step::Op(Op::Annotate(a))
-                if a.ontology_iri.as_deref() == Some("http://example.org/y.owl")),
+            steps.iter().any(|s| matches!(s, Step::Op(Op::Filter(spec)) if spec == &want)),
             "{steps:?}"
         );
     }
@@ -4511,9 +4510,8 @@ mod tests {
             steps.iter().any(|s| matches!(s, Step::Op(Op::Repair { invalid_references: false, merge_axiom_annotations: true, .. }))),
             "{steps:?}"
         );
-        // `repair` migrates whenever it does not merge, carries the annotation
-        // properties it moves, and keeps the ontology's IRI whatever
-        // `--output-iri` says.
+        // `repair` migrates whenever it does not merge, and carries the annotation
+        // properties it moves and the IRI its ontology is said to be loaded from.
         let steps = parse_command(
             "robot repair -i x.owl -r false -a oboInOwl:hasDbXref --annotation-property rdfs:comment -A props.txt \
              -O http://example.org/y.owl -o y.owl",
@@ -4525,7 +4523,10 @@ mod tests {
                 merge_axiom_annotations: false,
                 annotation_properties,
                 annotation_properties_file: Some(file),
-            }) if annotation_properties == &["oboInOwl:hasDbXref", "rdfs:comment"] && file == "props.txt")),
+                output_iri: Some(iri),
+            }) if annotation_properties == &["oboInOwl:hasDbXref", "rdfs:comment"]
+                && file == "props.txt"
+                && iri == "http://example.org/y.owl")),
             "{steps:?}"
         );
         assert!(

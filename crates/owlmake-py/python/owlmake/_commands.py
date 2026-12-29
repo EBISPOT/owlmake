@@ -2148,7 +2148,7 @@ def extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) A .tsv or .csv table with a header, of entities and the ontology that defines each, a prefix or an IRI, for --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
-    output_iri: (--output-iri / -O) Set the module's ontology IRI
+    output_iri: (--output-iri / -O) The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that it was loaded from this one
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2219,7 +2219,7 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) A .tsv or .csv table with a header, of entities and the ontology that defines each, a prefix or an IRI, for --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
-    output_iri: (--output-iri / -O) Set the module's ontology IRI
+    output_iri: (--output-iri / -O) The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that it was loaded from this one
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4858,7 +4858,7 @@ def repair(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     merge_axiom_annotations: (--merge-axiom-annotations / -m) Merge the annotations of axioms that are otherwise the same, before any reference is migrated. `<bool>`
     annotation_property: (--annotation-property / -a) An annotation property whose assertions on a deprecated entity move to its replacement; the deprecated entity keeps its other annotations. Repeatable
     annotation_properties_file: (--annotation-properties-file / -A) A file listing more such annotation properties, one per line; a blank line and a line starting `#` list none
-    output_iri: (--output-iri / -O) Read and not used: the ontology keeps its IRI
+    output_iri: (--output-iri / -O) The IRI that `diff` says the ontology was loaded from. The ontology keeps its own
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4905,7 +4905,7 @@ def _chain_repair(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     merge_axiom_annotations: (--merge-axiom-annotations / -m) Merge the annotations of axioms that are otherwise the same, before any reference is migrated. `<bool>`
     annotation_property: (--annotation-property / -a) An annotation property whose assertions on a deprecated entity move to its replacement; the deprecated entity keeps its other annotations. Repeatable
     annotation_properties_file: (--annotation-properties-file / -A) A file listing more such annotation properties, one per line; a blank line and a line starting `#` list none
-    output_iri: (--output-iri / -O) Read and not used: the ontology keeps its IRI
+    output_iri: (--output-iri / -O) The IRI that `diff` says the ontology was loaded from. The ontology keeps its own
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
