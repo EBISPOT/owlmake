@@ -133,6 +133,21 @@ pub fn read_instructions(text: &str, delim: char) -> Result<Vec<Vec<String>>, St
     Ok(records)
 }
 
+/// The delimiter of the table in the file `path`, by the ending of its name in any
+/// case: a comma for `.csv`, a tab for `.tsv` and `.tab`. No other file is a table.
+pub fn delimiter_of(path: &std::path::Path) -> Result<char, String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending).trim().to_lowercase();
+    match ending.as_str() {
+        "csv" => Ok(','),
+        "tsv" | "tab" => Ok('\t'),
+        _ => Err(format!(
+            "FILE TYPE ERROR unrecognized file type for: {}: a table's name ends in .csv, .tsv or .tab",
+            path.display()
+        )),
+    }
+}
+
 /// [`read`] with a tab delimiter.
 pub fn read_tsv(text: &str) -> Vec<Vec<String>> {
     read(text, '\t')

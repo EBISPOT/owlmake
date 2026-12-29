@@ -1,0 +1,103 @@
+Prefix(:=<http://example.org/main.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/main.owl>
+
+Declaration(Class(<http://example.org/C1>))
+Declaration(Class(<http://example.org/C13>))
+Declaration(Class(<http://example.org/C14>))
+Declaration(Class(<http://example.org/C15>))
+Declaration(Class(<http://example.org/C16>))
+Declaration(Class(<http://example.org/C2>))
+Declaration(Class(<http://example.org/C24>))
+Declaration(Class(<http://example.org/C25>))
+Declaration(Class(<http://example.org/C26>))
+Declaration(Class(<http://example.org/C27>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/C1> (second)
+
+AnnotationAssertion(rdfs:label <http://example.org/C1> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C1> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C1> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C1> "part")
+AnnotationAssertion(rdfs:label <http://example.org/C1> "second")
+
+# Class: <http://example.org/C13> (part)
+
+AnnotationAssertion(rdfs:label <http://example.org/C13> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C13> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C13> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C13> "part")
+
+# Class: <http://example.org/C14> (second)
+
+AnnotationAssertion(rdfs:label <http://example.org/C14> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C14> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C14> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C14> "part")
+AnnotationAssertion(rdfs:label <http://example.org/C14> "second")
+
+# Class: <http://example.org/C15> (last)
+
+AnnotationAssertion(rdfs:label <http://example.org/C15> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C15> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C15> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C15> "part")
+
+# Class: <http://example.org/C16> (last)
+
+AnnotationAssertion(rdfs:label <http://example.org/C16> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C16> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C16> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C16> "part")
+AnnotationAssertion(rdfs:label <http://example.org/C16> "second")
+
+# Class: <http://example.org/C2> (last)
+
+AnnotationAssertion(rdfs:label <http://example.org/C2> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C2> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C2> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C2> "part")
+
+# Class: <http://example.org/C24> (part)
+
+AnnotationAssertion(rdfs:label <http://example.org/C24> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C24> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C24> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C24> "part")
+AnnotationAssertion(rdfs:label <http://example.org/C24> "second")
+
+# Class: <http://example.org/C25> (part)
+
+AnnotationAssertion(rdfs:label <http://example.org/C25> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C25> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C25> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C25> "part")
+
+# Class: <http://example.org/C26> (last)
+
+AnnotationAssertion(rdfs:label <http://example.org/C26> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C26> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C26> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C26> "part")
+AnnotationAssertion(rdfs:label <http://example.org/C26> "second")
+
+# Class: <http://example.org/C27> (last)
+
+AnnotationAssertion(rdfs:label <http://example.org/C27> "first")
+AnnotationAssertion(rdfs:label <http://example.org/C27> "last")
+AnnotationAssertion(rdfs:label <http://example.org/C27> "other")
+AnnotationAssertion(rdfs:label <http://example.org/C27> "part")
+
+
+)

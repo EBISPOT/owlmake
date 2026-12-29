@@ -1,0 +1,34 @@
+format-version: 1.2
+ontology: x
+
+[Typedef]
+id: R:1
+domain: foo
+range: bar
+inverse_of: baz
+is_transitive: true {foo="v"}
+
+[Typedef]
+id: R:2
+is_metadata_tag: true
+foo: a metadata tag comes first
+bar: a metadata tag comes first
+domain: qux
+relationship: quux qux
+
+[Typedef]
+id: R:3
+holds_over_chain: domain relationship
+transitive_over: baz
+disjoint_over: quux
+qux: v
+
+[Term]
+id: X:1
+baz: v
+disjoint_over: v
+is_a: quux
+
+[Typedef]
+id: R:4
+relationship: R:3 X:1 {only_here="a relationship that states nothing"}

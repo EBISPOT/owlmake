@@ -1,0 +1,33 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+relationship: part_of foo
+
+[Term]
+id: X:2
+foo: before every id
+bar: before every id
+baz: before every id
+qux: before every id
+quux: before every id
+corge: before every id
+
+[Term]
+id: X:3
+alt_id: bar
+replaced_by: baz
+consider: foo
+
+[Term]
+id: X:4
+intersection_of: qux
+intersection_of: part_of quux
+
+[Term]
+id: X:5
+union_of: corge
+union_of: X:1
+disjoint_from: foo
+equivalent_to: baz

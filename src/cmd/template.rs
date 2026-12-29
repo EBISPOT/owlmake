@@ -56,7 +56,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use anyhow::bail;
+use anyhow::{bail, Context as _};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationPropertyDomain,
@@ -212,13 +212,12 @@ pub fn step(
     let names = Names::new(&model);
     let mut tables: Vec<Table> = Vec::new();
     for path in &templates {
-        let text = std::fs::read_to_string(path)?;
-        let delim = if path.extension().map(|e| e == "csv").unwrap_or(false) {
-            ','
-        } else {
-            '\t'
-        };
         let name = path.display().to_string();
+        if !path.exists() {
+            bail!("TEMPLATE FILE ERROR template file '{name}' does not exist");
+        }
+        let delim = crate::table::delimiter_of(path).map_err(|e| anyhow::anyhow!(e))?;
+        let text = std::fs::read_to_string(path).with_context(|| format!("template {name}"))?;
         let rows = crate::table::read_instructions(&text, delim).map_err(|e| anyhow::anyhow!("template {name}: {e}"))?;
         tables.push(Table::parse(&name, rows, &names)?);
     }
@@ -264,6 +263,7 @@ pub fn step(
     // The prefixes the command line ADDED are declared by every document the
     // command writes: the generated axioms' own, and the input they join.
     out.added_prefixes = model.added_prefixes.clone();
+    out.opened = model.opened.clone();
 
     // `--ancestors`: the terms of the generated axioms the input names too,
     // each with the ancestors the input gives it and their labels. With no
@@ -307,6 +307,7 @@ pub fn step(
             )?;
         }
         crate::cmd::stand_alone(&mut out);
+        out.opened.from = None;
         save(&mut out)?;
         return Ok(Some(out));
     }
@@ -326,9 +327,13 @@ pub fn step(
             None => anyhow::anyhow!(none),
         });
     }
-    for ac in out.ont.iter() {
-        model.ont.insert(ac.clone());
-    }
+    let labels: Vec<_> = out
+        .ont
+        .iter()
+        .filter(|ac| model.ont.insert((*ac).clone()) && crate::io::entities::label_subject(ac).is_some())
+        .collect();
+    model.is_given_axioms(Some(crate::cmd::merge::axioms_among(&[&out])));
+    model.has_come_to_have(labels.into_iter());
     // The input counts as changed whatever the merge added to it.
     model.mark_root_changed();
     // `--collapse-import-closure true` takes the input's imports out of it. The

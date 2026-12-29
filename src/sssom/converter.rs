@@ -65,10 +65,10 @@ pub fn obo_epm() -> &'static str {
     if EPM_POST_1_9_9.load(Ordering::Relaxed) { OBO_EPM } else { OBO_EPM_PRE_1_9_9 }
 }
 
-/// The six prefixes `_get_built_in_prefix_map` keeps from the SSSOM schema
-/// context — the ones a converter chain always puts FIRST, so a metadata file
-/// cannot rebind them.
-const SSSOM_BUILT_IN: &[(&str, &str)] = &[
+/// The six prefixes built into SSSOM, with the namespaces its schema gives them —
+/// the ones a converter chain always puts FIRST, so a metadata file cannot rebind
+/// them, and a set declares whether it uses them or not.
+pub(crate) const SSSOM_BUILT_IN: &[(&str, &str)] = &[
     ("owl", "http://www.w3.org/2002/07/owl#"),
     ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
     ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),

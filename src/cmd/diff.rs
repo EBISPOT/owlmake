@@ -97,13 +97,23 @@ enum Source {
 }
 
 impl Side {
+    /// The ontology the pipeline hands the command, apart from what its imports lent it.
+    fn piped(mut model: crate::model::Model) -> Side {
+        crate::cmd::set_imports_apart(&mut model);
+        let imports = model.imports_apart.as_ref().map(|apart| {
+            let mut imports = crate::model::Model::of_axioms(apart.components.iter().cloned().collect(), &model);
+            imports.banner_docs = model.banner_docs.clone();
+            imports
+        });
+        Side { model, imports, source: Source::Piped }
+    }
+
     /// The label each ontology of the side gives an entity, the compared
     /// ontology's first.
     fn doc_labels(&self) -> Vec<DocLabels> {
         let mut docs = vec![crate::cmd::doc_labels(&self.model).into()];
-        if let Some(imports) = &self.imports {
-            docs.extend(imports.banner_docs.iter().filter(|d| !d.root).map(|d| d.labels.clone()));
-        }
+        let opened = self.imports.as_ref().unwrap_or(&self.model).banner_docs.iter();
+        docs.extend(opened.filter(|d| !d.root).map(|d| d.labels.clone()));
         docs
     }
 
@@ -128,6 +138,9 @@ impl Side {
     /// document and two for each document its imports read, with what reading
     /// each one mints itself ([`ids_read`]).
     fn ids_minted(&self) -> u32 {
+        if let Source::Piped = self.source {
+            return self.model.opened.named;
+        }
         let mut minted = 3 + ids_read(self.format(), diff::ontology_id(&self.model).0.is_none());
         if let Some(imports) = &self.imports {
             let docs = imports.banner_docs.iter().filter(|d| !d.root);
@@ -142,12 +155,15 @@ impl Side {
     /// The side's ontology ID as a report line: `OntologyID(OntologyIRI(<iri>)
     /// VersionIRI(<viri>))`, `<null>` standing for an absent version IRI, or
     /// `OntologyID(Anonymous-N)` for an unnamed ontology, `N` being the last ID
-    /// reading its own document minted when `before` IDs had been minted. A
-    /// piped ontology is numbered as if read by the command, in a format that
-    /// mints none itself.
+    /// reading its own document minted when `before` IDs had been minted, or the
+    /// one a command gave the ontology it made ([`crate::model::Opened`]).
     fn id_line(&self, before: u32) -> String {
         let (iri, version) = diff::ontology_id(&self.model);
-        let unnamed = format!("Anonymous-{}", before + 2 + ids_read(self.format(), true));
+        let unnamed = match self.source {
+            Source::Piped => self.model.opened.unnamed,
+            Source::File(_) | Source::Iri(_) => before + 2 + ids_read(self.format(), true),
+        };
+        let unnamed = format!("Anonymous-{unnamed}");
         crate::profile::ontology_id_text(iri.as_deref(), version.as_deref(), &unnamed)
     }
 }
@@ -186,22 +202,31 @@ fn load_side(
         }
         (None, None) => anyhow::bail!("diff: --{which} or --{which}-iri is required"),
     };
+    let handed_on = model.opened != crate::model::Opened::default();
     let imports = crate::cmd::read_imports(&mut model, path, catalog, common)?;
     let source = match (path, iri) {
         (Some(p), _) => Source::File(p.to_path_buf()),
         (None, Some(i)) => Source::Iri(i.to_string()),
         (None, None) => Source::Piped,
     };
+    // A file a step of a build hands on stands for the ontology the step had.
+    let source = if handed_on { Source::Piped } else { source };
     Ok(Side { model, imports, source })
 }
 
-/// The document IRI reported as `Loaded from:` for `side`, which `path` or `iri`
-/// names on the command line. One the pipeline hands the command was read from
-/// neither, and has none.
-fn loaded_from(side: &Side, path: Option<&Path>, iri: Option<&str>) -> String {
-    match side.source {
-        Source::Piped => String::new(),
-        Source::File(_) | Source::Iri(_) => document_iri(path, iri),
+/// The document IRI reported as `Loaded from:` for `side`. One the pipeline hands the
+/// command has that of the document the pipeline read, or the IRI of the ontology a
+/// command made of it ([`crate::model::Opened`]).
+fn loaded_from(side: &Side) -> String {
+    use crate::model::ReadFrom;
+    match &side.source {
+        Source::File(path) => document_iri(Some(path), None),
+        Source::Iri(iri) => document_iri(None, Some(iri)),
+        Source::Piped => match &side.model.opened.from {
+            Some(ReadFrom::File(path)) => document_iri(Some(path), None),
+            Some(ReadFrom::Iri(iri)) => document_iri(None, Some(iri)),
+            None => String::new(),
+        },
     }
 }
 
@@ -391,11 +416,7 @@ pub fn step(
         // Cloned, not taken: `diff` leaves the chained ontology in place for
         // whatever follows it, and `step` returns `piped` unchanged below. What its
         // imports lent it is no part of either side.
-        (Some(m), _) => {
-            let mut model = m.clone();
-            crate::cmd::set_imports_apart(&mut model);
-            Side { model, imports: None, source: Source::Piped }
-        }
+        (Some(m), _) => Side::piped(m.clone()),
         (None, Some(p)) if !named => {
             load_side(Some(p), None, "left", args.left_catalog.as_deref(), &args.common)?
         }
@@ -469,8 +490,8 @@ pub fn step(
                     crate::io::owlfunc::render_component_named(ac, &names)
                 })
             }
-            "markdown" => render_markdown(args, &left, &right, &d)?,
-            "html" => render_html(args, &left, &right, &d)?,
+            "markdown" => render_markdown(&left, &right, &d)?,
+            "html" => render_html(&left, &right, &d)?,
             other => anyhow::bail!("Unknown diff format: {other}"),
         }
     };
@@ -833,7 +854,7 @@ fn axiom_type(c: &Component<RcStr>) -> &'static str {
 /// drift rewrites the whole file: a trailing space follows every rendered object,
 /// every axiom bullet is followed by a blank line even when it carries no
 /// annotations, and two blank lines separate frames.
-fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
+fn render_markdown(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
     // The markdown renderer ALWAYS resolves labels, over every ontology both
     // sides read, independent of `--labels`.
     let labels = label_map(left, right, crate::owlapi_hash::iri_short_form);
@@ -850,14 +871,14 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
     out.push_str(&format!("- Version IRI: {}\n", optional_iri(lver.as_deref())));
     out.push_str(&format!(
         "- Loaded from: `{}`\n\n",
-        loaded_from(left, args.left.as_deref(), args.left_iri.as_deref())
+        loaded_from(left)
     ));
     out.push_str("## Right\n");
     out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(riri.as_deref())));
     out.push_str(&format!("- Version IRI: {}\n", optional_iri(rver.as_deref())));
     out.push_str(&format!(
         "- Loaded from: `{}`\n",
-        loaded_from(right, args.right.as_deref(), args.right_iri.as_deref())
+        loaded_from(right)
     ));
 
     let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
@@ -910,7 +931,7 @@ const HTML_STYLE: &str = "  div.frame {
 /// the same order, each a `div` with a list of what was removed and one of what
 /// was added, and each entity a link to its IRI. The page closes its `body` and
 /// not its `html`.
-fn render_html(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
+fn render_html(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
     use crate::html_escape::escape_html4;
     // An IRI that stands for a label is escaped as an IRI, and again as a label.
     let labels = label_map(left, right, |iri| escape_html4(&crate::owlapi_hash::iri_short_form(iri)));
@@ -927,16 +948,14 @@ fn render_html(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow
     let quoted = |iri: Option<&str>| {
         iri.map(|iri| escape_html4(&format!("<{iri}>"))).unwrap_or_else(|| "<i>None</i>".to_string())
     };
-    for (name, side, path, iri) in
-        [("Left", left, &args.left, &args.left_iri), ("Right", right, &args.right, &args.right_iri)]
-    {
+    for (name, side) in [("Left", left), ("Right", right)] {
         let (ontology, version) = diff::ontology_id(&side.model);
         out.push_str(&format!(
             "  <h3>{name}</h3>\n  <ul>\n  <li>Ontology IRI: {}</li>\n  <li>Version IRI: {}</li>\n  \
              <li>Loaded from: {}</li>\n  </ul>\n",
             quoted(ontology.as_deref()),
             quoted(version.as_deref()),
-            quoted(Some(&loaded_from(side, path.as_deref(), iri.as_deref()))),
+            quoted(Some(&loaded_from(side))),
         ));
     }
     out.push_str("  \n");
@@ -1340,23 +1359,9 @@ mod tests {
             m.ont.declare(b.class("http://x/A"));
         });
         let d = diff::diff(&left, &right);
-        let args = Args {
-            left: None,
-            right: None,
-            input: None,
-            left_iri: Some("http://x/left.owl".into()),
-            right_iri: Some("http://x/right.owl".into()),
-            left_catalog: None,
-            right_catalog: None,
-            output: None,
-            format: "markdown".into(),
-            label_langs_priority: None,
-            labels: None,
-            common: Default::default(),
-        };
         let side = |model, iri: &str| Side { model, imports: None, source: Source::Iri(iri.to_string()) };
         let (left, right) = (side(left, "http://x/left.owl"), side(right, "http://x/right.owl"));
-        let out = render_markdown(&args, &left, &right, &d).unwrap();
+        let out = render_markdown(&left, &right, &d).unwrap();
         assert_eq!(
             out,
             "# Ontology comparison\n\

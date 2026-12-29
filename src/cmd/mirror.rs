@@ -84,7 +84,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
 /// ontologies it imports, and every document opened with it for the labels.
 fn stand_among_their_imports(read: &mut Input) {
     let mut opened = vec![crate::cmd::banner_doc_of(&read.doc, false)];
-    opened.extend(read.imports.iter().map(|import| crate::cmd::banner_doc_of(&import.doc, false)));
+    opened.extend(read.imports.iter().map(|import| crate::cmd::banner_doc_of_import(&import.doc, &import.source.iri)));
     let closure_of = |members: &mut dyn Iterator<Item = usize>| {
         let mut members = members.peekable();
         members.peek()?;

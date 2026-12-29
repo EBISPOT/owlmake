@@ -167,7 +167,24 @@ impl std::fmt::Display for Format {
 }
 
 impl Format {
-    /// Parse the canonical format name as accepted by `--format`.
+    /// The format a command's `--format` names, in any case.
+    pub fn from_option(name: &str) -> Result<Format> {
+        const NAMES: [&str; 8] = ["obo", "owl", "ttl", "owx", "omn", "ofn", "json", "nt"];
+        let name = name.trim().to_ascii_lowercase();
+        if !NAMES.contains(&name.as_str()) {
+            bail!("INVALID FORMAT ERROR unknown format: {name}: a format is one of {}", NAMES.join(", "));
+        }
+        Format::from_name(&name)
+    }
+
+    /// The format a command writes the file `path` in, by its extension (after
+    /// stripping any `.gz`), which is one `--format` could name.
+    pub fn of_output(path: &Path) -> Result<Format> {
+        Format::from_option(&extension_inside_gz(path))
+            .with_context(|| format!("cannot infer ontology format from path: {}", path.display()))
+    }
+
+    /// The format of this name or file extension, by any of the names it goes by.
     pub fn from_name(name: &str) -> Result<Format> {
         Ok(match name.to_ascii_lowercase().as_str() {
             "owl" | "rdf" | "rdfxml" | "rdf/xml" => Format::RdfXml,
@@ -184,15 +201,16 @@ impl Format {
 
     /// Infer the format from a file extension (after stripping any `.gz`).
     pub fn from_path(path: &Path) -> Result<Format> {
-        let s = path.to_string_lossy();
-        let s = s.strip_suffix(".gz").unwrap_or(&s);
-        let ext = Path::new(s)
-            .extension()
-            .map(|e| e.to_string_lossy().to_string())
-            .unwrap_or_default();
-        Format::from_name(&ext)
+        Format::from_name(&extension_inside_gz(path))
             .with_context(|| format!("cannot infer ontology format from path: {}", path.display()))
     }
+}
+
+/// The extension of `path`, after stripping any `.gz`.
+fn extension_inside_gz(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    let s = s.strip_suffix(".gz").unwrap_or(&s);
+    Path::new(s).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()
 }
 
 /// Whether `path` names the null sink — a caller asking for the output to be
@@ -1634,7 +1652,9 @@ pub(crate) fn load_graph(turtle: Vec<u8>) -> Result<Model> {
 /// The ontology `parse` gives, as a document of `fmt` that was read.
 fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     UNREAD.with(|u| u.borrow_mut().clear());
-    let mut model = guard_parse(fmt, parse)?;
+    let (model, named) = imports::in_order(|| guard_parse(fmt, parse));
+    let mut model = model?;
+    model.imports_named = named;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     crate::identity::one_of_each(&mut model.ont);
@@ -2145,11 +2165,13 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut imports_unread = false;
             let mut strings_typed = false;
             let mut closure = Vec::new();
+            let mut opened = Default::default();
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
                 imports_unread = mk.imports_unread;
                 strings_typed = mk.strings_typed;
                 closure = mk.closure;
+                opened = mk.opened;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2207,6 +2229,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             }
             // Which documents these are. What opens the ontology reads them
             // (`crate::cmd::read_outliving_closure`).
+            model.opened = opened;
             if !closure.is_empty() {
                 model.imports_closure =
                     Some(crate::model::ImportsClosure { documents: closure, outlives_imports: true, ..Default::default() });
@@ -2837,6 +2860,7 @@ fn write_to_with<W: Write>(
                     prefixes_cleared: model.format_prefixes_cleared,
                     imports_unread: model.imports_unread,
                     strings_typed: model.plain_literals_typed,
+                    opened: model.opened.clone(),
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
@@ -2866,21 +2890,26 @@ fn write_to_with<W: Write>(
             // command of a build hands another declares none of them: it stands
             // for the ontology, and a check of what the ontology leaves
             // undeclared reads it.
-            let undeclared = if ofn_cache() { Vec::new() } else { entities::missing_declarations(model) };
-            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
-                undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
+            let (undeclared, leading) = if ofn_cache() {
+                (Vec::new(), Vec::new())
+            } else {
+                let signature = entities::signature(model);
+                let stated = model.ont.iter().filter_map(|ac| entities::declaration(&ac.component));
+                let leading = entities::leading_entities(&signature, stated);
+                (entities::missing_among(model, signature), leading)
+            };
             let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
-            let bare = headings::bare(&model.ont, &declare, &prefixes);
+            let bare = headings::bare(&model.ont, &undeclared, &prefixes);
             let handed_on = if ofn_cache() {
                 let typed = crate::strings::handed_on(&model.ont);
                 lone_members_twice(typed.as_ref().unwrap_or(&model.ont)).or(typed)
             } else {
                 None
             };
-            let cm: CmOnto = match (&spelled, handed_on) {
-                (Some((ont, _)), _) => ont.clone().into(),
-                (None, Some(ont)) => ont.into(),
-                (None, None) => take_cm(model),
+            let ont = match (&spelled, handed_on) {
+                (Some((ont, _)), _) => ont.clone(),
+                (None, Some(ont)) => ont,
+                (None, None) => model.ont.clone(),
             };
             let mut document: Vec<u8> = Vec::new();
             let respelled = spelled.is_some() || !bare.is_empty();
@@ -2889,17 +2918,7 @@ fn write_to_with<W: Write>(
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.
             // Set per WRITE, from the model, the same way `owlrdf` does it.
             horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
-            let r = horned_owl::io::ofn::writer::write_full(
-                to,
-                &cm,
-                Some(&prefixes),
-                labels_opt,
-                Some(order.as_slice()),
-                Some(&declare),
-            )
-            .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"));
-            restore_cm(model, cm);
-            r?;
+            owlfunc::write_document(to, ont, &prefixes, labels_opt, Some(order.as_slice()), Some(&undeclared), &leading)?;
             if respelled {
                 let mut document = String::from_utf8(document)?;
                 if let Some((_, spelling)) = spelled {

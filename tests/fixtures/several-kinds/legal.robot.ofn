@@ -1,0 +1,273 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(:AnnotationProperty_Class))
+Declaration(Class(:Class_AnnotationProperty))
+Declaration(Class(:Class_DataProperty))
+Declaration(Class(:Class_NamedIndividual))
+Declaration(Class(:Class_ObjectProperty))
+Declaration(Class(:DataProperty_Class))
+Declaration(Class(:NamedIndividual_Class))
+Declaration(Class(:ObjectProperty_Class))
+Declaration(Class(:Other))
+Declaration(ObjectProperty(:Class_ObjectProperty))
+Declaration(ObjectProperty(:Datatype_ObjectProperty))
+Declaration(ObjectProperty(:NamedIndividual_ObjectProperty))
+Declaration(ObjectProperty(:ObjectProperty_Class))
+Declaration(ObjectProperty(:ObjectProperty_Datatype))
+Declaration(ObjectProperty(:ObjectProperty_NamedIndividual))
+Declaration(DataProperty(:Class_DataProperty))
+Declaration(DataProperty(:DataProperty_Class))
+Declaration(DataProperty(:DataProperty_Datatype))
+Declaration(DataProperty(:DataProperty_NamedIndividual))
+Declaration(DataProperty(:Datatype_DataProperty))
+Declaration(DataProperty(:NamedIndividual_DataProperty))
+Declaration(DataProperty(:data))
+Declaration(NamedIndividual(:AnnotationProperty_NamedIndividual))
+Declaration(NamedIndividual(:Class_NamedIndividual))
+Declaration(NamedIndividual(:DataProperty_NamedIndividual))
+Declaration(NamedIndividual(:Datatype_NamedIndividual))
+Declaration(NamedIndividual(:NamedIndividual_AnnotationProperty))
+Declaration(NamedIndividual(:NamedIndividual_Class))
+Declaration(NamedIndividual(:NamedIndividual_DataProperty))
+Declaration(NamedIndividual(:NamedIndividual_Datatype))
+Declaration(NamedIndividual(:NamedIndividual_ObjectProperty))
+Declaration(NamedIndividual(:ObjectProperty_NamedIndividual))
+Declaration(AnnotationProperty(:AnnotationProperty_Class))
+Declaration(AnnotationProperty(:AnnotationProperty_Datatype))
+Declaration(AnnotationProperty(:AnnotationProperty_NamedIndividual))
+Declaration(AnnotationProperty(:Class_AnnotationProperty))
+Declaration(AnnotationProperty(:Datatype_AnnotationProperty))
+Declaration(AnnotationProperty(:NamedIndividual_AnnotationProperty))
+Declaration(Datatype(:AnnotationProperty_Datatype))
+Declaration(Datatype(:DataProperty_Datatype))
+Declaration(Datatype(:Datatype_AnnotationProperty))
+Declaration(Datatype(:Datatype_DataProperty))
+Declaration(Datatype(:Datatype_NamedIndividual))
+Declaration(Datatype(:Datatype_ObjectProperty))
+Declaration(Datatype(:NamedIndividual_Datatype))
+Declaration(Datatype(:ObjectProperty_Datatype))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: :AnnotationProperty_Class (:AnnotationProperty_Class)
+
+AnnotationAssertion(rdfs:comment :AnnotationProperty_Class "declared AnnotationProperty, used Class")
+
+# Annotation Property: :AnnotationProperty_Datatype (:AnnotationProperty_Datatype)
+
+AnnotationAssertion(rdfs:comment :AnnotationProperty_Datatype "declared AnnotationProperty, used Datatype")
+
+# Annotation Property: :AnnotationProperty_NamedIndividual (:AnnotationProperty_NamedIndividual)
+
+AnnotationAssertion(rdfs:comment :AnnotationProperty_NamedIndividual "declared AnnotationProperty, used NamedIndividual")
+
+# Annotation Property: :Class_AnnotationProperty (:Class_AnnotationProperty)
+
+AnnotationAssertion(rdfs:comment :Class_AnnotationProperty "declared Class, used AnnotationProperty")
+
+# Annotation Property: :Datatype_AnnotationProperty (:Datatype_AnnotationProperty)
+
+AnnotationAssertion(rdfs:comment :Datatype_AnnotationProperty "declared Datatype, used AnnotationProperty")
+
+# Annotation Property: :NamedIndividual_AnnotationProperty (:NamedIndividual_AnnotationProperty)
+
+AnnotationAssertion(rdfs:comment :NamedIndividual_AnnotationProperty "declared NamedIndividual, used AnnotationProperty")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :Class_ObjectProperty (:Class_ObjectProperty)
+
+AnnotationAssertion(rdfs:comment :Class_ObjectProperty "declared Class, used ObjectProperty")
+ObjectPropertyDomain(:Class_ObjectProperty :Other)
+
+# Object Property: :Datatype_ObjectProperty (:Datatype_ObjectProperty)
+
+AnnotationAssertion(rdfs:comment :Datatype_ObjectProperty "declared Datatype, used ObjectProperty")
+ObjectPropertyDomain(:Datatype_ObjectProperty :Other)
+
+# Object Property: :NamedIndividual_ObjectProperty (:NamedIndividual_ObjectProperty)
+
+AnnotationAssertion(rdfs:comment :NamedIndividual_ObjectProperty "declared NamedIndividual, used ObjectProperty")
+ObjectPropertyDomain(:NamedIndividual_ObjectProperty :Other)
+
+# Object Property: :ObjectProperty_Class (:ObjectProperty_Class)
+
+AnnotationAssertion(rdfs:comment :ObjectProperty_Class "declared ObjectProperty, used Class")
+ObjectPropertyDomain(:ObjectProperty_Class :Other)
+
+# Object Property: :ObjectProperty_Datatype (:ObjectProperty_Datatype)
+
+AnnotationAssertion(rdfs:comment :ObjectProperty_Datatype "declared ObjectProperty, used Datatype")
+ObjectPropertyDomain(:ObjectProperty_Datatype :Other)
+
+# Object Property: :ObjectProperty_NamedIndividual (:ObjectProperty_NamedIndividual)
+
+AnnotationAssertion(rdfs:comment :ObjectProperty_NamedIndividual "declared ObjectProperty, used NamedIndividual")
+ObjectPropertyDomain(:ObjectProperty_NamedIndividual :Other)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: :Class_DataProperty (:Class_DataProperty)
+
+AnnotationAssertion(rdfs:comment :Class_DataProperty "declared Class, used DataProperty")
+DataPropertyDomain(:Class_DataProperty :Other)
+
+# Data Property: :DataProperty_Class (:DataProperty_Class)
+
+AnnotationAssertion(rdfs:comment :DataProperty_Class "declared DataProperty, used Class")
+DataPropertyDomain(:DataProperty_Class :Other)
+
+# Data Property: :DataProperty_Datatype (:DataProperty_Datatype)
+
+AnnotationAssertion(rdfs:comment :DataProperty_Datatype "declared DataProperty, used Datatype")
+DataPropertyDomain(:DataProperty_Datatype :Other)
+
+# Data Property: :DataProperty_NamedIndividual (:DataProperty_NamedIndividual)
+
+AnnotationAssertion(rdfs:comment :DataProperty_NamedIndividual "declared DataProperty, used NamedIndividual")
+DataPropertyDomain(:DataProperty_NamedIndividual :Other)
+
+# Data Property: :Datatype_DataProperty (:Datatype_DataProperty)
+
+AnnotationAssertion(rdfs:comment :Datatype_DataProperty "declared Datatype, used DataProperty")
+DataPropertyDomain(:Datatype_DataProperty :Other)
+
+# Data Property: :NamedIndividual_DataProperty (:NamedIndividual_DataProperty)
+
+AnnotationAssertion(rdfs:comment :NamedIndividual_DataProperty "declared NamedIndividual, used DataProperty")
+DataPropertyDomain(:NamedIndividual_DataProperty :Other)
+
+# Data Property: :data (:data)
+
+DataPropertyRange(:data :AnnotationProperty_Datatype)
+DataPropertyRange(:data :DataProperty_Datatype)
+DataPropertyRange(:data :Datatype_AnnotationProperty)
+DataPropertyRange(:data :Datatype_DataProperty)
+DataPropertyRange(:data :Datatype_NamedIndividual)
+DataPropertyRange(:data :Datatype_ObjectProperty)
+DataPropertyRange(:data :NamedIndividual_Datatype)
+DataPropertyRange(:data :ObjectProperty_Datatype)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: :Datatype_NamedIndividual (:Datatype_NamedIndividual)
+
+AnnotationAssertion(rdfs:comment :Datatype_NamedIndividual "declared Datatype, used NamedIndividual")
+
+# Datatype: :NamedIndividual_Datatype (:NamedIndividual_Datatype)
+
+AnnotationAssertion(rdfs:comment :NamedIndividual_Datatype "declared NamedIndividual, used Datatype")
+
+
+############################
+#   Classes
+############################
+
+# Class: :AnnotationProperty_Class (:AnnotationProperty_Class)
+
+SubClassOf(:AnnotationProperty_Class :Other)
+
+# Class: :Class_AnnotationProperty (:Class_AnnotationProperty)
+
+SubClassOf(:Class_AnnotationProperty :Other)
+
+# Class: :Class_DataProperty (:Class_DataProperty)
+
+SubClassOf(:Class_DataProperty :Other)
+
+# Class: :Class_NamedIndividual (:Class_NamedIndividual)
+
+AnnotationAssertion(rdfs:comment :Class_NamedIndividual "declared Class, used NamedIndividual")
+SubClassOf(:Class_NamedIndividual :Other)
+
+# Class: :Class_ObjectProperty (:Class_ObjectProperty)
+
+SubClassOf(:Class_ObjectProperty :Other)
+
+# Class: :DataProperty_Class (:DataProperty_Class)
+
+SubClassOf(:DataProperty_Class :Other)
+
+# Class: :NamedIndividual_Class (:NamedIndividual_Class)
+
+AnnotationAssertion(rdfs:comment :NamedIndividual_Class "declared NamedIndividual, used Class")
+SubClassOf(:NamedIndividual_Class :Other)
+
+# Class: :ObjectProperty_Class (:ObjectProperty_Class)
+
+SubClassOf(:ObjectProperty_Class :Other)
+
+# Class: :Other (:Other)
+
+AnnotationAssertion(:AnnotationProperty_Class :Other "v")
+AnnotationAssertion(:AnnotationProperty_Datatype :Other "v")
+AnnotationAssertion(:AnnotationProperty_NamedIndividual :Other "v")
+AnnotationAssertion(:Class_AnnotationProperty :Other "v")
+AnnotationAssertion(:Datatype_AnnotationProperty :Other "v")
+AnnotationAssertion(:NamedIndividual_AnnotationProperty :Other "v")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :AnnotationProperty_NamedIndividual (:AnnotationProperty_NamedIndividual)
+
+ClassAssertion(:Other :AnnotationProperty_NamedIndividual)
+
+# Individual: :Class_NamedIndividual (:Class_NamedIndividual)
+
+ClassAssertion(:Other :Class_NamedIndividual)
+
+# Individual: :DataProperty_NamedIndividual (:DataProperty_NamedIndividual)
+
+ClassAssertion(:Other :DataProperty_NamedIndividual)
+
+# Individual: :Datatype_NamedIndividual (:Datatype_NamedIndividual)
+
+ClassAssertion(:Other :Datatype_NamedIndividual)
+
+# Individual: :NamedIndividual_AnnotationProperty (:NamedIndividual_AnnotationProperty)
+
+ClassAssertion(:Other :NamedIndividual_AnnotationProperty)
+
+# Individual: :NamedIndividual_Class (:NamedIndividual_Class)
+
+ClassAssertion(:Other :NamedIndividual_Class)
+
+# Individual: :NamedIndividual_DataProperty (:NamedIndividual_DataProperty)
+
+ClassAssertion(:Other :NamedIndividual_DataProperty)
+
+# Individual: :NamedIndividual_Datatype (:NamedIndividual_Datatype)
+
+ClassAssertion(:Other :NamedIndividual_Datatype)
+
+# Individual: :NamedIndividual_ObjectProperty (:NamedIndividual_ObjectProperty)
+
+ClassAssertion(:Other :NamedIndividual_ObjectProperty)
+
+# Individual: :ObjectProperty_NamedIndividual (:ObjectProperty_NamedIndividual)
+
+ClassAssertion(:Other :ObjectProperty_NamedIndividual)
+
+
+)

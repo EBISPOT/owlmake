@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 
 use horned_owl::curie::PrefixMapping;
-use horned_owl::model::NamedOWLEntityKind;
 
 use super::entities;
 use crate::model::Onto;
@@ -17,7 +16,7 @@ use crate::model::Onto;
 /// for, among those `ont` declares and those of `declared`.
 pub(crate) fn bare(
     ont: &Onto,
-    declared: &[(NamedOWLEntityKind, String)],
+    declared: &[(entities::Kind, String)],
     prefixes: &PrefixMapping,
 ) -> HashMap<String, String> {
     // Of two prefixes for one namespace the last answers for it.

@@ -1,0 +1,162 @@
+Prefix(:=<http://example.org/first#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/first>
+
+Declaration(Class(<http://example.org/t#C104>))
+Declaration(Class(<http://example.org/t#C106>))
+Declaration(Class(<http://example.org/t#C117>))
+Declaration(Class(<http://example.org/t#C120>))
+Declaration(Class(<http://example.org/t#C122>))
+Declaration(Class(<http://example.org/t#C129>))
+Declaration(Class(<http://example.org/t#C144>))
+Declaration(Class(<http://example.org/t#C163>))
+Declaration(Class(<http://example.org/t#C178>))
+Declaration(Class(<http://example.org/t#C179>))
+Declaration(Class(<http://example.org/t#C180>))
+Declaration(Class(<http://example.org/t#C214>))
+Declaration(Class(<http://example.org/t#C233>))
+Declaration(Class(<http://example.org/t#C32>))
+Declaration(Class(<http://example.org/t#C351>))
+Declaration(Class(<http://example.org/t#C393>))
+Declaration(Class(<http://example.org/t#C4>))
+Declaration(Class(<http://example.org/t#C51>))
+Declaration(Class(<http://example.org/t#C55>))
+Declaration(Class(<http://example.org/t#C60>))
+Declaration(Class(<http://example.org/t#C69>))
+Declaration(Class(<http://example.org/t#C76>))
+Declaration(Class(<http://example.org/t#C8>))
+Declaration(Class(<http://example.org/t#C80>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/t#C104> (upsilon alpha eta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C104> "pi eta delta")
+AnnotationAssertion(rdfs:label <http://example.org/t#C104> "upsilon alpha eta")
+
+# Class: <http://example.org/t#C106> (nu chi iota)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C106> "nu chi iota")
+AnnotationAssertion(rdfs:label <http://example.org/t#C106> "tau eta alpha")
+
+# Class: <http://example.org/t#C117> (psi kappa zeta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C117> "iota psi beta")
+AnnotationAssertion(rdfs:label <http://example.org/t#C117> "psi kappa zeta")
+
+# Class: <http://example.org/t#C120> (omega alpha eta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C120> "beta kappa psi")
+AnnotationAssertion(rdfs:label <http://example.org/t#C120> "omega alpha eta")
+
+# Class: <http://example.org/t#C122> (delta pi kappa)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C122> "delta pi kappa")
+AnnotationAssertion(rdfs:label <http://example.org/t#C122> "mu eta delta")
+
+# Class: <http://example.org/t#C129> (omicron mu lambda)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C129> "beta tau chi")
+AnnotationAssertion(rdfs:label <http://example.org/t#C129> "omicron mu lambda")
+
+# Class: <http://example.org/t#C144> (psi omicron alpha)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C144> "psi omicron alpha")
+AnnotationAssertion(rdfs:label <http://example.org/t#C144> "xi omicron nu")
+
+# Class: <http://example.org/t#C163> (upsilon omega rho)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C163> "alpha gamma phi")
+AnnotationAssertion(rdfs:label <http://example.org/t#C163> "upsilon omega rho")
+
+# Class: <http://example.org/t#C178> (omega xi nu)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C178> "mu psi rho")
+AnnotationAssertion(rdfs:label <http://example.org/t#C178> "omega xi nu")
+
+# Class: <http://example.org/t#C179> (omicron eta epsilon)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C179> "epsilon nu mu")
+AnnotationAssertion(rdfs:label <http://example.org/t#C179> "omicron eta epsilon")
+
+# Class: <http://example.org/t#C180> (kappa omicron zeta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C180> "eta lambda rho")
+AnnotationAssertion(rdfs:label <http://example.org/t#C180> "kappa omicron zeta")
+
+# Class: <http://example.org/t#C214> (psi theta pi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C214> "omega mu theta")
+AnnotationAssertion(rdfs:label <http://example.org/t#C214> "psi theta pi")
+
+# Class: <http://example.org/t#C233> (tau upsilon xi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C233> "nu theta rho")
+AnnotationAssertion(rdfs:label <http://example.org/t#C233> "tau upsilon xi")
+
+# Class: <http://example.org/t#C32> (eta epsilon lambda)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C32> "epsilon iota delta")
+AnnotationAssertion(rdfs:label <http://example.org/t#C32> "eta epsilon lambda")
+
+# Class: <http://example.org/t#C351> (delta beta rho)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C351> "delta beta rho")
+AnnotationAssertion(rdfs:label <http://example.org/t#C351> "epsilon lambda kappa")
+
+# Class: <http://example.org/t#C393> (mu chi theta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C393> "mu chi theta")
+AnnotationAssertion(rdfs:label <http://example.org/t#C393> "phi lambda xi")
+
+# Class: <http://example.org/t#C4> (mu sigma phi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C4> "gamma psi omicron")
+AnnotationAssertion(rdfs:label <http://example.org/t#C4> "mu sigma phi")
+
+# Class: <http://example.org/t#C51> (gamma beta delta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C51> "gamma beta delta")
+AnnotationAssertion(rdfs:label <http://example.org/t#C51> "lambda delta eta")
+
+# Class: <http://example.org/t#C55> (delta epsilon chi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C55> "delta epsilon chi")
+AnnotationAssertion(rdfs:label <http://example.org/t#C55> "xi beta zeta")
+
+# Class: <http://example.org/t#C60> (omega tau psi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C60> "lambda epsilon phi")
+AnnotationAssertion(rdfs:label <http://example.org/t#C60> "omega tau psi")
+
+# Class: <http://example.org/t#C69> (eta phi iota)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C69> "eta phi iota")
+AnnotationAssertion(rdfs:label <http://example.org/t#C69> "omega theta zeta")
+
+# Class: <http://example.org/t#C76> (omicron sigma lambda)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C76> "mu pi omicron")
+AnnotationAssertion(rdfs:label <http://example.org/t#C76> "omicron sigma lambda")
+
+# Class: <http://example.org/t#C8> (chi zeta sigma)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C8> "chi zeta sigma")
+AnnotationAssertion(rdfs:label <http://example.org/t#C8> "upsilon xi delta")
+
+# Class: <http://example.org/t#C80> (lambda iota omicron)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C80> "lambda iota omicron")
+AnnotationAssertion(rdfs:label <http://example.org/t#C80> "psi kappa chi")
+
+
+)
