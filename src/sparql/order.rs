@@ -18,8 +18,9 @@
 //!
 //! A subquery is asked for each solution of what stands before it, and is read as a
 //! part of the pattern, the variables it does not show under names of their own
-//! ([`scope`]). One that groups, or that has an `OFFSET` or a `LIMIT`, is answered on
-//! its own first, and stands in the pattern as a table of its rows, in its own order.
+//! ([`scope`]). One that groups or sorts, or that has an `OFFSET` or a `LIMIT`, is
+//! answered on its own first, and stands in the pattern as a table of its rows, in its
+//! own order.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -420,8 +421,12 @@ struct Subquery {
     /// The variables it groups on, where it groups.
     keys: Option<Vars>,
     /// Whether it is asked on its own wherever it stands: its rows come out of its
-    /// `SELECT` expressions, its table of groups, its `OFFSET` or its `LIMIT`.
+    /// `SELECT` expressions, its table of groups, its `ORDER BY`, its `OFFSET` or its
+    /// `LIMIT`.
     alone: bool,
+    /// Whether the rows that agree with one solution are in the order they have among
+    /// all of them: they are where it sorts and keeps every row.
+    sorted: bool,
     /// Whether it has a `MINUS`.
     minus: bool,
 }
@@ -641,12 +646,9 @@ impl Reader<'_> {
     /// what stands before it, and answered on its own otherwise.
     fn subquery(&mut self, pattern: GraphPattern) -> Option<(GraphPattern, Op)> {
         let modifiers = modifiers_of(&pattern);
-        if modifiers.sorts {
-            return None;
-        }
         let sliced = modifiers.offset > 0 || modifiers.limit.is_some();
         let mut read = pattern;
-        if !modifiers.groups && !sliced {
+        if !modifiers.groups && !modifiers.sorts && !sliced {
             let distinct = matches!(read, GraphPattern::Distinct { .. });
             if let GraphPattern::Distinct { inner } = read {
                 read = *inner;
@@ -701,10 +703,15 @@ impl Reader<'_> {
             read = inner;
         }
         let GraphPattern::Project { inner, variables } = read else { return None };
+        let mut inner = &**inner;
+        if let GraphPattern::OrderBy { inner: sorted, .. } = inner {
+            inner = sorted;
+        }
         let vars: Vars = variables.iter().map(|v| v.as_str().to_string()).collect();
         let sliced = modifiers.offset > 0 || modifiers.limit.is_some();
         let keys = own_group(inner).map(|group| group.keys.iter().map(|v| v.as_str().to_string()).collect());
-        let alone = sliced || !modifiers.filters_groups && made_last(inner);
+        let sorted = modifiers.sorts && !modifiers.groups && !sliced;
+        let alone = sliced || modifiers.sorts || !modifiers.filters_groups && made_last(inner);
 
         let mut shown = Vec::new();
         if !std::mem::take(&mut self.outermost) {
@@ -715,6 +722,8 @@ impl Reader<'_> {
         let Ordered { columns, rows } = if modifiers.groups {
             let (rows, in_order) = groups::answer(&asked, modifiers, true).ok()?;
             in_order.then_some(rows)?
+        } else if modifiers.sorts {
+            groups::answered(&asked, asked.pattern.clone()).ok()?
         } else {
             ordered(&asked, asked.pattern.clone()).ok()??
         };
@@ -729,7 +738,7 @@ impl Reader<'_> {
         vars.iter().for_each(|v| self.show(v));
         let mark = self.mark();
         let variables = columns.iter().chain([&mark]).map(Variable::new_unchecked).collect();
-        Some((GraphPattern::Values { variables, bindings }, Op::Subquery(Subquery { vars, mark, keys, alone, minus })))
+        Some((GraphPattern::Values { variables, bindings }, Op::Subquery(Subquery { vars, mark, keys, alone, sorted, minus })))
     }
 
     /// A blank node of a pattern stands for any node, as a variable does.
@@ -1531,12 +1540,14 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
             bound.fixed.extend(vars.iter().cloned());
             Plan::Number(mark.clone())
         }
-        Op::Subquery(Subquery { vars, mark, keys, .. }) => {
+        Op::Subquery(Subquery { vars, mark, keys, sorted, .. }) => {
             // Asked for each solution so far, it gives the rows that agree with one.
-            // Those are in the order it gives them all in where that solution binds
-            // none of its variables, and where it binds each it groups on there is one.
+            // Those are in the order it gives them all in where it sorts them and where
+            // that solution binds none of its variables, and where it binds each it
+            // groups on there is one.
             let one = |keys: &Vars| keys.is_subset(vars) && keys.is_subset(&bound.fixed);
-            if !vars.is_disjoint(&bound.maybe) || !vars.is_disjoint(&bound.fixed) && !keys.as_ref().is_some_and(one) {
+            let in_order = *sorted || vars.is_disjoint(&bound.fixed) || keys.as_ref().is_some_and(one);
+            if !vars.is_disjoint(&bound.maybe) || !in_order {
                 return None;
             }
             bound.fixed.extend(vars.iter().cloned());

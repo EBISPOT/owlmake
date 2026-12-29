@@ -1,0 +1,5 @@
+?p	?all	?more
+<http://example.org/D>	"category 0|category 2|category 5"	"category 0"
+<http://example.org/B>	"category 0|category 16|category 2|category 5|category 12|category 13|category 6|category 8|category 14|category 15|category 3"	"category 9|category 0|category 4|category 12"
+<http://example.org/X00>	"category 0|category 4"	"category 4"
+<http://example.org/A>	"category 10|category 12|category 13|category 4|category 9|category 2|category 0|category 16|category 5|category 6|category 8|category 14|category 15|category 3"	"category 14|category 16|category 9|category 0|category 12|category 4"

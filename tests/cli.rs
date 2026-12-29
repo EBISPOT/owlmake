@@ -10703,7 +10703,9 @@ SubClassOf(:Eyelid ObjectSomeValuesFrom(obo:BFO_0000050 :Head))
 
 /// `reason --annotate-inferred-axioms true` asserts each inferred `SubClassOf`
 /// annotated `is_inferred "true"`, in place of the same axiom asserted without
-/// annotations, and refuses to annotate an inferred axiom of any other type.
+/// annotations, and refuses to annotate an inferred axiom of any other type. The
+/// "true" is an `xsd:string`, which stands after an `xsd:boolean` among the copies of
+/// an axiom, but it is the "true" an axiom has already (`reason-annotate-beside.ofn`).
 /// `materialize` annotates nothing and removes nothing, and with
 /// `--create-new-ontology true` writes its input as it was. As ROBOT 1.9.11 runs
 /// both over `reason-annotate.ofn`, `reason-annotate-equivalent.ofn`,
@@ -10713,6 +10715,8 @@ fn reason_and_materialize_take_the_reason_options_as_robot_does() {
     let p = ["--term", "http://example.org/p"];
     let cases: &[(&str, &str, &[&str], &str)] = &[
         ("reason", "reason-annotate.ofn", &["--annotate-inferred-axioms", "true"], "reason-annotate.robot.ofn"),
+        ("reason", "reason-annotate-beside.ofn", &["--annotate-inferred-axioms", "true"], "reason-annotate-beside.robot.ofn"),
+        ("reason", "reason-annotate-beside.ofn", &["--annotate-inferred-axioms", "true"], "reason-annotate-beside.robot.owl"),
         ("materialize", "materialize-options.ofn", &["--annotate-inferred-axioms", "true"], "materialize-options.robot.ofn"),
         ("materialize", "materialize-options.ofn", &["--create-new-ontology", "true"], "materialize-options.new.robot.ofn"),
         (
@@ -10724,6 +10728,7 @@ fn reason_and_materialize_take_the_reason_options_as_robot_does() {
     ];
     let out = tmp("reason-options.ofn");
     for (command, src, args, robot) in cases {
+        let out = out.with_extension(robot.rsplit_once('.').unwrap().1);
         let mut run = bin();
         run.arg(command).arg("--input").arg(robot_fixture(src)).args(["--reasoner", "ELK"]).args(*args);
         if *command == "materialize" {
@@ -10732,8 +10737,8 @@ fn reason_and_materialize_take_the_reason_options_as_robot_does() {
         let run = run.arg("--output").arg(&out).output().unwrap();
         assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{robot}");
+        let _ = std::fs::remove_file(&out);
     }
-    let _ = std::fs::remove_file(&out);
     let run = bin()
         .args(["reason", "--input"])
         .arg(robot_fixture("reason-annotate-equivalent.ofn"))
@@ -14769,7 +14774,9 @@ fn query_joins_terms_by_value_only_where_it_looks_one_up() {
 /// name is hashed under the one the query numbers it by, and a subquery's groups
 /// come out of a table of their own, wherever the subquery stands. A subquery that
 /// does not group (`plain-subquery…`) is asked for each solution before it, a filter
-/// on what it shows tried inside it, and a `DISTINCT` one gives each solution once. The
+/// on what it shows tried inside it, and a `DISTINCT` one gives each solution once. One
+/// with an `ORDER BY` (`sorted-subquery…`) is answered first, and the solutions beside it
+/// are looked up for each of its rows. The
 /// expected files are ROBOT 1.9.10's (ODK v1.6.1), and from `large-integers` on and of
 /// `crowded-slots` ROBOT 1.9.11's, the same three times over.
 #[test]
@@ -14819,6 +14826,18 @@ fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
         "plain-subquery-computed",
         "plain-subquery-over-groups",
         "plain-subquery-grouped",
+        "sorted-subquery",
+        "sorted-subquery-alone",
+        "sorted-subquery-distinct",
+        "sorted-subquery-filtered",
+        "sorted-subquery-first",
+        "sorted-subquery-grouped",
+        "sorted-subquery-groups",
+        "sorted-subquery-hides",
+        "sorted-subquery-limited",
+        "sorted-subquery-optional",
+        "sorted-subquery-tied",
+        "sorted-subquery-union",
     ] {
         let out = tmp(&format!("groups-{name}.tsv"));
         let run = bin()
