@@ -4447,13 +4447,12 @@ fn build_import_module_steps(
         return dry_run::say_import_module(repo, imp, &src_path);
     }
 
-    repo.making(&imp.output, &out, || cut_import_module(repo, plan, imp, catalog, work, &src_path, &out))
+    repo.making(&imp.output, &out, || cut_import_module(repo, imp, catalog, work, &src_path, &out))
 }
 
 /// Cut the module of `imp` from its mirror at `src_path`, and write it at `out`.
 fn cut_import_module(
     repo: &Repo,
-    plan: &Plan,
     imp: &crate::plan::ImportPlan,
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
@@ -4470,9 +4469,9 @@ fn cut_import_module(
     // is, which refuses an `extract` without terms.
     let steps: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
 
-    // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
-    // `<…/GOCHE_*>`). The module's steps read the source without them.
-    let mut model = drop_excluded(crate::io::load(src_path)?, plan)?;
+    // What the module is made of is what its steps make of the source. The plan's
+    // `exclude_iri_patterns` are what the MERGED import leaves out.
+    let mut model = crate::io::load(src_path)?;
     let read_from = crate::model::ReadFrom::File(src_path.to_path_buf());
     model.opened_from(read_from.clone());
     model.read_from = Some(read_from);
@@ -6846,7 +6845,7 @@ fn merge_model_into(model: &mut crate::model::Model, held: &mut Held, other: &cr
 }
 
 /// Apply the plan's `exclude_iri_patterns` — the `remove --select "<…/GOCHE_*>"`
-/// chain the import recipe runs, one `remove` per pattern, with the command's own
+/// chain the recipe of the merged import runs, one `remove` per pattern, with the command's own
 /// defaults (`--trim true --preserve-structure true`).
 ///
 /// This is `remove`, not a prefix filter over every IRI a component mentions, and

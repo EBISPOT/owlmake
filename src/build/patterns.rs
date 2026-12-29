@@ -233,15 +233,18 @@ fn made_from<'b>(batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
     batch.iter().flat_map(|p| [&p.template, &p.data].into_iter().chain(&p.needs)).map(String::as_str)
 }
 
-/// Bring what the modules of `batch` are made from besides templates and tables up to
-/// date, by the plan's own rule for it.
+/// Bring what the modules of `batch` are made from up to date, each by the plan's own
+/// rule for it: what the plan says they need, the tables and the templates. A table or a
+/// template that no rule makes and that is not there is for the generator to say.
 fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
-    for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
+    let needed = batch.iter().flat_map(|p| &p.needs).map(|need| (need, true));
+    let read = batch.iter().flat_map(|p| [&p.data, &p.template]).map(|file| (file, false));
+    for (need, stated) in needed.chain(read).filter(|(need, _)| looked_at.insert(need)) {
         if repo.target(need).is_some() {
             run_target_recipe_inner(repo, need, &mut Default::default())
                 .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-        } else if !repo.there(&repo.dir.join(need)) {
+        } else if stated && !repo.there(&repo.dir.join(need)) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
     }
