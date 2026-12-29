@@ -30,6 +30,7 @@ pub mod release;
 pub mod sssom_cli;
 pub mod table;
 mod text;
+pub mod transform;
 
 pub use cli::main;
 
@@ -84,9 +85,15 @@ pub const SLOT_ORDER: &[&str] = &[
 /// reviewer, then creator; the curation-rule pair precedes `match_string`;
 /// `see_also` precedes `issue_tracker_item`).
 ///
-/// A slot absent from this list is said of the whole set, and is no column.
+/// A slot absent from this list is not written as a column even when a record
+/// holds a value for it. Seven are known to the schema yet have no mapping-level
+/// column — `cardinality_scope`, `derived_from`, `mapping_tool_id`,
+/// `predicate_type`, `record_id`, `review_date` and `reviewer_agreement`. Some
+/// are set-level only: `mapping_tool_id` still reaches the header when
+/// `condense` lifts it, which is why the value is dropped from the COLUMN set
+/// and never from the record.
 ///
-/// `mapping_cardinality` is a column, though `sssom-cli` never writes one.
+/// `mapping_cardinality` is NOT among them, though `sssom-cli` never writes one.
 /// That is the COMMAND's behaviour and not the slot's: `sssom:xref-extract
 /// --drop-duplicates` writes the column, and feeding its output straight back
 /// through `sssom-cli` takes the column away again. So the slot has a column
@@ -97,17 +104,17 @@ pub const SLOT_ORDER: &[&str] = &[
 /// Columns the schema does not describe at all are extensions, and those are
 /// kept, appended after these in the order the extension rules give.
 pub const MAPPING_COLUMN_ORDER: &[&str] = &[
-    "record_id", "subject_id", "subject_label", "subject_category", "predicate_id",
-    "predicate_label", "predicate_modifier", "object_id", "object_label", "object_category",
+    "subject_id", "subject_label", "subject_category", "predicate_id", "predicate_label",
+    "predicate_modifier", "object_id", "object_label", "object_category",
     "mapping_justification", "author_id", "author_label", "reviewer_id", "reviewer_label",
     "creator_id", "creator_label", "license", "subject_type", "subject_source",
     "subject_source_version", "object_type", "object_source", "object_source_version",
-    "predicate_type", "mapping_provider", "mapping_source", "mapping_cardinality",
-    "cardinality_scope", "mapping_tool", "mapping_tool_id", "mapping_tool_version",
-    "mapping_date", "publication_date", "review_date", "confidence", "reviewer_agreement",
-    "curation_rule", "curation_rule_text", "subject_match_field", "object_match_field",
-    "match_string", "subject_preprocessing", "object_preprocessing", "similarity_score",
-    "similarity_measure", "see_also", "issue_tracker_item", "derived_from", "other", "comment",
+    "mapping_provider", "mapping_source", "mapping_cardinality", "mapping_tool",
+    "mapping_tool_version",
+    "mapping_date", "publication_date", "confidence", "curation_rule", "curation_rule_text",
+    "subject_match_field", "object_match_field", "match_string", "subject_preprocessing",
+    "object_preprocessing", "similarity_score", "similarity_measure", "see_also",
+    "issue_tracker_item", "other", "comment",
 ];
 
 /// Slots whose set-level value propagates to individual records (and back, on
@@ -298,8 +305,9 @@ impl MappingSet {
         }
         // The column sequence is the schema's, not the order the columns happened
         // to arrive in: a set read with `object_label` last, or gaining one from a
-        // later step, still writes it in its schema position. Extensions, which the
-        // schema does not describe at all, follow alphabetically.
+        // later step, still writes it in its schema position. Slots the
+        // mapping-level schema has no column for are not written; extensions,
+        // which the schema does not describe at all, follow alphabetically.
         let mut cols: Vec<String> = MAPPING_COLUMN_ORDER
             .iter()
             .filter(|s| present.contains(**s))
@@ -603,15 +611,15 @@ impl MappingSet {
     /// header line is not a value the set holds, it is a line a 1.0 reader has no
     /// slot for. Reading it anyway would let a set claim a feature its own
     /// version never defined, and would then declare 1.1 on the way out, turning
-    /// an undeclared input into a 1.1 output. A version that is neither is read as 1.1,
-    /// the newest there is.
+    /// an undeclared input into a 1.1 output.
     pub fn restrict_to_declared_version(&mut self) {
-        let newest = || serde_yaml::Value::String(conformance::SSSOM_VERSION_1_1.to_string());
-        if let Some(version) = self.metadata.get_mut("sssom_version") {
-            if value_to_cell(version) != conformance::SSSOM_VERSION_1_0 {
-                *version = newest();
-                return;
-            }
+        let declared = self
+            .metadata
+            .get("sssom_version")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_else(|| conformance::SSSOM_VERSION_1_0.to_string());
+        if declared.as_str() >= conformance::SSSOM_VERSION_1_1 {
+            return;
         }
         self.metadata.retain(|k, _| !conformance::is_slot_added_1_1(k));
         for m in &mut self.mappings {
@@ -620,13 +628,20 @@ impl MappingSet {
         self.recompute_columns();
     }
 
-    /// Declare the version that defines what the set holds: 1.1 where a value is of 1.1, and
-    /// none where every one is of 1.0, whatever the set declared before.
-    pub fn declare_version(&mut self) {
-        self.metadata.remove("sssom_version");
-        if self.infer_version() == conformance::SSSOM_VERSION_1_1 {
-            let version = serde_yaml::Value::String(conformance::SSSOM_VERSION_1_1.to_string());
-            self.metadata.insert("sssom_version".to_string(), version);
+    /// Declare `sssom_version` when the set AS WRITTEN uses 1.1 features.
+    ///
+    /// The question the writer asks is not the one [`Self::infer_version`]
+    /// answers. That reports what the data uses, which is what validation needs;
+    /// this reports what the serialized table uses. The two part company because
+    /// no 1.1 slot has a mapping-level column: a record may carry a
+    /// `reviewer_agreement`, but nothing in the written table does, so declaring
+    /// the table 1.1 on its account describes bytes that were never emitted.
+    pub fn enforce_version(&mut self) {
+        if conformance::written_version(self) == conformance::SSSOM_VERSION_1_1 {
+            self.metadata.insert(
+                "sssom_version".to_string(),
+                serde_yaml::Value::String(conformance::SSSOM_VERSION_1_1.to_string()),
+            );
         }
     }
 
@@ -898,12 +913,16 @@ mod tests {
         // record_id was added in 1.1, and the DATA now uses it.
         ms.mappings[0].insert("record_id".into(), "urn:x:1".into());
         assert_eq!(ms.infer_version(), "1.1");
-        ms.declare_version();
-        assert_eq!(value_to_cell(&ms.metadata["sssom_version"]), "1.1");
-        // Without it the set is a 1.0 one, which is what a set is that declares nothing.
-        ms.mappings[0].remove("record_id");
-        ms.declare_version();
+        // The written table does not. No 1.1 slot has a mapping-level column, so
+        // serializing this set emits nothing that needs 1.1, and it must not
+        // claim a version its bytes do not use.
+        ms.enforce_version();
         assert!(!ms.metadata.contains_key("sssom_version"));
+        // A set-level 1.1 slot IS written, and that one does claim it.
+        ms.metadata
+            .insert("mapping_set_confidence".into(), serde_yaml::Value::String("0.9".into()));
+        ms.enforce_version();
+        assert_eq!(value_to_cell(&ms.metadata["sssom_version"]), "1.1");
     }
 
     #[test]

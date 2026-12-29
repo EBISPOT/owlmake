@@ -160,16 +160,6 @@ impl Filter {
         }
     }
 
-    /// Whether the filter asks what an ontology says of an entity.
-    pub fn asks_ontology(&self) -> bool {
-        match self {
-            Filter::Exists(_) | Filter::IsA { .. } => true,
-            Filter::And(filters) | Filter::Or(filters) => filters.iter().any(Filter::asks_ontology),
-            Filter::Not(filter) => filter.asks_ontology(),
-            _ => false,
-        }
-    }
-
     /// The mappings that both filters are for.
     pub fn and(self, other: Filter) -> Filter {
         match (self, other) {

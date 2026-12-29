@@ -202,22 +202,29 @@ const EMPTY_SET_COLUMNS: [&str; 4] = ["subject_id", "predicate_id", "object_id",
 pub enum MetaStyle {
     /// `# ` before every header line, with the keys sorted alphabetically.
     Python,
-    /// A bare `#`, with the set-level slots in the order of [`HEADER_ORDER`].
+    /// A bare `#`, with the set-level slots in the order the SSSOM schema declares
+    /// them rather than alphabetically — `mapping_set_id` before `license` before
+    /// `subject_source`. `curie_map` leads either way.
     Java,
 }
 
-/// What a mapping set says of itself, in the order the header of a [`MetaStyle::Java`]
-/// table says it. Any other key follows, alphabetically.
-pub(super) const HEADER_ORDER: &[&str] = &[
-    "sssom_version", "curie_map", "mapping_set_id", "mapping_set_version", "mapping_set_source",
-    "mapping_set_title", "mapping_set_description", "mapping_set_confidence", "creator_id",
-    "creator_label", "license", "subject_type", "subject_source", "subject_source_version",
-    "object_type", "object_source", "object_source_version", "predicate_type", "mapping_provider",
-    "cardinality_scope", "mapping_tool", "mapping_tool_id", "mapping_tool_version", "mapping_date",
-    "publication_date", "subject_match_field", "object_match_field", "subject_preprocessing",
-    "object_preprocessing", "similarity_measure", "curation_rule", "curation_rule_text", "see_also",
-    "issue_tracker", "other", "comment", "extension_definitions",
-];
+/// The SSSOM schema's declaration order for the set-level slots
+/// [`MetaStyle::Java`] leads with. Anything not named here follows,
+/// alphabetically.
+/// `curie_map` leads; everything after it follows the schema's own declaration
+/// order, which is already written down once as [`SLOT_ORDER`]. Keeping a second,
+/// shorter copy here meant a slot the copy omitted fell to the alphabetical
+/// fallback: `creator_id` sorted AFTER `license`, where the schema — and the
+/// reference output for a merged set — puts it before.
+fn java_meta_rank(k: &str) -> usize {
+    if k == "curie_map" {
+        return 0;
+    }
+    crate::sssom::SLOT_ORDER
+        .iter()
+        .position(|s| *s == k)
+        .map_or(usize::MAX - 1, |i| i + 1)
+}
 
 /// Serialize a mapping set as a SSSOM table (embedded YAML header + TSV/CSV
 /// body). `condense` lifts constant propagatable columns; `sort` puts the columns and
@@ -240,10 +247,6 @@ pub fn write_table_styled(
     }
     if style == MetaStyle::Java {
         ms.recompute_columns();
-        ms.declare_version();
-        if let Some(confidence) = ms.metadata.get_mut("mapping_set_confidence") {
-            *confidence = serde_yaml::Value::String(render_numeric(&crate::sssom::value_to_cell(confidence)));
-        }
     }
     if sort {
         crate::sssom::table::Table::read(&ms).into_set(&mut ms);
@@ -269,7 +272,9 @@ pub fn write_table_styled(
     let rank = |k: &str| -> usize {
         match style {
             MetaStyle::Python => 0,
-            MetaStyle::Java => HEADER_ORDER.iter().position(|slot| *slot == k).unwrap_or(usize::MAX),
+            MetaStyle::Java => {
+                java_meta_rank(k)
+            }
         }
     };
     pairs.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0)));
@@ -285,7 +290,8 @@ pub fn write_table_styled(
                 let unicode = super::release::Release::current().writes_unicode();
                 super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode)
             }
-            MetaStyle::Java => super::header::to_plain_yaml(&meta),
+            MetaStyle::Java => serde_yaml::to_string(&serde_yaml::Value::Mapping(meta))
+                .context("serializing SSSOM metadata header")?,
         };
         for line in yaml.lines() {
             if line == "---" || line.is_empty() {
@@ -295,6 +301,12 @@ pub fn write_table_styled(
                 MetaStyle::Python => "# ",
                 MetaStyle::Java => "#",
             });
+            // `serde_yaml` writes a block sequence flush with its key; the Java
+            // writer indents it under the key. So a `creator_id` list reads
+            // `#  - ORCID:…`, not `#- ORCID:…`.
+            if style == MetaStyle::Java && line.starts_with("- ") {
+                out.push_str("  ");
+            }
             out.push_str(line);
             out.push('\n');
         }

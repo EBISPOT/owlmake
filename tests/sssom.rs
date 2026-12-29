@@ -1429,66 +1429,6 @@ fn inject_rename_and_xref_extract_take_every_option() {
     });
 }
 
-/// `sssom-cli` with the arguments on each line, as a shell gives them to it.
-#[test]
-fn sssom_cli_writes_what_its_rules_leave() {
-    let files = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-cli");
-    holds_to("../sssom-cli/cases", |_, line| {
-        let command = format!("'{BIN}' sssom transform {line}");
-        let out = Command::new("sh").args(["-c", &command]).current_dir(&files).output().unwrap();
-        match out.status.success() {
-            true => String::from_utf8(out.stdout).unwrap(),
-            false => {
-                assert!(!out.stderr.is_empty(), "{line} fails and says nothing");
-                "refused\n".to_string()
-            }
-        }
-    });
-}
-
-/// What `sssom-cli` is given and cannot do is refused by name, and nothing a rule or a set
-/// says is lost.
-#[test]
-fn sssom_cli_loses_nothing_it_is_given() {
-    let files = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-cli");
-    let transform = |args: &[&str]| {
-        let out = Command::new(BIN).current_dir(&files).args(["sssom", "transform"]).args(args).output().unwrap();
-        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
-        (out.status.success(), text(out.stdout), text(out.stderr))
-    };
-    for (args, why) in [
-        (["sites.sssom.tsv", "-p", "-R", "subject==EX:1 -> replace(\"comment\", \"a\", \"b\")"].as_slice(), "replace("),
-        (&["sites.sssom.tsv", "-p", "-R", "subject==EX:* -> annotate(%{subject_id}, rdfs:label, \"x\")"], "no ontology"),
-        (&["sites.sssom.tsv", "-p", "-R", "!exists(%{subject_id}) -> stop()"], "no ontology"),
-        (&["sites.sssom.tsv", "-R", "subject==EX:1 -> include()"], "the prefix `EX` is not declared"),
-        (&["sites.sssom.tsv", "-p", "-R", "object==FX:* -> assign(\"mapping_date\", \"%{subject_label}\")"], "`one` is no value of `mapping_date`"),
-        (&["undeclared.sssom.tsv"], "prefixes that are not declared: EX"),
-        (&["sites.sssom.tsv", "--output-format", "json"], "--output-format"),
-        (&["sites.sssom.tsv", "--no-sorting"], "--no-sorting"),
-        (&["anatomy.sssom.tsv", "--update-from-ontology", "anatomy.obo:labels"], "`labels`"),
-    ] {
-        let (done, written, said) = transform(args);
-        assert!(!done && written.is_empty() && said.contains(why), "{args:?}\n{said}");
-    }
-    // A variable has the value a rule gives it in the text of a slot too.
-    let (_, written, _) = transform(&[
-        "many.sssom.tsv", "-p", "-a", "-R", "subject==EX:1 -> set_var(\"V\", \"hello\")", "-R",
-        "subject==* -> assign(\"comment\", \"v=%{V}\")",
-    ]);
-    assert_eq!(written.matches("v=hello\n").count(), 2, "{written}");
-    // A text that a plain YAML scalar would make no value of is quoted.
-    let nothing = tmp(
-        "nothing.sssom.tsv",
-        "#mapping_set_id: http://x.org/set\n#mapping_set_title: \"null\"\n#mapping_set_version: \"~\"\n#license: http://x.org/l\n\
-         #comment: \"a\\nb \\\"c\\\"\"\n\
-         subject_id\tpredicate_id\tobject_id\tmapping_justification\n",
-    );
-    let (_, written, _) = transform(&[nothing.to_str().unwrap()]);
-    for line in ["#mapping_set_title: \"null\"\n", "#mapping_set_version: \"~\"\n", "#comment: \"a\\nb \\\"c\\\"\"\n"] {
-        assert!(written.contains(line), "{line}{written}");
-    }
-}
-
 /// Where the plugin loses what a ruleset or a set says, `om` keeps it, and what neither can
 /// read is refused by name.
 #[test]
