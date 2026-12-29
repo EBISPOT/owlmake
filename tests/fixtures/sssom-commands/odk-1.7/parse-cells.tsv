@@ -1,0 +1,17 @@
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   orcid: https://orcid.org/
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://example.org/lic
+# mapping_set_id: https://example.org/w
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	author_id	confidence	match_string	similarity_score	comment
+X:1	"a ""quoted"" word"	skos:exactMatch	Y:1	plain	semapv:UnspecifiedMatching	orcid:1|orcid:2	1.0	a|b	0.5	x, y
+X:10	ünï	skos:exactMatch	Y:2		semapv:UnspecifiedMatching		0.1234567890123		10.0	back\slash
+X:2	all quoted	skos:exactMatch	Y:2	it's	semapv:UnspecifiedMatching	orcid:1	0.9	c	1e-07	 lead
+X:2	two	skos:closeMatch	Y:2		semapv:UnspecifiedMatching	orcid:1	0.5		2.0	

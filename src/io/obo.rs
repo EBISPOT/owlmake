@@ -1540,11 +1540,10 @@ fn ids_used(kind: Option<&str>, metadata: bool, c: &Clause, metadata_tags: &Hash
         (None, _) => Vec::new(),
         (_, "subset") => vec![c.value.clone()],
         (_, "replaced_by" | "consider") => first(1),
-        // The type of a synonym stands after its scope.
+        // Its type comes before a scope that names a property.
         (_, "synonym") => {
-            let after = parse_quoted(c.value.trim()).map_or("", |(_, after)| after);
-            let kind = clause_ids(after.split('[').next().unwrap_or("")).nth(1);
-            kind.into_iter().collect()
+            let (scope, kind) = scope_and_type(parse_quoted(c.value.trim()).map_or("", |(_, after)| after));
+            kind.into_iter().chain(scope.filter(|scope| scope_property(scope).is_none())).collect()
         }
         // Every other clause of a metadata tag is text.
         _ if metadata => Vec::new(),
@@ -2462,15 +2461,51 @@ fn parse_quoted(s: &str) -> Option<(String, &str)> {
     Some((out, ""))
 }
 
-fn synonym_property(value: &str) -> &'static str {
-    // synonym: "text" SCOPE [xrefs]
-    let after = parse_quoted(value.trim()).map(|(_, a)| a).unwrap_or("");
-    let scope = after.trim().split_whitespace().next().unwrap_or("");
-    match scope {
+/// The property of `oboInOwl` that states a synonym of one of the four scopes.
+fn scope_property(scope: &str) -> Option<&'static str> {
+    Some(match scope {
         "EXACT" => "hasExactSynonym",
         "NARROW" => "hasNarrowSynonym",
         "BROAD" => "hasBroadSynonym",
-        _ => "hasRelatedSynonym",
+        "RELATED" => "hasRelatedSynonym",
+        _ => return None,
+    })
+}
+
+/// The scope a synonym states and the type after it, each where there is one, given what
+/// follows its text.
+fn scope_and_type(after: &str) -> (Option<String>, Option<String>) {
+    let mut ids = clause_ids(after.split('[').next().unwrap_or(""));
+    (ids.next(), ids.next())
+}
+
+/// Each `synonym: "text" SCOPE TYPE [xrefs]` of a frame as an annotation of `iri` under the
+/// property of its scope: one of the four of `oboInOwl`, or the property the scope names
+/// where it is not one of them (`synonym: "s" foo []`). One without a scope is a related
+/// synonym. Its type and its xrefs annotate the assertion.
+fn synonyms_to_owl(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, iri: &str, st: &Stanza) {
+    for c in st.clauses("synonym") {
+        let Some((text, after)) = parse_quoted(c.value.trim()) else { continue };
+        let (scope, kind) = scope_and_type(after);
+        let mut anns = dbxref_anns(b, after);
+        if let Some(kind) = kind {
+            anns.push(ann_iri(b, tag_prop(&format!("{OIO}hasSynonymType")), &property_iri(&kind)));
+        }
+        anns.extend(qualifier_anns(b, after));
+        anns.extend(quals_anns(b, &c.quals));
+        let scope = scope.as_deref().unwrap_or("RELATED");
+        match scope_property(scope) {
+            Some(name) => assert_ann_with(b, ont, iri, &format!("{OIO}{name}"), &text, anns),
+            // An id names a property here, as one does in a `property_value:`.
+            None => insert_annotated(
+                ont,
+                Component::AnnotationAssertion(AnnotationAssertion {
+                    subject: AnnotationSubject::IRI(b.iri(iri)),
+                    ann: ann(b, &property_iri(scope), &text),
+                }),
+                anns,
+            ),
+        }
     }
 }
 
@@ -2508,29 +2543,7 @@ fn frame_annotations_to_owl(
     // (e.g. alveolar macrophage's marker-set note alongside its morphology note),
     // and taking only the first would drop them on an obo→owl→obo trip.
     assert_clauses(b, ont, iri, st, "comment", RDFS_COMMENT);
-    for c in st.clauses("synonym") {
-        let syn = c.value.as_str();
-        let prop = synonym_property(syn);
-        if let Some((text, rest)) = parse_quoted(syn.trim()) {
-            // `synonym: "text" SCOPE [TYPEID] [xrefs]` — a synonym-type id may sit
-            // between the scope and the `[xref]` list; map it to a
-            // `hasSynonymType` annotation (matching the OBO→OWL mapping).
-            let mut anns = dbxref_anns(b, rest);
-            let before_brackets = rest.split('[').next().unwrap_or("");
-            let mut toks = clause_ids(before_brackets);
-            toks.next(); // skip the scope token (EXACT/NARROW/…)
-            if let Some(type_id) = toks.next() {
-                anns.push(ann_iri(
-                    b,
-                    tag_prop(&format!("{OIO}hasSynonymType")),
-                    &property_iri(&type_id),
-                ));
-            }
-            anns.extend(qualifier_anns(b, rest));
-            anns.extend(quals_anns(b, &c.quals));
-            assert_ann_with(b, ont, iri, &format!("{OIO}{prop}"), &text, anns);
-        }
-    }
+    synonyms_to_owl(b, ont, iri, st);
     xrefs_to_owl(b, ont, iri, st);
     frame_subsets(b, ont, iri, st);
     // `is_obsolete:` (possibly with a trailing `{source=…}` qualifier, which
@@ -2873,23 +2886,7 @@ fn typedef_to_owl(
             }
         }
     }
-    // Property synonyms map exactly as term synonyms do.
-    for c in st.clauses("synonym") {
-        let syn = c.value.as_str();
-        let prop = synonym_property(syn);
-        if let Some((text, rest)) = parse_quoted(syn.trim()) {
-            let mut anns = dbxref_anns(b, rest);
-            let before_brackets = rest.split('[').next().unwrap_or("");
-            let mut toks = clause_ids(before_brackets);
-            toks.next();
-            if let Some(type_id) = toks.next() {
-                anns.push(ann_iri(b, tag_prop(&format!("{OIO}hasSynonymType")), &property_iri(&type_id)));
-            }
-            anns.extend(qualifier_anns(b, rest));
-            anns.extend(quals_anns(b, &c.quals));
-            assert_ann_with(b, ont, &iri, &format!("{OIO}{prop}"), &text, anns);
-        }
-    }
+    synonyms_to_owl(b, ont, &iri, st);
     if metadata {
         assert_clauses(b, ont, &iri, st, "alt_id", &format!("{OIO}hasAlternativeId"));
         for tag in [

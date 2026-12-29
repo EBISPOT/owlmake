@@ -1,0 +1,2 @@
+MIR=true :: exit 2 :: Makefile:6: *** X is unset, and the mirrors are on.  Stop.
+env OTHER=1 :: exit 2 :: Makefile:6: *** X is unset, and the mirrors are on.  Stop.

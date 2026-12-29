@@ -1,0 +1,9 @@
+exit 0
+echo "b" > b.in
+echo "c" > c.in
+echo "p slow once" > p.txt
+cat b.in c.in >> p.txt
+cat p.txt > out.txt
+echo "q slow once" > q.txt
+cat b.in c.in >> q.txt
+rm c.in b.in

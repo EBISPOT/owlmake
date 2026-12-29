@@ -1,0 +1,4 @@
+exit 0
+make x.txt T="a "
+echo "[b ]" > x.txt
+cp x.txt out.txt

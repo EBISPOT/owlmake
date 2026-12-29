@@ -1,0 +1,2 @@
+object_id	predicate_id	subject_id	mapping_justification
+XA:11	skos:exactMatch	EX:1	semapv:LexicalMatching

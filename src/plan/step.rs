@@ -255,6 +255,9 @@ pub enum Op {
     /// own ontology, or under `merge` its input with the axioms added.
     Template {
         templates: Vec<String>,
+        /// `--external-template`: the table whose second row holds the template
+        /// strings of every table of `templates`, which have none themselves.
+        external_template: Option<String>,
         /// The input, keeping its IRIs, annotations and prefixes, with the
         /// generated axioms added, counts as changed whatever they add.
         merge: bool,
@@ -1452,9 +1455,10 @@ fn op_label(op: &Op) -> String {
             }
             format!("prefixes[{}]", bits.join(", "))
         }
-        Op::Template { templates, merge, collapse_import_closure, ancestors, force } => format!(
-            "template[×{}{}{}{}{}]",
+        Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => format!(
+            "template[×{}{}{}{}{}{}]",
             templates.len(),
+            if external_template.is_some() { ", external strings" } else { "" },
             if *merge { ", merge" } else { "" },
             if *collapse_import_closure { ", collapse imports" } else { "" },
             if *ancestors { ", ancestors" } else { "" },

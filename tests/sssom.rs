@@ -53,6 +53,168 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
     p
 }
 
+/// Each command of `sssom-commands` writes the bytes recorded for it. Those of
+/// `commands.tsv` are what sssom 0.4.22 writes: the columns of a set in the schema's order, whichever of the schema's they
+/// are; an inverted set's new columns behind its own, and a merged set's in the order the
+/// sets bring them; a merged set that is one of its own and not the first; and the
+/// prefixes a set uses and no others where mappings are removed or split.
+///
+/// A build that emulates an earlier release writes what the sssom of that release does: the
+/// namespaces `parse` gives the prefixes the lists of the releases differ in, the inverse
+/// of `rdfs:subClassOf`, and the header's characters outside ASCII.
+///
+/// `diff` has its rows in an order of its own, and they are compared sorted.
+#[test]
+fn the_set_commands_write_what_is_recorded_of_them() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-commands");
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap_or_else(|e| format!("{e}\n"));
+    let sorted = |text: String| {
+        let rows = text.rfind("\n# ").map_or(0, |i| i + 1 + text[i + 1..].find('\n').unwrap() + 1);
+        let (header, table) = text.split_at(rows);
+        let (columns, rows) = table.split_once('\n').unwrap_or((table, ""));
+        let mut rows: Vec<&str> = rows.lines().collect();
+        rows.sort_unstable();
+        format!("{header}{columns}\n{}\n", rows.join("\n"))
+    };
+    let releases: [(&str, &str, &[&str]); 3] = [
+        ("odk-1.7", "commands.tsv", &[]),
+        (
+            "odk-1.6.1",
+            "commands-odk-1.6.1.tsv",
+            &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"],
+        ),
+        ("odk-1.6", "commands-odk-1.6.tsv", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
+    ];
+    let commands = releases.iter().flat_map(|(release, list, emulated)| {
+        let lines: Vec<String> = read(&dir.join(list)).lines().map(str::to_string).collect();
+        lines.into_iter().map(move |line| (*release, *emulated, line))
+    });
+    let mut wrong = Vec::new();
+    for (release, emulated, line) in commands {
+        let (name, command) = line.split_once('\t').unwrap();
+        let split = name.starts_with("split-");
+        let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { ".tsv" }));
+        let _ = std::fs::remove_dir_all(&out);
+        let run = Command::new(BIN)
+            .args(emulated)
+            .arg("sssom")
+            .args(command.split(' '))
+            .arg(if split { "-d" } else { "-o" })
+            .arg(&out)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{release} {command}: {}", String::from_utf8_lossy(&run.stderr));
+        let recorded = dir.join(release);
+        let mut pairs = vec![(out.clone(), recorded.join(format!("{name}.tsv")))];
+        if split {
+            let files = |dir: &std::path::Path| {
+                let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().file_name()).collect();
+                names.sort();
+                names
+            };
+            assert_eq!(files(&out), files(&recorded.join(name)), "{command}: the files it writes");
+            pairs = files(&out).iter().map(|f| (out.join(f), recorded.join(name).join(f))).collect();
+        }
+        for (written, recorded) in pairs {
+            let texts = [&written, &recorded].map(|path| read(path));
+            let [ours, theirs] = if name.starts_with("diff-") { texts.map(sorted) } else { texts };
+            if ours != theirs {
+                wrong.push(format!("{release} {command}: compare {} and {}", recorded.display(), written.display()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A mapping whose prefix nobody declares is refused where mappings are removed, and a
+/// removed mapping is the one the other set has, not its negation.
+#[test]
+fn remove_refuses_an_undeclared_prefix_and_keeps_a_mapping_another_set_denies() {
+    let of = |rows: &str| {
+        format!(
+            "#curie_map:\n#  X: http://example.org/x_\n#  Y: http://example.org/y_\n\
+             subject_id\tpredicate_id\tobject_id\tpredicate_modifier\tmapping_justification\n{rows}"
+        )
+    };
+    let set = tmp("remove-from.sssom.tsv", &of("X:1\tskos:exactMatch\tY:1\t\tsemapv:LexicalMatching\n"));
+    let denied = tmp("remove-denied.sssom.tsv", &of("X:1\tskos:exactMatch\tY:1\tNot\tsemapv:LexicalMatching\n"));
+    let undeclared = tmp("remove-undeclared.sssom.tsv", &of("X:1\tskos:exactMatch\tW:1\t\tsemapv:LexicalMatching\n"));
+    let remove = |set: &std::path::Path| {
+        run(&["sssom", "remove", set.to_str().unwrap(), "--remove-map", denied.to_str().unwrap()], None)
+    };
+    let (out, err, code) = remove(&set);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("X:1\tskos:exactMatch\tY:1"), "{out}");
+    let (_, err, code) = remove(&undeclared);
+    assert_eq!(code, 1);
+    assert!(err.contains("undeclared prefix in CURIE: W"), "{err}");
+}
+
+/// Each file of a split set declares the prefixes its mappings use in any column, and those
+/// the header uses.
+#[test]
+fn a_split_set_declares_every_prefix_it_uses() {
+    let set = tmp(
+        "split-declares.sssom.tsv",
+        "#curie_map:\n#  X: http://example.org/x_\n#  Y: http://example.org/y_\n#  Z: http://example.org/z_\n\
+         #  orcid: https://orcid.org/\n#creator_id:\n#- orcid:1\n\
+         subject_id\tpredicate_id\tobject_id\tmapping_justification\tauthor_id\n\
+         X:1\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\torcid:2\n\
+         X:1\tskos:exactMatch\tZ:1\tsemapv:LexicalMatching\torcid:2\n",
+    );
+    let out = scratch::dir().join("sssom-split-declares");
+    let (_, err, code) = run(&["sssom", "split", set.to_str().unwrap(), "-d", out.to_str().unwrap()], None);
+    assert_eq!(code, 0, "{err}");
+    let part = std::fs::read_to_string(out.join("x_exactmatch_y.sssom.tsv")).unwrap();
+    assert!(part.contains("#   orcid: https://orcid.org/\n"), "{part}");
+    assert!(!part.contains("#   Z:"), "{part}");
+}
+
+/// `None` in a table is a cell without a value. The label of a node of a graph is what the
+/// graph says it is.
+#[test]
+fn a_null_marker_is_one_in_a_table_alone() {
+    let table = tmp(
+        "null-marker.sssom.tsv",
+        "subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\n\
+         X:1\tNone\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\n",
+    );
+    let graph = tmp(
+        "null-marker.json",
+        r#"{"graphs": [{"id": "g", "edges": [], "nodes": [{"id": "http://purl.obolibrary.org/obo/GO_1",
+            "lbl": "None", "meta": {"xrefs": [{"val": "HP:1"}]}}]}]}"#,
+    );
+    let (out, err, code) = run(&["sssom", "convert", table.to_str().unwrap()], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(!out.contains("None"), "{out}");
+    let (out, err, code) = run(&["sssom", "parse", graph.to_str().unwrap(), "-I", "obographs-json"], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("GO:1\tNone\t"), "{out}");
+}
+
+/// A cell holds a separator, a quotation mark or a line break in quotes, and is read back
+/// as it was; a quotation mark that nothing closes is text.
+#[test]
+fn a_quoted_cell_is_read_and_written() {
+    let set = tmp(
+        "quoted.sssom.tsv",
+        "subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\tcomment\n\
+         X:1\t\"tab\there\"\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\t\"two\nlines \"\"of\"\" it\"\n\
+         X:2\t\"open\tskos:exactMatch\tY:2\tsemapv:LexicalMatching\t\n",
+    );
+    let (json, err, code) = run(&["sssom", "convert", set.to_str().unwrap(), "-O", "json"], None);
+    assert_eq!(code, 0, "{err}");
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["mappings"][0]["subject_label"], "tab\there");
+    assert_eq!(json["mappings"][0]["comment"], "two\nlines \"of\" it");
+    assert_eq!(json["mappings"][1]["subject_label"], "\"open");
+    let (table, _, _) = run(&["sssom", "convert", set.to_str().unwrap()], None);
+    assert!(table.contains("X:1\t\"tab\there\"\t"), "{table}");
+    assert!(table.contains("\t\"two\nlines \"\"of\"\" it\"\n"), "{table}");
+    assert!(table.contains("X:2\t\"\"\"open\"\t"), "{table}");
+}
+
 #[test]
 fn convert_roundtrip_tsv() {
     let f = tmp("a.sssom.tsv", SAMPLE);
@@ -1165,4 +1327,153 @@ fn inject_keeps_template_text_that_is_not_ascii() {
     assert_eq!(code, 0, "inject failed: {err}");
     let text = std::fs::read_to_string(&out).unwrap();
     assert!(text.contains("\"stade de décès — xénope\""), "the template's own text changed:\n{text}");
+}
+
+/// The answers a file of `scripts/gen_sssom_plugin_fixture.sh` holds, each after a line
+/// `==> N <==`.
+fn recorded(name: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(fixtures().join(name)).unwrap();
+    text.split_inclusive('\n').fold(Vec::new(), |mut answers, line| {
+        match line.starts_with("==> ") {
+            true => answers.push(String::new()),
+            false => answers.last_mut().unwrap().push_str(line),
+        }
+        answers
+    })
+}
+
+fn fixtures() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-plugin")
+}
+
+/// The words of a line of options, where text in double quotes is one.
+fn words(line: &str) -> Vec<String> {
+    line.split('"')
+        .enumerate()
+        .flat_map(|(at, part)| match at % 2 {
+            0 => part.split_whitespace().map(str::to_string).collect(),
+            _ => vec![part.to_string()],
+        })
+        .collect()
+}
+
+/// Run `om` among the fixtures with `args` and `-o written`: what it writes there, or
+/// `refused` where it fails and says why.
+fn answer(args: &[String], option: &str, written: &std::path::Path) -> String {
+    let out = Command::new(BIN).current_dir(fixtures()).args(args).arg(option).arg(written).output().unwrap();
+    match out.status.success() {
+        true => std::fs::read_to_string(written).unwrap().trim_end_matches('\n').to_string() + "\n",
+        false => {
+            assert!(!out.stderr.is_empty(), "{args:?} fails and says nothing");
+            "refused\n".to_string()
+        }
+    }
+}
+
+/// Hold `om` to the recorded answers to each line of `NAME.txt`, which `made` gives for the
+/// number of a line and its text.
+fn holds_to(name: &str, made: impl Fn(usize, &str) -> String + Sync) {
+    let asked = std::fs::read_to_string(fixtures().join(format!("{name}.txt"))).unwrap();
+    let asked: Vec<&str> = asked.lines().collect();
+    let answers = recorded(&format!("{name}.out"));
+    assert_eq!(asked.len(), answers.len(), "{name}: an answer to each line");
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let wrong = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| loop {
+                let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(line) = asked.get(at) else { break };
+                let given = made(at, line);
+                if given != answers[at] {
+                    wrong.lock().unwrap().push(format!("{}: {line}\n--- recorded\n{}--- given\n{given}", at + 1, answers[at]));
+                }
+            });
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{name}: {} of {} differ\n{}", wrong.len(), asked.len(), wrong.join("\n"));
+}
+
+/// The filters, the actions, the placeholders and the variables of a ruleset, one ruleset
+/// to a line, on mappings of every kind of predicate.
+#[test]
+fn rules_make_what_the_plugin_makes_of_them() {
+    let prefixes = std::fs::read_to_string(fixtures().join("prefixes.rules")).unwrap();
+    let made = |at: usize, line: &str| {
+        let rules = tmp(&format!("line-{at}.rules"), &format!("{prefixes}{line}\n"));
+        let args = words("sssom:inject -i terms.ofn --sssom set.sssom.tsv --ruleset");
+        let args: Vec<String> = args.into_iter().chain([rules.to_str().unwrap().to_string()]).collect();
+        answer(&args, "-o", &tmp(&format!("rules-{at}.ofn"), ""))
+    };
+    let nothing = made(0, "subject==EX:9 -> stop();");
+    holds_to("rules", |at, line| match made(at, line) {
+        added if at == 0 || added == "refused\n" => added,
+        added => added.split_inclusive('\n').filter(|l| !nothing.split_inclusive('\n').any(|n| n == *l)).collect(),
+    });
+}
+
+#[test]
+fn inject_rename_and_xref_extract_take_every_option() {
+    let file = |name: &str, at: usize, start: &str| tmp(&format!("{name}-{at}.ofn"), start);
+    holds_to("inject", |at, line| {
+        answer(&words(&format!("sssom:inject {line}")), "-o", &file("inject", at, ""))
+    });
+    holds_to("rename", |at, line| {
+        answer(&words(&format!("sssom:rename -i renamed.ofn {line}")), "-o", &file("rename", at, ""))
+    });
+    let old = std::fs::read_to_string(fixtures().join("old.sssom.tsv")).unwrap();
+    holds_to("xref-extract", |at, line| {
+        let args = words(&format!("sssom:xref-extract -i xrefs.ofn {line}"));
+        answer(&args, "--mapping-file", &file("xref-extract", at, &old))
+    });
+}
+
+/// Where the plugin loses what a ruleset or a set says, `om` keeps it, and what neither can
+/// read is refused by name.
+#[test]
+fn a_ruleset_loses_nothing_it_says() {
+    let prefixes = std::fs::read_to_string(fixtures().join("prefixes.rules")).unwrap();
+    let inject = |name: &str, rules: &str, options: &str| {
+        let rules = tmp(&format!("{name}.rules"), &format!("{prefixes}{rules}\n"));
+        let written = tmp(&format!("{name}-said.ofn"), "");
+        let args = words(&format!("sssom:inject -i terms.ofn --sssom set.sssom.tsv {options} --ruleset"));
+        let out = Command::new(BIN).current_dir(fixtures()).args(args).arg(rules).arg("-o").arg(&written).output();
+        let out = out.unwrap();
+        (std::fs::read_to_string(&written).unwrap(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    for (rules, made) in [
+        // A number is compared by its value,
+        ("confidence==0.50 -> annotate(%{subject_id}, OIO:p, \"half\");", "OIO:p <http://x.org/EX_2> \"half\""),
+        // and one that is there needs no default.
+        ("subject==EX:2 -> annotate(%{subject_id}, OIO:p, \"%{confidence|default(none)}\");", "OIO:p <http://x.org/EX_2> \"0.5\""),
+        // A datatype may be named by a CURIE,
+        ("subject==EX:1 -> annotate(%{subject_id}, OIO:p, \"5\", /type=\"xsd:integer\");", "OIO:p <http://x.org/EX_1> \"5\"^^xsd:integer"),
+        // and the text a variable is given may have placeholders.
+        ("set_var(\"V\", \"of %{subject_id|short}\"); subject==EX:1 -> annotate(%{subject_id}, OIO:p, \"%{V}\");", "OIO:p <http://x.org/EX_1> \"of EX:1\""),
+        ("subject==EX:1 { subject==* -> set_var(\"V\", \"b\"); subject==* -> annotate(%{subject_id}, OIO:p, \"%{V}\"); }", "OIO:p <http://x.org/EX_1> \"b\""),
+    ] {
+        let (written, said) = inject("said", rules, "");
+        let made = made.replace("OIO:", "oio:");
+        assert!(written.contains(&made), "{rules}\n{said}\n{written}");
+    }
+    for (rules, options, why) in [
+        ("subject==ZZ:1 -> stop();", "", "`ZZ:1`: the prefix `ZZ` is not declared"),
+        ("subject==EX:1 stop();", "", "`subject==EX:1 stop()` is no rule"),
+        ("subject_id==EX:1 -> stop();", "", "a filter cannot compare `subject_id`"),
+        ("nearly(%{subject_id}) -> stop();", "", "owlmake has no filter `nearly(%{subject_id})`"),
+        ("subject==EX:1 -> annotate(%{subject_id}, OIO:p, \"%{hash}\");", "", "owlmake does not compute `hash`"),
+        ("subject==EX:1 -> stop();", "--only-subject EX:", "sssom:inject has no option `--only-subject`"),
+        ("subject==EX:1 -> stop();", "--only-subject-in EX", "--only-subject-in"),
+    ] {
+        let (written, said) = inject("refused", rules, options);
+        assert!(written.is_empty() && said.contains(why), "{rules} {options}\n{said}");
+    }
+    let undeclared = tmp(
+        "undeclared.sssom.tsv",
+        "#mapping_set_id: http://x.org/set\n#license: http://x.org/l\n\
+         subject_id\tpredicate_id\tobject_id\tmapping_justification\nQQ:1\tskos:exactMatch\tQQ:2\tsemapv:LexicalMatching\n",
+    );
+    let (_, said, code) = run(&["sssom:inject", "--create", "--hasdbxref", "-s", undeclared.to_str().unwrap()], None);
+    assert!(code != 0 && said.contains("prefixes that are not declared: QQ"), "{said}");
 }

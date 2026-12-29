@@ -1,0 +1,24 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  orcid: https://orcid.org/
+#  Z: http://example.org/z_
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#license: https://example.org/lic
+#mapping_set_id: https://example.org/p
+#creator_id:
+#- orcid:1
+#- orcid:2
+#mapping_set_title: The P set
+#mapping_tool: tool one
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	mapping_justification	confidence	comment	author_id	subject_source
+X:2	two	skos:broadMatch		Y:2	semapv:LexicalMatching	0.5		orcid:3	Z:s
+X:1	one	skos:exactMatch		Y:1	semapv:ManualMappingCuration	0.9	why	orcid:3|orcid:4	Z:s
+X:3	three	skos:exactMatch	Not	Y:3	semapv:ManualMappingCuration			orcid:3	Z:s
+Y:4	four	skos:narrowMatch		X:4	semapv:LexicalMatching	0.7			
+X:5	five	rdfs:subClassOf		Y:5	semapv:LexicalMatching	0.7			
+X:6	six	owl:equivalentClass		Y:6	semapv:LexicalMatching	0.7			
+X:7	seven	oboInOwl:hasDbXref		Y:7	semapv:LexicalMatching	0.7			
+X:8	eight	rdfs:seeAlso		Y:8	semapv:LexicalMatching	0.7			
+X:9	nine	skos:relatedMatch		Y:9	semapv:LexicalMatching	0.7			
+X:9	nine	skos:closeMatch		X:10	semapv:LexicalMatching	0.7			

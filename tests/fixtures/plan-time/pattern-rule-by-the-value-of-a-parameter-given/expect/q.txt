@@ -1,0 +1,2 @@
+q fast twice
+a

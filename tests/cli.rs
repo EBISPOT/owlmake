@@ -3720,7 +3720,7 @@ fn check_align_reports_unaligned_classes() {
 
 /// `sssom:inject --create --direct` — a mapping set exported as an ontology, in
 /// the recipe ODK builds a mappings component with. The expected files are what
-/// ROBOT 1.9.7 with the sssom plugin (1.10.0) writes for the same command: one set
+/// ROBOT 1.9.11 with the sssom plugin (1.13.5) writes for the same command: one set
 /// read as SSSOM 1.0, where `predicate_type` is not a slot and decides nothing,
 /// and one declaring 1.1, with every enumerated value and propagated set slots.
 #[test]
@@ -6602,6 +6602,101 @@ fn an_id_and_a_tag_of_one_name_have_one_address_in_obo() {
 #[test]
 fn an_escape_in_a_quoted_obo_text_is_the_character_it_stands_for() {
     assert_fixture_writes("obo-escapes", &[("convert", "quoted.obo", "quoted.robot.ofn")]);
+}
+
+/// A synonym with a scope of its own states its text under the property the scope names,
+/// as a `property_value:` would: a name of the document, the property of a `[Typedef]`, an
+/// id with a prefix or an IRI. Its type and xrefs annotate that, and the name counts among
+/// the ones that decide what a bare name stands for. As ROBOT 1.9.10 converts
+/// `obo-synonym-scopes`.
+#[test]
+fn a_synonym_scope_that_is_none_of_the_four_names_a_property() {
+    assert_fixture_writes(
+        "obo-synonym-scopes",
+        &[("convert", "scopes.obo", "scopes.robot.ofn"), ("convert", "names.obo", "names.robot.ofn")],
+    );
+}
+
+/// `template --external-template` has the row of template strings for every `--template`,
+/// whose tables hold a header and data, as ROBOT 1.9.10 builds `external-template`. Of
+/// several, the first is read; one with another header, or with nothing below it, fails.
+/// A build does as the command does.
+#[test]
+fn an_external_template_has_the_template_strings_of_every_table() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/external-template");
+    let recorded = std::fs::read_to_string(dir.join("both.robot.ofn")).unwrap();
+    let out = tmp("external-template.ofn");
+    let template = |external: &[&str]| {
+        let _ = std::fs::remove_file(&out);
+        let mut command = bin();
+        command.current_dir(&dir).args(["template", "-t", "animals.csv", "--template", "plants.csv"]);
+        for table in external {
+            command.args(["-E", table]);
+        }
+        let run = command.arg("-o").arg(&out).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    for external in [&["strings.csv"][..], &["strings.csv", "narrow.csv"]] {
+        let (made, said) = template(external);
+        assert!(made, "{external:?}: {said}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded, "{external:?}");
+    }
+    for (external, reason) in [("narrow.csv", "MISMATCHED ROBOT HEADER"), ("header.csv", "MISSING ROBOT HEADER")] {
+        let (made, said) = template(&[external]);
+        assert!(!made && said.contains(reason), "{external}: {said}");
+        assert!(!out.exists(), "{external}");
+    }
+
+    let build = tmp("external-template-build");
+    let _ = std::fs::remove_dir_all(&build);
+    std::fs::create_dir_all(&build).unwrap();
+    for file in ["animals.csv", "plants.csv", "strings.csv"] {
+        std::fs::copy(dir.join(file), build.join(file)).unwrap();
+    }
+    std::fs::write(
+        build.join("Makefile"),
+        "x.ofn: animals.csv plants.csv strings.csv\n\
+         \trobot template -t animals.csv -t plants.csv --external-template strings.csv -o $@\n",
+    )
+    .unwrap();
+    let make = |args: &[&str]| {
+        let run = bin().arg("make").args(args).arg("-C").arg(&build).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+    };
+    make(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(build.join("Makefile")).unwrap();
+    make(&["x.ofn"]);
+    assert_eq!(std::fs::read_to_string(build.join("x.ofn")).unwrap(), recorded, "built from the plan alone");
+    let _ = std::fs::remove_dir_all(&build);
+}
+
+/// `$(EXTENDED_PREFIX_MAP)` is the prefix map in the image of the release a build emulates,
+/// wherever that image has it, and the last one's where the build emulates none.
+#[test]
+fn a_build_copies_the_prefix_map_of_the_release_it_emulates() {
+    use owlmake::sssom::release::Release;
+    let dir = tmp("prefix-map-of-a-release");
+    let cases = [
+        ("odk-1.6", "emulate_odk_version: 1.6.0\n", Release::V1_6_0),
+        ("odk-1.6", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
+        ("odk-1.6", "", Release::V1_7),
+        ("odk-1.7", "emulate_odk_version: 1.7.0\n", Release::V1_7),
+        ("odk-1.7", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
+        ("odk-1.7", "", Release::V1_7),
+    ];
+    for (standard_build, emulates, release) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tmp")).unwrap();
+        std::fs::write(dir.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n").unwrap();
+        let file = format!("id: tiny\nedit_format: obo\nstandard_build: {standard_build}\n{emulates}");
+        std::fs::write(dir.join("owlmake.yaml"), &file).unwrap();
+        let run = bin().args(["make", "tmp/obo.epm.json", "-C"]).arg(&dir).output().unwrap();
+        assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+        let copied = std::fs::read_to_string(dir.join("tmp/obo.epm.json")).unwrap();
+        // Compared, not printed: a map has two thousand prefixes.
+        assert!(copied == release.image_prefix_map(), "{file}: not the map of {release:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The datatype of an OBO `property_value:` is one of OWL 2's datatype map, given as
@@ -14726,22 +14821,64 @@ PREFIX o: <http://other.org/>
     }
 }
 
+/// Which terms of two sides of a query join. A side that is looked up in the graph finds
+/// the literals of a number's value and a language tag in any letters, and has the term it
+/// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
+/// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
+/// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
+#[test]
+fn query_joins_terms_by_value_only_where_it_looks_one_up() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-joins");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
+    let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
+    assert_eq!(answers.len(), queries.lines().count());
+    let ask = |at: usize, query: &str| -> Option<String> {
+        let (asked, written) = (tmp(&format!("join-{at}.rq")), tmp(&format!("join-{at}.tsv")));
+        std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
+        let mut om = bin();
+        om.args(["query", "-i"]).arg(fixtures.join("values.ttl")).arg("--query").args([&asked, &written]);
+        let out = om.output().unwrap();
+        assert!(out.status.success(), "{query}\n{}", String::from_utf8_lossy(&out.stderr));
+        let given = std::fs::read_to_string(&written).unwrap();
+        // The solutions in the order of their text, below their header.
+        let mut lines: Vec<&str> = given.lines().collect();
+        if let Some(solutions) = lines.get_mut(1..) {
+            solutions.sort_unstable();
+        }
+        let given: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        (given != answers[at]).then(|| format!("{}: {query}\n--- recorded\n{}--- given\n{given}", at + 1, answers[at]))
+    };
+    let asked: Vec<(usize, &str)> = queries.lines().enumerate().collect();
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let ask = &ask;
+        let parts: Vec<_> = asked
+            .chunks(asked.len().div_ceil(4))
+            .map(|part| scope.spawn(move || part.iter().filter_map(|&(at, q)| ask(at, q)).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} differ\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
 /// grouping hash table hands them back in: by the slot of the key's hash, and
 /// within a slot in the order the groups were first reached in, whatever the key
-/// is. The groups a `HAVING` leaves out count towards the table's size, and
+/// is, or that of a tree over their hashes where many share it (`crowded-slots`). The
+/// groups a `HAVING` leaves out count towards the table's size, and
 /// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. A key without a
 /// name is hashed under the one the query numbers it by, and a subquery's groups
 /// come out of a table of their own, wherever the subquery stands. A subquery that
 /// does not group (`plain-subquery…`) is asked for each solution before it, a filter
 /// on what it shows tried inside it, and a `DISTINCT` one gives each solution once. The
-/// expected files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT
-/// 1.9.11's, the same three times over.
+/// expected files are ROBOT 1.9.10's (ODK v1.6.1), and from `large-integers` on and of
+/// `crowded-slots` ROBOT 1.9.11's, the same three times over.
 #[test]
 fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
     for name in [
         "types",
+        "crowded-slots",
         "parents",
         "joined",
         "of-classes",
@@ -19880,5 +20017,5 @@ fn subset_answers_a_query_by_the_names_it_has() {
             Err(_) => assert!(!out.status.success() && said.contains("Error: subset --query"), "{options}: {said}"),
         }
     }
-    assert_eq!(answered, 12);
+    assert_eq!(answered, 14);
 }

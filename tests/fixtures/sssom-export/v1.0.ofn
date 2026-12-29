@@ -19,6 +19,9 @@ Annotation(owl:versionInfo "1.2")
 
 Declaration(Class(<http://example.org/EX_6>))
 Declaration(Class(<http://example.org/OT_6>))
+Declaration(AnnotationProperty(<http://example.org/EX_ap>))
+Declaration(AnnotationProperty(<http://example.org/EX_rel>))
+Declaration(AnnotationProperty(<http://example.org/EX_unknown>))
 Declaration(AnnotationProperty(<http://purl.org/dc/terms/created>))
 Declaration(AnnotationProperty(<http://purl.org/dc/terms/creator>))
 Declaration(AnnotationProperty(<http://purl.org/dc/terms/license>))
@@ -46,4 +49,7 @@ SubClassOf(Annotation(sssom:confidence "0.123456789"^^xsd:double) Annotation(sss
 
 AnnotationAssertion(Annotation(<http://purl.org/dc/terms/created> "2025-12-31"^^xsd:date) Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0000-0000-0000-0001>) Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0000-0000-0000-0002>) Annotation(rdfs:seeAlso "http://see.org/a"^^xsd:anyURI) Annotation(rdfs:seeAlso "http://see.org/b"^^xsd:anyURI) Annotation(sssom:confidence "1.0"^^xsd:double) Annotation(sssom:mapping_justification <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(sssom:mapping_source <http://example.org/EX_src>) Annotation(sssom:similarity_score "0.75"^^xsd:double) Annotation(sssom:subject_label "one") Annotation(sssom:subject_source <http://example.org/EX_src>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://example.org/EX_1> <http://example.org/OT_1>)
 AnnotationAssertion(Annotation(sssom:confidence "0.5"^^xsd:double) Annotation(sssom:mapping_justification <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(sssom:similarity_score "1.0E-9"^^xsd:double) Annotation(sssom:subject_label "two") Annotation(sssom:subject_source <http://example.org/EX_src>) <http://www.w3.org/2004/02/skos/core#narrowMatch> <http://example.org/EX_2> <http://example.org/OT_2>)
+AnnotationAssertion(Annotation(sssom:mapping_justification <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(sssom:subject_label "three") Annotation(sssom:subject_source <http://example.org/EX_src>) <http://example.org/EX_rel> <http://example.org/EX_3> <http://example.org/OT_3>)
+AnnotationAssertion(Annotation(sssom:mapping_justification <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(sssom:subject_label "four") Annotation(sssom:subject_source <http://example.org/EX_src>) <http://example.org/EX_ap> <http://example.org/EX_4> <http://example.org/OT_4>)
+AnnotationAssertion(Annotation(sssom:mapping_justification <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(sssom:subject_label "five") Annotation(sssom:subject_source <http://example.org/EX_src>) <http://example.org/EX_unknown> <http://example.org/EX_5> <http://example.org/OT_5>)
 )

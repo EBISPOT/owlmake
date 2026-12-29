@@ -1,0 +1,20 @@
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://w3id.org/sssom/license/unspecified
+# mapping_set_id: https://w3id.org/sssom/mappings/owlmake
+# mapping_set_title: no id
+# mapping_tool: T
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
+X:3	ex:foo	Y:3	semapv:LexicalMatching
+Y:2	skos:exactMatch	X:2	semapv:LexicalMatching
+Y:1	skos:closeMatch	X:1	semapv:MappingInversion
+Y:3	ex:bar	X:3	semapv:MappingInversion
+X:2	skos:closeMatch	Y:2	semapv:MappingInversion
