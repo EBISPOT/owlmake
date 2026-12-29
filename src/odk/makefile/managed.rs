@@ -50,6 +50,14 @@ pub(super) struct Managing {
     pub(super) read: std::collections::BTreeSet<String>,
 }
 
+/// What a generated configuration says of [`ABOUT_THE_FILE`]: the recipe it has for each,
+/// and the variables those may read.
+pub(in crate::odk) struct AboutTheFile {
+    recipes: std::collections::BTreeMap<String, Vec<String>>,
+    variables: std::collections::BTreeMap<String, Variable>,
+    exported: std::collections::BTreeSet<String>,
+}
+
 impl MakeModel {
     /// Read what `read` does as the lines of `text`, a file of the configuration.
     pub(super) fn reading_text<T>(&mut self, text: &str, read: impl FnOnce(&mut MakeModel) -> T) -> T {
@@ -86,25 +94,32 @@ impl MakeModel {
         }
     }
 
-    /// Take from `generated`, the generated configuration read without the repository's
-    /// own rules, what those rules leave to it of the targets [`ABOUT_THE_FILE`]: the
-    /// recipe of one they only add to, and the text a recipe prints from its environment
-    /// (`help: ; @echo "$$data"`).
-    pub(in crate::odk) fn complete_from(&mut self, generated: &MakeModel) {
+    /// What this configuration, a generated one read without the repository's own rules, says
+    /// of the targets [`ABOUT_THE_FILE`].
+    pub(in crate::odk) fn about_the_file(self) -> AboutTheFile {
+        let exported = self.exports.iter().filter(|(_, exported)| **exported).map(|(name, _)| name.clone()).collect();
+        let recipes = self.managing.set_aside.into_iter().map(|(target, rule)| (target, rule.recipe)).collect();
+        AboutTheFile { recipes, variables: self.vars.into_iter().collect(), exported }
+    }
+
+    /// Take from `generated` what the repository's own rules leave to it of the targets
+    /// [`ABOUT_THE_FILE`]: the recipe of one they only add to, and the text a recipe prints
+    /// from its environment (`help: ; @echo "$$data"`).
+    pub(in crate::odk) fn complete_from(&mut self, generated: &AboutTheFile) {
         for target in self.managing.own.clone() {
             let Some(own) = self.rules.get(&target) else { continue };
             if own.recipe.is_empty() {
-                if let Some(rule) = generated.managing.set_aside.get(&target) {
-                    let joined = Rule { recipe: rule.recipe.clone(), ..own.clone() };
+                if let Some(recipe) = generated.recipes.get(&target) {
+                    let joined = Rule { recipe: recipe.clone(), ..own.clone() };
                     self.rules.insert(target.clone(), joined);
                 }
             }
             let mut lines = self.rules.get(&target).map(|rule| rule.recipe.clone()).unwrap_or_default();
             while let Some(line) = lines.pop() {
-                let exports = |name: &String| generated.exports.get(name) == Some(&true);
-                let printed: Vec<String> = environment_references(&line).into_iter().filter(exports).collect();
+                let printed: Vec<String> =
+                    environment_references(&line).into_iter().filter(|name| generated.exported.contains(name)).collect();
                 for name in read_in(&line).into_iter().chain(printed.iter().cloned()) {
-                    let Some(variable) = generated.vars.get(&name).filter(|_| !self.vars.contains_key(&name)) else { continue };
+                    let Some(variable) = generated.variables.get(&name).filter(|_| !self.vars.contains_key(&name)) else { continue };
                     lines.push(variable.value.clone());
                     self.vars.insert(name, variable.clone());
                 }

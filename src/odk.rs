@@ -175,7 +175,7 @@ pub struct OdkRepo {
     /// rule for each is read from that file in place of the built-in one,
     /// before the rules the repository wrote in its `<id>.Makefile`. Empty
     /// for any other repository. See [`OdkRepo::plan_file`].
-    pub changed_in_generated: Vec<String>,
+    changed_in_generated: FromGenerated,
     /// The variables bound before the rules were built — the ones a plan file
     /// states, and the edit file it names — kept so the same configuration can
     /// be resolved again under another value of a switch (see
@@ -344,7 +344,7 @@ fn configuration_under(
         None => makefile::MakeModel::with_flags(dir, seeded, under),
     };
     match own {
-        OwnRules::File(changed) => {
+        OwnRules::File(FromGenerated { changed, about_the_file }) => {
             // The rules the repository changed in its generated build file, as
             // that file states them under this resolution's switches. Where it
             // has no rule for a target here, the target has none either.
@@ -366,7 +366,11 @@ fn configuration_under(
                     make.overlay_file(&own_rules)?;
                 }
                 if make.has_its_own_about_the_file() && dir.join("Makefile").exists() {
-                    make.complete_from(&generated()?);
+                    // No switch says anything of it, so one reading serves them all.
+                    if about_the_file.get().is_none() {
+                        let _ = about_the_file.set(generated()?.about_the_file());
+                    }
+                    about_the_file.get().into_iter().for_each(|generated| make.complete_from(generated));
                 }
             }
         }
@@ -513,13 +517,23 @@ fn configuration_under(
     Ok(make)
 }
 
+/// What the build file generated for a repository gives the build beside the built-in rules.
+#[derive(Clone, Default)]
+struct FromGenerated {
+    /// The targets whose rules the repository changed in it, or added to it.
+    changed: Vec<String>,
+    /// What it says about itself, read once where the repository has a rule of its own for
+    /// one of the targets it says that by.
+    about_the_file: std::sync::Arc<std::sync::OnceLock<makefile::managed::AboutTheFile>>,
+}
+
 /// Where the rules a repository wrote itself come from.
 #[derive(Clone, Copy)]
 enum OwnRules<'a> {
     /// Its `<id>.Makefile`, after the rules of the targets named here, which
     /// it changed in the build file generated for its configuration or added
     /// to it.
-    File(&'a [String]),
+    File(&'a FromGenerated),
     /// What its `owlmake.yaml` states: its targets and phony names, the values
     /// of its own switches, and which of its targets are intermediates.
     Stated(&'a OwlmakeSpec),
@@ -551,6 +565,7 @@ impl OdkRepo {
     /// rule for each of `changed` read from the repository's generated build
     /// file ([`OdkRepo::changed_in_generated`]).
     fn load_builtin(path: &Path, changed: Vec<String>) -> Result<OdkRepo> {
+        let changed = FromGenerated { changed, about_the_file: Default::default() };
         let dir = resolve_ontology_dir(path)?;
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
@@ -659,7 +674,7 @@ impl OdkRepo {
                     assumed: Vec::new(),
                     spec: None,
                     builtin: None,
-                    changed_in_generated: Vec::new(),
+                    changed_in_generated: Default::default(),
                 });
             }
             // No edit file either: a non-ODK repo that just ships its ontology as
@@ -699,7 +714,7 @@ impl OdkRepo {
                     assumed: Vec::new(),
                     spec: None,
                     builtin: None,
-                    changed_in_generated: Vec::new(),
+                    changed_in_generated: Default::default(),
                 });
             }
             bail!(
@@ -767,7 +782,7 @@ impl OdkRepo {
             assumed,
             spec: None,
             builtin: None,
-            changed_in_generated: Vec::new(),
+            changed_in_generated: Default::default(),
         };
         // A switch left to the run is one of the engines' where the build has any.
         if repo.make.tests_a_switch_of_the_run() && planner::makes_with_an_engine(&repo) {
@@ -880,7 +895,7 @@ impl OdkRepo {
             assumed: Vec::new(),
             spec: Some(spec),
             builtin: config,
-            changed_in_generated: Vec::new(),
+            changed_in_generated: Default::default(),
         })
     }
 

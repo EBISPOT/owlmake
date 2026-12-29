@@ -22,7 +22,7 @@ use crate::plan::step::{Assigned, Beside, Message, Step, HELD_CLOSE, HELD_OPEN};
 
 pub(super) mod build_files;
 mod functions;
-mod managed;
+pub(super) mod managed;
 mod own_defaults;
 
 /// A variable a text of a configuration refers to ([`references`]).
