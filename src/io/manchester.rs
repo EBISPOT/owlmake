@@ -86,9 +86,11 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let (ont, prefixes): (crate::identity::Stated, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(with_bare_classes_apart(&turned).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
-    let mut ont = give_bare_classes(ont.into_ontology(), &prefixes)?;
+    let (ont, stated_order) = ont.into_parts();
+    let mut ont = give_bare_classes(ont, &prefixes)?;
     undeclare(&mut ont, &framed, &text, &prefixes);
     let mut model = Model::from_parts(normalise(ont), prefixes);
+    model.stated_order = stated_order;
     // The document's `Prefix:` declarations are its format prefixes, which a
     // write in another format carries over.
     model.rdf_prefixes = declared(&model.prefixes);

@@ -7482,6 +7482,53 @@ fn a_node_of_either_side_of_an_axiom_keeps_its_number() {
     assert_written_in_order("robot", "nodes-of-either-side.ttl", &["owl", "ttl"]);
 }
 
+/// Two axioms that differ only in what their annotations are annotated with are two axioms,
+/// in every syntax and of every kind, written as the document states them; a rename leaves
+/// them so. ROBOT 1.9.11 does that in functional syntax and OWL/XML while an ontology has no
+/// more than three axioms of a kind. In RDF/XML, Turtle and Manchester syntax it writes the
+/// first and loses the others, so what is compared there is the document with those alone.
+#[test]
+fn axioms_that_differ_in_what_their_annotations_are_annotated_with_are_all_written() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
+    // The axioms annotated with `ex:s "a"`. Manchester syntax has no annotation for some.
+    let twins = |document: &str, format: &str| {
+        let unannotated = |line: &&str| format == "omn" && line.starts_with("SubAnnotationPropertyOf");
+        document.lines().filter(|line| line.contains("ex:s \"a\"") && !unannotated(line)).count()
+    };
+    for name in ["twins-named", "twins-anonymous", "twins-general"] {
+        let input = format!("{name}.ofn");
+        assert_written_in_order("robot", &input, &["ofn", "owx"]);
+        for format in ["owl", "ttl", "omn"] {
+            let first = format!("{name}-first.ofn");
+            let written = written_in(&dir, &["convert", "-i", &first], &format!("{name}-first.{format}")).unwrap();
+            assert_eq!(written, read(&format!("robot/{name}.{format}")), "{first}: {format}");
+            // Nor for an axiom between two expressions.
+            if format == "omn" && name == "twins-general" {
+                continue;
+            }
+            let whole = tmp(&format!("{name}-whole.{format}"));
+            let run = bin().arg("convert").arg("-i").arg(dir.join(&input)).arg("-o").arg(&whole).output().unwrap();
+            assert!(run.status.success(), "{name}: {format}: {}", String::from_utf8_lossy(&run.stderr));
+            let whole = whole.to_str().unwrap();
+            let back = written_in(&dir, &["convert", "-i", whole], &format!("{name}-{format}-back.ofn")).unwrap();
+            let back = back.replace("<http://example.org/t#s>", "ex:s");
+            assert_eq!(twins(&back, format), twins(&read(&input), format), "{name}: {format}");
+        }
+    }
+    let rename = ["rename", "-i", "twins-named.ofn", "--mapping", "http://example.org/t#A1", "http://example.org/t#Z1"];
+    assert_eq!(written_in(&dir, &rename, "twins-renamed.ofn").unwrap(), read("robot/twins-named.renamed.ofn"));
+}
+
+/// An axiom keeps each of two annotations that differ only in what they are annotated with,
+/// and states what they say of it once in RDF. The annotations of an entity's declarations
+/// are one set in Manchester syntax.
+#[test]
+fn an_axiom_keeps_annotations_that_differ_in_what_they_are_annotated_with() {
+    assert_written_in_order("robot", "annotations-of-one-text.ofn", &["ofn", "owx", "owl", "ttl"]);
+    assert_written_in_order("robot", "annotated-declarations.ofn", &["omn"]);
+}
+
 /// An individual's edges to those it is the same as are in the order in which its graph
 /// states them, and one that two samenesses state is stated once, its object named or
 /// anonymous. A graph that reaches the anonymous member of another individual's sameness

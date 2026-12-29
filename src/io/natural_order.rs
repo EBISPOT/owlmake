@@ -378,12 +378,16 @@ impl NaturalOrder {
         iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref()).then_with(|| self.annotation_value(&a.av, &b.av))
     }
 
-    /// A set of annotations, sorted.
+    /// A set of annotations, sorted. Two that differ only in what they are annotated with
+    /// are equal in the order, and both are in the set.
     pub fn sorted_annotations<'a>(
         &self,
         anns: impl IntoIterator<Item = &'a Annotation<RcStr>>,
     ) -> Vec<&'a Annotation<RcStr>> {
-        sorted_set(anns, |a, b| self.annotation(a, b))
+        let mut sorted: Vec<&Annotation<RcStr>> = anns.into_iter().collect();
+        sorted.sort_by(|a, b| self.annotation(a, b));
+        sorted.dedup_by(|a, b| self.annotation(a, b) == Ordering::Equal && a.ann == b.ann);
+        sorted
     }
 
     fn iarg(&self, a: &IArgument<RcStr>, b: &IArgument<RcStr>) -> Ordering {

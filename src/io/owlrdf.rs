@@ -26,6 +26,7 @@ use horned_owl::model::{
 use crate::io::entities::Kind;
 use crate::io::natural_order::length_then_text;
 use crate::io::obo::ncname_suffix_index;
+use crate::io::stated_order::StatedOrder;
 use crate::model::Model;
 use crate::owlapi_hash::{is_ncname_char, is_ncname_start};
 
@@ -1064,7 +1065,7 @@ fn build_anon_doc<'m>(
     };
     doc.by_gid = doc.ids.iter().map(|(x, n)| (format!("genid{n}"), x.clone())).collect();
     let mut by_key: HashMap<u64, &AnnotatedComponent<RcStr>> = HashMap::new();
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         if names_anonymous(&ac.component) {
             by_key.insert(axiom_identity(ac), ac);
         }
@@ -1312,7 +1313,7 @@ fn build_anon_doc<'m>(
     }
     // The axioms naming an anonymous individual as the object of a statement
     // about a named subject, in the subject's graph.
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         if !names_anonymous(&ac.component) || g.is_reachable(axiom_identity(ac)) {
             continue;
         }
@@ -1686,7 +1687,7 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
     // bucket order, not the ascending order a sorted sweep gives. Each entry is
     // (entity-type prime for the hash, IRI).
     let mut sig_ents: BTreeSet<(u32, String)> = BTreeSet::new();
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         match &ac.component {
             Component::ObjectPropertyAssertion(opa) => {
                 let op = match &opa.ope {
@@ -1969,7 +1970,7 @@ fn write_header_and_ontology<W: Write>(
     let mut ont_anns: Vec<(String, AnnotationValue<RcStr>)> = Vec::new();
     // Whether an annotation of the ontology is itself annotated.
     let mut annotated = false;
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         match &ac.component {
             Component::OntologyID(id) => {
                 if let Some(i) = &id.iri {
@@ -2300,11 +2301,7 @@ fn render_reification(
         esc_attr(prop)
     ));
     s.push_str(&render_target(av));
-    let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = nested.iter().collect();
-    ns.sort_by(|a, b| ann_key(&a.0, &a.1).cmp(&ann_key(&b.0, &b.1)));
-    for (p, a) in ns {
-        s.push_str(&render_ann(p, a, prefixes));
-    }
+    s.push_str(&annotation_statements(nested, prefixes));
     s.push_str("    </owl:Axiom>\n");
     s
 }
@@ -2323,11 +2320,7 @@ fn edge_reif(
     s.push_str(&format!("        <owl:annotatedSource rdf:resource=\"{}\"/>\n", esc_attr(subj)));
     s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{prop}\"/>\n"));
     s.push_str(target);
-    let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = anns.iter().collect();
-    ns.sort_by(|a, b| ann_key(&a.0, &a.1).cmp(&ann_key(&b.0, &b.1)));
-    for (p, av) in ns {
-        s.push_str(&render_ann(p, av, prefixes));
-    }
+    s.push_str(&annotation_statements(anns, prefixes));
     s.push_str("    </owl:Axiom>\n");
     s
 }
@@ -2618,17 +2611,14 @@ fn annotation_nodes(
             continue;
         }
         let Some(id) = ids.next() else { return };
-        let mut own: Vec<(String, AnnotationValue<RcStr>)> =
+        let own: Vec<(String, AnnotationValue<RcStr>)> =
             a.ann.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
-        own.sort_by(cmp_ann);
         let mut node = format!(
             "    <owl:Annotation>\n{source}        <owl:annotatedProperty rdf:resource=\"{}\"/>\n{}",
             esc_attr(a.ap.0.as_ref()),
             render_target(&a.av)
         );
-        for (p, av) in &own {
-            node.push_str(&render_ann(p, av, prefixes));
-        }
+        node.push_str(&annotation_statements(&own, prefixes));
         node.push_str(more);
         node.push_str("    </owl:Annotation>\n");
         if a.ann.iter().any(|x| !x.ann.is_empty()) {
@@ -3048,11 +3038,7 @@ impl Chain<'_> {
         s.push_str(&slot("annotatedSource", i));
         s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{}\"/>\n", self.pred));
         s.push_str(&slot("annotatedTarget", i + 1));
-        let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = self.anns.iter().collect();
-        ns.sort_by(|a, b| cmp_ann(a, b));
-        for (p, av) in ns {
-            s.push_str(&render_ann(p, av, prefixes));
-        }
+        s.push_str(&annotation_statements(&self.anns, prefixes));
         s.push_str("    </owl:Axiom>\n");
         s
     }
@@ -3248,11 +3234,7 @@ fn inverse_source_reif(
     s.push_str("            </rdf:Description>\n        </owl:annotatedSource>\n");
     s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{pred}\"/>\n"));
     s.push_str(target);
-    let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = anns.iter().collect();
-    ns.sort_by(|a, b| cmp_ann(a, b));
-    for (p, av) in ns {
-        s.push_str(&render_ann(p, av, prefixes));
-    }
+    s.push_str(&annotation_statements(anns, prefixes));
     s.push_str("    </owl:Axiom>\n");
     s
 }
@@ -3823,7 +3805,8 @@ struct Twins<'a, T> {
 
 /// `values` as one statement per distinct value, ordered by `cmp`: axioms that
 /// differ only in their annotations state one edge, of one node, and each
-/// annotated one reifies it.
+/// annotated one reifies it, one whose annotations differ only in what they are
+/// annotated with included.
 #[allow(clippy::type_complexity)]
 fn twins<'a, T>(
     values: &'a [(T, Vec<(String, AnnotationValue<RcStr>)>)],
@@ -3832,8 +3815,6 @@ fn twins<'a, T>(
     let mut sorted: Vec<(&'a T, Vec<(String, AnnotationValue<RcStr>)>, &'a [(String, AnnotationValue<RcStr>)])> =
         values.iter().map(|(v, anns)| (v, ann_order(anns), anns.as_slice())).collect();
     sorted.sort_by(|a, b| cmp(a.0, b.0).then_with(|| cmp_ann_list(&a.1, &b.1)));
-    // The same axiom stated twice is one axiom.
-    sorted.dedup_by(|a, b| cmp(a.0, b.0).is_eq() && a.1 == b.1);
     let mut out: Vec<Twins<'a, T>> = Vec::new();
     for (value, _, anns) in sorted {
         if !out.last().is_some_and(|t| cmp(t.value, value).is_eq()) {
@@ -4065,8 +4046,6 @@ fn render_all_disjoint(members: &[CE<RcStr>], g: &Genids, anns: &str) -> String 
     s
 }
 
-/// An axiom's annotations as statements of the node that stands for it, in
-/// annotation order.
 /// An axiom's annotations, in the order they are written.
 fn sorted_anns(ac: &AnnotatedComponent<RcStr>) -> Vec<(String, AnnotationValue<RcStr>)> {
     let mut anns = ax_anns(ac);
@@ -4074,8 +4053,17 @@ fn sorted_anns(ac: &AnnotatedComponent<RcStr>) -> Vec<(String, AnnotationValue<R
     anns
 }
 
+/// An axiom's annotations as statements of the node that stands for it.
 fn node_annotations(ac: &AnnotatedComponent<RcStr>, prefixes: &[(String, String)]) -> String {
-    sorted_anns(ac).iter().map(|(p, av)| render_ann(p, av, prefixes)).collect()
+    annotation_statements(&ax_anns(ac), prefixes)
+}
+
+/// The statements that annotate the node of an axiom, or of an annotation, in annotation
+/// order. Two annotations that differ in what they are annotated with are one statement.
+fn annotation_statements(anns: &[(String, AnnotationValue<RcStr>)], prefixes: &[(String, String)]) -> String {
+    let mut stated = ann_order(anns);
+    stated.dedup();
+    stated.iter().map(|(p, av)| render_ann(p, av, prefixes)).collect()
 }
 
 /// An `owl:AllDisjointProperties` block for a disjointness of three or more
@@ -4197,7 +4185,7 @@ pub(crate) fn held_assertions<'m>(
     let order = model.natural_order();
     let wanted: HashSet<&str> = subjects.iter().map(|s| s.as_str()).collect();
     let mut found: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             if let horned_owl::model::AnnotationSubject::IRI(s) = &aa.subject {
                 if wanted.contains(s.as_ref()) {
@@ -4814,7 +4802,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     }
     let annotated = |ac: &AnnotatedComponent<RcStr>| !ac.ann.is_empty();
     let mut chains: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         // An annotation of an annotation is stated on the ontology, and on an
         // axiom the numbering pass numbered its nodes for.
         if !nested_annotations_stated(ac, &genid_pass.nested_axioms, anon_model) {
@@ -6247,7 +6235,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // them there.
     let stated_elsewhere: HashSet<String> = {
         let (mut here, mut elsewhere) = (HashSet::new(), HashSet::new());
-        for ac in model.ont.iter().filter(|_| anon_model) {
+        for ac in StatedOrder::axioms(model).filter(|_| anon_model) {
             if crate::io::genid::owner_kind(&ac.component) != Some(crate::io::rdf_graph::Kind::NamedIndividual) {
                 continue;
             }
@@ -7887,11 +7875,7 @@ fn write_rules<W: Write>(
         let mut b = String::from("    <rdf:Description>\n");
         // A rule's own annotations come FIRST, before its `rdf:type` — RO labels
         // and comments every rule it ships.
-        let mut anns: Vec<_> = ac.ann.iter().collect();
-        anns.sort_by(|a, b| ann_key(a.ap.0.as_ref(), &a.av).cmp(&ann_key(b.ap.0.as_ref(), &b.av)));
-        for a in anns {
-            b.push_str(&render_ann(a.ap.0.as_ref(), &a.av, prefixes));
-        }
+        b.push_str(&node_annotations(ac, prefixes));
         b.push_str(&format!("        <rdf:type rdf:resource=\"{SWRL}Imp\"/>\n"));
         b.push_str(&swrl_atom_list("swrl:body", &r.body, 8));
         b.push_str(&swrl_atom_list("swrl:head", &r.head, 8));

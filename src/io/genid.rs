@@ -29,6 +29,7 @@ use horned_owl::model::{
 use crate::io::owlfunc::{cmp_ce, cmp_component, cmp_individual};
 use crate::io::rdf_graph::{Graph, Kind, Node, Reader, Recording, Statement};
 use crate::io::shared_key;
+use crate::io::stated_order::StatedOrder;
 use crate::model::Model;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
@@ -2003,7 +2004,7 @@ fn walk_in(
         // axiom order; then the annotation assertions about it.
         let mut own: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
         let mut about: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
-        for ac in model.ont.iter() {
+        for ac in StatedOrder::axioms(model) {
             let anon = |i: &Individual<RcStr>| match i {
                 Individual::Anonymous(a) => Some(a.0.as_ref().to_string()),
                 Individual::Named(_) => None,
@@ -2056,7 +2057,7 @@ fn walk_in(
     // section whether or not it is declared and whether or not it is built-in.
     let mut bodied_entities: rustc_hash::FxHashSet<String> = Default::default();
 
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         // Record declared entities for the section lists.
         match &ac.component {
             Component::DeclareAnnotationProperty(d) => ann_props.push(d.0 .0.as_ref().to_string()),
@@ -2344,7 +2345,7 @@ fn walk_in(
         // more than two, or of two of which it is the second, is passed
         // over.
         let mut naming: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
-        for ac in model.ont.iter() {
+        for ac in StatedOrder::axioms(model) {
             // The annotations of the ontology are of no axiom. An individual that only
             // they name besides has its graph where each graph numbers its own nodes.
             if nodes_of_one_graph && matches!(ac.component, Component::OntologyAnnotation(_)) {

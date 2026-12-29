@@ -1304,7 +1304,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // the read.
     for oa in header.all("owl-axioms") {
         let oa = super::remint_anon_labels(oa);
-        let (mut parsed, _) = super::ofn_read::read("", &oa)
+        let (mut parsed, ..) = super::ofn_read::read("", &oa)
             .context("the owl-axioms header clause is not an ontology in functional syntax")?;
         super::bare_labels(&mut parsed);
         for ac in parsed {
