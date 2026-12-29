@@ -315,6 +315,11 @@ fn read(ce: &CE<RcStr>) -> CE<RcStr> {
     read_expression(ce).unwrap_or_else(|| ce.clone())
 }
 
+/// Whether the reasoner reads `ce`, as a class of its own where it reads it as one.
+pub(crate) fn reads(ce: &CE<RcStr>) -> bool {
+    convertible(&read(ce))
+}
+
 /// Whether the reasoner reads `ce`, an expression read as [`read_expression`]
 /// reads it: a class, a self restriction or an existential restriction over a
 /// named property, a non-empty intersection or union, a complement, and a

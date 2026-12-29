@@ -11455,41 +11455,50 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
 }
 
-/// `explain --axiom` explains that two classes are equivalent or disjoint, and what holds
-/// of class expressions, as ROBOT 1.9.11 does with each reasoner that `axioms.tsv` lists
-/// for the axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence,
-/// and one the ontology does not entail has no explanation.
+/// `explain --axiom` explains that two classes are equivalent or disjoint, what holds of
+/// class expressions, and what is said of a property or of an individual's class, as ROBOT
+/// 1.9.11 does with each reasoner that `axioms.tsv` and `property-axioms.tsv` list for the
+/// axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence, and an
+/// axiom the ontology does not entail has no explanation.
 #[test]
-fn an_axiom_about_two_classes_or_class_expressions_is_explained() {
+fn an_axiom_that_leaves_a_class_without_members_is_explained() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/explained-axioms");
-    let axioms = std::fs::read_to_string(fixtures.join("axioms.tsv")).unwrap();
-    let explained = |axiom: &str, reasoner: &str, out: &std::path::Path| {
+    let explained = |input: &str, axiom: &str, reasoner: &str, out: &std::path::Path| {
         bin()
             .args(["explain", "--reasoner", reasoner, "--axiom", axiom, "--input"])
-            .arg(fixtures.join("terms.ofn"))
+            .arg(fixtures.join(input))
             .arg("--explanation")
             .arg(out)
             .output()
             .unwrap()
     };
-    for line in axioms.lines() {
-        let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
-        for reasoner in reasoners.split(' ') {
-            let file = format!("{name}.{reasoner}.md");
-            let out = tmp(&format!("explained-{file}"));
-            let run = explained(axiom, reasoner, &out);
-            assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
-            let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{file}: {axiom}");
+    let mut wrong = Vec::new();
+    for (input, axioms) in [("terms.ofn", "axioms.tsv"), ("properties.ofn", "property-axioms.tsv")] {
+        for line in std::fs::read_to_string(fixtures.join(axioms)).unwrap().lines() {
+            let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            for reasoner in reasoners.split(' ') {
+                let file = format!("{name}.{reasoner}.md");
+                let out = tmp(&format!("explained-{file}"));
+                let run = explained(input, axiom, reasoner, &out);
+                assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+                let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
+                let written = std::fs::read_to_string(&out).unwrap();
+                if written != robot {
+                    wrong.push(format!("{file}: {axiom}: {written}"));
+                }
+            }
         }
     }
-    // An axiom about properties is refused by its kind, and one that names one class twice
-    // by its text.
-    for (axiom, said) in [
-        ("part Domain: cell", "only an axiom between two classes is explained"),
-        ("cell EquivalentTo cell", "cell EquivalentTo cell names one class"),
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // An axiom that says of no class that it has no member is refused by its kind, one that
+    // names one class twice by its text, and one that whelk cannot be asked about by whelk.
+    for (input, axiom, reasoner, said) in [
+        ("properties.ofn", "part EquivalentTo: within", "hermit", "no axiom of the kind EquivalentObjectProperties"),
+        ("properties.ofn", "Symmetric part", "hermit", "no axiom of the kind SymmetricObjectProperty"),
+        ("properties.ofn", "child InverseOf: knows", "whelk", "whelk reads no expression that would contradict"),
+        ("terms.ofn", "cell EquivalentTo cell", "hermit", "cell EquivalentTo cell names one class"),
     ] {
-        let run = explained(axiom, "hermit", &tmp("explained-refused.md"));
+        let run = explained(input, axiom, reasoner, &tmp("explained-refused.md"));
         assert!(!run.status.success(), "{axiom}");
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(stderr.contains(said), "{axiom}: {stderr}");
