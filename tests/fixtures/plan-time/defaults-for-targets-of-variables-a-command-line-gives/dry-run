@@ -1,0 +1,9 @@
+exit 0
+echo "[]" > out.txt
+echo "[run]" > a.log
+echo "[run]" > b.log
+echo "[run][$SEEN]" > a.env
+echo "[run][$SEEN]" > bb.env
+echo "[run]" > declared.txt
+echo "[a b]" > out.adds
+echo "[a b]" > out.keeps

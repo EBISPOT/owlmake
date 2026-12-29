@@ -295,6 +295,7 @@ impl MakeModel {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            message: None,
             under: Default::default(),
         }
     }
@@ -372,6 +373,26 @@ fn from_the_root(word: &str) -> Option<String> {
         true => "/".to_string(),
         false => std::iter::once(here.as_str()).chain(parts).collect::<Vec<_>>().join("/"),
     })
+}
+
+/// What `$(dir …)` and `$(notdir …)`, as `name` says, give for `names` where one of them
+/// is a file under the directory the build runs in: that directory's own path, which the
+/// run knows, holds neither the last `/` of the name nor what follows it.
+pub(super) fn part_of_a_name_here(name: &str, names: &str) -> Option<String> {
+    if !matches!(name, "dir" | "notdir") {
+        return None;
+    }
+    let is_here = |piece: &Piece| matches!(piece, Piece::Held(h) if h.kind == HeldKind::Param && h.key == CURDIR);
+    let read = pieces(names);
+    if !read.iter().any(is_here) || !read.iter().all(|piece| is_here(piece) || matches!(piece, Piece::Text(_))) {
+        return None;
+    }
+    let here = hold(HeldKind::Param, CURDIR, "");
+    let parted = names.split_whitespace().map(|word| {
+        let after = word.strip_prefix(here.as_str())?.rfind('/')? + here.len() + 1;
+        Some(if name == "dir" { &word[..after] } else { &word[after..] })
+    });
+    parted.collect::<Option<Vec<_>>>().map(|parts| parts.join(" "))
 }
 
 #[cfg(test)]
