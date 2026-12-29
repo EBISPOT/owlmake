@@ -1446,9 +1446,9 @@ pub mod collapse;
 pub mod check_align;
 pub mod check_rdfxml;
 pub mod context2csv;
+pub mod odk_check;
 // `odk-helper download` fetches files, and there is no HTTP client on wasm.
 #[cfg(not(target_arch = "wasm32"))]
-pub mod odk_check;
 pub mod odk_helper;
 pub mod odk_import;
 pub mod odk_obsolete_replace;
