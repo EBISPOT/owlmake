@@ -21,6 +21,9 @@ pub(super) struct OwnDefaults {
     /// Each line for a pattern, and each for a target where the configuration had not
     /// assigned the variable, with how the line gives it.
     lines: Vec<(String, String, Given)>,
+    /// The targets a line gives a default that counts for nothing in this resolution. One
+    /// under another value of a variable may give it, so each is a target here too.
+    pub(super) named: std::collections::BTreeSet<String>,
     /// The variables that are in the environment of a process only where a command line
     /// gives them.
     pub(super) given_alone: std::collections::BTreeSet<String>,
@@ -38,6 +41,7 @@ impl MakeModel {
             self.own_defaults.lines.push((of.to_string(), name.to_string(), how));
             return;
         }
+        self.own_defaults.named.insert(of.to_string());
         self.say_whether_private(name, how.private);
         self.say_whether_exported(name, how.exported);
     }

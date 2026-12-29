@@ -386,7 +386,7 @@ pub struct OwnVariable {
     /// What the variable holds for every target comes first.
     after_the_builds: bool,
     parts: Vec<Variable>,
-    /// A line for a pattern adds to it.
+    /// A line for a pattern adds to it, and no line of the target's own gives it.
     added_by_a_pattern: bool,
     /// A line for a pattern is the last that gives a part of it.
     of_patterns: bool,
@@ -10233,32 +10233,44 @@ impl MakeModel {
             own.how.overriding |= line.how.overriding;
             own.of_patterns = is_pattern(&line.of);
             own.parts.push(line.value.clone());
-            own.added_by_a_pattern |= line.adds && is_pattern(&line.of);
+            // A line of the target's own gives it what a command line gives, once.
+            own.added_by_a_pattern = is_pattern(&line.of) && (own.added_by_a_pattern || line.adds);
             own.plain |= !line.how.overriding;
         }
         out
     }
 
     /// Take in `line`, one for the target `own` is of, where the command line gives its
-    /// variable a value. That value is the target's own, in the place of the line's, so a
+    /// variable a value. That value is the target's own, in the place of the line's. So a
     /// line that hides the variable from every target (`x: private V ?= 1`) hides it from
-    /// none that has one.
+    /// none that has one, and one that has it exported no more (`x: V ?= 1`) keeps it from
+    /// the processes of none.
     fn give_what_the_run_does(&self, line: &TargetVariable, own: &mut std::collections::BTreeMap<String, OwnVariable>) {
         let adds = line.adds && is_pattern(&line.of);
+        let Some(given) = self.vars.get(&line.name).filter(|_| !line.how.yields) else { return };
         let is_hidden = self.private.contains(&line.name);
-        let Some(given) = self.vars.get(&line.name).filter(|_| (adds || is_hidden) && !line.how.yields) else { return };
-        let there = own.get(&line.name).is_some();
-        let own = own.entry(line.name.clone()).or_insert_with(|| OwnVariable {
+        let is_in_no_process = self.own_defaults.given_alone.contains(&line.name);
+        let new = OwnVariable {
             after_the_builds: false,
             parts: vec![given.clone()],
             added_by_a_pattern: false,
-            of_patterns: false,
+            of_patterns: is_pattern(&line.of),
             plain: true,
-            added_to_the_runs: false,
+            added_to_the_runs: adds && !is_hidden,
             otherwise: None,
-            how: Given { yields: false, overriding: false, ..line.how },
-        });
-        own.added_to_the_runs |= adds && (there || !is_hidden);
+            how: Given { yields: false, overriding: false, exported: line.how.exported || is_in_no_process, ..line.how },
+        };
+        match own.get_mut(&line.name) {
+            // One marked `override` keeps the variable from the lines below it, among those
+            // for patterns and among the target's own.
+            Some(there) if there.how.overriding && there.of_patterns == new.of_patterns => {}
+            Some(there) if adds => there.added_to_the_runs = true,
+            // The target has it as every target does.
+            None if !(adds || is_hidden || is_in_no_process) => {}
+            _ => {
+                own.insert(line.name.clone(), new);
+            }
+        }
     }
 
     /// Whether the pattern of a line that gives a variable fits `target`. For a
@@ -10330,7 +10342,7 @@ impl MakeModel {
 
     /// The targets a line gives a variable by name.
     pub fn given_variables(&self) -> impl Iterator<Item = &String> {
-        self.target_variables.iter().map(|line| &line.of).filter(|of| !is_pattern(of))
+        self.target_variables.iter().map(|line| &line.of).filter(|of| !is_pattern(of)).chain(&self.own_defaults.named)
     }
 
     /// `value`, a variable's, where a command line can spell it: `None` for one
@@ -10750,6 +10762,11 @@ impl MakeModel {
     /// of its own, other than a default a run may replace.
     pub fn assigns(&self, name: &str) -> bool {
         self.vars.contains_key(name) && !self.defaulted.contains(name) && !self.recipe_only.contains(name)
+    }
+
+    /// The variables this resolution assigns a value of its own ([`MakeModel::assigns`]).
+    pub(super) fn all_it_assigns(&self) -> std::collections::BTreeSet<String> {
+        self.vars.keys().filter(|name| self.assigns(name)).cloned().collect()
     }
 
     /// Hold the parameter `name` to its default: part of the plan is decided
