@@ -952,7 +952,7 @@ fn ingest_reads_of_the_tree_are_counted() {
         "canonicalize(",
         "try_exists(",
     ];
-    const COUNTED: [(&str, usize); 8] = [
+    const COUNTED: [(&str, usize); 9] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; a seeded ontology's IRI.
         ("odk.rs", 21),
