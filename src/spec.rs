@@ -526,6 +526,10 @@ pub struct ImportSpec {
     /// however new the module is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_intermediate: bool,
+    /// The rule that makes the mirror stands whatever `MIR` is, so a run that turns that off
+    /// makes the mirror all the same.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_outside_its_switch: bool,
     /// A rule of the mirror's own makes it (`mirror/obi.owl:`), by steps that do not name it
     /// as what they write. One that is there is made again only where a file of
     /// `mirror_inputs` is newer.
@@ -885,6 +889,7 @@ impl ImportSpec {
             mirror_inputs: i.mirror_inputs.clone(),
             mirror_order_only: i.mirror_order_only.clone(),
             mirror_intermediate: i.mirror_intermediate,
+            mirror_outside_its_switch: i.mirror_outside_its_switch,
             mirror_by_its_age: i.mirror_by_its_age,
             mirror_by_pattern: i.mirror_by_pattern,
             mirror_tests_imports: i.mirror_tests_imports,
@@ -914,6 +919,7 @@ impl ImportSpec {
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
             mirror_intermediate: self.mirror_intermediate,
+            mirror_outside_its_switch: self.mirror_outside_its_switch,
             mirror_by_its_age: self.mirror_by_its_age,
             mirror_by_pattern: self.mirror_by_pattern,
             mirror_tests_imports: self.mirror_tests_imports,
@@ -8236,11 +8242,12 @@ mod format_floor_tests {
         // build reads the fields, so the floor stays, and the release that ships them is
         // the version to raise it to.
         //
-        // An import may say that pattern rules alone make its mirror (`mirror_by_pattern`), or
-        // that a rule of its own does whose steps do not name it (`mirror_by_its_age`). An
-        // older build refuses either key. A target `made_by` another lists what it needs, and
+        // An import may say that pattern rules alone make its mirror (`mirror_by_pattern`),
+        // that a rule of its own does whose steps do not name it (`mirror_by_its_age`), or that
+        // the rule stands outside `MIR` (`mirror_outside_its_switch`). An older build refuses
+        // each of the keys. A target `made_by` another lists what it needs, and
         // not that one, which an older build refuses by name. So the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "2d08c3c654e8f1a0";
+        const PLAN_SCHEMA_DIGEST: &str = "3b83e49d530227ad";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8289,6 +8296,7 @@ mod round_trip_tests {
                 mirror_inputs: vec!["hp_version.txt".into()],
                 mirror_order_only: vec!["tmp".into()],
                 mirror_intermediate: true,
+                mirror_outside_its_switch: true,
                 mirror_by_its_age: true,
                 mirror_by_pattern: true,
                 mirror_tests_imports: true,
@@ -8663,6 +8671,7 @@ mod round_trip_tests {
             "what a mirror needs was dropped: its steps would run before it is there"
         );
         assert!(back.imports[0].mirror_intermediate, "a missing mirror would no longer make its module again");
+        assert!(back.imports[0].mirror_outside_its_switch, "`MIR=false` would keep a mirror whose rule it leaves");
         assert!(back.imports[0].mirror_by_its_age, "a mirror that is there would be made again in every run");
         assert!(back.imports[0].mirror_by_pattern, "a mirror that is there would be made of a file that is not");
         assert!(back.imports[0].mirror_tests_imports, "`IMP=false` would fetch the mirror");

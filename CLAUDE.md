@@ -321,7 +321,9 @@ A switch turned off takes away the rules that stand under it and no others. With
 `IMP=false` a module or a file cut from a mirror whose rule stands outside the switch
 is made by that rule, and one whose recipe tests it (`if [ $(IMP) = true ]`) has that
 recipe run. `--keep imports` names the group, and keeps every module. `MIR=false` and
-`--keep mirrors` go by the same rule for a mirror.
+`--keep mirrors` go by the same rule for a mirror: its import says that the rule stands
+outside the switch (`mirror_outside_its_switch`), as those of OBA's `swisslipids` and
+`lipidmaps` do.
 
 A mirror is made as any file is. One that is there is left where only pattern rules make it
 and what they make it from cannot be had (`mirror_by_pattern`), and where a rule of its own

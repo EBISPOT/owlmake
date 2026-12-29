@@ -711,23 +711,20 @@ fn is_mirror_target(repo: &Repo, target: &str) -> bool {
     if repo.target(target).is_none() && repo.plan.imports.iter().any(|i| target == format!("mirror-{}", i.id)) {
         return true;
     }
-    mirror_import_for(repo, target).is_some() || is_listed_with_the_mirrors(repo.plan, target)
-}
-
-/// Whether the plan's `mirrors` group lists `target`.
-fn is_listed_with_the_mirrors(plan: &Plan, target: &str) -> bool {
-    plan.refresh_groups.iter().filter(|g| g.name == "mirrors").any(|g| g.targets.iter().any(|t| t == target))
+    repo.plan
+        .refresh_groups
+        .iter()
+        .filter(|g| g.name == "mirrors")
+        .any(|g| g.targets.iter().any(|t| t == target))
 }
 
 /// Whether a run that pins the mirrors pins `target`, one of them
-/// ([`is_mirror_target`]). It does where the switch decides if there is a rule for it,
-/// which the group lists. A mirror whose rule stands whatever the switch is
-/// (`mirror/cu.owl: download-mirror-cu` outside the conditional on `MIR`) is made by that
-/// rule under `MIR=false`. `--keep mirrors` pins it all the same, as `--rebuild mirrors`
-/// reaches it.
+/// ([`is_mirror_target`]). It does where the switch decides if there is a rule for it. A
+/// mirror whose rule stands whatever the switch is
+/// ([`crate::plan::ImportPlan::mirror_outside_its_switch`]) is made by that rule under
+/// `MIR=false`. `--keep mirrors` pins it all the same, as `--rebuild mirrors` reaches it.
 fn decided_by_mir(repo: &Repo, target: &str) -> bool {
-    let undecided = |imp: &crate::plan::ImportPlan| !is_listed_with_the_mirrors(repo.plan, &mirror_file(repo.plan, imp));
-    repo.mirrors_kept || !mirror_import_for(repo, target).is_some_and(undecided)
+    repo.mirrors_kept || !mirror_import_for(repo, target).is_some_and(|imp| imp.mirror_outside_its_switch)
 }
 
 /// Whether the recipe of `target` runs however new its file is: under `-B`, and for
@@ -845,18 +842,16 @@ pub fn ruleless(
         "imports" => imports_pinned,
         _ => kept_groups.iter().any(|g| g == name),
     };
+    // The files of the mirrors a run that turns `MIR` off makes all the same.
+    let has_its_rule = |imp: &&crate::plan::ImportPlan| imp.mirror_outside_its_switch && !mirrors_kept;
+    let made: Vec<String> = plan.imports.iter().filter(has_its_rule).map(|imp| mirror_file(plan, imp)).collect();
     let groups = plan.refresh_groups.iter().filter(|g| kept(&g.name));
     let fetches_a_mirror = |t: &&String| plan.imports.iter().any(|i| **t == mirror_name(&i.id));
+    let is_out = |g: &crate::plan::RefreshGroup, t: &&String| !fetches_a_mirror(t) && !(g.name == "mirrors" && made.contains(t));
     let mut out: std::collections::HashSet<String> =
-        groups.flat_map(|g| g.targets.iter().filter(|t| !fetches_a_mirror(t)).cloned()).collect();
+        groups.flat_map(|g| g.targets.iter().filter(|t| is_out(g, t)).cloned()).collect();
     if mirrors_pinned {
-        let is_kept = |imp: &&crate::plan::ImportPlan| {
-            mirrors_kept || imp.has_no_mirror_rule() || is_listed_with_the_mirrors(plan, &mirror_file(plan, imp))
-        };
-        for imp in plan.imports.iter().filter(is_kept) {
-            out.insert(mirror_name(&imp.id));
-            out.extend((mirrors_kept && !imp.has_no_mirror_rule()).then(|| mirror_file(plan, imp)));
-        }
+        out.extend(plan.imports.iter().filter(|imp| !has_its_rule(imp)).map(|imp| mirror_name(&imp.id)));
     }
     if imports_pinned {
         let has_a_rule = |name: &String| plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == *name);

@@ -1782,6 +1782,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
+                mirror_outside_its_switch: mirror_outside_its_switch(repo, &p.id),
                 mirror_by_its_age: mirror_by_its_age(repo, &p.id),
                 mirror_by_pattern: mirror_by_pattern(repo, &p.id),
                 mirror_tests_imports: mirror_tests_imports(repo, &p.id),
@@ -4505,18 +4506,6 @@ fn refresh_groups(
         Freshness::Keep
     };
 
-    // A mirror whose rule stands whatever `MIR` is, in the configuration's conditionals and
-    // in the recipes that make it, is no product of the switch, as a module is none of
-    // `IMP`'s. `--rebuild mirrors` and `--keep mirrors` reach it all the same.
-    if make.reads_variable("MIR") {
-        for import in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
-            let mirror = format!("{mirrordir}/{}.owl", import.id);
-            let by_a_rule_of_its_own =
-                tests_mir(&mirror) == Some(false) && tests_mir(&format!("mirror-{}", import.id)) != Some(true);
-            mirrors.retain(|listed| *listed != mirror || !by_a_rule_of_its_own);
-        }
-    }
-
     // The import modules are extracted FROM the mirrors, so an ordinary build
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
     // `MIR = true` and `IMP = true`, so `make all` downloads the mirrors and the
@@ -7200,6 +7189,20 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
+/// Whether the mirror of `id` has its rule whatever `MIR` is — see
+/// `ImportPlan::mirror_outside_its_switch`. Neither a conditional around its rules nor a
+/// recipe that makes it asks for the switch, which the configuration reads somewhere.
+fn mirror_outside_its_switch(repo: &OdkRepo, id: &str) -> bool {
+    let make = &repo.make;
+    let tests = |name: &str| {
+        let (rule, _) = make.rule_for(name)?;
+        Some(rule.guards.iter().any(|g| g == "MIR") || rule.recipe.iter().any(|line| line.contains("$(MIR)")))
+    };
+    make.reads_variable("MIR")
+        && tests(&format!("{}/{id}.owl", mirror_dir(make))) == Some(false)
+        && tests(&format!("mirror-{id}")) != Some(true)
+}
+
 /// Whether a rule of its own makes the mirror of `id`, by steps that do not name it — see
 /// `ImportPlan::mirror_by_its_age`.
 fn mirror_by_its_age(repo: &OdkRepo, id: &str) -> bool {
@@ -7419,6 +7422,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
+        mirror_outside_its_switch: mirror_outside_its_switch(repo, id),
         mirror_by_its_age: mirror_by_its_age(repo, id),
         mirror_by_pattern: mirror_by_pattern(repo, id),
         mirror_tests_imports: mirror_tests_imports(repo, id),

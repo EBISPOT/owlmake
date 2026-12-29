@@ -1117,6 +1117,9 @@ pub struct ImportPlan {
     /// again only where what the mirror is made from is newer than the module, as what a
     /// phony target makes always is.
     pub mirror_intermediate: bool,
+    /// The rule that makes the mirror stands whatever `MIR` is. A run that turns the switch
+    /// off makes the mirror by that rule all the same, and `--keep mirrors` keeps it.
+    pub mirror_outside_its_switch: bool,
     /// A rule of the mirror's own makes it, from files or from nothing
     /// (`mirror/obi.owl:`), by steps that do not name it as what they write: a script,
     /// or ODK's placeholder that says it is to be replaced. One that is there is made
