@@ -1,0 +1,18 @@
+start: who= tag=exported
+start: who= tag=exported
+recipe: who= tag=exported
+backticks: who=ann tag=exported
+line: who=ann tag=exported
+text: ann
+start: who=bob tag=exported
+start: who=bob tag=exported
+recipe: who=bob tag=exported
+backticks: who=nobody tag=exported
+line: who=nobody tag=exported
+text: nobody
+start: who=bob tag=exported
+start: who=bob tag=exported
+recipe: who=bob tag=exported
+backticks: who=ann tag=exported
+line: who=ann tag=exported
+text: ann

@@ -1,0 +1,5 @@
+exit 0
+echo "ann in a room" > out.txt
+make sub.txt WHO=another
+echo "another in a room" > sub.txt
+cat sub.txt >> out.txt

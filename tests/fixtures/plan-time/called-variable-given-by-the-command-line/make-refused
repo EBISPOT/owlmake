@@ -1,0 +1,5 @@
+greet=x :: exit 0 :: 
+WHO=bob :: exit 0 :: 
+DEFAULTED=x :: exit 0 :: 
+env DEFAULTED=x :: exit 0 :: 
+NOBODY=x :: exit 0 :: 

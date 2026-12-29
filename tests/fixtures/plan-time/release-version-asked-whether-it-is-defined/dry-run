@@ -1,0 +1,2 @@
+exit 0
+echo "release 2027-01-01 of 2027-03-03" > out.txt

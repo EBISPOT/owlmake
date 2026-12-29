@@ -1,0 +1,5 @@
+exit 0
+echo "a" | cat - in.txt > other.txt
+make sub.txt F=b
+cat in.txt > sub.txt
+cat sub.txt other.txt > out.txt

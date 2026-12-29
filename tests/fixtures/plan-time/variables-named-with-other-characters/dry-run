@@ -1,0 +1,4 @@
+exit 0
+echo "x 4 2" > x.p
+cat x.p > out.txt
+echo "[2] [3] [4] [2 and 3 ] [5] [6] another" >> out.txt

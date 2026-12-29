@@ -1,0 +1,3 @@
+KEPT=c.tmp
+VERSION=2027-01-01
+env CLEANFILES=a.tmp

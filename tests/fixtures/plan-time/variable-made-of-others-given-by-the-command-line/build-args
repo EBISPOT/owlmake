@@ -1,0 +1,2 @@
+CLEANFILES=c.tmp
+GHVERSION=v9
