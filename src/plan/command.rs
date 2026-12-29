@@ -956,6 +956,7 @@ fn fetch(
         o.one("--timeout", &connect);
         o.one("--read-timeout", &silence.filter(|_| limits.silence != limits.connect));
         o.one("--limit-rate", &rate);
+        o.all("--header", headers);
         o.words.push(url.to_string());
         o.option("-O", dst);
         return joined("wget", &o.words);
@@ -1080,6 +1081,7 @@ mod tests {
             "cat a b > c && cat c >> d && sort -u a -o b && sort < a > b",
             "echo -n 'it costs $5' > a && echo >> a && echo done",
             "wget http://example.org/a.gz -O a.gz && wget --compression=auto http://example.org/a -O a",
+            "wget --header 'accept: text/turtle' --header=X-One: http://example.org/a -O a",
             "wget --tries 20 --waitretry 5 --timeout 9 --read-timeout 1.5 http://example.org/a -O a",
             "curl --retry 4 --max-time 200 http://example.org/a -o a",
             "curl -L --compressed -R --create-dirs --netrc -H 'accept: text/turtle' http://example.org/a -o a",

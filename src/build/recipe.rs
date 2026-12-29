@@ -300,12 +300,12 @@ pub(crate) fn form_body(form: &[FormField], dir: &Path) -> Result<Vec<u8>> {
 }
 
 /// A request header as a recipe writes it, `Name: value`, split in two; `None`
-/// for anything else.
+/// for anything else. The value may be nothing.
 pub(crate) fn header_parts(header: &str) -> Option<(&str, &str)> {
     let (name, value) = header.split_once(':')?;
     let (name, value) = (name.trim(), value.trim());
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
-    (!name.is_empty() && name.chars().all(token) && !value.is_empty()).then_some((name, value))
+    (!name.is_empty() && name.chars().all(token)).then_some((name, value))
 }
 
 impl FileOp {
