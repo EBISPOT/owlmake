@@ -425,8 +425,9 @@ Makefile there besides the one in `src/ontology`: no plan file states that build
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
 is two. A target's steps are those of all its lines, so the plan says where a line
-ends (`op: next-line`), wherever another line follows one that can fail. The build
-of a run without `-i` stops at the first step that fails, whichever line it is of.
+ends, wherever another line follows one that can fail: the file has a list for each
+line (`steps: [[a], [b, c]]`). The build of a run without `-i` stops at the first
+step that fails, whichever line it is of.
 
 A recipe may give such a make another value for a variable the configuration
 assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is

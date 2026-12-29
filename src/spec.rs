@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 mod keys;
+mod written;
 mod yaml;
 
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
@@ -1609,7 +1610,9 @@ pub enum StepSpec {
     },
     /// The line of the recipe that the steps before are of ends here. A run given
     /// `-i` leaves the rest of a line that fails undone and goes on with the next;
-    /// any other stops there. Stated where another line follows one that can fail.
+    /// any other stops there. Stated where another line follows one that can fail. A
+    /// file has the lines themselves ([`written`]).
+    #[schemars(skip)]
     NextLine,
     /// Merge `--input` files (and their import closures) into the ontology.
     Merge {
@@ -5153,6 +5156,8 @@ impl AnnotationSpec {
 /// A file also states once what it makes for each of several names of its own
 /// ([`crate::plan::names`]): an element of any list may be `each:` the names
 /// with `as:` the element made for one.
+///
+/// The steps of a recipe of several lines are a list for each ([`written`]).
 pub fn schema_value() -> serde_json::Value {
     let root = schemars::schema_for!(OwlmakeSpec);
     let mut schema = serde_json::to_value(root).expect("owlmake schema serializes");
@@ -5237,6 +5242,17 @@ pub fn schema_value() -> serde_json::Value {
     definitions.insert(EACH_OF.to_string(), each);
     definitions.insert(FIRST_OF.to_string(), first);
     definitions.insert(EACH_NAME.to_string(), each_name);
+    let line = serde_json::json!({
+        "description": "The steps of one line of a recipe, where it has several. A run given `-i` leaves the \
+                        rest of a line that fails undone and goes on with the next; any other stops there.",
+        "type": "array",
+        "items": { "anyOf": [
+            { "$ref": "#/definitions/StepSpec" },
+            { "$ref": format!("#/definitions/{EACH_OF}") },
+            { "$ref": format!("#/definitions/{EACH_NAME}") }
+        ] }
+    });
+    definitions.insert(LINE.to_string(), line);
     schema
 }
 
@@ -5246,10 +5262,12 @@ const EACH_OF: &str = "EachOf";
 const FIRST_OF: &str = "FirstOf";
 /// The schema's name for an element stated once for several names.
 const EACH_NAME: &str = "EachName";
+/// The schema's name for a line of a recipe.
+const LINE: &str = "Line";
 
 /// Let every list of `schema` hold an [`EACH_OF`] or an [`EACH_NAME`] among its
-/// elements and every text be a [`FIRST_OF`]. What a recipe lists as it runs
-/// states its patterns in words of its own, and is left as it is.
+/// elements, every list of steps a [`LINE`] and every text be a [`FIRST_OF`]. What a
+/// recipe lists as it runs states its patterns in words of its own, and is left as it is.
 fn states_each(schema: &mut serde_json::Value) {
     use serde_json::{json, Value};
     let Some(node) = schema.as_object_mut() else { return };
@@ -5281,11 +5299,16 @@ fn states_each(schema: &mut serde_json::Value) {
     if of_type(node, "array") {
         if let Some(items) = node.get_mut("items") {
             let element = items.take();
-            *items = json!({ "anyOf": [
+            let is_step = element["$ref"] == "#/definitions/StepSpec";
+            let mut forms = vec![
                 element,
-                { "$ref": format!("#/definitions/{EACH_OF}") },
-                { "$ref": format!("#/definitions/{EACH_NAME}") }
-            ] });
+                json!({ "$ref": format!("#/definitions/{EACH_OF}") }),
+                json!({ "$ref": format!("#/definitions/{EACH_NAME}") }),
+            ];
+            if is_step {
+                forms.push(json!({ "$ref": format!("#/definitions/{LINE}") }));
+            }
+            *items = json!({ "anyOf": forms });
         }
     }
     if of_type(node, "string") && !node.contains_key("enum") && !node.contains_key("const") {
@@ -5799,13 +5822,7 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
         let refused = if unknown.is_empty() { refused } else { anyhow::anyhow!(unknown.join("\n")) };
         return Err(refused.context(format!("validating {}", path.display())));
     }
-    // What the file states once for several names is one element for each
-    // from here on.
-    crate::plan::names::read(&mut value);
-    // A file may spell a path several ways (`./mondo.owl`), and everything that reads
-    // the plan compares names.
-    spell_document(&mut value, &exec_dir(path).1);
-    crate::plan::listing::read(&mut value);
+    as_the_plan_has_it(&mut value, &exec_dir(path).1).with_context(|| format!("in {}", path.display()))?;
     let mut spec: OwlmakeSpec = serde_json::from_value(value)
         .with_context(|| format!("interpreting {}", path.display()))?;
     spec.targets_by_name();
@@ -5814,6 +5831,19 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     spec.check_emulation_versions()
         .with_context(|| format!("in {}", path.display()))?;
     Ok(spec)
+}
+
+/// Turn a document from what a file says into what the plan holds: the inverse of
+/// [`to_value`]. `dir` is the directory the build runs in.
+fn as_the_plan_has_it(document: &mut serde_json::Value, dir: &Path) -> Result<()> {
+    // What the file states once for several names is one element for each from here on.
+    crate::plan::names::read(document);
+    written::read(document)?;
+    // A file may spell a path several ways (`./mondo.owl`), and everything that reads
+    // the plan compares names.
+    spell_document(document, dir);
+    crate::plan::listing::read(document);
+    Ok(())
 }
 
 impl OwlmakeSpec {
@@ -6671,6 +6701,7 @@ fn to_value(spec: &OwlmakeSpec) -> Result<serde_json::Value> {
     let mut value = serde_json::to_value(spec)?;
     // What is made from each file a pattern names is stated once, under the pattern.
     crate::plan::listing::state(&mut value)?;
+    written::state(&mut value);
     // One target made for several names is stated once, last: reading undoes this
     // first.
     if let Some(serde_json::Value::Array(targets)) = value.get_mut("targets") {
@@ -6696,6 +6727,59 @@ pub fn save(spec: &OwlmakeSpec, path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a file says of a target is what the plan holds, and the plan is written as
+    /// the file it was read from.
+    #[test]
+    fn a_file_is_written_as_it_was_read() {
+        let path = crate::scratch::dir().join("as-read.yaml");
+        let text = format!(
+            "min_owlmake_version: {PLAN_FORMAT_MIN_VERSION}\n\
+             use_builtin_rules: false\n\
+             id: x\n\
+             version: 1a\n\
+             targets:\n\
+             - target: a.txt\n\
+             \x20 steps:\n\
+             \x20 - [{{op: copy-file, src: [b.txt], dst: c.txt}}]\n\
+             \x20 - - {{op: copy-file, src: [c.txt], dst: d.txt}}\n\
+             \x20   - {{op: touch, paths: [a.txt]}}\n"
+        );
+        std::fs::write(&path, &text).unwrap();
+        let spec = load(&path).unwrap();
+        let held = serde_json::to_value(&spec).unwrap();
+        let copy = |src: &str, dst: &str| serde_json::json!({ "op": "copy-file", "src": [src], "dst": dst });
+        assert_eq!(
+            held["targets"],
+            serde_json::json!([{ "target": "a.txt", "steps": [
+                copy("b.txt", "c.txt"),
+                { "op": "next-line" },
+                copy("c.txt", "d.txt"),
+                { "op": "touch", "paths": ["a.txt"] },
+            ] }])
+        );
+        save(&spec, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    /// A step that says where a line of a recipe ends is a list's to say.
+    #[test]
+    fn a_line_of_a_recipe_is_a_list_alone() {
+        let path = crate::scratch::dir().join("lines.yaml");
+        let of = |steps: &str| {
+            let text = format!(
+                "id: x\nversion: 1a\nuse_builtin_rules: false\n\
+                 targets:\n- target: a.txt\n  steps: {steps}\n"
+            );
+            std::fs::write(&path, text).unwrap();
+            load(&path).err().map(|e| format!("{e:#}")).unwrap_or_default()
+        };
+        assert_eq!(of("[[{op: relax}], [{op: relax}]]"), "");
+        assert!(of("[{op: relax}, {op: next-line}, {op: relax}]").contains("next-line"));
+        assert!(of("[[{op: relax}], {op: relax}]").contains("a list for each"), "{}", of("[[{op: relax}], {op: relax}]"));
+        std::fs::remove_file(&path).unwrap();
+    }
 
     /// A version stated in terms of the day or the clock is resolved before it
     /// is put in place, so the plan's own version and every string built from it
@@ -7693,6 +7777,55 @@ mod step_text_tests {
 
 #[cfg(test)]
 mod format_floor_tests {
+    /// Where a file has steps ([`super::written`]): each field that holds a list of them,
+    /// and each key of the file they stand under.
+    #[test]
+    fn every_list_of_steps_is_read_as_one() {
+        use serde_json::Value;
+        use std::collections::BTreeSet;
+        const STEP: &str = "#/definitions/StepSpec";
+        fn lists_of_steps(node: &Value, found: &mut BTreeSet<String>) {
+            match node {
+                Value::Object(map) => {
+                    for (key, field) in map.get("properties").and_then(Value::as_object).into_iter().flatten() {
+                        let forms = field.pointer("/items/anyOf").and_then(Value::as_array);
+                        if forms.is_some_and(|forms| forms.iter().any(|form| form["$ref"] == STEP)) {
+                            found.insert(key.clone());
+                        }
+                    }
+                    map.values().for_each(|inner| lists_of_steps(inner, found));
+                }
+                Value::Array(items) => items.iter().for_each(|inner| lists_of_steps(inner, found)),
+                _ => {}
+            }
+        }
+        fn leads_to_a_step(schema: &Value, node: &Value, met: &mut BTreeSet<String>) -> bool {
+            match node {
+                Value::Object(map) => match map.get("$ref").and_then(Value::as_str) {
+                    Some(STEP) => true,
+                    Some(definition) if met.insert(definition.to_string()) => {
+                        let of = schema.pointer(definition.trim_start_matches('#')).expect("a definition");
+                        leads_to_a_step(schema, of, met)
+                    }
+                    Some(_) => false,
+                    None => map.values().any(|inner| leads_to_a_step(schema, inner, met)),
+                },
+                Value::Array(items) => items.iter().any(|inner| leads_to_a_step(schema, inner, met)),
+                _ => false,
+            }
+        }
+        let schema = super::schema_value();
+        let mut fields = BTreeSet::new();
+        lists_of_steps(&schema, &mut fields);
+        assert_eq!(fields, super::written::OF_STEPS.iter().map(|field| field.to_string()).collect());
+        let keys = schema["properties"].as_object().unwrap().iter();
+        let with_steps: BTreeSet<&str> = keys
+            .filter(|(_, key)| leads_to_a_step(&schema, key, &mut BTreeSet::new()))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(with_steps, super::written::WITH_STEPS.into_iter().collect());
+    }
+
     /// The plan format's minimum-version floor is hand-maintained (a generator
     /// version is the wrong thing to stamp — see `PLAN_FORMAT_MIN_VERSION`), so
     /// this test makes forgetting it impossible: any change to `OwlmakeSpec` or
@@ -8262,9 +8395,9 @@ mod format_floor_tests {
         // A parameter says what the configuration adds to a value the environment gives
         // (`added`). An older build refuses the key by name, so the floor stays.
         //
-        // The steps of a target say where a line of its recipe ends (`next-line`). An
-        // older build knows no step of that name and refuses the file, so the floor
-        // stays.
+        // The steps of a recipe of several lines are a list for each. An older build takes
+        // a step in each place and refuses the file, and this one refuses the step that
+        // says where a line ends (`next-line`), so the floor stays.
         //
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone, and which file a module of the
@@ -8496,7 +8629,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "e08d2f166019115f";
+        const PLAN_SCHEMA_DIGEST: &str = "220739de4d33b92f";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8607,6 +8740,8 @@ mod round_trip_tests {
                     },
                     Step::Shell { command: "./say.sh a.txt".into(), requires: vec![], not_started_in_dry_run: false },
                     Step::Rule { needs: vec![], order_only: vec![], input: None, side_effect_only: false, stdout_file: None },
+                    Step::File(FileOp::Touch { paths: vec!["tmp/log.txt".into()] }),
+                    Step::NextLine,
                     Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![], not_started_in_dry_run: true },
                 ],
                 ..ArtefactSpec::named("tmp/log.txt").into_plan()
@@ -8858,7 +8993,14 @@ mod round_trip_tests {
             ],
         };
 
-        let back = OwlmakeSpec::from_plan(&plan).into_plan(std::path::Path::new("."));
+        let spec = OwlmakeSpec::from_plan(&plan);
+        let held = serde_json::to_value(&spec).unwrap();
+        let mut said = to_value(&spec).unwrap();
+        assert_ne!(said, held, "a file has every word of the plan as the plan has it");
+        as_the_plan_has_it(&mut said, std::path::Path::new(".")).unwrap();
+        assert_eq!(said, held, "what a file says is not what the plan holds");
+
+        let back = spec.into_plan(std::path::Path::new("."));
 
         // Every field the executor reads must survive. Listed one by one rather
         // than compared wholesale so a NEW field forces a decision here.
