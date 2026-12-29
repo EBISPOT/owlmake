@@ -1,0 +1,76 @@
+id	type	old_value	about_node	new_value	has_nondirect_replacement	associated_change_set	subject	predicate	object	name	in_subset	has_direct_replacement
+uuid:	RemoveTextDefinition	Loses its definition.	T:0000005									
+uuid:	NodeRename	to be obsoleted	T:0000005	obsolete to be obsoleted								
+uuid:	NodeObsoletion		T:0000005									
+uuid:	EdgeDeletion						T:0000005	rdfs:subClassOf	T:0000001			
+uuid:	NodeDeletion		old_link									
+uuid:	ClassCreation		T:0000011							obsolete from the start		
+uuid:	NodeObsoletion		T:0000011									
+uuid:	NewSynonym		T:0000001	yes				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	123				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	1:30				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	1.5				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	2026-01-01				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	~				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	- a dash				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	-a dash				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	a colon: here				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	a colon:here				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	ends in a colon:				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	a # sign				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	a#sign				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	[in brackets]				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	ends in a blank 				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	two  blanks				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	it's one 'quote'				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	'quoted'				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	"a \""double\"" quote"				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	"both ' and \"""				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	a \\ backslash				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	Ménière's disease				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	a no-break blank				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	β2 μm 𝛼				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	one | two				oio:hasBroadSynonym				
+uuid:	NewSynonym		T:0000001	%				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	?				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	?what				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001	=				oio:hasExactSynonym				
+uuid:	NewSynonym		T:0000001					oio:hasExactSynonym				
+uuid:	MappingCreation						part_of	oio:hasDbXref	Y:1			
+uuid:	EdgeCreation						T:0000006	rdfs:subClassOf	T:0000001			
+uuid:	NodeUnobsoletion		T:0000006									
+uuid:	NodeTextDefinitionChange	Only its source changes.	T:0000007	Only its source changes.								
+uuid:	NodeRename		T:0000007	gets a name								
+uuid:	ClassCreation		T:0000010							new term		
+uuid:	NewTextDefinition		T:0000010	New.								
+uuid:	AddNodeToSubset		T:0000010								slim	
+uuid:	MappingCreation						T:0000010	oio:hasDbXref	X:10			
+uuid:	EdgeCreation						T:0000010	rdfs:subClassOf	T:0000001			
+uuid:	EdgeCreation						T:0000010	BFO:0000050	T:0000001			
+uuid:	EdgeCreation						T:0000010	new_link	T:0000009			
+uuid:	NewSynonym		T:0000010	newest				oio:hasExactSynonym				
+uuid:	NodeCreation		new_link							new link		
+uuid:	MappingCreation						new_link	oio:hasDbXref	T:new			
+uuid:	NodeTextDefinitionChange	A definition that is long enough for a line of the report to be broken, more than once, before it has come to its end, which is here.	T:0000002	"A \""definition\"" that is long enough for a line of the report to be broken, more than once, before it has come to its end: which is here, and which has it's own quotes and  double  blanks in it, so that it can not be written plain."								
+uuid:	NodeRename	renamed term	T:0000002	"renamed: ""term"""								
+uuid:	RemoveNodeFromSubset		T:0000002								gold	
+uuid:	AddNodeToSubset		T:0000002								silver	
+uuid:	RemoveMapping		T:0000002					oio:hasDbXref	X:1			
+uuid:	MappingCreation						T:0000002	oio:hasDbXref	T:0000001			
+uuid:	EdgeDeletion						T:0000002	rdfs:subClassOf	T:0000001			
+uuid:	EdgeCreation						T:0000002	rdfs:subClassOf	T:0000009			
+uuid:	EdgeDeletion						T:0000002	BFO:0000050	T:0000001			
+uuid:	EdgeDeletion						T:0000002	BFO:0000051	T:0000003			
+uuid:	EdgeCreation						T:0000002	BFO:0000050	T:0000009			
+uuid:	RemoveSynonym	goes	T:0000002									
+uuid:	RemoveSynonym	changes scope	T:0000002									
+uuid:	NewSynonym		T:0000002	changes scope				oio:hasBroadSynonym				
+uuid:	NodeCreation		nameless									
+uuid:	NewTextDefinition		T:0000008	Gets a definition whose characters are not all ASCII, such as those of Ménière and Sjögren, and is broken in the lines of the report as it is written there, by the length its characters have as they are escaped – with a long dash.								
+uuid:	NodeDeletion	loses its name	T:0000008									
+uuid:	NodeRename	to be replaced	T:0000004	obsolete to be replaced								
+uuid:	NodeObsoletionWithDirectReplacement		T:0000004									T:0000009
+uuid:	EdgeDeletion						T:0000004	rdfs:subClassOf	T:0000001			
+uuid:	NodeDeletion		T:0000003									
+uuid:	EdgeDeletion						T:0000003	rdfs:subClassOf	T:0000001			
+uuid:	EdgeDeletion						T:0000003	T:old	T:0000001			

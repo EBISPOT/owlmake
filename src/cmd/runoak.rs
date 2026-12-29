@@ -45,7 +45,7 @@ fn run(args: &[String]) -> anyhow::Result<()> {
                 i += 1;
                 input = args.get(i).cloned();
             }
-            "-X" | "--other-input" => {
+            "-X" | "--other-ontology" => {
                 i += 1;
                 other_input = args.get(i).cloned();
             }

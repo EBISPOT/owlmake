@@ -1,0 +1,126 @@
+format-version: 1.2
+data-version: 2026-02-01
+ontology: t
+subsetdef: slim "A slim"
+
+[Term]
+id: T:0000001
+name: root
+namespace: plants
+def: "The root of everything." [T:curator]
+synonym: "yes" EXACT []
+synonym: "123" EXACT []
+synonym: "1:30" EXACT []
+synonym: "1.5" EXACT []
+synonym: "2026-01-01" EXACT []
+synonym: "~" EXACT []
+synonym: "- a dash" EXACT []
+synonym: "-a dash" EXACT []
+synonym: "a colon: here" EXACT []
+synonym: "a colon:here" EXACT []
+synonym: "ends in a colon:" EXACT []
+synonym: "a # sign" EXACT []
+synonym: "a#sign" EXACT []
+synonym: "[in brackets]" EXACT []
+synonym: "ends in a blank " EXACT []
+synonym: "two  blanks" EXACT []
+synonym: "it's one 'quote'" EXACT []
+synonym: "'quoted'" EXACT []
+synonym: "a \"double\" quote" EXACT []
+synonym: "both ' and \"" EXACT []
+synonym: "a \\ backslash" EXACT []
+synonym: "Ménière's disease" EXACT []
+synonym: "a no-break blank" EXACT []
+synonym: "β2 μm 𝛼" EXACT []
+synonym: "one | two" BROAD []
+synonym: "%" EXACT []
+synonym: "?" EXACT []
+synonym: "?what" EXACT []
+synonym: "=" EXACT []
+synonym: "" EXACT []
+
+[Term]
+id: T:0000002
+name: renamed: "term"
+namespace: plants
+def: "A \"definition\" that is long enough for a line of the report to be broken, more than once, before it has come to its end: which is here, and which has it's own quotes and  double  blanks in it, so that it can not be written plain." [PMID:1, PMID:2]
+comment: Another comment.
+subset: slim
+subset: silver
+synonym: "changes scope" BROAD [PMID:3]
+synonym: "changes its source" RELATED [PMID:7]
+synonym: "it's quoted" NARROW layperson [PMID:5]
+xref: X:2 {source="T:2"} ! two, still
+xref: T:0000001
+is_a: T:0000009 ! unchanged
+relationship: part_of T:0000009 ! unchanged
+
+[Term]
+id: T:0000004
+name: obsolete to be replaced
+namespace: animals
+is_obsolete: true
+replaced_by: T:0000009
+replaced_by: T:0000001
+
+[Term]
+id: T:0000005
+name: obsolete to be obsoleted
+is_obsolete: true
+consider: T:0000009
+
+[Term]
+id: T:0000006
+name: obsolete but back
+is_a: T:0000001 ! root
+
+[Term]
+id: T:0000007
+name: gets a name
+def: "Only its source changes." [PMID:7]
+
+[Term]
+id: T:0000008
+def: "Gets a definition whose characters are not all ASCII, such as those of Ménière and Sjögren, and is broken in the lines of the report as it is written there, by the length its characters have as they are escaped – with a long dash." []
+
+[Term]
+id: T:0000009
+name: unchanged
+namespace: plants
+property_value: P:1 "a value" xsd:string
+
+[Term]
+id: T:0000010
+name: new term
+namespace: fungi
+def: "New." [PMID:8]
+subset: slim
+synonym: "newest" EXACT []
+xref: X:10
+is_a: T:0000001 ! root
+relationship: part_of T:0000001 ! root
+relationship: new_link T:0000009 ! unchanged
+
+[Term]
+id: T:0000011
+name: obsolete from the start
+is_obsolete: true
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050
+xref: Y:1
+is_transitive: true
+
+[Typedef]
+id: BFO:0000051
+name: has part
+
+[Typedef]
+id: new_link
+name: new link
+xref: T:new
+
+[Typedef]
+id: nameless
