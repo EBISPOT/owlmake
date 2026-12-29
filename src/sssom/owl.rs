@@ -459,19 +459,25 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// The hash of an extracted mapping as a record of its forty-nine fields, of
-/// which an extracted mapping sets six: a null field counts 43, a set one its
-/// string hash, folded in field order with 59.
+/// The hash of an extracted mapping as a record of all the fields a mapping may have, of
+/// which an extracted one sets six: a null field counts 43, a set one its string hash,
+/// folded in field order with 59. Which fields a mapping may have, and which of them come
+/// first, is the release's ([`Release`](super::release::Release)).
 fn mapping_record_hash(m: &Mapping) -> i32 {
-    let hash = |slot: &str| m.text(slot).map(crate::owlapi_hash::java_string_hash);
-    let mut fields: [Option<i32>; 49] = [None; 49];
-    fields[3] = hash("subject_id");
-    fields[4] = hash("subject_label");
-    fields[6] = hash("predicate_id");
-    fields[9] = hash("object_id");
-    fields[12] = hash("mapping_justification");
-    fields[21] = hash("subject_source");
-    fields.iter().fold(1i32, |r, f| r.wrapping_mul(59).wrapping_add(f.unwrap_or(43)))
+    use super::release::Release;
+    let (fields, places) = match Release::current() {
+        Release::V1_6_0 => (46, [2, 3, 5, 8, 11, 20]),
+        Release::V1_6_1 => (49, [3, 4, 6, 9, 12, 21]),
+        Release::V1_7 => (52, [1, 2, 4, 7, 10, 19]),
+    };
+    let slots = ["subject_id", "subject_label", "predicate_id", "object_id", "mapping_justification", "subject_source"];
+    let mut hashes = vec![43i32; fields];
+    for (slot, at) in slots.into_iter().zip(places) {
+        if let Some(cell) = m.text(slot) {
+            hashes[at] = crate::owlapi_hash::java_string_hash(cell);
+        }
+    }
+    hashes.into_iter().fold(1i32, |hash, field| hash.wrapping_mul(59).wrapping_add(field))
 }
 
 /// The warnings for the cross-references `--drop-duplicates` drops: one per

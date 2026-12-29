@@ -2100,9 +2100,9 @@ impl MakeModel {
                 // The target list is expanded here, as it rarely depends on
                 // automatic variables, and before the recipe is collected: a
                 // conditional among its lines may read the goal this rule names.
-                let installs_plugins =
+                let installs_one =
                     !targets_s.is_empty() && targets_s.split_whitespace().all(|target| self.installs_a_plugin(target));
-                let targets: Vec<String> = match installs_plugins {
+                let targets: Vec<String> = match installs_one {
                     true => Vec::new(),
                     false => self
                         .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
@@ -2126,12 +2126,13 @@ impl MakeModel {
                         break;
                     }
                 }
-                // A rule that installs plugins is read no further, so nothing it names
+                // A rule that installs a plugin is read no further, so nothing it names
                 // is read.
-                if installs_plugins {
+                if installs_one {
                     continue;
                 }
                 let mut recipe = self.as_a_plan_has_it(&targets_s, recipe);
+                let rest = self.without_folders_of_plugins(&targets_s, &rest, &mut recipe);
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
                 let left_to_a_run = match double_colon {
@@ -9296,9 +9297,9 @@ mod tests {
         assert_eq!(m.expand("$(HEAPED)"), "OWLTOOLS_MEMORY=20G owltools");
     }
 
-    /// A rule that installs plugins is read no further: the model holds no rule of
+    /// A generated rule that installs a plugin is read no further: the model holds no rule of
     /// theirs, and nothing such a rule names is read. A jar any other rule makes is a
-    /// target. The generator's check of the file it wrote against its configuration is
+    /// target, and what provides plugins names the others. The generator's check of the file it wrote against its configuration is
     /// what it says where nothing has changed, and a check of the repository's own is
     /// read as it stands.
     #[test]
@@ -9306,9 +9307,11 @@ mod tests {
         let rules = concat!(
             "HASH = abc\n",
             "ROBOT_PLUGINS_DIRECTORY = tmp/plugins\n",
+            "HAD_FROM = jars\n",
             "config_check:\n\t@if [ x = \"$(HASH)\" ]; then echo \"In step.\" ; else echo \"Out.\" ; fi\n",
             "all_robot_plugins: $(ROBOT_PLUGINS_DIRECTORY)/a.jar\n",
-            "$(ROBOT_PLUGINS_DIRECTORY)/%.jar:\n\t@mkdir -p $(ROBOT_PLUGINS_DIRECTORY)\n",
+            "$(ROBOT_PLUGINS_DIRECTORY)/%.jar:\n\t@touch $@\n",
+            "$(ROBOT_PLUGINS_DIRECTORY)/b.jar: $(HAD_FROM)\n\t@touch $@\n",
             "tools/x.jar:\n\ttouch $@\n",
             "all: config_check a.owl\n",
         );
@@ -9316,13 +9319,18 @@ mod tests {
             let mut m = MakeModel::default();
             let opens = if by_the_generator { "ODK_VERSION_MAKEFILE = v1.6\n" } else { "" };
             m.ingest(&format!("{opens}{rules}")).unwrap();
-            assert!(!m.rules.contains_key("all_robot_plugins"));
+            m.state_plugins();
+            let (needs, recipe) = (&m.rules["all_robot_plugins"].prereqs, &m.rules["all_robot_plugins"].recipe);
+            match by_the_generator {
+                true => assert!(needs.is_empty() && *recipe == ["@om plugins a.jar"], "{needs:?} {recipe:?}"),
+                false => assert!(*needs == ["tmp/plugins/a.jar"] && recipe.is_empty(), "{needs:?} {recipe:?}"),
+            }
             assert_eq!(m.pattern_rules.is_empty(), by_the_generator, "{:?}", m.pattern_rules);
             assert!(m.rules.contains_key("tools/x.jar") && !m.is_left_out("tools/x.jar"));
             assert_eq!(m.is_left_out("tmp/plugins/a.jar"), by_the_generator);
             assert_eq!(m.rules["all"].prereqs, ["config_check", "a.owl"]);
             let named = |line: &str| m.rules.values().flat_map(|r| r.recipe.iter()).any(|l| l.contains(line));
-            assert_eq!(m.reads.borrow().contains("ROBOT_PLUGINS_DIRECTORY"), !by_the_generator);
+            assert_eq!(m.reads.borrow().contains("HAD_FROM"), !by_the_generator);
             assert_eq!((named("HASH"), named("Out.")), (!by_the_generator, !by_the_generator));
             assert!(named("@echo \"In step.\"") == by_the_generator && m.rules.contains_key("config_check"));
         }

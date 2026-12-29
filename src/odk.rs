@@ -25,6 +25,7 @@ pub mod builtin;
 // Rewrites a repository's files on disk, and reads its XML catalog to do it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod update;
+pub mod elsewhere;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
 mod run_text;
@@ -292,6 +293,7 @@ fn parse_configuration_under(
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_plugins();
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
@@ -534,6 +536,7 @@ fn configuration_under(
     }
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_plugins();
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
@@ -1662,7 +1665,9 @@ fn resolve(
     let mut document = serde_json::to_value(OwlmakeSpec::from_plan(symbolic))?;
     let mut as_a_file_states_it = document.clone();
     listing::state(&mut as_a_file_states_it)?;
-    refuse_patterns_outside(&as_a_file_states_it, dir, root)?;
+    // What holds the project is the repository's too: a build in a folder of it may take
+    // the files beside that folder.
+    refuse_patterns_outside(&as_a_file_states_it, dir, checkout_root(root))?;
     let name_every_path = |document: &mut serde_json::Value| -> Result<()> {
         listing::give(document, Some(dir), &|name| {
             let parameter = symbolic.parameters.get(name).with_context(|| {

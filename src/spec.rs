@@ -5349,6 +5349,17 @@ fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
     (file_dir, exec)
 }
 
+/// The directory the build of a plan file in `dir` runs in.
+pub(crate) fn build_dir_of(dir: &Path) -> PathBuf {
+    exec_dir(&dir.join(PLAN_FILE)).1
+}
+
+/// The plan file of the repository at `root` as a path of the directory its build runs in.
+pub(crate) fn plan_file_of(root: &Path) -> String {
+    let (file_dir, exec) = exec_dir(&root.join(PLAN_FILE));
+    relative_to(&file_dir.join(PLAN_FILE), &exec).to_string_lossy().into_owned()
+}
+
 /// Resolve `.`/`..` lexically (no filesystem, no symlink semantics), so a path
 /// can be rebased without existing yet.
 pub(crate) fn normalize(p: &Path) -> PathBuf {
@@ -5862,6 +5873,14 @@ impl OwlmakeSpec {
     /// one.
     pub fn emulated_odk_release(&self) -> Option<(u32, u32, u32)> {
         self.emulate_odk_version.as_deref().and_then(parse_version)
+    }
+
+    /// The releases of the ODK and of its ontology command whose conventions this file
+    /// has its build follow, each where it says one.
+    pub(crate) fn emulated_releases(&self) -> (Option<(u32, u32, u32)>, Option<(u32, u32, u32)>) {
+        let odk = self.emulated_odk_release();
+        let stated = self.emulate_robot_version.as_deref().and_then(parse_version);
+        (odk, stated.or_else(|| implied_robot_version(odk)))
     }
 
     /// The options as one document: the keys this struct holds as fields of its
@@ -8531,9 +8550,12 @@ mod format_floor_tests {
         // (`given`). An older build knows no such key there and refuses the file, so the
         // floor stays.
         //
+        // A repository's plugins are an option (`robot_plugins`), which `all_robot_plugins`
+        // reads. An older build refuses the key by its name, so the floor stays.
+        //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "fb41e3bf0532ff09";
+        const PLAN_SCHEMA_DIGEST: &str = "d170fc6b3b4f450a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

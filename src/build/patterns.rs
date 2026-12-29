@@ -151,11 +151,11 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
             };
             // The run of the generator is for the module asked for: another of its
             // folder that is out of date is no reason for one.
-            make_what_modules_need(repo, batch)?;
-            if !out_of_date(repo, &beside_table(pattern, "ofn"), made_from(batch)) {
+            make_what_modules_need(repo, dosdp, batch)?;
+            if !out_of_date(repo, &beside_table(pattern, "ofn"), made_from(dosdp, batch)) {
                 return Ok(false);
             }
-            make_modules(repo, batch, &OnceCell::new())
+            make_modules(repo, dosdp, batch, &OnceCell::new())
         }
         Product::Terms(pattern) => make_terms(repo, pattern),
         Product::Seed(PatternSeed::OwlSeed) => make_owl_seed(repo, dosdp, target),
@@ -180,9 +180,16 @@ pub(super) fn ensure_definitions(repo: &Repo, plan: &Plan) -> Result<()> {
         Some(a) => a.needs.iter().chain(a.inputs()).cloned().chain(read_by(&a.steps)).collect(),
         None => Vec::new(),
     };
-    if !crate::plan::reaches(&released, &needs_of, &|target| target == dosdp.output) {
-        return Ok(());
+    match crate::plan::reaches(&released, &needs_of, &|target| target == dosdp.output) {
+        true => ensure_definitions_read_unnamed(repo),
+        false => Ok(()),
     }
+}
+
+/// [`ensure_definitions`], for what reads them and names them nowhere.
+pub(super) fn ensure_definitions_read_unnamed(repo: &Repo) -> Result<()> {
+    let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
+    let Some(dosdp) = dosdp else { return Ok(()) };
     super::passed_over(repo, "the pattern definitions", make_definitions(repo, dosdp).map(|_| ()))
 }
 
@@ -244,17 +251,30 @@ fn batches(dosdp: &DosdpSpec) -> Vec<Vec<&DosdpPattern>> {
 /// annotation property.
 type Labels = (HashMap<String, String>, HashMap<String, HashMap<String, Vec<String>>>);
 
+/// Every template the plan names, those with no table among them, in the order of
+/// their names.
+fn templates(dosdp: &DosdpSpec) -> Vec<&str> {
+    let mut templates: Vec<&str> = match dosdp.templates.is_empty() {
+        true => dosdp.patterns.iter().map(|p| p.template.as_str()).collect(),
+        false => dosdp.templates.iter().map(String::as_str).collect(),
+    };
+    templates.sort();
+    templates
+}
+
 /// What each module of `batch` is made from: they come of one run of the generator,
-/// which reads every template and table of the folder and what else the plan says.
-fn made_from<'b>(batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
-    batch.iter().flat_map(|p| [&p.template, &p.data].into_iter().chain(&p.needs)).map(String::as_str)
+/// which reads every table of the folder and what else the plan says, and each lists
+/// all the templates there are, so one with no table yet is among them.
+fn made_from<'b>(dosdp: &'b DosdpSpec, batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
+    let of_the_batch = batch.iter().flat_map(|p| [&p.template, &p.data].into_iter().chain(&p.needs));
+    of_the_batch.map(String::as_str).chain(templates(dosdp))
 }
 
 /// Bring what the modules of `batch` are made from up to date, each by the plan's own
-/// rule for it: what the plan says they need, the tables and the templates. A table or a
+/// rule for it: what the plan says they need, the tables and every template. A table or a
 /// template that no rule makes and that is not there is for the generator to say. A phony
 /// name no rule makes (`.PHONY: .FORCE`) is no file: it has the modules made in every run.
-fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
+fn make_what_modules_need(repo: &Repo, dosdp: &DosdpSpec, batch: &[&DosdpPattern]) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
     for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
         let made = make_by_its_rule(repo, need, "the pattern modules")?;
@@ -262,7 +282,8 @@ fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
     }
-    make_what_is_read(repo, batch.iter().flat_map(|p| [&p.data, &p.template]), "the pattern modules")
+    let tables = batch.iter().map(|p| p.data.as_str());
+    make_what_is_read(repo, tables.chain(templates(dosdp)), "the pattern modules")
 }
 
 /// Bring `file`, which `product` is made from, up to date by the plan's own rule for it, and
@@ -277,8 +298,9 @@ fn make_by_its_rule(repo: &Repo, file: &str, product: &str) -> Result<bool> {
 }
 
 /// Bring each of `files`, templates and tables that `product` is made from, up to date where
-/// a rule of the plan makes it. One that none makes is read as it stands.
-fn make_what_is_read<'f>(repo: &Repo, files: impl IntoIterator<Item = &'f String>, product: &str) -> Result<()> {
+/// a rule of the plan makes it: a repository may list templates another one maintains, which
+/// are downloaded and copied to their places. One that none makes is read as it stands.
+fn make_what_is_read<'f>(repo: &Repo, files: impl IntoIterator<Item = &'f str>, product: &str) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
     for file in files.into_iter().filter(|file| looked_at.insert(file)) {
         make_by_its_rule(repo, file, product)?;
@@ -290,12 +312,17 @@ fn make_what_is_read<'f>(repo: &Repo, files: impl IntoIterator<Item = &'f String
 /// there or is older than what they are [`made_from`]. They are made together, as one
 /// run of the generator makes them, with the `labels` of the ontology, which are read
 /// at the first batch that needs them.
-fn make_modules(repo: &Repo, batch: &[&DosdpPattern], labels: &OnceCell<Labels>) -> Result<bool> {
+fn make_modules(
+    repo: &Repo,
+    dosdp: &DosdpSpec,
+    batch: &[&DosdpPattern],
+    labels: &OnceCell<Labels>,
+) -> Result<bool> {
     let Some(first) = batch.first() else { return Ok(false) };
     let folder = Path::new(&first.data).parent().unwrap_or(Path::new("")).display().to_string();
     once(repo, &format!("patterns:{folder}"), || {
-        make_what_modules_need(repo, batch)?;
-        if !batch.iter().any(|p| out_of_date(repo, &beside_table(p, "ofn"), made_from(batch))) {
+        make_what_modules_need(repo, dosdp, batch)?;
+        if !batch.iter().any(|p| out_of_date(repo, &beside_table(p, "ofn"), made_from(dosdp, batch))) {
             return Ok(false);
         }
         if !repo.builds() {
@@ -404,7 +431,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         }
         let labels = OnceCell::new();
         for batch in batches(dosdp) {
-            make_modules(repo, &batch, &labels)?;
+            make_modules(repo, dosdp, &batch, &labels)?;
         }
         let modules: Vec<String> = dosdp.patterns.iter().map(|p| beside_table(p, "ofn")).collect();
         if !out_of_date(repo, &dosdp.output, modules.iter().map(String::as_str)) {
@@ -466,14 +493,9 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         return Ok(true);
     }
     once(repo, "pattern.owl", || {
-        // Every template the plan names, those with no table among them.
-        let mut templates: Vec<&String> = match dosdp.templates.is_empty() {
-            true => dosdp.patterns.iter().map(|p| &p.template).collect(),
-            false => dosdp.templates.iter().collect(),
-        };
-        templates.sort();
+        let templates = templates(dosdp);
         make_what_is_read(repo, templates.iter().copied(), &target)?;
-        if !out_of_date(repo, &target, templates.iter().map(|template| template.as_str())) {
+        if !out_of_date(repo, &target, templates.iter().copied()) {
             return Ok(false);
         }
         if !repo.builds() {
@@ -500,7 +522,7 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
 fn make_terms(repo: &Repo, pattern: &DosdpPattern) -> Result<bool> {
     let target = beside_table(pattern, "txt");
     once(repo, &format!("terms:{target}"), || {
-        make_what_is_read(repo, [&pattern.data, &pattern.template], &target)?;
+        make_what_is_read(repo, [pattern.data.as_str(), &pattern.template], &target)?;
         if !out_of_date(repo, &target, [pattern.template.as_str(), &pattern.data]) {
             return Ok(false);
         }
