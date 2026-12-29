@@ -225,7 +225,9 @@ conditional or an immediate assignment takes the value of, or that a line calls
 (`$(call NAME,…)`). A function that puts the value into its answer as it is
 (`$(addprefix $(NAME)-,a b)`, and `addsuffix`, `subst` and `patsubst` by what they put in) is
 none of those: a recipe then has the value in each word. `patsubst` reads a `%` of what it
-puts in, so a value with one there is refused by name (`no_pattern`).
+puts in, so a value with one there is refused by name (`no_pattern`). So does a recipe that reads
+the words of a value and nothing between them, `$(strip $(NAME))`, which the plan refers to as
+`{param:strip NAME}`.
 
 Its value may be made of other variables: ODK's
 `CLEANFILES = $(MAIN_FILES) $(SRCMERGED)` and `GHVERSION = v$(VERSION)`. The default
@@ -300,7 +302,9 @@ variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
 plan. The recipes of what owlmake builds with an engine of its own — a mirror, an
 import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
-run says of the switch. In a build that makes any of those, one the configuration
+run says of the switch. Any other variable the test of such a recipe reads
+(`if [ $(IMP_LARGE) = true ]`) is a branch of the steps of the mirror or the module, and a
+run that turns every step away leaves the file as it was, there or not. In a build that makes any of those, one the configuration
 gives only a default (`IMP ?= true`), or tests and never assigns, takes its value
 from the environment of a run as well, and is off where nothing gives it one; the
 plan states it under `parameters` too (`switch: true`). In any other build it is a

@@ -1880,7 +1880,7 @@ impl MakeModel {
         let text = self.stopped.borrow().clone()?;
         let stated = pieces(&text).into_iter().map(|piece| match piece {
             Piece::Text(text) => text.to_string(),
-            Piece::Held(held) if held.kind == HeldKind::Param => self.carried_parameter(&held.key, Quoting::Quoted),
+            Piece::Held(held) if held.kind == HeldKind::Param => self.carried_as_read(&held, Quoting::Quoted),
             Piece::Held(held) => shown(&hold(held.kind, &held.key, &held.command)),
         });
         Some(stated.collect())
@@ -5830,8 +5830,8 @@ impl MakeModel {
         // hold — a parameter, a command — is answered where the listing is
         // read off the repository, and left to the build where the build
         // lists the files.
-        // `strip` changes nothing but the blanks of what a command prints, so
-        // the build does it where it runs the command.
+        // `strip` changes nothing but the blanks of what a command prints, or of what a run
+        // gives a parameter, so the build does it where it has that.
         if let Some(held) = (name == "strip").then(|| stripped_command(&expanded[0])).flatten() {
             return held;
         }
@@ -7358,8 +7358,22 @@ struct Held {
     /// What tells one held command from another: a number for a command met
     /// in the text, the name for a named one.
     key: String,
-    /// The command; it may hold others, whose output is part of it.
+    /// The command; it may hold others, whose output is part of it. Of the value of a
+    /// parameter it is [`WORDS`] where only its words are read, and nothing otherwise.
     command: String,
+}
+
+/// What is held of a parameter whose words alone are read (`$(strip $(NAME))`).
+const WORDS: &str = "strip";
+
+impl Held {
+    /// `value`, that of the parameter held, as it is read here.
+    fn as_read(&self, value: String) -> String {
+        match self.command == WORDS {
+            true => crate::plan::words_of(&value),
+            false => value,
+        }
+    }
 }
 
 fn hold(kind: HeldKind, key: &str, command: &str) -> String {
@@ -7526,11 +7540,11 @@ fn held_length(text: &str) -> usize {
     text.len()
 }
 
-/// The parameter `text` is, where it is one read of a parameter and nothing
+/// The parameter `text` is, where it is one read of the whole of a parameter and nothing
 /// besides. The directory a build runs in is no parameter a run names.
 fn sole_parameter(text: &str) -> Option<String> {
     match &pieces(text.trim())[..] {
-        [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR => Some(h.key.clone()),
+        [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR && h.command.is_empty() => Some(h.key.clone()),
         _ => None,
     }
 }
@@ -7561,7 +7575,8 @@ fn made_of_parameters(text: &str) -> bool {
 }
 
 /// `text`, the argument of a `$(strip …)`, as the command it is with its
-/// output stripped, where it is one command and nothing besides. A listing is
+/// output stripped, or as the words of the parameter it is, where it is one of either and
+/// nothing besides. A listing is
 /// none: its names are the plan's to state ([`crate::plan::listing`]).
 fn stripped_command(text: &str) -> Option<String> {
     match &pieces(text.trim())[..] {
@@ -7570,6 +7585,9 @@ fn stripped_command(text: &str) -> Option<String> {
                 && h.command.split_whitespace().next() != Some("ls") =>
         {
             Some(hold(HeldKind::Stripped, &h.key, &h.command))
+        }
+        [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR && !MakeModel::is_run_input(&h.key) => {
+            Some(hold(HeldKind::Param, &h.key, WORDS))
         }
         _ => None,
     }
@@ -7910,6 +7928,36 @@ fn park(expanded: &str, target: &str, listed: Listed) -> Parked {
     Parked { line, held, alone, brings_more: none.clone(), names, reads: none.clone(), by_file: none }
 }
 
+/// Whether each command of `line` that holds `text` is the test of a shell (`[ … ]`).
+pub(super) fn stands_in_tests(line: &str, text: &str) -> bool {
+    // What says how the line is run (`@`) is ahead of its first command.
+    let line = line.trim_start_matches(['@', '-', '+', ' ', '\t']);
+    let mut holds_it = line.split(['|', ';', '&']).filter(|command| command.contains(text)).peekable();
+    let is_a_test = |command: &str| {
+        let before = |word: &&str| !matches!(*word, "if" | "elif" | "then" | "else" | "!" | "while" | "until");
+        command.split_whitespace().find(before).is_some_and(|first| matches!(first, "[" | "[[" | "test"))
+    };
+    holds_it.peek().is_some() && holds_it.all(is_a_test)
+}
+
+/// Add to `tests` the test of each `if` of `steps`, as a step that does nothing else, and to
+/// `lines` each line left whole to its shell.
+fn tests_in<'s>(steps: &'s [Step], tests: &mut Vec<Step>, lines: &mut Vec<&'s str>) {
+    for step in steps {
+        match step {
+            Step::Shell { command, .. } => lines.push(command),
+            Step::Branch { condition, then_steps, else_steps } => {
+                tests.push(Step::Branch { condition: condition.clone(), then_steps: Vec::new(), else_steps: Vec::new() });
+                tests_in(then_steps, tests, lines);
+                tests_in(else_steps, tests, lines);
+            }
+            Step::MayFail(steps) => tests_in(steps, tests, lines),
+            Step::OrElse { steps, .. } => tests_in(steps, tests, lines),
+            _ => {}
+        }
+    }
+}
+
 /// The texts of `steps` that hold the names of a listing, no part of the name
 /// of `target`, where no element of a list can be repeated for each of them:
 /// each with the field it stands in.
@@ -8067,7 +8115,7 @@ impl MakeModel {
                 Piece::Held(held) => held,
             };
             if held.kind == HeldKind::Param {
-                out.push_str(&self.fixed_parameter(&held.key, &why()));
+                out.push_str(&held.as_read(self.fixed_parameter(&held.key, &why())));
                 continue;
             }
             if held.kind == HeldKind::Given {
@@ -8525,7 +8573,7 @@ impl MakeModel {
     /// which joins the target's captures the first time it is met.
     fn capture(&self, h: &Held, quoting: Quoting, captures: &mut Captures, target: &str) -> String {
         if h.kind == HeldKind::Param {
-            return self.carried_parameter(&h.key, quoting);
+            return self.carried_as_read(h, quoting);
         }
         if h.kind == HeldKind::Given {
             return self.carried_variable(h, quoting, captures, target);
@@ -8890,6 +8938,28 @@ impl MakeModel {
         park(&expanded, target, Listed::Text).line
     }
 
+    /// The first word after one of `options` that is an address of the web, of a recipe line of
+    /// `what`, which the plan states and a run gives no value: each parameter in it stands at
+    /// its default ([`MakeModel::fixed_line_words`]).
+    pub(super) fn fixed_address_after(&self, options: &[&str], line: &str, autos: &Autos, target: &str, what: &str) -> Option<String> {
+        let is_address = |word: &str| word.starts_with("http://") || word.starts_with("https://");
+        let within = |text: &str| {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            words.windows(2).find(|two| options.contains(&two[0]) && is_address(two[1])).map(|two| two[1].to_string())
+        };
+        within(&self.line_words(line, autos, target))?;
+        let expanded = self.expand_with(line, autos);
+        let words: Vec<&str> = folders::words_with_blanks(&expanded).into_iter().map(|(word, _)| word).collect();
+        match words.windows(2).find(|two| options.contains(&two[0]) && is_address(&self.at_defaults(two[1]))) {
+            Some(two) => {
+                let word = self.settle_parameters(two[1], &|| super::gate::Structural::engine_recipe(what));
+                let parked = park(&word, target, Listed::Text);
+                Some(parked.line)
+            }
+            None => within(&self.fixed_line_words(line, autos, target, what)),
+        }
+    }
+
     /// [`MakeModel::fixed_line_words`], for a recipe line of something
     /// owlmake builds with an engine of its own (`what`): the pattern
     /// products. A command the line holds has no step of a target to run it,
@@ -8930,6 +9000,35 @@ impl MakeModel {
         any
     }
 
+    /// Which of the parameters that `expanded`, a recipe line, holds stand in the tests its
+    /// shell runs and nowhere else, of the steps `read` makes of the line: one for
+    /// each, in the order the line has them.
+    fn read_in_tests(&self, expanded: &str, target: &str, read: &dyn Fn(&str) -> Vec<Step>) -> Vec<bool> {
+        let parked = park(expanded, target, Listed::Text);
+        let is_a_parameter = |held: &Held| held.kind == HeldKind::Param && held.key != CURDIR;
+        if !parked.held.iter().any(|(held, _)| is_a_parameter(held)) {
+            return Vec::new();
+        }
+        let steps = read(&parked.line);
+        // How many texts of `steps` each parameter stands in.
+        let stands = |steps: &[Step]| {
+            let mut places = vec![0; parked.held.len()];
+            let _ = crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+                (0..places.len()).filter(|n| text.contains(&parked_word(*n))).for_each(|n| places[n] += 1);
+                Ok(None)
+            });
+            places
+        };
+        let (mut tests, mut lines) = (Vec::new(), Vec::new());
+        tests_in(&steps, &mut tests, &mut lines);
+        let (anywhere, mut in_tests) = (stands(&steps), stands(&tests));
+        for (n, places) in in_tests.iter_mut().enumerate() {
+            *places += lines.iter().filter(|line| stands_in_tests(line, &parked_word(n))).count();
+        }
+        let of_parameters = (0..parked.held.len()).filter(|n| parked.held[*n].0.kind == HeldKind::Param);
+        of_parameters.map(|n| is_a_parameter(&parked.held[n].0) && in_tests[n] > 0 && in_tests[n] == anywhere[n]).collect()
+    }
+
     /// The steps `read` makes of a recipe line of something owlmake builds with
     /// an engine of its own (`what`): a mirror, the pattern products. `earlier`
     /// are those of the lines before it. A command the line holds has no step of a
@@ -8945,10 +9044,12 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> Vec<Step> {
         // An engine is given no value by a run but the folder of a file it makes something
-        // from: any other parameter stands at its default.
+        // from, and what the test of an `if` reads: any other parameter stands at its default.
         let target = autos.target().unwrap_or("");
         let expanded = self.marked_as_ignored(self.expand_with(line, autos), target);
-        let expanded = self.settled_but_for_folders(&expanded, &|| super::gate::Structural::engine_recipe(what));
+        let expanded = self.settled_but_for_folders(&expanded, &self.read_in_tests(&expanded, target, read), &|| {
+            super::gate::Structural::engine_recipe(what)
+        });
         let mut parked = park(&expanded, target, Listed::Text);
         if parked.is_blank() {
             return Vec::new();
@@ -10977,6 +11078,15 @@ impl MakeModel {
         value
     }
 
+    /// The reference a step writes for `h`, a parameter: to its value, or to the words of it.
+    fn carried_as_read(&self, h: &Held, quoting: Quoting) -> String {
+        let reference = self.carried_parameter(&h.key, quoting);
+        match h.command == WORDS {
+            true => crate::plan::param_words_ref(&h.key),
+            false => reference,
+        }
+    }
+
     /// The reference a step writes for the parameter `name`.
     fn carried_parameter(&self, name: &str, quoting: Quoting) -> String {
         if name == CURDIR {
@@ -11033,7 +11143,7 @@ impl MakeModel {
             .into_iter()
             .map(|p| match p {
                 Piece::Text(t) => t.to_string(),
-                Piece::Held(h) if h.kind == HeldKind::Param => self.fixed_parameter(&h.key, &why()),
+                Piece::Held(h) if h.kind == HeldKind::Param => h.as_read(self.fixed_parameter(&h.key, &why())),
                 Piece::Held(h) if h.kind == HeldKind::Given => self.settle_parameters(&self.as_none_has_given_it(&h), why),
                 Piece::Held(h) => hold(h.kind, &h.key, &h.command),
             })
@@ -11050,9 +11160,9 @@ impl MakeModel {
             .into_iter()
             .map(|p| match p {
                 Piece::Text(t) => t.to_string(),
-                Piece::Held(h) if h.kind == HeldKind::Param => self.parameter_default(&h.key, &|| {
+                Piece::Held(h) if h.kind == HeldKind::Param => h.as_read(self.parameter_default(&h.key, &|| {
                     super::gate::Structural::plan_value(&format!("$({})", h.key))
-                }),
+                })),
                 Piece::Held(h) if h.kind == HeldKind::Given => self.at_defaults(&h.with_its_blank()),
                 Piece::Held(h) => hold(h.kind, &h.key, &h.command),
             })
@@ -12162,16 +12272,7 @@ impl MakeModel {
             None => {
                 // A test is its shell's to run, whatever the commands beside it are:
                 // `if [ $(MIR) = true ]; then curl … && robot …; fi`.
-                // What says how the line is run (`@`) is ahead of its first command.
-                let line = parked.line.trim_start_matches(['@', '-', '+', ' ', '\t']);
-                let in_a_test = |n: usize| {
-                    let words = parked_word(n);
-                    let of_the_word = line.split(['|', ';', '&']).find(|command| command.contains(&words));
-                    of_the_word.is_some_and(|command| {
-                        let before = |word: &&str| !matches!(*word, "if" | "elif" | "then" | "else" | "!" | "while" | "until");
-                        command.split_whitespace().find(before).is_some_and(|first| matches!(first, "[" | "[[" | "test"))
-                    })
-                };
+                let in_a_test = |n: usize| stands_in_tests(&parked.line, &parked_word(n));
                 (0..fixed.len()).for_each(|n| fixed[n] = word(n) && !in_a_test(n));
             }
             Some(steps) => {

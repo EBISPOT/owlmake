@@ -12157,3 +12157,92 @@ fn a_target_called_as_an_artefact_is_in_short_is_that_target() {
     assert!(ont.join("tiny.json").is_file(), "with no target of that name it is the artefact");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The recipe of a mirror, or of a module, may ask a switch whether to do anything
+/// (`if [ $(IMP_LARGE) = true ]; then …; fi`), and does nothing in a run that turns it off:
+/// a mirror that is not there is no failure, and a module stays as it was, there or not. The
+/// mirror is never put in its place. Each run is what GNU Make 4.3 makes of the line.
+#[test]
+fn a_recipe_that_asks_a_switch_leaves_the_mirror_and_the_module_alone() {
+    let repository = |name: &str, module: bool, mirror: bool| {
+        let root = scratch(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let ont = root.join("src/ontology");
+        write(&ont.join("x-edit.owl"), "Ontology(<http://x/x>)\n");
+        write(&ont.join("x-odk.yaml"), "id: x\nimport_group:\n  products:\n    - {id: pr, is_large: true}\n    - {id: go}\n");
+        let upstream = "Prefix(:=<http://x/>)\nOntology(<http://x/pr> Declaration(Class(:A)) Declaration(Class(:B)) \
+                        Declaration(Class(:Unrelated)) SubClassOf(:A :B))\n";
+        write(&ont.join("up/pr.ofn"), upstream);
+        write(&ont.join("tmp/README"), "");
+        write(&ont.join("mirror/README"), "");
+        for id in ["pr", "go"] {
+            write(&ont.join(format!("imports/{id}_terms.txt")), "http://x/A\n");
+        }
+        if module {
+            write(&ont.join("imports/pr_import.owl"), "as it was\n");
+        }
+        if mirror {
+            write(&ont.join("mirror/pr.owl"), upstream);
+        }
+        write(
+            &ont.join("Makefile"),
+            "IMP = true # imports\nMIR = true\nIMP_LARGE = true\nROBOT = robot\n\
+             .PHONY: all mirror-pr mirror-go\nall: imports/pr_import.owl\n\
+             mirror-pr:\n\tif [ $(MIR) = true ] && [ $(IMP) = true ] && [ $(IMP_LARGE) = true ]; then \
+             $(ROBOT) convert -i up/pr.ofn -o $@.tmp.owl && mv $@.tmp.owl tmp/$@.owl; fi\n\
+             mirror-go:\n\tif [ $(MIR) = true ] && [ $(IMP) = true ]; then \
+             $(ROBOT) convert -i up/pr.ofn -o $@.tmp.owl && mv $@.tmp.owl tmp/$@.owl; fi\n\
+             mirror/%.owl: mirror-%\n\tif [ $(IMP) = true ] && [ -f tmp/mirror-$*.owl ]; then cp tmp/mirror-$*.owl $@; fi\n\
+             .PRECIOUS: mirror/%.owl\n\
+             imports/pr_import.owl: mirror/pr.owl imports/pr_terms.txt\n\tif [ $(IMP) = true ] && [ $(IMP_LARGE) = true ]; then \
+             $(ROBOT) extract -i $< -T imports/pr_terms.txt --force true --method BOT convert --format ofn --output $@; fi\n\
+             imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\tif [ $(IMP) = true ]; then \
+             $(ROBOT) extract -i $< -T imports/$*_terms.txt --force true --method BOT convert --format ofn --output $@; fi\n",
+        );
+        root
+    };
+    // What each file is after the run: not there, as it was, the module, or the whole mirror.
+    let state = |file: PathBuf| match std::fs::read_to_string(file) {
+        Err(_) => "none",
+        Ok(text) if text == "as it was\n" => "old",
+        Ok(text) if text.contains("Unrelated") => "all of it",
+        Ok(text) if text.contains("http://x/A") || text.contains(":A") => "module",
+        Ok(_) => "something else",
+    };
+    let runs = [
+        ("all", "module", "all of it", "none"),
+        ("all IMP_LARGE=false", "old", "none", "none"),
+        ("-B all IMP_LARGE=false", "old", "none", "none"),
+        ("mirror/pr.owl IMP_LARGE=false", "old", "none", "none"),
+        ("all IMP=false", "old", "none", "none"),
+        ("imports/go_import.owl IMP_LARGE=false", "old", "none", "module"),
+        ("imports/go_import.owl IMP=false", "old", "none", "none"),
+    ];
+    let om = |root: &Path, line: &str| {
+        let out = bin().arg("make").args(line.split(' ')).arg("-C").arg(root.join("src/ontology")).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let planned = repository("recipe_that_asks_a_switch_planned", false, false);
+    let (ok, said) = om(&planned, "--regenerate --plan-only");
+    assert!(ok, "{said}");
+    for (module, mirror) in [(false, false), (true, false), (false, true)] {
+        for (line, pr, of_pr, go) in runs {
+            let root = repository("recipe_that_asks_a_switch", module, mirror);
+            let ont = root.join("src/ontology");
+            for file in ["Makefile", "x-odk.yaml"] {
+                std::fs::remove_file(ont.join(file)).unwrap();
+            }
+            std::fs::copy(planned.join("owlmake.yaml"), root.join("owlmake.yaml")).unwrap();
+            let expected = [
+                if pr == "old" && !module { "none" } else { pr },
+                if of_pr == "none" && mirror { "all of it" } else { of_pr },
+                go,
+            ];
+            let (ok, said) = om(&root, line);
+            let made = ["imports/pr_import.owl", "mirror/pr.owl", "imports/go_import.owl"].map(|f| state(ont.join(f)));
+            assert!(ok && made == expected, "`{line}`, module {module}, mirror {mirror}: {made:?}, not {expected:?}\n{said}");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&planned);
+}

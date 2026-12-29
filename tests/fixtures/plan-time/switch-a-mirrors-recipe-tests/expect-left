@@ -1,0 +1,11 @@
+Makefile
+imports/go_import.owl
+imports/go_terms.txt
+imports/pr_terms.txt
+listed.txt
+mirror/README
+mirror/go.owl
+q.sparql
+src/pr.ofn
+tmp/README
+tmp/mirror-go.owl

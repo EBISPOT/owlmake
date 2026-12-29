@@ -1,0 +1,13 @@
+exit 0
+if [ true = true ] && [ true  = true ] && [ false = true ]; then robot convert -i src/pr.ofn -o mirror-pr.tmp.owl && \
+	robot remove -i mirror-pr.tmp.owl --term http://x/B -o mirror-pr.tmp.owl && \
+	mv mirror-pr.tmp.owl tmp/mirror-pr.owl; fi
+if [ true  = true ] && [ true = true ] && [ -f tmp/mirror-pr.owl ]; then if cmp -s tmp/mirror-pr.owl mirror/pr.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-pr.owl mirror/pr.owl; fi; fi
+if [ true  = true ] && [ false = true ]; then robot extract -i mirror/pr.owl -T imports/pr_terms.txt --force true --method BOT \
+	query -q q.sparql count.csv \
+	convert --format ofn --output imports/pr_import.owl; fi
+if [ true = true ] && [ true  = true ]; then robot convert -i src/pr.ofn -o mirror-go.tmp.owl && mv mirror-go.tmp.owl tmp/mirror-go.owl; fi
+if [ true  = true ] && [ true = true ] && [ -f tmp/mirror-go.owl ]; then if cmp -s tmp/mirror-go.owl mirror/go.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-go.owl mirror/go.owl; fi; fi
+if [ true  = true ]; then robot extract -i mirror/go.owl -T imports/go_terms.txt --force true --method BOT \
+	convert --format ofn --output imports/go_import.owl.tmp.owl && mv imports/go_import.owl.tmp.owl imports/go_import.owl; fi
+ls imports > listed.txt

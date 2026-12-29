@@ -170,14 +170,32 @@ impl MakeModel {
     }
 
     /// `text`, a recipe line, with each parameter in it at its default, but for the one that is
-    /// the folder of a file a rule needs ([`MakeModel::in_a_folder_of_the_run`]).
-    pub(super) fn settled_but_for_folders(&self, text: &str, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
-        let stays = |word: &str| self.in_a_folder_of_the_run(word).is_some() && self.is_a_file_needed(&self.path_stated(word));
-        let each = words_with_blanks(text).into_iter().map(|(word, blank)| match stays(word) {
-            true => format!("{word}{blank}"),
-            false => self.settle_parameters(word, why) + blank,
-        });
-        each.collect()
+    /// the folder of a file a rule needs ([`MakeModel::in_a_folder_of_the_run`]) and those of
+    /// which `stay` says so, in the order the line has them.
+    pub(super) fn settled_but_for_folders(
+        &self,
+        text: &str,
+        stay: &[bool],
+        why: &dyn Fn() -> crate::odk::gate::Structural,
+    ) -> String {
+        let is_a_folder = |word: &str| self.in_a_folder_of_the_run(word).is_some() && self.is_a_file_needed(&self.path_stated(word));
+        let mut stay = stay.iter();
+        let mut out = String::with_capacity(text.len());
+        for (word, blank) in words_with_blanks(text) {
+            let whole = is_a_folder(word);
+            for piece in pieces(word) {
+                match piece {
+                    Piece::Text(text) => out.push_str(text),
+                    Piece::Held(held) => {
+                        let stays = held.kind == HeldKind::Param && stay.next() == Some(&true);
+                        let held = hold(held.kind, &held.key, &held.command);
+                        out.push_str(&if whole || stays { held } else { self.settle_parameters(&held, why) });
+                    }
+                }
+            }
+            out.push_str(blank);
+        }
+        out
     }
 
     /// Note each of `names`, what a target needs as a plan states it, that a run names.
@@ -372,7 +390,7 @@ fn fits_whatever(pattern: &str, word: &str) -> Option<Option<String>> {
 
 /// The words of `text`, each with the blanks after it. A blank within what is held
 /// ([`hold`]) parts no words.
-fn words_with_blanks(text: &str) -> Vec<(&str, &str)> {
+pub(super) fn words_with_blanks(text: &str) -> Vec<(&str, &str)> {
     let mut words = Vec::new();
     let (mut start, mut end, mut depth) = (0, None, 0usize);
     for (at, c) in text.char_indices() {

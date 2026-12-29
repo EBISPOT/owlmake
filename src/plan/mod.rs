@@ -1757,13 +1757,37 @@ pub const PARAM_REF_OPEN: &str = "{param:";
 
 /// The parameters `text` refers to, in the order it names them.
 pub fn param_refs(text: &str) -> Vec<&str> {
-    refs_opened_by(PARAM_REF_OPEN, text)
+    refs_opened_by(PARAM_REF_OPEN, text).into_iter().map(|reference| read_words_ref(reference).unwrap_or(reference)).collect()
 }
 
 /// `text` with every reference to a parameter replaced by what `value` gives
-/// for its name.
+/// for its name, or with the words of that ([`param_words_ref`]).
 pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
-    bind_refs_opened_by(PARAM_REF_OPEN, text, value)
+    bind_refs_opened_by(PARAM_REF_OPEN, text, &|reference| {
+        let Some(name) = read_words_ref(reference) else { return value(reference) };
+        let value = value(name)?;
+        // One left as a reference is left as this one.
+        Ok(if value == param_ref(name) { param_words_ref(name) } else { words_of(&value) })
+    })
+}
+
+/// How a step refers to the words of the value of the parameter `name`, one blank between
+/// each two and none around them (`$(strip $(NAME))`).
+pub fn param_words_ref(name: &str) -> String {
+    param_ref(&format!("{WORDS_OF}{name}"))
+}
+
+/// What a reference to the words of a value opens with ([`param_words_ref`]).
+const WORDS_OF: &str = "strip ";
+
+/// The parameter `reference` names where it is one to the words of its value.
+fn read_words_ref(reference: &str) -> Option<&str> {
+    reference.strip_prefix(WORDS_OF).filter(|name| !name.trim().is_empty())
+}
+
+/// The words of `text`, one blank between each two and none around them.
+pub(crate) fn words_of(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// How a text of a plan holds `blank`, the blank the value of each of the variables

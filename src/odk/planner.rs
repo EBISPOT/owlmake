@@ -1399,7 +1399,7 @@ const READ_FOR_THE_PLAN: [&str; 18] = [
 /// value up, the parameter is held to its default.
 ///
 /// One every reading of which is in text the plan can hand a run's value
-/// to: the test of an `if`, or a line that runs no ontology tool — a command
+/// to: a test of a shell, or a line that runs no ontology tool — a command
 /// line a shell reads, or one a shell runs as owlmake's own step would
 /// ([`as_its_shell_runs_it`]) — or is the one word an option of an ontology
 /// command run by its own command line takes to say how it does its work
@@ -1435,7 +1435,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     /// Tell `landed` each name marked in `steps`, and whether a run's value
     /// can be handed to the step there, and add to `tests` the test of each
     /// `if` a shell reads. In a line that runs an ontology command only the
-    /// test of an `if` can be handed a value.
+    /// test of an `if` can be handed a value, in a line left whole to its shell too.
     ///
     /// `plain` says whether the value the configuration gives a variable is the text a step
     /// that owlmake carries out itself takes it for where it stands.
@@ -1471,6 +1471,11 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                         marked(text).for_each(|name| landed(name, plain(name, field)));
                         Ok(None)
                     });
+                }
+                // A line left whole to its shell, whose tests take a run's value as any do.
+                Step::Shell { command, .. } => {
+                    let in_tests = |name: &str| super::makefile::stands_in_tests(command, &format!("{MARK}{name}{MARK}"));
+                    strings(step, &|_, _| false, &mut |name, _| landed(name, in_tests(name)));
                 }
                 _ => strings(step, &|_, _| false, landed),
             }
@@ -2424,6 +2429,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // one in a repository that imports nothing.
     let named: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
     plan.gating_flags.retain(|flag, _| named.contains(flag) || !read_both_ways.contains(flag));
+    // Nor does one that only recipes test, where nothing owlmake makes by an engine is the
+    // switch's: their steps take the value of the run, as they do of any parameter.
+    let only_in_steps = |flag: &String| {
+        !make.cond_vars.contains_key(flag) && plan.parameters.get(flag).is_some_and(|p| !p.fixed && !p.switch)
+    };
+    let in_steps: Vec<String> = plan.gating_flags.keys().filter(|f| !named.contains(*f) && only_in_steps(f)).cloned().collect();
+    in_steps.iter().for_each(|flag| drop(plan.gating_flags.remove(flag)));
     plan.switch_words.retain(|flag, _| named.contains(flag));
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
@@ -7262,18 +7274,10 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
-        for line in &rule.recipe {
-            let expanded =
-                repo.make.fixed_line_words(line, &autos, &target, &format!("the mirror of `{id}`"));
-            let toks: Vec<&str> = expanded.split_whitespace().collect();
-            for (i, t) in toks.iter().enumerate() {
-                if (*t == "-I" || *t == "--input-iri") && i + 1 < toks.len() {
-                    let v = toks[i + 1];
-                    if v.starts_with("http://") || v.starts_with("https://") {
-                        return Some(v.to_string());
-                    }
-                }
-            }
+        let what = format!("the mirror of `{id}`");
+        let read = |line: &String| repo.make.fixed_address_after(&["-I", "--input-iri"], line, &autos, &target, &what);
+        if let Some(iri) = rule.recipe.iter().find_map(read) {
+            return Some(iri);
         }
     }
     None

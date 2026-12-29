@@ -3363,11 +3363,20 @@ fn modules_that_test_their_switch(plan: &mut Plan, values: &[(String, String)]) 
         step_texts(&a.steps).iter().any(|(_, _, text)| param_refs(text).contains(&flag.as_str()))
     };
     let modules = plan.imports.iter().map(|i| &i.output).chain(&plan.merged_import);
-    let modules: Vec<&str> = modules.map(|m| plain_name(m)).collect();
-    let made = plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| modules.contains(&plain_name(&a.target)));
-    let made: Vec<String> = made.filter(tests).map(|a| a.target.clone()).collect();
-    plan.refresh_groups[at].targets.retain(|t| !made.contains(t));
-    let by_recipe = |i: &&mut crate::plan::ImportPlan| made.iter().any(|t| plain_name(t) == plain_name(&i.output));
+    // The target a pattern target makes of a module is stated by that one.
+    let by_a_pattern = |module: &str| -> Option<&ArtefactPlan> {
+        crate::plan::stems::fits(&plan.pattern_targets, module).first().map(|(at, _)| &plan.pattern_targets[*at])
+    };
+    let made: Vec<String> = modules
+        .filter(|module| {
+            let own = plan.artefacts.iter().chain(&plan.prerequisites).find(|a| plain_name(&a.target) == plain_name(module));
+            own.or_else(|| by_a_pattern(module)).as_ref().is_some_and(tests)
+        })
+        .cloned()
+        .collect();
+    let made: Vec<&str> = made.iter().map(|m| plain_name(m)).collect();
+    plan.refresh_groups[at].targets.retain(|t| !made.contains(&plain_name(t)));
+    let by_recipe = |i: &&mut crate::plan::ImportPlan| made.contains(&plain_name(&i.output));
     plan.imports.iter_mut().filter(by_recipe).for_each(|i| i.by_its_rule = true);
 }
 
@@ -3430,7 +3439,9 @@ pub fn hold_folders_it_cannot_leave(plan: &mut Plan, dir: &Path) -> Result<()> {
     let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
         .context("internal: a plan did not serialize while its folders were held")?;
     for name in &left {
-        substitute(&mut value, &crate::plan::param_ref(name), &plan.parameters[name].default);
+        let default = &plan.parameters[name].default;
+        substitute(&mut value, &crate::plan::param_ref(name), default);
+        substitute(&mut value, &crate::plan::param_words_ref(name), &crate::plan::words_of(default));
         value["parameters"][name]["fixed"] = true.into();
     }
     let held: OwlmakeSpec =
