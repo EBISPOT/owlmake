@@ -911,8 +911,9 @@ fn ingest_reads_of_the_tree_are_counted() {
         // The files it includes, and whether one named under `$(wildcard …)` is there.
         ("odk/makefile/included.rs", 2),
         ("odk/planner.rs", 4),
-        // `update_repo`, which writes the repository's files, reads them first.
-        ("odk/update.rs", 6),
+        // `update_repo`, which writes the repository's files, reads them first, and
+        // each component to tell a placeholder.
+        ("odk/update.rs", 7),
         // The workflows and the wrapper that name the releases a build runs.
         ("odk/workflows.rs", 3),
     ];

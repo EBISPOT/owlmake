@@ -131,17 +131,16 @@ struct Document {
     /// The ids in the `xref:`s of each `[Typedef]`, by the `[Typedef]`'s id: the
     /// names [`expand_curie`], [`property_iri`] and [`tag_iri`] take a relation by.
     typedef_xrefs: HashMap<String, Vec<String>>,
-    /// The bare names used both as the id of a property and as a tag or a
-    /// qualifier, and which of the two came first ([`first_uses`]): one name is
-    /// one property throughout the document.
+    /// The bare names used both as an id and as a tag or a qualifier, and which of
+    /// the two came first ([`first_uses`]): one name is one address throughout the
+    /// document.
     first_uses: HashMap<String, NameUse>,
 }
 
-/// What a bare name of a document stands for a property as.
+/// What a bare name of a document is used as.
 #[derive(Clone, Copy, PartialEq)]
 enum NameUse {
-    /// The id of a `[Typedef]`, a relation, a subset or a synonym type, or the
-    /// property of a `property_value:`: in the document's own id space.
+    /// The id of a frame, or one a clause names: in the document's own id space.
     Id,
     /// A qualifier, or a tag the format has no rule for: in the oboInOwl
     /// namespace.
@@ -564,6 +563,11 @@ const FRAMES: [&str; 3] = ["Term", "Typedef", "Instance"];
 /// The header tags read by a rule of their own; every other header tag is an
 /// unquoted string.
 const HEADER_TAGS: &[&str] = &["synonymtypedef", "subsetdef", "date", "property_value", "import", "idspace"];
+
+/// The header tags that make no ontology annotation of the property their name is.
+const HEADER_RULES: &[&str] = &[
+    "data-version", "ontology", "import", "idspace", "subsetdef", "synonymtypedef", "property_value", "owl-axioms",
+];
 
 /// How a tag's value is read off its line.
 #[derive(Clone, Copy, PartialEq)]
@@ -1254,17 +1258,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // `saved-by` `oboInOwl:saved-by`). `date:` is the date [`HeaderDate`] reads,
     // written by its pattern, and its qualifiers are text it ignores; every
     // `date:` must be a date, and the first is the ontology's. The tags with
-    // rules of their own are read above and below.
-    const HEADER_RULES: &[&str] = &[
-        "data-version",
-        "ontology",
-        "import",
-        "idspace",
-        "subsetdef",
-        "synonymtypedef",
-        "property_value",
-        "owl-axioms",
-    ];
+    // rules of their own are read above and below ([`HEADER_RULES`]).
     let mut dated = false;
     for c in &header.tags {
         if HEADER_RULES.contains(&c.tag.as_str()) {
@@ -1376,28 +1370,13 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     Ok(m)
 }
 
-/// How each bare name a document uses as the id of a property is used first: as
-/// that, or as a qualifier or a tag. The header comes first, then the `[Typedef]`s
-/// of the metadata tags, the other `[Typedef]`s and the `[Term]`s, each in the
-/// order a hash map of their ids iterates them; a frame gives its own id, then its clauses by tag, in the order
-/// a hash set of its tag names iterates them, and a clause its qualifiers and then
-/// its property.
+/// How each bare name a document uses both as an id and as a tag or a qualifier is
+/// used first. The header comes first, then the `[Typedef]`s of the metadata tags, the
+/// other `[Typedef]`s, the `[Term]`s and the relation of the logical definition view,
+/// the frames of a kind in the order a hash map of their ids iterates them. A frame
+/// gives its own id, then its clauses by tag, in the order a hash set of its tag names
+/// iterates them, and a clause what [`names_used`] says.
 fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, NameUse> {
-    // The properties a clause names by an id, where the id is a bare name. An id
-    // that is the value of a `property_value:` is expanded as a property's is.
-    fn properties_of(c: &Clause) -> Vec<String> {
-        let mut words = clause_ids(&c.value);
-        let mut named = match c.tag.as_str() {
-            "property_value" => {
-                [property_of_value(&c.value).map(|(id, _)| id), id_value(&c.value)].into_iter().flatten().collect()
-            }
-            "relationship" | "subsetdef" | "synonymtypedef" => words.next().into_iter().collect(),
-            "intersection_of" => words.next().filter(|_| words.next().is_some()).into_iter().collect(),
-            _ => Vec::new(),
-        };
-        named.retain(|id| !id.contains(':'));
-        named
-    }
     // Names as a hash map of them iterates.
     fn in_map_order<'a, T>(named: impl Iterator<Item = (&'a str, T)>) -> Vec<T> {
         let (names, items): (Vec<&str>, Vec<T>) = named.unzip();
@@ -1405,56 +1384,56 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
         let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
         crate::owlapi_hash::hashset_order(&hashes).into_iter().filter_map(|i| items[i].take()).collect()
     }
-    let typedef_id = |kind: &str, st: &'_ Stanza| (kind == "Typedef").then(|| st.get("id").map(str::to_string)).flatten();
-    let mut undecided: HashSet<String> = HashSet::new();
-    for (kind, st) in stanzas {
-        undecided.extend(typedef_id(kind, st).filter(|id| !id.contains(':')));
-    }
-    for st in std::iter::once(header).chain(stanzas.iter().map(|(_, st)| st)) {
-        undecided.extend(st.tags.iter().flat_map(properties_of));
-    }
-    // A name an xref renames is that xref's IRI however it is used, and a tag of
-    // the OBO vocabulary the property the vocabulary gives it.
+    let metadata = |kind: &str, st: &Stanza| kind == "Typedef" && st.get("is_metadata_tag") == Some("true");
+    let metadata_tags: HashSet<&str> =
+        stanzas.iter().filter(|(kind, st)| metadata(kind, st)).filter_map(|(_, st)| st.get("id")).collect();
+    let used_by = |kind: Option<&str>, st: &Stanza, c: &Clause| {
+        names_used(kind, kind.is_some_and(|kind| metadata(kind, st)), c, &metadata_tags)
+    };
+    let view = header.get("logical-definition-view-relation").filter(|relation| !relation.contains(':'));
+
     let mut uses: HashMap<String, NameUse> = HashMap::new();
-    undecided.retain(|name| {
-        let renamed = expanded_shorthand_id(name).is_some();
-        if renamed {
-            uses.insert(name.clone(), NameUse::Id);
+    let mut as_id: HashSet<String> = view.into_iter().map(str::to_string).collect();
+    let mut as_tag: HashSet<String> = HashSet::new();
+    let each = std::iter::once((None, header)).chain(stanzas.iter().map(|(kind, st)| (Some(kind.as_str()), st)));
+    for (kind, st) in each {
+        for (_, name, used) in st.tags.iter().flat_map(|c| used_by(kind, st, c)) {
+            match expanded_shorthand_id(&name) {
+                // A name an xref renames is that xref's IRI however it is used, and what
+                // the xref holds, which may be a bare name in its turn, is an id.
+                Some(expanded) => {
+                    uses.insert(name, NameUse::Id);
+                    as_id.insert(expanded);
+                }
+                None if used == NameUse::Id => drop(as_id.insert(name)),
+                None => drop(as_tag.insert(name)),
+            }
         }
-        !renamed && annotation_vocabulary(name).is_none()
-    });
+    }
+    let mut undecided: HashSet<String> = as_id.intersection(&as_tag).cloned().collect();
+
     let of_kind = |kind: &str| -> Vec<&Stanza> {
         in_map_order(stanzas.iter().filter(|(k, _)| k == kind).map(|(_, st)| (st.get("id").unwrap_or(""), st)))
     };
     let frames = std::iter::once((None, header)).chain(["Typedef", "Term", "Instance"].into_iter().flat_map(|kind| {
         let mut frames = of_kind(kind);
-        frames.sort_by_key(|st| kind == "Typedef" && st.get("is_metadata_tag") != Some("true"));
+        frames.sort_by_key(|st| kind == "Typedef" && !metadata(kind, st));
         frames.into_iter().map(move |st| (Some(kind), st))
     }));
     for (kind, st) in frames {
         if undecided.is_empty() {
             break;
         }
-        if let Some(id) = kind.and_then(|kind| typedef_id(kind, st)).filter(|id| undecided.remove(id)) {
-            uses.insert(id, NameUse::Id);
-        }
-        let mut here: Vec<(&str, String, NameUse)> = Vec::new();
+        let mut here: Vec<(&str, Turn, String, NameUse)> = Vec::new();
         for c in &st.tags {
-            if let Some(name) = undecided.get(c.tag.as_str()) {
-                here.push((&c.tag, name.clone(), NameUse::Tag));
-            }
-            let in_value = c.value.contains('{') && matches!(value_grammar(kind, &c.tag), ValueGrammar::Own);
-            let written = if in_value { parse_qualifiers(&c.value) } else { Vec::new() };
-            for (key, _) in c.quals.iter().chain(&written) {
-                if let Some(name) = undecided.get(key.as_str()).filter(|_| !shapes_the_axiom(key)) {
-                    here.push((&c.tag, name.clone(), NameUse::Tag));
+            for (turn, name, used) in used_by(kind, st, c) {
+                let (name, used) = expanded_shorthand_id(&name).map_or((name, used), |expanded| (expanded, NameUse::Id));
+                if undecided.contains(&name) {
+                    here.push((&c.tag, turn, name, used));
                 }
             }
-            for name in properties_of(c).iter().filter_map(|name| undecided.get(name)) {
-                here.push((&c.tag, name.clone(), NameUse::Id));
-            }
         }
-        if here.iter().any(|(_, a, used)| here.iter().any(|(_, b, other)| a == b && used != other)) {
+        if here.iter().any(|(_, _, a, used)| here.iter().any(|(_, _, b, other)| a == b && used != other)) {
             let mut tags: Vec<&str> = Vec::new();
             for c in &st.tags {
                 if !tags.contains(&c.tag.as_str()) {
@@ -1462,15 +1441,153 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
                 }
             }
             let tags = in_map_order(tags.into_iter().map(|t| (t, t)));
-            here.sort_by_key(|(tag, _, _)| tags.iter().position(|t| t == tag));
+            here.sort_by_key(|(tag, turn, _, _)| (*turn != Turn::Frame, tags.iter().position(|t| t == tag), *turn));
         }
-        for (_, name, used) in here {
+        for (_, _, name, used) in here {
             if undecided.remove(&name) {
                 uses.insert(name, used);
             }
         }
     }
+    uses.extend(undecided.into_iter().map(|name| (name, NameUse::Id)));
     uses
+}
+
+/// When a name is used among those of a frame's clauses of one tag.
+#[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
+enum Turn {
+    /// The frame's own id, before anything else of the frame.
+    Frame,
+    /// With the clause it stands in, or before every other.
+    First,
+    /// After the first use of every clause of the tag.
+    Then,
+}
+
+/// The bare names a clause uses as an id, as a tag or as a qualifier, in the order it
+/// uses them. `kind` is that of its frame, `None` for the header, and `metadata` says
+/// whether the frame is a metadata tag's. The names are the ids it expands, its tag
+/// where a property is named for it, and its qualifiers, which come before its ids
+/// everywhere but in a header clause and in the `alt_id:` of a `[Term]`. A name with a
+/// `:` is no bare name, and what stands for text is none.
+fn names_used(
+    kind: Option<&str>,
+    metadata: bool,
+    c: &Clause,
+    metadata_tags: &HashSet<&str>,
+) -> Vec<(Turn, String, NameUse)> {
+    let tag = c.tag.as_str();
+    let relation = kind == Some("Typedef") && !metadata;
+    let (ids_turn, quals_turn) = match (kind, tag) {
+        (_, "alt_id") => (Turn::First, Turn::Then),
+        (_, "intersection_of" | "union_of") => (Turn::Then, Turn::First),
+        _ => (Turn::First, Turn::First),
+    };
+    let ids = ids_used(kind, metadata, c, metadata_tags);
+    let named = names_tag(kind, metadata, c).then(|| tag.to_string());
+
+    // An object property's `alt_id:` is an entity of its own and annotates nothing, its
+    // `intersection_of:` and `union_of:` say nothing, and nor does a metadata tag's `is_a:`.
+    let annotated = match tag {
+        "alt_id" | "intersection_of" | "union_of" => !relation,
+        "is_a" => !metadata,
+        "import" | "idspace" | "date" | "owl-axioms" | "ontology" | "data-version" => kind.is_some(),
+        _ => true,
+    };
+    let mut quals: Vec<(Turn, String, NameUse)> = Vec::new();
+    if annotated {
+        let in_value = c.value.contains('{') && value_grammar(kind, tag) == ValueGrammar::Own;
+        let written = if in_value { parse_qualifiers(&c.value) } else { Vec::new() };
+        let keys = c.quals.iter().chain(&written).filter(|(key, _)| !shapes_the_axiom(key));
+        quals.extend(keys.map(|(key, _)| (quals_turn, key.clone(), NameUse::Tag)));
+        // The relation and the filler of a general class inclusion.
+        if kind == Some("Term") && matches!(tag, "is_a" | "relationship" | "disjoint_from" | "equivalent_to") {
+            let first = |wanted: &str| written.iter().find(|(key, _)| key == wanted).map(|(_, id)| id.clone());
+            if let Some(relation) = first("gci_relation").filter(|relation| !relation.is_empty()) {
+                let ids = std::iter::once(relation).chain(first("gci_filler"));
+                quals.extend(ids.map(|id| (quals_turn, id, NameUse::Id)));
+            }
+        }
+    }
+
+    let own_id = if tag == "id" && kind.is_some() { Some(c.value.clone()) } else { None };
+    let mut names: Vec<_> = own_id.into_iter().map(|id| (Turn::Frame, id, NameUse::Id)).collect();
+    let values = named
+        .into_iter()
+        .map(|tag| (ids_turn, tag, NameUse::Tag))
+        .chain(ids.into_iter().map(|id| (ids_turn, id, NameUse::Id)));
+    if kind.is_none() && tag != "property_value" || tag == "alt_id" {
+        names.extend(values);
+        names.append(&mut quals);
+    } else {
+        names.append(&mut quals);
+        names.extend(values);
+    }
+    names.retain(|(_, name, used)| {
+        !name.contains(':') && (*used == NameUse::Id || annotation_vocabulary(name).is_none())
+    });
+    names
+}
+
+/// The ids a clause expands, in the order it does ([`names_used`]).
+fn ids_used(kind: Option<&str>, metadata: bool, c: &Clause, metadata_tags: &HashSet<&str>) -> Vec<String> {
+    let first = |n: usize| clause_ids(&c.value).take(n).collect();
+    match (kind, c.tag.as_str()) {
+        (_, "property_value") => {
+            [property_of_value(&c.value).map(|(id, _)| id), id_value(&c.value)].into_iter().flatten().collect()
+        }
+        (None, "subsetdef" | "synonymtypedef") => first(1),
+        (None, _) => Vec::new(),
+        (_, "subset") => vec![c.value.clone()],
+        (_, "replaced_by" | "consider") => first(1),
+        // The type of a synonym stands after its scope.
+        (_, "synonym") => {
+            let after = parse_quoted(c.value.trim()).map_or("", |(_, after)| after);
+            let kind = clause_ids(after.split('[').next().unwrap_or("")).nth(1);
+            kind.into_iter().collect()
+        }
+        // Every other clause of a metadata tag is text.
+        _ if metadata => Vec::new(),
+        (_, "alt_id") => vec![c.value.clone()],
+        // An object property is related to another entity through a metadata tag only.
+        (Some("Typedef"), "relationship") => {
+            let mut ids: Vec<String> = first(2);
+            ids.truncate(if metadata_tags.contains(ids.first().map_or("", String::as_str)) { 2 } else { 1 });
+            ids
+        }
+        (Some("Typedef"), "intersection_of" | "union_of") => Vec::new(),
+        (_, "relationship" | "intersection_of") => first(2),
+        (_, "is_a" | "disjoint_from" | "equivalent_to" | "union_of") => first(1),
+        (Some("Typedef"), "holds_over_chain" | "equivalent_to_chain") => first(2),
+        (Some("Typedef"), "inverse_of" | "domain" | "range" | "transitive_over") => first(1),
+        (Some("Instance"), "instance_of") => first(1),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a clause names a property for its tag ([`tag_iri`]): a tag with no rule of
+/// its own, one whose value is text or a truth value, and any relational one in a
+/// metadata tag's frame.
+fn names_tag(kind: Option<&str>, metadata: bool, c: &Clause) -> bool {
+    let tag = c.tag.as_str();
+    match kind {
+        None => !HEADER_RULES.contains(&tag) && tag != "remark",
+        Some(kind) => {
+            let relational = match tag {
+                "is_a" => return false,
+                "property_value" => return false,
+                "relationship" | "intersection_of" | "union_of" | "disjoint_from" | "equivalent_to" => true,
+                "domain" | "range" | "inverse_of" | "transitive_over" | "holds_over_chain" | "equivalent_to_chain" => {
+                    kind == "Typedef"
+                }
+                "instance_of" => kind == "Instance",
+                "is_transitive" | "is_symmetric" | "is_reflexive" | "is_asymmetric" | "is_functional"
+                | "is_inverse_functional" => kind == "Typedef" && c.value.starts_with("true"),
+                _ => false,
+            };
+            !relational || metadata
+        }
+    }
 }
 
 /// `stanzas` with those of one kind and one id as one frame, where the first of
@@ -2144,17 +2261,15 @@ fn assert_ann_iri(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, subj: &str, pr
     }));
 }
 
-const OIO_BUILTIN: &str = "http://www.geneontology.org/formats/oboInOwl#builtin";
-const OIO_IS_ANONYMOUS: &str = "http://www.geneontology.org/formats/oboInOwl#is_anonymous";
 const IAO_ANTISYMMETRIC: &str = "http://purl.obolibrary.org/obo/IAO_0000427";
 
 /// Each boolean `tag` of a stanza, `true` or `false`, as an `xsd:boolean`
-/// annotation of its property on `subj`; a trailing `{…}` qualifier block
-/// annotates the assertion.
-fn boolean_tags(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, subj: &str, st: &Stanza, tags: &[(&str, &str)]) {
-    for (tag, prop) in tags {
+/// annotation of the property [`tag_iri`] names on `subj`; a trailing `{…}`
+/// qualifier block annotates the assertion.
+fn boolean_tags(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, subj: &str, st: &Stanza, tags: &[&str]) {
+    for tag in tags {
         for v in st.all(tag) {
-            boolean_clause(b, ont, subj, v, prop);
+            boolean_clause(b, ont, subj, v, &tag_iri(tag));
         }
     }
 }
@@ -2245,7 +2360,7 @@ fn property_value_annotation(
     let av = match value_part(rest) {
         Some((datatype, _)) => AnnotationValue::Literal(Literal::Datatype {
             literal: value,
-            datatype_iri: b.iri(expand_datatype(&datatype)),
+            datatype_iri: b.iri(datatype_of_value(&datatype)),
         }),
         None => AnnotationValue::IRI(b.iri(property_iri(&value))),
     };
@@ -2270,20 +2385,33 @@ fn assert_property_value(
     }
 }
 
-/// Expand a datatype id. Built-in prefixes (`xsd`/`rdf`/`rdfs`/`owl`) map to
-/// their standard namespaces; everything else expands as any other id.
-fn expand_datatype(dt: &str) -> String {
-    match dt.split_once(':') {
-        Some(("xsd", local)) => format!("http://www.w3.org/2001/XMLSchema#{local}"),
-        Some(("rdf", local)) => format!("http://www.w3.org/1999/02/22-rdf-syntax-ns#{local}"),
-        Some(("rdfs", local)) => format!("http://www.w3.org/2000/01/rdf-schema#{local}"),
-        Some(("owl", local)) => format!("http://www.w3.org/2002/07/owl#{local}"),
-        _ => expand_curie(dt),
+/// The datatype a `property_value:` names: `xsd:` and a local name, or an IRI in full.
+/// It is one of OWL 2's datatype map, and any other fails the read ([`load`] reports
+/// it): `xsd:date` is not one, and `rdf:langString` is no IRI.
+fn datatype_of_value(datatype: &str) -> String {
+    let iri = match datatype.strip_prefix("xsd:") {
+        Some(local) => format!("http://www.w3.org/2001/XMLSchema#{local}"),
+        None => datatype.to_string(),
+    };
+    if !crate::io::entities::is_builtin(crate::io::entities::Kind::Datatype, &iri) {
+        refuse_document(|| format!("{iri} is not a built in datatype"));
+    }
+    iri
+}
+
+/// The character a backslash and `c` stand for, in a quoted text and out of one:
+/// `\n` a line break, `\t` a tab, `\W` a space, and any other `c` itself. The text of
+/// a `def:` or a `comment:` with a `\n` runs over two lines, as its author wrote it.
+fn escaped_char(c: char) -> char {
+    match c {
+        'n' => '\n',
+        't' => '\t',
+        'W' => ' ',
+        other => other,
     }
 }
 
-/// Unescape an OBO string value (`\n`→newline, `\t`→tab, `\W`→space, and a
-/// backslash before any other char drops the backslash). Unquoted values such as
+/// An OBO text with its escapes resolved ([`escaped_char`]). Unquoted values such as
 /// `comment:` are unescaped too.
 fn unescape_obo(s: &str) -> String {
     if !s.contains('\\') {
@@ -2293,16 +2421,7 @@ fn unescape_obo(s: &str) -> String {
     let mut escaped = false;
     for c in s.chars() {
         if escaped {
-            out.push(match c {
-                // An OBO `\n` escape inside a quoted value (def, comment, synonym,
-                // property_value) is a LITERAL NEWLINE in the OWL literal, in a
-                // Term and a Typedef alike — the text genuinely spans lines, and
-                // collapsing it to a space would rewrite the curator's wording.
-                'n' => '\n',
-                't' => '\t',
-                'W' => ' ',
-                other => other,
-            });
+            out.push(escaped_char(c));
             escaped = false;
         } else if c == '\\' {
             escaped = true;
@@ -2317,7 +2436,7 @@ fn unescape_obo(s: &str) -> String {
 }
 
 /// Parse an OBO-quoted string at the start of `s` (which must begin with `"`),
-/// honoring `\"`/`\\`/`\n`/`\t` escapes and multi-byte characters. Returns the
+/// its escapes resolved ([`escaped_char`]). Returns the
 /// unescaped content and the remainder after the closing quote. A text whose quote
 /// is not closed runs to the end of the line: its brackets, its `{` and its `!` are
 /// text, and nothing remains after it.
@@ -2330,11 +2449,7 @@ fn parse_quoted(s: &str) -> Option<(String, &str)> {
     let mut escaped = false;
     for (idx, c) in chars {
         if escaped {
-            out.push(match c {
-                'n' => '\n',
-                't' => '\t',
-                other => other,
-            });
+            out.push(escaped_char(c));
             escaped = false;
         } else if c == '\\' {
             escaped = true;
@@ -2421,7 +2536,7 @@ fn frame_annotations_to_owl(
     // `is_obsolete:` (possibly with a trailing `{source=…}` qualifier, which
     // becomes an axiom annotation on the owl:deprecated assertion), and the other
     // boolean tags a term can carry.
-    boolean_tags(b, ont, iri, st, &[("is_obsolete", OWL_DEPRECATED), ("builtin", OIO_BUILTIN), ("is_anonymous", OIO_IS_ANONYMOUS)]);
+    boolean_tags(b, ont, iri, st, &["is_obsolete", "builtin", "is_anonymous"]);
     // Obsolescence pointers: a frame's own `replaced_by:`/`consider:` tags point
     // at other entities, and that pointer is an **IRI** (e.g.
     // `<obo/UBERON_0000965>`), not a literal id string.
@@ -2671,7 +2786,7 @@ fn typedef_to_owl(
         None => return,
     };
     let iri = property_iri(id);
-    let metadata = metadata_tags.contains(&iri);
+    let metadata = st.get("is_metadata_tag") == Some("true");
     if metadata {
         ont.insert(Component::DeclareAnnotationProperty(DeclareAnnotationProperty(
             b.annotation_property(iri.as_str()),
@@ -2706,12 +2821,7 @@ fn typedef_to_owl(
         ont,
         &iri,
         st,
-        &[
-            ("is_metadata_tag", &format!("{OIO}is_metadata_tag")),
-            ("is_class_level", &format!("{OIO}is_class_level")),
-            ("is_anti_symmetric", IAO_ANTISYMMETRIC),
-            ("is_cyclic", &format!("{OIO}is_cyclic")),
-        ],
+        &["is_metadata_tag", "is_class_level", "is_anti_symmetric", "is_cyclic"],
     );
     // A characteristic of an object property is an axiom when it holds; stated
     // not to hold, or of a metadata tag, it is the tag's own annotation.
@@ -2729,7 +2839,7 @@ fn typedef_to_owl(
                 };
                 insert_annotated(ont, axiom, qualifier_anns(b, v));
             } else {
-                boolean_clause(b, ont, &iri, v, &format!("{OIO}{tag}"));
+                boolean_clause(b, ont, &iri, v, &tag_iri(tag));
             }
         }
     }
@@ -2742,7 +2852,7 @@ fn typedef_to_owl(
     // plus the obsolescence pointers (`replaced_by` → IAO_0100001, `consider` →
     // oboInOwl:consider) on the property. Without this the deprecation metadata the
     // release carries is lost.
-    boolean_tags(b, ont, &iri, st, &[("is_obsolete", OWL_DEPRECATED), ("builtin", OIO_BUILTIN), ("is_anonymous", OIO_IS_ANONYMOUS)]);
+    boolean_tags(b, ont, &iri, st, &["is_obsolete", "builtin", "is_anonymous"]);
     for rb in st.all("replaced_by") {
         let t = clause_id(rb);
         assert_pointer(b, ont, &iri, IAO_TERM_REPLACED_BY, &t, qualifier_anns(b, rb));
@@ -2818,6 +2928,9 @@ fn typedef_to_owl(
     for rel in st.all("relationship") {
         let mut parts = clause_ids(rel);
         if let (Some(r), Some(target)) = (parts.next(), parts.next()) {
+            // Its qualifiers introduce the properties they name whether it states an axiom
+            // or not.
+            let anns = qualifier_anns(b, rel);
             let rel_iri = expand_curie(&r);
             if metadata_tags.contains(&rel_iri) {
                 insert_annotated(
@@ -2826,7 +2939,7 @@ fn typedef_to_owl(
                         subject: AnnotationSubject::IRI(b.iri(iri.as_str())),
                         ann: ann_iri(b, &rel_iri, &expand_curie(&target)),
                     }),
-                    qualifier_anns(b, rel),
+                    anns,
                 );
             }
         }

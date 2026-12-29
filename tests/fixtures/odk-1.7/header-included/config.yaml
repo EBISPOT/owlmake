@@ -1,0 +1,5 @@
+id: hinc
+title: "A header that includes a file"
+custom_makefile_header: |
+  include settings.mk
+  HINC_EXTRA = extra-value
