@@ -447,3 +447,20 @@
 <http://example.org/C5>	"b"
 <http://example.org/C4>	"a"
 <http://example.org/C3>	"a"
+==> 18 <==
+?s	?v	?t
+<http://example.org/C9>	1	<http://example.org/C9>
+<http://example.org/C9>	1	<http://example.org/C8>
+<http://example.org/C9>	1	<http://example.org/C5>
+<http://example.org/C8>	01	<http://example.org/C9>
+<http://example.org/C8>	01	<http://example.org/C8>
+<http://example.org/C8>	01	<http://example.org/C5>
+<http://example.org/C5>	1.0	<http://example.org/C9>
+<http://example.org/C5>	1.0	<http://example.org/C8>
+<http://example.org/C5>	1.0	<http://example.org/C5>
+<http://example.org/C2>	2	<http://example.org/C2>
+==> 19 <==
+?s	?v	?t
+<http://example.org/C2>	2	<http://example.org/C2>
+<http://example.org/C5>	1.0	<http://example.org/C5>
+<http://example.org/C8>	01	<http://example.org/C8>

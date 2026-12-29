@@ -424,27 +424,25 @@ pub(crate) fn ordered_table(
     let plain = &crate::sparql::without_comments(sparql);
     // A GROUP BY decides the row order on its own, above the graph, so it stands
     // whether or not the rows came from `--tdb`.
-    let groups = if modifiers.groups { crate::sparql::groups(q, plain, tdb_order.is_none())? } else { None };
-    let (mut table, in_order) = match groups {
-        Some(answer) => answer,
-        None => (q.query_table(sparql)?, false),
-    };
-    if !table.select || table.rows.len() < 2 || in_order || modifiers.sorts {
-        return Ok(table);
-    }
-    match tdb_order {
-        // Rows that meet those of a subquery with an `ORDER BY` follow that.
-        Some(_) if modifiers.sorts_anywhere => {}
-        Some(o) => apply_tdb_order(&mut table, o),
-        // A plain SELECT has no order of its own: the rows come out in the order
-        // the graph answers the pattern in.
-        None => {
-            let ordered = crate::sparql::rows_in_order(q, plain).ok().flatten();
-            let by_order = modifiers.cut_inside || modifiers.reduced;
-            if let Some(ordered) = ordered.filter(|t| by_order || t.rows.len() == table.rows.len()) {
-                table = ordered;
+    if modifiers.groups {
+        if let Some((mut table, in_order)) = crate::sparql::groups(q, plain, tdb_order.is_none())? {
+            if let Some(order) = tdb_order.filter(|_| !in_order && !modifiers.sorts && !modifiers.sorts_anywhere) {
+                apply_tdb_order(&mut table, order);
             }
+            return Ok(table);
         }
+    }
+    // A plain SELECT has no order of its own: the rows come out in the order the graph
+    // answers the pattern in.
+    if tdb_order.is_none() && !modifiers.sorts {
+        if let Ok(Some(table)) = crate::sparql::rows_in_order(q, plain) {
+            return Ok(table);
+        }
+    }
+    let mut table = q.query_table(sparql)?;
+    // Rows that meet those of a subquery with an `ORDER BY` follow that.
+    if let Some(order) = tdb_order.filter(|_| table.select && !modifiers.sorts && !modifiers.sorts_anywhere) {
+        apply_tdb_order(&mut table, order);
     }
     Ok(table)
 }

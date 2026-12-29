@@ -211,19 +211,23 @@ fn axiom_index(c: &Component<RcStr>) -> i32 {
 /// `SubClassOf` built from one of these operands gets a whole fresh subtree.
 /// Only the axiom's own class expressions are walked, never its annotations.
 pub(crate) fn has_shared_structure(c: &Component<RcStr>) -> bool {
-    let mut seen: HashMap<String, u32> = HashMap::new();
-    fn walk(ce: &CE<RcStr>, seen: &mut HashMap<String, u32>) {
+    fn anonymous<'a>(ce: &'a CE<RcStr>, found: &mut Vec<&'a CE<RcStr>>) {
         if !matches!(ce, CE::Class(_)) {
-            *seen.entry(ce_sig(ce)).or_insert(0) += 1;
+            found.push(ce);
         }
         for sub in sub_expressions(ce) {
-            walk(sub, seen);
+            anonymous(sub, found);
         }
     }
+    let mut found = Vec::new();
     for ce in component_class_expressions(c) {
-        walk(ce, &mut seen);
+        anonymous(ce, &mut found);
     }
-    seen.values().any(|n| *n > 1)
+    if found.len() < 16 {
+        return found.iter().enumerate().any(|(at, ce)| found[..at].contains(ce));
+    }
+    let mut seen = rustc_hash::FxHashSet::default();
+    !found.into_iter().all(|ce| seen.insert(ce))
 }
 
 /// The group of every recorded node of an axiom, by signature hash: each

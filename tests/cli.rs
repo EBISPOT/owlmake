@@ -15336,9 +15336,11 @@ fn query_joins_terms_by_value_only_where_it_looks_one_up() {
 /// A part of a query after an `OPTIONAL` is looked up by a variable of it in the rows
 /// that bind the variable, and without it in the others, so the rows of the two kinds come
 /// in different orders. A `REDUCED` drops a row like the one before it and no other, of a
-/// query and of a subquery. scripts/gen_query_parts_fixture.sh records the rows.
+/// query and of a subquery. A plain subquery after a pattern is looked up as a pattern is,
+/// by a number's value, and one with a `LIMIT` is compared, by the number as it is
+/// written. scripts/gen_query_parts_fixture.sh records the rows.
 #[test]
-fn a_part_after_an_optional_is_looked_up_by_what_each_row_binds_and_reduced_drops_neighbours() {
+fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neighbours() {
     assert_queries_answered("query-parts", "classes.ttl", false);
 }
 

@@ -22,7 +22,7 @@
 //! answered on its own first, and stands in the pattern as a table of its rows, in its
 //! own order.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{hash_map::Entry, BTreeSet, HashMap};
 
 use anyhow::{anyhow, Result};
 use oxigraph::model::{Literal, NamedNode, Term, Variable};
@@ -35,8 +35,8 @@ use spargebra::term::{GroundTerm, NamedNodePattern, TermPattern, TriplePattern};
 
 use super::jena_order as jo;
 use super::{
-    any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, term_to_string, term_to_tsv,
-    Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
+    any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, term_to_string,
+    term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -278,19 +278,42 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
     let query = PreparedQuery::parse_as(asked.sparql, |_| every_variable)?;
     let mut places = Places::new(q, None);
     let mut found: Vec<(Vec<u32>, Vec<Option<Term>>)> = Vec::new();
+    // Of the solutions a `DISTINCT` shows alike the first one stays, and it alone is held,
+    // with its place and how many came before it.
+    let distinct = select.repeats == Repeats::Dropped && select.told_by.is_empty();
+    let mut first: FxHashMap<Vec<Option<Term>>, (Vec<u32>, usize)> = FxHashMap::default();
     let store = q.store_for(&query)?;
     query.evaluate(store, |results| {
         let QueryResults::Solutions(solutions) = results else { return Ok(()) };
-        for solution in solutions {
+        for (at, solution) in solutions.enumerate() {
             let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
             let mut place = Vec::new();
             places.of(&select.plan, &solution, &mut place);
             let columns = select.columns.iter().chain(&select.others);
-            found.push((place, columns.map(|c| solution.get(c.as_str()).cloned()).collect()));
+            let row = columns.map(|c| solution.get(c.as_str()).cloned()).collect();
+            if !distinct {
+                found.push((place, row));
+                continue;
+            }
+            match first.entry(row) {
+                Entry::Vacant(new) => {
+                    new.insert((place, at));
+                }
+                Entry::Occupied(mut held) if place < held.get().0 => {
+                    held.insert((place, at));
+                }
+                Entry::Occupied(_) => {}
+            }
         }
         Ok(())
     })?;
-    found.sort_by(|a, b| a.0.cmp(&b.0));
+    if distinct {
+        let mut kept: Vec<_> = first.into_iter().collect();
+        kept.sort_unstable_by(|(_, a), (_, b)| a.cmp(b));
+        found.extend(kept.into_iter().map(|(row, (place, _))| (place, row)));
+    } else {
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+    }
     // A `DISTINCT` subquery gives one solution for all that differ in what it hides
     // alone.
     for told_by in &select.told_by {
@@ -301,6 +324,7 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
     found.iter_mut().for_each(|(_, row)| row.truncate(own));
     match select.repeats {
         Repeats::Kept => {}
+        Repeats::Dropped if distinct => {}
         Repeats::Dropped => {
             let mut seen: std::collections::HashSet<Vec<Option<Term>>> = Default::default();
             found.retain(|(_, row)| seen.insert(row.clone()));
@@ -765,6 +789,7 @@ impl Reader<'_> {
         } else {
             ordered(&asked, asked.pattern.clone()).ok()??
         };
+        let rows_given = rows.len();
         let bindings = rows
             .into_iter()
             .enumerate()
@@ -775,8 +800,16 @@ impl Reader<'_> {
             .collect::<Option<Vec<Vec<_>>>>()?;
         vars.iter().for_each(|v| self.show(v));
         let mark = self.mark();
-        let variables = columns.iter().chain([&mark]).map(Variable::new_unchecked).collect();
-        Some((GraphPattern::Values { variables, bindings }, Op::Subquery(Subquery { vars, mark, keys, alone, sorted, minus })))
+        let variables: Vec<Variable> = columns.iter().chain([&mark]).map(Variable::new_unchecked).collect();
+        // What it is joined with is compared with its rows, and is not looked up by them, as
+        // it would be for a table the query itself gives. A cut table is compared.
+        let mut table = GraphPattern::Values { variables: variables.clone(), bindings };
+        if !modifiers.reduced {
+            let length = Some(rows_given);
+            table = GraphPattern::Project { inner: Box::new(table), variables };
+            table = GraphPattern::Slice { inner: Box::new(table), start: 0, length };
+        }
+        Some((table, Op::Subquery(Subquery { vars, mark, keys, alone, sorted, minus })))
     }
 
     /// A blank node of a pattern stands for any node, as a variable does.
@@ -1716,23 +1749,37 @@ struct Places<'a> {
 }
 
 /// The statements of a bunch in order, with their places where there are many.
-struct Bunch(Vec<(u32, u32, OrderObject)>, FxHashMap<(u32, u32, OrderObject), u32>);
+struct Bunch(Vec<Statement>, FxHashMap<Statement, u32>);
+
+type Statement = (u32, u32, OrderObject);
 
 impl Bunch {
-    fn new(statements: Vec<(u32, u32, OrderObject)>) -> Bunch {
+    fn new(statements: Vec<Statement>) -> Bunch {
         let mut places = FxHashMap::default();
         if statements.len() > 16 {
             places.extend(statements.iter().enumerate().map(|(at, s)| (*s, at as u32)));
+            for (at, (s, p, o)) in statements.iter().enumerate() {
+                places.entry((*s, *p, o.by_value())).or_insert(at as u32);
+            }
         }
         Bunch(statements, places)
     }
 
-    fn place(&self, statement: (u32, u32, OrderObject)) -> u32 {
-        if self.1.is_empty() {
-            self.0.iter().position(|s| *s == statement).map_or(NO_PLACE, |at| at as u32)
+    /// The place of `statement`, or of the first that states another number of its value:
+    /// a solution has the number of the statement it was looked up by.
+    fn place(&self, statement: Statement) -> u32 {
+        let of = |statement: Statement| self.1.get(&statement).copied();
+        let (s, p, o) = statement;
+        let by_value = (s, p, o.by_value());
+        let found = if self.1.is_empty() {
+            let place = |found: Option<usize>| found.map(|at| at as u32);
+            place(self.0.iter().position(|held| *held == statement)).or_else(|| {
+                place(self.0.iter().position(|(s, p, o)| (*s, *p, o.by_value()) == by_value))
+            })
         } else {
-            self.1.get(&statement).copied().unwrap_or(NO_PLACE)
-        }
+            of(statement).or_else(|| of(by_value))
+        };
+        found.unwrap_or(NO_PLACE)
     }
 }
 

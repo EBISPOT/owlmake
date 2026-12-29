@@ -165,7 +165,7 @@ fn date_time_hash(value: &str) -> Option<i32> {
 /// An in-memory RDF store loaded from an ontology.
 pub struct Queryable {
     /// The query's default graph: the ontology, or the union of several.
-    store: Store,
+    store: crate::Behind<Store>,
     /// The graph's statements in the order they went in, which decides the order
     /// it answers a pattern in.
     order: StatementOrder,
@@ -176,7 +176,7 @@ pub struct Queryable {
     union_of: Vec<NamedGraph>,
     /// The default graph and each graph by its name, for a query that names graphs.
     /// Of several graphs, `store` holds this.
-    by_name: std::cell::OnceCell<Store>,
+    by_name: std::cell::OnceCell<crate::Behind<Store>>,
 }
 
 /// A graph a query can name.
@@ -207,11 +207,12 @@ const BLANK: u32 = 1 << 31;
 
 /// The object of a statement: a node, or a literal with its value hash where the
 /// datatype models one and a digest of how it is written, which tells `01` from
-/// `1`.
+/// `1`. A number is found by its value, so the two share a bunch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum OrderObject {
     Node(u32),
     Literal(Option<i32>, u32),
+    Number(i32, u32),
 }
 
 impl OrderObject {
@@ -223,8 +224,28 @@ impl OrderObject {
         let language = l.language().unwrap_or_default().to_ascii_lowercase();
         (l.value(), language.as_str(), l.datatype().as_str()).hash(&mut written);
         let value = literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some());
-        OrderObject::Literal(value, written.finish() as u32)
+        match value {
+            Some(value) if is_number(l.datatype().as_str()) => OrderObject::Number(value, written.finish() as u32),
+            _ => OrderObject::Literal(value, written.finish() as u32),
+        }
     }
+
+    /// One and the same for every literal of a number's value.
+    fn by_value(self) -> OrderObject {
+        match self {
+            OrderObject::Number(value, _) => OrderObject::Number(value, 0),
+            other => other,
+        }
+    }
+}
+
+/// Whether the values of a datatype are numbers.
+fn is_number(datatype: &str) -> bool {
+    let kind = datatype.strip_prefix("http://www.w3.org/2001/XMLSchema#").unwrap_or_default();
+    let integer = kind.strip_prefix("unsigned").unwrap_or(kind).to_ascii_lowercase();
+    kind.ends_with("Integer")
+        || matches!(kind, "decimal" | "double" | "float")
+        || matches!(integer.as_str(), "integer" | "long" | "int" | "short" | "byte")
 }
 
 /// Which node of a statement a bunch shares.
@@ -272,6 +293,7 @@ impl StatementOrder {
         match object {
             OrderObject::Node(id) => self.hash(id),
             OrderObject::Literal(value, _) => value,
+            OrderObject::Number(value, _) => Some(value),
         }
     }
 
@@ -284,6 +306,7 @@ impl StatementOrder {
         let number = |object: OrderObject| match object {
             OrderObject::Node(id) => id as u64,
             OrderObject::Literal(_, written) => 1 << 32 | written as u64,
+            OrderObject::Number(value, _) => 2 << 32 | u64::from(value as u32),
         };
         let key = |at: u32| {
             let (s, p, o) = self.statements[at as usize];
@@ -580,6 +603,7 @@ impl Queryable {
     pub fn from_lent_model(model: &mut Model) -> Result<Queryable> {
         let store = new_store()?;
         let order = Queryable::read_into(&store, model, 0, None)?;
+        let store = crate::Behind::new(store);
         Ok(Queryable {
             store,
             order,
@@ -629,6 +653,7 @@ impl Queryable {
             union_of.push(NamedGraph { name, order: own });
         }
         union_of.sort_by_key(|graph| slot(jena_order::node_hash(&graph.name)));
+        let store = crate::Behind::new(store);
         Ok(Queryable { store, order, name: String::new(), union_of, by_name: Default::default() })
     }
 
@@ -653,7 +678,7 @@ impl Queryable {
             self.store.iter().collect::<std::result::Result<_, _>>().map_err(|e| anyhow!("reading the graph: {e}"))?;
         let both = quads.into_iter().flat_map(|quad| [Quad { graph_name: graph.clone(), ..quad.clone() }, quad]);
         store.extend(both).map_err(|e| anyhow!("naming the graph: {e}"))?;
-        Ok(self.by_name.get_or_init(|| store))
+        Ok(self.by_name.get_or_init(|| crate::Behind::new(store)))
     }
 
     /// Read into `store` the graph of `model` as [`from_model`](Self::from_model)
@@ -2235,7 +2260,7 @@ SELECT ?entity ?property ?value WHERE {
             )
             .unwrap();
         let q = Queryable {
-            store,
+            store: crate::Behind::new(store),
             order: Default::default(),
             name: String::new(),
             union_of: Vec::new(),

@@ -15,3 +15,5 @@ SELECT REDUCED ?l { ?s rdfs:label ?l } LIMIT 3
 SELECT REDUCED ?s { ?s a owl:Class ; rdfs:label ?l } ORDER BY ?l
 SELECT ?s { { SELECT REDUCED ?s { ?s a owl:Class ; rdfs:label ?l } } }
 SELECT ?s ?n { { SELECT REDUCED ?s { ?s a owl:Class ; rdfs:label ?l } } ?s :note ?n }
+SELECT ?s ?v ?t { ?s :size ?v { SELECT ?t ?v { ?t :size ?v } } }
+SELECT ?s ?v ?t { ?s :size ?v { SELECT ?t ?v { ?t :size ?v } ORDER BY ?t LIMIT 3 } }

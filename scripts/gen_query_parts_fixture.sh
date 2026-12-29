@@ -7,7 +7,7 @@
 #
 # Needs docker. tests/cli.rs holds owlmake to the rows and to their order. The queries are
 # those with a part after an OPTIONAL that reads a variable the OPTIONAL leaves unbound in
-# some rows, and those with a REDUCED. Each is asked three times, and the script fails where
+# some rows, those with a REDUCED, and those with a subquery on numbers. Each is asked three times, and the script fails where
 # the answers differ.
 set -euo pipefail
 
