@@ -5,7 +5,8 @@
 #   scripts/gen_imports_in_a_chain_fixture.sh
 #
 # It writes robot/<case> in tests/fixtures/imports-in-a-chain, over edit.ofn, which imports
-# part.ofn, which imports below.ofn. Needs docker, for the ROBOT 1.9.11 of the ODK image.
+# part.ofn, which imports below.ofn; and over labelled.ofn, whose four imports state
+# each label they share in two ways. Needs docker, for the ROBOT 1.9.11 of the ODK image.
 #
 # tests/recipe.rs holds owlmake to them, as commands and as a build's steps.
 set -euo pipefail
@@ -24,6 +25,18 @@ robot reason -i edit.ofn remove $term/B merge -o robot/reasoned-removed.ofn
 robot reason -i edit.ofn rename --mapping http://example.org/B http://example.org/BB merge -o robot/reasoned-renamed.ofn
 robot reason -i edit.ofn --reasoner emr remove $term/B merge -o robot/expressions-removed.ofn
 robot remove -i edit.ofn $term/B merge -o robot/removed.ofn
+
+# Of an axiom two imports state in two ways, a merge has the copy of the one whose IRI is
+# first, whatever command read them.
+robot merge -i labelled.ofn -o robot/labels.owl
+robot materialize -i labelled.ofn --create-new-ontology true merge -o robot/labels-materialized.owl
+robot reason -i labelled.ofn merge -o robot/labels-reasoned.owl
+
+# An ontology keeps the imports a command before a merge has read.
+robot annotate -i edit.ofn --annotation rdfs:comment x merge -i other.ofn --collapse-import-closure false \
+    -o robot/kept.json
+robot annotate -i edit.ofn --annotation rdfs:comment x merge -i other.ofn --collapse-import-closure false \
+    -o robot/kept.ofn
 
 # The ontology of the inferences imports nothing, and states what a command asserts in it
 # though an import states the same. A reasoner still reads the closure it was made over,

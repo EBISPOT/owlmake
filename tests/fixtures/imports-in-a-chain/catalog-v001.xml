@@ -2,4 +2,8 @@
 <catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
     <uri name="http://example.org/part.owl" uri="part.ofn"/>
     <uri name="http://example.org/below.owl" uri="below.ofn"/>
+    <uri name="http://example.org/labels-a.owl" uri="labels-a.ofn"/>
+    <uri name="http://example.org/labels-b.owl" uri="labels-b.ofn"/>
+    <uri name="http://example.org/labels-c.owl" uri="labels-c.ofn"/>
+    <uri name="http://example.org/labels-d.owl" uri="labels-d.ofn"/>
 </catalog>

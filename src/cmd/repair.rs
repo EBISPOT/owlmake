@@ -123,6 +123,10 @@ pub fn repair_with(mut model: Model, opts: &RepairOptions) -> Model {
         migrate_deprecated(&mut model, &opts.annotation_properties);
     }
     crate::cmd::end_outliving_closure(&mut model);
+    // The ontology is said to be at its own IRI from here on.
+    if let Some(iri) = crate::build::model_ontology_id(&model).0 {
+        model.opened.from = Some(crate::model::ReadFrom::Iri(iri));
+    }
     model
 }
 

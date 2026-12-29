@@ -24,6 +24,7 @@ const OWL: &str = "http://www.w3.org/2002/07/owl#";
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 
 /// The label an entity is named by: the first literal among its `rdfs:label`
 /// assertions, in the order its assertions are held; an IRI value stands until
@@ -44,6 +45,17 @@ impl HeldLabel<'_> {
     }
 }
 
+/// The entity `ac` gives a label.
+pub(crate) fn label_subject(ac: &horned_owl::model::AnnotatedComponent<RcStr>) -> Option<&str> {
+    match &ac.component {
+        Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == RDFS_LABEL => match &aa.subject {
+            horned_owl::model::AnnotationSubject::IRI(subject) => Some(subject.as_ref()),
+            horned_owl::model::AnnotationSubject::AnonymousIndividual(_) => None,
+        },
+        _ => None,
+    }
+}
+
 /// The label of every entity of `model` that has one (see [`HeldLabel`]).
 ///
 /// An entity's labels are taken in the iteration order of its own set of
@@ -54,17 +66,16 @@ impl HeldLabel<'_> {
 /// carries both "database_cross_reference" and "has cross-reference", and the
 /// order decides which one names it in every artefact.
 ///
-/// Of two labels in one bucket of the entity's set, one a rename gave it
-/// ([`Model::labels_renamed`]) stands behind one it had. Any others in one bucket
+/// Of two labels in one bucket of the entity's set, the one the ontology came to have
+/// later stands behind ([`Model::labels_since`]). Any others in one bucket
 /// at both levels stand in the order the document added them, which it does not
 /// record; the lexically smaller is taken first, so the pick is the same from one
 /// run to the next.
 pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
     use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
-    const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
     let mut assertions = 0usize;
     let mut per_subject: HashMap<&str, usize> = HashMap::new();
-    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>, bool)>> = HashMap::new();
+    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>, crate::model::Came)>> = HashMap::new();
     for ac in model.ont.iter() {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             assertions += 1;
@@ -80,7 +91,7 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
                             model.natural_order(),
                         ),
                         &aa.ann.av,
-                        model.labels_renamed.contains(ac),
+                        model.labels_since.came(ac),
                     ));
                 }
             }

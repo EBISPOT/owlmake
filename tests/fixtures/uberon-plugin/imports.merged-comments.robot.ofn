@@ -1,0 +1,57 @@
+Prefix(:=<http://example.org/imports.ofn#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/imports.ofn>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/CL_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/CL_5>))
+Declaration(Class(<http://purl.obolibrary.org/obo/CL_6>))
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_5>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:id))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/CL_2> (cl two)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/CL_2> "cl two")
+AnnotationAssertion(rdfs:seeAlso <http://purl.obolibrary.org/obo/CL_2> <http://purl.obolibrary.org/obo/CL_1>)
+SubClassOf(<http://purl.obolibrary.org/obo/CL_2> <http://purl.obolibrary.org/obo/UBERON_1>)
+
+# Class: <http://purl.obolibrary.org/obo/CL_5> (cl five)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/CL_5> "cl five")
+EquivalentClasses(<http://purl.obolibrary.org/obo/CL_5> <http://purl.obolibrary.org/obo/UBERON_5>)
+
+# Class: <http://purl.obolibrary.org/obo/CL_6> (<http://purl.obolibrary.org/obo/CL_6>)
+
+AnnotationAssertion(oio:id <http://purl.obolibrary.org/obo/CL_6> "CL:6")
+SubClassOf(<http://purl.obolibrary.org/obo/CL_6> <http://purl.obolibrary.org/obo/UBERON_1>)
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (cl one)
+
+AnnotationAssertion(oio:hasDbXref <http://purl.obolibrary.org/obo/UBERON_1> "CL:1")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/UBERON_1> "cl one")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/UBERON_1> "uberon one")
+
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_3> (uberon three)
+
+AnnotationAssertion(oio:hasDbXref <http://purl.obolibrary.org/obo/UBERON_3> "CL:3")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/UBERON_3> "cl three")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/UBERON_3> "uberon three")
+SubClassOf(<http://purl.obolibrary.org/obo/UBERON_3> <http://purl.obolibrary.org/obo/CL_6>)
+
+
+)

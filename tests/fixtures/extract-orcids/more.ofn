@@ -1,0 +1,13 @@
+Prefix(foaf:=<http://xmlns.com/foaf/0.1/>)
+Prefix(orcid:=<https://orcid.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(ex:=<http://example.org/>)
+Ontology(<http://example.org/more.owl>
+Declaration(Class(ex:Curator))
+Declaration(NamedIndividual(orcid:0000-0000-0000-0001))
+Declaration(NamedIndividual(orcid:0000-0000-0000-0008))
+AnnotationAssertion(rdfs:label orcid:0000-0000-0000-0001 "One, again")
+AnnotationAssertion(rdfs:label orcid:0000-0000-0000-0008 "Eight, again")
+ClassAssertion(ex:Curator orcid:0000-0000-0000-0001)
+ClassAssertion(ex:Curator orcid:0000-0000-0000-0008)
+)

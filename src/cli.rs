@@ -216,6 +216,8 @@ pub enum Command {
     MergeSpecies(cmd::merge_species::Args),
     /// Compute a taxon-specific subset, tagging/removing classes (`uberon:create-species-subset`).
     CreateSpeciesSubset(cmd::create_species_subset::Args),
+    /// Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`).
+    ExtractOrcids(cmd::extract_orcids::Args),
     /// Generate OWL from a DOSDP pattern + TSV data table.
     Dosdp(cmd::dosdp::Args),
     /// Run the bundled jq engine over JSON/YAML/… input.
@@ -1470,6 +1472,7 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         Command::MakeSubsetByProperties(a) => cmd::owltools_ops::step_make_subset_by_properties(state, &a)?,
         Command::MergeSpecies(a) => cmd::merge_species::step(state, &a)?,
         Command::CreateSpeciesSubset(a) => cmd::create_species_subset::step(state, &a)?,
+        Command::ExtractOrcids(a) => cmd::extract_orcids::step(state, &a)?,
         Command::Dosdp(a) => cmd::dosdp::step(state, &a)?,
         // `jq` is intercepted in `main` before the chain harness ever runs, so
         // this arm is never reached; it exists only to satisfy the match.

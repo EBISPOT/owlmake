@@ -2507,7 +2507,7 @@ fn in_signature(model: &Model, kind: u8) -> HashSet<String> {
 fn emptied_root(
     model: &Model,
     annotations: bool,
-) -> (Vec<AnnotatedComponent<crate::model::Str>>, std::collections::HashSet<AnnotatedComponent<crate::model::Str>>) {
+) -> (Vec<AnnotatedComponent<crate::model::Str>>, crate::model::Lent) {
     let mut kept = Vec::new();
     let mut lent = model.imported_components.clone();
     for ac in model.ont.iter() {

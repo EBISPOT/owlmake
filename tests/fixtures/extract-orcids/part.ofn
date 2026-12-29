@@ -1,0 +1,9 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(orcid:=<https://orcid.org/>)
+Prefix(dct:=<http://purl.org/dc/terms/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/part.owl>
+Annotation(dct:creator orcid:0000-0000-0000-0005)
+Declaration(Class(ex:B))
+AnnotationAssertion(dct:creator ex:B orcid:0000-0000-0000-0004)
+)
