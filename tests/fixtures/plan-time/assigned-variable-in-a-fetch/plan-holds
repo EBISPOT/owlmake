@@ -1,0 +1,4 @@
+wget {param:PLAIN} -O a.tsv
+wget {param:QUOTED} -O b.tsv
+url: "{param:PLAIN}"
+wget {param:PLAIN} -O {param:INTO}

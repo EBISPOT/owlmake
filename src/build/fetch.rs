@@ -256,9 +256,10 @@ fn is_dynamic(word: &str) -> bool {
 /// Whether a word's value is known only when the line runs: the shell gives
 /// it, a file of the repository does (`{file:PATH}`), or the run does — a
 /// parameter's value, or what a command prints — in whose place a line read
-/// while a plan is written holds a mark ([`crate::plan::step::HELD_OPEN`]).
+/// while a plan is written holds a mark ([`crate::plan::step::HELD_OPEN`],
+/// [`crate::plan::step::MARKED`]).
 fn is_late(word: &str) -> bool {
-    is_dynamic(word) || word.contains("{file:") || word.contains(crate::plan::step::HELD_OPEN)
+    is_dynamic(word) || word.contains("{file:") || word.contains([crate::plan::step::HELD_OPEN, crate::plan::step::MARKED])
 }
 
 impl FetchLine {

@@ -901,6 +901,10 @@ pub fn capture_ref(name: &str) -> String {
 /// command prints. A reader of the line that asks what a word is finds the
 /// mark and leaves the answer to the run; no plan holds one.
 pub(crate) const HELD_OPEN: char = '\u{2}';
+
+/// What stands around the name of a variable the configuration assigns, in a line that is
+/// read to see whether a run's value can be handed to its steps. No recipe writes it.
+pub(crate) const MARKED: char = '\u{f8fe}';
 pub(crate) const HELD_CLOSE: char = '\u{3}';
 
 /// How a `{capture:NAME}` reference opens.

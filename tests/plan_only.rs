@@ -7765,6 +7765,66 @@ fn serve_there_or_404() -> u16 {
     port
 }
 
+/// A variable the build configuration assigns and only recipes read is a run's to give
+/// where it is the address of a download or the file one is written to, with the quotes
+/// the value brings, and where it is the one name a rule needs: `make
+/// TABLE_URL='"http://…"' TABLE=terms.tsv sync merge`. A run that gives none has the
+/// configuration's.
+#[test]
+fn a_plan_only_repo_takes_the_address_of_a_download_and_the_one_file_a_rule_needs() {
+    let root = scratch("named_download");
+    let port = serve_there_or_404();
+    let u = format!("http://127.0.0.1:{port}");
+    write(
+        &root.join("Makefile"),
+        &[
+            format!("TABLE_URL = \"{u}/gone?gid=0&output=tsv\""),
+            format!("PLAIN_URL = {u}/gone"),
+            "TABLE = NOFILE".into(),
+            "all: table.tsv plain.tsv quoted.tsv".into(),
+            "table.tsv:".into(),
+            "\twget $(TABLE_URL) -O $@".into(),
+            "plain.tsv:".into(),
+            "\tcurl -sSL $(PLAIN_URL) -o $@".into(),
+            "quoted.tsv:".into(),
+            "\twget \"$(PLAIN_URL)\" -O $@".into(),
+            "sync:".into(),
+            "\twget $(TABLE_URL) -O $(TABLE)".into(),
+            "merge: $(TABLE)".into(),
+            "\tcat $< >> merged.txt".into(),
+            "".into(),
+        ]
+        .join("\n"),
+    );
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", log(&out));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+
+    for target in ["table.tsv", "plain.tsv", "quoted.tsv", "sync"] {
+        let out = om(&[target]);
+        assert!(!out.status.success(), "`{target}` got the configuration's address, which answers 404:\n{}", log(&out));
+        assert!(!root.join(target).exists() && !root.join("NOFILE").exists(), "`{target}` left a file");
+    }
+    let out = om(&["merge"]);
+    assert!(!out.status.success() && log(&out).contains("NOFILE"), "{}", log(&out));
+
+    let table_url = format!("TABLE_URL=\"{u}/there?gid=0&output=tsv\"");
+    let plain_url = format!("PLAIN_URL={u}/there");
+    let out = om(&["all", &table_url, &plain_url]);
+    assert!(out.status.success(), "{}", log(&out));
+    for target in ["table.tsv", "plain.tsv", "quoted.tsv"] {
+        assert_eq!(std::fs::read_to_string(root.join(target)).unwrap(), "there\n", "{target}");
+    }
+    let out = om(&["sync", "merge", &table_url, "TABLE=terms.tsv"]);
+    assert!(out.status.success(), "{}", log(&out));
+    assert_eq!(std::fs::read_to_string(root.join("merged.txt")).unwrap(), "there\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A download that gets an HTTP error fails its target and leaves no file a
 /// later step or a later run could take for the download, whatever shape the
 /// line has: a file the tool writes, one the shell opens for it, or one written

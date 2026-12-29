@@ -737,6 +737,9 @@ pub struct MakeModel {
     /// Those of these variables that no line has assigned where the rule stands: the
     /// environment gives the list its value there.
     lists_unassigned: std::collections::BTreeSet<String>,
+    /// The one name the configuration gives each of these variables where the rule stands,
+    /// if it gives it one: what the list holds in a run that names no other.
+    lists_named: std::collections::BTreeMap<String, String>,
     /// Whether every list of the kind is one of them ([`Lists::Every`]).
     every_list: bool,
     /// The only ones there may be ([`Lists::Of`]).
@@ -6911,6 +6914,12 @@ pub(super) fn is_one_word_of_a_command(value: &str) -> bool {
     !value.is_empty() && !value.starts_with('-') && !value.contains(|c| crate::spec::read_as_more(c, true, ""))
 }
 
+/// Whether `text` is the name of one file and nothing besides: no pattern over names, and
+/// nothing a list of prerequisites reads in a way of its own.
+fn is_a_name_and_no_more(text: &str) -> bool {
+    !text.is_empty() && !text.contains(|c: char| c.is_whitespace() || "$`%*?[]{}|:;=#\\'\"()&<>~".contains(c)) && !holds_command(text)
+}
+
 /// The refusal of a configuration a line of which stops every build with `text`.
 fn stops_every_build(text: &str) -> String {
     format!("the configuration stops every build itself: {}", text.trim())
@@ -7014,6 +7023,9 @@ pub(super) struct Parked {
     /// Whether each stands as a whole unquoted word of the line: blanks, or
     /// the ends of the line, on both sides of it.
     alone: Vec<bool>,
+    /// Whether each is a variable the configuration assigns itself, which may give it a
+    /// quoted text.
+    assigned: Vec<bool>,
     /// Whether the line holds, as words of its own, what was made of a
     /// listing: names a step may be given.
     names: bool,
@@ -7088,6 +7100,10 @@ impl Parked {
     /// steps are owlmake's own to run: such a line is left to its shell where the
     /// command reads one file, and is refused where it is any other. The file a
     /// line opens with is in none of its steps.
+    ///
+    /// Nor can the address of a fetch where it is a variable and nothing else, or one the
+    /// configuration assigns, outside quotes: the value may bring quotes of its own
+    /// (`URL = "http://x.org/a?b=1&c=2"`), and may be more words than one.
     pub(super) fn needs_its_shell(&self, steps: &[Step], ontology: bool) -> bool {
         if self.held.is_empty() {
             return false;
@@ -7104,9 +7120,14 @@ impl Parked {
                     crate::spec::StepText::ShellLine => false,
                     // What a command printed is read twice in a message, by the shell and
                     // by its `echo`.
-                    crate::spec::StepText::Data => {
-                        field == "message" && (*quoting == Quoting::Bare || !matches!(held.kind, HeldKind::Param))
-                    }
+                    crate::spec::StepText::Data => match field {
+                        "message" => *quoting == Quoting::Bare || held.kind != HeldKind::Param,
+                        "url" => {
+                            let as_words = *quoting == Quoting::Bare && (self.alone[n] || self.assigned[n]);
+                            as_words && held.kind == HeldKind::Param && !ontology
+                        }
+                        _ => false,
+                    },
                     crate::spec::StepText::Other => !ontology || self.reads[n],
                 };
             }
@@ -7262,8 +7283,8 @@ fn park(expanded: &str, target: &str, listed: Listed) -> Parked {
                 })
         })
         .collect();
-    let unread = vec![false; held.len()];
-    Parked { line, held, alone, names, reads: unread.clone(), by_file: unread }
+    let none = vec![false; held.len()];
+    Parked { line, held, alone, assigned: none.clone(), names, reads: none.clone(), by_file: none }
 }
 
 /// The texts of `steps` that hold the names of a listing, no part of the name
@@ -7595,14 +7616,23 @@ impl MakeModel {
         target: &str,
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> (Parked, Vec<Step>) {
-        let parked = park(expanded, target, Listed::Words);
+        let parked = self.park_as(expanded, target, Listed::Words);
         let steps = read(&parked.line);
         if !parked.names || names_outside_lists(&steps, target).is_empty() {
             return (parked, steps);
         }
-        let parked = park(expanded, target, Listed::Command);
+        let parked = self.park_as(expanded, target, Listed::Command);
         let steps = read(&parked.line);
         (parked, steps)
+    }
+
+    /// The recipe line `expanded` of `target` parked ([`park`]), with which of the variables
+    /// it holds the configuration assigns.
+    fn park_as(&self, expanded: &str, target: &str, listed: Listed) -> Parked {
+        let mut parked = park(expanded, target, listed);
+        let assigned = |held: &Held| held.kind == HeldKind::Param && self.recipe_only.contains(&held.key);
+        parked.assigned = parked.held.iter().map(|(held, _)| assigned(held)).collect();
+        parked
     }
 
     /// The command an immediate assignment named `name`, or nothing when the
@@ -9938,7 +9968,8 @@ impl MakeModel {
     /// What the prerequisites `text` of a rule for `targets` expand to where
     /// they are one variable that the configuration assigns no text to, or does
     /// not assign (`validate-tsv: $(TSV)` under `TSV =`, or with no `TSV` at
-    /// all), and that a step can be given the names of
+    /// all), or gives the name of one file (`merge: $(TABLE)` under `TABLE = NOFILE`),
+    /// and that a step can be given the names of
     /// ([`MakeModel::named_by_recipes_alone`]): a list left for a run to fill
     /// (`make TSV=my.tsv validate-tsv`). They are the names a run gives, which the
     /// plan states as a pattern whose names are the parameter's value
@@ -9961,9 +9992,9 @@ impl MakeModel {
         let told = self.every_list
             || (self.recipe_only.contains(name)
                 && self.lists_told.as_ref().is_none_or(|told| told.get(target).is_some_and(|list| list == name)));
-        let empty = self.vars.get(name).is_none_or(|var| var.value.trim().is_empty());
+        let given = self.vars.get(name).map(|var| var.value.trim().to_string()).unwrap_or_default();
         if !told
-            || !empty
+            || !(given.is_empty() || is_a_name_and_no_more(&given))
             || is_pattern(target)
             || declares_about_targets(target)
             || matches!(name, crate::plan::LAUNCHER | "MAKE" | "SHELL")
@@ -9980,7 +10011,8 @@ impl MakeModel {
         if !self.vars.contains_key(name) {
             self.lists_unassigned.insert(name.to_string());
         }
-        self.params.borrow_mut().entry(name.to_string()).or_default();
+        self.params.borrow_mut().entry(name.to_string()).or_default().default = given.clone();
+        self.lists_named.entry(name.to_string()).or_insert(given);
         let mut needs = crate::plan::Each::of_parameter(name).stand_in(self.next_reading());
         if let Some(order_only) = order_only {
             let why = || super::gate::Structural::prerequisites(target);
@@ -10465,15 +10497,16 @@ impl MakeModel {
 
     /// Whether the variable `name` of a list left to a run
     /// ([`MakeModel::list_left_to_a_run`]) holds what the run gives it wherever the
-    /// configuration reads it, and nothing where the run gives none. It does not where a
-    /// line gives it a text below the rule, or, with none above, assigns it at all, which
-    /// the run's environment does not replace; where a conditional tests it or decides what
+    /// configuration reads it, and what the rule has where the run gives none. It does not
+    /// where a line gives it another text below the rule, or, with none above, assigns it at
+    /// all, which the run's environment does not replace; where a conditional tests it or decides what
     /// it is; and where another part of the plan is decided under it. Nor does one that a
     /// line assigns and another names by a text it works out (`$(LIST_$*)`): a pattern
     /// target states what the configuration gives each variable its name may look up.
     fn is_a_list_everywhere(&self, name: &str) -> bool {
         let value = self.vars.get(name);
-        value.is_none_or(|var| var.value.trim().is_empty() && !self.lists_unassigned.contains(name))
+        let as_at_the_rule = |text: &str| self.lists_named.get(name).is_none_or(|named| named == text);
+        value.is_none_or(|var| as_at_the_rule(var.value.trim()) && !self.lists_unassigned.contains(name))
             && (value.is_none() || !self.is_looked_up(name))
             && !Self::names_it(&self.assigned_in_conditionals, name)
             && !self.cond_vars.contains_key(name)
@@ -11068,11 +11101,11 @@ impl MakeModel {
         if !pieces(expanded).iter().any(|p| matches!(p, Piece::Held(h) if h.kind.is_the_runs())) {
             return text;
         }
-        let mut parked = park(&text, target, Listed::Words);
+        let mut parked = self.park_as(&text, target, Listed::Words);
         if ontology(&parked.line) {
             if let Some(fixed) = self.with_word_parameters_fixed(target, &text, &parked, None, &read(&parked.line)) {
                 text = fixed;
-                parked = park(&text, target, Listed::Words);
+                parked = self.park_as(&text, target, Listed::Words);
             }
         }
         let steps = read(&parked.line);
