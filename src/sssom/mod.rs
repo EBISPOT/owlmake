@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 
 pub mod cli;
+pub mod cliques;
 pub mod conformance;
 pub mod converter;
 pub mod dosql;

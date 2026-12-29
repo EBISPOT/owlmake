@@ -56,7 +56,8 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
 /// Each command of `sssom-commands` writes the bytes recorded for it. Those of
 /// `commands.tsv` are what sssom 0.4.22 writes: the columns of a set in the schema's order, whichever of the schema's they
 /// are; an inverted set's new columns behind its own, and a merged set's in the order the
-/// sets bring them; a merged set that is one of its own and not the first; and the
+/// sets bring them; a merged set that is one of its own and not the first; the cliques of a
+/// set, each in a file; what its confidences make likely; and the
 /// prefixes a set uses and no others where mappings are removed or split.
 ///
 /// A build that emulates an earlier release writes what the sssom of that release does: the
@@ -92,7 +93,7 @@ fn the_set_commands_write_what_is_recorded_of_them() {
     let mut wrong = Vec::new();
     for (release, emulated, line) in commands {
         let (name, command) = line.split_once('\t').unwrap();
-        let split = name.starts_with("split-");
+        let split = name.starts_with("split-") || name.starts_with("partition-");
         let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { ".tsv" }));
         let _ = std::fs::remove_dir_all(&out);
         let run = Command::new(BIN)
@@ -739,19 +740,6 @@ fn partition_splits_into_components() {
 }
 
 #[test]
-fn cliquesummary_lists_cliques() {
-    let f = tmp("clq.sssom.tsv", SAMPLE);
-    let (out, err, rc) = run(&["sssom", "cliquesummary", f.to_str().unwrap()], None);
-    assert_eq!(rc, 0, "stderr: {err}");
-    assert!(out.starts_with("clique_id\tsize\tmembers"), "header: {out}");
-    // Two cliques, each of size 2 (a subject + its object).
-    let rows: Vec<&str> = out.lines().skip(1).filter(|l| !l.is_empty()).collect();
-    assert_eq!(rows.len(), 2, "{out}");
-    assert!(rows.iter().all(|r| r.contains("\t2\t")), "each clique has 2 members: {out}");
-    assert!(out.contains("HP:0000010") && out.contains("MP:0000010"), "members listed: {out}");
-}
-
-#[test]
 fn crosstab_tabulates_counts() {
     let f = tmp("xt.sssom.tsv", SAMPLE);
     // No categories in SAMPLE, so tabulate over subject/object ids directly.
@@ -767,35 +755,15 @@ fn crosstab_tabulates_counts() {
     assert!(hp10.contains('2'), "duplicate pair counted twice: {hp10}");
 }
 
+/// A file of renamed prefixes that lacks one of its two keys is refused, as sssom 0.4.22
+/// refuses it, and nothing is written.
 #[test]
-fn correlations_runs_like_crosstab() {
-    let f = tmp("corr.sssom.tsv", SAMPLE);
-    let (out, err, rc) = run(
-        &["sssom", "correlations", "-f", "subject_id", "object_id", f.to_str().unwrap()],
-        None,
-    );
-    assert_eq!(rc, 0, "stderr: {err}");
-    assert!(out.starts_with("subject_id\t"), "{out}");
-}
-
-#[test]
-fn reconcile_prefixes_rewrites_synonyms() {
+fn renamed_prefixes_are_stated_under_two_keys() {
     let f = tmp("rec.sssom.tsv", SAMPLE);
-    // Map the alias prefix `MP` onto the canonical `MOUSE`.
-    let cfg = "\
-prefix_synonyms:
-  MP: MOUSE
-prefixes:
-  MOUSE: http://purl.obolibrary.org/obo/MP_
-";
-    let cfgf = tmp("reconcile.yaml", cfg);
-    let (out, err, rc) = run(
-        &["sssom", "reconcile-prefixes", "-p", cfgf.to_str().unwrap(), f.to_str().unwrap()],
-        None,
-    );
-    assert_eq!(rc, 0, "stderr: {err}");
-    assert!(out.contains("MOUSE:0000010"), "object CURIE reconciled: {out}");
-    assert!(!out.contains("MP:0000010"), "old prefix gone from data: {out}");
+    let cfg = tmp("reconcile.yaml", "prefix_synonyms:\n  MP: MOUSE\n");
+    let (out, err, rc) = run(&["sssom", "reconcile-prefixes", "-p", cfg.to_str().unwrap(), f.to_str().unwrap()], None);
+    assert_eq!((rc, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("has no `prefix_expansion_reconciliation`"), "{err}");
 }
 
 #[test]
@@ -1480,4 +1448,39 @@ fn a_transform_owlmake_has_not_is_refused_by_name() {
         assert!(err.contains(named), "{args:?}: {err}");
     }
     assert!(!out.exists());
+}
+
+/// A summary has a row for each clique whose mappings it has: its terms, the confidence of its
+/// mappings, and how many terms are of each source, which is the prefix of a term where its
+/// mapping names none. A term is named in the order the mappings bring it.
+#[test]
+fn cliques_are_summed_up() {
+    let set = tmp(
+        "cliquesummary.sssom.tsv",
+        "#curie_map:\n#  X: http://example.org/x_\n#  Y: http://example.org/y_\n#  Z: http://example.org/z_\n\
+         subject_id\tsubject_label\tpredicate_id\tobject_id\tobject_label\tmapping_justification\tconfidence\tsubject_source\n\
+         X:1\tone\tskos:exactMatch\tY:1\tuno\tsemapv:LexicalMatching\t0.8\tX:s\n\
+         Y:1\tuno\tskos:exactMatch\tZ:1\teins\tsemapv:LexicalMatching\t0.7\tY:s\n\
+         X:2\ttwo\tskos:exactMatch\tY:2\tdos\tsemapv:LexicalMatching\t0.5\tX:s\n\
+         Y:2\tdos\tskos:closeMatch\tX:6\tsix\tsemapv:LexicalMatching\t0.25\tY:s\n",
+    );
+    let stats = scratch::dir().join("cliquesummary-stats.tsv");
+    let (out, err, code) = run(&["sssom", "cliquesummary", set.to_str().unwrap(), "-s", stats.to_str().unwrap()], None);
+    assert_eq!(code, 0, "{err}");
+    // The columns and the values, but for the order of `members`, `members_labels` and what is
+    // made of it, are those of sssom 0.4.22, which has another order at each run.
+    let expected = "\
+\tid\tnum_mappings\tnum_members\tmembers\tmembers_labels\tmax_confidence\tmin_confidence\tavg_confidence\tsources\tnum_sources\t\
+X:s\tY:s\tZ\tX:s_count\tX:s_conflated\tY:s_count\tY:s_conflated\tZ_count\tZ_conflated\tis_conflated\tis_all_conflated\t\
+total_conflated\tproportion_conflated\tconflation_score\tmembers_count\tmin_count_by_source\tmax_count_by_source\t\
+avg_count_by_source\tharmonic_mean_count_by_source\tX\tX_count\tX_conflated
+0\t5dbd29ade50a017e11ba890a91224496\t2\t3\tX:1|Y:1|Z:1\tone|uno|eins\t0.8\t0.7\t0.75\tX:s|Y:s|Z\t3\tX:1\tY:1\tZ:1\t1\tFalse\t1\tFalse\t\
+1.0\tFalse\tFalse\tFalse\t0\t0.0\t0.0\t3\t1\t1\t1\t1.0\t\t\t
+1\t4c599607b7815f12d6afc2200fd65bb8\t2\t3\tX:2|Y:2|X:6\ttwo|dos|six\t0.5\t0.25\t0.375\tX:s|Y:s|X\t3\tX:2\tY:2\t\t1\tFalse\t1\tFalse\t\
+\t\tFalse\tFalse\t0\t0.0\t0.0\t3\t1\t1\t1\t1.0\tX:6\t1.0\tFalse
+";
+    assert_eq!(out, expected);
+    let stats = std::fs::read_to_string(stats).unwrap();
+    assert!(stats.contains("max_confidence\t2.0\t0.65\t0.21213203435596428\t0.5\t0.575\t0.65\t0.7250000000000001\t0.8\n"), "{stats}");
+    assert!(stats.contains("Z_count\t1.0\t1.0\t\t1.0\t1.0\t1.0\t1.0\t1.0\n"), "{stats}");
 }
