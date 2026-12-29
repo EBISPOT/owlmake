@@ -1,0 +1,49 @@
+Prefix(:=<http://x.org/a.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/a.owl>
+<http://x.org/1/a.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (u one)
+
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (one)
+
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+
+)

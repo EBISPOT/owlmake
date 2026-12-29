@@ -905,16 +905,6 @@ pub fn read_path(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> 
     }
 }
 
-/// The set that a file of metadata alone describes, which has no mappings.
-pub fn read_metadata(text: &str) -> Result<MappingSet> {
-    let mut set = MappingSet::new();
-    if let serde_yaml::Value::Mapping(map) = serde_yaml::from_str(text)? {
-        apply_metadata(&mut set, map);
-    }
-    set.dates.extend(dates_in(text));
-    Ok(set)
-}
-
 /// Built-in prefix lookup (used by validation).
 pub fn builtin_namespace(prefix: &str) -> Option<&'static str> {
     BUILTIN_PREFIXES.iter().find(|(p, _)| *p == prefix).map(|(_, n)| *n)

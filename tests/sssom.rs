@@ -589,6 +589,22 @@ fn dropped_cross_references_name_their_classes_as_the_release_does() {
     }
 }
 
+/// A class whose IRI no prefix shortens is in the set by its IRI.
+#[test]
+fn xref_extract_names_a_class_no_prefix_shortens_by_its_iri() {
+    let ontology = tmp(
+        "unshortened.ofn",
+        "Ontology(<http://x.org/x.owl>\nDeclaration(Class(<http://y.org/one>))\n\
+         AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://y.org/one> \"CL:0000001\")\n)\n",
+    );
+    let set = tmp("unshortened.sssom.tsv", "");
+    let args = ["sssom:xref-extract", "-i", ontology.to_str().unwrap(), "--all-xrefs", "--mapping-file", set.to_str().unwrap()];
+    let (_, err, code) = run(&args, None);
+    assert_eq!(code, 0, "{err}");
+    let written = std::fs::read_to_string(&set).unwrap();
+    assert!(written.contains("\nhttp://y.org/one\toboInOwl:hasDbXref\tCL:0000001\t"), "{written}");
+}
+
 /// An ontology whose cross-references collide: `FMA:1`, `FMA:3`, `MA:10`,
 /// `ZFA:7` and `XAO:2` are each claimed by more than one class.
 const COLLIDING_XREFS: &str = r#"Prefix(:=<http://purl.obolibrary.org/obo/>)
@@ -1233,6 +1249,8 @@ fn inject_applies_a_rule_block() {
          #  UBERON: http://purl.obolibrary.org/obo/UBERON_\n\
          #  XAO: http://purl.obolibrary.org/obo/XAO_\n\
          #  semapv: https://w3id.org/semapv/vocab/\n\
+         #mapping_set_id: http://x.org/set\n\
+         #license: http://x.org/license\n\
          subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\n\
          UBERON:0000071\tdeath stage\tsemapv:crossSpeciesExactMatch\tXAO:0000437\tsemapv:UnspecifiedMatching\n",
     );
@@ -1294,6 +1312,8 @@ fn inject_keeps_template_text_that_is_not_ascii() {
          #  UBERON: http://purl.obolibrary.org/obo/UBERON_\n\
          #  XAO: http://purl.obolibrary.org/obo/XAO_\n\
          #  semapv: https://w3id.org/semapv/vocab/\n\
+         #mapping_set_id: http://x.org/set\n\
+         #license: http://x.org/license\n\
          subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\n\
          UBERON:0000071\tstade de décès\tsemapv:crossSpeciesExactMatch\tXAO:0000437\tsemapv:UnspecifiedMatching\n",
     );
@@ -1326,6 +1346,13 @@ fn inject_keeps_template_text_that_is_not_ascii() {
     assert!(text.contains("\"stade de décès — xénope\""), "the template's own text changed:\n{text}");
 }
 
+/// The releases whose tools are recorded, and the options that have `om` write as each.
+const RELEASES: [(&str, &[&str]); 3] = [
+    ("1.7", &[]),
+    ("1.6.1", &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"]),
+    ("1.6", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
+];
+
 /// `om sssom transform` writes what the `sssom-cli` of a release writes, on standard output and
 /// in files, for the command lines of `sssom-cli/commands.json`, and refuses what that refuses:
 /// a value a slot cannot have, a prefix nobody declares, a mapping without its subject, a rule
@@ -1337,13 +1364,8 @@ fn sets_are_transformed_as_recorded() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let read = |path: &std::path::Path| std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let commands: Vec<serde_json::Value> = serde_json::from_str(&read(&fixtures.join("sssom-cli/commands.json"))).unwrap();
-    let releases: [(&str, &[&str]); 3] = [
-        ("1.7", &[]),
-        ("1.6.1", &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"]),
-        ("1.6", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
-    ];
     let mut wrong = Vec::new();
-    for (release, emulated) in releases {
+    for (release, emulated) in RELEASES {
         let recorded = read(&fixtures.join(format!("sssom-cli/odk-{release}.txt")));
         let mut expected: std::collections::BTreeMap<&str, String> = Default::default();
         for part in recorded.split("=== ").skip(1) {
@@ -1355,7 +1377,7 @@ fn sets_are_transformed_as_recorded() {
         }
         let root = scratch::dir().join(format!("sssom-cli-{release}"));
         let _ = std::fs::remove_dir_all(&root);
-        for name in ["sssom-cli", "sssom-commands"] {
+        for name in ["sssom-cli", "sssom-commands", "sssom-plugin"] {
             let to = root.join(name);
             std::fs::create_dir_all(&to).unwrap();
             for file in std::fs::read_dir(fixtures.join(name)).unwrap().map(|file| file.unwrap()) {
@@ -1479,7 +1501,7 @@ fn a_transform_owlmake_has_not_is_refused_by_name() {
         (vec!["--extract", "mapping(1).slot(subject_id)"], 2, "--extract"),
         (vec!["--rdf-direct-triples"], 2, "--rdf-direct-triples"),
         (vec!["-A", "uriexpr_toext(\"a\", \"b\")"], 1, "uriexpr_toext"),
-        (vec!["-A", "assign(\"comment\", \"%{hash}\")"], 1, "placeholder hash"),
+        (vec!["-A", "assign(\"comment\", \"%{subject_id|uriexpr_slot_value('a')}\")"], 1, "uriexpr_slot_value"),
     ] {
         let args = [&["sssom", "transform", set.to_str().unwrap()], &args[..]].concat();
         let (_, err, was) = run(&args, None);
@@ -1525,16 +1547,22 @@ avg_count_by_source\tharmonic_mean_count_by_source\tX\tX_count\tX_conflated
 }
 
 /// The answers a file of `scripts/gen_sssom_plugin_fixture.sh` holds, each after a line
-/// `==> N <==`.
+/// `==> N <==`, without the empty lines one ends with.
 fn recorded(name: &str) -> Vec<String> {
     let text = std::fs::read_to_string(fixtures().join(name)).unwrap();
-    text.split_inclusive('\n').fold(Vec::new(), |mut answers, line| {
+    let mut answers = text.split_inclusive('\n').fold(Vec::new(), |mut answers, line| {
         match line.starts_with("==> ") {
             true => answers.push(String::new()),
             false => answers.last_mut().unwrap().push_str(line),
         }
         answers
-    })
+    });
+    for answer in &mut answers {
+        while answer.ends_with("\n\n") {
+            answer.pop();
+        }
+    }
+    answers
 }
 
 fn fixtures() -> std::path::PathBuf {
@@ -1552,10 +1580,10 @@ fn words(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// Run `om` among the fixtures with `args` and `-o written`: what it writes there, or
+/// Run `om` among the fixtures with `args` and `option written`: what it writes there, or
 /// `refused` where it fails and says why.
-fn answer(args: &[String], option: &str, written: &std::path::Path) -> String {
-    let out = Command::new(BIN).current_dir(fixtures()).args(args).arg(option).arg(written).output().unwrap();
+fn answer(emulated: &[&str], args: &[String], option: &str, written: &std::path::Path) -> String {
+    let out = Command::new(BIN).current_dir(fixtures()).args(emulated).args(args).arg(option).arg(written).output().unwrap();
     match out.status.success() {
         true => std::fs::read_to_string(written).unwrap().trim_end_matches('\n').to_string() + "\n",
         false => {
@@ -1565,29 +1593,43 @@ fn answer(args: &[String], option: &str, written: &std::path::Path) -> String {
     }
 }
 
-/// Hold `om` to the recorded answers to each line of `NAME.txt`, which `made` gives for the
-/// number of a line and its text.
-fn holds_to(name: &str, made: impl Fn(usize, &str) -> String + Sync) {
+/// Hold `om`, writing as each release, to the answers its plugin gave to each line of
+/// `NAME.txt`. `made` gives the one of `om`, by the options that have it write as the
+/// release, the number of a line and its text. What the oldest release refuses, because it has
+/// fewer functions, is not refused here; `apart` are the other lines, by their release, that
+/// have another answer here.
+fn holds_to(name: &str, apart: &[(&str, &[usize])], made: impl Fn(&[&str], usize, &str) -> String + Sync) {
     let asked = std::fs::read_to_string(fixtures().join(format!("{name}.txt"))).unwrap();
     let asked: Vec<&str> = asked.lines().collect();
-    let answers = recorded(&format!("{name}.out"));
-    assert_eq!(asked.len(), answers.len(), "{name}: an answer to each line");
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let wrong = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..4 {
-            scope.spawn(|| loop {
-                let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some(line) = asked.get(at) else { break };
-                let given = made(at, line);
-                if given != answers[at] {
-                    wrong.lock().unwrap().push(format!("{}: {line}\n--- recorded\n{}--- given\n{given}", at + 1, answers[at]));
-                }
-            });
+    let mut wrong = Vec::new();
+    for (release, emulated) in RELEASES {
+        let answers = recorded(&format!("odk-{release}/{name}.out"));
+        assert_eq!(asked.len(), answers.len(), "{name}: an answer to each line");
+        let apart: Vec<usize> = apart.iter().filter(|(of, _)| *of == release).flat_map(|(_, lines)| lines.iter().copied()).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let other = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| loop {
+                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(line) = asked.get(at) else { break };
+                    let (given, answer) = (made(emulated, at, line), &answers[at]);
+                    if given != *answer && !(release == "1.6" && answer == "refused\n") {
+                        other.lock().unwrap().push((at + 1, format!("{line}\n--- recorded\n{answer}--- given\n{given}")));
+                    }
+                });
+            }
+        });
+        let mut other = other.into_inner().unwrap();
+        other.sort();
+        let lines: Vec<usize> = other.iter().map(|(line, _)| *line).collect();
+        if lines != apart {
+            other.retain(|(line, _)| !apart.contains(line));
+            let other: Vec<String> = other.into_iter().map(|(line, text)| format!("{line}: {text}")).collect();
+            wrong.push(format!("{release} {name}: {lines:?} differ and not {apart:?}\n{}", other.join("\n")));
         }
-    });
-    let wrong = wrong.into_inner().unwrap();
-    assert!(wrong.is_empty(), "{name}: {} of {} differ\n{}", wrong.len(), asked.len(), wrong.join("\n"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// The filters, the actions, the placeholders and the variables of a ruleset, one ruleset
@@ -1595,14 +1637,19 @@ fn holds_to(name: &str, made: impl Fn(usize, &str) -> String + Sync) {
 #[test]
 fn rules_make_what_the_plugin_makes_of_them() {
     let prefixes = std::fs::read_to_string(fixtures().join("prefixes.rules")).unwrap();
-    let made = |at: usize, line: &str| {
-        let rules = tmp(&format!("line-{at}.rules"), &format!("{prefixes}{line}\n"));
+    let made = |emulated: &[&str], at: usize, line: &str| {
+        let of = emulated.last().map_or("", |of| &of[of.len() - 5..]);
+        let rules = tmp(&format!("line-{at}{of}.rules"), &format!("{prefixes}{line}\n"));
         let args = words("sssom:inject -i terms.ofn --sssom set.sssom.tsv --ruleset");
         let args: Vec<String> = args.into_iter().chain([rules.to_str().unwrap().to_string()]).collect();
-        answer(&args, "-o", &tmp(&format!("rules-{at}.ofn"), ""))
+        answer(emulated, &args, "-o", &tmp(&format!("rules-{at}{of}.ofn"), ""))
     };
-    let nothing = made(0, "subject==EX:9 -> stop();");
-    holds_to("rules", |at, line| match made(at, line) {
+    let nothing = made(&[], 0, "subject==EX:9 -> stop();");
+    // Of lists, ODK 1.6 shortens no item, and before 1.7 a placeholder knows nothing of
+    // `cardinality_scope`. What annotates an axiom stands behind the arguments of lines 148
+    // and 149 in no name, which ODK 1.6 reads and the others leave out: here they refuse it.
+    let apart: [(&str, &[usize]); 3] = [("1.7", &[148, 149]), ("1.6.1", &[105, 148, 149]), ("1.6", &[50, 66])];
+    holds_to("rules", &apart, |emulated, at, line| match made(emulated, at, line) {
         added if at == 0 || added == "refused\n" => added,
         added => added.split_inclusive('\n').filter(|l| !nothing.split_inclusive('\n').any(|n| n == *l)).collect(),
     });
@@ -1610,18 +1657,76 @@ fn rules_make_what_the_plugin_makes_of_them() {
 
 #[test]
 fn inject_rename_and_xref_extract_take_every_option() {
-    let file = |name: &str, at: usize, start: &str| tmp(&format!("{name}-{at}.ofn"), start);
-    holds_to("inject", |at, line| {
-        answer(&words(&format!("sssom:inject {line}")), "-o", &file("inject", at, ""))
+    let file = |name: &str, emulated: &[&str], at: usize, start: &str| {
+        tmp(&format!("{name}-{at}{}.ofn", emulated.last().map_or("", |of| &of[of.len() - 5..])), start)
+    };
+    // Line 61: before ODK 1.7 `--direct` makes no axiom of two properties a mapping relates.
+    holds_to("inject", &[("1.6.1", &[61]), ("1.6", &[61])], |emulated, at, line| {
+        answer(emulated, &words(&format!("sssom:inject {line}")), "-o", &file("inject", emulated, at, ""))
     });
-    holds_to("rename", |at, line| {
-        answer(&words(&format!("sssom:rename -i renamed.ofn {line}")), "-o", &file("rename", at, ""))
+    holds_to("bridge", &[], |emulated, at, line| {
+        answer(emulated, &words(&format!("sssom:inject {line}")), "--bridge-file", &file("bridge", emulated, at, ""))
+    });
+    holds_to("rename", &[], |emulated, at, line| {
+        answer(emulated, &words(&format!("sssom:rename -i renamed.ofn {line}")), "-o", &file("rename", emulated, at, ""))
     });
     let old = std::fs::read_to_string(fixtures().join("old.sssom.tsv")).unwrap();
-    holds_to("xref-extract", |at, line| {
-        let args = words(&format!("sssom:xref-extract -i xrefs.ofn {line}"));
-        answer(&args, "--mapping-file", &file("xref-extract", at, &old))
+    holds_to("xref-extract", &[], |emulated, at, line| {
+        let args = words(&format!("sssom:xref-extract {line}"));
+        answer(emulated, &args, "--mapping-file", &file("xref-extract", emulated, at, &old))
     });
+}
+
+/// `sssom:inject` and `sssom:rename` write the output they are given and hand the ontology on
+/// to the command behind them: with the axioms, whether a dispatch table has them as well or
+/// not, but under `--no-merge`; and with its imports as imports.
+#[test]
+fn a_chain_goes_on_with_what_inject_and_rename_leave() {
+    let mut wrong = Vec::new();
+    for (release, emulated) in RELEASES {
+        let recorded = fixtures().join(format!("odk-{release}/chain"));
+        let made = scratch::dir().join(format!("sssom-chain-{release}"));
+        let _ = std::fs::remove_dir_all(&made);
+        for folder in ["chain", "apart"] {
+            std::fs::create_dir_all(made.join(folder)).unwrap();
+            std::fs::copy(fixtures().join("dispatch.table"), made.join(folder).join("dispatch.table")).unwrap();
+        }
+        let of_small = "-s small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map";
+        let note = "annotate --annotation rdfs:comment noted -o";
+        for line in [
+            format!(
+                "sssom:inject -i crossed.ofn {of_small} --dispatch-table MADE/chain/dispatch.table -o MADE/chain/injected.ofn \
+                 {note} MADE/chain/injected-noted.ofn"
+            ),
+            format!(
+                "sssom:inject -i crossed.ofn {of_small} --dispatch-table MADE/apart/dispatch.table --no-merge \
+                 {note} MADE/chain/apart-noted.ofn"
+            ),
+            format!("sssom:inject -i importing.ofn {of_small} -o MADE/chain/importing.ofn {note} MADE/chain/importing-noted.ofn"),
+            format!("sssom:rename -i renamed.ofn -s replaced.sssom.tsv -o MADE/chain/renamed.ofn {note} MADE/chain/renamed-noted.ofn"),
+            "sssom:rename -i importing.ofn -s replaced.sssom.tsv -o MADE/chain/renamed-importing.ofn".to_string(),
+        ] {
+            let args = words(&line.replace("MADE", made.to_str().unwrap()));
+            let out = Command::new(BIN).current_dir(fixtures()).args(emulated).args(&args).output().unwrap();
+            assert!(out.status.success(), "{release} {line}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+        let files = |of: &std::path::Path| -> Vec<String> {
+            let files = std::fs::read_dir(of).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap());
+            let mut files: Vec<String> = files.filter(|name| name != "dispatch.table").collect();
+            files.sort();
+            files
+        };
+        assert_eq!(files(&made.join("chain")), files(&recorded), "{release}");
+        assert_eq!(files(&made.join("apart")), ["a.ofn", "b.ofn"], "{release}");
+        for name in files(&recorded) {
+            let read = |of: &std::path::Path| std::fs::read_to_string(of.join(&name)).unwrap();
+            let (expected, written) = (read(&recorded), read(&made.join("chain")));
+            if expected.trim_end() != written.trim_end() {
+                wrong.push(format!("{release} {name}\n--- recorded\n{expected}\n--- written\n{written}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Where the plugin loses what a ruleset or a set says, `om` keeps it, and what neither can
@@ -1653,11 +1758,12 @@ fn a_ruleset_loses_nothing_it_says() {
         assert!(written.contains(&made), "{rules}\n{said}\n{written}");
     }
     for (rules, options, why) in [
-        ("subject==ZZ:1 -> stop();", "", "`ZZ:1`: the prefix `ZZ` is not declared"),
-        ("subject==EX:1 stop();", "", "`subject==EX:1 stop()` is no rule"),
-        ("subject_id==EX:1 -> stop();", "", "a filter cannot compare `subject_id`"),
-        ("nearly(%{subject_id}) -> stop();", "", "owlmake has no filter `nearly(%{subject_id})`"),
-        ("subject==EX:1 -> annotate(%{subject_id}, OIO:p, \"%{hash}\");", "", "owlmake does not compute `hash`"),
+        ("subject==ZZ:1 -> stop();", "", "Undeclared prefix: ZZ"),
+        ("subject==EX:1 stop();", "", "Unrecognised filter: stop"),
+        ("subject_id==EX:1 -> stop();", "", "the rule cannot be read from `_id==EX:1"),
+        ("nearly(%{subject_id}) -> stop();", "", "Unrecognised filter: nearly"),
+        ("uriexpr_contains(\"x\") -> stop();", "", "the filter uriexpr_contains is not one owlmake has"),
+        ("subject==EX:1 -> annotate(%{subject_id}, OIO:p, \"x\", /foo=\"y\");", "", "annotate has no argument `/foo`"),
         ("subject==EX:1 -> stop();", "--only-subject EX:", "sssom:inject has no option `--only-subject`"),
         ("subject==EX:1 -> stop();", "--only-subject-in EX", "--only-subject-in"),
     ] {
@@ -1670,5 +1776,5 @@ fn a_ruleset_loses_nothing_it_says() {
          subject_id\tpredicate_id\tobject_id\tmapping_justification\nQQ:1\tskos:exactMatch\tQQ:2\tsemapv:LexicalMatching\n",
     );
     let (_, said, code) = run(&["sssom:inject", "--create", "--hasdbxref", "-s", undeclared.to_str().unwrap()], None);
-    assert!(code != 0 && said.contains("prefixes that are not declared: QQ"), "{said}");
+    assert!(code != 0 && said.contains("Some prefixes are undeclared: QQ"), "{said}");
 }
