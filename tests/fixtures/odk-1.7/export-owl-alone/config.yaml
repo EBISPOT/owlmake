@@ -1,0 +1,5 @@
+id: owa
+title: "OWL alone"
+export_formats:
+  - format: owl
+    compressions: [none, gz]

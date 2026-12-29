@@ -238,6 +238,28 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
+thread_local! {
+    /// The imports named so far by each document being read, outermost first.
+    static NAMING: RefCell<Vec<Vec<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Run `read`, which reads one document. Returns the IRIs the document names its
+/// imports by as well, in the order it names them.
+pub(crate) fn in_order<T>(read: impl FnOnce() -> T) -> (T, Vec<String>) {
+    let depth = NAMING.with(|n| {
+        let mut n = n.borrow_mut();
+        n.push(Vec::new());
+        n.len()
+    });
+    let read = read();
+    let named = NAMING.with(|n| {
+        let mut n = n.borrow_mut();
+        n.truncate(depth);
+        n.pop()
+    });
+    (read, named.unwrap_or_default())
+}
+
 /// A document being read, until this is dropped.
 pub(crate) struct Open(());
 
@@ -347,6 +369,11 @@ pub(crate) fn following(origin: &Origin) -> Open {
 /// reached the number `next`: the document goes on after the numbers the import
 /// takes, and knows what the import's ontologies take each IRI for.
 pub(crate) fn named(iri: &str, next: u64) -> Named {
+    NAMING.with(|n| {
+        if let Some(naming) = n.borrow_mut().last_mut() {
+            naming.push(iri.to_string());
+        }
+    });
     let numbers = STATE.with(|s| match s.borrow_mut().reading.last_mut() {
         None | Some((_, Role::Following)) => Some(Named::default()),
         Some((_, Role::Repeating { imports, next })) => {

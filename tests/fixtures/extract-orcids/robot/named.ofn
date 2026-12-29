@@ -1,0 +1,58 @@
+Prefix(:=<http://example.org/people.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/people.owl>
+
+Declaration(Class(<http://example.org/Curator>))
+Declaration(Class(<http://xmlns.com/foaf/0.1/Person>))
+Declaration(ObjectProperty(<http://xmlns.com/foaf/0.1/knows>))
+Declaration(DataProperty(<http://xmlns.com/foaf/0.1/age>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0001>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0002>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0003>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0005>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0006>))
+
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <https://orcid.org/0000-0000-0000-0001> (One)
+
+AnnotationAssertion(rdfs:label <https://orcid.org/0000-0000-0000-0001> "One")
+ClassAssertion(<http://example.org/Curator> <https://orcid.org/0000-0000-0000-0001>)
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0001>)
+ObjectPropertyAssertion(<http://xmlns.com/foaf/0.1/knows> <https://orcid.org/0000-0000-0000-0001> <https://orcid.org/0000-0000-0000-0005>)
+DataPropertyAssertion(<http://xmlns.com/foaf/0.1/age> <https://orcid.org/0000-0000-0000-0001> "7"^^xsd:integer)
+NegativeDataPropertyAssertion(<http://xmlns.com/foaf/0.1/age> <https://orcid.org/0000-0000-0000-0001> "8"^^xsd:integer)
+
+# Individual: <https://orcid.org/0000-0000-0000-0002> (Two)
+
+AnnotationAssertion(Annotation(rdfs:comment "why") rdfs:label <https://orcid.org/0000-0000-0000-0002> "Two")
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0002>)
+SameIndividual(<https://orcid.org/0000-0000-0000-0002> <https://orcid.org/0000-0000-0000-0005>)
+NegativeObjectPropertyAssertion(<http://xmlns.com/foaf/0.1/knows> <https://orcid.org/0000-0000-0000-0002> <https://orcid.org/0000-0000-0000-0005>)
+
+# Individual: <https://orcid.org/0000-0000-0000-0003> (Three)
+
+AnnotationAssertion(rdfs:label <https://orcid.org/0000-0000-0000-0003> "Three")
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0003>)
+
+# Individual: <https://orcid.org/0000-0000-0000-0006> (Six)
+
+AnnotationAssertion(rdfs:label <https://orcid.org/0000-0000-0000-0006> "Six")
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0006>)
+
+
+DifferentIndividuals(<https://orcid.org/0000-0000-0000-0001> <https://orcid.org/0000-0000-0000-0006>)
+AnnotationAssertion(rdfs:label <https://orcid.org/0000-0000-0000-0004> "Four"@en)
+)

@@ -1,0 +1,127 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/below.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/D",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/E",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/C",
+      "type" : "CLASS"
+    } ],
+    "edges" : [ {
+      "sub" : "http://example.org/C",
+      "pred" : "is_a",
+      "obj" : "http://example.org/D"
+    }, {
+      "sub" : "http://example.org/C",
+      "pred" : "is_a",
+      "obj" : "http://example.org/E"
+    }, {
+      "sub" : "http://example.org/D",
+      "pred" : "is_a",
+      "obj" : "http://example.org/E"
+    } ]
+  }, {
+    "id" : "http://example.org/edit.owl",
+    "meta" : {
+      "basicPropertyValues" : [ {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+        "val" : "x"
+      } ]
+    },
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/O",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/i",
+      "type" : "INDIVIDUAL"
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/G",
+      "type" : "CLASS"
+    } ],
+    "edges" : [ {
+      "sub" : "http://example.org/A",
+      "pred" : "is_a",
+      "obj" : "http://example.org/B"
+    }, {
+      "sub" : "http://example.org/B",
+      "pred" : "is_a",
+      "obj" : "http://example.org/D"
+    }, {
+      "sub" : "http://example.org/G",
+      "pred" : "http://example.org/r",
+      "obj" : "http://example.org/C"
+    }, {
+      "sub" : "http://example.org/i",
+      "pred" : "type",
+      "obj" : "http://example.org/B"
+    } ]
+  }, {
+    "id" : "http://example.org/part.owl",
+    "nodes" : [ {
+      "id" : "http://example.org/B",
+      "lbl" : "b",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/C",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/C2",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/H",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/K",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/r",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/j",
+      "type" : "INDIVIDUAL"
+    }, {
+      "id" : "http://example.org/k",
+      "type" : "INDIVIDUAL"
+    } ],
+    "edges" : [ {
+      "sub" : "http://example.org/B",
+      "pred" : "is_a",
+      "obj" : "http://example.org/C"
+    }, {
+      "sub" : "http://example.org/B",
+      "pred" : "is_a",
+      "obj" : "http://example.org/D"
+    }, {
+      "sub" : "http://example.org/B",
+      "pred" : "http://example.org/r",
+      "obj" : "http://example.org/C"
+    }, {
+      "sub" : "http://example.org/j",
+      "pred" : "type",
+      "obj" : "http://example.org/C"
+    }, {
+      "sub" : "http://example.org/j",
+      "pred" : "http://example.org/r",
+      "obj" : "http://example.org/k"
+    } ],
+    "equivalentNodesSets" : [ {
+      "representativeNodeId" : "http://example.org/C",
+      "nodeIds" : [ "http://example.org/C", "http://example.org/C2" ]
+    } ],
+    "logicalDefinitionAxioms" : [ {
+      "definedClassId" : "http://example.org/H",
+      "genusIds" : [ "http://example.org/C", "http://example.org/K" ]
+    } ]
+  } ]
+}

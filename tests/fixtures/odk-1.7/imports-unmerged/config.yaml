@@ -1,0 +1,24 @@
+id: unm
+title: "Modules kept out of the merged import"
+import_group:
+  use_base_merging: true
+  annotate_defined_by: true
+  release_imports: true
+  export_obo: true
+  mirror_retry_download: 7
+  products:
+    - id: ro
+      use_base: true
+    - id: go
+      use_variant: simple
+      use_gzipped: true
+    - id: orcidio
+    - id: pato
+      exclude_from_merge: true
+      module_type: mirror
+    - id: chebi
+      is_large: true
+      make_base: true
+      exclude_from_merge: true
+    - id: hp
+      slme_individuals: exclude

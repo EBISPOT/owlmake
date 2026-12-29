@@ -15,7 +15,7 @@ def convert(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     Flags:
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
-    format: (--format / -f) Output format (overrides inference from the output extension)
+    format: (--format / -f) Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML), `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or `nt` (N-Triples). Without it the extension of the output names one of these
     check: (--check / -c) Check OBO document structure on write (`<bool>`, default true). When false, OBO-structure strictness is suppressed (the OBO writer is already lenient and never errors, so this controls only the OBO strictness gate)
     clean_obo: (--clean-obo) Options for clean OBO output, comma-separated. Recognized tokens: `true`, `drop-untranslatable-axioms`, `drop-gci-axioms`. When set and the output format is OBO, drop axioms that do not translate to OBO before writing
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
@@ -56,7 +56,7 @@ def _chain_convert(self, *, input: Optional[StrOrPath] = None, output: Optional[
     Flags:
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
-    format: (--format / -f) Output format (overrides inference from the output extension)
+    format: (--format / -f) Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML), `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or `nt` (N-Triples). Without it the extension of the output names one of these
     check: (--check / -c) Check OBO document structure on write (`<bool>`, default true). When false, OBO-structure strictness is suppressed (the OBO writer is already lenient and never errors, so this controls only the OBO strictness gate)
     clean_obo: (--clean-obo) Options for clean OBO output, comma-separated. Recognized tokens: `true`, `drop-untranslatable-axioms`, `drop-gci-axioms`. When set and the output format is OBO, drop axioms that do not translate to OBO before writing
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
@@ -5797,6 +5797,95 @@ def _chain_create_species_subset(self, *, input: Optional[StrOrPath] = None, out
 Chain.create_species_subset = _chain_create_species_subset
 
 
+def extract_orcids(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, orcid_file: Optional[StrOrPath] = None, orcid_iri: Optional[StrOrPath] = None, property: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`)
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    orcid_file: (--orcid-file) The ontology file that describes the people (default: ORCIDIO, where it is published)
+    orcid_iri: (--orcid-iri) The IRI of the ontology that describes the people, where no `--orcid-file` is given
+    property: (--property) Look only at annotations of this property (CURIE/IRI, repeatable). Default: of any
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('extract-orcids', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "orcid_file": orcid_file,
+        "orcid_iri": orcid_iri,
+        "property": property,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_extract_orcids(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, orcid_file: Optional[StrOrPath] = None, orcid_iri: Optional[StrOrPath] = None, property: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`)
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    orcid_file: (--orcid-file) The ontology file that describes the people (default: ORCIDIO, where it is published)
+    orcid_iri: (--orcid-iri) The IRI of the ontology that describes the people, where no `--orcid-file` is given
+    property: (--property) Look only at annotations of this property (CURIE/IRI, repeatable). Default: of any
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('extract-orcids', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "orcid_file": orcid_file,
+        "orcid_iri": orcid_iri,
+        "property": property,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.extract_orcids = _chain_extract_orcids
+
+
 def dosdp(*, pattern: Optional[StrOrPath] = None, data: Optional[StrOrPath] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Generate OWL from a DOSDP pattern + TSV data table
 
@@ -5948,6 +6037,7 @@ __all__ = [
     'extract',
     'extract_mingraph',
     'extract_ontology_subset',
+    'extract_orcids',
     'extract_strings',
     'extract_upheno_relations',
     'filter',

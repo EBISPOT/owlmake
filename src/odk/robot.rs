@@ -16,7 +16,7 @@ const SUBCOMMANDS: &[&str] = &[
     "rename", "expand", "collapse", "unmerge", "diff", "explain", "validate-profile", "reduce",
     "mireot", "rdfxml-to-json", "python",
     // owlmake's own names for the commands a recipe may also spell `odk:<name>`.
-    "normalize", "subset", "check-align",
+    "normalize", "subset", "check-align", "extract-orcids",
 ];
 
 /// Commands that read their own inputs and write an output that is not the
@@ -1980,6 +1980,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 add_source: switch("--add-source", true, false).unwrap_or(false),
             })
         }
+        // It reads the ontology it is given and hands on another, which the commands
+        // after it work on.
+        "extract-orcids" => Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() },
         "merge-equivalent-sets" => Step::Op(Op::MergeEquivalentSets {
             iri_priority: all2("-s", "--iri-priority"),
             label_priority: all2("-l", "--label-priority"),
