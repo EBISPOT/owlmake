@@ -390,7 +390,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         let work = repo.work_dir(&repo.dir)?;
         let output = Some(&dosdp.output);
         let mut definitions = as_the_recipe_of(None, || {
-            run_steps(repo, &steps, definitions, &catalog, &work, output.map(|o| &**o), true, true, None, &mut Made::Nowhere)
+            run_steps(repo, &steps, definitions, &catalog, &work, output.map(|o| &**o), true, true, true, None, &mut Made::Nowhere)
         })?;
         // The definitions declare only the default prefixes (`:` bound to the ontology
         // IRI plus `owl`/`rdf`/`xml`/`xsd`/`rdfs`), so OBO IRIs stand in full. That is
