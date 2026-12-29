@@ -110,6 +110,7 @@ pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
 pub mod owx;
+mod rdf_frames;
 pub mod rdf_graph;
 pub(crate) mod rdfxml;
 mod xml_entities;
@@ -117,6 +118,7 @@ pub(crate) mod shared_key;
 pub mod turtle;
 pub(crate) mod graph_jsonld;
 pub(crate) mod graph_rdfxml;
+mod headings;
 pub mod jena_ttl;
 
 /// A serialization format for OWL ontologies.
@@ -2276,6 +2278,7 @@ type NormalizedAxiom = horned_owl::model::AnnotatedComponent<horned_owl::model::
 impl Normalized {
     fn normalize(model: &mut Model) -> Normalized {
         use horned_owl::model::{AnnotatedComponent, MutableOntology};
+        let _order = owlrdf::in_the_literal_order_of(model);
         let mut replaced: Vec<_> = Vec::new();
         for ac in model.ont.iter() {
             if let Some(component) = canonical_component(&ac.component).filter(|c| *c != ac.component) {
@@ -2859,6 +2862,7 @@ fn write_to_with<W: Write>(
                 (entities::missing_among(model, signature), leading)
             };
             let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
+            let bare = headings::bare(&model.ont, &undeclared, &prefixes);
             let handed_on = if ofn_cache() {
                 let typed = crate::strings::handed_on(&model.ont);
                 lone_members_twice(typed.as_ref().unwrap_or(&model.ont)).or(typed)
@@ -2871,14 +2875,22 @@ fn write_to_with<W: Write>(
                 (None, None) => model.ont.clone(),
             };
             let mut document: Vec<u8> = Vec::new();
-            let to: &mut dyn Write = if spelled.is_some() { &mut document } else { &mut writer };
+            let respelled = spelled.is_some() || !bare.is_empty();
+            let to: &mut dyn Write = if respelled { &mut document } else { &mut writer };
             // Which class this document's untyped literals take, which decides where
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.
             // Set per WRITE, from the model, the same way `owlrdf` does it.
             horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
             owlfunc::write_document(to, ont, &prefixes, labels_opt, Some(order.as_slice()), Some(&undeclared), &leading)?;
-            if let Some((_, spelling)) = spelled {
-                writer.write_all(spelling.spell(std::str::from_utf8(&document)?).as_bytes())?;
+            if respelled {
+                let mut document = String::from_utf8(document)?;
+                if let Some((_, spelling)) = spelled {
+                    document = spelling.spell(&document);
+                }
+                if !bare.is_empty() {
+                    document = headings::shorten(&document, &bare);
+                }
+                writer.write_all(document.as_bytes())?;
             }
         }
         Format::Obo => obo::save(model, &mut writer)?,

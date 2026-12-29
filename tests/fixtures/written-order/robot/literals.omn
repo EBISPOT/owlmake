@@ -1,0 +1,46 @@
+Prefix: ex: <http://example.org/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/literals>
+
+
+
+Ontology: <http://example.org/literals>
+
+
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:anyURI
+
+    
+Datatype: xsd:decimal
+
+    
+Datatype: xsd:integer
+
+    
+Datatype: xsd:string
+
+    
+DataProperty: ex:d
+
+    Range: 
+        {"0"@en , "b"@en , "u"^^xsd:anyURI , 1.5 , 1 , "a" , "c" , "zz"}
+    
+    
+DataProperty: ex:e
+
+    Range: 
+        xsd:string[pattern "b"@en , pattern 1 , pattern "a"]
+    
+    
+Class: ex:A
+
+    SubClassOf: 
+        ex:d some {"a"@en , 2 , "b"}
+    
+    

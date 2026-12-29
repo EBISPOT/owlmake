@@ -73,6 +73,43 @@ impl Kind {
     }
 }
 
+/// Who a walk of the ontology hands what it states to.
+pub(crate) enum Reader<'r> {
+    /// The statements in the order of the document, some at a time.
+    Statements(&'r mut dyn FnMut(Vec<Statement>)),
+    /// Each graph by itself, as soon as it is whole.
+    Graphs(&'r mut dyn FnMut(Graph<'_>)),
+    /// Nobody: the walk is made for its numbers.
+    Nobody,
+}
+
+/// One graph of a walk whose graphs share no node, whole.
+pub(crate) struct Graph<'g> {
+    /// What it is of: an entity or another IRI, or one of the names of
+    /// [`crate::io::genid`] for the other graphs.
+    pub(crate) of: &'g str,
+    /// The kind of the entity it is of.
+    pub(crate) kind: Option<Kind>,
+    /// The nodes it is laid out from, before those that no statement names.
+    pub(crate) roots: Vec<Node>,
+    /// The blank nodes it calls by their numbers.
+    pub(crate) called: &'g FxHashSet<u64>,
+    recording: &'g Recording,
+}
+
+impl Graph<'_> {
+    /// What the graph states of `subject`, in the order it was stated.
+    pub(crate) fn about(&self, subject: &Node) -> impl Iterator<Item = (&RcStr, &Node)> {
+        self.recording.graph.get(subject).into_iter().flatten().map(|(p, o, _)| (p, o))
+    }
+
+    /// Its blank nodes that no statement but one of their own names, in the order
+    /// of their names.
+    pub(crate) fn blank_roots(&self) -> Vec<Node> {
+        self.recording.blank_roots().into_iter().map(Node::Blank).collect()
+    }
+}
+
 /// The statements a walk of the ontology makes.
 #[derive(Default)]
 pub struct Recording {
@@ -157,9 +194,9 @@ impl Recording {
         }
     }
 
-    /// Write the graph from its blank nodes no statement of it names, in the
-    /// order of their names.
-    fn write_from_blank_roots(&mut self) {
+    /// The graph's blank nodes no statement of it names, in the order of their
+    /// names.
+    fn blank_roots(&self) -> Vec<u64> {
         let mut roots: FxHashSet<u64> =
             self.graph.keys().filter_map(|s| if let Node::Blank(n) = s { Some(*n) } else { None }).collect();
         for (s, statements) in &self.graph {
@@ -171,9 +208,28 @@ impl Recording {
         }
         let mut roots: Vec<(String, u64)> = roots.into_iter().map(|n| (n.to_string(), n)).collect();
         roots.sort();
-        for (_, n) in roots {
+        roots.into_iter().map(|(_, n)| n).collect()
+    }
+
+    /// Write the graph from its blank nodes no statement of it names.
+    fn write_from_blank_roots(&mut self) {
+        for n in self.blank_roots() {
             self.write_from(&Node::Blank(n));
         }
+    }
+
+    /// Hand the graph that was being made to `to`, whole, and start another.
+    pub(crate) fn hand_on(
+        &mut self,
+        of: &str,
+        kind: Option<Kind>,
+        roots: Vec<Node>,
+        called: &FxHashSet<u64>,
+        to: &mut dyn FnMut(Graph<'_>),
+    ) {
+        to(Graph { of, kind, roots, called, recording: self });
+        self.others.clear();
+        self.next_graph();
     }
 
     /// Write the graph that was being made, from `root` where it is a node's.

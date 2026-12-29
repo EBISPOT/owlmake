@@ -34,6 +34,7 @@ const OWL_COMPLEMENT_OF: &str = "http://www.w3.org/2002/07/owl#complementOf";
 const OWL_DATA_RANGE: &str = "http://www.w3.org/2002/07/owl#DataRange";
 const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
 const OWL_DATATYPE_COMPLEMENT_OF: &str = "http://www.w3.org/2002/07/owl#datatypeComplementOf";
+const OWL_INVERSE_OF: &str = "http://www.w3.org/2002/07/owl#inverseOf";
 const OWL_ON_PROPERTY: &str = "http://www.w3.org/2002/07/owl#onProperty";
 const OWL_RESTRICTION: &str = "http://www.w3.org/2002/07/owl#Restriction";
 const RDFS_CLASS: &str = "http://www.w3.org/2000/01/rdf-schema#Class";
@@ -637,6 +638,33 @@ impl Statements {
         left.into_iter().filter(|(s, p, _)| read.contains(&(*s, *p))).collect()
     }
 
+    /// What is said of each node with an IRI that is typed as one that states an axiom or an
+    /// annotation and has none of what that is about: its type, and those statements about
+    /// it that are among `unread`. The node is no individual of a class that is called as
+    /// the type is. An axiom is read from each of `blocks`.
+    fn blocks_left(
+        &self,
+        unread: &[(Term, Term, Result<Term, Lit>)],
+        blocks: &FxHashSet<Term>,
+    ) -> Vec<(Term, Term, Result<Term, Lit>)> {
+        let of_a_block = || {
+            let named = self.statements.iter().filter(|(s, p, o)| {
+                self.order.states_an_axiom(*p, o.filed().ok()) && !self.order.blank(*s)
+            });
+            named.map(|(s, p, o)| ((*s, *p, o.filed()), self.order.name(*p) == RDF_TYPE))
+        };
+        let with_parts: FxHashSet<Term> = of_a_block().filter(|(_, is_type)| !is_type).map(|((s, ..), _)| s).collect();
+        let mut left: Vec<(Term, Term, Result<Term, Lit>)> = of_a_block()
+            .filter(|((s, ..), is_type)| *is_type && !with_parts.contains(s) && !blocks.contains(s))
+            .map(|(statement, _)| statement)
+            .collect();
+        if !left.is_empty() {
+            let nodes: FxHashSet<Term> = left.iter().map(|(s, ..)| *s).collect();
+            left.extend(unread.iter().filter(|(s, ..)| nodes.contains(s)));
+        }
+        left
+    }
+
     /// Have each axiom node that annotates that something is an `rdfs:Class`
     /// annotate that it is a class, as the statement itself says.
     fn annotate_classes(&mut self) {
@@ -935,6 +963,66 @@ impl Statements {
         self.statements.extend(unstated.into_iter().map(|(s, p, o)| (s, p, Object::Node(o))));
     }
 
+    /// Have each axiom node whose target is a copy of the inverse property its axiom states
+    /// name the one the axiom states: the reader finds the axiom by that node. Each of
+    /// several such axiom nodes of one statement takes a node of its own, while there is
+    /// one.
+    fn annotate_inverses(&mut self) {
+        let [source, target] = OWL_AXIOM_PARTS.map(|iri| self.order.term(iri));
+        let (property, inverse_of) = (self.order.term(OWL_ANNOTATED_PROPERTY), self.order.term(OWL_INVERSE_OF));
+        // The inverse nodes of no other statement, and the property each is of.
+        let mut inverses: FxHashMap<Term, Option<Term>> = FxHashMap::default();
+        for &(s, p, o) in &self.statements {
+            if p == inverse_of && self.order.blank(s) {
+                let of = o.node().filter(|of| !self.order.blank(*of));
+                inverses.entry(s).and_modify(|other| *other = None).or_insert(of);
+            }
+        }
+        if inverses.is_empty() {
+            return;
+        }
+        let inverse = |o: Object| Some((o.node()?, (*inverses.get(&o.node()?)?)?));
+        let mut blocks: Vec<(Term, Term, Term)> = Vec::new();
+        for &(s, p, o) in &self.statements {
+            if let (true, Some((node, of))) = (p == target, inverse(o)) {
+                blocks.push((s, node, of));
+            }
+        }
+        if blocks.is_empty() {
+            return;
+        }
+        let nodes: FxHashSet<Term> = blocks.iter().map(|(block, ..)| *block).collect();
+        let mut parts: FxHashMap<Term, (Option<Term>, Option<Term>)> = FxHashMap::default();
+        let mut stated: FxHashMap<(Term, Term, Term), Vec<Term>> = FxHashMap::default();
+        for &(s, p, o) in &self.statements {
+            if nodes.contains(&s) && (p == source || p == property) {
+                let of = parts.entry(s).or_default();
+                *(if p == source { &mut of.0 } else { &mut of.1 }) = o.node();
+            } else if let (true, Some((node, of))) = (p != target, inverse(o)) {
+                stated.entry((s, p, of)).or_default().push(node);
+            }
+        }
+        let mut names: FxHashMap<(Term, Term), Term> = FxHashMap::default();
+        let mut next: FxHashMap<(Term, Term, Term), usize> = FxHashMap::default();
+        for (block, node, of) in blocks {
+            let Some((Some(s), Some(p))) = parts.get(&block).copied() else { continue };
+            let Some(stated) = stated.get(&(s, p, of)).filter(|stated| !stated.contains(&node)) else { continue };
+            let at = next.entry((s, p, of)).or_default();
+            names.insert((block, node), stated[(*at).min(stated.len() - 1)]);
+            *at += 1;
+        }
+        let copies: FxHashSet<Term> = names.keys().map(|(_, node)| *node).collect();
+        for (s, p, o) in &mut self.statements {
+            if let Some(stated) = (*p == target).then(|| names.get(&(*s, o.node()?))).flatten() {
+                *o = Object::Node(*stated);
+            }
+        }
+        // A copy that nothing names any more says nothing.
+        let named: FxHashSet<Term> =
+            self.statements.iter().filter_map(|(_, _, o)| o.node()).filter(|o| copies.contains(o)).collect();
+        self.statements.retain(|(s, ..)| !copies.contains(s) || named.contains(s));
+    }
+
     /// The label each of `iris` goes by where it is a node that the reader takes only a
     /// blank one for.
     fn labels(&mut self, iris: impl Iterator<Item = Term>) -> FxHashMap<Term, Term> {
@@ -971,6 +1059,7 @@ impl Statements {
             .filter(|(s, p, o)| !crate::io::run_options().strict && self.order.is_in_the_way(*s, *p, *o))
             .copied()
             .chain(self.parts_left(&names.unread))
+            .chain(self.blocks_left(&names.unread, &names.named_blocks))
             .collect();
         let kinds_said = undeclared.is_empty();
         let mut left = undeclared;
@@ -1077,6 +1166,7 @@ impl Statements {
         self.state_rules(&names.rules);
         self.state_facets(&mut names, &facets);
         self.state_annotated(&names.annotated_expressions);
+        self.annotate_inverses();
         let mut entities_apart = self.name_equivalent_apart(&names.equivalent_as_classes);
         entities_apart |= self.state_definitions(&names.named_definitions);
         entities_apart |= self.name_object_members(&names.object_members);

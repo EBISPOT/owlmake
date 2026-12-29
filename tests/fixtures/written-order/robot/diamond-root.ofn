@@ -1,0 +1,283 @@
+Prefix(:=<http://example.org/diamond-root#>)
+Prefix(a:=<http://example.org/a/>)
+Prefix(b:=<http://example.org/b#>)
+Prefix(c:=<http://example.org/c_>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/diamond-root>
+Import(<http://example.org/diamond-y>)
+Import(<http://example.org/diamond-z>)
+
+Declaration(Class(c:cln0))
+Declaration(Class(c:cln17))
+Declaration(Class(c:cln24))
+Declaration(Class(c:cln7))
+Declaration(Class(c:cln70))
+Declaration(Class(c:cln9))
+Declaration(Class(c:n4))
+Declaration(Class(a:T))
+Declaration(Class(a:cln0))
+Declaration(Class(a:cln3))
+Declaration(Class(a:cln32))
+Declaration(Class(a:cln80))
+Declaration(Class(a:n46))
+Declaration(Class(a:n75))
+Declaration(Class(a:n83))
+Declaration(Class(b:cln11))
+Declaration(Class(b:cln23))
+Declaration(Class(b:cln29))
+Declaration(Class(b:cln3))
+Declaration(Class(b:cln41))
+Declaration(Class(b:cln43))
+Declaration(Class(b:cln71))
+Declaration(Class(b:cln83))
+Declaration(Class(b:cln84))
+Declaration(Class(b:n37))
+Declaration(Class(b:n73))
+Declaration(ObjectProperty(c:opn70))
+Declaration(ObjectProperty(c:opn71))
+Declaration(ObjectProperty(c:opn85))
+Declaration(ObjectProperty(a:opn11))
+Declaration(ObjectProperty(a:opn38))
+Declaration(ObjectProperty(a:opn48))
+Declaration(ObjectProperty(a:opn55))
+Declaration(ObjectProperty(a:opn76))
+Declaration(ObjectProperty(a:opn79))
+Declaration(ObjectProperty(a:opn83))
+Declaration(ObjectProperty(a:opn84))
+Declaration(ObjectProperty(b:n25))
+Declaration(ObjectProperty(b:opn33))
+Declaration(ObjectProperty(b:opn53))
+Declaration(ObjectProperty(b:opn59))
+Declaration(DataProperty(c:dpn10))
+Declaration(DataProperty(c:dpn38))
+Declaration(DataProperty(c:dpn51))
+Declaration(DataProperty(c:dpn64))
+Declaration(DataProperty(c:n49))
+Declaration(DataProperty(c:n57))
+Declaration(DataProperty(a:d))
+Declaration(DataProperty(a:dpn42))
+Declaration(DataProperty(a:dpn63))
+Declaration(DataProperty(a:dpn88))
+Declaration(DataProperty(a:n1))
+Declaration(DataProperty(a:n28))
+Declaration(DataProperty(a:n35))
+Declaration(DataProperty(a:n38))
+Declaration(DataProperty(a:n7))
+Declaration(DataProperty(b:dpn15))
+Declaration(DataProperty(b:dpn17))
+Declaration(DataProperty(b:dpn2))
+Declaration(DataProperty(b:dpn26))
+Declaration(DataProperty(b:dpn29))
+Declaration(DataProperty(b:dpn37))
+Declaration(DataProperty(b:dpn40))
+Declaration(DataProperty(b:dpn57))
+Declaration(DataProperty(b:dpn6))
+Declaration(DataProperty(b:dpn60))
+Declaration(DataProperty(b:dpn64))
+Declaration(DataProperty(b:dpn66))
+Declaration(DataProperty(b:dpn72))
+Declaration(DataProperty(b:dpn76))
+Declaration(DataProperty(b:dpn87))
+Declaration(DataProperty(b:n51))
+Declaration(NamedIndividual(c:inn18))
+Declaration(NamedIndividual(c:inn54))
+Declaration(NamedIndividual(c:inn57))
+Declaration(NamedIndividual(c:inn60))
+Declaration(NamedIndividual(c:inn78))
+Declaration(NamedIndividual(c:inn8))
+Declaration(NamedIndividual(c:n5))
+Declaration(NamedIndividual(c:n7))
+Declaration(NamedIndividual(a:inn0))
+Declaration(NamedIndividual(a:inn22))
+Declaration(NamedIndividual(a:inn27))
+Declaration(NamedIndividual(a:inn32))
+Declaration(NamedIndividual(a:inn37))
+Declaration(NamedIndividual(a:inn49))
+Declaration(NamedIndividual(a:inn59))
+Declaration(NamedIndividual(a:inn66))
+Declaration(NamedIndividual(a:inn7))
+Declaration(NamedIndividual(a:inn82))
+Declaration(NamedIndividual(a:n48))
+Declaration(NamedIndividual(b:inn14))
+Declaration(NamedIndividual(b:inn2))
+Declaration(NamedIndividual(b:inn32))
+Declaration(NamedIndividual(b:inn50))
+Declaration(NamedIndividual(b:inn6))
+Declaration(NamedIndividual(b:inn72))
+Declaration(AnnotationProperty(c:apn1))
+Declaration(AnnotationProperty(c:apn18))
+Declaration(AnnotationProperty(c:apn32))
+Declaration(AnnotationProperty(c:apn56))
+Declaration(AnnotationProperty(c:apn58))
+Declaration(AnnotationProperty(c:apn76))
+Declaration(AnnotationProperty(c:apn81))
+Declaration(AnnotationProperty(c:apn88))
+Declaration(AnnotationProperty(a:apn11))
+Declaration(AnnotationProperty(a:apn2))
+Declaration(AnnotationProperty(a:apn30))
+Declaration(AnnotationProperty(a:apn38))
+Declaration(AnnotationProperty(a:apn70))
+Declaration(AnnotationProperty(a:n53))
+Declaration(AnnotationProperty(a:n76))
+Declaration(AnnotationProperty(b:apn23))
+Declaration(AnnotationProperty(b:apn32))
+Declaration(AnnotationProperty(b:apn33))
+Declaration(AnnotationProperty(b:apn51))
+Declaration(AnnotationProperty(b:apn63))
+Declaration(AnnotationProperty(b:apn81))
+Declaration(AnnotationProperty(b:apn82))
+Declaration(AnnotationProperty(b:n17))
+Declaration(AnnotationProperty(b:n32))
+Declaration(AnnotationProperty(b:n4))
+Declaration(AnnotationProperty(b:n58))
+Declaration(Datatype(c:dtn30))
+Declaration(Datatype(c:dtn51))
+Declaration(Datatype(c:dtn60))
+Declaration(Datatype(c:dtn64))
+Declaration(Datatype(c:dtn67))
+Declaration(Datatype(c:n12))
+Declaration(Datatype(a:dtn18))
+Declaration(Datatype(a:dtn40))
+Declaration(Datatype(a:dtn45))
+Declaration(Datatype(a:dtn52))
+Declaration(Datatype(a:dtn59))
+Declaration(Datatype(a:dtn86))
+Declaration(Datatype(a:n24))
+Declaration(Datatype(a:n61))
+Declaration(Datatype(b:dtn15))
+Declaration(Datatype(b:dtn18))
+Declaration(Datatype(b:dtn23))
+Declaration(Datatype(b:dtn43))
+Declaration(Datatype(b:dtn63))
+Declaration(Datatype(b:dtn64))
+Declaration(Datatype(b:dtn74))
+Declaration(Datatype(b:dtn80))
+Declaration(Datatype(b:n33))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: b:opn59 (b:opn59)
+
+ObjectPropertyDomain(b:opn59 a:T)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: a:d (a:d)
+
+DataPropertyRange(a:d c:n12)
+DataPropertyRange(a:d a:dtn18)
+DataPropertyRange(a:d a:dtn86)
+DataPropertyRange(a:d b:n33)
+
+# Data Property: a:dpn42 (a:dpn42)
+
+DataPropertyDomain(a:dpn42 a:T)
+
+# Data Property: a:dpn63 (a:dpn63)
+
+DataPropertyDomain(a:dpn63 a:T)
+
+# Data Property: a:dpn88 (a:dpn88)
+
+DataPropertyDomain(a:dpn88 a:T)
+
+# Data Property: a:n7 (a:n7)
+
+DataPropertyDomain(a:n7 a:T)
+
+# Data Property: b:dpn26 (b:dpn26)
+
+DataPropertyDomain(b:dpn26 a:T)
+
+# Data Property: b:dpn60 (b:dpn60)
+
+DataPropertyDomain(b:dpn60 a:T)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: c:cln0 (c:cln0)
+
+SubClassOf(c:cln0 a:T)
+
+# Class: c:cln17 (c:cln17)
+
+SubClassOf(c:cln17 a:T)
+
+# Class: c:cln70 (c:cln70)
+
+SubClassOf(c:cln70 a:T)
+
+# Class: c:cln9 (c:cln9)
+
+SubClassOf(c:cln9 a:T)
+
+# Class: a:cln0 (a:cln0)
+
+SubClassOf(a:cln0 a:T)
+
+# Class: a:cln80 (a:cln80)
+
+SubClassOf(a:cln80 a:T)
+
+# Class: a:n46 (a:n46)
+
+SubClassOf(a:n46 a:T)
+
+# Class: b:cln23 (b:cln23)
+
+SubClassOf(b:cln23 a:T)
+
+# Class: b:cln83 (b:cln83)
+
+SubClassOf(b:cln83 a:T)
+
+# Class: b:cln84 (b:cln84)
+
+SubClassOf(b:cln84 a:T)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: c:inn54 (c:inn54)
+
+ClassAssertion(a:T c:inn54)
+
+# Individual: c:n5 (c:n5)
+
+ClassAssertion(a:T c:n5)
+
+# Individual: a:inn59 (a:inn59)
+
+ClassAssertion(a:T a:inn59)
+
+# Individual: b:inn32 (b:inn32)
+
+ClassAssertion(a:T b:inn32)
+
+# Individual: b:inn72 (b:inn72)
+
+ClassAssertion(a:T b:inn72)
+
+
+AnnotationAssertion(c:apn1 a:s "v")
+AnnotationAssertion(c:apn56 a:s "v")
+AnnotationAssertion(c:apn81 a:s "v")
+AnnotationAssertion(c:apn88 a:s "v")
+)
