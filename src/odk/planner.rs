@@ -1533,7 +1533,8 @@ fn shape(steps: &[Step]) -> Vec<String> {
 /// owlmake's own step does: a removal, a directory made, a touch, files put
 /// together, a message, a download, which the shell of a step makes with owlmake's
 /// own client. A plan hands a run's value to such a line by keeping
-/// it for its shell. owlmake copies, moves and sorts in ways of its
+/// it for its shell, but for the address of a download, which the step can hold a
+/// reference in. owlmake copies, moves and sorts in ways of its
 /// own — a release it publishes under a second name, a sort by bytes —
 /// which a shell's command would not.
 fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {

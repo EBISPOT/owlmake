@@ -7818,7 +7818,12 @@ fn a_plan_only_repo_takes_the_address_of_a_download_and_the_one_file_a_rule_need
     assert!(out.status.success(), "{}", log(&out));
     for target in ["table.tsv", "plain.tsv", "quoted.tsv"] {
         assert_eq!(std::fs::read_to_string(root.join(target)).unwrap(), "there\n", "{target}");
+        std::fs::remove_file(root.join(target)).unwrap();
     }
+    // An address a run gives in quotes, where the configuration's has none.
+    let out = om(&["plain.tsv", &format!("PLAIN_URL=\"{u}/there?gid=0&output=tsv\"")]);
+    assert!(out.status.success(), "{}", log(&out));
+    assert_eq!(std::fs::read_to_string(root.join("plain.tsv")).unwrap(), "there\n");
     let out = om(&["sync", "merge", &table_url, "TABLE=terms.tsv"]);
     assert!(out.status.success(), "{}", log(&out));
     assert_eq!(std::fs::read_to_string(root.join("merged.txt")).unwrap(), "there\n");

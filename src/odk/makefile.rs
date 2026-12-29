@@ -7023,9 +7023,9 @@ pub(super) struct Parked {
     /// Whether each stands as a whole unquoted word of the line: blanks, or
     /// the ends of the line, on both sides of it.
     alone: Vec<bool>,
-    /// Whether each is a variable the configuration assigns itself, which may give it a
-    /// quoted text.
-    assigned: Vec<bool>,
+    /// Whether each is a parameter whose default the configuration writes with quotes of its
+    /// own, or as more words than one.
+    brings_more: Vec<bool>,
     /// Whether the line holds, as words of its own, what was made of a
     /// listing: names a step may be given.
     names: bool,
@@ -7101,9 +7101,8 @@ impl Parked {
     /// command reads one file, and is refused where it is any other. The file a
     /// line opens with is in none of its steps.
     ///
-    /// Nor can the address of a fetch where it is a variable and nothing else, or one the
-    /// configuration assigns, outside quotes: the value may bring quotes of its own
-    /// (`URL = "http://x.org/a?b=1&c=2"`), and may be more words than one.
+    /// Nor can the address of a fetch where the configuration gives the variable it is
+    /// quotes of its own (`URL = "http://x.org/a?b=1&c=2"`) or words beside it.
     pub(super) fn needs_its_shell(&self, steps: &[Step], ontology: bool) -> bool {
         if self.held.is_empty() {
             return false;
@@ -7122,10 +7121,7 @@ impl Parked {
                     // by its `echo`.
                     crate::spec::StepText::Data => match field {
                         "message" => *quoting == Quoting::Bare || held.kind != HeldKind::Param,
-                        "url" => {
-                            let as_words = *quoting == Quoting::Bare && (self.alone[n] || self.assigned[n]);
-                            as_words && held.kind == HeldKind::Param && !ontology
-                        }
+                        "url" => self.brings_more[n] && *quoting == Quoting::Bare && !ontology,
                         _ => false,
                     },
                     crate::spec::StepText::Other => !ontology || self.reads[n],
@@ -7284,7 +7280,7 @@ fn park(expanded: &str, target: &str, listed: Listed) -> Parked {
         })
         .collect();
     let none = vec![false; held.len()];
-    Parked { line, held, alone, assigned: none.clone(), names, reads: none.clone(), by_file: none }
+    Parked { line, held, alone, brings_more: none.clone(), names, reads: none.clone(), by_file: none }
 }
 
 /// The texts of `steps` that hold the names of a listing, no part of the name
@@ -7626,12 +7622,13 @@ impl MakeModel {
         (parked, steps)
     }
 
-    /// The recipe line `expanded` of `target` parked ([`park`]), with which of the variables
-    /// it holds the configuration assigns.
+    /// The recipe line `expanded` of `target` parked ([`park`]), with what is known of the
+    /// variables it holds.
     fn park_as(&self, expanded: &str, target: &str, listed: Listed) -> Parked {
         let mut parked = park(expanded, target, listed);
-        let assigned = |held: &Held| held.kind == HeldKind::Param && self.recipe_only.contains(&held.key);
-        parked.assigned = parked.held.iter().map(|(held, _)| assigned(held)).collect();
+        let more = |c: char| c.is_whitespace() || "\"'`\\;&|<>".contains(c);
+        let brings_more = |held: &Held| held.kind == HeldKind::Param && self.vars.get(&held.key).is_some_and(|var| var.value.contains(more));
+        parked.brings_more = parked.held.iter().map(|(held, _)| brings_more(held)).collect();
         parked
     }
 

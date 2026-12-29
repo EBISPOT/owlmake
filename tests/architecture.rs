@@ -121,6 +121,7 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
     for private in [
         "fn expand_with(",
         "fn park(",
+        "fn park_as(",
         "fn park_line(",
         "fn names_outside_lists(",
         "fn refuse_names_outside_lists(",
@@ -160,8 +161,13 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
     // that fixes a parameter standing as a word.
     assert_eq!(
         calling(" park("),
-        ["park_line", "line_words", "fixed_line_words", "engine_words", "engine_steps", "word_parameters_fixed"],
+        ["park_as", "line_words", "fixed_line_words", "engine_words", "engine_steps"],
         "the functions that park a recipe line"
+    );
+    assert_eq!(
+        calling("self.park_as("),
+        ["park_line", "word_parameters_fixed"],
+        "the functions that park a recipe line with which of its variables the configuration assigns"
     );
     assert_eq!(calling("self.park_line("), ["recipe_line"], "the steps of a target are read by `recipe_line`");
     // What was made of a listing becomes a command the build lists files with

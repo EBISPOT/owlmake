@@ -1,2 +1,2 @@
-TABLE=data/none.tsv :: data/none.tsv
-env NOTHING=1 :: NOFILE
+TABLE=data/none.tsv :: merge_template
+env NOTHING=1 :: merge_template

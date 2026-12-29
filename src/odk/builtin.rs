@@ -2364,10 +2364,7 @@ fn release(b: &mut Build, c: &Config) {
     b.phony("copy_release_files", "", "", &copy, &[]);
     b.phony("show_release_assets", "", "", &[&format!("@echo $({})", c.released_assets())], &[]);
     b.phony("release_diff", "$(REPORTDIR)/release-diff.md", "", &[], &[]);
-    // The line is its shell's to read, since a run may give the address, so the step holds
-    // the option as the build spells it.
-    let into = if since_1_7 { "--output-document" } else { "-O" };
-    b.rule("$(TMPDIR)/current-release.owl", "", "", &[&format!("wget $(CURRENT_RELEASE) {into} $@")], &[]);
+    b.rule("$(TMPDIR)/current-release.owl", "", "", &["wget $(CURRENT_RELEASE) -O $@"], &[]);
     b.rule(
         "$(REPORTDIR)/release-diff.md",
         "$(ONT).owl $(TMPDIR)/current-release.owl",
