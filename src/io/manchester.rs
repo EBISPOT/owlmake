@@ -82,10 +82,12 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let order = crate::owlapi_hash::hashset_order(&hashes);
     let imported = super::imports::named_first(order.into_iter().map(|at| named[at].clone()));
     let text = remint_node_ids(&text);
+    let (turned, framed) = with_statements_of_the_other_side(&with_self_after_some(&text));
     let (ont, prefixes): (crate::identity::Stated, horned_owl::curie::PrefixMapping) =
-        horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)
+        horned_owl::io::omn::read(with_bare_classes_apart(&turned).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
-    let ont = give_bare_classes(ont.into_ontology(), &prefixes)?;
+    let mut ont = give_bare_classes(ont.into_ontology(), &prefixes)?;
+    undeclare(&mut ont, &framed, &text, &prefixes);
     let mut model = Model::from_parts(normalise(ont), prefixes);
     // The document's `Prefix:` declarations are its format prefixes, which a
     // write in another format carries over.
@@ -360,6 +362,185 @@ fn with_typed_facets(text: &str) -> String {
     }
     out.push_str(&text[last..]);
     out
+}
+
+/// `text` with each `p some Self` written `p Self`: both say that something has `p` to
+/// itself.
+fn with_self_after_some(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for pair in tokens(text).windows(2) {
+        let [(Token::Word, some, some_end), (Token::Word, this, this_end)] = *pair else { continue };
+        if text[some..some_end].eq_ignore_ascii_case("some") && text[this..this_end].eq_ignore_ascii_case("Self") {
+            out.push_str(&text[last..some]);
+            last = some_end;
+        }
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// The word that opens each frame, section and axiom of a Manchester document.
+const KEYWORDS: [&str; 35] = [
+    "DifferentIndividuals:", "EquivalentProperties:", "AnnotationProperty:", "DisjointProperties:",
+    "EquivalentClasses:", "SubPropertyChain:", "Characteristics:", "DisjointClasses:", "DisjointUnionOf:",
+    "ObjectProperty:", "SameIndividual:", "DifferentFrom:", "SubPropertyOf:", "DataProperty:", "DisjointWith:",
+    "EquivalentTo:", "Annotations:", "Individual:", "SubClassOf:", "InverseOf:", "Datatype:", "Ontology:",
+    "Domain:", "HasKey:", "Import:", "Prefix:", "SameAs:", "Class:", "Facts:", "Range:", "Types:", "Rule:",
+    "Individuals:", "SuperClassOf:", "SuperPropertyOf:",
+];
+
+/// A frame's section that states axioms of its items, which are about the subject of
+/// the frame: the frame's keyword, the section's, and the frame and the section that
+/// state the same of one item.
+const OF_THE_OTHER_SIDE: [[&str; 4]; 3] = [
+    ["Class:", "Individuals:", "Individual:", "Types:"],
+    ["Class:", "SuperClassOf:", "Class:", "SubClassOf:"],
+    ["ObjectProperty:", "SuperPropertyOf:", "ObjectProperty:", "SubPropertyOf:"],
+];
+
+/// `text` with each item of a section that states what the item is to the subject of its
+/// frame ([`OF_THE_OTHER_SIDE`]) stated in a frame of the item's own, after the rest of
+/// the document: `Class: C Individuals: Annotations: q "1" x, y` as `Individual: x Types:
+/// Annotations: q "1" (C) Individual: y Types: (C)`. With it come the keyword and the
+/// name of each frame made so.
+///
+/// Every line keeps its number, and a section that is not a list of items stays as it
+/// is, for the parser to report.
+fn with_statements_of_the_other_side(text: &str) -> (String, Vec<(&'static str, String)>) {
+    let tokens = tokens(text);
+    let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
+    let is = |i: usize, keyword: &str| word(i).eq_ignore_ascii_case(keyword);
+    let keyword = |i: usize| {
+        matches!(tokens.get(i), None | Some((Token::Word, ..))) && (i >= tokens.len() || KEYWORDS.iter().any(|k| is(i, k)))
+    };
+    // The end of the list of annotations that an `Annotations:` at `i` opens, or `i`.
+    fn annotations(i: usize, word: &dyn Fn(usize) -> String) -> usize {
+        if !word(i).eq_ignore_ascii_case("Annotations:") {
+            return i;
+        }
+        let mut at = i + 1;
+        loop {
+            at = annotations(at, word) + 1;
+            at += match (word(at).starts_with('"'), word(at + 1).as_str()) {
+                (true, "@") => 3,
+                (true, "^") => 4,
+                _ => 1,
+            };
+            if word(at) != "," {
+                return at;
+            }
+            at += 1;
+        }
+    }
+    let annotations = |i: usize| annotations(i, &|i| word(i).to_string());
+    // The end of the expression at `i`: the next comma, or the next keyword.
+    let expression = |i: usize| {
+        let mut depth = 0i32;
+        let mut at = i;
+        while !(depth == 0 && word(at) == ",") && !keyword(at) {
+            match word(at) {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth -= 1,
+                _ => {}
+            }
+            at += 1;
+        }
+        at
+    };
+    let span = |from: usize, to: usize| &text[tokens[from].1..tokens[to - 1].2];
+    let mut body = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut turned = String::new();
+    let mut framed = Vec::new();
+    // The frame's keyword and the span of its subject.
+    let mut frame: Option<(usize, usize, usize)> = None;
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if tokens[i].0 == Token::Word && (is(i, "Class:") || is(i, "ObjectProperty:")) {
+            let subject = annotations(i + 1);
+            let end = expression(subject);
+            frame = (end > subject && end <= tokens.len()).then_some((i, subject, end));
+            i = end.max(i + 1);
+            continue;
+        }
+        let section = frame.and_then(|(opens, from, to)| {
+            let of = OF_THE_OTHER_SIDE.iter().find(|[f, section, ..]| is(opens, f) && is(i, section))?;
+            Some((of, span(from, to)))
+        });
+        let Some((&[.., item_frame, item_section], subject)) = section else {
+            i += 1;
+            continue;
+        };
+        // Each item: its annotations and itself.
+        let mut items = Vec::new();
+        let mut at = i + 1;
+        let end = loop {
+            let item = annotations(at);
+            let end = expression(item);
+            if end <= item || end > tokens.len() || item_frame == "Individual:" && end > item + 1 {
+                break None;
+            }
+            items.push((if item > at { span(at, item) } else { "" }, span(item, end)));
+            if word(end) != "," {
+                break Some(end);
+            }
+            at = end + 1;
+        };
+        let Some(end) = end else {
+            i += 1;
+            continue;
+        };
+        for (annotations, item) in items {
+            // A subject of an expression is one class; a property is no expression in brackets.
+            let subject = if item_frame == "ObjectProperty:" { subject.to_string() } else { format!("({subject})") };
+            turned.push_str(&format!("\n{item_frame} {item}\n{item_section} {annotations} {subject}\n"));
+            framed.push((item_frame, item.to_string()));
+        }
+        body.push_str(&text[last..tokens[i].1]);
+        body.extend(span(i, end).chars().filter(|&c| c == '\n'));
+        last = tokens[end - 1].2;
+        i = end;
+    }
+    body.push_str(&text[last..]);
+    (body + &turned, framed)
+}
+
+/// Take out of `ont` the declaration that each frame of `framed`, its keyword and its
+/// name, makes of an entity the document `text` has no such frame for
+/// ([`with_statements_of_the_other_side`]).
+fn undeclare(
+    ont: &mut Onto,
+    framed: &[(&str, String)],
+    text: &str,
+    prefixes: &horned_owl::curie::PrefixMapping,
+) {
+    use horned_owl::model::{Class, DeclareClass, DeclareNamedIndividual, DeclareObjectProperty, NamedIndividual, ObjectProperty};
+    if framed.is_empty() {
+        return;
+    }
+    let tokens = tokens(text);
+    let own: std::collections::HashSet<(String, String)> = tokens
+        .windows(2)
+        .filter(|pair| pair[0].0 == Token::Word)
+        .map(|pair| (&text[pair[0].1..pair[0].2], &text[pair[1].1..pair[1].2]))
+        .filter(|(opens, _)| framed.iter().any(|(frame, _)| frame.eq_ignore_ascii_case(opens)))
+        .map(|(opens, name)| (opens.to_ascii_lowercase(), resolve_name(prefixes, name)))
+        .collect();
+    let build = Build::new_rc();
+    for (frame, name) in framed {
+        let iri = resolve_name(prefixes, name);
+        if own.contains(&(frame.to_ascii_lowercase(), iri.clone())) {
+            continue;
+        }
+        let iri = build.iri(iri);
+        let declaration = match *frame {
+            "Class:" => Component::DeclareClass(DeclareClass(Class(iri))),
+            "ObjectProperty:" => Component::DeclareObjectProperty(DeclareObjectProperty(ObjectProperty(iri))),
+            _ => Component::DeclareNamedIndividual(DeclareNamedIndividual(NamedIndividual(iri))),
+        };
+        ont.remove(&AnnotatedComponent { component: declaration, ann: Default::default() });
+    }
 }
 
 const OWL: &str = "http://www.w3.org/2002/07/owl#";

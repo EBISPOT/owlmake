@@ -30,7 +30,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use horned_owl::model::{ClassExpression as CE, DataRange, Individual, ObjectPropertyExpression as OPE, RcStr};
+use horned_owl::model::{
+    Atom, ClassExpression as CE, Component, DataRange, Individual, ObjectPropertyExpression as OPE, PropertyExpression,
+    RcStr,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::io::rdfxml::order::Term;
@@ -134,6 +137,86 @@ fn tokens_of(ce: &CE<RcStr>) -> Option<Vec<String>> {
     })
 }
 
+/// What the holder in an entry of [`Sharing::across`] begins with where it is an axiom
+/// and not an entity.
+const AXIOM: char = '\u{3}';
+
+/// What stands between the sides of an axiom that is the holder in an entry, and between
+/// the tokens of a side.
+const SIDE: &str = "\u{4}";
+const TOKEN: &str = "\u{5}";
+
+/// An axiom as the holder of a node, by its kind and what its sides are. The sides after
+/// the first `ordered` are a set.
+fn holder(kind: &str, sides: Vec<Vec<String>>, ordered: usize) -> String {
+    let mut sides: Vec<String> = sides.into_iter().map(|side| side.join(TOKEN)).collect();
+    let mut set = sides.split_off(ordered);
+    set.sort();
+    set.dedup();
+    let sides: Vec<String> = sides.into_iter().chain(set).collect();
+    format!("{AXIOM}{kind}{SIDE}{}", sides.join(SIDE))
+}
+
+/// The axiom `c` as the holder of the nodes of its expressions, or `None` for one whose
+/// expressions have no keys, or that has none.
+///
+/// It says all that the axiom does, its annotations aside. So an axiom that a command
+/// leaves as it is holds what it held, and one that it rewrites is another holder, of
+/// nodes of its own.
+pub(crate) fn axiom(c: &Component<RcStr>) -> Option<String> {
+    let all = |ces: &[CE<RcStr>]| ces.iter().map(tokens_of).collect::<Option<Vec<_>>>();
+    let named = |ope: &OPE<RcStr>| match ope {
+        OPE::ObjectProperty(p) => Some(vec![p.0.to_string()]),
+        OPE::InverseObjectProperty(_) => None,
+    };
+    let about = |kind: &str, name: Vec<String>, ce: &CE<RcStr>| Some(holder(kind, vec![name, tokens_of(ce)?], 2));
+    match c {
+        Component::SubClassOf(ax) => Some(holder("sub", vec![tokens_of(&ax.sub)?, tokens_of(&ax.sup)?], 2)),
+        Component::EquivalentClasses(ax) => Some(holder("same", all(&ax.0)?, 0)),
+        Component::DisjointClasses(ax) => Some(holder("disjoint", all(&ax.0)?, 0)),
+        Component::DisjointUnion(ax) => {
+            let sides = [vec![vec![ax.0 .0.to_string()]], all(&ax.1)?].concat();
+            Some(holder("union", sides, 1))
+        }
+        Component::ObjectPropertyDomain(ax) => about("domain", named(&ax.ope)?, &ax.ce),
+        Component::ObjectPropertyRange(ax) => about("range", named(&ax.ope)?, &ax.ce),
+        Component::DataPropertyDomain(ax) => about("domain", vec![ax.dp.0.to_string()], &ax.ce),
+        Component::ClassAssertion(ax) => match &ax.i {
+            Individual::Named(i) => about("type", vec![i.0.to_string()], &ax.ce),
+            Individual::Anonymous(_) => None,
+        },
+        Component::HasKey(ax) => {
+            let properties = ax.vpe.iter().map(|p| match p {
+                PropertyExpression::ObjectPropertyExpression(ope) => named(ope),
+                PropertyExpression::DataProperty(dp) => Some(vec![dp.0.to_string()]),
+                PropertyExpression::AnnotationProperty(_) => None,
+            });
+            let sides = [vec![tokens_of(&ax.ce)?], properties.collect::<Option<Vec<_>>>()?].concat();
+            Some(holder("key", sides, 1))
+        }
+        // The order of its atoms is part of what a rule says here: an ontology holds one
+        // as it is stated.
+        Component::Rule(rule) => Some(format!("{AXIOM}rule{SIDE}{rule:?}")),
+        _ => None,
+    }
+}
+
+/// The entry of [`Sharing::across`] for a node an axiom ([`axiom`]) holds, which is the
+/// expression or the atom of `key`.
+pub(crate) fn held_by(axiom: &str, key: &str) -> String {
+    [axiom, key].join(SEP)
+}
+
+/// Whether an entry of [`Sharing::across`] is of a node an axiom holds.
+pub(crate) fn is_held_by_an_axiom(entry: &str) -> bool {
+    entry.starts_with(AXIOM)
+}
+
+/// The key of an atom of a rule.
+pub(crate) fn of_atom(atom: &Atom<RcStr>) -> String {
+    format!("{atom:?}")
+}
+
 /// The nodes a document names from more than one place, by the entities whose
 /// axioms hold them.
 #[derive(Default)]
@@ -143,7 +226,9 @@ pub(crate) struct Sharing {
     pub(crate) owners: HashMap<String, HashSet<String>>,
     /// `owner\u{1}key -> group` for each node the axioms of several entities hold, or
     /// that one holds inside another expression ([`crate::model::Model::cross_shared`]).
-    /// Where an entity holds it so, the entry is [`inside`]'s.
+    /// Where an entity holds it so, the entry is [`inside`]'s. A node that a general axiom
+    /// holds, which is about no entity, has an entry for each axiom that holds it, about an
+    /// entity or not ([`held_by`]): only the graph a query runs over has it as one node.
     pub(crate) across: HashMap<String, u64>,
 }
 
@@ -161,6 +246,7 @@ pub(crate) fn sharing(statements: &Triples) -> Sharing {
     shared.sort_by(|a, b| statements.name(*a).cmp(statements.name(*b)));
     let mut out = Sharing::default();
     let mut group = GROUPS;
+    let mut groups: FxHashMap<Term, u64> = FxHashMap::default();
     for node in shared {
         let mut held = Held::default();
         definitions.held(node, false, &mut HashSet::new(), &mut held);
@@ -177,6 +263,17 @@ pub(crate) fn sharing(statements: &Triples) -> Sharing {
             for owner in held.inside {
                 out.across.entry(inside(owner, &key)).or_insert(group);
             }
+            groups.insert(node, group);
+        }
+    }
+    for (node, holders) in definitions.of_general_axioms() {
+        let Some(key) = definitions.node(node, 0).map(key) else { continue };
+        let group = *groups.entry(node).or_insert_with(|| {
+            group += 1;
+            group
+        });
+        for holder in holders {
+            out.across.entry(held_by(&holder, &key)).or_insert(group);
         }
     }
     out
@@ -318,7 +415,7 @@ pub(crate) fn define_once(document: &mut Read) -> Vec<(String, String, String)> 
 
 /// The groups of a document's own shared nodes are numbered after this, apart from
 /// those of the nodes a command shares ([`crate::model::Model::span_shared`]).
-const GROUPS: u64 = 1_000_000;
+pub(crate) const GROUPS: u64 = 1_000_000;
 
 /// What a document states of its blank nodes that defines a class expression.
 pub(crate) struct Definitions<'a> {
@@ -377,6 +474,36 @@ const DEFINES: [(&str, Defines); 20] = [
 const REPEATS: [&str; 2] =
     ["http://www.w3.org/2002/07/owl#annotatedSource", "http://www.w3.org/2002/07/owl#annotatedTarget"];
 
+/// The predicates of the statements that state an axiom about class expressions, each with
+/// the kind of axiom ([`holder`]).
+struct StatesAnAxiom(Vec<(Term, &'static str)>);
+
+impl StatesAnAxiom {
+    fn of(statements: &Triples) -> StatesAnAxiom {
+        const PREDICATES: [(&str, &str); 9] = [
+            ("http://www.w3.org/2000/01/rdf-schema#subClassOf", "sub"),
+            ("http://www.w3.org/2002/07/owl#equivalentClass", "same"),
+            ("http://www.w3.org/2002/07/owl#disjointWith", "disjoint"),
+            ("http://www.w3.org/2002/07/owl#members", "members"),
+            ("http://www.w3.org/2002/07/owl#disjointUnionOf", "union"),
+            ("http://www.w3.org/2002/07/owl#hasKey", "key"),
+            ("http://www.w3.org/2000/01/rdf-schema#domain", "domain"),
+            ("http://www.w3.org/2000/01/rdf-schema#range", "range"),
+            ("http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "type"),
+        ];
+        StatesAnAxiom(PREDICATES.iter().filter_map(|(p, kind)| Some((statements.term(p)?, *kind))).collect())
+    }
+
+    fn kind(&self, p: Term) -> Option<&'static str> {
+        self.0.iter().find(|(stated, _)| *stated == p).map(|(_, kind)| *kind)
+    }
+
+    /// Whether a statement of an expression under `p` states a general axiom.
+    fn general(&self, p: Term) -> bool {
+        matches!(self.kind(p), Some("sub" | "same" | "disjoint" | "members" | "key"))
+    }
+}
+
 impl<'a> Definitions<'a> {
     pub(crate) fn new(statements: &'a Triples) -> Definitions<'a> {
         let defines: Vec<(Term, Defines)> =
@@ -423,6 +550,71 @@ impl<'a> Definitions<'a> {
                 owners.insert(self.statements.name(*subject));
             }
         }
+    }
+
+    /// The expressions of the general axioms that the document names from more than one
+    /// place, each with the axioms that hold it ([`axiom`]).
+    fn of_general_axioms(&self) -> Vec<(Term, BTreeSet<String>)> {
+        let stated = StatesAnAxiom::of(self.statements);
+        // The axioms each expression is the subject of, and the nodes a general axiom has,
+        // its own or its other side's.
+        let mut about: FxHashMap<Term, Vec<(Term, Object)>> = FxHashMap::default();
+        let mut reached: Vec<Term> = Vec::new();
+        for (s, p, o) in self.statements.stated() {
+            if self.statements.is_blank(s) && stated.general(p) {
+                about.entry(s).or_default().push((p, o));
+                reached.extend([Some(s), self.blank(o)].into_iter().flatten());
+            }
+        }
+        let mut seen: FxHashSet<Term> = FxHashSet::default();
+        while let Some(node) = reached.pop() {
+            if seen.insert(node) {
+                let parts = self.of.get(&node).into_iter().flatten();
+                reached.extend(parts.filter_map(|(_, o)| self.blank(*o)));
+            }
+        }
+        let times = |node: &Term| self.uses.get(node).map_or(0, Vec::len) + about.get(node).map_or(0, Vec::len);
+        let mut shared: Vec<Term> =
+            seen.into_iter().filter(|node| times(node) > 1 && self.expression(*node)).collect();
+        shared.sort_by(|a, b| self.statements.name(*a).cmp(self.statements.name(*b)));
+        let mut out = Vec::new();
+        for node in shared {
+            // Up from the node to each statement of an axiom that has it.
+            let mut holders = BTreeSet::new();
+            let mut seen: FxHashSet<Term> = FxHashSet::default();
+            let mut up = vec![node];
+            while let Some(node) = up.pop() {
+                if !seen.insert(node) {
+                    continue;
+                }
+                for (p, o) in about.get(&node).into_iter().flatten() {
+                    holders.extend(self.axiom(&stated, node, *p, *o));
+                }
+                for (subject, p, defines) in self.uses.get(&node).into_iter().flatten() {
+                    match defines {
+                        true => up.push(*subject),
+                        false => holders.extend(self.axiom(&stated, *subject, *p, Object::Node(node))),
+                    }
+                }
+            }
+            if !holders.is_empty() {
+                out.push((node, holders));
+            }
+        }
+        out
+    }
+
+    /// The axiom a statement states, as [`axiom`] has it.
+    fn axiom(&self, stated: &StatesAnAxiom, s: Term, p: Term, o: Object) -> Option<String> {
+        let subject = || self.term(Object::Node(s), 0);
+        let kind = stated.kind(p)?;
+        Some(match kind {
+            "sub" | "domain" | "range" => holder(kind, vec![subject()?, self.term(o, 0)?], 2),
+            "type" => holder(kind, vec![subject()?, self.term(o, 0)?], 2),
+            "same" | "disjoint" => holder(kind, vec![subject()?, self.term(o, 0)?], 0),
+            "members" => holder("disjoint", self.members(o, 0)?, 0),
+            _ => holder(kind, [vec![subject()?], self.members(o, 0)?].concat(), 1),
+        })
     }
 
     /// The one object of `node`'s statements under `p`.

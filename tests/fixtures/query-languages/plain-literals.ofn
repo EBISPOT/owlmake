@@ -1,0 +1,14 @@
+Prefix(:=<http://ex.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+Ontology(<http://ex.org/o.owl>
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+AnnotationAssertion(rdfs:label :A "text@EN-gb"^^rdf:PlainLiteral)
+AnnotationAssertion(rdfs:label :B "text"@en-GB)
+AnnotationAssertion(rdfs:label :C "other"@en-US)
+AnnotationAssertion(rdfs:comment :C "text@EN-gb"^^rdf:PlainLiteral)
+)

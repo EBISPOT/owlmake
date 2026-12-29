@@ -1,0 +1,6 @@
+read	query --input INPUT
+merged	merge --input INPUT query
+renamed-property	rename --input INPUT --mapping http://ex.org/r http://ex.org/r2 query
+renamed-class	rename --input INPUT --mapping http://ex.org/A http://ex.org/A2 query
+without-a-class	remove --input INPUT --term http://ex.org/B --axioms logical query
+reasoned	reason --input INPUT --reasoner elk query

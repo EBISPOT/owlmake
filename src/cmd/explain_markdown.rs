@@ -599,11 +599,12 @@ fn render_tree(r: &Renderer, o: &Orderer, entailment: &str, node: usize, depth: 
     }
 }
 
-/// The class the walk of an explanation starts from, and the one it ends at: of
+/// The entity the walk of an explanation starts from, and the one it ends at: of
 /// a subsumption, a named subclass and a named superclass other than
 /// `owl:Nothing`; of a disjointness, the first two named classes among its
 /// members in their stored order; of an equivalence, the first two in the order
-/// of a set of them.
+/// of a set of them; of one object property below another, each that is no inverse;
+/// of an individual of a named class, the two. An axiom of any other kind has none.
 fn ends(entailment: &Component<RcStr>, order: NaturalOrder) -> (Option<Entity>, Option<Entity>) {
     let named = |ce: &CE<RcStr>| match ce {
         CE::Class(c) => Some((kind::CLASS, c.0.to_string())),
@@ -630,6 +631,18 @@ fn ends(entailment: &Component<RcStr>, order: NaturalOrder) -> (Option<Entity>, 
             let cap = crate::cmd::explain_blackbox::presized_capacity(1, classes.len());
             first_two(hashset_order(&hashes, cap).into_iter().map(|i| classes[i].clone()).collect())
         }
+        Component::SubObjectPropertyOf(ax) => {
+            let named = |ope: &OPE<RcStr>| match ope {
+                OPE::ObjectProperty(p) => Some((kind::OBJECT_PROPERTY, p.0.to_string())),
+                OPE::InverseObjectProperty(_) => None,
+            };
+            let SOPE::ObjectPropertyExpression(sub) = &ax.sub else { return (None, None) };
+            (named(sub), named(&ax.sup))
+        }
+        Component::ClassAssertion(ax) => match (&ax.i, named(&ax.ce)) {
+            (Individual::Named(i), Some(class)) => (Some((kind::NAMED_INDIVIDUAL, i.0.to_string())), Some(class)),
+            _ => (None, None),
+        },
         _ => (None, None),
     }
 }

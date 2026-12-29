@@ -1,0 +1,2 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?s ?p ?o (LANG(?o) AS ?l) { ?s ?p ?o FILTER(isLiteral(?o)) } ORDER BY ?s ?p

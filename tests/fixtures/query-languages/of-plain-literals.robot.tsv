@@ -1,0 +1,5 @@
+?s	?p	?o	?l
+<http://ex.org/A>	<http://www.w3.org/2000/01/rdf-schema#label>	"text"@EN-gb	"EN-gb"
+<http://ex.org/B>	<http://www.w3.org/2000/01/rdf-schema#label>	"text"@en-gb	"en-gb"
+<http://ex.org/C>	<http://www.w3.org/2000/01/rdf-schema#comment>	"text"@EN-gb	"EN-gb"
+<http://ex.org/C>	<http://www.w3.org/2000/01/rdf-schema#label>	"other"@en-us	"en-us"

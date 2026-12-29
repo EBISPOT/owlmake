@@ -1903,7 +1903,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         read.lent.iter().copied().chain(undeclared).filter(|k| several.lends(*k)).collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
-    let sharing = shared_key::sharing(&read.statements);
+    let mut sharing = shared_key::sharing(&read.statements);
     read.statements.lend(&lent);
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
@@ -1933,7 +1933,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         name_no_node(&mut ont);
     }
     several.restate(&b, &mut ont);
-    name_atoms(&mut ont, &read.atoms);
+    name_atoms(&mut ont, &read.atoms, &read.one_atom, &mut sharing);
     for assertion in read.assertions {
         use horned_owl::model::MutableOntology;
         ont.insert(assertion);
@@ -2102,16 +2102,36 @@ fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String
 }
 
 /// Have the rules of `ont` hold the atoms, of `atoms`, that theirs stand for
-/// ([`rdfxml::atom_stood_for`]).
-fn name_atoms(ont: &mut Onto, atoms: &[horned_owl::model::Atom<horned_owl::model::RcStr>]) {
+/// ([`rdfxml::atom_stood_for`]), and `sharing` the ones that rules have in common
+/// (`one_atom`, [`rdfxml::Read::one_atom`]).
+fn name_atoms(
+    ont: &mut Onto,
+    atoms: &[horned_owl::model::Atom<horned_owl::model::RcStr>],
+    one_atom: &rustc_hash::FxHashMap<usize, u64>,
+    sharing: &mut shared_key::Sharing,
+) {
     use horned_owl::model::{Component, MutableOntology};
-    let read: Vec<_> = ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
-    for stand_in in read {
+    let rules: Vec<_> = ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
+    let first = sharing.across.values().copied().max().unwrap_or(shared_key::GROUPS) + 1;
+    for stand_in in rules {
         ont.remove(&stand_in);
         let mut named = stand_in;
+        let mut shared = Vec::new();
         if let Component::Rule(rule) = &mut named.component {
             for side in [&mut rule.body, &mut rule.head] {
-                *side = side.iter().filter_map(|atom| rdfxml::atom_stood_for(atom, atoms)).collect();
+                let mut own = Vec::with_capacity(side.len());
+                for stand_in in side.iter() {
+                    let Some(atom) = rdfxml::atom_stood_for(stand_in, atoms) else { continue };
+                    let one = rdfxml::place_stood_for(stand_in).and_then(|at| one_atom.get(&at));
+                    shared.extend(one.map(|one| (shared_key::of_atom(&atom), first + one)));
+                    own.push(atom);
+                }
+                *side = own;
+            }
+        }
+        if let Some(rule) = shared_key::axiom(&named.component).filter(|_| !shared.is_empty()) {
+            for (atom, group) in shared {
+                sharing.across.insert(shared_key::held_by(&rule, &atom), group);
             }
         }
         ont.insert(named);
