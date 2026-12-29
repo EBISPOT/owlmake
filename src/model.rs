@@ -928,6 +928,12 @@ impl Opened {
         }
     }
 
+    /// A command names `count` more ontologies than the one it hands on: those it
+    /// makes for its own work, and those of what else it reads.
+    pub(crate) fn others_are_named(&mut self, count: u32) {
+        self.named += count;
+    }
+
     /// The ontology is read back from what an update wrote.
     pub(crate) fn read_back(&mut self) {
         self.unnamed = self.named + 2;

@@ -370,6 +370,12 @@ pub enum Op {
         expand_term_files: Vec<String>,
         no_expand_terms: Vec<String>,
         no_expand_term_files: Vec<String>,
+        /// `-c`/`--create-new-ontology` (default false): keep of the ontology
+        /// the expansions alone.
+        create_new_ontology: Option<bool>,
+        /// `-a`/`--annotate-expansion-axioms` (default false): annotate each
+        /// expansion with the property whose macro made it.
+        annotate_expansion_axioms: Option<bool>,
     },
     /// `subset` (recipes spell it `odk:subset`) — extract an `oboInOwl:inSubset`
     /// slice (optionally with the classes it refers to), in either of its two

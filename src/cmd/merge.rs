@@ -151,7 +151,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
         }
     };
     let rest = sources.map(|s| s.read(fmt, &iri_catalog, catalog)).collect::<anyhow::Result<Vec<_>>>()?;
-    target.doc.opened.named += rest.iter().map(|input| input.doc.opened.named).sum::<u32>();
+    target.doc.opened.others_are_named(rest.iter().map(|input| input.doc.opened.named).sum());
     args.common.apply(&mut target.doc)?;
 
     let has_imports = !target.imports.is_empty();

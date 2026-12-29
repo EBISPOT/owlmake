@@ -1356,6 +1356,8 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             closure.outlives_imports = true;
         }
     }
+    // One ontology holds the inferences and another the imports closure.
+    target.opened.others_are_named(2);
     Ok(target)
 }
 
