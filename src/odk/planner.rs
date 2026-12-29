@@ -4197,7 +4197,7 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// A repo answers it in one of three ways.
 ///
 /// One whose Makefile the ODK generated takes both from the image. Usually the Makefile says
-/// which in `ODK_VERSION_MAKEFILE`; MONDO's does not, and instead names `odkfull:v1.6` in
+/// which, in `ODK_VERSION_MAKEFILE` or in its heading; MONDO's does not, and instead names `odkfull:v1.6` in
 /// `src/ontology/run.sh` and as the `container:` of all thirteen of its workflows. That is
 /// the same statement, made somewhere else, and `odk_image_version` reads it.
 ///
@@ -4227,7 +4227,7 @@ fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Opti
     let odk = match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(&repo.root, &repo.dir),
+        _ => super::generated_by(&repo.dir).or_else(|| odk_image_version(&repo.root, &repo.dir)),
     };
     (odk, odk.map(odk_robot_version))
 }
@@ -6839,7 +6839,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
 /// its name. So the order is one that follows from the targets alone, and two
 /// resolutions of one build — from its configuration, from its file — list
 /// them alike.
-fn by_name(targets: &mut [ArtefactPlan]) {
+pub(super) fn by_name(targets: &mut [ArtefactPlan]) {
     targets.sort_by(|a, b| a.target.cmp(&b.target));
 }
 
@@ -6949,9 +6949,8 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
             if p.starts_with("mirror-") && !is_a_target_of_its_own(&repo.make, &p) {
                 continue;
             }
-            let rule = repo.make.rule_for(&p).map(|(rule, _)| rule);
-            let made = rule.is_some_and(|rule| p.contains('/') || !rule.recipe.is_empty());
-            let held = rule.is_none();
+            let held = repo.make.rule_for(&p).is_none();
+            let made = p.contains('/') || has_a_recipe(repo, &p);
             if (made || held) && !out.contains(&p) {
                 out.push(p);
             }
@@ -6993,6 +6992,13 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
+/// Whether making `name` does anything: its rule has a recipe, or the
+/// repository's file states steps for it.
+fn has_a_recipe(repo: &OdkRepo, name: &str) -> bool {
+    repo.make.rule_for(name).is_some_and(|(rule, _)| !rule.recipe.is_empty())
+        || repo.own_targets().iter().any(|t| t.target == name && !t.steps.is_empty())
+}
+
 /// Whether a recipe of the mirror of `id` tests the switch of the imports — see
 /// `ImportPlan::mirror_tests_imports`.
 fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
@@ -7004,7 +7010,7 @@ fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
 /// it writes any, under another name.
 fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
-    repo.make.phony.contains(name) && repo.make.rule_for(name).is_some_and(|(rule, _)| !rule.recipe.is_empty())
+    repo.make.phony.contains(name) && has_a_recipe(repo, name)
 }
 
 /// Whether a mirror's download is the recipe of a target other than the

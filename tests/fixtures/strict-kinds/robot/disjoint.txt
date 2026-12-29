@@ -1,0 +1,2 @@
+UNPARSED TRIPLES ERROR input ontology contains 1 triple(s) that could not be parsed:
+ - <http://example.org/A> <http://www.w3.org/2002/07/owl#disjointWith> <http://example.org/B>.

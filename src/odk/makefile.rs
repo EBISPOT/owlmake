@@ -6099,6 +6099,13 @@ pub(super) fn stated_under(key: &str) -> String {
     format!("has to be stated under {key}: in {}!", crate::spec::PLAN_FILE)
 }
 
+/// Where a repository states how it publishes a release, the end of what the
+/// command that publishes one says to whoever runs it in a repository that says
+/// nothing of it.
+pub(super) fn published_under() -> String {
+    format!("under targets: in {}.", crate::spec::PLAN_FILE)
+}
+
 /// `recipe`, the recipe of a rule for `targets`, as the rule's line names them,
 /// that can only say the repository has to write the rule: a module, a mirror,
 /// a mapping set or a release artefact the configuration declares its own. Its
@@ -6107,8 +6114,11 @@ pub(super) fn stated_under(key: &str) -> String {
 fn sent_to_the_plan_file(recipe: Vec<String>, targets: &str) -> Vec<String> {
     static ELSEWHERE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let elsewhere =
-        ELSEWHERE.get_or_init(|| regex::Regex::new(r"needs to be (overwritten|define) in \S+\.Makefile!").unwrap());
-    if !recipe.iter().any(|line| elsewhere.is_match(line)) {
+        ELSEWHERE.get_or_init(|| regex::Regex::new(r"needs to be (overwritten|defined?) in \S+\.Makefile!").unwrap());
+    static PUBLISHED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let published =
+        PUBLISHED.get_or_init(|| regex::Regex::new(r"(public release workflow) in \S+\.Makefile\.").unwrap());
+    if !recipe.iter().any(|line| elsewhere.is_match(line) || published.is_match(line)) {
         return recipe;
     }
     let imported = targets.split_whitespace().any(|t| t.starts_with("$(IMPORTDIR)/") || t.starts_with("$(MIRRORDIR)/"));
@@ -6116,6 +6126,7 @@ fn sent_to_the_plan_file(recipe: Vec<String>, targets: &str) -> Vec<String> {
     recipe
         .into_iter()
         .map(|line| elsewhere.replace_all(&line, regex::NoExpand(&stated)).into_owned())
+        .map(|line| published.replace_all(&line, format!("$1 {}", published_under())).into_owned())
         .collect()
 }
 

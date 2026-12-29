@@ -13,6 +13,12 @@
 //! vocabulary a repository's own rules are written against, so those rules read
 //! the same whichever way the model was produced.
 //!
+//! There is one set of rules and two builds it gives ([`StandardBuild`]): the
+//! one ODK 1.6 and 1.6.1 generate for a configuration, and the one ODK 1.7
+//! generates. Where the two differ, the function that adds the rule asks which
+//! build it is adding it for ([`Config::is_1_7`]) and states both there; every
+//! rule that asks nothing is the same in both.
+//!
 //! A configuration option these rules do not cover is refused by name
 //! ([`Config::parse`]): a build that quietly ignored `use_dosdps: true` would
 //! release an ontology without its pattern-derived classes.
@@ -21,7 +27,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::makefile::{MakeModel, Rule};
 
@@ -30,6 +36,99 @@ use super::makefile::{MakeModel, Rule};
 /// without it, the result would differ from what the repository asked for, and
 /// nothing would say so.
 const UNPORTED: &[&str] = &[];
+
+/// The standard builds there are, each the one an ODK release generates for a
+/// configuration. An `owlmake.yaml` names the one it is written against
+/// (`standard_build`): `odk-1.7`, the build ODK 1.7 generates, or `odk-1.6`, the
+/// one ODK 1.6 and 1.6.1 generate from one template, which is the one a file has
+/// that names none.
+///
+/// They are in the order of their releases.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+pub enum StandardBuild {
+    #[default]
+    #[serde(rename = "odk-1.6")]
+    Odk1_6,
+    #[serde(rename = "odk-1.7")]
+    Odk1_7,
+}
+
+impl StandardBuild {
+    /// The build a repository's configuration is generated into by `release`:
+    /// the newest there is that is no newer, and the oldest where the repository
+    /// names no release or an older one. Whether that is the repository's build
+    /// is what [`differences_from_generated`] tells.
+    pub fn of_release(release: Option<(u32, u32, u32)>) -> StandardBuild {
+        match release {
+            Some(release) if release >= (1, 7, 0) => StandardBuild::Odk1_7,
+            _ => StandardBuild::Odk1_6,
+        }
+    }
+
+    /// Its name, as a file states it.
+    pub fn name(self) -> &'static str {
+        match self {
+            StandardBuild::Odk1_6 => "odk-1.6",
+            StandardBuild::Odk1_7 => "odk-1.7",
+        }
+    }
+}
+
+/// Options one standard build has and the other has not, as paths into the
+/// configuration (a path goes into every element of a list), with what a file
+/// written against the other is to state in its place, or why there is nothing
+/// to state. Ingest leaves them out of the file, as the ODK release that has no
+/// such option ignores it; a file that states one is refused.
+const OPTIONS_OF_ONE_BUILD: &[(StandardBuild, &str, &str)] = &[
+    (StandardBuild::Odk1_6, "catalog_file", "its XML catalog is `catalog-v001.xml`"),
+    (StandardBuild::Odk1_6, "gzip_main", "state the `compressions` of each of the `export_formats`"),
+    (StandardBuild::Odk1_6, "public_release_assets", "it publishes every file of the release"),
+    (StandardBuild::Odk1_6, "import_group.mirror_max_time_download", "it sets no limit to how long a download takes"),
+    (StandardBuild::Odk1_6, "import_group.products.use_base", "state `use_variant: base`"),
+    (StandardBuild::Odk1_7, "bridge_group", "state each bridge under `targets`"),
+    (StandardBuild::Odk1_7, "enable_dependabot", "nothing reads it"),
+    (StandardBuild::Odk1_7, "export_formats.compressions", "state `gzip_main`"),
+    (StandardBuild::Odk1_7, "import_group.products.use_variant", "state `use_base`, or `mirror_from`"),
+    (
+        StandardBuild::Odk1_7,
+        "import_group.products.exclude_from_merge",
+        "every import is merged into the one module, or none is",
+    ),
+];
+
+/// Do `each` to what holds the last key of `path` in `value`, a list standing for
+/// each of its elements, and to that key.
+fn at_path(value: &mut serde_json::Value, path: &str, each: &mut dyn FnMut(&mut serde_json::Map<String, serde_json::Value>, &str)) {
+    match value {
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|item| at_path(item, path, each)),
+        serde_json::Value::Object(map) => match path.split_once('.') {
+            Some((key, rest)) => {
+                if let Some(inner) = map.get_mut(key) {
+                    at_path(inner, rest, each);
+                }
+            }
+            None => each(map, path),
+        },
+        _ => {}
+    }
+}
+
+/// Take out of `options` those `build` has not, and say which they were, each with
+/// what to state in its place ([`OPTIONS_OF_ONE_BUILD`]).
+fn take_options_of_another_build(
+    options: &mut serde_json::Value,
+    build: StandardBuild,
+) -> Vec<(&'static str, &'static str)> {
+    let mut taken = Vec::new();
+    for (_, path, instead) in OPTIONS_OF_ONE_BUILD.iter().filter(|(of, _, _)| *of != build) {
+        let mut found = false;
+        at_path(options, path, &mut |map, key| found |= map.remove(key).is_some());
+        if found {
+            taken.push((*path, *instead));
+        }
+    }
+    taken
+}
 
 /// Every option of the standard build, by its top-level name. Most shape the
 /// build; the rest describe the repository (its title, where it is hosted, how
@@ -51,7 +150,7 @@ const OPTIONS: &[&str] = &[
     "contact", "creators", "contributors", "report", "ensure_valid_rdfxml",
     "extra_rdfxml_checks", "import_group", "components", "documentation",
     "subset_group", "pattern_pipelines_group", "sssom_mappingset_group",
-    "babelon_translation_group", "release_diff",
+    "babelon_translation_group", "release_diff", "bridge_group", "enable_dependabot",
 ];
 
 /// Whether `key` names an option of the standard build.
@@ -69,6 +168,7 @@ pub const TOOL_ONLY: &[(&str, &str)] = &[
     ("robot_version", "which ROBOT to install; owlmake's commands are its own"),
     ("robot_settings", "ROBOT's settings; owlmake's commands are its own"),
     ("robot_plugins", "ROBOT plugins to install; owlmake loads none"),
+    ("config_hash", "a digest of the configuration, for the generated file to check"),
     ("run_as_root", "how the build container runs; owlmake runs in none"),
     ("use_env_file_docker", "how the build container runs; owlmake runs in none"),
     ("travis_emails", "Travis CI notifications; owlmake writes no Travis configuration"),
@@ -85,15 +185,23 @@ pub fn tool_only_reason(key: &str) -> Option<&'static str> {
 /// `include_robot_template_synonyms` follow the top-level keys.
 pub const ODK_RENAMED: &[(&str, &str)] = &[
     ("robot_report", "report"),
-    ("robot_relax_options", "relax_options"),
-    ("robot_reduce_options", "reduce_options"),
     ("dosdp_tools_options", "dosdp_options"),
     ("include_robot_template_synonyms", "include_template_synonyms"),
 ];
 
-/// An ODK configuration's options as owlmake names them: the tool-only options
-/// left out (each noted when `note` is set) and the tool-named ones renamed.
-pub fn from_odk_options(mut value: serde_json::Value, note: bool) -> serde_json::Value {
+/// Those that have such a name in the configuration of ODK 1.6 alone: ODK 1.7
+/// has them under `robot`, and passes over these.
+const ODK_1_6_RENAMED: &[(&str, &str)] =
+    &[("robot_relax_options", "relax_options"), ("robot_reduce_options", "reduce_options")];
+
+/// An ODK configuration's options as owlmake names them, as the ODK release of
+/// `build` reads the configuration: the tool-only options left out (each noted
+/// when `note` is set), those the release has not left out too, and the
+/// tool-named ones renamed.
+pub fn from_odk_options(mut value: serde_json::Value, build: StandardBuild, note: bool) -> serde_json::Value {
+    if build >= StandardBuild::Odk1_7 {
+        as_odk_1_7_reads(&mut value);
+    }
     if let Some(map) = value.as_object_mut() {
         for (key, reason) in TOOL_ONLY {
             if map.remove(*key).is_some() && note {
@@ -101,25 +209,111 @@ pub fn from_odk_options(mut value: serde_json::Value, note: bool) -> serde_json:
             }
         }
     }
-    rename_odk_keys(&mut value);
+    let of_1_6 = if build == StandardBuild::Odk1_6 { ODK_1_6_RENAMED } else { &[] };
+    rename_odk_keys(&mut value, &[ODK_RENAMED, of_1_6].concat());
+    for (path, _) in take_options_of_another_build(&mut value, build) {
+        if note {
+            status!("plan: `{path}` is not an option of the {} standard build; left out", build.name());
+        }
+    }
     value
 }
 
-/// Rename the [`ODK_RENAMED`] keys throughout `value`, keeping every key where
-/// it stood.
-fn rename_odk_keys(value: &mut serde_json::Value) {
+/// The options of the `standard` build, spelled as the planner reads them: each
+/// export format by the endings of the files it is written to, and base merging
+/// off where every module is kept out of it.
+pub fn as_planned(mut options: serde_json::Value, standard: StandardBuild) -> serde_json::Value {
+    if standard == StandardBuild::Odk1_6 {
+        return options;
+    }
+    if let Some(formats) = options.get_mut("export_formats") {
+        if let Ok(stated) = serde_json::from_value::<Vec<ExportFormat>>(formats.clone()) {
+            *formats = stated.iter().flat_map(ExportFormat::endings).collect::<Vec<_>>().into();
+        }
+    }
+    if let Some(group) = options.get_mut("import_group").and_then(|g| g.as_object_mut()) {
+        if let Ok(mut settled) = serde_json::from_value::<ImportGroup>(group.clone().into()) {
+            settled.derive(standard);
+            group.insert("use_base_merging".into(), settled.use_base_merging.into());
+        }
+    }
+    options
+}
+
+/// Settle a configuration as ODK 1.7 does before it reads one: an option with no
+/// value is none, the options of the ontology command stand together under
+/// `robot`, and each option under the name an earlier release had for it is the
+/// one it is now. The older name wins where both are there.
+fn as_odk_1_7_reads(value: &mut serde_json::Value) {
+    fn without_nulls(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(map) => {
+                map.retain(|_, v| !v.is_null());
+                map.values_mut().for_each(without_nulls);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(without_nulls),
+            _ => {}
+        }
+    }
+    without_nulls(value);
+    let Some(options) = value.as_object_mut() else { return };
+    // Those `robot` holds are options of their own here.
+    if let Some(serde_json::Value::Object(robot)) = options.remove("robot") {
+        for (key, v) in robot {
+            let key = match key.as_str() {
+                "report" => "robot_report".to_string(),
+                "plugins" => "robot_plugins".to_string(),
+                "relax_options" | "reduce_options" | "obo_format_options" | "reasoner" => key,
+                // No option of any release: left out by its name.
+                _ => format!("robot.{key}"),
+            };
+            options.entry(key).or_insert(v);
+        }
+    }
+    if let Some(level) = options.remove("report_fail_on") {
+        let report = options.entry("robot_report").or_insert_with(|| serde_json::json!({}));
+        if let Some(report) = report.as_object_mut() {
+            report.insert("fail_on".into(), level);
+        }
+    }
+    if let Some(products) = options.get_mut("import_group").and_then(|g| g.get_mut("products")) {
+        for product in products.as_array_mut().into_iter().flatten().filter_map(|p| p.as_object_mut()) {
+            if product.remove("use_base").is_some_and(|v| v.as_bool() == Some(true)) {
+                product.insert("use_variant".into(), "base".into());
+            }
+        }
+    }
+    // Publishing had two ways of its own before the host's command did it.
+    if let Some(host) = options.get_mut("public_release") {
+        if matches!(host.as_str(), Some("github_curl" | "github_python")) {
+            *host = "github".into();
+        }
+    }
+    // A gzipped copy is asked for of each format, where they are listed by name.
+    let zipped = options.remove("gzip_main").is_some_and(|v| v.as_bool() == Some(true));
+    let formats = options.get_mut("export_formats").and_then(|f| f.as_array_mut());
+    if let Some(formats) = formats.filter(|f| zipped && f.first().is_some_and(|f| f.is_string())) {
+        for format in formats.iter_mut().filter(|f| f.as_str() != Some("db")) {
+            *format = serde_json::json!({ "format": format, "compressions": ["none", "gz"] });
+        }
+    }
+}
+
+/// Rename the keys `names` gives another name throughout `value`, keeping every
+/// key where it stood.
+fn rename_odk_keys(value: &mut serde_json::Value, names: &[(&str, &str)]) {
     match value {
         serde_json::Value::Object(map) => {
             for (key, mut v) in std::mem::take(map) {
-                rename_odk_keys(&mut v);
-                let key = ODK_RENAMED
+                rename_odk_keys(&mut v, names);
+                let key = names
                     .iter()
                     .find(|(from, _)| *from == key)
                     .map_or(key, |(_, to)| (*to).to_string());
                 map.insert(key, v);
             }
         }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(rename_odk_keys),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|item| rename_odk_keys(item, names)),
         _ => {}
     }
 }
@@ -136,10 +330,10 @@ const VARIANTS: &[&str] = &[
     "basic",
 ];
 
-/// The ODK release whose generated build these rules reproduce, for the same
-/// configuration: the oracle the rules are measured against
-/// ([`differences_from_generated`]), and the value the standard build's
-/// `ODK_VERSION_MAKEFILE` carries for a repository's own rules that read it.
+/// The ODK release whose generated build the rules of the `odk-1.6` standard
+/// build reproduce, for the same configuration: the value its
+/// `ODK_VERSION_MAKEFILE` carries for a repository's own rules that read it,
+/// where the repository's file states no release.
 pub const BEHAVIOUR_SET: &str = "1.6.1";
 
 // === Configuration ==========================================================
@@ -161,6 +355,11 @@ pub struct Config {
     /// set by whoever reads the configuration ([`Config::emulating`]).
     #[serde(skip)]
     pub odk_release: Option<(u32, u32, u32)>,
+    /// The standard build these options are for. No option decides it: it is the
+    /// one the repository's file names (`standard_build`), or the one of the
+    /// release that generated its build file.
+    #[serde(skip)]
+    pub standard: StandardBuild,
     #[serde(default)]
     pub id: String,
     #[serde(default = "default_uribase")]
@@ -175,16 +374,22 @@ pub struct Config {
     pub release_artefacts: Vec<String>,
     #[serde(default = "default_primary_release")]
     pub primary_release: String,
+    /// The formats the products are exported in. One given by name is written as
+    /// it is, and `db` compressed in the `odk-1.7` standard build.
     #[serde(default = "default_export_formats")]
-    pub export_formats: Vec<String>,
+    pub export_formats: Vec<ExportFormat>,
     #[serde(default)]
     pub import_group: Option<ImportGroup>,
     #[serde(default)]
     pub subset_group: Option<SubsetGroup>,
     #[serde(default)]
     pub components: Option<ComponentGroup>,
-    #[serde(default)]
-    #[schemars(with = "Option<StatedReport>")]
+    /// The report options as stated. The rules read [`Config::report`].
+    #[serde(default, rename = "report")]
+    stated_report: Option<StatedReport>,
+    /// How the reports and checks are run: what the configuration states of them,
+    /// and what the standard build gives the rest.
+    #[serde(skip)]
     pub report: Report,
     #[serde(default = "default_catalog_file")]
     pub catalog_file: String,
@@ -256,6 +461,9 @@ pub struct Config {
     pub use_mappings: bool,
     #[serde(default)]
     pub sssom_mappingset_group: Option<MappingSetGroup>,
+    /// Ontologies made from the mapping sets. Of the `odk-1.7` standard build.
+    #[serde(default)]
+    pub bridge_group: Option<BridgeGroup>,
     /// Generate classes from design patterns and their data tables.
     #[serde(default)]
     pub use_dosdps: bool,
@@ -287,7 +495,8 @@ pub struct Config {
     #[serde(default = "default_git_main_branch")]
     pub git_main_branch: String,
     /// How a release is published to the repository's host: `none`,
-    /// `github_curl` or `github_python`.
+    /// `github_curl` or `github_python`, and `github` in the `odk-1.7` standard
+    /// build, which has no rule for any other.
     #[serde(default = "default_public_release")]
     pub public_release: String,
     /// The files published with it. Defaults to every asset.
@@ -296,6 +505,49 @@ pub struct Config {
     /// How the documentation is built. Only whether it is configured matters here.
     #[serde(default)]
     pub documentation: Option<Documentation>,
+}
+
+/// A format the products are exported in.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ExportFormat {
+    /// `owl`, `obo`, `json`, `ttl` or `db`.
+    Named(String),
+    /// The format, and what each product is written in it as. Of the `odk-1.7`
+    /// standard build.
+    Compressed(CompressedFormat),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct CompressedFormat {
+    pub format: String,
+    /// `none` for the plain file, `gz` for a gzipped copy.
+    #[serde(default)]
+    pub compressions: Vec<String>,
+}
+
+impl ExportFormat {
+    fn name(&self) -> &str {
+        match self {
+            ExportFormat::Named(name) => name,
+            ExportFormat::Compressed(format) => &format.format,
+        }
+    }
+
+    /// The endings of the files a product is written to in this format in the
+    /// `odk-1.7` standard build: `owl` and `owl.gz`. A format that says nothing
+    /// of compressions is written plain, and a database gzipped.
+    fn endings(&self) -> Vec<String> {
+        let (name, stated) = match self {
+            ExportFormat::Named(name) => (name, &[][..]),
+            ExportFormat::Compressed(format) => (&format.format, &format.compressions[..]),
+        };
+        let unstated = [String::from(if name == "db" { "gz" } else { "none" })];
+        let compressions = if stated.is_empty() { &unstated[..] } else { stated };
+        let ending = |c: &String| if c == "none" { name.clone() } else { format!("{name}.{c}") };
+        compressions.iter().map(ending).collect()
+    }
 }
 
 /// What a repository says of its documentation.
@@ -429,6 +681,56 @@ impl MappingSetGroup {
     }
 }
 
+/// The bridges: ontologies made from the mapping sets.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct BridgeGroup {
+    #[serde(default)]
+    pub products: Vec<Bridge>,
+    /// Bridge ids given bare.
+    #[serde(default)]
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct Bridge {
+    pub id: String,
+    /// The mapping sets it is made from. Defaults to the one of its own name.
+    #[serde(default)]
+    pub sources: Option<Vec<String>>,
+    /// `sssom`, or `custom` for one the repository builds itself.
+    #[serde(default = "default_bridge_type")]
+    pub bridge_type: String,
+    /// The rules that make axioms of the mappings:
+    /// `../scripts/bridge-<ruleset>.sssomt`.
+    #[serde(default = "default_bridge_ruleset")]
+    pub ruleset: String,
+}
+
+impl BridgeGroup {
+    fn derive(&mut self, sets: Option<&MappingSetGroup>) -> Result<()> {
+        for id in std::mem::take(&mut self.ids) {
+            if !self.products.iter().any(|p| p.id == id) {
+                self.products.push(Bridge {
+                    id,
+                    sources: None,
+                    bridge_type: default_bridge_type(),
+                    ruleset: default_bridge_ruleset(),
+                });
+            }
+        }
+        for p in self.products.iter_mut().filter(|p| p.bridge_type == "sssom") {
+            let sources = p.sources.get_or_insert_with(|| vec![p.id.clone()]);
+            let is_set = |s: &String| sets.is_some_and(|g| g.sets().iter().any(|set| set.id == *s));
+            if let Some(unknown) = sources.iter().find(|s| !is_set(s)) {
+                bail!("bridge `{}` is made from `{unknown}`, which is not a mapping set", p.id);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The pattern data directories beyond `default`, each generated on its own.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -477,7 +779,8 @@ pub struct ImportGroup {
     /// Product ids given bare; each is a product with every default.
     #[serde(default)]
     pub ids: Vec<String>,
-    /// `slme`, `minimal`, `mirror`, `filter` or `custom`.
+    /// `slme`, `minimal`, `mirror`, `filter` or `custom`, and `orcidio` for one
+    /// product of the `odk-1.7` standard build.
     #[serde(default = "default_module_type")]
     pub module_type: String,
     /// The locality module kind: `BOT`, `TOP` or `STAR`.
@@ -539,9 +842,18 @@ pub struct ImportProduct {
     pub annotation_properties: Vec<String>,
     #[serde(default)]
     pub slme_individuals: Option<String>,
-    /// Mirror the ontology's published base product.
+    /// Mirror the ontology's published base product. Of the `odk-1.6` standard
+    /// build.
     #[serde(default)]
     pub use_base: bool,
+    /// Mirror this published variant of the ontology: `base`, `simple`. Of the
+    /// `odk-1.7` standard build.
+    #[serde(default)]
+    pub use_variant: Option<String>,
+    /// Keep this module out of the merged import, as one of its own. Of the
+    /// `odk-1.7` standard build.
+    #[serde(default)]
+    pub exclude_from_merge: bool,
     /// Cut the mirror down to the ontology's own axioms.
     #[serde(default)]
     pub make_base: bool,
@@ -566,6 +878,8 @@ impl ImportProduct {
             annotation_properties: default_annotation_properties(),
             slme_individuals: None,
             use_base: false,
+            use_variant: None,
+            exclude_from_merge: false,
             make_base: false,
             use_gzipped: false,
             mirror_type: None,
@@ -606,13 +920,28 @@ impl ImportGroup {
     }
 
     /// Settle what each product inherits from the group.
-    fn derive(&mut self) {
+    fn derive(&mut self, standard: StandardBuild) {
         for id in std::mem::take(&mut self.ids) {
             if !self.products.iter().any(|p| p.id == id) {
                 self.products.push(ImportProduct::stub(&id));
             }
         }
+        // One module cannot be merged of nothing.
+        if self.products.iter().all(|p| p.exclude_from_merge) && standard >= StandardBuild::Odk1_7 {
+            self.use_base_merging = false;
+        }
         for p in &mut self.products {
+            // The people an ontology's annotations name by ORCID are a module of
+            // their own, cut from the ontology of them all.
+            if standard >= StandardBuild::Odk1_7 {
+                if p.id == "orcidio" {
+                    p.module_type.get_or_insert_with(|| "orcidio".into());
+                }
+                if p.module_type.as_deref() == Some("orcidio") {
+                    p.exclude_from_merge = true;
+                    p.mirror_from.get_or_insert_with(|| "https://w3id.org/orcidio/orcidio.owl".into());
+                }
+            }
             match p.module_type.as_deref() {
                 None => p.module_type = Some(self.module_type.clone()),
                 Some("fast_slme") => p.module_type = Some("slme".into()),
@@ -628,13 +957,31 @@ impl ImportGroup {
         }
     }
 
-    /// A product the group's one rule does not build: a large one, or one of
-    /// another kind than the group's.
-    fn is_special(&self, p: &ImportProduct) -> bool {
+    /// A product the group's one rule does not build: a large one, one of
+    /// another kind than the group's, or one kept out of the merged import. The
+    /// `odk-1.7` standard build also has a rule for one that treats individuals
+    /// another way than the group.
+    fn is_special(&self, p: &ImportProduct, standard: StandardBuild) -> bool {
         p.is_large
             || p.kind() != self.module_type
             || (p.kind() == "slme"
-                && p.module_type_slme.as_deref() != Some(self.module_type_slme.as_str()))
+                && (p.module_type_slme.as_deref() != Some(self.module_type_slme.as_str())
+                    || (standard >= StandardBuild::Odk1_7
+                        && p.slme_individuals.as_deref() != Some(self.slme_individuals.as_str()))))
+            || (self.use_base_merging && p.exclude_from_merge)
+    }
+
+    /// The products the merged import is made of.
+    fn merged(&self) -> impl Iterator<Item = &ImportProduct> {
+        self.products.iter().filter(|p| self.use_base_merging && !p.exclude_from_merge)
+    }
+
+    /// The names of the modules the ontology imports: the merged one ahead of
+    /// each kept out of it, or one for each product.
+    pub(super) fn module_names(&self) -> Vec<&str> {
+        let merged = self.use_base_merging.then_some("merged");
+        let own = self.products.iter().filter(|p| !self.use_base_merging || p.exclude_from_merge);
+        merged.into_iter().chain(own.map(|p| p.id.as_str())).collect()
     }
 }
 
@@ -717,12 +1064,13 @@ pub struct ComponentProduct {
 
 /// How the QC report and the SPARQL checks are run.
 ///
-/// A configuration that says nothing about the report gets every default below.
-/// One that says ANYTHING gets defaults only for the options the build falls back
-/// on by itself: the rest read as unset, so `use_base_iris` is off unless stated
-/// and the default checks are the four that do not include `dc-properties`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(from = "Option<StatedReport>")]
+/// A configuration that says nothing about the report gets every default below,
+/// and in the `odk-1.7` standard build one that says anything gets the default of
+/// each option it does not state. In the `odk-1.6` one it gets defaults only for
+/// the options the build falls back on by itself: the rest read as unset, so
+/// `use_base_iris` is off unless stated and the default checks are the four that
+/// do not include `dc-properties`.
+#[derive(Debug, Clone)]
 pub struct Report {
     pub fail_on: Option<String>,
     pub use_labels: bool,
@@ -740,7 +1088,8 @@ pub struct Report {
     /// Report how the ontology's classes align with this upper ontology.
     pub upper_ontology: Option<String>,
     /// The report is configured and its checks are not: `update_repo` then
-    /// installs every check query there is, not only the ones that run.
+    /// installs every check query there is, not only the ones that run, in the
+    /// `odk-1.6` standard build.
     pub checks_unstated: bool,
 }
 
@@ -761,23 +1110,35 @@ struct StatedReport {
     upper_ontology: Option<String>,
 }
 
-impl From<Option<StatedReport>> for Report {
-    fn from(stated: Option<StatedReport>) -> Self {
+impl Report {
+    /// The report options of a configuration that states `stated`.
+    fn of(stated: Option<StatedReport>, standard: StandardBuild) -> Report {
         let Some(s) = stated else { return Report::default() };
+        let unset = match standard {
+            StandardBuild::Odk1_6 => Report {
+                use_base_iris: false,
+                custom_sparql_checks: strings(&[
+                    "owldef-self-reference",
+                    "iri-range",
+                    "label-with-iri",
+                    "multiple-replaced_by",
+                ]),
+                ..Report::default()
+            },
+            StandardBuild::Odk1_7 => Report::default(),
+        };
         Report {
-            checks_unstated: s.custom_sparql_checks.is_none(),
+            checks_unstated: s.custom_sparql_checks.is_none() && standard == StandardBuild::Odk1_6,
             fail_on: s.fail_on,
-            use_labels: s.use_labels.unwrap_or(true),
-            use_base_iris: s.use_base_iris.unwrap_or(false),
-            custom_profile: s.custom_profile.unwrap_or(false),
-            release_reports: s.release_reports.unwrap_or(false),
-            report_on: s.report_on.unwrap_or_else(default_on_edit),
-            sparql_test_on: s.sparql_test_on.unwrap_or_else(default_on_edit),
-            custom_sparql_checks: s.custom_sparql_checks.unwrap_or_else(|| {
-                strings(&["owldef-self-reference", "iri-range", "label-with-iri", "multiple-replaced_by"])
-            }),
-            custom_sparql_exports: s.custom_sparql_exports.unwrap_or_else(default_sparql_exports),
-            ensure_owl2dl_profile: s.ensure_owl2dl_profile.unwrap_or(true),
+            use_labels: s.use_labels.unwrap_or(unset.use_labels),
+            use_base_iris: s.use_base_iris.unwrap_or(unset.use_base_iris),
+            custom_profile: s.custom_profile.unwrap_or(unset.custom_profile),
+            release_reports: s.release_reports.unwrap_or(unset.release_reports),
+            report_on: s.report_on.unwrap_or(unset.report_on),
+            sparql_test_on: s.sparql_test_on.unwrap_or(unset.sparql_test_on),
+            custom_sparql_checks: s.custom_sparql_checks.unwrap_or(unset.custom_sparql_checks),
+            custom_sparql_exports: s.custom_sparql_exports.unwrap_or(unset.custom_sparql_exports),
+            ensure_owl2dl_profile: s.ensure_owl2dl_profile.unwrap_or(unset.ensure_owl2dl_profile),
             upper_ontology: s.upper_ontology,
         }
     }
@@ -819,6 +1180,12 @@ fn default_dosdp_options() -> String {
 }
 fn default_pipeline_ontology() -> String {
     "$(SRC)".into()
+}
+fn default_bridge_type() -> String {
+    "sssom".into()
+}
+fn default_bridge_ruleset() -> String {
+    "default".into()
 }
 fn default_language() -> String {
     "en".into()
@@ -880,8 +1247,8 @@ fn strings(items: &[&str]) -> Vec<String> {
 fn default_release_artefacts() -> Vec<String> {
     strings(&["full", "base"])
 }
-fn default_export_formats() -> Vec<String> {
-    strings(&["owl", "obo"])
+fn default_export_formats() -> Vec<ExportFormat> {
+    strings(&["owl", "obo"]).into_iter().map(ExportFormat::Named).collect()
 }
 fn default_annotation_properties() -> Vec<String> {
     strings(&["rdfs:label", "IAO:0000115", "OMO:0002000"])
@@ -903,16 +1270,26 @@ fn default_sparql_exports() -> Vec<String> {
 }
 
 impl Config {
-    /// Read an ODK configuration: its options, under owlmake's names.
-    pub fn parse_odk(text: &str) -> Result<Config> {
+    /// Read an ODK configuration as the release of `standard` does: its options,
+    /// under owlmake's names.
+    pub fn parse_odk(text: &str, standard: StandardBuild) -> Result<Config> {
         let raw = serde_json::to_value(super::odk_document(text).context("not a YAML document")?)
             .context("not a document of options")?;
-        Self::from_options(from_odk_options(raw, false))
+        Self::from_options(from_odk_options(raw, standard, false), standard)
     }
 
     /// Read a configuration held as JSON, as the options of `owlmake.yaml` are.
-    pub fn from_options(options: serde_json::Value) -> Result<Config> {
-        Self::from_document(serde_yaml::to_value(options)?)
+    pub fn from_options(mut options: serde_json::Value, standard: StandardBuild) -> Result<Config> {
+        if let Some((path, instead)) = take_options_of_another_build(&mut options, standard).first() {
+            bail!("`{path}` is not an option of the {} standard build: {instead}", standard.name());
+        }
+        Self::from_document(serde_yaml::to_value(options)?, standard)
+    }
+
+    /// Whether these options are for the `odk-1.7` standard build. Each place
+    /// where the two builds differ asks it.
+    pub(super) fn is_1_7(&self) -> bool {
+        self.standard >= StandardBuild::Odk1_7
     }
 
     /// This configuration under the output conventions of an ODK release.
@@ -933,7 +1310,7 @@ impl Config {
     }
 
     /// Settle a configuration, refusing any option the built-in rules do not cover.
-    fn from_document(raw: serde_yaml::Value) -> Result<Config> {
+    fn from_document(raw: serde_yaml::Value, standard: StandardBuild) -> Result<Config> {
         for path in UNPORTED {
             let set = path.split('.').try_fold(&raw, |v, key| v.get(key));
             // An option spelled out at the value that leaves the build alone is
@@ -947,8 +1324,10 @@ impl Config {
         }
         let mut config: Config =
             serde_yaml::from_value(raw).context("reading the build configuration")?;
+        config.standard = standard;
+        config.report = Report::of(config.stated_report.take(), standard);
         if let Some(g) = &mut config.import_group {
-            g.derive();
+            g.derive(standard);
         }
         if let Some(g) = &mut config.subset_group {
             g.derive();
@@ -961,6 +1340,17 @@ impl Config {
         }
         if let Some(g) = &mut config.sssom_mappingset_group {
             g.derive()?;
+        }
+        if let Some(g) = &mut config.bridge_group {
+            g.derive(config.sssom_mappingset_group.as_ref())?;
+        }
+        if config.is_1_7() {
+            // Every product is an OWL file, listed or not.
+            if !config.exports("owl") {
+                config.export_formats.push(ExportFormat::Named("owl".into()));
+            }
+            // With no mapping set there is nothing for the mapping rules to do.
+            config.use_mappings &= config.sssom_mappingset_group.as_ref().is_some_and(|g| !g.sets().is_empty());
         }
         // An OBO export is always cleaned; a configuration may only add to that.
         if !config.obo_format_options.contains("--clean-obo") {
@@ -988,8 +1378,18 @@ impl Config {
             }
         }
         for f in &self.export_formats {
-            if !matches!(f.as_str(), "owl" | "obo" | "json" | "ttl" | "db") {
-                bail!("export format `{f}` is not one of owl, obo, json, ttl, db");
+            if !matches!(f.name(), "owl" | "obo" | "json" | "ttl" | "db") {
+                bail!("export format `{}` is not one of owl, obo, json, ttl, db", f.name());
+            }
+            if let ExportFormat::Compressed(format) = f {
+                if let Some(c) = format.compressions.iter().find(|c| !matches!(c.as_str(), "none" | "gz")) {
+                    bail!("export format `{}`: compression `{c}` is not one of none, gz", format.format);
+                }
+            }
+        }
+        for p in self.bridge_group.iter().flat_map(|g| &g.products) {
+            if !matches!(p.bridge_type.as_str(), "sssom" | "custom") {
+                bail!("bridge `{}`: bridge_type `{}` is not one of sssom, custom", p.id, p.bridge_type);
             }
         }
         let kinds = ["slme", "minimal", "mirror", "filter", "custom"];
@@ -998,7 +1398,7 @@ impl Config {
                 bail!("import_group.module_type `{}` is not one of {kinds:?}", g.module_type);
             }
             for p in &g.products {
-                if !kinds.contains(&p.kind()) {
+                if !kinds.contains(&p.kind()) && !(self.is_1_7() && p.kind() == "orcidio") {
                     bail!("import `{}`: module_type `{}` is not one of {kinds:?}", p.id, p.kind());
                 }
             }
@@ -1012,12 +1412,38 @@ impl Config {
         self.primary_release == variant || self.release_artefacts.iter().any(|a| a == variant)
     }
 
+    /// Whether the products are exported in this format.
+    fn exports(&self, format: &str) -> bool {
+        self.export_formats.iter().any(|f| f.name() == format)
+    }
+
+    /// The names of the formats the products are exported in.
+    fn export_names(&self) -> Vec<&str> {
+        self.export_formats.iter().map(ExportFormat::name).collect()
+    }
+
+    /// The bridges this configuration makes, where it says anything of them.
+    pub(super) fn bridges(&self) -> Option<&[Bridge]> {
+        self.bridge_group.as_ref().map(|g| g.products.as_slice())
+    }
+
     /// The namespaces that are this ontology's own, as `remove` wants them.
     fn own_namespaces(&self) -> String {
         match &self.namespaces {
             Some(ns) => ns.iter().map(|i| format!("--base-iri {i} ")).collect(),
             None => format!("--base-iri $(URIBASE)/{} ", self.id.to_uppercase()),
         }
+    }
+
+    /// Whether one of the artefacts is cut down to the ontology's own terms.
+    fn cuts_to_own_terms(&self) -> bool {
+        ["basic", "simple", "simple-non-classified"].iter().any(|v| self.makes(v))
+    }
+
+    /// The variable that lists the files of a release where the release puts
+    /// them.
+    fn released_assets(&self) -> &'static str {
+        if self.is_1_7() { "RELEASED_ASSETS" } else { "RELEASE_ASSETS_AFTER_RELEASE" }
     }
 
     /// Whether the import modules are seeded from what the edit file refers to.
@@ -1266,11 +1692,16 @@ pub fn model(
         &[],
         &[],
     );
+    // Of the `odk-1.7` build only: the mapping sets are checked with the rest, a
+    // group exists where the configuration has something to put in it, and the
+    // main products are checked to be RDF/XML where they are made.
+    let since_1_7 = config.is_1_7();
     b.phony(
         "test",
         &format!(
-            "validate_idranges {}reason_test sparql_test robot_reports {}",
+            "validate_idranges {}{}reason_test sparql_test robot_reports {}",
             if config.use_dosdps { "dosdp_validation " } else { "" },
+            if since_1_7 && config.use_mappings { "validate_mappings " } else { "" },
             if config.report.ensure_owl2dl_profile {
                 "$(REPORTDIR)/validate_profile_owl2dl_$(ONT).owl.txt"
             } else {
@@ -1278,48 +1709,63 @@ pub fn model(
             }
         ),
         "",
-        &["echo \"Finished running all tests successfully.\""],
+        &[if since_1_7 {
+            "@echo \"INFO: Finished running all tests successfully.\""
+        } else {
+            "echo \"Finished running all tests successfully.\""
+        }],
         &[],
     );
-    b.rule("test_fast", "", "", &["$(MAKE_FAST) test"], &[]);
+    let command = if since_1_7 { Build::phony } else { Build::rule };
+    command(&mut b, "test_fast", "", "", &["$(MAKE_FAST) test"], &[]);
     b.rule(
-        "$(TMPDIR) $(REPORTDIR) $(MIRRORDIR) $(IMPORTDIR) $(COMPONENTSDIR) $(SUBSETDIR)",
+        &format!(
+            "$(TMPDIR) $(REPORTDIR) $(MIRRORDIR) $(IMPORTDIR) $(COMPONENTSDIR) $(SUBSETDIR){}",
+            if config.bridges().is_some() { " $(BRIDGEDIR)" } else { "" }
+        ),
         "",
         "",
         &["mkdir -p $@"],
         &[],
     );
-    b.phony("all_main", "$(MAIN_FILES)", "", &[], &[]);
+    let check_rdfxml = match (config.ensure_valid_rdfxml, since_1_7) {
+        (false, _) => "",
+        (true, false) => " check_rdfxml_assets",
+        (true, true) => " check_rdfxml_products",
+    };
+    b.phony("all_main", &format!("$(MAIN_FILES){}", if since_1_7 { check_rdfxml } else { "" }), "", &[], &[]);
     b.phony("all_imports", "$(IMPORT_FILES)", "", &[], &[]);
-    b.phony("all_subsets", "$(SUBSET_FILES)", "", &[], &[]);
-    b.phony("all_mappings", "$(MAPPING_FILES)", "", &[], &[]);
-    b.phony(
-        "all_assets",
-        if config.ensure_valid_rdfxml { "$(ASSETS) check_rdfxml_assets" } else { "$(ASSETS)" },
-        "",
-        &[],
-        &[],
-    );
+    if !since_1_7 || config.subset_group.is_some() {
+        b.phony("all_subsets", "$(SUBSET_FILES)", "", &[], &[]);
+    }
+    if !since_1_7 || config.use_mappings {
+        b.phony("all_mappings", "$(MAPPING_FILES)", "", &[], &[]);
+    }
+    b.phony("all_assets", &format!("$(ASSETS){check_rdfxml}"), "", &[], &[]);
     b.phony("show_assets", "", "", &["echo $(ASSETS)", "du -sh $(ASSETS)"], &[]);
 
-    checks(&mut b, config);
-    release(&mut b, config);
-    seeds(&mut b, config);
-    imports(&mut b, config);
-    components(&mut b, config);
-    mirrors(&mut b, config);
-    subsets(&mut b, config);
-    patterns(&mut b, config);
-    mappings(&mut b, config);
-    translations(&mut b, config);
-    artefacts(&mut b, config);
-    publishing(&mut b, config);
-    utilities(&mut b, config);
+    // Of two pattern rules that fit a name alike the first is used, so the order
+    // of the rules is part of the build.
+    let parts: &[fn(&mut Build, &Config)] = if since_1_7 {
+        &[
+            checks, reports, profile_check, release, seeds, mirrors, imports, components, component_commands,
+            mappings, bridges, patterns, subsets, translations, rdfxml_checks, artefacts, publishing, utilities,
+        ]
+    } else {
+        &[
+            checks, profile_check, reports, rdfxml_checks, release, seeds, imports, component_commands, components,
+            mirrors, subsets, patterns, mappings, translations, artefacts, publishing, utilities,
+        ]
+    };
+    for part in parts {
+        part(&mut b, config);
+    }
     Ok(m)
 }
 
 fn variables(b: &mut Build, c: &Config) {
     let id = c.id.as_str();
+    let since_1_7 = c.is_1_7();
     b.var("OBOBASE", "http://purl.obolibrary.org/obo");
     b.var("URIBASE", c.uribase.as_str());
     b.var("ONT", id);
@@ -1337,7 +1783,7 @@ fn variables(b: &mut Build, c: &Config) {
     if c.use_context {
         b.var("CONTEXT_FILE", "config/context.json");
         b.var("ROBOT", "robot --catalog $(CATALOG) --add-prefixes $(CONTEXT_FILE)");
-        if c.export_formats.iter().any(|f| f == "db") {
+        if c.exports("db") {
             b.var("CONTEXT_FILE_CSV", "$(TMPDIR)/context.csv");
         }
     } else {
@@ -1355,7 +1801,12 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("IMPORTDIR", "imports");
     b.var("SUBSETDIR", "subsets");
     b.var("SCRIPTSDIR", "../scripts");
-    b.var("UPDATEREPODIR", "target");
+    if since_1_7 {
+        b.var("PATCHESDIR", "$(TMPDIR)/patches");
+        b.default_var("ODK_RESOURCES_DIR", "/tools/resources");
+    } else {
+        b.var("UPDATEREPODIR", "target");
+    }
     b.var("SPARQLDIR", "../sparql");
     b.var("COMPONENTSDIR", "components");
     b.var("EXTENDED_PREFIX_MAP", "$(TMPDIR)/obo.epm.json");
@@ -1369,37 +1820,57 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("ROBOT_PLUGINS_DIRECTORY", "$(TMPDIR)/plugins");
     b.m.export("ROBOT_PLUGINS_DIRECTORY");
     b.var("REPORT_FAIL_ON", c.report.fail_on.as_deref().unwrap_or("None"));
-    b.var("REPORT_LABEL", if c.report.use_labels { "-l true" } else { "" });
+    let labels = if since_1_7 { "--labels true" } else { "-l true" };
+    b.var("REPORT_LABEL", if c.report.use_labels { labels } else { "" });
     // A repository's own report profile, kept beside the edit file.
-    if c.report.custom_profile {
-        b.var("ROBOT_PROFILE", "profile.txt");
-        b.var("REPORT_PROFILE_OPTS", "--profile $(ROBOT_PROFILE)");
-    } else {
-        b.var("REPORT_PROFILE_OPTS", "");
+    match (c.report.custom_profile, since_1_7) {
+        (false, _) => b.var("REPORT_PROFILE_OPTS", ""),
+        (true, false) => {
+            b.var("ROBOT_PROFILE", "profile.txt");
+            b.var("REPORT_PROFILE_OPTS", "--profile $(ROBOT_PROFILE)");
+        }
+        (true, true) => b.var("REPORT_PROFILE_OPTS", "--profile profile.txt"),
     }
     b.var("OBO_FORMAT_OPTIONS", c.obo_format_options.as_str());
     b.var("SPARQL_VALIDATION_CHECKS", c.report.custom_sparql_checks.join(" "));
     b.var("SPARQL_EXPORTS", c.report.custom_sparql_exports.join(" "));
-    b.var("ODK_VERSION_MAKEFILE", c.odk_version_makefile());
+    if !since_1_7 {
+        b.var("ODK_VERSION_MAKEFILE", c.odk_version_makefile());
+    }
     b.var("RELAX_OPTIONS", c.relax_options.as_str());
     b.var("REDUCE_OPTIONS", c.reduce_options.as_str());
     b.default_var("TODAY", "$(shell date +%Y-%m-%d)");
-    b.default_var("OBODATE", "$(shell date +'%d:%m:%Y %H:%M')");
+    if !since_1_7 || c.release_date {
+        b.default_var("OBODATE", "$(shell date +'%d:%m:%Y %H:%M')");
+    }
     b.var("VERSION", "$(TODAY)");
-    b.var(
-        "ANNOTATE_ONTOLOGY_VERSION",
-        "annotate -V $(ONTBASE)/releases/$(VERSION)/$@ --annotation owl:versionInfo $(VERSION)",
-    );
-    // Staged through a temporary file, as a repository's own rules that end in
-    // this variable expect: they may go on to edit the target in place.
-    b.var(
-        "ANNOTATE_CONVERT_FILE",
-        format!(
-            "annotate --ontology-iri $(ONTBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) \
-             convert -f {} --output $@.tmp.owl && mv $@.tmp.owl $@",
-            c.import_component_format
-        ),
-    );
+    let format = c.import_component_format.as_str();
+    if since_1_7 {
+        b.var(
+            "ANNOTATE_ONTOLOGY_VERSION",
+            "annotate --version-iri $(ONTBASE)/releases/$(VERSION)/$@ --annotation owl:versionInfo $(VERSION)",
+        );
+        b.var(
+            "ANNOTATE_CONVERT_FILE",
+            format!(
+                "$(ANNOTATE_ONTOLOGY_VERSION) --ontology-iri $(ONTBASE)/$@ convert --format {format} --output $@"
+            ),
+        );
+    } else {
+        b.var(
+            "ANNOTATE_ONTOLOGY_VERSION",
+            "annotate -V $(ONTBASE)/releases/$(VERSION)/$@ --annotation owl:versionInfo $(VERSION)",
+        );
+        // Staged through a temporary file, as a repository's own rules that end in
+        // this variable expect: they may go on to edit the target in place.
+        b.var(
+            "ANNOTATE_CONVERT_FILE",
+            format!(
+                "annotate --ontology-iri $(ONTBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) \
+                 convert -f {format} --output $@.tmp.owl && mv $@.tmp.owl $@"
+            ),
+        );
+    }
     let mut other_src: Vec<String> = c
         .component_products()
         .iter()
@@ -1413,7 +1884,9 @@ fn variables(b: &mut Build, c: &Config) {
         other_src.insert(0, "$(PATTERNDIR)/definitions.owl".to_string());
     }
     b.var("OTHER_SRC", other_src.join(" "));
-    b.var("ONTOLOGYTERMS", "$(TMPDIR)/ontologyterms.txt");
+    if !since_1_7 {
+        b.var("ONTOLOGYTERMS", "$(TMPDIR)/ontologyterms.txt");
+    }
     b.var("EDIT_PREPROCESSED", "$(TMPDIR)/$(ONT)-preprocess.owl");
     b.var("SRCMERGED", "$(TMPDIR)/merged-$(ONT)-edit.ofn");
     // A seed the configuration turns off is not an empty file but no file: the
@@ -1430,14 +1903,22 @@ fn variables(b: &mut Build, c: &Config) {
         b.var("IMPORTSEED", "$(TMPDIR)/seed.txt");
         b.var("T_IMPORTSEED", "--term-file $(IMPORTSEED)");
     }
-    b.var("SIMPLESEED", "$(TMPDIR)/simple_seed.txt");
+    if !since_1_7 || c.cuts_to_own_terms() {
+        b.var("SIMPLESEED", "$(TMPDIR)/simple_seed.txt");
+    }
 
     // The lists every group is written against. Each is defined in terms of the
     // one before and expanded only when a rule reads it, so a repository's own
     // rules can add an artefact or an import and every list that follows from it
     // follows.
-    b.var("FORMATS", format!("$(sort {} owl)", c.export_formats.join(" ")));
-    b.var("FORMATS_INCL_TSV", "$(sort $(FORMATS) tsv)");
+    let mut formats = c.export_names();
+    if since_1_7 {
+        formats.sort_unstable();
+        b.var("FORMATS", formats.join(" "));
+    } else {
+        b.var("FORMATS", format!("$(sort {} owl)", formats.join(" ")));
+        b.var("FORMATS_INCL_TSV", "$(sort $(FORMATS) tsv)");
+    }
     let roots: Vec<String> = c
         .release_artefacts
         .iter()
@@ -1446,7 +1927,10 @@ fn variables(b: &mut Build, c: &Config) {
             None => format!("$(ONT)-{a}"),
         })
         .collect();
-    b.var("RELEASE_ARTEFACTS", format!("$(sort {})", roots.join(" ")));
+    b.var(
+        "RELEASE_ARTEFACTS",
+        if since_1_7 { roots.join(" ") } else { format!("$(sort {})", roots.join(" ")) },
+    );
     b.var("MAIN_PRODUCTS", "$(sort $(foreach r,$(RELEASE_ARTEFACTS), $(r)) $(ONT))");
     // `ODK_DEBUG` is a parameter of the standard build: a run that gives it
     // `yes` names the shell of every recipe as the script that times a command.
@@ -1454,15 +1938,27 @@ fn variables(b: &mut Build, c: &Config) {
         b.var("ODK_DEBUG_FILE", "debug.log");
         b.var("SHELL", "$(SCRIPTSDIR)/run-command.sh");
     }
-    if c.gzip_main {
-        b.var("MAIN_GZIPPED", "$(foreach f,$(FORMATS), $(ONT).$(f).gz)");
+    if since_1_7 {
+        // Each product in the formats as the configuration lists them, each
+        // compressed as it says.
+        let files: Vec<String> = c
+            .export_formats
+            .iter()
+            .flat_map(ExportFormat::endings)
+            .map(|ending| format!("$(p).{ending}"))
+            .collect();
+        b.var("MAIN_FILES", format!("$(foreach p, $(MAIN_PRODUCTS), {} )", files.join(" ")));
     } else {
-        b.var("MAIN_GZIPPED", "");
+        if c.gzip_main {
+            b.var("MAIN_GZIPPED", "$(foreach f,$(FORMATS), $(ONT).$(f).gz)");
+        } else {
+            b.var("MAIN_GZIPPED", "");
+        }
+        b.var(
+            "MAIN_FILES",
+            "$(foreach n,$(MAIN_PRODUCTS), $(foreach f,$(FORMATS), $(n).$(f))) $(MAIN_GZIPPED)",
+        );
     }
-    b.var(
-        "MAIN_FILES",
-        "$(foreach n,$(MAIN_PRODUCTS), $(foreach f,$(FORMATS), $(n).$(f))) $(MAIN_GZIPPED)",
-    );
     if c.makes("basic") {
         b.var("KEEPRELATIONS", "keeprelations.txt");
     }
@@ -1471,82 +1967,111 @@ fn variables(b: &mut Build, c: &Config) {
     let import_ids: Vec<String> = c.imports().iter().map(|p| p.id.clone()).collect();
     let group = c.import_group.as_ref();
     b.var("IMPORTS", import_ids.join(" "));
-    b.var(
-        "IMPORT_ROOTS",
-        if group.is_some_and(|g| g.use_base_merging) {
-            "$(IMPORTDIR)/merged_import"
-        } else {
-            "$(patsubst %, $(IMPORTDIR)/%_import, $(IMPORTS))"
-        },
-    );
-    b.var("IMPORT_OWL_FILES", "$(foreach n,$(IMPORT_ROOTS), $(n).owl)");
-    if group.is_some_and(|g| g.export_obo) {
-        b.var("IMPORT_OBO_FILES", "$(foreach n,$(IMPORT_ROOTS), $(n).obo)");
-        b.var("IMPORT_FILES", "$(IMPORT_OWL_FILES) $(IMPORT_OBO_FILES)");
+    if since_1_7 {
+        // The modules are named one by one: an import a repository's own rules
+        // add to `IMPORTS` is none of them.
+        let names = group.map(|g| g.module_names()).unwrap_or_default();
+        let roots: Vec<String> = names.iter().map(|name| format!("$(IMPORTDIR)/{name}_import")).collect();
+        b.var("IMPORT_ROOTS", roots.join(" "));
+        let obo = if group.is_some_and(|g| g.export_obo) { " $(foreach r, $(IMPORT_ROOTS), $(r).obo)" } else { "" };
+        b.var("IMPORT_FILES", format!("$(foreach r, $(IMPORT_ROOTS), $(r).owl){obo}"));
     } else {
-        b.var("IMPORT_FILES", "$(IMPORT_OWL_FILES)");
-    }
-    if let Some(g) = c.import_group.as_ref().filter(|g| g.strip_annotation_properties) {
-        b.var("ANNOTATION_PROPERTIES", g.annotation_properties.join(" "));
+        b.var(
+            "IMPORT_ROOTS",
+            if group.is_some_and(|g| g.use_base_merging) {
+                "$(IMPORTDIR)/merged_import"
+            } else {
+                "$(patsubst %, $(IMPORTDIR)/%_import, $(IMPORTS))"
+            },
+        );
+        b.var("IMPORT_OWL_FILES", "$(foreach n,$(IMPORT_ROOTS), $(n).owl)");
+        if group.is_some_and(|g| g.export_obo) {
+            b.var("IMPORT_OBO_FILES", "$(foreach n,$(IMPORT_ROOTS), $(n).obo)");
+            b.var("IMPORT_FILES", "$(IMPORT_OWL_FILES) $(IMPORT_OBO_FILES)");
+        } else {
+            b.var("IMPORT_FILES", "$(IMPORT_OWL_FILES)");
+        }
+        annotation_properties(b, group);
     }
 
     let subset_ids: Vec<String> = c.subsets().iter().map(|p| p.id.clone()).collect();
-    b.var("SUBSETS", subset_ids.join(" "));
-    b.var("SUBSET_ROOTS", "$(patsubst %, $(SUBSETDIR)/%, $(SUBSETS))");
-    b.var("SUBSET_FILES", "$(foreach n,$(SUBSET_ROOTS), $(foreach f,$(FORMATS_INCL_TSV), $(n).$(f)))");
+    if !since_1_7 {
+        b.var("SUBSETS", subset_ids.join(" "));
+        b.var("SUBSET_ROOTS", "$(patsubst %, $(SUBSETDIR)/%, $(SUBSETS))");
+        b.var("SUBSET_FILES", "$(foreach n,$(SUBSET_ROOTS), $(foreach f,$(FORMATS_INCL_TSV), $(n).$(f)))");
+    } else if c.subset_group.is_some() {
+        b.var("SUBSETS", subset_ids.join(" "));
+        b.var("SUBSET_FILES", "$(foreach s, $(SUBSETS), $(foreach f, $(sort $(FORMATS) tsv), $(SUBSETDIR)/$(s).$(f)))");
+    }
 
     if c.use_translations {
         let languages = c.babelon_translation_group.as_ref().map(|g| g.languages()).unwrap_or(&[]);
         b.var("TRANSLATIONSDIR", "../translations");
         b.var("BABELONPY", "babelon -q");
-        // A language's synonyms follow its translations after two blanks.
-        b.var(
-            "TRANSLATIONS_OWL",
-            languages
-                .iter()
-                .map(|t| {
-                    let synonyms = if t.include_template_synonyms {
-                        format!("  $(TRANSLATIONSDIR)/{}.synonyms.owl", t.id)
-                    } else {
-                        String::new()
-                    };
-                    format!("$(TRANSLATIONSDIR)/{}.babelon.owl{synonyms}", t.id)
-                })
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
-        b.var(
-            "TRANSLATIONS_TSV",
-            languages
-                .iter()
-                .map(|t| format!("$(TRANSLATIONSDIR)/{}-preprocessed.babelon.tsv", t.id))
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
-        b.var(
-            "TRANSLATION_FILES",
-            if c.babelon_translation_group.as_ref().is_some_and(|g| g.release_merged_translations) {
-                "$(TRANSLATIONSDIR)/$(ONT)-all.babelon.tsv $(TRANSLATIONSDIR)/$(ONT)-all.babelon.json"
-            } else {
-                ""
-            },
-        );
+        if !since_1_7 || c.babelon_translation_group.is_some() {
+            // A language's synonyms follow its translations after two blanks, and
+            // after one in the `odk-1.7` build.
+            let blanks = if since_1_7 { " " } else { "  " };
+            b.var(
+                "TRANSLATIONS_OWL",
+                languages
+                    .iter()
+                    .map(|t| {
+                        let synonyms = if t.include_template_synonyms {
+                            format!("{blanks}$(TRANSLATIONSDIR)/{}.synonyms.owl", t.id)
+                        } else {
+                            String::new()
+                        };
+                        format!("$(TRANSLATIONSDIR)/{}.babelon.owl{synonyms}", t.id)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            b.var(
+                "TRANSLATIONS_TSV",
+                languages
+                    .iter()
+                    .map(|t| format!("$(TRANSLATIONSDIR)/{}-preprocessed.babelon.tsv", t.id))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            b.var(
+                "TRANSLATION_FILES",
+                if c.babelon_translation_group.as_ref().is_some_and(|g| g.release_merged_translations) {
+                    "$(TRANSLATIONSDIR)/$(ONT)-all.babelon.tsv $(TRANSLATIONSDIR)/$(ONT)-all.babelon.json"
+                } else {
+                    ""
+                },
+            );
+        }
     }
     let mapping_group = c.sssom_mappingset_group.as_ref();
-    if c.use_mappings {
+    if if since_1_7 { mapping_group.is_some() } else { c.use_mappings } {
         b.var("MAPPINGDIR", "../mappings");
+    }
+    if c.use_mappings {
         b.var("MAPPING_TESTER", "sssom validate");
         b.var("SSSOMPY", "sssom");
-        b.var("MAPPING_RELEASE_FILES", "$(foreach n,$(MAPPINGS), $(MAPPINGDIR)/$(n).sssom.tsv)");
+        if !since_1_7 {
+            b.var("MAPPING_RELEASE_FILES", "$(foreach n,$(MAPPINGS), $(MAPPINGDIR)/$(n).sssom.tsv)");
+        }
     }
     let set_ids = |sets: Vec<&MappingSet>| sets.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(" ");
-    b.var("MAPPINGS", set_ids(mapping_group.map(|g| g.sets().iter().collect()).unwrap_or_default()));
     let released = mapping_group.map(|g| g.released()).unwrap_or_default();
-    if !released.is_empty() {
-        b.var("RELEASED_MAPPINGS", set_ids(released));
+    let releases_mappings = !released.is_empty();
+    if !since_1_7 || c.use_mappings {
+        b.var("MAPPINGS", set_ids(mapping_group.map(|g| g.sets().iter().collect()).unwrap_or_default()));
+        if since_1_7 || releases_mappings {
+            b.var("RELEASED_MAPPINGS", set_ids(released));
+        }
+        b.var("MAPPING_FILES", "$(foreach p, $(MAPPINGS), $(MAPPINGDIR)/$(p).sssom.tsv)");
+        b.var("RELEASED_MAPPING_FILES", "$(foreach p, $(RELEASED_MAPPINGS), $(MAPPINGDIR)/$(p).sssom.tsv)");
     }
-    b.var("MAPPING_FILES", "$(foreach p, $(MAPPINGS), $(MAPPINGDIR)/$(p).sssom.tsv)");
-    b.var("RELEASED_MAPPING_FILES", "$(foreach p, $(RELEASED_MAPPINGS), $(MAPPINGDIR)/$(p).sssom.tsv)");
+    if let Some(bridges) = c.bridges() {
+        b.var("BRIDGEDIR", "bridges");
+        b.var("BRIDGES", bridges.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(" "));
+        b.var("BRIDGE_FILES", "$(foreach b, $(BRIDGES), $(BRIDGEDIR)/$(b).owl)");
+    }
 
     let report_of = |x: &String| if x == "edit" { "$(SRC)".to_string() } else { x.clone() };
     let obo_reports: Vec<String> =
@@ -1555,61 +2080,114 @@ fn variables(b: &mut Build, c: &Config) {
         c.report.report_on.iter().map(|x| format!("{}-align-report", report_of(x))).collect();
     let aligned = c.report.upper_ontology.as_deref().is_some_and(|u| !u.is_empty());
     b.var("OBO_REPORT", obo_reports.join(" "));
-    b.var("ALIGNMENT_REPORT", align_reports.join(" "));
+    if !since_1_7 || aligned {
+        b.var("ALIGNMENT_REPORT", align_reports.join(" "));
+    }
     b.var("REPORTS", if aligned { "$(OBO_REPORT) $(ALIGNMENT_REPORT)" } else { "$(OBO_REPORT)" });
     b.var("REPORT_FILES", "$(patsubst %, $(REPORTDIR)/%.tsv, $(REPORTS))");
     // Made from the lists of checks and exports when a recipe reads them, so
     // that a repository's own rules that reassign a list (PHIPO keeps two of the
-    // checks) change the queries that run.
-    b.var("SPARQL_VALIDATION_QUERIES", "$(foreach V,$(SPARQL_VALIDATION_CHECKS),$(SPARQLDIR)/$(V)-violation.sparql)");
-    b.var(
-        "SPARQL_EXPORTS_ARGS",
-        "$(foreach V,$(SPARQL_EXPORTS),-s $(SPARQLDIR)/$(V).sparql $(REPORTDIR)/$(V).tsv)",
-    );
-    let pattern_files = if c.use_dosdps { "$(PATTERN_RELEASE_FILES) " } else { "" };
-    let translation_files = if c.use_translations { "$(TRANSLATION_FILES) " } else { "" };
-    b.var(
-        "ASSETS",
-        format!(
-            "$(IMPORT_FILES) $(MAIN_FILES) {pattern_files}{translation_files}$(REPORT_FILES) $(SUBSET_FILES) $(MAPPING_FILES)"
-        ),
-    );
-    let released_imports =
-        if group.is_some_and(|g| g.release_imports) { "$(IMPORT_FILES) " } else { "" };
-    let released_reports = if c.report.release_reports { " $(REPORT_FILES)" } else { "" };
-    b.var(
-        "RELEASE_ASSETS",
-        format!("$(MAIN_FILES) {released_imports}$(SUBSET_FILES){released_reports}"),
-    );
-    b.var("CLEANFILES", "$(MAIN_FILES) $(SRCMERGED) $(EDIT_PREPROCESSED)");
+    // checks) change the queries that run. In the `odk-1.7` build the recipes
+    // make them, and these variables are not there.
+    if !since_1_7 {
+        b.var("SPARQL_VALIDATION_QUERIES", format!("$(foreach V,$(SPARQL_VALIDATION_CHECKS),{CHECK_QUERY})"));
+        b.var(
+            "SPARQL_EXPORTS_ARGS",
+            "$(foreach V,$(SPARQL_EXPORTS),-s $(SPARQLDIR)/$(V).sparql $(REPORTDIR)/$(V).tsv)",
+        );
+    }
+    if since_1_7 {
+        // Each list names what the configuration has.
+        let some = |there: bool, files: &str| if there { format!(" {files}") } else { String::new() };
+        let imports = some(group.is_some(), "$(IMPORT_FILES)");
+        let subsets = some(c.subset_group.is_some(), "$(SUBSET_FILES)");
+        let bridges = some(c.bridges().is_some(), "$(BRIDGE_FILES)");
+        b.var(
+            "ASSETS",
+            format!(
+                "$(MAIN_FILES){imports}{}{}{subsets}{}{bridges} $(REPORT_FILES)",
+                some(c.use_dosdps, "$(PATTERN_RELEASE_FILES)"),
+                some(c.use_translations, "$(TRANSLATION_FILES)"),
+                some(c.use_mappings, "$(MAPPING_FILES)"),
+            ),
+        );
+        b.var(
+            "RELEASE_ASSETS",
+            format!(
+                "$(MAIN_FILES){}{subsets}{bridges}{}",
+                if group.is_some_and(|g| g.release_imports) { imports.as_str() } else { "" },
+                some(c.report.release_reports, "$(REPORT_FILES)"),
+            ),
+        );
+        b.var("CLEANFILES", "$(MAIN_FILES)");
+    } else {
+        let pattern_files = if c.use_dosdps { "$(PATTERN_RELEASE_FILES) " } else { "" };
+        let translation_files = if c.use_translations { "$(TRANSLATION_FILES) " } else { "" };
+        b.var(
+            "ASSETS",
+            format!(
+                "$(IMPORT_FILES) $(MAIN_FILES) {pattern_files}{translation_files}$(REPORT_FILES) $(SUBSET_FILES) $(MAPPING_FILES)"
+            ),
+        );
+        let released_imports =
+            if group.is_some_and(|g| g.release_imports) { "$(IMPORT_FILES) " } else { "" };
+        let released_reports = if c.report.release_reports { " $(REPORT_FILES)" } else { "" };
+        b.var(
+            "RELEASE_ASSETS",
+            format!("$(MAIN_FILES) {released_imports}$(SUBSET_FILES){released_reports}"),
+        );
+        b.var("CLEANFILES", "$(MAIN_FILES) $(SRCMERGED) $(EDIT_PREPROCESSED)");
+    }
     let mut released = "$(foreach n,$(RELEASE_ASSETS), $(RELEASEDIR)/$(n))".to_string();
-    if b.m.vars.contains_key("RELEASED_MAPPINGS") {
+    if releases_mappings {
         released.push_str(" $(foreach n,$(RELEASED_MAPPINGS), $(RELEASEDIR)/mappings/$(n).sssom.tsv)");
     }
-    b.var("RELEASE_ASSETS_AFTER_RELEASE", released);
+    b.var(c.released_assets(), released);
     b.var("CURRENT_RELEASE", "$(ONTBASE).owl");
-    b.var("TSV", "");
+    // The tables a run checks with `validate-tsv`: none, or in the `odk-1.7`
+    // build a parameter of the run.
+    if !since_1_7 {
+        b.var("TSV", "");
+    }
     let mut tables: Vec<String> = Vec::new();
     if c.use_dosdps {
         tables.extend(c.pipelines().iter().map(|p| format!("$(DOSDP_TSV_FILES_{})", p.id.to_uppercase())));
-        tables.push("$(DOSDP_TSV_FILES_DEFAULT)".to_string());
+        let default = "$(DOSDP_TSV_FILES_DEFAULT)".to_string();
+        tables.insert(if since_1_7 { 0 } else { tables.len() }, default);
     }
-    b.var("ALL_TSV_FILES", tables.join(" "));
+    if !since_1_7 || c.use_dosdps {
+        b.var("ALL_TSV_FILES", tables.join(" "));
+    }
 }
 
-/// The QC a release must pass: reasoning, the SPARQL checks, the report, the
-/// OWL 2 DL profile, the ID policy, and that each product is valid RDF/XML.
+/// The query a check of `SPARQL_VALIDATION_CHECKS` is, by its name.
+const CHECK_QUERY: &str = "$(SPARQLDIR)/$(V)-violation.sparql";
+
+/// The annotation properties every import module keeps, where the configuration
+/// strips a module of the others.
+fn annotation_properties(b: &mut Build, group: Option<&ImportGroup>) {
+    if let Some(g) = group.filter(|g| g.strip_annotation_properties) {
+        b.var("ANNOTATION_PROPERTIES", g.annotation_properties.join(" "));
+    }
+}
+
+/// The QC a release must pass: reasoning, the ID policy, the SPARQL checks —
+/// and beside them the report ([`reports`]), the OWL 2 DL profile
+/// ([`profile_check`]) and that each product is valid RDF/XML
+/// ([`rdfxml_checks`]).
 fn checks(b: &mut Build, c: &Config) {
-    let upper = c.id.to_uppercase();
     let id = c.id.as_str();
+    let since_1_7 = c.is_1_7();
     b.phony(
         "reason_test",
         "$(EDIT_PREPROCESSED)",
         "",
         &[&format!(
             "$(ROBOT) reason --input $< --reasoner $(REASONER) --equivalent-classes-allowed {} \
-             --exclude-tautologies {} --output test.owl && rm test.owl",
-            c.allow_equivalents, c.exclude_tautologies
+             --exclude-tautologies {}{}",
+            c.allow_equivalents,
+            c.exclude_tautologies,
+            if since_1_7 { "" } else { " --output test.owl && rm test.owl" }
         )],
         &[],
     );
@@ -1632,39 +2210,59 @@ fn checks(b: &mut Build, c: &Config) {
         .collect();
     // The checks run where their queries name any, asked as a conditional
     // asks it, so that the plan says the list is one it is written under.
-    let verify: Vec<String> = if !b.m.holds_text("SPARQL_VALIDATION_QUERIES") {
+    let (list, queries) = if since_1_7 {
+        ("SPARQL_VALIDATION_CHECKS", format!("$(foreach V, $(SPARQL_VALIDATION_CHECKS), {CHECK_QUERY})"))
+    } else {
+        ("SPARQL_VALIDATION_QUERIES", "$(SPARQL_VALIDATION_QUERIES)".to_string())
+    };
+    let verify: Vec<String> = if !b.m.holds_text(list) {
         Vec::new()
     } else {
-        on.iter()
-            .map(|x| {
-                format!("$(ROBOT) verify -i {x} --queries $(SPARQL_VALIDATION_QUERIES) -O $(REPORTDIR)")
-            })
-            .collect()
+        on.iter().map(|x| format!("$(ROBOT) verify -i {x} --queries {queries} -O $(REPORTDIR)")).collect()
     };
     let verify: Vec<&str> = verify.iter().map(String::as_str).collect();
     b.rule("sparql_test", &on.join(" "), "$(REPORTDIR)", &verify, &[]);
 
+}
+
+/// The check against the OWL 2 DL profile, of any file.
+fn profile_check(b: &mut Build, c: &Config) {
+    let since_1_7 = c.is_1_7();
     // Merged first: a profile check over a document with unresolved imports
     // reports every imported entity as undeclared.
-    b.rule(
-        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
-        "%",
-        "$(REPORTDIR) $(TMPDIR)",
-        &[
-            "$(ROBOT) merge -i $< convert -f ofn -o $(TMPDIR)/validate.ofn",
-            "$(ROBOT) validate-profile --profile DL -i $(TMPDIR)/validate.ofn -o $@ || { cat $@ && exit 1; }",
-        ],
-        &[],
-    );
+    let (made_in, check): (&str, &[&str]) = if since_1_7 {
+        ("$(REPORTDIR)", &["$(ROBOT) merge -i $< validate-profile --profile DL -o $@ || { cat $@ && exit 1; }"])
+    } else {
+        (
+            "$(REPORTDIR) $(TMPDIR)",
+            &[
+                "$(ROBOT) merge -i $< convert -f ofn -o $(TMPDIR)/validate.ofn",
+                "$(ROBOT) validate-profile --profile DL -i $(TMPDIR)/validate.ofn -o $@ || { cat $@ && exit 1; }",
+            ],
+        )
+    };
+    b.rule("$(REPORTDIR)/validate_profile_owl2dl_%.txt", "%", made_in, check, &[]);
     b.precious("$(REPORTDIR)/validate_profile_owl2dl_%.txt");
     b.rule(
         "validate_profile_%",
         "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
         "",
-        &["echo \"$* profile validation completed.\""],
+        &[if since_1_7 {
+            "@echo \"INFO: $* profile validation completed.\""
+        } else {
+            "echo \"$* profile validation completed.\""
+        }],
         &[],
     );
 
+}
+
+/// The report on each file the configuration lists, and the reports the
+/// repository's own queries give.
+fn reports(b: &mut Build, c: &Config) {
+    let upper = c.id.to_uppercase();
+    let id = c.id.as_str();
+    let since_1_7 = c.is_1_7();
     // What the report treats as this ontology's own terms.
     let base_iris = match (&c.namespaces, c.report.use_base_iris) {
         (_, false) => String::new(),
@@ -1675,90 +2273,139 @@ fn checks(b: &mut Build, c: &Config) {
         "$(ROBOT) report -i $< $(REPORT_LABEL) $(REPORT_PROFILE_OPTS) --fail-on $(REPORT_FAIL_ON) \
          {base_iris}--print 5 -o $@"
     );
-    b.rule("$(REPORTDIR)/$(SRC)-obo-report.tsv", "$(SRCMERGED)", "$(REPORTDIR)", &[&report], &[]);
+    // The report on the edit file is one on it merged with its components.
+    if !since_1_7 || c.report.report_on.iter().any(|x| x == "edit") {
+        b.rule("$(REPORTDIR)/$(SRC)-obo-report.tsv", "$(SRCMERGED)", "$(REPORTDIR)", &[&report], &[]);
+    }
     b.rule("$(REPORTDIR)/%-obo-report.tsv", "%", "$(REPORTDIR)", &[&report], &[]);
     if let Some(upper) = c.report.upper_ontology.as_deref().filter(|u| !u.is_empty()) {
+        let detail = if since_1_7 && c.report.use_base_iris { "--detail BASE-ROOT " } else { "" };
+        let input = if since_1_7 { "--input" } else { "-i" };
         let align = format!(
-            "$(ROBOT) odk:check-align -i $< --reasoner $(REASONER) --upper-ontology-iri {upper} \
-             {base_iris}--report-output $@"
+            "$(ROBOT) odk:check-align {input} $< --reasoner $(REASONER) --upper-ontology-iri {upper} \
+             {detail}{base_iris}--report-output $@"
         );
-        b.rule("$(REPORTDIR)/$(SRC)-align-report.tsv", "$(SRCMERGED)", "$(REPORTDIR)", &[&align], &[]);
+        // The `odk-1.7` build aligns the edit file as it stands.
+        if !since_1_7 {
+            b.rule("$(REPORTDIR)/$(SRC)-align-report.tsv", "$(SRCMERGED)", "$(REPORTDIR)", &[&align], &[]);
+        }
         b.rule("$(REPORTDIR)/%-align-report.tsv", "%", "$(REPORTDIR)", &[&align], &[]);
     }
     b.phony("robot_reports", "$(REPORT_FILES)", "", &[], &[]);
     b.phony("all_reports", "custom_reports robot_reports", "", &[], &[]);
 
-    b.rule(
-        "check_rdfxml_%",
-        "%",
-        "",
-        &[if c.extra_rdfxml_checks { "@check-rdfxml --jena --rdflib $<" } else { "@check-rdfxml $<" }],
-        &[],
-    );
+    let (list, query) = if since_1_7 {
+        (
+            "SPARQL_EXPORTS",
+            "$(ROBOT) query --input $< --use-graphs true \
+             --queries $(foreach V, $(SPARQL_EXPORTS), $(SPARQLDIR)/$(V).sparql) \
+             --format tsv --output-dir $(REPORTDIR)",
+        )
+    } else {
+        ("SPARQL_EXPORTS_ARGS", "$(ROBOT) query -f tsv --use-graphs true -i $< $(SPARQL_EXPORTS_ARGS)")
+    };
+    let exports: &[&str] = if b.m.holds_text(list) { &[query] } else { &[] };
+    b.phony("custom_reports", "$(EDIT_PREPROCESSED)", "$(REPORTDIR)", exports, &[]);
+}
+
+/// That each main product is a valid RDF/XML document.
+fn rdfxml_checks(b: &mut Build, c: &Config) {
+    let since_1_7 = c.is_1_7();
+    if since_1_7 && !c.ensure_valid_rdfxml {
+        return;
+    }
+    let check = if since_1_7 { "odk-helper check-rdfxml" } else { "check-rdfxml" };
+    let readers = if c.extra_rdfxml_checks { "--jena --rdflib " } else { "" };
+    b.rule("check_rdfxml_%", "%", "", &[&format!("@{check} {readers}$<")], &[]);
     b.phony(
-        "check_rdfxml_assets",
+        if since_1_7 { "check_rdfxml_products" } else { "check_rdfxml_assets" },
         "$(foreach product,$(MAIN_PRODUCTS),check_rdfxml_$(product).owl)",
         "",
         &[],
         &[],
     );
-
-    let exports: &[&str] = if !b.m.holds_text("SPARQL_EXPORTS_ARGS") {
-        &[]
-    } else {
-        &["$(ROBOT) query -f tsv --use-graphs true -i $< $(SPARQL_EXPORTS_ARGS)"]
-    };
-    b.phony("custom_reports", "$(EDIT_PREPROCESSED)", "$(REPORTDIR)", exports, &[]);
 }
 
 /// Publishing a release: copy the release files to the repository root, and the
 /// comparison against the release currently published.
-fn release(b: &mut Build, _c: &Config) {
-    let c = _c;
-    let _ = c;
-    b.phony(
-        "prepare_release",
-        "all_odk",
-        "",
+fn release(b: &mut Build, c: &Config) {
+    let since_1_7 = c.is_1_7();
+    let done: &[&str] = if since_1_7 {
         &[
-            "$(MAKE) copy_release_files",
-            "rm -f $(CLEANFILES)",
-            // One message, which runs on across the blanks that indent its
-            // second half.
-            concat!(
-                "@echo \"Release files are now in $(RELEASEDIR) - now you should commit, push and make a release ",
-                "        on your git hosting site such as GitHub or GitLab\"",
-            ),
-        ],
-        &[],
-    );
+            "@echo \"INFO: Release files are now in $(RELEASEDIR); now you should commit,\"",
+            "@echo \"      push and make release on your Git hosting site.\"",
+        ]
+    } else {
+        // One message, which runs on across the blanks that indent its
+        // second half.
+        &[concat!(
+            "@echo \"Release files are now in $(RELEASEDIR) - now you should commit, push and make a release ",
+            "        on your git hosting site such as GitHub or GitLab\"",
+        )]
+    };
+    let recipe = [&["$(MAKE) copy_release_files", "rm -f $(CLEANFILES)"], done].concat();
+    b.phony("prepare_release", "all_odk", "", &recipe, &[]);
     b.phony(
         "prepare_release_fast",
         "",
         "",
-        &["$(MAKE) prepare_release IMP=false PAT=false MIR=false COMP=false"],
+        &[if since_1_7 {
+            "$(MAKE_FAST) prepare_release"
+        } else {
+            "$(MAKE) prepare_release IMP=false PAT=false MIR=false COMP=false"
+        }],
         &[],
     );
     let mut copy = vec!["rsync -R $(RELEASE_ASSETS) $(RELEASEDIR)"];
-    if b.m.vars.contains_key("RELEASED_MAPPINGS") {
+    if c.sssom_mappingset_group.as_ref().is_some_and(|g| !g.released().is_empty()) {
         copy.push("mkdir -p $(RELEASEDIR)/mappings");
         copy.push("cp -rf $(RELEASED_MAPPING_FILES) $(RELEASEDIR)/mappings");
     }
     b.phony("copy_release_files", "", "", &copy, &[]);
-    b.phony("show_release_assets", "", "", &["@echo $(RELEASE_ASSETS_AFTER_RELEASE)"], &[]);
+    b.phony("show_release_assets", "", "", &[&format!("@echo $({})", c.released_assets())], &[]);
     b.phony("release_diff", "$(REPORTDIR)/release-diff.md", "", &[], &[]);
     b.rule("$(TMPDIR)/current-release.owl", "", "", &["wget $(CURRENT_RELEASE) -O $@"], &[]);
     b.rule(
         "$(REPORTDIR)/release-diff.md",
         "$(ONT).owl $(TMPDIR)/current-release.owl",
         "",
-        &["$(ROBOT) diff --labels true --left $(TMPDIR)/current-release.owl --right $(ONT).owl -f markdown -o $@"],
+        &[if since_1_7 {
+            "$(ROBOT) diff --left $(TMPDIR)/current-release.owl --right $(ONT).owl \
+             --labels true --format markdown --output $@"
+        } else {
+            "$(ROBOT) diff --labels true --left $(TMPDIR)/current-release.owl --right $(ONT).owl -f markdown -o $@"
+        }],
         &[],
     );
 }
 
 /// Publishing a release on the repository's host.
 fn publishing(b: &mut Build, c: &Config) {
+    if c.is_1_7() {
+        // With the host's own command-line client, where the configuration names
+        // the host. GitHub is the one there is a rule for.
+        if c.public_release == "github" {
+            b.var("GHVERSION", "v$(VERSION)");
+        }
+        let unset = format!("@echo \"       public release workflow {}\"", super::makefile::published_under());
+        let recipe: &[&str] = if c.public_release == "github" {
+            &[
+                "@echo \"Pushing public release $(GHVERSION) to GitHub...\"",
+                "@echo \"Assets to be pushed:\"",
+                "@ls -alt $(RELEASED_ASSETS)",
+                "@gh release create $(GHVERSION) --title \"$(VERSION) Release\" --generate-notes $(RELEASED_ASSETS)",
+            ]
+        } else {
+            &[
+                "@echo \"ERROR: No release management system configured (or system unsupported).\"",
+                "@echo \"       Fix your configuration or override this target with a custom\"",
+                &unset,
+                "@false",
+            ]
+        };
+        b.phony("public_release", "", "", recipe, &[]);
+        return;
+    }
     if c.public_release != "none" {
         b.var(
             "RELEASEFILES",
@@ -1859,12 +2506,16 @@ fn seeds(b: &mut Build, c: &Config) {
         &["$(ROBOT) convert --input $< --format ofn --output $@"],
         &[],
     );
+    let since_1_7 = c.is_1_7();
     b.rule(
         "$(SRCMERGED)",
         "$(EDIT_PREPROCESSED) $(OTHER_SRC)",
         "",
-        &["$(ROBOT) remove --input $< --select imports --trim false \
-           merge $(foreach src, $(OTHER_SRC), --input $(src)) --output $@"],
+        &[&format!(
+            "$(ROBOT) remove --input $< --select imports --trim false \
+             merge $(foreach src, $(OTHER_SRC), --input $(src)) {}--output $@",
+            if since_1_7 { "convert --format ofn " } else { "" }
+        )],
         &[],
     );
     // Import modules are cut against everything the edit file and its components
@@ -1873,7 +2524,7 @@ fn seeds(b: &mut Build, c: &Config) {
         b.rule(
             "$(PRESEED)",
             "$(SRCMERGED)",
-            "",
+            if since_1_7 { "$(TMPDIR)" } else { "" },
             &["$(ROBOT) query --input $< --format --csv --query $(SPARQLDIR)/terms.sparql $@"],
             &[],
         );
@@ -1894,16 +2545,33 @@ fn seeds(b: &mut Build, c: &Config) {
         }
         b.rule("$(IMPORTSEED)", &from.join(" "), "$(TMPDIR)", &["cat $^ | sort | uniq > $@"], &[]);
     }
-    b.rule(
-        "$(ONTOLOGYTERMS)",
-        "$(SRCMERGED)",
-        "",
-        &["$(ROBOT) query -f csv -i $< --query ../sparql/$(ONT)_terms.sparql $@"],
-        &[],
-    );
+    if !since_1_7 {
+        b.rule(
+            "$(ONTOLOGYTERMS)",
+            "$(SRCMERGED)",
+            "",
+            &["$(ROBOT) query -f csv -i $< --query ../sparql/$(ONT)_terms.sparql $@"],
+            &[],
+        );
+    }
     // Terms listed in a table of the repository's own, imported as a module that
     // is built from the table and seeds the other modules.
-    if c.use_custom_import_module {
+    if c.use_custom_import_module && since_1_7 {
+        // The module and its seed are made by one command.
+        b.m.add_rule(Rule {
+            targets: b.words("$(IMPORT_MODULE_SIGNATURE) $(IMPORT_MODULE)"),
+            prereqs: b.words("$(IMPORT_MODULE_TEMPLATE)"),
+            order_only: b.words("$(TMPDIR)"),
+            recipe: vec![format!(
+                "$(ROBOT) template --template $< --ontology-iri \"$(ONTBASE)/external_import.owl\" \
+                 convert --format {} --output $(IMPORT_MODULE) \
+                 query --format csv --query $(SPARQLDIR)/terms.sparql $(IMPORT_MODULE_SIGNATURE)",
+                c.import_component_format
+            )],
+            grouped: true,
+            ..Default::default()
+        });
+    } else if c.use_custom_import_module {
         let context = if c.use_context { "--add-prefixes $(CONTEXT_FILE) " } else { "" };
         b.rule(
             "$(IMPORT_MODULE)",
@@ -1927,7 +2595,27 @@ fn seeds(b: &mut Build, c: &Config) {
     }
     // The ontology's own terms and what they need, which only the artefacts cut
     // down to them read.
-    if !["basic", "simple", "simple-non-classified"].iter().any(|v| c.makes(v)) {
+    if !c.cuts_to_own_terms() {
+        return;
+    }
+    if since_1_7 {
+        b.rule(
+            "$(SIMPLESEED)",
+            "$(SRCMERGED)",
+            "",
+            &[
+                &format!(
+                    "$(ROBOT) query --input $< --format csv \
+                     --query $(SPARQLDIR)/simple-seed.sparql $@.1.tmp \
+                     --query $(SPARQLDIR)/{}_terms.sparql $@.2.tmp",
+                    c.id
+                ),
+                "cat $@.1.tmp $@.2.tmp | sort | uniq > $@",
+                "echo \"http://www.geneontology.org/formats/oboInOwl#SubsetProperty\" >> $@",
+                "echo \"http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty\" >> $@",
+            ],
+            &[],
+        );
         return;
     }
     b.rule(
@@ -1945,7 +2633,14 @@ fn seeds(b: &mut Build, c: &Config) {
 /// The recipe that turns a mirror into a module of `kind`. `terms` names the
 /// module's committed term list and `own` the extra properties and namespaces a
 /// product of its own brings; the group's one rule has neither.
-fn module_recipe(g: &ImportGroup, uribase: &str, kind: &str, terms: &str, own: Option<&ImportProduct>) -> Vec<String> {
+fn module_recipe(
+    g: &ImportGroup,
+    standard: StandardBuild,
+    uribase: &str,
+    kind: &str,
+    terms: &str,
+    own: Option<&ImportProduct>,
+) -> Vec<String> {
     let normalize = format!("normalize --base-iri {uribase} --subset-decls true --synonym-decls true");
     let own_properties: String = own
         .map(|p| p.annotation_properties.iter().map(|a| format!("--term {a} ")).collect())
@@ -1989,7 +2684,7 @@ fn module_recipe(g: &ImportGroup, uribase: &str, kind: &str, terms: &str, own: O
             )]
         }
         "minimal" => {
-            let select = if own.is_some() {
+            let select = if own.is_some() && standard == StandardBuild::Odk1_6 {
                 "classes individual annotation-properties"
             } else {
                 "classes individuals annotation-properties"
@@ -2036,18 +2731,33 @@ fn imports(b: &mut Build, c: &Config) {
     // With no import group there are no modules, but the switch and the refresh
     // commands are part of every build.
     let Some(g) = c.import_group.as_ref() else {
-        b.switch("IMP");
-        refresh_targets(b);
+        if b.switch("IMP") && c.is_1_7() {
+            b.precious("$(IMPORTDIR)/%_import.owl");
+        }
+        refresh_targets(b, c);
         return;
     };
+    let since_1_7 = c.is_1_7();
     let uribase = c.uribase.as_str();
     let id = c.id.as_str();
     fn lines(v: &[String]) -> Vec<&str> {
         v.iter().map(String::as_str).collect()
     }
     if b.switch("IMP") {
+        if since_1_7 {
+            annotation_properties(b, Some(g));
+        }
         if g.use_base_merging {
-            b.var("ALL_TERMS", "$(foreach imp, $(IMPORTS), $(IMPORTDIR)/$(imp)_terms.txt)");
+            // In the `odk-1.7` build, those of the products merged, one by one.
+            let terms = |p: &ImportProduct| format!("$(IMPORTDIR)/{}_terms.txt", p.id);
+            b.var(
+                "ALL_TERMS",
+                if since_1_7 {
+                    g.merged().map(terms).collect::<Vec<_>>().join(" ")
+                } else {
+                    "$(foreach imp, $(IMPORTS), $(IMPORTDIR)/$(imp)_terms.txt)".to_string()
+                },
+            );
             let recipe = if g.module_type == "slme" {
                 let excluded: String = g
                     .exclude_iri_patterns
@@ -2086,7 +2796,7 @@ fn imports(b: &mut Build, c: &Config) {
             let (needs, recipe) = match g.module_type.as_str() {
                 "mirror" => (
                     "$(MIRRORDIR)/%.owl",
-                    module_recipe(g, uribase, "mirror", "", None),
+                    module_recipe(g, c.standard, uribase, "mirror", "", None),
                 ),
                 "custom" => (
                     "$(MIRRORDIR)/%.owl",
@@ -2094,35 +2804,48 @@ fn imports(b: &mut Build, c: &Config) {
                 ),
                 kind => (
                     "$(MIRRORDIR)/%.owl $(IMPORTDIR)/%_terms.txt $(IMPORTSEED)",
-                    module_recipe(g, uribase, kind, "$(IMPORTDIR)/$*_terms.txt", None),
+                    module_recipe(g, c.standard, uribase, kind, "$(IMPORTDIR)/$*_terms.txt", None),
                 ),
             };
             b.rule("$(IMPORTDIR)/%_import.owl", needs, "", &lines(&recipe), &["IMP"]);
+        }
+        if since_1_7 || !g.use_base_merging {
             b.precious("$(IMPORTDIR)/%_import.owl");
+        }
 
-            // …and a rule of its own for each product that is not.
-            for p in g.products.iter().filter(|p| g.is_special(p)) {
-                let large = p.is_large;
-                if large && !b.switch_within("IMP", "IMP_LARGE") {
-                    continue;
-                }
-                let guards: &[&str] = if large { &["IMP", "IMP_LARGE"] } else { &["IMP"] };
-                let target = format!("$(IMPORTDIR)/{}_import.owl", p.id);
-                let mirror = format!("$(MIRRORDIR)/{}.owl", p.id);
-                let terms = format!("$(IMPORTDIR)/{}_terms.txt", p.id);
-                let (needs, recipe) = match p.kind() {
-                    "mirror" => (mirror, module_recipe(g, uribase, "mirror", "", Some(p))),
-                    "custom" => (
-                        if p.mirror_type.as_deref() == Some("no_mirror") { String::new() } else { mirror },
-                        must_be_overridden(&format!("{} as a custom module", p.id), "imports"),
-                    ),
-                    kind => (
-                        format!("{mirror} {terms} $(IMPORTSEED)"),
-                        module_recipe(g, uribase, kind, &terms, Some(p)),
-                    ),
-                };
-                b.rule(&target, &needs, "", &lines(&recipe), guards);
+        // …and a rule of its own for each product that is not. The merged module
+        // stands alone in the `odk-1.6` build.
+        for p in g.products.iter().filter(|p| g.is_special(p, c.standard) && (since_1_7 || !g.use_base_merging)) {
+            let large = p.is_large;
+            if large && !b.switch_within("IMP", "IMP_LARGE") {
+                continue;
             }
+            let guards: &[&str] = if large { &["IMP", "IMP_LARGE"] } else { &["IMP"] };
+            let target = format!("$(IMPORTDIR)/{}_import.owl", p.id);
+            let mirror = format!("$(MIRRORDIR)/{}.owl", p.id);
+            let terms = format!("$(IMPORTDIR)/{}_terms.txt", p.id);
+            let (needs, recipe) = match p.kind() {
+                "mirror" => (mirror, module_recipe(g, c.standard, uribase, "mirror", "", Some(p))),
+                "custom" => (
+                    if p.mirror_type.as_deref() == Some("no_mirror") { String::new() } else { mirror },
+                    must_be_overridden(&format!("{} as a custom module", p.id), "imports"),
+                ),
+                // The people the ontology names by ORCID: in every annotation, or
+                // in those of the properties a repository's own rules list.
+                "orcidio" => {
+                    b.var("ORCIDIO_PROPERTIES", "");
+                    let recipe = format!(
+                        "$(ROBOT) odk:extract-orcids --input $(SRCMERGED) --orcid-file {mirror} \
+                         $(foreach p, $(ORCIDIO_PROPERTIES), --property $(p)) $(ANNOTATE_CONVERT_FILE)"
+                    );
+                    (format!("$(SRCMERGED) {mirror}"), vec![recipe])
+                }
+                kind => (
+                    format!("{mirror} {terms} $(IMPORTSEED)"),
+                    module_recipe(g, c.standard, uribase, kind, &terms, Some(p)),
+                ),
+            };
+            b.rule(&target, &needs, "", &lines(&recipe), guards);
         }
         if g.export_obo {
             b.rule(
@@ -2135,11 +2858,11 @@ fn imports(b: &mut Build, c: &Config) {
         }
     }
 
-    refresh_targets(b);
+    refresh_targets(b, c);
 }
 
 /// Rebuilding the modules on request, with or without fetching their mirrors.
-fn refresh_targets(b: &mut Build) {
+fn refresh_targets(b: &mut Build, c: &Config) {
     b.phony(
         "refresh-imports",
         "",
@@ -2163,14 +2886,24 @@ fn refresh_targets(b: &mut Build) {
         &["$(MAKE) IMP=true MIR=true PAT=false IMP_LARGE=false clean all_imports"],
         &[],
     );
-    b.phony(
-        "refresh-%",
-        "",
-        "",
-        &["$(MAKE) --assume-new=$(SRC) --assume-new=$(IMPORTDIR)/$*_terms.txt \
-           IMP=true IMP_LARGE=true MIR=true PAT=false $(IMPORTDIR)/$*_import.owl"],
-        &[],
-    );
+    // One module at a time: none where all of them are one, though the `odk-1.6`
+    // build has the commands all the same.
+    let since_1_7 = c.is_1_7();
+    let merged_alone = |g: &ImportGroup| {
+        g.use_base_merging && !g.products.iter().any(|p| g.is_special(p, c.standard))
+    };
+    if since_1_7 && c.import_group.as_ref().is_some_and(merged_alone) {
+        return;
+    }
+    let mut refresh = vec![
+        "$(MAKE) --assume-new=$(SRC) --assume-new=$(IMPORTDIR)/$*_terms.txt \
+         IMP=true IMP_LARGE=true MIR=true PAT=false $(IMPORTDIR)/$*_import.owl",
+    ];
+    if since_1_7 {
+        // What is known of the last download goes, so that it is made again.
+        refresh.insert(0, "rm -f $(TMPDIR)/download-mirror-$*.owl.info");
+    }
+    b.phony("refresh-%", "", "", &refresh, &[]);
     b.phony(
         "no-mirror-refresh-%",
         "",
@@ -2184,47 +2917,14 @@ fn refresh_targets(b: &mut Build) {
 /// Files merged into the release whole. One built from templates has its own
 /// rule; any other is kept as committed, and created empty if it is missing.
 fn components(b: &mut Build, c: &Config) {
-    if c.components.is_none() || !b.switch("COMP") {
+    if c.components.is_none() {
+        return;
+    }
+    let since_1_7 = c.is_1_7();
+    if !b.switch("COMP") {
         return;
     }
     let g = &["COMP"];
-    let stamps: Vec<String> = c
-        .component_products()
-        .iter()
-        .map(|p| format!("--assume-new=$(TMPDIR)/stamp-component-{}", p.filename))
-        .collect();
-    let stamps = stamps.join(" ");
-    b.phony("all_components", "$(OTHER_SRC)", "", &[], g);
-    b.phony(
-        "recreate-components",
-        "",
-        "",
-        &[&format!("$(MAKE) {stamps} COMP=true IMP=false MIR=true PAT=true all_components")],
-        g,
-    );
-    b.phony(
-        "no-mirror-recreate-components",
-        "",
-        "",
-        &[&format!("$(MAKE) {stamps} COMP=true IMP=false MIR=false PAT=true all_components")],
-        g,
-    );
-    b.phony(
-        "recreate-%",
-        "",
-        "",
-        &["$(MAKE) --assume-new=$(TMPDIR)/stamp-component-$*.owl \
-           COMP=true IMP=false MIR=true PAT=true $(COMPONENTSDIR)/$*.owl"],
-        g,
-    );
-    b.phony(
-        "no-mirror-recreate-%",
-        "",
-        "",
-        &["$(MAKE) --assume-new=$(TMPDIR)/stamp-component-$*.owl \
-           COMP=true IMP=false MIR=false PAT=true $(COMPONENTSDIR)/$*.owl"],
-        g,
-    );
     b.rule(
         "$(COMPONENTSDIR)/%.owl",
         "$(TMPDIR)/stamp-component-%.owl",
@@ -2246,7 +2946,6 @@ fn components(b: &mut Build, c: &Config) {
                 continue;
             }
             let guards = &["COMP", "MIR"];
-            let download = format!("component-download-{file}");
             let own_axioms = if p.make_base {
                 format!(
                     "remove {}--axioms external --preserve-structure false --trim false ",
@@ -2255,6 +2954,29 @@ fn components(b: &mut Build, c: &Config) {
             } else {
                 String::new()
             };
+            if since_1_7 {
+                let download = format!("download-component-{file}");
+                b.phony(
+                    &download,
+                    "",
+                    "$(TMPDIR)",
+                    &[&format!("@odk-helper download --output $(TMPDIR)/$@ --reference {target} {source}")],
+                    guards,
+                );
+                b.rule(
+                    &target,
+                    &format!("{stamp} {download}"),
+                    "",
+                    &[&format!(
+                        "@if [ -f $(TMPDIR)/{download} ]; then \
+                         $(ROBOT) merge --input $(TMPDIR)/{download} {own_axioms}$(ANNOTATE_CONVERT_FILE) ; fi"
+                    )],
+                    guards,
+                );
+                b.precious(&target);
+                continue;
+            }
+            let download = format!("component-download-{file}");
             b.phony(
                 &download,
                 "",
@@ -2287,9 +3009,10 @@ fn components(b: &mut Build, c: &Config) {
             let templates: Vec<String> =
                 p.templates.iter().flatten().map(|t| format!("$(TEMPLATEDIR)/{t}")).collect();
             let args: Vec<String> = templates.iter().map(|t| format!("--template {t}")).collect();
+            let templates = templates.join(" ");
             b.rule(
                 &target,
-                &format!("{} {stamp}", templates.join(" ")),
+                &if since_1_7 { format!("{stamp} {templates}") } else { format!("{templates} {stamp}") },
                 "",
                 &[&format!(
                     "$(ROBOT) template {} {} $(ANNOTATE_CONVERT_FILE)",
@@ -2303,13 +3026,16 @@ fn components(b: &mut Build, c: &Config) {
             let sets: Vec<String> =
                 p.mappings.iter().flatten().map(|m| format!("$(MAPPINGDIR)/{m}")).collect();
             let args: Vec<String> = sets.iter().map(|m| format!("--sssom {m}")).collect();
+            let sets = sets.join(" ");
+            // The address of the vocabulary, as each build has it.
+            let scheme = if since_1_7 { "https" } else { "http" };
             b.rule(
                 &target,
-                &format!("{} {stamp}", sets.join(" ")),
+                &if since_1_7 { format!("{stamp} {sets}") } else { format!("{sets} {stamp}") },
                 "",
                 &[&format!(
                     "$(ROBOT) --add-prefix 'sssom: https://w3id.org/sssom/' \
-                     --add-prefix 'semapv: http://w3id.org/semapv/vocab/' \
+                     --add-prefix 'semapv: {scheme}://w3id.org/semapv/vocab/' \
                      sssom:inject {} --create --direct $(ANNOTATE_CONVERT_FILE)",
                     args.join(" ")
                 )],
@@ -2320,6 +3046,55 @@ fn components(b: &mut Build, c: &Config) {
     }
 }
 
+/// Rebuilding the components on request, with or without fetching anything.
+/// They are there only while components are built, and always in the `odk-1.7`
+/// build.
+fn component_commands(b: &mut Build, c: &Config) {
+    let since_1_7 = c.is_1_7();
+    if c.components.is_none() || !since_1_7 && !b.switch("COMP") {
+        return;
+    }
+    let g: &[&str] = if since_1_7 { &[] } else { &["COMP"] };
+    let stamps: Vec<String> = c
+        .component_products()
+        .iter()
+        .map(|p| format!("--assume-new=$(TMPDIR)/stamp-component-{}", p.filename))
+        .collect();
+    let stamps = stamps.join(" ");
+    b.phony("all_components", "$(OTHER_SRC)", "", &[], g);
+    b.phony(
+        "recreate-components",
+        "",
+        "",
+        &[&format!("$(MAKE) {stamps} COMP=true IMP=false MIR=true PAT=true all_components")],
+        g,
+    );
+    b.phony(
+        "no-mirror-recreate-components",
+        "",
+        "",
+        &[&format!("$(MAKE) {stamps} COMP=true IMP=false MIR=false PAT=true all_components")],
+        g,
+    );
+    let mut recreate = vec![
+        "$(MAKE) --assume-new=$(TMPDIR)/stamp-component-$*.owl \
+         COMP=true IMP=false MIR=true PAT=true $(COMPONENTSDIR)/$*.owl",
+    ];
+    if since_1_7 {
+        // What is known of the last download goes, so that it is made again.
+        recreate.insert(0, "rm -f $(TMPDIR)/download-component-$*.owl.info");
+    }
+    b.phony("recreate-%", "", "", &recreate, g);
+    b.phony(
+        "no-mirror-recreate-%",
+        "",
+        "",
+        &["$(MAKE) --assume-new=$(TMPDIR)/stamp-component-$*.owl \
+           COMP=true IMP=false MIR=false PAT=true $(COMPONENTSDIR)/$*.owl"],
+        g,
+    );
+}
+
 /// Each import's upstream ontology, fetched and kept unless it has changed.
 fn mirrors(b: &mut Build, c: &Config) {
     if !b.switch("MIR") {
@@ -2327,6 +3102,13 @@ fn mirrors(b: &mut Build, c: &Config) {
     }
     let no_group = ImportGroup::empty();
     let g = c.import_group.as_ref().unwrap_or(&no_group);
+    if c.is_1_7() {
+        for p in g.products.iter().filter(|p| p.mirror_type.as_deref() != Some("no_mirror")) {
+            downloaded_mirror(b, g, p);
+        }
+        merged_mirror(b, c, g);
+        return;
+    }
     let curl = format!(
         "--retry {} --max-time {}",
         g.mirror_retry_download, g.mirror_max_time_download
@@ -2409,28 +3191,7 @@ fn mirrors(b: &mut Build, c: &Config) {
             b.rule(&mirror, "", "$(TMPDIR)", &[&recipe], guards);
         }
     }
-    if g.use_base_merging {
-        b.var("ALL_MIRRORS", "$(patsubst %, $(MIRRORDIR)/%.owl, $(IMPORTS))");
-        b.var("MERGE_MIRRORS", "true");
-        let defined_by = if g.annotate_defined_by { "--annotate-defined-by true " } else { "" };
-        let drop_equivalents = if g.base_merge_drop_equivalent_class_axioms {
-            "remove --axioms equivalent --preserve-structure false "
-        } else {
-            ""
-        };
-        // Switched off, the merged mirror is whatever its own `mirror-merged`
-        // rule makes it: a repository that assembles it some other way.
-        if b.switch_within("MIR", "MERGE_MIRRORS") {
-            b.rule(
-                "$(MIRRORDIR)/merged.owl",
-                "$(ALL_MIRRORS)",
-                "",
-                &[&format!("$(ROBOT) merge $(patsubst %, -i %, $^) {defined_by}{drop_equivalents}-o $@")],
-                &["MIR", "MERGE_MIRRORS"],
-            );
-            b.precious("$(MIRRORDIR)/merged.owl");
-        }
-    }
+    merged_mirror(b, c, g);
     b.rule(
         "$(MIRRORDIR)/%.owl",
         "mirror-%",
@@ -2440,6 +3201,103 @@ fn mirrors(b: &mut Build, c: &Config) {
            cp $(TMPDIR)/mirror-$*.owl $@; fi; fi"],
         &["MIR"],
     );
+}
+
+/// A mirror of the `odk-1.7` build: the ontology is fetched where the server has
+/// another than the mirror was made from, and the mirror made from what was
+/// fetched, if anything was.
+fn downloaded_mirror(b: &mut Build, g: &ImportGroup, p: &ImportProduct) {
+    let id = p.id.as_str();
+    let mirror = format!("$(MIRRORDIR)/{id}.owl");
+    let download = format!("download-mirror-{id}");
+    let zipped = if p.use_gzipped { ".gz" } else { "" };
+    let from = match (&p.mirror_from, &p.use_variant) {
+        (Some(from), _) => from.clone(),
+        (None, Some(variant)) => format!("$(OBOBASE)/{id}/{id}-{variant}.owl{zipped}"),
+        (None, None) => format!("$(OBOBASE)/{id}.owl{zipped}"),
+    };
+    b.phony(
+        &download,
+        "",
+        "$(TMPDIR)",
+        &[&format!(
+            "odk-helper download --output $(TMPDIR)/$@.owl --reference {mirror} --max-retry {} {from}",
+            g.mirror_retry_download
+        )],
+        &["MIR"],
+    );
+    if p.mirror_type.as_deref() == Some("custom") {
+        let recipe = [
+            "@echo \"ERROR: You have configured your default mirror type to be custom;\"".to_string(),
+            format!("@echo \"       this behavior {}\"", super::makefile::stated_under("imports")),
+            "@false".to_string(),
+        ];
+        let recipe: Vec<&str> = recipe.iter().map(String::as_str).collect();
+        b.rule(&mirror, "", "", &recipe, &["MIR"]);
+        b.precious(&mirror);
+        return;
+    }
+    // The fetching is not under the switch of the large ones: only the mirror is.
+    if !p.is_large || b.switch_within("MIR", "IMP_LARGE") {
+        let made = if p.mirrors_base() {
+            let namespaces: String =
+                p.base_iris.iter().flatten().map(|i| format!("--base-iri {i} ")).collect();
+            format!(
+                "remove --input $(TMPDIR)/{download}.owl {namespaces}\
+                 --axioms external --preserve-structure false --trim false convert"
+            )
+        } else {
+            format!("convert --input $(TMPDIR)/{download}.owl")
+        };
+        b.rule(
+            &mirror,
+            &download,
+            "",
+            &[&format!(
+                "@if [ -f $(TMPDIR)/{download}.owl ]; then $(ROBOT) {made} --format ofn --output $@ ; fi"
+            )],
+            if p.is_large { &["MIR", "IMP_LARGE"] } else { &["MIR"] },
+        );
+    }
+    b.precious(&mirror);
+}
+
+/// Every mirror merged, which the one module of base merging is cut from.
+fn merged_mirror(b: &mut Build, c: &Config, g: &ImportGroup) {
+    if !g.use_base_merging {
+        return;
+    }
+    let since_1_7 = c.is_1_7();
+    // In the `odk-1.7` build, those of the products merged, one by one.
+    let mirror = |p: &ImportProduct| format!("$(MIRRORDIR)/{}.owl", p.id);
+    b.var(
+        "ALL_MIRRORS",
+        if since_1_7 {
+            g.merged().map(mirror).collect::<Vec<_>>().join(" ")
+        } else {
+            "$(patsubst %, $(MIRRORDIR)/%.owl, $(IMPORTS))".to_string()
+        },
+    );
+    b.var("MERGE_MIRRORS", "true");
+    let defined_by = if g.annotate_defined_by { "--annotate-defined-by true " } else { "" };
+    let drop_equivalents = if g.base_merge_drop_equivalent_class_axioms {
+        "remove --axioms equivalent --preserve-structure false "
+    } else {
+        ""
+    };
+    let written = if since_1_7 { "convert --format ofn --output $@" } else { "-o $@" };
+    // Switched off, the merged mirror is whatever its own `mirror-merged`
+    // rule makes it: a repository that assembles it some other way.
+    if b.switch_within("MIR", "MERGE_MIRRORS") {
+        b.rule(
+            "$(MIRRORDIR)/merged.owl",
+            "$(ALL_MIRRORS)",
+            "",
+            &[&format!("$(ROBOT) merge $(patsubst %, -i %, $^) {defined_by}{drop_equivalents}{written}")],
+            &["MIR", "MERGE_MIRRORS"],
+        );
+        b.precious("$(MIRRORDIR)/merged.owl");
+    }
 }
 
 /// Classes generated from design patterns: each pipeline's data tables become
@@ -2463,17 +3321,22 @@ fn patterns(b: &mut Build, c: &Config) {
     let each = |what: &str| -> String {
         pipelines.iter().map(|(_, v, _)| format!("$(DOSDP_{what}_FILES_{v}) ")).collect()
     };
-    b.var(
-        "PATTERN_CLEAN_FILES",
-        format!(
-            "../patterns/all_pattern_terms.txt {}",
-            pipelines
-                .iter()
-                .map(|(_, v, _)| format!("$(DOSDP_OWL_FILES_{v}) $(DOSDP_TERM_FILES_{v}) "))
-                .collect::<String>()
-        ),
-    );
+    // A blank ends the list in the `odk-1.6` build.
+    let made: Vec<String> =
+        pipelines.iter().map(|(_, v, _)| format!("$(DOSDP_OWL_FILES_{v}) $(DOSDP_TERM_FILES_{v})")).collect();
+    let end = if c.is_1_7() { "" } else { " " };
+    b.var("PATTERN_CLEAN_FILES", format!("../patterns/all_pattern_terms.txt {}{end}", made.join(" ")));
     b.phony("pattern_clean", "", "", &["rm -f $(PATTERN_CLEAN_FILES)"], &[]);
+    let since_1_7 = c.is_1_7();
+    if since_1_7 {
+        // The patterns are checked whether or not anything is made of them.
+        b.var(
+            "EXTERNAL_PATTERN_URLS",
+            "$(strip $(shell test -f $(PATTERNDIR)/dosdp-patterns/external.txt && \
+             grep -v ^\\# $(PATTERNDIR)/dosdp-patterns/external.txt))",
+        );
+        pattern_checks(b, c, &[]);
+    }
 
     if !b.switch("PAT") {
         // Generation is off, but the committed definitions still name terms the
@@ -2485,7 +3348,9 @@ fn patterns(b: &mut Build, c: &Config) {
             &["$(ROBOT) query --use-graphs true -f csv -i $< --query $(SPARQLDIR)/terms.sparql $@"],
             &["PAT"],
         );
-        b.rule("dosdp_validation", "", "", &[], &["PAT"]);
+        if !since_1_7 {
+            b.rule("dosdp_validation", "", "", &[], &["PAT"]);
+        }
         return;
     }
     // The per-pipeline file lists, read off the data directory, exist only while
@@ -2511,56 +3376,60 @@ fn patterns(b: &mut Build, c: &Config) {
     }
     let g = &["PAT"];
     b.m.phony.insert("patterns".to_string());
-    b.rule(
-        "patterns dosdp",
-        "",
-        "",
-        &[
-            "echo \"Validating all DOSDP templates\"",
-            "$(MAKE) dosdp_validation",
-            "echo \"Building $(PATTERNDIR)/definitions.owl\"",
-            "$(MAKE) $(PATTERNDIR)/pattern.owl $(PATTERNDIR)/definitions.owl",
-        ],
-        g,
-    );
-    b.rule(
-        "$(TMPDIR)/pattern_schema_checks",
-        "$(ALL_PATTERN_FILES)",
-        "$(TMPDIR)",
-        &["$(PATTERN_TESTER) $(PATTERNDIR)/dosdp-patterns/ && touch $@"],
-        g,
-    );
-    b.m.phony.insert("pattern_schema_checks".to_string());
-    b.rule("pattern_schema_checks dosdp_validation", "$(TMPDIR)/pattern_schema_checks", "", &[], g);
-    b.phony(
-        "update_patterns",
-        "download_patterns",
-        "",
-        &["if [ -n \"$$(find $(TMPDIR) -type f -path '$(TMPDIR)/dosdp/*.yaml')\" ]; then \
-           cp -r $(TMPDIR)/dosdp/*.yaml $(PATTERNDIR)/dosdp-patterns; fi"],
-        g,
-    );
-    // The patterns a repository takes from elsewhere, listed in `external.txt`.
-    b.phony(
-        "download_patterns",
-        "",
-        "",
-        &[
-            "rm -f $(TMPDIR)/dosdp/*.yaml.1 || true",
-            "if [ -s $(PATTERNDIR)/dosdp-patterns/external.txt ]; then \
-             wget -i $(PATTERNDIR)/dosdp-patterns/external.txt --backups=1 -P $(TMPDIR)/dosdp; fi",
-            "rm -f $(TMPDIR)/dosdp/*.yaml.1 || true",
-        ],
-        g,
-    );
-    b.rule(
-        "$(PATTERNDIR)/dospd-patterns/%.yml",
-        "download_patterns",
-        "",
-        &["if cmp -s $(TMPDIR)/dosdp-$*.yml $@ ; then echo \"DOSDP templates identical.\"; \
-           else echo \"DOSDP templates different, updating.\" && cp $(TMPDIR)/dosdp-$*.yml $@; fi"],
-        g,
-    );
+    if since_1_7 {
+        b.m.phony.insert("dosdp".to_string());
+        b.rule(
+            "patterns dosdp",
+            "dosdp_validation $(PATTERNDIR)/pattern.owl $(PATTERNDIR)/definitions.owl",
+            "",
+            &[],
+            g,
+        );
+        fetched_patterns(b);
+    } else {
+        b.rule(
+            "patterns dosdp",
+            "",
+            "",
+            &[
+                "echo \"Validating all DOSDP templates\"",
+                "$(MAKE) dosdp_validation",
+                "echo \"Building $(PATTERNDIR)/definitions.owl\"",
+                "$(MAKE) $(PATTERNDIR)/pattern.owl $(PATTERNDIR)/definitions.owl",
+            ],
+            g,
+        );
+        pattern_checks(b, c, g);
+        b.phony(
+            "update_patterns",
+            "download_patterns",
+            "",
+            &["if [ -n \"$$(find $(TMPDIR) -type f -path '$(TMPDIR)/dosdp/*.yaml')\" ]; then \
+               cp -r $(TMPDIR)/dosdp/*.yaml $(PATTERNDIR)/dosdp-patterns; fi"],
+            g,
+        );
+        // The patterns a repository takes from elsewhere, listed in `external.txt`.
+        b.phony(
+            "download_patterns",
+            "",
+            "",
+            &[
+                "rm -f $(TMPDIR)/dosdp/*.yaml.1 || true",
+                "if [ -s $(PATTERNDIR)/dosdp-patterns/external.txt ]; then \
+                 wget -i $(PATTERNDIR)/dosdp-patterns/external.txt --backups=1 -P $(TMPDIR)/dosdp; fi",
+                "rm -f $(TMPDIR)/dosdp/*.yaml.1 || true",
+            ],
+            g,
+        );
+        b.rule(
+            "$(PATTERNDIR)/dospd-patterns/%.yml",
+            "download_patterns",
+            "",
+            &["if cmp -s $(TMPDIR)/dosdp-$*.yml $@ ; then echo \"DOSDP templates identical.\"; \
+               else echo \"DOSDP templates different, updating.\" && cp $(TMPDIR)/dosdp-$*.yml $@; fi"],
+            g,
+        );
+    }
 
     for (dir, v, options) in &pipelines {
         // One `generate` writes every module of the pipeline.
@@ -2587,9 +3456,12 @@ fn patterns(b: &mut Build, c: &Config) {
                 &format!(
                     "$(DOSDPT) docs {options} --catalog=$(CATALOG) --ontology=$< \
                      --infile=$(PATTERNDIR)/data/{dir} --template=$(PATTERNDIR)/dosdp-patterns \
-                     --batch-patterns=\"$(DOSDP_PATTERN_NAMES_{v})\" \
-                     --outfile=$(DOCSDIR)/patterns/{dir}{}",
-                    c.data_location(dir)
+                     --batch-patterns=\"$(DOSDP_PATTERN_NAMES_{v})\"{}",
+                    if since_1_7 {
+                        format!("{} --outfile=$(DOCSDIR)/patterns/{dir}", c.data_location(dir))
+                    } else {
+                        format!(" --outfile=$(DOCSDIR)/patterns/{dir}{}", c.data_location(dir))
+                    }
                 ),
             ],
             g,
@@ -2601,7 +3473,14 @@ fn patterns(b: &mut Build, c: &Config) {
             &format!("$(PATTERNDIR)/data/{dir}/%.txt"),
             &format!("$(PATTERNDIR)/dosdp-patterns/%.yaml $(PATTERNDIR)/data/{dir}/%.tsv"),
             "",
-            &["$(DOSDPT) terms --infile=$(word 2, $^) --template=$< --obo-prefixes=true --outfile=$@"],
+            &[&if since_1_7 {
+                format!(
+                    "$(DOSDPT) terms --infile=$(PATTERNDIR)/data/{dir}/$*.tsv --template $< \
+                     --obo-prefixes=true --outfile=$@"
+                )
+            } else {
+                "$(DOSDPT) terms --infile=$(word 2, $^) --template=$< --obo-prefixes=true --outfile=$@".to_string()
+            }],
             g,
         );
     }
@@ -2611,10 +3490,15 @@ fn patterns(b: &mut Build, c: &Config) {
             &format!("{} $(ALL_PATTERN_FILES)", m.ontology),
             "",
             &[&format!(
-                "$(DOSDPT) query --ontology=$< --catalog=$(CATALOG) --reasoner=elk {} \
+                "$(DOSDPT) query {} \
                  --batch-patterns=\"$(ALL_PATTERN_NAMES)\" --template=\"$(PATTERNDIR)/dosdp-patterns\" \
                  --outfile=\"$(PATTERNDIR)/data/{}/\"",
-                m.dosdp_options, m.id
+                if since_1_7 {
+                    format!("{} --ontology=$< --catalog=$(CATALOG) --reasoner=elk", m.dosdp_options)
+                } else {
+                    format!("--ontology=$< --catalog=$(CATALOG) --reasoner=elk {}", m.dosdp_options)
+                },
+                m.id
             )],
             g,
         );
@@ -2652,13 +3536,74 @@ fn patterns(b: &mut Build, c: &Config) {
         each("OWL").trim_end(),
         "",
         &[&format!(
-            "if {any_names} && [ $(PAT) = true ]; then $(ROBOT) merge $(addprefix -i , $^) \
+            "if {any_names}{}; then $(ROBOT) merge $(addprefix -i , $^) \
              annotate --ontology-iri $(ONTBASE)/patterns/definitions.owl \
              --version-iri $(ONTBASE)/releases/$(TODAY)/patterns/definitions.owl \
-             --annotation owl:versionInfo $(VERSION) -o definitions.ofn && mv definitions.ofn $@; fi"
+             --annotation owl:versionInfo $(VERSION) {} ; fi",
+            if since_1_7 { "" } else { " && [ $(PAT) = true ]" },
+            if since_1_7 { "convert --format ofn --output $@" } else { "-o definitions.ofn && mv definitions.ofn $@" }
         )],
         g,
     );
+}
+
+/// The check that every pattern is one, made once and again when one changes.
+fn pattern_checks(b: &mut Build, c: &Config, g: &[&str]) {
+    let (checked, folder) = if c.is_1_7() {
+        b.m.phony.insert("dosdp_validation".to_string());
+        ("$(TMPDIR)/stamp-pattern-schema-checks", "$(PATTERNDIR)/dosdp-patterns")
+    } else {
+        ("$(TMPDIR)/pattern_schema_checks", "$(PATTERNDIR)/dosdp-patterns/")
+    };
+    let check = format!("$(PATTERN_TESTER) {folder}");
+    let recipe: &[&str] = if c.is_1_7() { &[&check, "touch $@"] } else { &[&format!("{check} && touch $@")] };
+    b.rule(checked, "$(ALL_PATTERN_FILES)", "$(TMPDIR)", recipe, g);
+    b.m.phony.insert("pattern_schema_checks".to_string());
+    b.rule("pattern_schema_checks dosdp_validation", checked, "", &[], g);
+}
+
+/// The patterns a repository takes from elsewhere in the `odk-1.7` build, listed
+/// in `external.txt`: each fetched where the server has another than the one
+/// here, and put in its place with `update_patterns` or where a build makes the
+/// pattern.
+fn fetched_patterns(b: &mut Build) {
+    let g = &["PAT"];
+    b.phony(
+        "download_patterns",
+        "",
+        "$(TMPDIR)",
+        &[
+            "mkdir -p $(TMPDIR)/dosdp",
+            "@status=0 ; \
+             for url in $(EXTERNAL_PATTERN_URLS) ; do \
+             odk-helper download --output $(TMPDIR)/dosdp/$${url##*/} \
+             --reference $(PATTERNDIR)/dosdp-patterns/$${url##*/} \
+             $$url || status=1 ; \
+             done ; \
+             if [ $$status -ne 0 ]; then \
+             rm -f $(TMPDIR)/dosdp/*.info ; \
+             fi ; \
+             exit $$status",
+        ],
+        g,
+    );
+    b.phony(
+        "update_patterns",
+        "download_patterns",
+        "",
+        &["@for f in $$(find $(TMPDIR) -type f -path '$(TMPDIR)/dosdp/*.yaml') ; do \
+           cp $$f $(PATTERNDIR)/dosdp-patterns ; done"],
+        g,
+    );
+    if b.switch_within("PAT", "MIR") {
+        b.rule(
+            "$(PATTERNDIR)/dosdp-patterns/%.yaml",
+            "download_patterns",
+            "",
+            &["@if [ -f $(TMPDIR)/dosdp/$*.yaml ]; then cp $(TMPDIR)/dosdp/$*.yaml $@ ; fi"],
+            &["PAT", "MIR"],
+        );
+    }
 }
 
 /// Translations of the ontology's labels and definitions: each language's table
@@ -2676,6 +3621,7 @@ fn translations(b: &mut Build, c: &Config) {
             _ => "IAO:0000115 rdfs:label".to_string(),
         };
         b.var("TRANSLATE_PREDICATES", predicates);
+        let since_1_7 = c.is_1_7();
         for t in g.languages() {
             let id = t.id.as_str();
             let table = format!("$(TRANSLATIONSDIR)/{id}.babelon.tsv");
@@ -2694,7 +3640,16 @@ fn translations(b: &mut Build, c: &Config) {
                 }
             }
             let mut recipe: Vec<String> = Vec::new();
-            if t.auto_translate {
+            if t.auto_translate && since_1_7 {
+                recipe.push(
+                    "@if [ -z \"$(OPENAI_API_KEY)\" ] ; then \
+                     echo \"ERROR: OPENAI_API_KEY must be set as as part of the make command,\" ; \
+                     echo \"       e.g. sh run.sh make OPENAI_API_KEY=\\\"sk-123\\\" my_command.\" ; \
+                     false ; \
+                     fi"
+                        .to_string(),
+                );
+            } else if t.auto_translate {
                 recipe.push(
                     "@if [ -z \"$(OPENAI_API_KEY)\" ]; then echo \"OPENAI_API_KEY must be set as as part of the make command, \
                      e.g. sh run.sh make OPENAI_API_KEY=\\\"sk-123\\\" my_command\" && exit 1; fi"
@@ -2711,8 +3666,20 @@ fn translations(b: &mut Build, c: &Config) {
                 t.language, t.include_not_translated, t.update_translation_status, t.drop_unknown_columns
             ));
             if t.auto_translate {
-                recipe.push("echo \"Warning: By default, the toolkit employs LLM-mediated translations using the OpenAI API. This default may change at any time\"".into());
-                recipe.push("echo \"Warning: Never store API keys or other secrets in Makefiles or scripts you have in version control.\"".into());
+                let warnings: &[&str] = if since_1_7 {
+                    &[
+                        "@echo \"Warning: By default, the toolkit employs LLM-mediated translations\"",
+                        "@echo \"         using the OpenAI API. This default may change at any time.\"",
+                        "@echo \"Warning: Never store API keys or other secrets in Makefiles or\"",
+                        "@echo \"         scripts you have in version control.\"",
+                    ]
+                } else {
+                    &[
+                        "echo \"Warning: By default, the toolkit employs LLM-mediated translations using the OpenAI API. This default may change at any time\"",
+                        "echo \"Warning: Never store API keys or other secrets in Makefiles or scripts you have in version control.\"",
+                    ]
+                };
+                recipe.extend(warnings.iter().map(|line| line.to_string()));
                 recipe.push(format!(
                     "export OPENAI_API_KEY=\"$(OPENAI_API_KEY)\" && \
                      $(BABELONPY) translate $(TRANSLATIONSDIR)/{id}-not-translated.babelon.tsv -o $(TRANSLATIONSDIR)/{id}-translated.babelon.tsv"
@@ -2731,11 +3698,13 @@ fn translations(b: &mut Build, c: &Config) {
             );
         }
     }
+    let since_1_7 = c.is_1_7();
+    let format = if since_1_7 { "ofn" } else { "owl" };
     let stamp = |what: &str| {
         format!(
             "annotate --ontology-iri $(ONTBASE)/translations/$*.{what}.owl \
              -V $(ONTBASE)/releases/$(VERSION)/translations/$*.{what}.owl \
-             --annotation owl:versionInfo $(VERSION) convert -f owl --output $@"
+             --annotation owl:versionInfo $(VERSION) convert -f {format} --output $@"
         )
     };
     b.rule(
@@ -2746,17 +3715,34 @@ fn translations(b: &mut Build, c: &Config) {
         &[],
     );
     b.precious("$(TRANSLATIONSDIR)/%.synonyms.owl");
-    b.rule(
-        "$(TRANSLATIONSDIR)/%.babelon.owl",
-        "$(TRANSLATIONSDIR)/%-preprocessed.babelon.tsv",
-        "",
-        &[
-            "$(BABELONPY) convert $< --output-format owl -o $@.tmp",
-            &format!("$(ROBOT) merge -i $@.tmp {}", stamp("babelon")),
-            "@rm $@.tmp",
-        ],
-        &[],
-    );
+    if since_1_7 {
+        b.rule(
+            "$(TMPDIR)/%.babelon.owl",
+            "$(TRANSLATIONSDIR)/%-preprocessed.babelon.tsv",
+            "$(TMPDIR)",
+            &["$(BABELONPY) convert $< --output-format owl -o $@"],
+            &[],
+        );
+        b.rule(
+            "$(TRANSLATIONSDIR)/%.babelon.owl",
+            "$(TMPDIR)/%.babelon.owl",
+            "",
+            &[&format!("$(ROBOT) merge -i $< {}", stamp("babelon"))],
+            &[],
+        );
+    } else {
+        b.rule(
+            "$(TRANSLATIONSDIR)/%.babelon.owl",
+            "$(TRANSLATIONSDIR)/%-preprocessed.babelon.tsv",
+            "",
+            &[
+                "$(BABELONPY) convert $< --output-format owl -o $@.tmp",
+                &format!("$(ROBOT) merge -i $@.tmp {}", stamp("babelon")),
+                "@rm $@.tmp",
+            ],
+            &[],
+        );
+    }
     b.precious("$(TRANSLATIONSDIR)/%.babelon.owl");
     b.rule(
         "$(TRANSLATIONSDIR)/$(ONT)-all.babelon.tsv",
@@ -2779,16 +3765,27 @@ fn mappings(b: &mut Build, c: &Config) {
     if !c.use_mappings {
         return;
     }
+    let since_1_7 = c.is_1_7();
+    if since_1_7 {
+        b.m.phony.extend(["validate_mappings".to_string(), "normalize_mappings".to_string()]);
+    }
     b.rule(
-        "validate-sssom-%",
+        if since_1_7 { "check-sssom-%" } else { "validate-sssom-%" },
         "",
         "",
         &[
             "tsvalid $(MAPPINGDIR)/$*.sssom.tsv --comment \"#\"",
-            "sssom validate $(MAPPINGDIR)/$*.sssom.tsv",
+            if since_1_7 {
+                "$(MAPPING_TESTER) $(MAPPINGDIR)/$*.sssom.tsv"
+            } else {
+                "sssom validate $(MAPPINGDIR)/$*.sssom.tsv"
+            },
         ],
         &[],
     );
+    if since_1_7 {
+        b.rule("validate-sssom-%", "", "", &["sssom-cli --no-stdout $(MAPPINGDIR)/$*.sssom.tsv"], &[]);
+    }
     b.rule(
         "validate_mappings",
         "",
@@ -2830,10 +3827,17 @@ fn mappings(b: &mut Build, c: &Config) {
                     &set,
                     &graph,
                     "",
-                    &[&format!(
-                        "sssom parse $< -I obographs-json {} -o $@",
-                        p.sssom_tool_options.as_deref().unwrap_or_default()
-                    )],
+                    &[&if since_1_7 {
+                        format!(
+                            "$(SSSOMPY) parse $< --input-format obographs-json {} --output $@",
+                            p.sssom_tool_options.as_deref().unwrap_or_default()
+                        )
+                    } else {
+                        format!(
+                            "sssom parse $< -I obographs-json {} -o $@",
+                            p.sssom_tool_options.as_deref().unwrap_or_default()
+                        )
+                    }],
                     &[],
                 );
             }
@@ -2854,6 +3858,29 @@ fn mappings(b: &mut Build, c: &Config) {
                     .map(|s| format!("$(MAPPINGDIR)/{s}.sssom.tsv"))
                     .collect();
                 b.rule(&set, &sources.join(" "), "", &["sssom-cli --output $@ $^"], &[]);
+            }
+            "mirror" if since_1_7 => {
+                if b.switch("MIR") {
+                    let download = format!("download-sssom-{id}");
+                    let fetched = format!("$(TMPDIR)/{download}.sssom.tsv");
+                    b.phony(
+                        &download,
+                        "",
+                        "$(TMPDIR)",
+                        &[&format!(
+                            "odk-helper download --output {fetched} --reference {set} {}",
+                            p.mirror_from.as_deref().unwrap_or("None")
+                        )],
+                        &["MIR"],
+                    );
+                    b.rule(
+                        &set,
+                        &download,
+                        "",
+                        &[&format!("@if [ -f {fetched} ]; then cp {fetched} $@ ; fi")],
+                        &["MIR"],
+                    );
+                }
             }
             "mirror" => {
                 if b.switch("MIR") {
@@ -2876,10 +3903,46 @@ fn mappings(b: &mut Build, c: &Config) {
     }
 }
 
+/// The bridges: each an ontology of the axioms its rules make of mapping sets.
+fn bridges(b: &mut Build, c: &Config) {
+    let Some(products) = c.bridges() else { return };
+    b.phony("all_bridges", "$(BRIDGE_FILES)", "", &[], &[]);
+    for p in products {
+        let id = p.id.as_str();
+        let target = format!("$(BRIDGEDIR)/{id}.owl");
+        if p.bridge_type == "custom" {
+            let recipe = must_be_overridden(&format!("{id} as a custom bridge"), "targets");
+            let lines: Vec<&str> = recipe.iter().map(String::as_str).collect();
+            b.rule(&target, "", "", &lines, &[]);
+            continue;
+        }
+        let rules = format!("$(SCRIPTSDIR)/bridge-{}.sssomt", p.ruleset);
+        let sets: Vec<String> =
+            p.sources.iter().flatten().map(|s| format!("$(MAPPINGDIR)/{s}.sssom.tsv")).collect();
+        let args: String = sets.iter().map(|s| format!("--sssom {s} ")).collect();
+        b.rule(
+            &target,
+            &format!("{rules} {}", sets.join(" ")),
+            "$(BRIDGEDIR)",
+            &[&format!(
+                "$(ROBOT) sssom:inject {args}--ruleset {rules} --create \
+                 annotate --ontology-iri $(ONTBASE)/bridges/{id}.owl \
+                 --version-iri $(ONTBASE)/releases/$(VERSION)/bridges/{id}.owl \
+                 --annotation owl:versionInfo $(VERSION) \
+                 convert --format ofn --output $@"
+            )],
+            &[],
+        );
+    }
+}
+
 /// A subset is the slice of the release tagged with it, in every export format
 /// and as a table of its classes.
 fn subsets(b: &mut Build, c: &Config) {
-    let has = |f: &str| c.export_formats.iter().any(|x| x == f);
+    if c.is_1_7() && c.subset_group.is_none() {
+        return;
+    }
+    let has = |f: &str| c.exports(f);
     b.rule(
         "$(SUBSETDIR)/%.tsv",
         "$(SUBSETDIR)/%.owl",
@@ -2923,7 +3986,8 @@ fn subsets(b: &mut Build, c: &Config) {
 fn artefacts(b: &mut Build, c: &Config) {
     let id = c.id.as_str();
     let uribase = c.uribase.as_str();
-    let has = |f: &str| c.export_formats.iter().any(|x| x == f);
+    let since_1_7 = c.is_1_7();
+    let has = |f: &str| c.exports(f);
     let obo = "$(ROBOT) convert --input $< --check false -f obo $(OBO_FORMAT_OPTIONS) -o $@";
     let export = |iri_base: &str, format: &str| {
         format!(
@@ -2957,7 +4021,8 @@ fn artefacts(b: &mut Build, c: &Config) {
         let context = if c.use_context { " $(CONTEXT_FILE_CSV)" } else { "" };
         let prefixes = if c.use_context { " -P $(CONTEXT_FILE_CSV)" } else { "" };
         if c.use_context {
-            b.rule("$(CONTEXT_FILE_CSV)", "$(CONTEXT_FILE)", "$(TMPDIR)", &["context2csv < $< > $@"], &[]);
+            let table = if since_1_7 { "@odk-helper context2csv $< > $@" } else { "context2csv < $< > $@" };
+            b.rule("$(CONTEXT_FILE_CSV)", "$(CONTEXT_FILE)", "$(TMPDIR)", &[table], &[]);
         }
         b.rule(
             "%.db",
@@ -2979,7 +4044,10 @@ fn artefacts(b: &mut Build, c: &Config) {
         "$(ONT).owl",
         &primary,
         "",
-        &["$(ROBOT) annotate --input $< --ontology-iri $(URIBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) convert -o $@"],
+        &[&format!(
+            "$(ROBOT) annotate --input $< --ontology-iri $(URIBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) {}",
+            if since_1_7 { "--output $@" } else { "convert -o $@" }
+        )],
         &[],
     );
     if has("obo") {
@@ -2990,8 +4058,18 @@ fn artefacts(b: &mut Build, c: &Config) {
             b.rule(&format!("$(ONT).{format}"), "$(ONT).owl", "", &[&export("$(URIBASE)", format)], &[]);
         }
     }
+    // In the `odk-1.7` build any product is gzipped, by one rule for each format
+    // written so; where OWL is the only format there is no such rule.
+    if since_1_7 && c.export_names() != ["owl"] {
+        for format in &c.export_formats {
+            if format.endings().iter().any(|ending| ending.ends_with(".gz")) {
+                let format = format.name();
+                b.rule(&format!("%.{format}.gz"), &format!("%.{format}"), "", &["gzip -c $< > $@"], &[]);
+            }
+        }
+    }
     if c.gzip_main {
-        let mut zipped: Vec<&str> = c.export_formats.iter().map(String::as_str).collect();
+        let mut zipped = c.export_names();
         if !has("owl") {
             zipped.push("owl");
         }
@@ -3013,26 +4091,33 @@ fn artefacts(b: &mut Build, c: &Config) {
     // How an artefact starts: the edit file with what it imports, either as it
     // declares its imports or as the configuration lists them…
     // The components are merged whether or not there are any: with none the list
-    // is empty and the merge adds nothing.
-    let merge_components = "merge $(patsubst %, -i %, $(OTHER_SRC)) ";
+    // is empty and the merge adds nothing. The `odk-1.7` build merges them, and
+    // the modules, where the configuration has a word of them.
+    let has_components = !since_1_7 || c.use_dosdps || c.components.is_some();
+    let has_imports = !since_1_7 || c.import_group.is_some();
+    let merge_each = |files: &str| match since_1_7 {
+        true => format!(" merge $(foreach file, $({files}), --input $(file))"),
+        false => format!(" merge $(patsubst %, -i %, $({files}))"),
+    };
+    let remove = "$(ROBOT) remove --input $< --select imports --trim false";
+    let merge_components = if has_components { merge_each("OTHER_SRC") } else { String::new() };
+    // A blank ends each in the `odk-1.6` build but the list of modules.
+    let blank = if since_1_7 { "" } else { " " };
     let open = if c.use_edit_file_imports {
         let defined_by = c
             .import_group
             .as_ref()
             .is_some_and(|g| !g.use_base_merging && g.annotate_defined_by);
-        format!(
-            "$(ROBOT) merge --input $< {}",
-            if defined_by { "--annotate-defined-by true" } else { "" }
-        )
+        match defined_by {
+            true => "$(ROBOT) merge --input $< --annotate-defined-by true".to_string(),
+            false => format!("$(ROBOT) merge --input $<{blank}"),
+        }
     } else {
-        format!(
-            "$(ROBOT) remove --input $< --select imports --trim false {merge_components}\
-             merge $(patsubst %, -i %, $(IMPORT_FILES))"
-        )
+        let merge_imports = if has_imports { merge_each("IMPORT_FILES") } else { String::new() };
+        format!("{remove}{merge_components}{merge_imports}")
     };
     // …or without its imports at all.
-    let open_base =
-        format!("$(ROBOT) remove --input $< --select imports --trim false {merge_components}");
+    let open_base = format!("{remove}{merge_components}{blank}");
     b.var("ROBOT_RELEASE_IMPORT_MODE", open.as_str());
     b.var("ROBOT_RELEASE_IMPORT_MODE_BASE", open_base.as_str());
 
@@ -3067,7 +4152,17 @@ fn artefacts(b: &mut Build, c: &Config) {
     let close = format!(
         "$(SHARED_ROBOT_COMMANDS) annotate --ontology-iri $(ONTBASE)/$@ $(ANNOTATE_ONTOLOGY_VERSION) {date}--output $@"
     );
-    let sources = "$(EDIT_PREPROCESSED) $(OTHER_SRC)";
+    // What an artefact is made from: the edit file, the seeds it is cut against,
+    // the components, the modules. The `odk-1.6` build has the components ahead
+    // of the seeds.
+    let made_from = |seeds: &str| {
+        let components = if has_components { " $(OTHER_SRC)" } else { "" };
+        match since_1_7 {
+            true => format!("$(EDIT_PREPROCESSED){seeds}{components}"),
+            false => format!("$(EDIT_PREPROCESSED){components}{seeds}"),
+        }
+    };
+    let modules = if has_imports { " $(IMPORT_FILES)" } else { "" };
     let reasoned = c.release_use_reasoner;
 
     // Nothing that belongs to another ontology.
@@ -3076,7 +4171,7 @@ fn artefacts(b: &mut Build, c: &Config) {
         let reduced = if reasoned { reduce } else { "" };
         b.rule(
             "$(ONT)-base.owl",
-            &format!("{sources} $(IMPORT_FILES)"),
+            &format!("{}{modules}", made_from("")),
             "",
             &[&format!(
                 "$(ROBOT_RELEASE_IMPORT_MODE) {classify}relax $(RELAX_OPTIONS) {reduced} \
@@ -3093,7 +4188,7 @@ fn artefacts(b: &mut Build, c: &Config) {
     if c.makes("baselite") {
         b.rule(
             "$(ONT)-baselite.owl",
-            sources,
+            &made_from(""),
             "",
             &[&format!("$(ROBOT_RELEASE_IMPORT_MODE_BASE) {close}")],
             &[],
@@ -3103,7 +4198,7 @@ fn artefacts(b: &mut Build, c: &Config) {
     if c.makes("full") {
         b.rule(
             "$(ONT)-full.owl",
-            &format!("{sources} $(IMPORT_FILES)"),
+            &format!("{}{modules}", made_from("")),
             "",
             &[&format!(
                 "$(ROBOT_RELEASE_IMPORT_MODE) {} {materialize}relax $(RELAX_OPTIONS) {reduce} {close}",
@@ -3116,7 +4211,7 @@ fn artefacts(b: &mut Build, c: &Config) {
     if c.makes("non-classified") {
         b.rule(
             "$(ONT)-non-classified.owl",
-            &format!("{sources} $(IMPORT_FILES)"),
+            &format!("{}{modules}", made_from("")),
             "",
             &[&format!("$(ROBOT_RELEASE_IMPORT_MODE) {close}")],
             &[],
@@ -3129,7 +4224,7 @@ fn artefacts(b: &mut Build, c: &Config) {
         let reduced = if reasoned { reduce } else { "" };
         b.rule(
             "$(ONT)-simple.owl",
-            &format!("{sources} $(SIMPLESEED) $(IMPORT_FILES)"),
+            &format!("{}{modules}", made_from(" $(SIMPLESEED)")),
             "",
             &[&format!(
                 "$(ROBOT_RELEASE_IMPORT_MODE) {classify} relax $(RELAX_OPTIONS) \
@@ -3147,7 +4242,9 @@ fn artefacts(b: &mut Build, c: &Config) {
         let reduced = if reasoned { reduce } else { "" };
         b.rule(
             "$(ONT)-simple-non-classified.owl",
-            &format!("{sources} $(SIMPLESEED) $(IMPORT_FILES)"),
+            // It takes nothing from the modules, though the `odk-1.6` build has
+            // them made first.
+            &format!("{}{}", made_from(" $(SIMPLESEED)"), if since_1_7 { "" } else { modules }),
             "",
             &[&format!(
                 "$(ROBOT_RELEASE_IMPORT_MODE_BASE) remove --axioms equivalent {reduced} \
@@ -3171,7 +4268,7 @@ fn artefacts(b: &mut Build, c: &Config) {
         let classify = if reasoned { reason(true) } else { String::new() };
         b.rule(
             "$(ONT)-basic.owl",
-            &format!("{sources} $(SIMPLESEED) $(KEEPRELATIONS) $(IMPORT_FILES)"),
+            &format!("{}{modules}", made_from(" $(SIMPLESEED) $(KEEPRELATIONS)")),
             "",
             &[&format!(
                 "$(ROBOT_RELEASE_IMPORT_MODE) {classify} relax $(RELAX_OPTIONS) \
@@ -3186,6 +4283,13 @@ fn artefacts(b: &mut Build, c: &Config) {
     }
     // An artefact the repository builds itself.
     for a in c.release_artefacts.iter().filter_map(|a| a.strip_prefix("custom-")) {
+        if since_1_7 {
+            let stated = format!("@echo \"       this artefact {}\"", super::makefile::stated_under("targets"));
+            let recipe =
+                ["@echo \"ERROR: You have configured a custom release artefact ($@);\"", &stated, "@false"];
+            b.rule(&format!("{a}.owl"), "", "", &recipe, &[]);
+            continue;
+        }
         b.rule(
             &format!("{a}.owl"),
             "",
@@ -3202,7 +4306,33 @@ fn artefacts(b: &mut Build, c: &Config) {
 
 /// Commands for the people editing the ontology rather than for the release.
 fn utilities(b: &mut Build, c: &Config) {
-    b.rule(
+    let since_1_7 = c.is_1_7();
+    // Some of them are not said to name no file in the `odk-1.6` build.
+    let command = if since_1_7 { Build::phony } else { Build::rule };
+    if since_1_7 {
+        // The packages the repository's own scripts need, where it lists any.
+        b.phony(
+            "install_python_dependencies",
+            "$(wildcard config/python-packages.txt)",
+            "",
+            &["@if [ -n \"$<\" ]; then python3 -m pip install --quiet --requirement $< ; fi"],
+            &[],
+        );
+        b.phony(
+            "apply_patches",
+            "",
+            "",
+            &[&format!(
+                "@if [ -d $(PATCHESDIR) ]; then \
+                 odk-helper apply-patches --catalog $(CATALOG) {}--format {} $(SRC) $(PATCHESDIR) ; fi",
+                if c.use_context { "--context $(CONTEXT_FILE) " } else { "" },
+                if c.edit_format == "owl" { "ofn" } else { c.edit_format.as_str() }
+            )],
+            &[],
+        );
+    }
+    command(
+        b,
         "explain_unsat",
         "$(EDIT_PREPROCESSED)",
         "",
@@ -3211,51 +4341,69 @@ fn utilities(b: &mut Build, c: &Config) {
     );
     // Rewriting the edit file in its own serialization, so a diff shows only what
     // an editor changed.
-    if c.edit_format.contains("obo") {
+    if if since_1_7 { c.edit_format == "obo" } else { c.edit_format.contains("obo") } {
+        let (written, source) =
+            if since_1_7 { ("$(TMPDIR)/normalized-$<", "$<") } else { ("$(TMPDIR)/NORM.tmp.obo", "$(SRC)") };
         b.phony(
             "normalize_obo_src",
             "$(SRC)",
             "",
-            &["$(ROBOT) repair -i $< --merge-axiom-annotations true \
-               convert -o $(TMPDIR)/NORM.tmp.obo && mv $(TMPDIR)/NORM.tmp.obo $(SRC)"],
+            &[&format!(
+                "$(ROBOT) repair -i $< --merge-axiom-annotations true \
+                 convert -o {written} && mv {written} {source}"
+            )],
             &[],
         );
     }
     let format = if c.edit_format == "obo" { "obo --check false" } else { "ofn" };
+    let written = if since_1_7 { "$(TMPDIR)/normalized-$<" } else { "$(TMPDIR)/normalise" };
     b.phony(
         "normalize_src",
         "$(SRC)",
         "",
-        &[&format!("$(ROBOT) convert -i $< -f {format} -o $(TMPDIR)/normalise && mv $(TMPDIR)/normalise $<")],
+        &[&format!("$(ROBOT) convert -i $< -f {format} -o {written} && mv {written} $<")],
         &[],
     );
     if c.documentation.is_some() {
-        b.rule("update_docs", "", "", &["mkdocs gh-deploy --config-file ../../mkdocs.yaml"], &[]);
+        command(b, "update_docs", "", "", &["mkdocs gh-deploy --config-file ../../mkdocs.yaml"], &[]);
     }
     // The extended prefix map, for a repository's own rules to name as
     // `$(EXTENDED_PREFIX_MAP)`.
-    b.rule("$(EXTENDED_PREFIX_MAP)", "/tools/obo.epm.json", "", &["cp $< $@"], &[]);
-    b.rule(
+    let map = if since_1_7 { "$(ODK_RESOURCES_DIR)/obo.epm.json" } else { "/tools/obo.epm.json" };
+    b.rule("$(EXTENDED_PREFIX_MAP)", map, "", &["cp $< $@"], &[]);
+    command(
+        b,
         "validate-tsv",
         "$(TSV)",
         "$(TMPDIR)",
-        &["for FILE in $< ; do \
-           tsvalid $$FILE > $(TMPDIR)/validate.txt; \
-           if [ -s $(TMPDIR)/validate.txt ]; then cat $(TMPDIR)/validate.txt && exit 1; fi ; \
-           done"],
+        &[if since_1_7 {
+            "for FILE in $< ; do \
+             tsvalid $$FILE > $(TMPDIR)/validate-tsv.txt ; \
+             [ ! -s $(TMPDIR)/validate-tsv.txt ] || (cat $(TMPDIR)/validate-tsv.txt ; false) ; \
+             done"
+        } else {
+            "for FILE in $< ; do \
+             tsvalid $$FILE > $(TMPDIR)/validate.txt; \
+             if [ -s $(TMPDIR)/validate.txt ]; then cat $(TMPDIR)/validate.txt && exit 1; fi ; \
+             done"
+        }],
         &[],
     );
-    b.rule("validate-all-tsv", "$(ALL_TSV_FILES)", "", &["$(MAKE) validate-tsv TSV=\"$^\""], &[]);
+    if !since_1_7 || c.use_dosdps {
+        command(b, "validate-all-tsv", "$(ALL_TSV_FILES)", "", &["$(MAKE) validate-tsv TSV=\"$^\""], &[]);
+    }
     let mut clean: Vec<&str> = Vec::new();
     if c.use_dosdps {
         clean.push("$(MAKE) pattern_clean");
     }
-    clean.push(
-        "for dir in $(MIRRORDIR) $(TMPDIR) $(UPDATEREPODIR) ; do \
+    let folders = if since_1_7 { "$(MIRRORDIR) $(TMPDIR)" } else { "$(MIRRORDIR) $(TMPDIR) $(UPDATEREPODIR)" };
+    let empty = format!(
+        "for dir in {folders} ; do \
          reldir=$$(realpath --relative-to=$$(pwd) $$dir) ; \
          case $$reldir in .*|\"\") ;; *) rm -rf $$reldir/* ;; esac \
-         done",
+         done"
     );
+    clean.push(&empty);
     clean.push("rm -f $(CLEANFILES)");
     b.phony("clean", "", "", &clean, &[]);
 }

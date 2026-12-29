@@ -16,7 +16,7 @@ const SUBCOMMANDS: &[&str] = &[
     "rename", "expand", "collapse", "unmerge", "diff", "explain", "validate-profile", "reduce",
     "mireot", "rdfxml-to-json", "python",
     // owlmake's own names for the commands a recipe may also spell `odk:<name>`.
-    "normalize", "subset", "check-align",
+    "normalize", "subset", "check-align", "extract-orcids",
 ];
 
 /// Commands that read their own inputs and write an output that is not the
@@ -1414,9 +1414,10 @@ impl PrefixOptions {
 /// them, so a line that gives one runs as the line it is, in a process of its own.
 const OF_A_PROCESS: [&str; 3] = ["--strict", "--input-format", "--xml-entities"];
 
-/// The steps of the chain of commands `toks`, and whether it has an option
-/// [`OF_A_PROCESS`] that the plan does not state. `--strict` and `--xml-entities`
-/// in `$(ROBOT)` are the plan's own ([`crate::plan::Plan::strict`]).
+/// The steps of the chain of commands `toks`, and whether it runs as the line it is: it
+/// has an option [`OF_A_PROCESS`] that the plan does not state, or opens an IRI by no
+/// catalog. `--strict` and `--xml-entities` in `$(ROBOT)` are the plan's own
+/// ([`crate::plan::Plan::strict`]).
 fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Skip the launcher prefix: drop tokens until the first subcommand…
     let mut i = launcher_len(toks, robot_prefix);
@@ -1583,6 +1584,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
         let own = named(["--catalog", "--catalog"]);
+        // An IRI is found by the catalog the line names, and where it names none it is
+        // fetched, and so is what its document imports: the plan's catalog and the one
+        // beside a file are for a line that names the first and an input that is a file.
+        // Such a line runs as it is written.
+        of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
         let own_document = opened_by(own.clone());
         if first_command {
             chain_catalog = own_document.clone();
@@ -1978,6 +1984,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 add_source: switch("--add-source", true, false).unwrap_or(false),
             })
         }
+        // It reads the ontology it is given and hands on another, which the commands
+        // after it work on.
+        "extract-orcids" => Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() },
         "merge-equivalent-sets" => Step::Op(Op::MergeEquivalentSets {
             iri_priority: all2("-s", "--iri-priority"),
             label_priority: all2("-l", "--label-priority"),
@@ -3792,7 +3801,7 @@ mod tests {
             ("if [ -f f ]; then robot convert -i a.owl -o x.owl; fi", &["a.owl"][..]),
             ("if [ -f f ]; then echo no; else robot convert -i a.owl -o x.owl; fi", &["a.owl"]),
             ("if [ -f f ]; then robot convert -i a.owl -o t.owl; robot merge -i t.owl -i b.owl -o x.owl; fi", &["a.owl", "t.owl"]),
-            ("if [ -f f ]; then robot convert -I http://example.org/a.owl -o x.owl; fi", &["http://example.org/a.owl"]),
+            ("if [ -f f ]; then robot --catalog c.xml convert -I http://example.org/a.owl -o x.owl; fi", &["http://example.org/a.owl"]),
             ("if [ -f f ]; then robot convert -i a.owl -o x.owl || true; fi", &["a.owl"]),
             ("robot convert -i a.owl -o x.owl || touch x.owl", &["a.owl"]),
             ("robot convert -i a.owl -o t.owl && robot convert -i t.owl -o x.owl || touch x.owl", &["a.owl", "t.owl"]),
@@ -4328,7 +4337,7 @@ mod tests {
             "{steps:?}"
         );
         let steps = parse_command(
-            "robot merge -i a.owl -I http://example.org/b.owl -d true -a true --annotate-derived-from false -o y.owl",
+            "robot --catalog c.xml merge -i a.owl -I http://example.org/b.owl -d true -a true --annotate-derived-from false -o y.owl",
             "robot",
         );
         assert!(
@@ -4716,6 +4725,27 @@ mod tests {
         assert_eq!(stated("robot merge -i a.owl reduce --catalog c.xml -o out.owl"), None);
     }
 
+    /// An IRI that a command opens is found by the catalog the line names, ahead of the
+    /// command or as its own. A line that names none runs as it is written, and one that
+    /// opens files alone does not, nor one whose command is handed an ontology and reads no
+    /// `--input-iri`.
+    #[test]
+    fn a_line_that_opens_an_iri_by_no_catalog_runs_as_it_is_written() {
+        for (line, launcher, as_written) in [
+            ("robot convert -I http://x.org/a.owl -o y.owl", "robot --catalog c.xml", true),
+            ("robot merge -i a.owl --input-iri http://x.org/b.owl -o y.owl", "robot --catalog c.xml", true),
+            ("robot relax -i a.owl unmerge -I http://x.org/b.owl -o y.owl", "robot --catalog c.xml", true),
+            ("robot --catalog c.xml convert -I http://x.org/a.owl -o y.owl", "robot --catalog c.xml", false),
+            ("robot --catalog c.xml merge -i a.owl -I http://x.org/b.owl -o y.owl", "robot", false),
+            ("robot convert --catalog d.xml -I http://x.org/a.owl -o y.owl", "robot --catalog c.xml", false),
+            ("robot convert -i a.owl -o y.owl", "robot --catalog c.xml", false),
+            ("robot relax -i a.owl reduce -I http://x.org/b.owl -o y.owl", "robot --catalog c.xml", false),
+        ] {
+            let steps = parse_command(line, launcher);
+            assert_eq!(matches!(&steps[..], [Step::Shell { command, .. }] if command == line), as_written, "{line}: {steps:?}");
+        }
+    }
+
     /// `unmerge` subtracts each ontology it is given, one step for each, and
     /// takes every `--input` before every `--input-iri`. When it opens the
     /// chain, its first input is the ontology the chain opens with, and the
@@ -4731,9 +4761,9 @@ mod tests {
             ("robot unmerge -i a.owl -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
             ("robot unmerge -i a.owl -i a.owl -o out.owl", &[Some("a.owl")]),
             ("robot unmerge -i a.owl -o out.owl", &[None]),
-            ("robot unmerge -i a.owl -I http://x.org/b.owl -o out.owl", &[Some("http://x.org/b.owl")]),
+            ("robot --catalog c.xml unmerge -i a.owl -I http://x.org/b.owl -o out.owl", &[Some("http://x.org/b.owl")]),
             ("robot merge -i a.owl unmerge -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
-            ("robot merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
+            ("robot --catalog c.xml merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
         ] {
             let steps = parse_command(line, "robot");
             let found: Vec<Option<String>> = steps

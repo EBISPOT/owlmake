@@ -32,7 +32,9 @@ pub struct BannerDoc {
     pub iri: Option<String>,
     pub version: Option<String>,
     pub labels: DocLabels,
-    /// The IRIs it imports.
+    /// The IRI it was imported under, where it was read as an import.
+    pub imported_as: Option<String>,
+    /// The IRIs it imports, in the order [`Model::imports`] gives them.
     pub imports: Vec<String>,
     /// The syntax it was read in ([`Model::syntax`]).
     pub syntax: Option<crate::io::Format>,
@@ -271,11 +273,107 @@ pub struct ImportsClosure {
     /// document that names only what it labels itself, as those of a release
     /// `ontology-release-runner` writes do.
     pub labels: Vec<BannerDoc>,
-    /// The rules it lends, each with the identity of the ontology whose copy it
-    /// is ([`identity_key`]). Imported ontologies may state one rule with its
-    /// atoms in different orders ([`crate::identity`]); the copy lent is that of
-    /// the first of them in the order of their identities.
-    pub(crate) rules: std::collections::HashMap<AnnotatedComponent<RcStr>, Vec<u16>>,
+}
+
+/// The axioms the ontologies a model imports lend it, each with which of them the copy
+/// is of. Several may state one axiom, and state it in different ways: a rule with its
+/// atoms in another order, a label as `"x"` and as `"x"^^xsd:string`
+/// ([`crate::identity`]). The copy lent is that of the first of them in the order of
+/// their identities ([`identity_key`]), which decides where the axiom is written among
+/// others.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lent {
+    /// Each axiom, by the place of its ontology in `ontologies`, or by none
+    /// ([`Lent::NO_COPY`]).
+    axioms: std::collections::HashMap<AnnotatedComponent<RcStr>, u32>,
+    ontologies: Vec<Vec<u16>>,
+}
+
+impl Lent {
+    /// What stands for the ontology of an axiom that is no copy of one an ontology
+    /// states.
+    const NO_COPY: u32 = u32::MAX;
+
+    pub fn contains(&self, ac: &AnnotatedComponent<RcStr>) -> bool {
+        self.axioms.contains_key(ac)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.axioms.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &AnnotatedComponent<RcStr>> {
+        self.axioms.keys()
+    }
+
+    /// The axioms of each ontology, in the order of their identities, and then those that
+    /// are no copy of one an ontology states.
+    pub(crate) fn of_each(&self) -> impl Iterator<Item = Vec<&AnnotatedComponent<RcStr>>> {
+        let mut order: Vec<usize> = (0..self.ontologies.len()).collect();
+        order.sort_by_key(|&ontology| &self.ontologies[ontology]);
+        let mut place = vec![0; order.len()];
+        for (at, ontology) in order.into_iter().enumerate() {
+            place[ontology] = at;
+        }
+        let mut each = vec![Vec::new(); place.len() + 1];
+        for (ac, of) in &self.axioms {
+            each[place.get(*of as usize).copied().unwrap_or(place.len())].push(ac);
+        }
+        each.into_iter()
+    }
+
+    /// Have `ac` lent as an axiom that is no copy of one an ontology states.
+    pub fn insert(&mut self, ac: AnnotatedComponent<RcStr>) {
+        self.axioms.entry(ac).or_insert(Self::NO_COPY);
+    }
+
+    pub fn remove(&mut self, ac: &AnnotatedComponent<RcStr>) -> bool {
+        self.axioms.remove(ac).is_some()
+    }
+
+    pub fn clear(&mut self) {
+        *self = Lent::default();
+    }
+
+    /// The ontology of `identity`, to lend axioms of.
+    pub(crate) fn ontology(&mut self, identity: Vec<u16>) -> u32 {
+        self.ontologies.push(identity);
+        self.ontologies.len() as u32 - 1
+    }
+
+    /// Have `ac` lent as `ontology` states it.
+    pub(crate) fn lend(&mut self, ac: AnnotatedComponent<RcStr>, ontology: u32) {
+        self.axioms.insert(ac, ontology);
+    }
+
+    /// Whether `ac` is lent as an ontology states it that comes after `ontology`.
+    pub(crate) fn is_of_one_after(&self, ac: &AnnotatedComponent<RcStr>, ontology: u32) -> bool {
+        let of = self.axioms.get(ac).and_then(|of| self.ontologies.get(*of as usize));
+        of.is_some_and(|of| self.ontologies[ontology as usize] < *of)
+    }
+
+    /// Have each axiom stated as `state` states it.
+    pub(crate) fn restate(&mut self, state: impl Fn(&AnnotatedComponent<RcStr>) -> AnnotatedComponent<RcStr>) {
+        self.axioms = self.axioms.drain().map(|(ac, of)| (state(&ac), of)).collect();
+    }
+}
+
+impl IntoIterator for Lent {
+    type Item = AnnotatedComponent<RcStr>;
+    type IntoIter = std::collections::hash_map::IntoKeys<AnnotatedComponent<RcStr>, u32>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.axioms.into_keys()
+    }
+}
+
+impl<'l> IntoIterator for &'l Lent {
+    type Item = &'l AnnotatedComponent<RcStr>;
+    type IntoIter = std::collections::hash_map::Keys<'l, AnnotatedComponent<RcStr>, u32>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.axioms.keys()
+    }
 }
 
 impl ImportsClosure {
@@ -378,6 +476,8 @@ pub struct Model {
     /// was made. Every other mention is a reading of its own, and so is one a
     /// later command makes.
     pub read_from: Option<ReadFrom>,
+    /// How this ontology came to be open.
+    pub opened: Opened,
     /// The default namespace an RDF/XML document declared as it was read.
     pub declared_default: Option<String>,
     /// The base of the OWL/XML document this was read from: its `xml:base` as
@@ -444,7 +544,7 @@ pub struct Model {
     /// `merge`, `extract`, `subset` — says so with
     /// [`Model::detach_import_closure`], and then what came from an import is its
     /// own content and is written.
-    pub imported_components: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+    pub imported_components: Lent,
     /// The components an import states and the root asserts as well. They are the
     /// root's, and once the root drops one the closure still holds it.
     pub also_imported: std::collections::HashSet<AnnotatedComponent<RcStr>>,
@@ -454,10 +554,9 @@ pub struct Model {
     pub imports_apart: Option<ImportsApart>,
     /// What the commands before have done to the ontologies this one imports.
     pub imports_changed: ImportsChanged,
-    /// The assertions of a label that a rename has given an entity. The entity's set
-    /// of assertions has them behind those it held before
-    /// ([`crate::io::entities::held_labels`]).
-    pub labels_renamed: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+    /// The labels the ontology has come to have since it was opened. An entity's set of
+    /// assertions has them behind the ones it had ([`crate::io::entities::held_labels`]).
+    pub labels_since: LabelsSince,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
@@ -485,6 +584,10 @@ pub struct Model {
     /// when the order is unknown. It orders the `Import` components and is no
     /// record of them: an IRI here that no component holds is not written.
     pub import_order: Vec<String>,
+    /// The IRIs the document this was read from names its imports by, in the order it
+    /// names them, which [`Model::imports`] gives them in. It is no record of what the
+    /// ontology imports: an IRI here that no component holds is not imported.
+    pub imports_named: Vec<String>,
     /// `idspace:` declarations to emit in OBO output — the non-builtin prefixes
     /// (`prefix`, `namespace`) of the source document's prefix map, listed whether
     /// or not any id is shortened with them. Populated from the raw document at read
@@ -686,6 +789,91 @@ pub enum ReadFrom {
     Iri(String),
 }
 
+/// The labels an ontology has come to have, each with when.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LabelsSince {
+    /// The number of axioms in each set it has been given, where that is known.
+    given: Vec<Option<usize>>,
+    /// How many ontologies those sets were of.
+    of: usize,
+    /// Each assertion of a label, by how many sets, and ontologies, there had been when it
+    /// came.
+    came: std::collections::HashMap<AnnotatedComponent<RcStr>, (usize, usize)>,
+}
+
+impl LabelsSince {
+    /// When `label` came.
+    pub(crate) fn came(&self, label: &AnnotatedComponent<RcStr>) -> Came {
+        let (time, of) = self.came.get(label).copied().unwrap_or_default();
+        Came { time, among: time.checked_sub(1).and_then(|set| self.given[set]), of }
+    }
+}
+
+/// When an ontology came to have an assertion. Those of one set of axioms come in the
+/// order the set holds them, and of those it holds in one place the ones of the ontology
+/// put into it first are ahead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Came {
+    /// 0 for one it had from the first, and then 1 for each set of axioms it was given.
+    pub time: usize,
+    /// The number of axioms in the set it came in, where that is known.
+    pub among: Option<usize>,
+    /// Which ontology of those the sets are of it is from.
+    pub of: usize,
+}
+
+/// How an ontology came to be open, as a comparison says of the ontology the command
+/// before it hands on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Opened {
+    /// Where its document was read from, or the IRI of one a command made. None where
+    /// that is no name to give: a template's ontology has none.
+    pub from: Option<ReadFrom>,
+    /// The number in what it is called where it has no IRI, `Anonymous-N`.
+    pub unnamed: u32,
+    /// How many such names were given by then, to it and to what was opened before it.
+    pub named: u32,
+    /// Whether those of its imports are among them.
+    pub imports_named: bool,
+    /// How many times an ontology was read back from what an update wrote.
+    pub read_back: u32,
+}
+
+impl Opened {
+    /// One more document is read, from `from`: `model`.
+    pub(crate) fn read(&mut self, from: ReadFrom, model: &Model) {
+        use crate::cmd::diff::ids_read;
+        self.unnamed = self.named + 2 + ids_read(model.syntax, true);
+        self.named += 3 + ids_read(model.syntax, crate::build::model_ontology_id(model).0.is_none());
+        self.from = Some(from);
+    }
+
+    /// The documents of its imports are read with it: `imports`, each by its syntax and
+    /// whether it is of an ontology without an IRI.
+    pub(crate) fn read_imports(&mut self, imports: impl Iterator<Item = (Option<crate::io::Format>, bool)>) {
+        if !std::mem::replace(&mut self.imports_named, true) {
+            let named = |(syntax, unnamed)| 2 + crate::cmd::diff::ids_read(syntax, unnamed);
+            self.named += imports.map(named).sum::<u32>();
+        }
+    }
+
+    /// The ontology is read back from what an update wrote.
+    pub(crate) fn read_back(&mut self) {
+        self.unnamed = self.named + 2;
+        self.named += 3;
+        self.imports_named = false;
+        self.read_back += 1;
+        self.from = Some(ReadFrom::Iri(format!("inputstream:ontology{}", self.read_back)));
+    }
+
+    /// A command makes a new ontology, `iri`.
+    fn make(&mut self, iri: Option<String>) {
+        self.unnamed = self.named;
+        self.named += 1;
+        self.from = iri.map(ReadFrom::Iri);
+    }
+}
+
 impl Model {
     /// Start another command of a chain on this model: what `convert` was told
     /// of the OBO document it writes holds for that document only.
@@ -710,6 +898,7 @@ impl Model {
             banner_docs: Vec::new(),
             unopened: false,
             read_from: None,
+            opened: Default::default(),
             declared_default: None,
             document_base: None,
             default_namespace: None,
@@ -724,12 +913,13 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
-            labels_renamed: Default::default(),
+            labels_since: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
+            imports_named: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
             rdf_prefixes: Vec::new(),
@@ -776,6 +966,7 @@ impl Model {
             banner_docs: Vec::new(),
             unopened: false,
             read_from: None,
+            opened: Default::default(),
             declared_default: None,
             document_base: None,
             default_namespace: None,
@@ -790,12 +981,13 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
-            labels_renamed: Default::default(),
+            labels_since: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
+            imports_named: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
             rdf_prefixes: Vec::new(),
@@ -829,6 +1021,7 @@ impl Model {
     pub fn carry_meta_from(&mut self, other: &Model) {
         self.banner_labels = other.banner_labels.clone();
         self.banner_docs = other.banner_docs.clone();
+        self.opened = other.opened.clone();
         self.syntax = other.syntax;
         self.declared_default = other.declared_default.clone();
         self.document_base = other.document_base.clone();
@@ -842,12 +1035,13 @@ impl Model {
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
         self.imports_changed = other.imports_changed.clone();
-        self.labels_renamed = other.labels_renamed.clone();
+        self.labels_since = other.labels_since.clone();
         self.imports_from = other.imports_from.clone();
         self.imports_unread = other.imports_unread;
         self.owl_shared_owners = other.owl_shared_owners.clone();
         self.one_target = other.one_target.clone();
         self.import_order = other.import_order.clone();
+        self.imports_named = other.imports_named.clone();
         self.idspaces = other.idspaces.clone();
         self.rdf_prefixes = other.rdf_prefixes.clone();
         self.built_prefixes = other.built_prefixes.clone();
@@ -923,14 +1117,50 @@ impl Model {
         self.imports_closure = Some(ImportsClosure::default());
     }
 
-    /// The IRIs of the ontologies this one imports.
+    /// The ontology is given a set of axioms, of `among` where their number is known, and
+    /// what it [comes to have](Model::has_come_to_have) from here on is of that set.
+    pub(crate) fn is_given_axioms(&mut self, among: Option<usize>) {
+        self.labels_since.given.push(among);
+    }
+
+    /// The ontology has come to have `axioms`, some of which may be labels, from one
+    /// ontology whose axioms are in the set it was given last.
+    pub(crate) fn has_come_to_have<'a>(&mut self, axioms: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>) {
+        let since = &mut self.labels_since;
+        since.of += 1;
+        let labels = axioms.filter(|ac| crate::io::entities::label_subject(ac).is_some());
+        since.came.extend(labels.map(|ac| (ac.clone(), (since.given.len(), since.of))));
+    }
+
+    /// This ontology was read from `from`, unless it is one that a step of a build hands
+    /// on in a file, which says how that came to be open.
+    pub(crate) fn opened_from(&mut self, from: ReadFrom) {
+        if self.opened == Opened::default() {
+            let mut opened = Opened::default();
+            opened.read(from, self);
+            self.opened = opened;
+        }
+    }
+
+    /// This ontology is a new one, which a command has made.
+    pub(crate) fn made_anew(&mut self) {
+        let (iri, _) = crate::build::model_ontology_id(self);
+        self.opened.make(iri);
+    }
+
+    /// The IRIs of the ontologies this one imports, in the order its document names them
+    /// ([`Model::imports_named`]), and any it has come to import since after those, by
+    /// their IRIs.
     pub fn imports(&self) -> Vec<String> {
         use horned_owl::model::Component;
         let iri = |ac: &AnnotatedComponent<RcStr>| match &ac.component {
             Component::Import(i) => Some(i.0.to_string()),
             _ => None,
         };
-        self.ont.iter().filter_map(iri).collect()
+        let mut imports: Vec<String> = self.ont.iter().filter_map(iri).collect();
+        let named = |iri: &String| self.imports_named.iter().position(|named| named == iri).unwrap_or(usize::MAX);
+        imports.sort_by_cached_key(|iri| (named(iri), iri.clone()));
+        imports
     }
 
     /// Whether this ontology has a closure although it says it imports nothing

@@ -161,9 +161,20 @@ pub struct OwlmakeSpec {
     /// such a file, because nothing would read it.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub use_builtin_rules: bool,
+    /// The standard build this file is written against: `odk-1.7`, the build ODK
+    /// 1.7 generates for a configuration, or `odk-1.6`, the one ODK 1.6 and 1.6.1
+    /// generate, which is what a file that states none has. It decides the
+    /// options there are and the rules they resolve to, and nothing else: what
+    /// the artefacts are written like is [`Self::emulate_odk_version`]'s.
+    ///
+    /// Refused in a file that says `use_builtin_rules: false`, which has no
+    /// standard build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "crate::odk::builtin::StandardBuild")]
+    pub standard_build: Option<crate::odk::builtin::StandardBuild>,
     /// The ODK release whose output this build emulates, e.g. `"1.6.1"`: the
-    /// bytes its artefacts carry, not the rules that build them. The standard
-    /// build is owlmake's own whatever this says.
+    /// bytes its artefacts carry, not the rules that build them, which are those
+    /// of the [`Self::standard_build`] whatever this says.
     ///
     /// A release settles more than a tool version does — the OBO extended prefix
     /// map is baked into the image, and the two releases' maps differ by 388
@@ -2364,6 +2375,7 @@ impl OwlmakeSpec {
             // copy; the loader validates against the built-in schema regardless.
             schema: None,
             use_builtin_rules: false,
+            standard_build: None,
             default_targets: Some(plan.default_targets.clone()),
             default_target_cases: plan.default_target_cases.iter().map(GoalCaseSpec::from_case).collect(),
             stops: plan.stops.iter().map(StopSpec::from_case).collect(),
@@ -2688,6 +2700,15 @@ impl OwlmakeSpec {
         }
         plan.name_switches();
     }
+}
+
+/// The groups of `plan` a target is of, by name: the switches it exists under.
+fn groups_of(plan: &Plan, target: &str) -> Vec<String> {
+    plan.refresh_groups
+        .iter()
+        .filter(|g| !g.flag.is_empty() && g.targets.iter().any(|t| t == target))
+        .map(|g| g.name.clone())
+        .collect()
 }
 
 /// The tool generation an emulated release implies, or the current one where no
@@ -5420,6 +5441,13 @@ impl OwlmakeSpec {
                  when a build starts: nothing would read `version`. State one of them"
             );
         }
+        if let Some(build) = self.standard_build.filter(|_| !self.use_builtin_rules) {
+            bail!(
+                "`standard_build: {}` names a standard build, and this file does not use its rules \
+                 (`use_builtin_rules: false`): nothing would read it",
+                build.name()
+            );
+        }
         for key in self.options.keys() {
             if let Some(reason) = crate::odk::builtin::tool_only_reason(key) {
                 bail!("`{key}` sets {reason}; leave it out");
@@ -5785,13 +5813,7 @@ impl OwlmakeSpec {
             .collect();
         let base_artefacts: std::collections::HashSet<&str> =
             base.artefacts.iter().map(|a| a.target.as_str()).collect();
-        let switches = |target: &str| -> Vec<String> {
-            mine.refresh_groups
-                .iter()
-                .filter(|g| !g.flag.is_empty() && g.targets.iter().any(|t| t == target))
-                .map(|g| g.name.clone())
-                .collect()
-        };
+        let switches = |target: &str| groups_of(mine, target);
         let targets = mine
             .prerequisites
             .iter()
@@ -6080,6 +6102,28 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
             .map(format_version);
+    }
+
+    /// State each target `mine` has that `resolved`, the plan this file resolves to,
+    /// has otherwise, though the file says nothing of it. What the file states
+    /// beside a standard target can make it another: `components/x.owl`, stated
+    /// for a pattern rule of the repository's own, names the stamp it needs, and a
+    /// file a rule names is no intermediate. Returns whether there was any.
+    pub fn state_what_came_out_otherwise(&mut self, mine: &Plan, resolved: &Plan) -> bool {
+        let spelled = |t: &ArtefactPlan| serde_json::to_value(ArtefactSpec::from_plan(t)).ok();
+        let there: std::collections::HashMap<&str, &ArtefactPlan> =
+            resolved.prerequisites.iter().chain(&resolved.artefacts).map(|t| (t.target.as_str(), t)).collect();
+        let is_stated = |name: &str| self.targets.iter().any(|t| t.target == name);
+        let otherwise: Vec<ArtefactSpec> = mine
+            .prerequisites
+            .iter()
+            .filter(|t| !is_stated(&t.target))
+            .filter(|t| there.get(t.target.as_str()).is_some_and(|had| spelled(had) != spelled(t)))
+            .map(|t| ArtefactSpec { when: groups_of(mine, &t.target), ..ArtefactSpec::from_plan(t) })
+            .collect();
+        let any = !otherwise.is_empty();
+        self.targets.extend(otherwise);
+        any
     }
 
     /// State in this file, which is `whole` without the switches its targets
@@ -7869,6 +7913,10 @@ mod format_floor_tests {
         // A parameter may say what lines add to the value a run's environment gives it
         // (`added`). An older build refuses the key, so the floor stays.
         //
+        // A file may name the standard build it is written against (`standard_build`), and
+        // state the options only that one has. An older build refuses the key that names
+        // it, so the floor stays.
+        //
         // `merge-equivalent-sets` states its options under the names the command
         // has for them, `iri_priority` for `set_prefix` and the rest, with
         // `comment_priority`, `preserve` and `reasoner` among them. 0.5.0 ignores
@@ -7938,7 +7986,7 @@ mod format_floor_tests {
         // does with the file it writes itself, which says nothing of the second. As for
         // `netrc`, the floor stays, and the release that ships it is the version to raise it
         // to.
-        const PLAN_SCHEMA_DIGEST: &str = "f7ad098788a2c2f8";
+        const PLAN_SCHEMA_DIGEST: &str = "2cf9aa1a36d060db";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

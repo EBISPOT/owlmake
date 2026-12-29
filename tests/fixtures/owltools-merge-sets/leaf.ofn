@@ -1,0 +1,10 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/leaf.owl>
+Declaration(Class(:AA_1))
+Declaration(Class(:BB_1))
+Declaration(Class(:BB_2))
+EquivalentClasses(:AA_1 :BB_1)
+AnnotationAssertion(rdfs:label :BB_1 "bb one")
+AnnotationAssertion(:IAO_0000115 :BB_2 "Defines bb two.")
+)

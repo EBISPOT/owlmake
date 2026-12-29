@@ -1,0 +1,6 @@
+Ontology(<http://example.org/labelled.owl>
+Import(<http://example.org/labels-c.owl>)
+Import(<http://example.org/labels-d.owl>)
+Import(<http://example.org/labels-b.owl>)
+Import(<http://example.org/labels-a.owl>)
+)

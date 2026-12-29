@@ -54,8 +54,7 @@ impl Definable {
             saturate_parallel(
                 &ax,
                 n_classes,
-                &builder.reflexive,
-                &builder.eff_range,
+                &builder.asked_about(),
                 &builder.top_roles,
                 &individuals,
                 workers,
@@ -64,7 +63,9 @@ impl Definable {
             let shared = Shared::new(n_classes);
             let mut agenda = Vec::new();
             let mut push = |m| agenda.push(m);
-            seed_contexts(&ax, 0..n_classes as CId, &builder.reflexive, &builder.eff_range, &mut push);
+            for c in builder.asked_about() {
+                open_context(&ax, c, &mut push);
+            }
             seed_universal_role(&ax, &builder.top_roles, &individuals, &mut push);
             saturate_shared(&ax, &shared, agenda, &mut ());
             shared
@@ -119,13 +120,9 @@ impl Definable {
             indexed.push(self.index_form(form, before.concepts, &mut added));
             self.conclude(form, before.concepts, &mut agenda);
         }
-        seed_contexts(
-            &self.ax,
-            before.concepts as CId..concepts as CId,
-            &self.builder.reflexive,
-            &self.builder.eff_range,
-            &mut |m| agenda.push(m),
-        );
+        for &c in &self.classified.named[before.named..] {
+            open_context(&self.ax, c, &mut |m| agenda.push(m));
+        }
         saturate_shared(&self.ax, &self.shared, agenda, &mut added);
         self.lend_subsumers();
         Defined { ontology: self, before, indexed, added }
@@ -492,12 +489,16 @@ mod tests {
         fn expression(&mut self, depth: u64) -> CE<RcStr> {
             match self.n.below(if depth == 0 { 3 } else { 8 }) {
                 0..=2 => self.class(),
-                7 => CE::ObjectHasSelf(self.role()),
+                7 if self.n.below(2) == 0 => CE::ObjectHasSelf(self.role()),
+                7 => CE::ObjectUnionOf(vec![self.class(), self.expression(depth - 1)]),
                 3..=5 => {
                     let ope = self.role();
                     CE::ObjectSomeValuesFrom { ope, bce: Box::new(self.expression(depth - 1)) }
                 }
-                _ => CE::ObjectIntersectionOf(vec![self.expression(depth - 1), self.expression(depth - 1)]),
+                _ => {
+                    let members = 2 + self.n.below(3);
+                    CE::ObjectIntersectionOf((0..members).map(|_| self.expression(depth - 1)).collect())
+                }
             }
         }
 
@@ -552,6 +553,79 @@ mod tests {
             let linked = answers(&Reasoner::classify_linked(&model), "urn:c0");
             assert_eq!(answers(&Reasoner::classify(&model), "urn:c0"), linked, "seed {seed}");
         }
+    }
+
+    /// `model` normalized, with its indexes.
+    fn normalized(model: &Model) -> (Builder, Axioms) {
+        let mut builder = Reasoner::normalize(model, &[], None, crate::time::Instant::now(), false);
+        builder.inline_passthrough_conjunctions(false);
+        let ax = builder.index(Links::Read(&[]));
+        (builder, ax)
+    }
+
+    /// The classification of `builder`'s ontology that `shared` holds saturated.
+    fn read_off(mut builder: Builder, shared: Shared) -> Reasoner {
+        let s = shared.s.into_iter().map(UnsafeCell::into_inner).collect();
+        builder.classified(State { s, ..State::default() }, false)
+    }
+
+    /// Over many small ontologies: the hierarchy is the same whether the subsumers
+    /// of every concept are found or those of the named ones and of what they lead
+    /// to, one worker at a time or several at once.
+    #[test]
+    fn contexts_opened_as_they_are_reached_leave_the_hierarchy_as_it_is() {
+        let _unions = eliminate_unions(false);
+        let mut left_closed = 0;
+        for seed in 0..4000 {
+            let (model, _) = ontology(seed);
+            let (builder, ax) = normalized(&model);
+            let individuals: Vec<CId> = builder.individuals.iter().copied().collect();
+            let concepts = builder.class_iri.len();
+            let shared = Shared::new(concepts);
+            let mut agenda = Vec::new();
+            (0..concepts as CId).for_each(|c| open_context(&ax, c, &mut |m| agenda.push(m)));
+            seed_universal_role(&ax, &builder.top_roles, &individuals, &mut |m| agenda.push(m));
+            saturate_shared(&ax, &shared, agenda, &mut ());
+            let whole = answers(&read_off(builder, shared), "urn:c0");
+
+            let classified = Reasoner::classify(&model);
+            left_closed += classified.state.s.iter().filter(|s| s.is_empty()).count();
+            assert_eq!(answers(&classified, "urn:c0"), whole, "seed {seed}");
+            let mut definable = Definable::of(&model, []);
+            definable.lend_subsumers();
+            assert_eq!(answers(&definable.classified, "urn:c0"), whole, "seed {seed}, to be defined over");
+            if seed % 400 == 0 {
+                let (builder, ax) = normalized(&model);
+                let shared =
+                    saturate_parallel(&ax, concepts, &builder.asked_about(), &builder.top_roles, &individuals, 3);
+                assert_eq!(answers(&read_off(builder, shared), "urn:c0"), whole, "seed {seed}, three workers");
+            }
+        }
+        assert!(left_closed > 4000, "{left_closed} contexts were never opened");
+    }
+
+    /// Conjunctions that start alike share the concept of what they start with: a
+    /// class that is a `q` and an `m` holds one concept of the two, however many
+    /// definitions are of a `q` and an `m` and something else.
+    #[test]
+    fn definitions_that_start_alike_share_a_concept() {
+        let b: Build<RcStr> = Build::new_rc();
+        let class = |iri: String| CE::Class(b.class(iri));
+        let start = || vec![class("urn:q".into()), class("urn:m".into())];
+        let mut model = Model::new();
+        model.ont.insert(SubClassOf { sub: class("urn:c".into()), sup: CE::ObjectIntersectionOf(start()) });
+        for i in 0..50 {
+            let of_its_own = CE::ObjectSomeValuesFrom {
+                ope: OPE::ObjectProperty(b.object_property("urn:r")),
+                bce: Box::new(class(format!("urn:x{i}"))),
+            };
+            let definition = CE::ObjectIntersectionOf(start().into_iter().chain([of_its_own]).collect());
+            model.ont.insert(EquivalentClasses(vec![class(format!("urn:d{i}")), definition]));
+        }
+        let r = Reasoner::classify(&model);
+        let subsumers = &r.state.s[r.iri_to_cid["urn:c"] as usize];
+        let unnamed = subsumers.iter().filter(|&&d| !r.is_named[d as usize]).count();
+        assert_eq!(unnamed, 1, "of {} subsumers", subsumers.len());
     }
 
     /// Over many small ontologies: each definition answers as a classification

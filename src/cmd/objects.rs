@@ -1672,13 +1672,6 @@ pub fn signature_object_properties(model: &Model, imports: bool) -> HashSet<Stri
     named_in_signature(model, imports, |kind| kind == Kind::ObjectProperty)
 }
 
-/// The classes that an axiom of the ontology or its imports, other than a
-/// declaration, names.
-pub fn classes_in_axioms(model: &Model) -> HashSet<String> {
-    let axioms = model.ont.iter().filter(|ac| crate::io::entities::declaration(&ac.component).is_none());
-    named_in(model, axioms, |kind| kind == Kind::Class)
-}
-
 /// The IRIs [`signature_entity_iris`] gives of the entities of the kinds `of`.
 fn named_in_signature(model: &Model, imports: bool, of: fn(Kind) -> bool) -> HashSet<String> {
     let own = |ac: &&AnnotatedComponent<RcStr>| imports || !model.imported_components.contains(*ac);

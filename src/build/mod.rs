@@ -4517,13 +4517,6 @@ fn cut_import_module(
     out: &Path,
 ) -> Result<()> {
     use crate::plan::step::{Op, Step};
-    let mut model = crate::io::load(src_path)?;
-
-    // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
-    // `<…/GOCHE_*>`). The module's steps read the source without them.
-    model = drop_excluded(model, plan)?;
-    model.read_from = Some(crate::model::ReadFrom::File(src_path.to_path_buf()));
-
     // The commands whose output the module's steps take run now, and the files
     // they refer to are read, the mirror being there to read.
     let captured = steps_with_captures(repo, &imp.output, &imp.steps, &mut Default::default())?;
@@ -4532,8 +4525,15 @@ fn cut_import_module(
     // come from anywhere else: a step that names none is judged as the command
     // is, which refuses an `extract` without terms.
     let steps: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
+
+    // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
+    // `<…/GOCHE_*>`). The module's steps read the source without them.
+    let mut model = drop_excluded(crate::io::load(src_path)?, plan)?;
+    let read_from = crate::model::ReadFrom::File(src_path.to_path_buf());
+    model.opened_from(read_from.clone());
+    model.read_from = Some(read_from);
     let mut made = Made::Nowhere;
-    model = run_steps(repo, steps, model, catalog, work, Some(&imp.output), true, false, Some(src_path), &mut made)
+    model = run_steps(repo, steps, model, catalog, work, Some(&imp.output), true, false, true, Some(src_path), &mut made)
         .with_context(|| format!("building import {}", imp.id))?;
 
     // The module is written in the format its pipeline converts to; one that
@@ -5417,6 +5417,11 @@ pub(crate) fn is_terminal_command(name: &str, args: &[String]) -> bool {
 /// A step that already names its own `--output` is terminal (`report`, `verify`
 /// and `measure` write a report file, not an ontology): its options are left
 /// exactly as recorded and the model passes through unchanged.
+///
+/// The command reads the ontology into a process of its own. The model is held
+/// beside it only where the command hands none on and a later step goes on from
+/// this one (`kept`).
+#[allow(clippy::too_many_arguments)]
 fn run_cli_robot_step(
     repo: &Repo,
     name: &str,
@@ -5428,6 +5433,8 @@ fn run_cli_robot_step(
     // names it is the rule's own `$<` and is served from memory; one that names
     // anything else is a command line reading its OWN input, and must read it.
     pipeline_input: Option<&Path>,
+    // Whether the model this returns is used after the step.
+    kept: bool,
 ) -> Result<crate::model::Model> {
     // A command that takes no ontology is given none and leaves none: to a make the recipe
     // starts, `-i` says something else. What a make is given are the names of targets,
@@ -5481,7 +5488,8 @@ fn run_cli_robot_step(
     // and one that names nothing is given nothing.
     let threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
     let is_threaded = |tok: &str| match &threaded {
-        None => !unopened,
+        _ if unopened => false,
+        None => true,
         Some(t) => {
             let rel = tok.strip_prefix("src/ontology/").unwrap_or(tok);
             repo.dir.join(rel).canonicalize().ok().as_ref() == Some(t)
@@ -5529,7 +5537,9 @@ fn run_cli_robot_step(
     // file of the ontology names its documents, those with what the steps added among
     // them.
     let named = gained.as_ref().and_then(|gained| gained.stand_in(&mut model));
-    crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
+    if !unopened {
+        crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
+    }
     if let (Some(named), Some(closure)) = (named, &mut model.imports_closure) {
         closure.documents = named;
     }
@@ -5551,8 +5561,9 @@ fn run_cli_robot_step(
 
     // The model the command hands on is captured as its `--output` — except
     // `explain`'s, which saves the ontology it was given: a `convert` after it
-    // writes what it hands on instead.
-    if !terminal {
+    // writes what it hands on instead. Nothing is captured of one whose
+    // justifications no step goes on from.
+    if !terminal && (kept || name != "explain") {
         if name == "explain" {
             argv.push("convert".to_string());
         }
@@ -5560,18 +5571,27 @@ fn run_cli_robot_step(
         argv.push(arg_path(&piped_out));
     }
 
+    let imports_changed = match terminal {
+        true => Default::default(),
+        false => std::mem::take(&mut model.imports_changed),
+    };
+    if !terminal || !kept {
+        let_go(&mut model);
+    }
+
     recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
         .with_context(|| format!("step: robot {name}"))?;
 
-    if terminal || !piped_out.exists() {
+    if terminal || !kept {
         return Ok(model);
     }
-    let mut handed_on = crate::io::load(&piped_out)?;
+    // A command that wrote nothing to go on from leaves the ontology it was given.
+    let mut handed_on = crate::io::load(if piped_out.exists() { &piped_out } else { &piped_in })?;
     crate::cmd::read_outliving_closure(&mut handed_on)?;
     cmd::set_imports_apart(&mut handed_on);
     // The next step that needs the closure is given it anew.
     handed_on.imports_apart = None;
-    handed_on.imports_changed = model.imports_changed;
+    handed_on.imports_changed = imports_changed;
     Ok(handed_on)
 }
 
@@ -5696,6 +5716,73 @@ fn model_read_by(steps: &[Step]) -> bool {
     false
 }
 
+/// Whether `steps` have a use for the model they are handed: one of them reads it
+/// ([`model_read_by`]), or a command among them works on the target, which is the
+/// model until it is written.
+fn model_used_by(repo: &Repo, steps: &[Step], target: Option<&str>) -> bool {
+    let of_this_invocation = steps.iter().take_while(|s| !matches!(s, Step::Boundary { .. }));
+    model_read_by(steps)
+        || target.is_some_and(|t| of_this_invocation.into_iter().any(|s| use_of_target(repo, s, t).needs))
+}
+
+/// Whether the model a step leaves is used after it: by the steps that follow
+/// (`later`), or, where none of them starts a new invocation, by the caller of a
+/// pipeline that uses the model it returns (`by_caller`).
+fn goes_on_from(repo: &Repo, later: &[Step], target: Option<&str>, by_caller: bool) -> bool {
+    model_used_by(repo, later, target)
+        || (by_caller && !later.iter().any(|s| matches!(s, Step::Boundary { .. })))
+}
+
+/// Whether the commands of an invocation read `input`, the file it opens, themselves:
+/// each of `steps`, up to the next invocation, that works on an ontology is a command
+/// that names the file as its own input, and nothing after them goes on from it
+/// (`by_caller`, as in [`goes_on_from`]). The file is then not read here, written again
+/// for the command and read a second time.
+fn read_by_the_commands(repo: &Repo, steps: &[Step], target: Option<&str>, by_caller: bool, input: &Path) -> bool {
+    fn commands_of<'s>(steps: &'s [Step], out: &mut Vec<&'s Step>) {
+        for step in steps {
+            match step {
+                Step::MayFail(list) => commands_of(list, out),
+                step => out.push(step),
+            }
+        }
+    }
+    let next = steps.iter().position(|s| matches!(s, Step::Boundary { .. }));
+    if by_caller && next.is_none() {
+        return false;
+    }
+    let mut commands = Vec::new();
+    commands_of(&steps[..next.unwrap_or(steps.len())], &mut commands);
+    let names_it = |args: &[String]| {
+        let mut inputs = args.windows(2).filter(|two| two[0] == "-i" || two[0] == "--input").map(|two| &two[1]);
+        let (Some(one), None) = (inputs.next(), inputs.next()) else { return false };
+        recipe::same_file(&repo.dir.join(resolve_published_token(repo, one)), input)
+    };
+    let mut reads = false;
+    // Whether a command has handed on an ontology, which is then the target until a
+    // step puts that on disk.
+    let mut in_hand = false;
+    commands.into_iter().all(|step| match step {
+        Step::OwlmakeCli { name, args, .. } if takes_an_ontology(name) => {
+            reads = true;
+            in_hand |= !is_terminal_command(name, args);
+            names_it(args)
+        }
+        step => !model_used_by(repo, std::slice::from_ref(step), target.filter(|_| in_hand)),
+    }) && reads
+}
+
+/// Let go of a model that nothing reads again, and give its memory back: a command
+/// the build starts next reads an ontology into a process of its own, beside what
+/// this one holds.
+fn let_go(model: &mut crate::model::Model) {
+    if model.unopened {
+        return;
+    }
+    drop(std::mem::replace(model, crate::model::Model::unopened()));
+    crate::give_memory_back();
+}
+
 /// Run a file operation from *inside* a model pipeline, as
 /// [`run_shell_step_in_pipeline`] runs a command: one that works on the target
 /// finds it on disk, and a later ontology command that goes on from the model is
@@ -5763,11 +5850,13 @@ fn run_shell_step_in_pipeline(
     // then is a target the command worked on read back: a file whose extension
     // merely looks like an ontology (a `.json` data product) is not parsed as one.
     read_back: bool,
+    // Whether the model this returns is used after the step.
+    kept: bool,
 ) -> Result<crate::model::Model> {
     let mut model = model;
     // A chained command step threads the model rather than touching files.
     if let Step::OwlmakeCli { name, args, environment } = step {
-        return run_cli_robot_step(repo, name, args, environment, model, work, pipeline_input);
+        return run_cli_robot_step(repo, name, args, environment, model, work, pipeline_input, kept);
     }
     // A `test`/`[` command asks whether the target is there; handing it the
     // pipeline's model would answer by writing the file it asks about, and the
@@ -5795,6 +5884,9 @@ fn run_shell_step_in_pipeline(
         write_part_way(repo, &mut model, target, format)?;
     } else if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+    }
+    if !kept {
+        let_go(&mut model);
     }
     if let Err(e) = run_shell_step_of(repo, step, Some(target)) {
         // What was handed to the command is not the target, and left in place it
@@ -5945,6 +6037,9 @@ fn run_steps(
     // a step works on is read back as an ontology only for such a reader (see
     // `run_shell_step_in_pipeline`).
     model_read_after: bool,
+    // Whether the caller uses the model they return at all: goes on from it, or
+    // writes it.
+    model_kept: bool,
     // The file the model handed in was loaded from, if any — see `apply_op`.
     pipeline_input: Option<&Path>,
     // Where the target stands, as the steps before these left it and then as
@@ -5971,11 +6066,20 @@ fn run_steps(
         let later = &steps[step_ix + 1..];
         let closing_write_follows = writes_model_after && target.is_some_and(|t| left_to_the_end(repo, later, t));
         let read_back = model_read_after || model_read_by(later);
+        // What was put at the target is what it stays, whatever ontology is in hand.
+        let in_model = target.filter(|_| *made != Made::Put);
+        let kept = goes_on_from(repo, later, in_model, model_kept);
+        if !kept && !model_used_by(repo, std::slice::from_ref(step), in_model) {
+            let_go(&mut model);
+        }
         match step {
             // A new invocation. It shares nothing with the last but files, so the
             // model it starts from is its OWN `--input` — never what the previous
             // command line happened to leave in memory.
             Step::Boundary { input, catalog: named } => {
+                // Its input may be a file this run is still to make, by whatever
+                // commands that takes.
+                let_go(&mut model);
                 // A new command line is a new run, so its blank nodes number from
                 // the start again.
                 crate::io::reset_anon_counter();
@@ -5989,7 +6093,12 @@ fn run_steps(
                             true => None,
                             false => step_input(repo, first, "invocation input")?,
                         };
-                        model = open_invocation(repo, first, pipe.as_deref(), later, catalog)?;
+                        model = match pipe.as_deref() {
+                            Some(file) if read_by_the_commands(repo, later, target, model_kept, file) => {
+                                crate::model::Model::unopened()
+                            }
+                            file => open_invocation(repo, first, file, later, catalog)?,
+                        };
                     }
                     // An invocation that names no input of its own starts from
                     // nothing; its steps build the model themselves.
@@ -6027,6 +6136,7 @@ fn run_steps(
                     target,
                     closing_write_follows,
                     read_back,
+                    kept,
                     pipe.as_deref(),
                     made,
                 )?;
@@ -6043,7 +6153,7 @@ fn run_steps(
             // so a file the command did not reach is not written. A target it
             // names is then absent, as the recipe allows.
             Step::MayFail(cmd) => {
-                let spare = model.clone();
+                let spare = kept.then(|| model.clone()).unwrap_or_else(crate::model::Model::unopened);
                 model = match run_steps(
                     repo,
                     cmd,
@@ -6053,6 +6163,7 @@ fn run_steps(
                     target,
                     false,
                     read_back,
+                    kept,
                     pipe.as_deref(),
                     made,
                 ) {
@@ -6072,7 +6183,10 @@ fn run_steps(
             // `|| { cat $@ && exit 1; }` re-raises, while a `|| <recovery>` that
             // succeeds means the recipe line succeeded.
             Step::OrElse { steps: list, command, .. } => {
-                let spare = model.clone();
+                let answer = [crate::odk::robot::answering_step(command)];
+                let spare = (kept || model_used_by(repo, &answer, in_model))
+                    .then(|| model.clone())
+                    .unwrap_or_else(crate::model::Model::unopened);
                 model = match run_steps(
                     repo,
                     list,
@@ -6082,6 +6196,7 @@ fn run_steps(
                     target,
                     false,
                     read_back,
+                    kept,
                     pipe.as_deref(),
                     made,
                 ) {
@@ -6094,13 +6209,14 @@ fn run_steps(
                         *made = before;
                         match run_steps(
                             repo,
-                            &[crate::odk::robot::answering_step(command)],
+                            &answer,
                             spare,
                             catalog,
                             work,
                             target,
                             false,
                             read_back,
+                            kept,
                             pipe.as_deref(),
                             made,
                         ) {
@@ -6153,6 +6269,7 @@ fn run_steps(
                     pipeline_input,
                     target.and_then(|t| steps_format(repo, t, steps)),
                     read_back,
+                    kept,
                 )?;
             }
             // A recorded subcommand owlmake cannot run fails by NAME, not as an
@@ -6605,7 +6722,9 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
             // -I`), and it is read here as that command reads one: the IRI's
             // name decides whether what it answers with is a gzip file.
             let mut model = crate::io::load_iri(&imp.source, None)?;
-            model.read_from = Some(crate::model::ReadFrom::Iri(imp.source.clone()));
+            let read_from = crate::model::ReadFrom::Iri(imp.source.clone());
+            model.opened_from(read_from.clone());
+            model.read_from = Some(read_from);
             (model, None)
         }
     };
@@ -6615,7 +6734,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // the model is saved below only where they wrote neither in this run, and
     // where they opened an ontology: those of a branch not taken leave the mirror
     // as it is.
-    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref(), &mut Made::Nowhere)
+    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, true, src.as_deref(), &mut Made::Nowhere)
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
     if !model.unopened && written(&staged) == staged_before && written(dest) == dest_before {
         if let Some(parent) = staged.parent() {
@@ -6653,7 +6772,7 @@ fn run_on_its_own(repo: &Repo, step: &Step, catalog: &BTreeMap<String, PathBuf>,
         Step::File(op) => run_file_op(repo, op),
         Step::MayFail(_) | Step::OrElse { .. } => {
             let none = crate::model::Model::unopened();
-            run_steps(repo, std::slice::from_ref(step), none, catalog, work, None, false, false, None, &mut Made::Nowhere)?;
+            run_steps(repo, std::slice::from_ref(step), none, catalog, work, None, false, false, false, None, &mut Made::Nowhere)?;
             Ok(())
         }
         Step::Refused { message } => bail!("{message}"),
@@ -7598,41 +7717,6 @@ fn run_read_steps(
             || !threads_model
             || step_writes_target(&a.steps, &a.target))
     {
-        let mut model = match &input_path {
-            Some(p) if input_is_ontology && for_a_template => names_for_a_template(repo, catalog, || crate::io::load(p)),
-            Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
-            _ => crate::model::Model::unopened(),
-        };
-        // Same closure-label rule as the artefact path: a functional write
-        // banners each entity with the label it carries ANYWHERE in the closure
-        // (`normalize_src` re-serialises the edit file, whose pattern classes
-        // are labelled only by the imported definitions module). The read spends
-        // no blank-node ids — see the artefact path.
-        if !for_a_template && model.banner_labels.is_empty() && writes_functional_syntax(repo, &a.target, &a.steps) {
-            let mark = crate::io::anon_counter();
-            // The document's identity at write time: the last version IRI a step
-            // of this pipeline sets, if any.
-            let write_version = a.steps.iter().rev().find_map(|s| match s {
-                Step::Op(Op::Annotate(sp))
-                | Step::Partial { op: Op::Annotate(sp), .. } => sp.version_iri.clone(),
-                _ => None,
-            });
-            model.banner_docs = closure_banner_docs(&model, &repo.dir, catalog)?;
-            let mut root = crate::cmd::banner_doc_of(&model, true);
-            root.version = write_version.or(root.version);
-            model.banner_labels = crate::cmd::fold_banner_docs(&model.banner_docs, &root);
-            crate::io::set_anon_counter(mark);
-        }
-        // A file a step writes in functional syntax on the way is bannered from
-        // the same documents.
-        prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
-        // Named the way `Op::Merge` will name it, so `merge -i $<` recognises the
-        // file the model already holds however either side spelled the token.
-        let threaded_from = input_path
-            .as_ref()
-            .filter(|_| input_is_ontology)
-            .and(a.input.as_deref())
-            .and_then(|t| repo.target_file(t));
         // Whether this rule ends by serialising its own model over the target —
         // decided before the steps run, because it is what tells `run_steps` that a
         // command's closing `-o $@` is that write.
@@ -7676,8 +7760,49 @@ fn run_read_steps(
             && !a.side_effect_only
             && !step_writes_target(&a.steps, &a.target)
             && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
+        let mut model = match &input_path {
+            Some(p) if read_by_the_commands(repo, &a.steps, Some(&a.target), writes_model_after, p) => {
+                crate::model::Model::unopened()
+            }
+            Some(p) if input_is_ontology && for_a_template => names_for_a_template(repo, catalog, || crate::io::load(p)),
+            Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
+            _ => crate::model::Model::unopened(),
+        };
+        // Same closure-label rule as the artefact path: a functional write
+        // banners each entity with the label it carries ANYWHERE in the closure
+        // (`normalize_src` re-serialises the edit file, whose pattern classes
+        // are labelled only by the imported definitions module). The read spends
+        // no blank-node ids — see the artefact path.
+        if !for_a_template && model.banner_labels.is_empty() && writes_functional_syntax(repo, &a.target, &a.steps) {
+            let mark = crate::io::anon_counter();
+            // The document's identity at write time: the last version IRI a step
+            // of this pipeline sets, if any.
+            let write_version = a.steps.iter().rev().find_map(|s| match s {
+                Step::Op(Op::Annotate(sp))
+                | Step::Partial { op: Op::Annotate(sp), .. } => sp.version_iri.clone(),
+                _ => None,
+            });
+            model.banner_docs = closure_banner_docs(&model, &repo.dir, catalog)?;
+            let mut root = crate::cmd::banner_doc_of(&model, true);
+            root.version = write_version.or(root.version);
+            model.banner_labels = crate::cmd::fold_banner_docs(&model.banner_docs, &root);
+            crate::io::set_anon_counter(mark);
+        }
+        // A file a step writes in functional syntax on the way is bannered from
+        // the same documents.
+        prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
+        // Named the way `Op::Merge` will name it, so `merge -i $<` recognises the
+        // file the model already holds however either side spelled the token.
+        let threaded_from = input_path
+            .as_ref()
+            .filter(|_| input_is_ontology)
+            .and(a.input.as_deref())
+            .and_then(|t| repo.target_file(t));
         let mut made = Made::at_the_start(a.side_effect_only);
         model.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
+        if let Some(read_from) = model.read_from.clone() {
+            model.opened_from(read_from);
+        }
         let mut model = run_steps(
             repo,
             &a.steps,
@@ -7687,6 +7812,7 @@ fn run_read_steps(
             Some(&a.target),
             writes_model_after,
             false,
+            writes_model_after,
             threaded_from.as_deref(),
             &mut made,
         )
@@ -7705,6 +7831,11 @@ fn run_read_steps(
         }
         return surface_produced(repo, a, out);
     }
+    // Whether the model is written over the target at the end (see below), where
+    // the steps leave it to that write.
+    let no_model_op = !a.steps.is_empty()
+        && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
+    let model_written = !no_model_op && !a.side_effect_only;
     // A *source* op (e.g. `babelon convert`) reads a non-OWL input (`$<` is a
     // TSV) and produces the model itself — so skip the OWL load and start empty.
     let mut threaded_from: Option<PathBuf> = None;
@@ -7717,6 +7848,9 @@ fn run_read_steps(
         let input = resolve_input(repo, a.input.as_deref(), out_dir, work, &a.target)?;
         let mut m = match for_a_template {
             true => names_for_a_template(repo, catalog, || crate::io::load(&input)),
+            false if read_by_the_commands(repo, &a.steps, Some(&a.target), model_written, &input) => {
+                crate::model::Model::unopened()
+            }
             false => crate::io::load(&input)?,
         };
         // A functional document banners each entity with the label it carries
@@ -7752,6 +7886,9 @@ fn run_read_steps(
         prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         threaded_from = a.input.as_deref().and_then(|t| repo.target_file(t)).or(Some(input));
         m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
+        if let Some(read_from) = m.read_from.clone() {
+            m.opened_from(read_from);
+        }
         m
     };
 
@@ -7772,11 +7909,6 @@ fn run_read_steps(
     // $@`, whose whole job is to drop a line the model still holds — serialising
     // the model over it would put `owl-axioms:` straight back.
     let mut made = Made::at_the_start(a.side_effect_only);
-    // Whether the model is written over the target at the end (see below), where
-    // the steps leave it to that write.
-    let no_model_op = !a.steps.is_empty()
-        && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
-    let model_written = !no_model_op && !a.side_effect_only;
     // The catalog the invocation's documents find their imports by, as in
     // `run_steps`.
     let planned = catalog;
@@ -7785,6 +7917,12 @@ fn run_read_steps(
         let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
         let later = &a.steps[ix + 1..];
         let read_back = model_read_by(later);
+        // As in `run_steps`.
+        let in_model = Some(&*a.target).filter(|_| made != Made::Put);
+        let kept = goes_on_from(repo, later, in_model, model_written);
+        if !kept && !model_used_by(repo, std::slice::from_ref(step), in_model) {
+            let_go(&mut model);
+        }
         // Whether the write at the end stands in for this step's own write of
         // the target, as in `run_steps`.
         let closing_write_follows = model_written && left_to_the_end(repo, later, &a.target);
@@ -7795,7 +7933,7 @@ fn run_read_steps(
         let written_here = match step {
             Step::Op(Op::Write { path }) => Some((path, None)),
             Step::Op(Op::Convert { output: Some(path), format, .. }) if !closing_write_follows => {
-                Some((path, format.as_deref().and_then(|f| crate::io::Format::from_name(f).ok())))
+                Some((path, format.as_deref().and_then(|f| crate::io::Format::from_option(f).ok())))
             }
             _ => None,
         }
@@ -7805,7 +7943,7 @@ fn run_read_steps(
                 model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref())?;
             }
             let here = repo.dir.join(&a.target);
-            let format = format.or_else(|| crate::io::Format::from_path(&here).ok());
+            let format = format.or_else(|| crate::io::Format::of_output(&here).ok());
             // The steps after it go on with the model the command wrote, so the
             // write that declares what the document needs takes a copy when one
             // of them reads it.
@@ -7828,6 +7966,7 @@ fn run_read_steps(
             // without this arm the step fell through to the catch-all and failed
             // the target outright.
             Step::Boundary { input, catalog: named } => {
+                let_go(&mut model);
                 crate::io::reset_anon_counter();
                 // The one before is put back first.
                 drop(opened_by.take());
@@ -7839,7 +7978,12 @@ fn run_read_steps(
                             true => None,
                             false => repo.target_file(first),
                         };
-                        model = open_invocation(repo, first, threaded_from.as_deref(), later, catalog)?;
+                        model = match threaded_from.as_deref() {
+                            Some(file) if read_by_the_commands(repo, later, Some(&a.target), model_written, file) => {
+                                crate::model::Model::unopened()
+                            }
+                            file => open_invocation(repo, first, file, later, catalog)?,
+                        };
                     }
                     None => {
                         model = crate::model::Model::unopened();
@@ -7883,6 +8027,7 @@ fn run_read_steps(
                     Some(&a.target),
                     closing_write_follows,
                     read_back,
+                    kept,
                     threaded_from.as_deref(),
                     &mut made,
                 )?;
@@ -7900,6 +8045,7 @@ fn run_read_steps(
                     Some(&a.target),
                     closing_write_follows,
                     read_back,
+                    kept,
                     threaded_from.as_deref(),
                     &mut made,
                 )?;
@@ -7918,6 +8064,7 @@ fn run_read_steps(
                     threaded_from.as_deref(),
                     recipe_format(repo, a),
                     read_back,
+                    kept,
                 )?;
                 made = after(made);
                 continue;
@@ -7994,10 +8141,8 @@ fn save_target(model: &mut crate::model::Model, path: &Path, format: Option<crat
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    match format {
-        Some(f) => crate::io::save_as(model, path, f),
-        None => crate::io::save(model, path),
-    }
+    let format = format.map_or_else(|| crate::io::Format::of_output(path), Ok)?;
+    crate::io::save_as(model, path, format)
 }
 
 /// Write an artefact's target from `model`, as the closing write of its steps:
@@ -8041,7 +8186,7 @@ fn write_artefact(
     // `omo_import.owl`) without a single triple using either — and, since each step
     // re-reads the previous file's prefix map, why every downstream artefact
     // carries them too. The closure's entities are recorded above.
-    let format = recipe_format(repo, a).or_else(|| crate::io::Format::from_path(out).ok());
+    let format = recipe_format(repo, a).or_else(|| crate::io::Format::of_output(out).ok());
     // Same for a recipe with NO PIPELINE OP in it at all — only file operations
     // and shell commands. Those produce the target themselves and leave no model
     // to serialise, so writing one replaces whatever they wrote. A stamped
@@ -8442,7 +8587,7 @@ pub(crate) fn load_closure(
         // ontology of the closure on its own.
         let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
         model.imports_changed.give(&source, &mut imported);
-        let labels = crate::cmd::banner_doc_of(&imported, false);
+        let labels = crate::cmd::banner_doc_of_import(&imported, &source.iri);
         closure.import_sources.push(source.clone());
         closure.banner_docs.push(labels.clone());
         merge_loaded_into(&mut closure, &mut held, &imported);
@@ -8558,7 +8703,7 @@ fn steps_format(repo: &Repo, target: &str, steps: &[Step]) -> Option<crate::io::
             Step::Op(Op::Convert { format: Some(f), output, .. })
                 if output.as_deref().is_none_or(is_built) =>
             {
-                crate::io::Format::from_name(f).ok()
+                crate::io::Format::from_option(f).ok()
             }
             _ => None,
         })
@@ -8624,7 +8769,7 @@ fn write_step_output(
     if closing_write_follows && target.is_some_and(|t| names_one_file(repo, path, t)) {
         return Ok(());
     }
-    let format = format.as_deref().and_then(|f| crate::io::Format::from_name(f).ok());
+    let format = format.as_deref().and_then(|f| crate::io::Format::from_option(f).ok());
     write_part_way(repo, model, path, format)
 }
 
@@ -8644,7 +8789,7 @@ fn write_part_way(
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    let fmt = format.or_else(|| crate::io::Format::from_path(&out).ok());
+    let fmt = format.or_else(|| crate::io::Format::of_output(&out).ok());
     // What the closure declares decides what this document must stub, exactly as
     // it does for a target's own closing write. A mirror recipe is the case:
     // `convert -I …/taxslim-disjoint-over-in-taxon.owl -o tmp/mirror-<id>.owl`
@@ -8666,24 +8811,26 @@ fn write_part_way(
             model.imports_closure = cl.imports_closure.clone();
         }
     }
-    match fmt {
-        Some(f) => crate::io::save_as(model, &out, f),
-        None => crate::io::save(model, &out),
-    }
-    .with_context(|| format!("writing {}", out.display()))
+    fmt.map_or_else(|| crate::io::Format::of_output(&out), Ok)
+        .and_then(|format| crate::io::save_as(model, &out, format))
+        .with_context(|| format!("writing {}", out.display()))
 }
 
 /// Read the file a pipeline opens on.
 fn open_file(path: &Path) -> Result<crate::model::Model> {
     let mut model = crate::io::load(path)?;
-    model.read_from = Some(crate::model::ReadFrom::File(path.to_path_buf()));
+    let read_from = crate::model::ReadFrom::File(path.to_path_buf());
+    model.opened_from(read_from.clone());
+    model.read_from = Some(read_from);
     Ok(model)
 }
 
 /// Read the IRI a pipeline opens on, where the plan's catalog finds it.
 fn open_iri(iri: &str, catalog: &BTreeMap<String, PathBuf>) -> Result<crate::model::Model> {
     let mut model = crate::cmd::load_iri_via_catalog(iri, None, catalog)?;
-    model.read_from = Some(crate::model::ReadFrom::Iri(iri.to_string()));
+    let read_from = crate::model::ReadFrom::Iri(iri.to_string());
+    model.opened_from(read_from.clone());
+    model.read_from = Some(read_from);
     Ok(model)
 }
 
@@ -8911,7 +9058,7 @@ fn run_op(
                 // adds nothing but its anonymous individuals, so one without any is
                 // read once.
                 let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-                let mut read_closure = |model: &mut crate::model::Model,
+                let mut read_closure = |mut opened_with: Option<&mut crate::model::Model>,
                                         files: Vec<(String, PathBuf)>,
                                         changed: &crate::model::ImportsChanged|
                  -> Result<Vec<crate::model::Model>> {
@@ -8923,10 +9070,10 @@ fn run_op(
                         let mut import = crate::io::load_import(&f)?;
                         let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
                         changed.give(&source, &mut import);
-                        // It is opened with the document, and is one more the
-                        // banners draw from.
-                        if !model.banner_docs.is_empty() {
-                            model.banner_docs.push(crate::cmd::banner_doc_of(&import, false));
+                        // An import of the model is opened with it, and is one more the
+                        // banners draw from. Another input is opened on its own.
+                        if let Some(model) = opened_with.as_deref_mut().filter(|model| !model.banner_docs.is_empty()) {
+                            model.banner_docs.push(crate::cmd::banner_doc_of_import(&import, &source.iri));
                         }
                         if import.ont.iter().all(|ac| crate::io::genid::referenced_anonymous(ac).is_empty()) {
                             settled.insert(f);
@@ -8940,15 +9087,17 @@ fn run_op(
                 // What the steps before did to the model's imports is of those
                 // alone: another input is read with its imports as they are written.
                 let changed = std::mem::take(&mut model.imports_changed);
-                let imports = read_closure(&mut model, files, &changed)?;
-                crate::cmd::merge::merge_closure(&mut model, &mut held, imports);
+                let imports = read_closure(Some(&mut model), files, &changed)?;
+                let named = |m: &crate::model::Model| (m.syntax, model_ontology_id(m).0.is_none());
+                model.opened.read_imports(imports.iter().map(named));
+                crate::cmd::merge::merge_imports(&mut model, &mut held, imports);
                 let own = by_its_own();
                 let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
                     let other = read(source, catalog)?;
                     let files = closure_of(&other, catalog)?;
                     let mut closure = vec![other];
-                    closure.extend(read_closure(&mut model, files, &Default::default())?);
+                    closure.extend(read_closure(None, files, &Default::default())?);
                     crate::cmd::merge::merge_closure(&mut model, &mut held, closure);
                 }
                 drop_imports(model)
@@ -9531,6 +9680,7 @@ fn run_op(
                 preserve: preserve.clone(),
                 reasoner: cmd::reason::ReasonerKind::parse_without_emr(reasoner.as_deref().unwrap_or("elk"))?,
                 drop_xrefs: false,
+                imports_annotate: false,
             };
             let merge = |model| merge_equivalent_sets(model, &options);
             match closure {
@@ -9640,7 +9790,7 @@ fn run_op(
         // `--clean-obo 'simple merge-comments'`.
         Op::Convert { clean_obo, format, check, .. } => {
             if let Some(name) = format {
-                crate::io::Format::from_name(name)?;
+                crate::io::Format::from_option(name)?;
             }
             let mut model = model;
             // `--check false` writes the OBO document however its frames repeat
@@ -9732,7 +9882,7 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
         }
         Step::Op(Op::Convert { format, output: Some(path), .. })
         | Step::Partial { op: Op::Convert { format, output: Some(path), .. }, .. } => matches!(
-            format.as_deref().and_then(|f| Format::from_name(f).ok()).or_else(|| Format::from_path(Path::new(path)).ok()),
+            format.as_deref().and_then(|f| Format::from_option(f).ok()).or_else(|| Format::of_output(Path::new(path)).ok()),
             Some(Format::Functional)
         ),
         _ => false,
@@ -9819,9 +9969,9 @@ fn closure_banner_docs(
     let mut seen = std::collections::HashSet::new();
     // Read for their labels, the documents spend no number of the run's.
     let made = crate::io::made_entities();
-    for (_, f) in &import_closure_of_model(model, dir, catalog, &mut seen)? {
+    for (iri, f) in &import_closure_of_model(model, dir, catalog, &mut seen)? {
         let m = crate::io::load_import(f).with_context(|| format!("loading import {}", f.display()))?;
-        docs.push(crate::cmd::banner_doc_of(&m, false));
+        docs.push(crate::cmd::banner_doc_of_import(&m, iri));
     }
     crate::io::set_made_entities(made);
     Ok(docs)

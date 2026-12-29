@@ -581,6 +581,8 @@ fn a_format_that_does_not_exist_fails_the_convert() {
     let cases: &[(&str, String, bool, &str, &str)] = &[
         ("target", convert("-f nosuch -o $@"), false, "old", ""),
         ("empty", convert("-f \"\" -o $@"), false, "old", ""),
+        ("another-name", convert("-f turtle -o $@"), false, "old", ""),
+        ("another-name-beside", convert("-o side.rdf\n\trobot merge -i a.ofn -o $@"), false, "old", "side.rdf"),
         ("beside", convert("-f nosuch -o side.ofn\n\trobot merge -i a.ofn -o $@"), false, "old", "side.ofn"),
         ("goes-on", convert("-f nosuch -o $@ convert -f owl -o side.owl"), false, "old", "side.owl"),
         ("then-next", convert("-f nosuch -o $@\n\ttouch side.txt"), false, "old", "side.txt"),
@@ -952,10 +954,11 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     }
     std::fs::copy(fixtures.join("input-order-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
     let iri = "http://example.org/input-order/a.owl";
+    let by_catalog = "robot --catalog catalog-v001.xml";
     let commands = [
-        ("merge", format!("robot merge -I {iri} -i input-order-b.ofn -o $@")),
-        ("unmerge", format!("robot unmerge -I {iri} --input=input-order-b.ofn -o $@")),
-        ("chain", format!("robot merge -I {iri} merge -i input-order-b.ofn -o $@")),
+        ("merge", format!("{by_catalog} merge -I {iri} -i input-order-b.ofn -o $@")),
+        ("unmerge", format!("{by_catalog} unmerge -I {iri} --input=input-order-b.ofn -o $@")),
+        ("chain", format!("{by_catalog} merge -I {iri} merge -i input-order-b.ofn -o $@")),
     ];
     let before = "robot convert -i input-order-b.ofn -o before.ofn";
     let mut makefile = String::from("all:");
@@ -1780,6 +1783,141 @@ fn an_import_keeps_its_axioms_through_a_chain() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
 }
 
+/// Of an axiom that two imports state in two ways, a merge has the copy of the import whose
+/// IRI is first, though a command before it in the chain read them: `"definition"` and
+/// `"definition"^^xsd:string` are one label, and which of them is held decides its place
+/// among the others. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn a_merge_after_a_command_has_the_first_import_s_copy_of_an_axiom() {
+    let commands = [
+        ("merge -i labelled.ofn", "labels.owl"),
+        ("materialize -i labelled.ofn --create-new-ontology true merge", "labels-materialized.owl"),
+        ("reason -i labelled.ofn merge", "labels-reasoned.owl"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
+/// A merge that keeps the imports leaves the ontology each of them once, though a command
+/// before it in the chain read them. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn a_merge_that_keeps_the_imports_has_each_once() {
+    let kept = "annotate -i edit.ofn --annotation rdfs:comment x merge -i other.ofn --collapse-import-closure false";
+    let commands = ["kept.json", "kept.ofn"].map(|name| (kept.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
+/// The comment over a class in functional syntax takes its label from the ontology and what
+/// is opened with it. Another input of a merge is opened on its own: its labels are the
+/// ontology's by then, and those of what it imports are asked for nowhere else. As ROBOT
+/// 1.9.11 writes it (`scripts/gen_merge_labels_fixture.sh`).
+#[test]
+fn a_merge_names_a_class_by_no_label_of_another_input_s_imports() {
+    let commands = [("merge -i first.ofn -i second.ofn".to_string(), "merged.ofn".to_string(), "merged.ofn".to_string())];
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("merge-labels", &commands));
+}
+
+/// Of two labels of a class that share a slot of its hash table, the comment over the class
+/// has the one the ontology had first: another input of a merge, a template and the imports
+/// a merge takes in give it theirs later. An input and all it imports give theirs at once,
+/// in the order one set of their axioms holds them. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_labels_in_a_slot_fixture.sh`).
+#[test]
+fn a_class_keeps_the_name_it_had_before_a_label_that_shares_its_slot_came() {
+    let renamed = "rename -i first.ofn --mapping http://example.org/t#C60 http://example.org/t#D60 merge -i second.ofn";
+    let commands = [
+        ("merge -i first.owl -i second.ofn", "rdf.ofn"),
+        ("convert -i first.ofn -o first-again.ofn merge -i second.ofn", "written.ofn"),
+        ("reason -i first.ofn merge -i second.ofn", "reasoned.ofn"),
+        (renamed, "renamed.ofn"),
+        ("template -i first.owl --merge-before --template template.tsv", "template.ofn"),
+        ("convert -i importing.ofn -o importing-again.ofn merge", "imported.ofn"),
+        ("convert -i base.ofn -o base-again.ofn merge -i both.ofn", "both.ofn"),
+        ("reason -i root.ofn merge", "root.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("labels-in-a-slot", &commands));
+}
+
+/// `diff` after another command says where the ontology that command hands on was loaded
+/// from: the first document of the line, or, where a command made a new ontology, that
+/// one's IRI. One without an IRI has the name it was opened or made under. As ROBOT 1.9.11
+/// writes them (`scripts/gen_diff_in_a_chain_fixture.sh`), as commands and as the recipe of
+/// a build from the plan alone.
+#[test]
+fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/diff-in-a-chain");
+    let dir = workdir("diff-in-a-chain");
+    for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    }
+    let a = "--term http://example.org/A";
+    let module = format!("extract -i edit.ofn --method BOT {a}");
+    let mut reports = vec![
+        ("merge.md", "merge -i edit.ofn".to_string()),
+        ("merge-two.md", "merge -i right.ofn -i edit.ofn".to_string()),
+        ("annotate.md", "annotate -i edit.ofn --ontology-iri http://example.org/new.owl".to_string()),
+        ("reason.md", "reason -i edit.ofn".to_string()),
+        ("remove.md", "remove -i edit.ofn --term http://example.org/B".to_string()),
+        ("extract.md", module.clone()),
+        ("extract-named.md", format!("{module} --output-iri http://example.org/module.owl")),
+        ("filter.md", format!("filter -i edit.ofn {a}")),
+        ("repair.md", "repair -i edit.ofn".to_string()),
+        ("update.md", "query -i edit.ofn --update update.ru".to_string()),
+        ("merge.html", "merge -i edit.ofn".to_string()),
+        ("unnamed-ofn.txt", "merge -i unnamed.ofn".to_string()),
+        ("unnamed-omn.txt", "merge -i unnamed.omn".to_string()),
+        ("unnamed-two.txt", "merge -i unnamed.ofn -i unnamed.omn".to_string()),
+        ("unnamed-filter.txt", format!("filter -i unnamed.ofn {a}")),
+        ("unnamed-update.txt", "query -i unnamed.ofn --update update.ru".to_string()),
+        ("unnamed-template.txt", "template --template terms.tsv".to_string()),
+        ("unnamed-template-input.txt", "template -i unnamed.ofn --template terms.tsv".to_string()),
+        ("unnamed-right.txt", "merge -i edit.ofn".to_string()),
+    ];
+    let here = dir.canonicalize().unwrap().display().to_string();
+    let same = |by: &str, reports: &[(&str, String)]| {
+        let mut wrong = Vec::new();
+        for (name, command) in reports {
+            let written = std::fs::read_to_string(dir.join(by).join(name)).unwrap_or_default();
+            let recorded = std::fs::read_to_string(fixtures.join("robot").join(name)).unwrap();
+            if written.replace(&format!("file:{here}/"), "file:/files/") != recorded {
+                wrong.push(format!("{by}: {command} -> {name}\nROBOT:\n{recorded}\nom:\n{written}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    };
+    let line = |by: &str, name: &str, command: &str| {
+        let right = if name == "unnamed-right.txt" { "unnamed.ofn" } else { "right.ofn" };
+        let format = match name.rsplit_once('.').unwrap().1 {
+            "md" => " --format markdown",
+            "html" => " --format html",
+            _ => "",
+        };
+        format!("{command} diff --right {right}{format} -o {by}/{name}")
+    };
+    std::fs::create_dir_all(dir.join("command")).unwrap();
+    for (name, command) in &reports {
+        let line = line("command", name, command);
+        let out = std::process::Command::new(BIN).args(line.split(' ')).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    same("command", &reports);
+
+    // A plan states an extraction and the IRI its module is given as two steps.
+    reports.retain(|(name, _)| *name != "extract-named.md");
+    let targets: Vec<String> = reports.iter().map(|(name, _)| format!("build/{name}")).collect();
+    let mut makefile = format!("all: {}\n", targets.join(" "));
+    for (name, command) in &reports {
+        makefile += &format!("\nbuild/{name}:\n\tmkdir -p build && robot {}\n", line("build", name, command));
+    }
+    let (built, said) = make_from(&dir, &makefile, true, &["all"]);
+    assert!(built, "{said}");
+    same("build", &reports);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The ontology `reason --create-new-ontology` makes imports nothing, and states what a
 /// command asserts in it though the closure it was made over states the same. A reasoner
 /// still reads that closure, and infers of the classes, the individuals and the properties
@@ -1818,6 +1956,39 @@ fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
 }
 
+/// `odk:extract-orcids` writes what one ontology says of the people another names: in its
+/// own annotations, in those of an entity and in those of an axiom, its imports' included,
+/// and with `--property` in annotations of those properties alone. As the ROBOT 1.9.11 and
+/// the plugin of ODK 1.7 write them (`scripts/gen_extract_orcids_fixture.sh`).
+#[test]
+fn the_people_an_ontology_names_are_described_from_orcidio() {
+    let extract = "odk:extract-orcids -i edit.ofn --orcid-file orcidio.ofn";
+    let commands = [
+        (extract.to_string(), "any.ofn"),
+        (extract.to_string(), "any.owl"),
+        (format!("{extract} --property dc:creator"), "creators.ofn"),
+        (
+            format!("{extract} --property http://purl.org/dc/terms/contributor --property rdfs:seeAlso"),
+            "two-properties.ofn",
+        ),
+        (format!("{extract} --property dc:publisher"), "nobody.ofn"),
+        (format!("{extract} annotate --ontology-iri http://example.org/people.owl"), "named.ofn"),
+        (
+            "merge -i edit.ofn odk:extract-orcids --orcid-file orcidio.ofn --property dc:creator".to_string(),
+            "after-a-merge.ofn",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("extract-orcids", &commands);
+
+    let refused = "odk:extract-orcids -i edit.ofn --orcid-file orcidio.ofn --property nowhere:creator -o refused.ofn";
+    let out = std::process::Command::new(BIN).args(refused.split(' ')).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("\"nowhere:creator\" is not a valid CURIE or IRI"), "{said}");
+    assert!(!dir.join("refused.ofn").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
@@ -1842,7 +2013,9 @@ fn a_subset_module_takes_the_options_of_every_module() {
 /// class of its own, which every class stated with it is below. A union is followed to what
 /// a "not" denies as well, and nothing is written to be below a class that contradicts
 /// itself. A link to `owl:Nothing` is one to each class an axiom names. A term is left out
-/// that names two entities, as an individual with an entailed type does. An entity the
+/// that names two entities, as an individual with an entailed type does. Nothing is stated
+/// anew across a term that is left out, and a class that only a declaration names is
+/// linked to none, though every class is below one or linked to itself. An entity the
 /// language defines is written in the section of its kind where something is stated of it.
 /// As ROBOT 1.9.10 and 1.9.11 write them (`scripts/gen_subset_module_fixture.sh`).
 #[test]
@@ -1853,7 +2026,7 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "denied", "nothing"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "denied", "nothing", "left-out", "everything", "reflexive"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
@@ -1876,11 +2049,12 @@ fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
     std::fs::copy(fixtures.join("merge-mentions-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
     let iri = |name: &str| format!("http://example.org/merge-mentions/{name}.owl");
     let file = "merge-mentions-b.owl";
+    let by_catalog = "robot --catalog catalog-v001.xml";
     let commands = [
-        ("iri", format!("robot merge -I {} -o $@", iri("b"))),
-        ("iri-twice", format!("robot merge -I {0} -I {0} -o $@", iri("b"))),
+        ("iri", format!("{by_catalog} merge -I {} -o $@", iri("b"))),
+        ("iri-twice", format!("{by_catalog} merge -I {0} -I {0} -o $@", iri("b"))),
         ("file-twice", format!("robot merge -i {file} -i {file} -o $@")),
-        ("imported", format!("robot merge -I {} -i {file} -o $@", iri("a"))),
+        ("imported", format!("{by_catalog} merge -I {} -i {file} -o $@", iri("a"))),
         ("after-remove", format!("robot merge -i {file} remove --term http://example.org/B merge -i {file} -o $@")),
         ("after-template", format!("robot template --template merge-mentions.tsv merge -i {file} -o $@")),
     ];
@@ -6194,6 +6368,60 @@ fn serve_coded() -> (u16, Vec<u8>, std::sync::Arc<std::sync::Mutex<Vec<String>>>
         }
     });
     (port, gz, asked)
+}
+
+/// An IRI a command opens is found by the catalog its line names. A line that names none
+/// fetches it, in a build as by hand, though the repository's other lines name a catalog
+/// that has a file for it. As ROBOT 1.9.7, 1.9.10 and 1.9.11 read them.
+#[test]
+fn an_iri_opened_by_no_catalog_is_fetched() {
+    let (port, _, _) = serve_coded();
+    let dir = workdir("iri_without_a_catalog");
+    let url = format!("http://127.0.0.1:{port}/plain/up.owl");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    let ontology = |iri: &str, class: &str| {
+        format!("Ontology(<http://example.org/{iri}>\nDeclaration(Class(<http://example.org/{class}>))\n)\n")
+    };
+    write("found.ofn", ontology("found", "InTheCatalog"));
+    write("other.ofn", ontology("other", "InTheOther"));
+    write(
+        "catalog-v001.xml",
+        format!(
+            "<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+             <uri name=\"{url}\" uri=\"found.ofn\"/>\n</catalog>\n"
+        ),
+    );
+    let lines = [
+        ("opened", format!("robot convert -I {url}"), false),
+        ("merged", format!("robot merge -i other.ofn -I {url}"), false),
+        ("in-a-chain", format!("robot relax -i other.ofn merge -I {url}"), false),
+        ("ahead", format!("robot --catalog catalog-v001.xml convert -I {url}"), true),
+        ("its-own", format!("robot convert --catalog catalog-v001.xml -I {url}"), true),
+    ];
+    let mut makefile = String::from("ROBOT = robot --catalog catalog-v001.xml\n");
+    makefile += &format!("all: variable.ofn {}\n", lines.each_ref().map(|(name, ..)| format!("{name}.ofn")).join(" "));
+    makefile += &format!("variable.ofn:\n\t$(ROBOT) convert -I {url} -o $@\n");
+    for (name, line, _) in &lines {
+        makefile += &format!("{name}.ofn:\n\t{line} -o $@\n");
+    }
+    write("Makefile", makefile);
+    let found = |file: String| std::fs::read_to_string(dir.join(file)).unwrap().contains("InTheCatalog");
+    for (name, line, by_catalog) in &lines {
+        run(&format!("{line} -o by-hand-{name}.ofn"), &dir);
+        assert_eq!(found(format!("by-hand-{name}.ofn")), *by_catalog, "by hand: {line}");
+    }
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["make", "--plan-only", "--regenerate"]);
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    om(&["make", "all"]);
+    assert!(found("variable.ofn".to_string()));
+    for (name, line, by_catalog) in &lines {
+        assert_eq!(found(format!("{name}.ofn")), *by_catalog, "in a build: {line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A fetch to a file keeps the bytes the server sent. A `.gz` served with

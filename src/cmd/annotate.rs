@@ -464,7 +464,7 @@ pub(crate) fn reserved(iri: &str) -> bool {
 /// ([`crate::context`]), where `dc` is dc/TERMS/ and a document's own prefixes
 /// play no part. A term that names none is refused, naming the `field` it was
 /// given for.
-fn iri(model: &crate::model::Model, term: &str, field: &str) -> anyhow::Result<String> {
+pub(crate) fn iri(model: &crate::model::Model, term: &str, field: &str) -> anyhow::Result<String> {
     crate::cmd::select::iri(model, term)
         .ok_or_else(|| anyhow::anyhow!("INVALID IRI ERROR {field} \"{term}\" is not a valid CURIE or IRI"))
 }
