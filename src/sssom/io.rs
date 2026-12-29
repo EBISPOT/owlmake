@@ -295,7 +295,10 @@ pub fn write_table_styled(
     let mut out = String::new();
     if !meta.is_empty() {
         let yaml = match style {
-            MetaStyle::Python => super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), true),
+            MetaStyle::Python => {
+                let unicode = super::release::Release::current().writes_unicode();
+                super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode)
+            }
             MetaStyle::Java => serde_yaml::to_string(&serde_yaml::Value::Mapping(meta))
                 .context("serializing SSSOM metadata header")?,
         };
@@ -809,7 +812,7 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         }
         ms.dates.extend(dates_in(ext));
     }
-    let converter = Converter::merged_with_metadata(&ms.curie_map);
+    let converter = Converter::merged_with_metadata(&ms.curie_map, super::release::Release::current());
 
     let Some(graphs) = v.get("graphs").and_then(|g| g.as_array()) else {
         bail!("obographs-json: no `graphs` array found");

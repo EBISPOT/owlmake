@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 
 use super::converter::SSSOM_BUILT_IN;
 use super::io;
+use super::release::Release;
 use super::table::Table;
 use super::{is_multivalued, value_to_cell, MappingSet, KEY_FEATURES, MAPPING_SET_SLOTS, SLOT_ORDER};
 
@@ -775,9 +776,11 @@ const INVERSE_PREDICATES: &[(&str, &str)] = &[
     ("semapv:crossSpeciesCloseMatch", "semapv:crossSpeciesCloseMatch"),
     ("owl:equivalentClass", "owl:equivalentClass"),
     ("owl:sameAs", "owl:sameAs"),
-    ("rdfs:subClassOf", "sssom:superClassOf"),
-    ("sssom:superClassOf", "rdfs:subClassOf"),
 ];
+
+/// The inverses there are as well where [`Release::inverts_subclasses`] says so.
+const INVERSE_SUBCLASS_PREDICATES: &[(&str, &str)] =
+    &[("rdfs:subClassOf", "sssom:superClassOf"), ("sssom:superClassOf", "rdfs:subClassOf")];
 
 /// `sssom invert` — see [`Table::inverted`].
 fn cmd_invert(rest: &[String]) -> Result<i32> {
@@ -800,7 +803,11 @@ fn cmd_invert(rest: &[String]) -> Result<i32> {
     let mut ms = read_set(&input, None, None, true)?;
     // The predicates of an `--inverse-map` are the only ones there are.
     let inverse: BTreeMap<String, String> = match p.val("inverse_map") {
-        None => INVERSE_PREDICATES.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+        None => {
+            let subclasses =
+                if Release::current().inverts_subclasses() { INVERSE_SUBCLASS_PREDICATES } else { &[] };
+            INVERSE_PREDICATES.iter().chain(subclasses).map(|(a, b)| (a.to_string(), b.to_string())).collect()
+        }
         Some(path) => {
             #[derive(serde::Deserialize)]
             struct InverseMap {

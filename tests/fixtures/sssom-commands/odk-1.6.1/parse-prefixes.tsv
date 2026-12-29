@@ -1,0 +1,210 @@
+# curie_map:
+#   ChEMROF: https://chemkg.github.io/chemrof/
+#   EC: https://www.enzyme-database.org/query.php?ec=
+#   ENSEMBL: http://rdf.ebi.ac.uk/resource/ensembl/
+#   GO: http://purl.obolibrary.org/obo/GO_
+#   abs: 'https://identifiers.org/abs:'
+#   bacmap.map: 'https://identifiers.org/bacmap.map:'
+#   biolink: https://w3id.org/biolink/vocab/
+#   biomodels.db: https://www.ebi.ac.uk/biomodels/
+#   bmrb: https://bmrb.io/data_library/summary/index.php?bmrbId=
+#   cabri: 'https://identifiers.org/cabri:'
+#   cazy: 'https://identifiers.org/cazy:'
+#   cldb: 'https://identifiers.org/cldb:'
+#   clinvar: https://www.ncbi.nlm.nih.gov/clinvar/variation/
+#   cog: https://www.ncbi.nlm.nih.gov/research/cog/cog/
+#   combine.specifications: 'https://identifiers.org/combine.specifications:'
+#   cosmic: http://cancer.sanger.ac.uk/cosmic/gene/overview?ln=
+#   cst: 'https://identifiers.org/cst:'
+#   cst.ab: 'https://identifiers.org/cst.ab:'
+#   cubedb: 'https://identifiers.org/cubedb:'
+#   d1id: 'https://identifiers.org/d1id:'
+#   dalia: https://purl.org/ontology/modalia#
+#   dashr: http://lisanwanglab.org/DASHR/entry/
+#   dashr.expression: 'https://identifiers.org/dashr.expression:'
+#   dbd: 'https://identifiers.org/dbd:'
+#   dbpedia: http://dbpedia.org/resource/
+#   dg.4503: https://gen3.biodatacatalyst.nhlbi.nih.gov/ga4gh/drs/v1/objects/
+#   dg.4dfc: https://nci-crdc.datacommons.io/ga4gh/drs/v1/objects/
+#   dg.6vts: https://jcoin.datacommons.io/ga4gh/drs/v1/objects/
+#   dg.anv0: https://gen3.theanvil.io/ga4gh/drs/v1/objects/
+#   dg.f82a1a: https://data.kidsfirstdrc.org/ga4gh/drs/v1/objects/
+#   dg5b0d: https://data.bloodpac.org/ga4gh/drs/v1/objects/
+#   dragondb.allele: 'https://identifiers.org/dragondb.allele:'
+#   dragondb.dna: 'https://identifiers.org/dragondb.dna:'
+#   dragondb.locus: 'https://identifiers.org/dragondb.locus:'
+#   dragondb.protein: 'https://identifiers.org/dragondb.protein:'
+#   ecoliwiki: 'https://identifiers.org/ecoliwiki:'
+#   elm: 'https://identifiers.org/elm:'
+#   emsl.project: https://www.emsl.pnnl.gov/project/
+#   fbol: 'https://identifiers.org/fbol:'
+#   gabi: 'https://identifiers.org/gabi:'
+#   genecards: https://www.genecards.org/cgi-bin/carddisp.pl?gene=
+#   genpept: 'https://identifiers.org/genpept:'
+#   gmd: 'https://identifiers.org/gmd:'
+#   gold.genome: http://www.genomesonline.org/cgi-bin/GOLD/GOLDCards.cgi?goldstamp=
+#   grin: http://www.ars.usda.gov/research/publications/publications.htm?seq_no_115=
+#   gtr: https://www.ncbi.nlm.nih.gov/gtr/conditions/
+#   hovergen: 'https://identifiers.org/hovergen:'
+#   hssp: 'https://identifiers.org/hssp:'
+#   imgt.hla: 'https://identifiers.org/imgt.hla:'
+#   insdc: https://www.ebi.ac.uk/ena/data/view/
+#   isbn: https://isbnsearch.org/isbn/
+#   kegg: http://www.kegg.jp/entry/
+#   kegg.brite: http://www.genome.jp/kegg-bin/get_htext?-p+/kegg/brite/br+br
+#   lgic: 'https://identifiers.org/lgic:'
+#   ligandexpo: 'https://identifiers.org/ligandexpo:'
+#   lipidbank: 'https://identifiers.org/lipidbank:'
+#   lrg: 'https://identifiers.org/lrg:'
+#   medlineplus: 'https://identifiers.org/medlineplus:'
+#   minid.test: https://hdl.handle.net/hdl:20.500.12633/
+#   mirex: 'https://identifiers.org/mirex:'
+#   mixs: https://w3id.org/mixs/
+#   modeldb.concept: https://senselab.med.yale.edu/ModelDB/ModelList?id=
+#   nist.codata: http://physics.nist.gov/cgi-bin/cuu/Value?
+#   nlx.sub: http://uri.neuinfo.org/nif/nifstd/nlx_subcell_
+#   noaa: https://www.fisheries.noaa.gov/species/
+#   oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#   owl: http://www.w3.org/2002/07/owl#
+#   p3db.protein: 'https://identifiers.org/p3db.protein:'
+#   p3db.site: 'https://identifiers.org/p3db.site:'
+#   pathguide: http://www.pathguide.org/fullrecord.php?organisms=all&availability=all&standards=all&order=alphabetic&DBID=
+#   pdb: https://rdf.wwpdb.org/pdb/
+#   peptideatlas: https://db.systemsbiology.net/sbeams/cgi/PeptideAtlas/Summarize_Peptide?query=QUERY&searchForThis=
+#   pharmgkb.disease: http://www.pharmgkb.org/disease/
+#   pharmgkb.drug: http://www.pharmgkb.org/drug/
+#   pharmgkb.gene: http://www.pharmgkb.org/gene/
+#   pharmgkb.pathways: http://www.pharmgkb.org/pathway/
+#   pharmgkb.variant: https://www.pharmgkb.org/variant/
+#   phosphopoint.kinase: 'https://identifiers.org/phosphopoint.kinase:'
+#   phosphopoint.protein: 'https://identifiers.org/phosphopoint.protein:'
+#   pmap.substratedb: 'https://identifiers.org/pmap.substratedb:'
+#   pmr: https://models.physiomeproject.org/exposure/
+#   pocketome: 'https://identifiers.org/pocketome:'
+#   polbase: 'https://identifiers.org/polbase:'
+#   prints: 'https://identifiers.org/prints:'
+#   proteomicsdb.protein: 'https://identifiers.org/proteomicsdb.protein:'
+#   pscdb: 'https://identifiers.org/pscdb:'
+#   pseudogene: http://tables.pseudogene.org/[?species_name]/
+#   ratmap: http://ratmap.org/Showgene.php?gene_stable_id=
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   rebase: 'https://identifiers.org/rebase:'
+#   semapv: https://w3id.org/semapv/vocab/
+#   semion: https://www.semion.io/Author/
+#   sio: https://semanticscience.org/resource/SIO_
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   spike.map: 'https://identifiers.org/spike.map:'
+#   sssom: https://w3id.org/sssom/
+#   streptomedb: http://streptomedb.vm.uni-freiburg.de:8000/streptomedb/get_drugcard/
+#   sweetrealm: http://sweetontology.net/matrMineral/
+#   tgn: http://vocab.getty.edu/page/tgn/
+#   treebase: 'https://identifiers.org/treebase:'
+#   vann: https://vocab.org/vann/#
+#   vega: http://vega.sanger.ac.uk/[?species_name]/Gene/Summary?g=
+#   vipr: 'https://identifiers.org/vipr:'
+#   world2dpage: https://world-2dpage.expasy.org/repository/
+#   wos: 'https://www.webofscience.com/wos/woscc/full-record/WOS:'
+# license: https://w3id.org/sssom/license/unspecified
+# mapping_set_id: https://w3id.org/sssom/mappings/owlmake
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+GO:1	one	oboInOwl:hasDbXref	ChEMROF:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	EC:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ENSEMBL:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ENSEMBL:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	abs:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bacmap.map:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	biolink:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	biomodels.db:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bmrb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cabri:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cazy:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cldb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	clinvar:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	clinvar:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cog:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	combine.specifications:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cosmic:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cst.ab:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cst:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cubedb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	d1id:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dalia:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dashr.expression:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dashr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dbd:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dbpedia:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dg.4503:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dg.4dfc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dg.6vts:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dg.anv0:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dg.f82a1a:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dg5b0d:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.allele:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.dna:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.locus:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ecoliwiki:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	elm:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	emsl.project:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	fbol:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gabi:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	genecards:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	genpept:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gmd:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gold.genome:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	grin:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gtr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	hovergen:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	hssp:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	imgt.hla:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	insdc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	isbn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kegg.brite:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kegg:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lgic:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ligandexpo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lipidbank:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lrg:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	medlineplus:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	minid.test:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mirex:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mixs:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	modeldb.concept:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nist.codata:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nlx.sub:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	noaa:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	p3db.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	p3db.site:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pathguide:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pdb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	peptideatlas:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb.disease:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb.drug:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb.gene:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb.pathways:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb.variant:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	phosphopoint.kinase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	phosphopoint.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pmap.substratedb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pmr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pocketome:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	polbase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	prints:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	proteomicsdb.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pscdb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pseudogene:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ratmap:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	rebase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	semion:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sio:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	spike.map:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	streptomedb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sweetrealm:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tgn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	treebase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vann:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vega:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vipr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	world2dpage:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wos:1	semapv:UnspecifiedMatching

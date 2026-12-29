@@ -28,3 +28,5 @@ remove-labelled	remove labels.sssom.tsv --remove-map two.sssom.tsv
 diff-two	diff predicates.sssom.tsv other.sssom.tsv
 diff-turned	diff labels.sssom.tsv no-identity.sssom.tsv
 split-other	split other.sssom.tsv
+parse-prefixes	parse prefixes.json -I obographs-json
+invert-subclasses	invert predicates.sssom.tsv

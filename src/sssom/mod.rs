@@ -24,6 +24,7 @@ pub mod dosql;
 pub mod header;
 pub mod io;
 pub mod owl;
+pub mod release;
 pub mod sssom_cli;
 pub mod table;
 pub mod transform;

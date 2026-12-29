@@ -1142,8 +1142,11 @@ impl Redirects {
 /// version being emulated is materialised and the path rewritten, so the recipe
 /// itself runs unchanged.
 ///
-/// The reference image's data assets, by the path a recipe names them at.
-pub const SERVED_IMAGE_ASSETS: [&str; 1] = ["/tools/obo.epm.json"];
+/// The reference image's data assets, by the paths a recipe names them at: the extended
+/// prefix map, which ODK 1.7 has in `$(ODK_RESOURCES_DIR)`, by its default and in the
+/// image.
+pub const SERVED_IMAGE_ASSETS: [&str; 3] =
+    ["/tools/obo.epm.json", "/tools/resources/obo.epm.json", "/odk/resources/obo.epm.json"];
 
 /// Whether a path names an asset owlmake serves from its own bytes.
 ///
@@ -1178,7 +1181,7 @@ pub fn materialise_served_asset(path: &str, dir: &Path) -> Option<std::path::Pat
     if Path::new(path).exists() || dir.join(path).exists() {
         return None;
     }
-    super::run_dirs::shared_file(dir, "obo.epm.json", |file| Ok(std::fs::write(file, crate::sssom::converter::obo_epm())?)).ok()
+    super::run_dirs::shared_file(dir, "obo.epm.json", |file| Ok(std::fs::write(file, crate::sssom::release::Release::current().image_prefix_map())?)).ok()
 }
 
 /// Rewrite every served-asset path a recipe line names to the materialised copy.

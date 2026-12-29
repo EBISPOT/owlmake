@@ -53,11 +53,15 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
     p
 }
 
-/// Each command of `sssom-commands/commands.tsv` writes the bytes recorded for it, those of
-/// sssom 0.4.22: the columns of a set in the schema's order, whichever of the schema's they
+/// Each command of `sssom-commands` writes the bytes recorded for it. Those of
+/// `commands.tsv` are what sssom 0.4.22 writes: the columns of a set in the schema's order, whichever of the schema's they
 /// are; an inverted set's new columns behind its own, and a merged set's in the order the
 /// sets bring them; a merged set that is one of its own and not the first; and the
 /// prefixes a set uses and no others where mappings are removed or split.
+///
+/// A build that emulates an earlier release writes what the sssom of that release does: the
+/// namespaces `parse` gives the prefixes the lists of the releases differ in, the inverse
+/// of `rdfs:subClassOf`, and the header's characters outside ASCII.
 ///
 /// `diff` has its rows in an order of its own, and they are compared sorted.
 #[test]
@@ -72,13 +76,27 @@ fn the_set_commands_write_what_is_recorded_of_them() {
         rows.sort_unstable();
         format!("{header}{columns}\n{}\n", rows.join("\n"))
     };
+    let releases: [(&str, &str, &[&str]); 3] = [
+        ("odk-1.7", "commands.tsv", &[]),
+        (
+            "odk-1.6.1",
+            "commands-odk-1.6.1.tsv",
+            &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"],
+        ),
+        ("odk-1.6", "commands-odk-1.6.tsv", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
+    ];
+    let commands = releases.iter().flat_map(|(release, list, emulated)| {
+        let lines: Vec<String> = read(&dir.join(list)).lines().map(str::to_string).collect();
+        lines.into_iter().map(move |line| (*release, *emulated, line))
+    });
     let mut wrong = Vec::new();
-    for line in read(&dir.join("commands.tsv")).lines() {
+    for (release, emulated, line) in commands {
         let (name, command) = line.split_once('\t').unwrap();
         let split = name.starts_with("split-");
-        let out = scratch::dir().join(format!("sssom-commands-{name}"));
+        let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { ".tsv" }));
         let _ = std::fs::remove_dir_all(&out);
         let run = Command::new(BIN)
+            .args(emulated)
             .arg("sssom")
             .args(command.split(' '))
             .arg(if split { "-d" } else { "-o" })
@@ -86,8 +104,8 @@ fn the_set_commands_write_what_is_recorded_of_them() {
             .current_dir(&dir)
             .output()
             .unwrap();
-        assert!(run.status.success(), "{command}: {}", String::from_utf8_lossy(&run.stderr));
-        let recorded = dir.join("odk-1.7");
+        assert!(run.status.success(), "{release} {command}: {}", String::from_utf8_lossy(&run.stderr));
+        let recorded = dir.join(release);
         let mut pairs = vec![(out.clone(), recorded.join(format!("{name}.tsv")))];
         if split {
             let files = |dir: &std::path::Path| {
@@ -102,7 +120,7 @@ fn the_set_commands_write_what_is_recorded_of_them() {
             let texts = [&written, &recorded].map(|path| read(path));
             let [ours, theirs] = if name.starts_with("diff-") { texts.map(sorted) } else { texts };
             if ours != theirs {
-                wrong.push(format!("{command}: compare {} and {}", recorded.display(), written.display()));
+                wrong.push(format!("{release} {command}: compare {} and {}", recorded.display(), written.display()));
             }
         }
     }

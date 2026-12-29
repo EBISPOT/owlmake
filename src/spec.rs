@@ -177,8 +177,9 @@ pub struct OwlmakeSpec {
     /// of the [`Self::standard_build`] whatever this says.
     ///
     /// A release settles more than a tool version does — the OBO extended prefix
-    /// map is baked into the image, and the two releases' maps differ by 388
-    /// prefixes — and a release neither writes nor reads OBO `[Instance]` frames.
+    /// map a recipe copies out of the image, and the one `sssom parse` takes the
+    /// namespaces of its prefixes from, are other ones in each — and a release
+    /// neither writes nor reads OBO `[Instance]` frames.
     /// Absent, the artefacts are written under owlmake's own conventions: the
     /// current tool generation, and `[Instance]` frames written and read, unless
     /// `emulate_robot_version` states a tool version. A repository migrating from

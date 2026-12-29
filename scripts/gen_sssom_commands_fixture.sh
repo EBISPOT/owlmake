@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Record what the sssom commands write of the mapping sets of
-# tests/fixtures/sssom-commands: one file for each line of its commands.tsv, which gives the
-# name of the file and the command, under a directory named for the ODK release.
+# Record what the sssom commands of an ODK release write of the mapping sets of
+# tests/fixtures/sssom-commands, in a directory named for the release: one file for each line
+# of its commands-odk-RELEASE.tsv, or of commands.tsv where it has none of its own. A line
+# gives the name of the file and the command. The lists of the releases before the last have
+# the commands that do not write in them what they write in the last.
 #
 #   scripts/gen_sssom_commands_fixture.sh [RELEASE...]
 #
@@ -13,13 +15,16 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-for release in "${@:-1.7}"; do
+[ $# -gt 0 ] || set -- 1.6 1.6.1 1.7
+for release in "$@"; do
     docker run --rm -i -v "$here/tests/fixtures/sssom-commands:/files" -w /files \
         -e release="$release" -e owner="$(id -u):$(id -g)" --entrypoint bash "obolibrary/odkfull:v$release" -s <<'IN_IMAGE'
 set -euo pipefail
 into="odk-$release"
 rm -rf "$into"
 mkdir "$into"
+commands="commands-$into.tsv"
+[ -e "$commands" ] || commands=commands.tsv
 record() {
     local name="${1%%$'\t'*}" command="${1#*$'\t'}" to
     case "$name" in
@@ -29,11 +34,12 @@ record() {
     sssom $command $to < /dev/null 2> /tmp/"$name".log || { cat /tmp/"$name".log >&2; return 1; }
 }
 export -f record
-xargs -P "$(nproc)" -d '\n' -I '{}' bash -c 'record "$1"' _ '{}' < commands.tsv
+xargs -P "$(nproc)" -d '\n' -I '{}' bash -c 'record "$1"' _ '{}' < "$commands"
 find "$into" -name '*.tsv' -exec sed -i -E \
     's#^(\# mapping_set_id: https://w3id.org/sssom/mappings/)[0-9a-f-]{36}$#\1owlmake#' {} +
 for file in "$into"/diff-*.tsv; do
-    { grep '^#' "$file"; grep -v '^#' "$file" | head -1; grep -v '^#' "$file" | tail -n +2 | LC_ALL=C sort; } > /tmp/sorted
+    [ -e "$file" ] || continue
+    awk '/^#/ || !columns++ { print; fflush(); next } { print | "LC_ALL=C sort" }' "$file" > /tmp/sorted
     cat /tmp/sorted > "$file"
 done
 chown -R "$owner" "$into"

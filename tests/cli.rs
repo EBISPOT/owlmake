@@ -6617,6 +6617,35 @@ fn an_external_template_has_the_template_strings_of_every_table() {
     let _ = std::fs::remove_dir_all(&build);
 }
 
+/// `$(EXTENDED_PREFIX_MAP)` is the prefix map in the image of the release a build emulates,
+/// wherever that image has it, and the last one's where the build emulates none.
+#[test]
+fn a_build_copies_the_prefix_map_of_the_release_it_emulates() {
+    use owlmake::sssom::release::Release;
+    let dir = tmp("prefix-map-of-a-release");
+    let cases = [
+        ("odk-1.6", "emulate_odk_version: 1.6.0\n", Release::V1_6_0),
+        ("odk-1.6", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
+        ("odk-1.6", "", Release::V1_7),
+        ("odk-1.7", "emulate_odk_version: 1.7.0\n", Release::V1_7),
+        ("odk-1.7", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
+        ("odk-1.7", "", Release::V1_7),
+    ];
+    for (standard_build, emulates, release) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n").unwrap();
+        let file = format!("id: tiny\nedit_format: obo\nstandard_build: {standard_build}\n{emulates}");
+        std::fs::write(dir.join("owlmake.yaml"), &file).unwrap();
+        let run = bin().args(["make", "tmp/obo.epm.json", "-C"]).arg(&dir).output().unwrap();
+        assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+        let copied = std::fs::read_to_string(dir.join("tmp/obo.epm.json")).unwrap();
+        // Compared, not printed: a map has two thousand prefixes.
+        assert!(copied == release.image_prefix_map(), "{file}: not the map of {release:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The datatype of an OBO `property_value:` is one of OWL 2's datatype map, given as
 /// `xsd:` and a local name or as an IRI in full. Any other fails the read, and the
 /// message names it. ROBOT 1.9.10 reads and refuses the same ones.
