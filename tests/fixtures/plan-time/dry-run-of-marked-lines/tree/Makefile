@@ -15,5 +15,5 @@ all: out.txt
 	@if [ -n "$(NAME)" ]; then echo $(NAME) >> kept.txt; fi
 
 out.txt:
-	@echo "$(NAME)" > $@
+	@echo $(NAME) > $@
 	@test -n "$(NAME)" && echo and $(NAME) >> $@

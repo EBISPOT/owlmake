@@ -1050,6 +1050,11 @@ impl ReadingARecipe<'_> {
     }
 }
 
+/// What there is to say of a line that gives `target` another recipe than a line above it did.
+fn gives_another_recipe(target: &str) -> String {
+    format!("make: warning: overriding recipe for target `{}`", crate::plan::listing::shown(target))
+}
+
 /// Whether a run that only says what it would do (`-n`) carries out the recipe line that is
 /// written `line` and `expanded`, to have the makes it starts say what they would do: one
 /// that names a make by `$(MAKE)` itself, and one that opens with a `+`.
@@ -2340,7 +2345,7 @@ impl MakeModel {
                             // Makefile; only a real target's recipe being
                             // replaced is worth reporting.
                             if !old.recipe.is_empty() && !declares_about_targets(t) {
-                                self.noted.push(format!("make: warning: overriding recipe for target `{t}`"));
+                                self.noted.push(gives_another_recipe(t));
                             }
                             old.recipe = rule.recipe.clone();
                         }

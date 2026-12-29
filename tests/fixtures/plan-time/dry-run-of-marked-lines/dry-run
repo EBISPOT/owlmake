@@ -1,5 +1,5 @@
 exit 0
-echo "world" > out.txt
+echo world > out.txt
 test -n "world" && echo and world >> out.txt
 echo world
 echo $((1 + 1)) > two.txt

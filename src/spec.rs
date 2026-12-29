@@ -8235,7 +8235,12 @@ mod format_floor_tests {
         // keeps under the IRI of what they were made from. As for `netrc`, no released
         // build reads the fields, so the floor stays, and the release that ships them is
         // the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "631e818147df607a";
+        //
+        // A make that a dry run prints and does not start says so (`not_started_in_dry_run`).
+        // An older build ignores the key, and its `om make -n` says what that make would do
+        // as well, as it does with the file it writes itself. It builds the same, so the floor
+        // stays.
+        const PLAN_SCHEMA_DIGEST: &str = "5933ce3ae28ee5ab";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

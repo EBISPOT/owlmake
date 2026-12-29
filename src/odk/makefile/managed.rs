@@ -86,9 +86,10 @@ impl MakeModel {
     pub(super) fn take_for_its_own(&mut self, rule: &Rule) {
         for target in rule.targets.iter().filter(|target| ABOUT_THE_FILE.contains(&target.as_str())) {
             self.managing.own.insert(target.clone());
-            let aside = self.managing.set_aside.remove(target);
-            if let Some(generators) = aside.filter(|_| rule.recipe.is_empty()) {
-                self.rules.insert(target.clone(), generators);
+            let Some(generators) = self.managing.set_aside.remove(target) else { continue };
+            match rule.recipe.is_empty() {
+                true => drop(self.rules.insert(target.clone(), generators)),
+                false => self.noted.push(gives_another_recipe(target)),
             }
         }
     }

@@ -1493,6 +1493,8 @@ impl OdkRepo {
     /// The configuration resolved under `under`, with `seeded` bound before
     /// anything is read, as a command line binds them.
     fn resolved_with(&self, seeded: &[(String, String)], under: makefile::Under) -> Option<makefile::MakeModel> {
+        #[cfg(test)]
+        readings::note(seeded, &under);
         // A repository keeps its own rules in one place or the other: its
         // `owlmake.yaml` once it has one, its `<id>.Makefile` until then.
         if let Some(spec) = &self.spec {
@@ -2393,4 +2395,91 @@ fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {
         .into_values()
         .next()
         .ok_or_else(|| anyhow::anyhow!("no <id>-odk.yaml found in {}", dir.display()))
+}
+
+/// How often a configuration is read again to plan a repository. Each reading takes as long
+/// as the first, and a plan is written from a reading for each value of a switch under each
+/// case of a parameter: one that repeats another is time spent for nothing.
+#[cfg(test)]
+mod readings {
+    use super::{makefile, OdkRepo};
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// What each reading since the last count was made under.
+        static MADE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Note a reading with `seeded` bound, made under `under`.
+    pub(super) fn note(seeded: &[(String, String)], under: &makefile::Under) {
+        let of = (under.flags, under.cases, under.recipe_only, under.without_blanks, under.switches);
+        MADE.with(|made| made.borrow_mut().push(format!("{seeded:?} {of:?} {} {}", under.engines, under.release_as_read)));
+    }
+
+    /// Those made while `run` runs.
+    fn made_by<T>(run: impl FnOnce() -> T) -> Vec<String> {
+        MADE.with(|made| made.borrow_mut().clear());
+        run();
+        MADE.with(|made| made.take())
+    }
+
+    /// The repository of an ODK fixture that no rule of its own is added to.
+    fn repository(name: &str) -> (std::path::PathBuf, OdkRepo) {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1").join(name);
+        let root = crate::scratch::dir().join(format!("readings_{name}"));
+        let _ = std::fs::remove_dir_all(&root);
+        let ont = root.join("src/ontology");
+        std::fs::create_dir_all(&ont).unwrap();
+        let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+        let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+        std::fs::write(ont.join(format!("{id}-odk.yaml")), &config).unwrap();
+        std::fs::copy(fixture.join("Makefile"), ont.join("Makefile")).unwrap();
+        std::fs::write(ont.join(format!("{id}.Makefile")), "").unwrap();
+        let repo = OdkRepo::load(&root).unwrap();
+        (root, repo)
+    }
+
+    /// Planning a repository reads its configuration once for each set of values it is read
+    /// under. The standard build has a list that a run fills (`validate-tsv: $(TSV)`), whose
+    /// recipe is looked at in each reading and is no reason for another.
+    #[test]
+    fn no_reading_of_a_configuration_is_made_twice_for_one_plan() {
+        for name in ["minimal", "imports-kinds", "dosdp-default", "components-all"] {
+            let (root, repo) = repository(name);
+            assert!(!repo.make.lists_left().is_empty(), "{name} has no list that a run fills");
+            let made = made_by(|| repo.plan(&[]).unwrap());
+            let mut each = made.clone();
+            each.sort();
+            each.dedup();
+            assert!(!made.is_empty(), "{name}");
+            assert_eq!(made.len(), each.len(), "{name}: {} readings, {} of them different", made.len(), each.len());
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    /// The names a function takes one by one come out the same whatever blank ends the value
+    /// that lists them (`CHECKS = a b $(EMPTY)`), so the variable the function is in has no
+    /// blank of its own, and no plan is written to find that out.
+    #[test]
+    fn a_blank_that_ends_a_list_a_function_takes_is_none_of_what_it_makes() {
+        let dir = crate::scratch::dir().join("listed_blank");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let of = |lines: &str| {
+            // One that a conditional tests as well is no parameter, whose default is stated.
+            let rule = "ifneq ($(MADE),)\nout.txt:\n\techo \"[$(MADE)]\" > $@\nendif\n";
+            std::fs::write(dir.join("Makefile"), format!("CHECKS = a b # two\n{lines}\n{rule}")).unwrap();
+            let repo = OdkRepo::load(&dir).unwrap().to_plan();
+            super::planner::build(&repo, &[]).unwrap();
+            let ending = repo.make.ending_blanks.borrow().iter().cloned().collect::<Vec<_>>();
+            ending
+        };
+        let none: [&str; 0] = [];
+        for made in ["$(foreach c,$(CHECKS),-s $(c))", "$(addprefix x-,$(CHECKS))", "$(strip $(CHECKS))", "$(words $(CHECKS))"] {
+            assert_eq!(of(&format!("MADE = {made}")), none, "{made}");
+        }
+        assert_eq!(of("MADE = $(CHECKS)"), ["CHECKS", "MADE"]);
+        assert_eq!(of("MADE = $(subst a,c,$(CHECKS))"), ["CHECKS", "MADE"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -8787,7 +8787,9 @@ mod pattern_target_tests {
                     %.id:\n\techo $(ID_$*) > $@\n";
         std::fs::write(dir.join("Makefile"), text).unwrap();
         let repo = OdkRepo::load(&root).unwrap();
-        let plan = repo.plan(&[]).unwrap();
+        // What planning a repository finds is noted in the copy of it that is planned.
+        let repo = repo.to_plan();
+        let plan = super::build(&repo, &[]).unwrap();
         let stated: Vec<(&str, bool)> =
             plan.pattern_targets.iter().map(|a| (a.target.as_str(), a.stem_values.is_empty())).collect();
         assert_eq!(stated, [("{stem}.id", false)]);

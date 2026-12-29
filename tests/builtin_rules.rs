@@ -2812,7 +2812,10 @@ fn differences_under(
     use owlmake::plan::{ArtefactPlan, Plan};
     let planned = || repo.plan_from(rules, &|_, parameter| parameter.default.clone());
     let plan = planned()?;
-    let Some(repo_there) = repo.under(values) else { return Ok(Vec::new()) };
+    let Some(mut repo_there) = repo.under(values) else { return Ok(Vec::new()) };
+    // The build of these values and no others: a plan that says besides what a run which
+    // changes one more switch builds holds a parameter it cannot tell both ways of.
+    repo_there.one_half = true;
     let there = repo_there.plan(&[])?;
     let said = |flag: &str| values.get(flag).map(|value| plan.turned_on(flag, value));
     let given: BTreeMap<String, bool> = plan
@@ -2966,6 +2969,48 @@ fn a_switch_a_rule_stands_under_takes_any_value_from_the_file_alone() {
 fn first_difference(one: &str, other: &str) -> String {
     let lines = one.lines().zip(other.lines()).find(|(a, b)| a != b);
     lines.map_or("one ends before the other".to_string(), |(a, b)| format!("`{}` and `{}`", a.trim(), b.trim()))
+}
+
+/// What there is to say of the lines of a configuration is said once, however often it is
+/// read for a plan: a warning for each recipe that takes the place of another, as GNU Make
+/// gives one, showing the plan and writing its file. Of targets named after the files of a
+/// pattern, which make names one by one, it is said once for all of them.
+#[test]
+fn a_recipe_that_takes_the_place_of_another_is_said_once() {
+    let named = |said: &str| -> Vec<String> {
+        let of_a_line = |line: &str| {
+            let (_, target) = line.split_once("overriding recipe for target ")?;
+            Some(target.trim().trim_matches(['`', '\'']).to_string())
+        };
+        said.lines().filter_map(of_a_line).collect()
+    };
+    let fixtures: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.7")).collect();
+    let some = spread::over(&fixtures, |fixture| {
+        let root = repository_for(fixture, "said_once");
+        let ont = root.join("src/ontology");
+        // GNU Make says them as it reads the lines, and has them all read before this fails.
+        let (_, by_make) = gnu_make(&ont, &["-n", "no-such-target"]);
+        let by_make = named(&by_make);
+        for args in [&["make", "--plan-only"][..], &["make", "--regenerate", "--plan-only"]] {
+            let (out, said) = om_in(&root, args);
+            assert!(out.status.success(), "{}: {said}", fixture.display());
+            let (of_files, by_name): (Vec<String>, Vec<String>) = named(&said).into_iter().partition(|name| name.contains("<each of "));
+            let each: BTreeSet<&String> = of_files.iter().collect();
+            assert_eq!(each.len(), of_files.len(), "{}: {said}", fixture.display());
+            let is_one_of_them = |name: &String| {
+                of_files.iter().any(|all| {
+                    let (before, after) = (all.split('<').next().unwrap(), all.rsplit('>').next().unwrap());
+                    name.starts_with(before) && name.ends_with(after)
+                })
+            };
+            let by_make: Vec<String> = by_make.iter().filter(|name| !is_one_of_them(name)).cloned().collect();
+            assert_eq!(by_name, by_make, "{}: om {}", fixture.display(), args.join(" "));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        !by_make.is_empty()
+    });
+    let some = some.into_iter().filter(|has_one| *has_one).count();
+    assert!(some > 1, "{some} fixtures have a recipe that takes the place of another");
 }
 
 /// A repository has one plan, whatever was planned before it in the same process: itself,
