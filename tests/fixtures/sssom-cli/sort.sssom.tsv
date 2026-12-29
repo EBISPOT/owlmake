@@ -1,0 +1,16 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  XX: http://example.org/x_x
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/sort
+#license: https://example.org/lic
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	confidence	author_id	author_label
+X:1	abc (d)	skos:exactMatch	Y:1	b	semapv:LexicalMatching	0.0625	orcid:1|orcid:2	A B|C D
+X:1	abc	skos:exactMatch	Y:1	b	semapv:LexicalMatching	0.12345	orcid:1	A B
+X:1	abc,d	skos:exactMatch	Y:1	b	semapv:LexicalMatching	1		
+X:1		skos:exactMatch	Y:1		semapv:LexicalMatching			
+X:1	zebra	skos:exactMatch	Y:1		semapv:LexicalMatching	0		
+X:x1	n	skos:exactMatch	Y:1	é	semapv:LexicalMatching	0.5		
+X:10	nv	skos:exactMatch	Y:1	é	semapv:LexicalMatching	0.5		
+X:1	null	skos:exactMatch	Y:1		semapv:LexicalMatching	0.5		

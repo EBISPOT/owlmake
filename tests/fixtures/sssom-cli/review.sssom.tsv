@@ -1,0 +1,10 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/review
+#license: https://example.org/lic
+#sssom_version: "1.1"
+subject_id	predicate_id	object_id	mapping_justification	confidence	reviewer_id	reviewer_label	review_date	reviewer_agreement	derived_from
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching	0.5	orcid:9		2022-02-02	-0.5	X:a|X:b
+X:2	skos:exactMatch	Y:2	semapv:LLMBasedMatching	0.5		Bo	2020-02-02	1	

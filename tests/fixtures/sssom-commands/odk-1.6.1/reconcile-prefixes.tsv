@@ -1,0 +1,21 @@
+# curie_map:
+#   XX: http://example.org/x_
+#   Y: http://other.org/y_
+#   Z: http://example.org/z_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://example.org/lic
+# mapping_set_id: https://example.org/cl
+# mapping_tool: a tool
+subject_id	subject_label	subject_category	predicate_id	object_id	object_label	object_category	mapping_justification	subject_source	confidence
+XX:1	one	A	skos:exactMatch	Y:1	uno	B	semapv:LexicalMatching	XX:s	0.8
+XX:2	two	A	skos:exactMatch	Y:2	dos	B	semapv:LexicalMatching	XX:s	0.5
+XX:3	three	D	skos:broadMatch	Y:3	tres	C	semapv:LexicalMatching	XX:s	0.4
+XX:4	four	D	skos:narrowMatch	Y:4	cuatro	B	semapv:LexicalMatching	XX:s	1.0
+XX:5	five	A	rdfs:subClassOf	Y:5		A	semapv:LexicalMatching	XX:s	0.123456
+Y:1	uno	B	skos:exactMatch	Z:1	eins	C	semapv:LexicalMatching	Y:s	0.7
+Y:2	dos	B	skos:closeMatch	XX:6	six	A	semapv:LexicalMatching	Y:s	0.25

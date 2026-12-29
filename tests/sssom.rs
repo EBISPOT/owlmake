@@ -56,7 +56,8 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
 /// Each command of `sssom-commands` writes the bytes recorded for it. Those of
 /// `commands.tsv` are what sssom 0.4.22 writes: the columns of a set in the schema's order, whichever of the schema's they
 /// are; an inverted set's new columns behind its own, and a merged set's in the order the
-/// sets bring them; a merged set that is one of its own and not the first; and the
+/// sets bring them; a merged set that is one of its own and not the first; the cliques of a
+/// set, each in a file; what its confidences make likely; and the
 /// prefixes a set uses and no others where mappings are removed or split.
 ///
 /// A build that emulates an earlier release writes what the sssom of that release does: the
@@ -92,7 +93,7 @@ fn the_set_commands_write_what_is_recorded_of_them() {
     let mut wrong = Vec::new();
     for (release, emulated, line) in commands {
         let (name, command) = line.split_once('\t').unwrap();
-        let split = name.starts_with("split-");
+        let split = name.starts_with("split-") || name.starts_with("partition-");
         let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { ".tsv" }));
         let _ = std::fs::remove_dir_all(&out);
         let run = Command::new(BIN)
@@ -739,19 +740,6 @@ fn partition_splits_into_components() {
 }
 
 #[test]
-fn cliquesummary_lists_cliques() {
-    let f = tmp("clq.sssom.tsv", SAMPLE);
-    let (out, err, rc) = run(&["sssom", "cliquesummary", f.to_str().unwrap()], None);
-    assert_eq!(rc, 0, "stderr: {err}");
-    assert!(out.starts_with("clique_id\tsize\tmembers"), "header: {out}");
-    // Two cliques, each of size 2 (a subject + its object).
-    let rows: Vec<&str> = out.lines().skip(1).filter(|l| !l.is_empty()).collect();
-    assert_eq!(rows.len(), 2, "{out}");
-    assert!(rows.iter().all(|r| r.contains("\t2\t")), "each clique has 2 members: {out}");
-    assert!(out.contains("HP:0000010") && out.contains("MP:0000010"), "members listed: {out}");
-}
-
-#[test]
 fn crosstab_tabulates_counts() {
     let f = tmp("xt.sssom.tsv", SAMPLE);
     // No categories in SAMPLE, so tabulate over subject/object ids directly.
@@ -767,35 +755,15 @@ fn crosstab_tabulates_counts() {
     assert!(hp10.contains('2'), "duplicate pair counted twice: {hp10}");
 }
 
+/// A file of renamed prefixes that lacks one of its two keys is refused, as sssom 0.4.22
+/// refuses it, and nothing is written.
 #[test]
-fn correlations_runs_like_crosstab() {
-    let f = tmp("corr.sssom.tsv", SAMPLE);
-    let (out, err, rc) = run(
-        &["sssom", "correlations", "-f", "subject_id", "object_id", f.to_str().unwrap()],
-        None,
-    );
-    assert_eq!(rc, 0, "stderr: {err}");
-    assert!(out.starts_with("subject_id\t"), "{out}");
-}
-
-#[test]
-fn reconcile_prefixes_rewrites_synonyms() {
+fn renamed_prefixes_are_stated_under_two_keys() {
     let f = tmp("rec.sssom.tsv", SAMPLE);
-    // Map the alias prefix `MP` onto the canonical `MOUSE`.
-    let cfg = "\
-prefix_synonyms:
-  MP: MOUSE
-prefixes:
-  MOUSE: http://purl.obolibrary.org/obo/MP_
-";
-    let cfgf = tmp("reconcile.yaml", cfg);
-    let (out, err, rc) = run(
-        &["sssom", "reconcile-prefixes", "-p", cfgf.to_str().unwrap(), f.to_str().unwrap()],
-        None,
-    );
-    assert_eq!(rc, 0, "stderr: {err}");
-    assert!(out.contains("MOUSE:0000010"), "object CURIE reconciled: {out}");
-    assert!(!out.contains("MP:0000010"), "old prefix gone from data: {out}");
+    let cfg = tmp("reconcile.yaml", "prefix_synonyms:\n  MP: MOUSE\n");
+    let (out, err, rc) = run(&["sssom", "reconcile-prefixes", "-p", cfg.to_str().unwrap(), f.to_str().unwrap()], None);
+    assert_eq!((rc, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("has no `prefix_expansion_reconciliation`"), "{err}");
 }
 
 #[test]
@@ -1327,6 +1295,204 @@ fn inject_keeps_template_text_that_is_not_ascii() {
     assert_eq!(code, 0, "inject failed: {err}");
     let text = std::fs::read_to_string(&out).unwrap();
     assert!(text.contains("\"stade de décès — xénope\""), "the template's own text changed:\n{text}");
+}
+
+/// `om sssom transform` writes what the `sssom-cli` of a release writes, on standard output and
+/// in files, for the command lines of `sssom-cli/commands.json`, and refuses what that refuses:
+/// a value a slot cannot have, a prefix nobody declares, a mapping without its subject, a rule
+/// that is none. The slots of version 1.1 are kept in a set that says it is one, and not in one
+/// that says nothing. The oldest release has fewer options, and what it refuses for that is
+/// not refused here.
+#[test]
+fn sets_are_transformed_as_recorded() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let read = |path: &std::path::Path| std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let commands: Vec<serde_json::Value> = serde_json::from_str(&read(&fixtures.join("sssom-cli/commands.json"))).unwrap();
+    let releases: [(&str, &[&str]); 3] = [
+        ("1.7", &[]),
+        ("1.6.1", &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"]),
+        ("1.6", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
+    ];
+    let mut wrong = Vec::new();
+    for (release, emulated) in releases {
+        let recorded = read(&fixtures.join(format!("sssom-cli/odk-{release}.txt")));
+        let mut expected: std::collections::BTreeMap<&str, String> = Default::default();
+        for part in recorded.split("=== ").skip(1) {
+            let (title, text) = part.split_once('\n').unwrap();
+            let (name, file) = title.split_once(": ").map_or((title, None), |(name, file)| (name, Some(file)));
+            let all = expected.entry(name).or_default();
+            file.iter().for_each(|file| all.push_str(&format!("=== {file}\n")));
+            all.push_str(text);
+        }
+        let root = scratch::dir().join(format!("sssom-cli-{release}"));
+        let _ = std::fs::remove_dir_all(&root);
+        for name in ["sssom-cli", "sssom-commands"] {
+            let to = root.join(name);
+            std::fs::create_dir_all(&to).unwrap();
+            for file in std::fs::read_dir(fixtures.join(name)).unwrap().map(|file| file.unwrap()) {
+                if file.file_type().unwrap().is_file() {
+                    std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+                }
+            }
+        }
+        let cwd = root.join("sssom-cli");
+        for command in &commands {
+            let name = command["name"].as_str().unwrap();
+            let _ = std::fs::remove_dir_all(cwd.join("out"));
+            std::fs::create_dir(cwd.join("out")).unwrap();
+            let given = command["stdin"].as_str().map_or(Stdio::null(), |file| std::fs::File::open(cwd.join(file)).unwrap().into());
+            let run = Command::new(BIN)
+                .args(emulated)
+                .args(["sssom", "transform"])
+                .args(command["args"].as_array().unwrap().iter().map(|arg| arg.as_str().unwrap()))
+                .current_dir(&cwd)
+                .stdin(given)
+                .output()
+                .unwrap();
+            let Some(expected) = expected.get(name) else {
+                assert!(recorded.contains(&format!("=== {name} fails\n")), "{release}: nothing is recorded of {name}");
+                if run.status.success() && release != "1.6" {
+                    wrong.push(format!("{release} {name}: it is to fail"));
+                }
+                continue;
+            };
+            let mut written = String::from_utf8_lossy(&run.stdout).into_owned();
+            let mut files: Vec<_> = std::fs::read_dir(cwd.join("out")).unwrap().map(|file| file.unwrap().path()).collect();
+            files.sort();
+            for file in files {
+                written.push_str(&format!("=== {}\n{}", file.file_name().unwrap().to_string_lossy(), read(&file)));
+            }
+            if !run.status.success() || written != *expected {
+                let stderr = String::from_utf8_lossy(&run.stderr);
+                wrong.push(format!("{release} {name} {}\n--- expected\n{expected}--- written\n{written}{stderr}", command["args"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// A transformed set says what the one that was read says: a character outside the basic plane
+/// is there once, a tab does not take the letter behind it along, a text that would be read as
+/// a number, or as nothing, is in quotation marks, and so is a whole cell where one of its
+/// items has a quotation mark. A number a filter is to equal is one it equals, and a whole one
+/// is a confidence.
+#[test]
+fn a_transformed_set_loses_nothing_of_what_it_says() {
+    let set = "\
+#curie_map:
+#  X: http://example.org/x_
+#mapping_set_id: https://example.org/kept
+#license: https://example.org/lic
+#sssom_version: 1.1
+#mapping_set_confidence: 1
+#mapping_set_version: \"1.10\"
+#mapping_set_title: one\ttwo
+#creator_label:
+#  - \"null\"
+#  - \"0012\"
+#  - \"1.0\"
+#  - \"2020-01-02\"
+#  - \"\u{1f600}\"
+#  - \"yes\"
+#  - \"no\"
+#  - \"12:30\"
+#  - \"0x1F\"
+#  - \".5\"
+#  - \"=\"
+subject_id\tpredicate_id\tobject_id\tmapping_justification\tconfidence\tauthor_label
+X:1\tskos:exactMatch\tX:2\tsemapv:LexicalMatching\t0.5\t\"a \"\"b\"\"|c\"
+X:3\tskos:exactMatch\tX:4\tsemapv:LexicalMatching\t0.6\td
+";
+    let expected = "\
+#sssom_version: \"1.1\"
+#curie_map:
+#  X: http://example.org/x_
+#mapping_set_id: https://example.org/kept
+#mapping_set_version: \"1.10\"
+#mapping_set_title: \"one\\ttwo\"
+#mapping_set_confidence: 1
+#creator_label:
+#  - \"null\"
+#  - \"0012\"
+#  - 1.0
+#  - 2020-01-02
+#  - \u{1f600}
+#  - \"yes\"
+#  - \"no\"
+#  - \"12:30\"
+#  - \"0x1F\"
+#  - \".5\"
+#  - \"=\"
+#license: https://example.org/lic
+subject_id\tpredicate_id\tobject_id\tmapping_justification\tauthor_label\tconfidence
+X:1\tskos:exactMatch\tX:2\tsemapv:LexicalMatching\t\"a \"\"b\"\"|c\"\t0.5
+";
+    let emulated = ["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "sssom", "transform"];
+    let args = [&emulated[..], &["-I", "confidence==0.5"]].concat();
+    let (out, err, code) = run(&args, Some(set));
+    assert_eq!((out.as_str(), code), (expected, 0), "{err}");
+    // What it writes is what it reads.
+    let (again, err, code) = run(&emulated, Some(&out));
+    assert_eq!((again.as_str(), code), (expected, 0), "{err}");
+}
+
+/// What `om sssom transform` has not is refused by its name, and nothing is written.
+#[test]
+fn a_transform_owlmake_has_not_is_refused_by_name() {
+    let set = tmp(
+        "transform-refused.sssom.tsv",
+        "#curie_map:\n#  X: http://example.org/x_\n#mapping_set_id: https://example.org/r\n#license: https://example.org/lic\n\
+         subject_id\tpredicate_id\tobject_id\tmapping_justification\nX:1\tskos:exactMatch\tX:2\tsemapv:LexicalMatching\n",
+    );
+    let out = scratch::dir().join("transform-refused.ttl");
+    for (args, code, named) in [
+        (vec!["-o", out.to_str().unwrap()], 1, "a set in RDF"),
+        (vec!["--extract", "mapping(1).slot(subject_id)"], 2, "--extract"),
+        (vec!["--rdf-direct-triples"], 2, "--rdf-direct-triples"),
+        (vec!["-A", "uriexpr_toext(\"a\", \"b\")"], 1, "uriexpr_toext"),
+        (vec!["-A", "assign(\"comment\", \"%{hash}\")"], 1, "placeholder hash"),
+    ] {
+        let args = [&["sssom", "transform", set.to_str().unwrap()], &args[..]].concat();
+        let (_, err, was) = run(&args, None);
+        assert_eq!(was, code, "{args:?}: {err}");
+        assert!(err.contains(named), "{args:?}: {err}");
+    }
+    assert!(!out.exists());
+}
+
+/// A summary has a row for each clique whose mappings it has: its terms, the confidence of its
+/// mappings, and how many terms are of each source, which is the prefix of a term where its
+/// mapping names none. A term is named in the order the mappings bring it.
+#[test]
+fn cliques_are_summed_up() {
+    let set = tmp(
+        "cliquesummary.sssom.tsv",
+        "#curie_map:\n#  X: http://example.org/x_\n#  Y: http://example.org/y_\n#  Z: http://example.org/z_\n\
+         subject_id\tsubject_label\tpredicate_id\tobject_id\tobject_label\tmapping_justification\tconfidence\tsubject_source\n\
+         X:1\tone\tskos:exactMatch\tY:1\tuno\tsemapv:LexicalMatching\t0.8\tX:s\n\
+         Y:1\tuno\tskos:exactMatch\tZ:1\teins\tsemapv:LexicalMatching\t0.7\tY:s\n\
+         X:2\ttwo\tskos:exactMatch\tY:2\tdos\tsemapv:LexicalMatching\t0.5\tX:s\n\
+         Y:2\tdos\tskos:closeMatch\tX:6\tsix\tsemapv:LexicalMatching\t0.25\tY:s\n",
+    );
+    let stats = scratch::dir().join("cliquesummary-stats.tsv");
+    let (out, err, code) = run(&["sssom", "cliquesummary", set.to_str().unwrap(), "-s", stats.to_str().unwrap()], None);
+    assert_eq!(code, 0, "{err}");
+    // The columns and the values, but for the order of `members`, `members_labels` and what is
+    // made of it, are those of sssom 0.4.22, which has another order at each run.
+    let expected = "\
+\tid\tnum_mappings\tnum_members\tmembers\tmembers_labels\tmax_confidence\tmin_confidence\tavg_confidence\tsources\tnum_sources\t\
+X:s\tY:s\tZ\tX:s_count\tX:s_conflated\tY:s_count\tY:s_conflated\tZ_count\tZ_conflated\tis_conflated\tis_all_conflated\t\
+total_conflated\tproportion_conflated\tconflation_score\tmembers_count\tmin_count_by_source\tmax_count_by_source\t\
+avg_count_by_source\tharmonic_mean_count_by_source\tX\tX_count\tX_conflated
+0\t5dbd29ade50a017e11ba890a91224496\t2\t3\tX:1|Y:1|Z:1\tone|uno|eins\t0.8\t0.7\t0.75\tX:s|Y:s|Z\t3\tX:1\tY:1\tZ:1\t1\tFalse\t1\tFalse\t\
+1.0\tFalse\tFalse\tFalse\t0\t0.0\t0.0\t3\t1\t1\t1\t1.0\t\t\t
+1\t4c599607b7815f12d6afc2200fd65bb8\t2\t3\tX:2|Y:2|X:6\ttwo|dos|six\t0.5\t0.25\t0.375\tX:s|Y:s|X\t3\tX:2\tY:2\t\t1\tFalse\t1\tFalse\t\
+\t\tFalse\tFalse\t0\t0.0\t0.0\t3\t1\t1\t1\t1.0\tX:6\t1.0\tFalse
+";
+    assert_eq!(out, expected);
+    let stats = std::fs::read_to_string(stats).unwrap();
+    assert!(stats.contains("max_confidence\t2.0\t0.65\t0.21213203435596428\t0.5\t0.575\t0.65\t0.7250000000000001\t0.8\n"), "{stats}");
+    assert!(stats.contains("Z_count\t1.0\t1.0\t\t1.0\t1.0\t1.0\t1.0\t1.0\n"), "{stats}");
 }
 
 /// The answers a file of `scripts/gen_sssom_plugin_fixture.sh` holds, each after a line

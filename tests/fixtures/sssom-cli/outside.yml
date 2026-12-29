@@ -1,0 +1,6 @@
+curie_map:
+  X: http://example.org/x_
+  Y: http://example.org/y_
+mapping_set_id: https://example.org/bare
+license: https://example.org/lic
+mapping_set_title: from outside

@@ -1,0 +1,5 @@
+prefix_synonyms:
+  X: XX
+prefix_expansion_reconciliation:
+  Y: http://other.org/y_
+  NEW: http://new.org/

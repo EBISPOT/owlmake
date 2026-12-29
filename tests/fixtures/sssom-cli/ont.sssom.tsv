@@ -1,0 +1,11 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/ont
+#license: https://example.org/lic
+subject_label	subject_id	predicate_id	object_id	mapping_justification
+old	X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
+old2	X:2	skos:exactMatch	Y:1	semapv:LexicalMatching
+old3	X:3	skos:exactMatch	Y:3	semapv:LexicalMatching
+old4	X:4	skos:exactMatch	Y:4	semapv:LexicalMatching

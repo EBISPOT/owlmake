@@ -1,0 +1,17 @@
+# curie_map:
+#   EX: "http://example.org/a/"
+#   oboInOwl: "http://www.geneontology.org/formats/oboInOwl#"
+#   FX: "http://example.org/f/"
+#   GX: "http://example.org/g/"
+# mapping_set_id: "http://example.org/set"
+# license: "http://example.org/lic"
+# subject_source: "EX:src"
+# mapping_tool: "toolish"
+# predicate_type: "owl annotation property"
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	confidence	mapping_date	subject_preprocessing
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	0.9	2024-01-02	
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	0.5	2024-02-02	semapv:Stemming
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		0.25	2023-01-02	
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration			2024-01-02	
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		1.0	2024-01-02	
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		0.1	2024-01-02	
