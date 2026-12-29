@@ -30,7 +30,6 @@ pub mod release;
 pub mod sssom_cli;
 pub mod table;
 mod text;
-pub mod transform;
 
 pub use cli::main;
 
@@ -611,15 +610,15 @@ impl MappingSet {
     /// header line is not a value the set holds, it is a line a 1.0 reader has no
     /// slot for. Reading it anyway would let a set claim a feature its own
     /// version never defined, and would then declare 1.1 on the way out, turning
-    /// an undeclared input into a 1.1 output.
+    /// an undeclared input into a 1.1 output. A version that is neither is read as 1.1,
+    /// the newest there is.
     pub fn restrict_to_declared_version(&mut self) {
-        let declared = self
-            .metadata
-            .get("sssom_version")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| conformance::SSSOM_VERSION_1_0.to_string());
-        if declared.as_str() >= conformance::SSSOM_VERSION_1_1 {
-            return;
+        let newest = || serde_yaml::Value::String(conformance::SSSOM_VERSION_1_1.to_string());
+        if let Some(version) = self.metadata.get_mut("sssom_version") {
+            if value_to_cell(version) != conformance::SSSOM_VERSION_1_0 {
+                *version = newest();
+                return;
+            }
         }
         self.metadata.retain(|k, _| !conformance::is_slot_added_1_1(k));
         for m in &mut self.mappings {

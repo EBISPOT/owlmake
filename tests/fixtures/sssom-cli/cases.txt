@@ -1,0 +1,133 @@
+sites.sssom.tsv
+sites.sssom.tsv -p -R 'object==FX:* && object==FX:* || subject==EX:5 && object==FX:* -> include()'
+sites.sssom.tsv -p -R 'subject==EX:* -> include()' -R 'subject==EX:1 -> stop()'
+sites.sssom.tsv -p -R 'subject==EX:* -> include()' -R 'subject==EX:1 -> invert()'
+sites.sssom.tsv -p -R 'subject==EX:* -> invert()' -a
+sites.sssom.tsv -p -R 'predicate==skos:* -> include()'
+sites.sssom.tsv -p -R 'confidence>=0.5 -> include()'
+sites.sssom.tsv -p -I 'subject==EX:1' -I 'subject==EX:2'
+sites.sssom.tsv -p -E 'subject==EX:1' -E 'subject==EX:2'
+sites.sssom.tsv -p -I 'subject==EX:1' -E 'subject==EX:2'
+sites.sssom.tsv -p -E 'subject==EX:1' -I 'subject==EX:2'
+sites.sssom.tsv -R 'subject==EX:* -> include()'
+sites.sssom.tsv --prefix EX=http://example.org/a/ -R 'subject==EX:* -> include()'
+sites.sssom.tsv --prefix QX=http://example.org/a/ -R 'subject==QX:* -> include()'
+sites.sssom.tsv -p -R 'author==EX:you -> include()'
+sites.sssom.tsv -p -R 'subject_label==t* -> include()'
+sites.sssom.tsv -p -R 'subject==EX:* (object==FX:1) -> include()'
+sites.sssom.tsv -p -R '!subject==EX:* -> include()'
+sites.sssom.tsv -p -R 'cardinality==1:1 -> include()'
+sites.sssom.tsv -p -R 'subject==EX:1 -> stop()'
+sites.sssom.tsv -p -R 'subject==EX:1 -> stop()' -a
+sites.sssom.tsv -p -R 'subject==* -> include()'  -R 'subject==EX:* -> include()'
+sites.sssom.tsv -p -R 'subject==EX:* -> assign("comment", "%{subject_id|short} seen")' -a
+sites.sssom.tsv -p -R 'predicate_modifier==Not -> include()'
+sites.sssom.tsv -p -R 'predicate_modifier==Not -> invert()' -a
+sites.sssom.tsv -p -R 'subject==EX:1 -> include()' -R 'subject==EX:1 -> invert()' -a
+sites.sssom.tsv -p -R 'subject==EX:1 -> include()' -R 'subject==EX:1 -> stop()' -a
+sites.sssom.tsv -p -a -R 'subject==EX:1 -> stop()'
+sites.sssom.tsv -p -I 'subject==EX:*' -R 'subject==EX:1 -> stop()'
+sites.sssom.tsv -p -R 'subject==EX:1 -> stop()' -I 'subject==EX:*'
+sites.sssom.tsv -p -E 'subject==EX:1' -a
+sites.sssom.tsv -a
+sites.sssom.tsv --prefix EX=http://example.org/zz/ -R 'subject==EX:* -> include()'
+sites.sssom.tsv -p --prefix EX=http://example.org/zz/ -R 'subject==EX:* -> include()'
+sites.sssom.tsv --prefix EX=http://example.org/zz/ -p -R 'subject==EX:* -> include()'
+sites.sssom.tsv --prefix EX=http://example.org/zz/
+sites.sssom.tsv --prefix QX=http://example.org/a/
+sites.sssom.tsv --prefix QX=http://example.org/a/ -p -a
+sites.sssom.tsv rebound.sssom.tsv
+rebound.sssom.tsv sites.sssom.tsv
+sites.sssom.tsv rebound.sssom.tsv -p -R 'subject==EX:* -> include()'
+sites.sssom.tsv rebound.sssom.tsv -p -R 'subject==AX:* -> include()'
+rebound.sssom.tsv sites.sssom.tsv -p -R 'subject==EX:* -> include()'
+version-2.0.sssom.tsv
+version-banana.sssom.tsv
+undeclared.sssom.tsv
+sites.sssom.tsv undeclared.sssom.tsv
+sites.sssom.tsv -p -R 'nosuch==1 -> include()'
+sites.sssom.tsv -p -R 'subject==EX:1 -> nosuch()'
+sites.sssom.tsv -p -R 'subject==EX:1'
+sites.sssom.tsv -p -R 'subject==EX:1 -> include'
+sites.sssom.tsv -p -R 'subject==EX:1 -> include();'
+sites.sssom.tsv -p -R 'subject==EX:1 -> { subject==EX:1 -> include(); }'
+sites.sssom.tsv -p -I 'subject==EX:1 || subject==EX:2 && confidence>=0.6'
+sites.sssom.tsv -p -E 'subject==EX:1 || subject==EX:2' -a
+sites.sssom.tsv -p -R 'predicate==skos:* || predicate==rdfs:* -> include()'
+sites.sssom.tsv -p -R 'cardinality==*:n -> include()'
+sites.sssom.tsv -p -R 'subject==EX:1 -> { invert(), include() }'
+sites.sssom.tsv -p -R 'subject==EX:1 -> [t] include()'
+sites.sssom.tsv -p -R '[t] subject==EX:1 -> include()'
+sites.sssom.tsv -p -R 'subject_source==EX:src -> include()'
+sites.sssom.tsv -p -R 'mapping_tool==toolish -> include()'
+sites.sssom.tsv -p -R 'predicate_type=="owl annotation property" -> include()'
+rebound.sssom.tsv -p -R 'predicate_type=="owl annotation property" -> include()'
+sites.sssom.tsv -p -E ''
+sites.sssom.tsv -p -I ''
+sites.sssom.tsv -p -R 'exists(%subject_id) -> include()'
+version-1.0.sssom.tsv
+version-1.1.0.sssom.tsv
+iris.sssom.tsv
+iris.sssom.tsv --mangle-iris obo
+iris.sssom.tsv -p --mangle-iris obo -R 'subject==UBERON:* -> include()'
+iris.sssom.tsv -p --mangle-iris obo -R 'subject==uberon:* -> include()'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("object_source", "http://example.org/f.owl")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("object_source", "EX:f.owl")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("object_source", EX:f.owl)'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_source", "http://example.org/f.owl")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("confidence", "0.75")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("confidence", "much")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("confidence", "")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("mapping_date", "2025-02-03")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("mapping_date", "yesterday")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("author_id", "EX:a|EX:b")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("author_id", "http://example.org/a/a|http://example.org/a/b")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("author_label", "me|you")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("comment", "%{subject_label} is %{object_id|short}", "subject_label", "%{comment}")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("comment", "")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_label", "")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_id", "")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_id", "http://example.org/g/77")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_type", "owl class")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_type", "a class")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("predicate_modifier", "Not")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("mapping_cardinality", "n:n")' -R 'cardinality==n:n -> stop()'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("nosuch", "x")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("mapping_set_id", "x")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("comment")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign(comment, "x")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> set_var("V", "hello")' -R 'object==*  -> assign("comment", "v=%{V}")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> set_var("V", "hello")' -R 'object==*  -> assign("comment", "v=%V")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> annotate(%subject_id, rdfs:label, "x")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_id", FX:9)' -R 'cardinality==n:* -> stop()'
+sites.sssom.tsv -a -p -R 'object==FX:* -> set_var("V", "hello"), assign("comment", "%{V}")'
+sites.sssom.tsv -a -R 'object==* -> assign("comment", "%{subject_id|short}")'
+sites.sssom.tsv -a -R 'object==* -> assign("comment", "%{subject_id}")'
+sites.sssom.tsv -a -R 'object==* -> assign("subject_source_version", "%{subject_source}")'
+many.sssom.tsv
+many.sssom.tsv more.sssom.tsv
+more.sssom.tsv many.sssom.tsv
+many.sssom.tsv -p -R 'cardinality==*:n -> stop()' -a
+many.sssom.tsv -p -R 'subject==EX:1 -> include()' -R 'cardinality==n:* -> stop()' -a
+many.sssom.tsv -p -R 'object==EX:12 -> assign("subject_id", EX:3)' -R 'cardinality==*:n -> stop()' -a
+many.sssom.tsv -p -R 'cardinality==*:n -> assign("comment", "many")' -R 'object==EX:12 -> assign("subject_id", EX:3)' -R 'cardinality==*:n -> stop()' -a
+many.sssom.tsv -p -R 'subject==* -> assign("comment", "%{subject_label}")' -a
+many.sssom.tsv -p -R 'subject==* -> assign("comment", "%{object_label} %{mapping_cardinality}")' -a
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:object,label,existence
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:object,label,existence,source
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:object,label
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:object,existence
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:object
+anatomy.sssom.tsv --update-from-ontology anatomy.obo
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:subject,object,label,existence
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:object,source
+anatomy.sssom.tsv --update-from-ontology=anatomy.obo:object,label,existence --include 'object==UBERON:*' --prefix-map-from-input
+-i anatomy.sssom.tsv -i iris.sssom.tsv -p -a
+sites.sssom.tsv -p -E 'subject==EX:1'
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:type
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:object,type,existence
+anatomy.sssom.tsv --update-from-ontology anatomy.obo:subject,label
+< anatomy.sssom.tsv
+-p --include 'object==UBERON:*' < anatomy.sssom.tsv
+--input sites.sssom.tsv --prefix 'FX=http://example.org/f/' --rule '!(subject==FX:* || object==FX:*) -> stop()' --rule 'object==FX:* -> invert()' --include-all
+sites.sssom.tsv -a -p -R 'object==EX:* -> assign("object_source", "http://purl.obolibrary.org/obo/ex.owl")' -R 'object==FX:* -> assign("object_source", "http://purl.obolibrary.org/obo/fx.owl")'

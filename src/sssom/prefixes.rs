@@ -1,9 +1,10 @@
-//! The prefixes the rules of a ruleset are read by, and its CURIEs are written with.
+//! The prefixes the rules of a ruleset are read by, and its CURIEs are written with; and
+//! the extended maps that say which namespace an IRI is meant to be in.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 
 /// Prefixes and the namespaces they stand for, in the order in which one is looked for
 /// that shortens an IRI: of two namespaces of one length the first is used.
@@ -81,5 +82,45 @@ impl PrefixMap {
     /// Each IRI that was to be shortened and could not be.
     pub fn unshortened(&self) -> Vec<String> {
         self.unshortened.borrow().iter().cloned().collect()
+    }
+}
+
+/// An extended prefix map: the one namespace each prefix has, and the other ways its IRIs
+/// are written (`https://identifiers.org/uberon/UBERON:0000001`).
+pub struct Extended(Vec<super::converter::Record>);
+
+impl Extended {
+    /// The map of that name, `obo` for the one owlmake has, or the one in a file.
+    pub fn named(name: &str) -> Result<Extended> {
+        let text = match name {
+            "obo" => include_str!("prefix_maps/sssom-cli-obo.json").to_string(),
+            file => std::fs::read_to_string(file).with_context(|| format!("reading the prefix map {file}"))?,
+        };
+        Ok(Extended(serde_json::from_str(&text).with_context(|| format!("the prefix map {name}"))?))
+    }
+
+    /// Each prefix, with its namespace.
+    pub fn declared(&self) -> impl Iterator<Item = (String, String)> + '_ {
+        self.0.iter().map(|record| (record.prefix.clone(), record.uri_prefix.clone()))
+    }
+
+    /// What writes an IRI in the namespace its prefix has, whichever way it is written.
+    pub fn canonical(&self) -> impl Fn(&str) -> String + '_ {
+        // The longest text of the map that an IRI begins with says which prefix it has. There
+        // are thousands of texts and few lengths, so each length is looked up in turn.
+        let mut namespaces: HashMap<&str, &str> = HashMap::new();
+        for record in &self.0 {
+            for written in std::iter::once(&record.uri_prefix).chain(&record.uri_prefix_synonyms) {
+                namespaces.insert(written, &record.uri_prefix);
+            }
+        }
+        let lengths: BTreeSet<usize> = namespaces.keys().map(|written| written.len()).collect();
+        move |iri| {
+            let known = lengths.iter().rev().filter_map(|length| iri.split_at_checked(*length));
+            known
+                .filter_map(|(start, local)| namespaces.get(start).map(|namespace| format!("{namespace}{local}")))
+                .next()
+                .unwrap_or_else(|| iri.to_string())
+        }
     }
 }

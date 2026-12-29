@@ -55,6 +55,20 @@ impl Argument {
             _ => Ok(Argument::Iri(prefixes.entity(written)?)),
         }
     }
+
+    /// What it stands for where that is the same for every mapping.
+    pub fn constant(&self) -> Option<String> {
+        match self {
+            Argument::Iri(iri) => Some(iri.clone()),
+            Argument::Text(Text(parts)) => parts
+                .iter()
+                .map(|part| match part {
+                    Part::Literal(text) => Some(text.as_str()),
+                    Part::Placeholder { .. } => None,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// What a placeholder does to its value, written after a `|`.

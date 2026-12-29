@@ -530,7 +530,7 @@ fn is_ncname(s: &str) -> bool {
     chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn is_iso_date(s: &str) -> bool {
+pub fn is_iso_date(s: &str) -> bool {
     // YYYY-MM-DD, optionally with a time component (datetime).
     let date = s.split(['T', ' ']).next().unwrap_or(s);
     let parts: Vec<&str> = date.split('-').collect();
