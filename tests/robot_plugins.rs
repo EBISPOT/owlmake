@@ -1,6 +1,7 @@
 //! The commands of ROBOT's plugins `odk` and `kgcl`, against what the plugins of two ODK
 //! releases make of the command lines under `tests/fixtures/robot-plugins`
-//! (`scripts/gen_robot_plugins_fixture.sh`).
+//! (`scripts/gen_robot_plugins_fixture.sh`), and against the files a Makefile that runs them
+//! makes.
 
 mod scratch;
 
@@ -464,4 +465,38 @@ fn a_change_may_be_of_any_date() {
         assert!(done, "{said}");
         assert!(lines_with(&dir, "out.ofn", "/PendingChange> obo:")[0].contains(kept), "{date}");
     }
+}
+
+/// A build that runs the commands makes the same files from its plan, with no Makefile there,
+/// and says what it runs with the file each writes.
+#[test]
+fn a_build_that_runs_the_commands_makes_what_is_recorded() {
+    let dir = folder("a-build");
+    for entry in std::fs::read_dir(fixtures().join("build")).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+    }
+    let (planned, said) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+    assert!(planned, "{said}");
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+
+    let (told, lines) = om(&dir, &["make", "-n"]);
+    assert!(told, "{lines}");
+    let recorded = fixtures().join("odk-1.7/build");
+    let mut names: Vec<String> =
+        std::fs::read_dir(&recorded).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert!(!names.is_empty());
+    for name in &names {
+        let ends = [format!("--output {name}"), format!("-file {name}")];
+        assert!(ends.iter().any(|end| lines.contains(end)), "no line of the build says it writes {name}:\n{lines}");
+    }
+
+    let (built, said) = om(&dir, &["make"]);
+    assert!(built, "{said}");
+    let apart: Vec<&String> = names
+        .iter()
+        .filter(|name| std::fs::read(dir.join(name)).ok() != Some(std::fs::read(recorded.join(name)).unwrap()))
+        .collect();
+    assert!(apart.is_empty(), "these are not what was recorded: {apart:?}");
 }

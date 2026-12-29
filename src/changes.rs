@@ -6,13 +6,14 @@
 //! nothing, and adding one makes the ontology state it as well.
 
 use horned_owl::model::{
-    AnnotatedComponent, Build, Class, ClassExpression, DataProperty, Individual, MutableOntology, NamedIndividual,
-    ObjectProperty, ObjectPropertyExpression, Ontology, RcStr, SubObjectPropertyExpression, IRI,
+    AnnotatedComponent, AnnotationValue, Build, Class, ClassExpression, Component, DataProperty, Individual, NamedIndividual,
+    ObjectProperty, ObjectPropertyExpression, RcStr, SubObjectPropertyExpression, IRI,
 };
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::identity::Held;
-use crate::model::Model;
+use crate::io::entities::label_subject;
+use crate::model::{DocLabel, Model};
 use crate::sig::kind;
 
 type Axiom = AnnotatedComponent<RcStr>;
@@ -51,6 +52,36 @@ pub(crate) fn make(model: &mut Model, changes: Vec<Change>) {
     }
     model.is_given_axioms(None);
     model.has_come_to_have(came.iter());
+    relabel(model, &axioms);
+}
+
+/// Have the comments of a document name each entity that `axioms` gave a label, or took one
+/// from, by the label the ontology gives it now. The labels a model holds for them
+/// ([`Model::banner_labels`]) were taken before.
+fn relabel(model: &mut Model, axioms: &[Axiom]) {
+    if model.banner_labels.is_empty() {
+        return;
+    }
+    let mut changed: std::collections::BTreeMap<&str, Vec<DocLabel>> = Default::default();
+    for ac in axioms {
+        if let (Some(subject), Component::AnnotationAssertion(ax)) = (label_subject(ac), &ac.component) {
+            changed.entry(subject).or_default().extend(match &ax.ann.av {
+                AnnotationValue::Literal(label) => Some(DocLabel::Literal(label.literal().to_string())),
+                AnnotationValue::IRI(iri) => Some(DocLabel::Iri(iri.to_string())),
+                AnnotationValue::AnonymousIndividual(_) => None,
+            });
+        }
+    }
+    let own = crate::cmd::doc_labels(model);
+    for (subject, labels) in changed {
+        // One that another document gives stays.
+        if model.banner_labels.get(subject).is_none_or(|held| labels.contains(held)) {
+            match own.get(subject) {
+                Some(label) => model.banner_labels.insert(subject.to_string(), label.clone()),
+                None => model.banner_labels.remove(subject),
+            };
+        }
+    }
 }
 
 /// `ac` with the entity `to` in the place of `from`, as another axiom: of the kind

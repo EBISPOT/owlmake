@@ -1,0 +1,5 @@
+# Applied by the build.
+rename EX:0000003 from 'kidney' to 'nephros'
+create exact synonym 'reins' for EX:0000003
+create class EX:0000050 'nephron'
+create edge EX:0000050 rdfs:subClassOf EX:0000003

@@ -7800,8 +7800,12 @@ fn run_read_steps(
     }
     // Whether the model is written over the target at the end (see below), where
     // the steps leave it to that write.
-    let no_model_op = !a.steps.is_empty()
-        && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
+    let hands_one_on = |s: &Step| match s {
+        Step::Op(_) | Step::Partial { .. } => true,
+        Step::OwlmakeCli { name, args, .. } => takes_an_ontology(name) && !is_terminal_command(name, args),
+        _ => false,
+    };
+    let no_model_op = !a.steps.is_empty() && !a.steps.iter().any(hands_one_on);
     let model_written = !no_model_op && !a.side_effect_only;
     // A *source* op (e.g. `babelon convert`) reads a non-OWL input (`$<` is a
     // TSV) and produces the model itself — so skip the OWL load and start empty.

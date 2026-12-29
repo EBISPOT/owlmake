@@ -12,9 +12,13 @@
 #   --- FILE          a file the options name, whole
 #   log: …            what the plugin itself logged, sorted
 #
+# build/ has a Makefile that runs the commands, and odk-1.7/build the files GNU Make makes with
+# it.
+#
 #   scripts/gen_robot_plugins_fixture.sh [RELEASE...]
 #
-# COMMANDS="check import" records those alone, and leaves the answers of the others.
+# COMMANDS="check import" records those alone, and leaves the answers of the others; the one
+# called "build" is the Makefile's.
 #
 # Needs docker, for the plugins of the images. tests/robot_plugins.rs holds owlmake to them.
 set -euo pipefail
@@ -28,7 +32,7 @@ into="$here/tests/fixtures/robot-plugins/odk-$release"
 [ -n "${COMMANDS:-}" ] || rm -rf "$into"
 mkdir -p "$into"
 docker run --rm -i -v "$here/tests/fixtures/robot-plugins:/files" -w /files -e ROBOT_PLUGINS_DIRECTORY="$plugins" \
-  -e into="/files/odk-$release" -e names="${COMMANDS:-import check obsolete-replace apply store extract chain}" "obolibrary/odkfull:v$release" bash -s <<'IN_IMAGE'
+  -e into="/files/odk-$release" -e names="${COMMANDS:-import check obsolete-replace apply store extract chain build}" "obolibrary/odkfull:v$release" bash -s <<'IN_IMAGE'
 set -euo pipefail
 export ROBOT_JAVA_ARGS="-Xmx1G -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
 export made=/tmp/made
@@ -68,6 +72,16 @@ export -f base answer
 
 printf '%s\n' *.ofn *.obo nested.owl | xargs -P "$(nproc)" -I{} bash -euo pipefail -c 'base {}'
 for name in $names; do
+  if [ "$name" = build ]; then
+    # The Makefile is written for the commands of 1.7.
+    [ "${into##*-}" = 1.7 ] || continue
+    mkdir -p "$made/build" "$into/build"
+    cp -- *.ofn *.owl *.obo *.kgcl *.json *.xml build/* "$made/build"
+    given="$(ls "$made/build")"
+    make -C "$made/build" > "$made/build.log" 2>&1 || { cat "$made/build.log"; exit 1; }
+    for file in $(comm -13 <(echo "$given") <(ls "$made/build")); do cp "$made/build/$file" "$into/build"; done
+    continue
+  fi
   # A release may have no such command.
   [ "$name" = chain ] || robot help 2>/dev/null | grep -E "^ +${plugin[$name]}:$name( |$)" > /dev/null || continue
   seq "$(wc -l < "$name.txt")" | xargs -P "$(nproc)" -I{} bash -euo pipefail -c "answer '${plugin[$name]}' $name {}"
