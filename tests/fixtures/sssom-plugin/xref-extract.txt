@@ -1,22 +1,23 @@
-
---all-xrefs
---permissive
---permissive --all-xrefs
---ignore-treat-xrefs
---ignore-treat-xrefs --all-xrefs
---map-prefix-to-predicate "MA skos:broadMatch"
---map-prefix-to-predicate "MA http://x.org/p"
---map-prefix-to-predicate "GO skos:broadMatch" --map-prefix-to-predicate "MA owl:sameAs"
---drop-duplicates
---drop-duplicates --all-xrefs
---include-obsoletes
---set-id http://x.org/new
---set-license http://x.org/newl
---set-id http://x.org/new --set-license http://x.org/newl
---metadata meta.yml
---metadata meta.yml --set-license http://x.org/newl
---append
---replace
---add-prefix "ZZ: http://z.org/Z_"
---prefix "ZZ: http://z.org/Z_"
---add-prefix "EX: http://x.org/EX_"
+-i xrefs.ofn
+-i xrefs.ofn --all-xrefs
+-i xrefs.ofn --permissive
+-i xrefs.ofn --permissive --all-xrefs
+-i xrefs.ofn --ignore-treat-xrefs
+-i xrefs.ofn --ignore-treat-xrefs --all-xrefs
+-i xrefs.ofn --map-prefix-to-predicate "MA skos:broadMatch"
+-i xrefs.ofn --map-prefix-to-predicate "MA http://x.org/p"
+-i xrefs.ofn --map-prefix-to-predicate "GO skos:broadMatch" --map-prefix-to-predicate "MA owl:sameAs"
+-i xrefs.ofn --drop-duplicates
+-i xrefs.ofn --drop-duplicates --all-xrefs
+-i xrefs.ofn --include-obsoletes
+-i xrefs.ofn --set-id http://x.org/new
+-i xrefs.ofn --set-license http://x.org/newl
+-i xrefs.ofn --set-id http://x.org/new --set-license http://x.org/newl
+-i xrefs.ofn --metadata meta.yml
+-i xrefs.ofn --metadata meta.yml --set-license http://x.org/newl
+-i xrefs.ofn --append
+-i xrefs.ofn --replace
+-i xrefs.ofn --add-prefix "ZZ: http://z.org/Z_"
+-i xrefs.ofn --prefix "ZZ: http://z.org/Z_"
+-i xrefs.ofn --add-prefix "EX: http://x.org/EX_"
+-i labelled.ofn --add-prefix "EX: http://x.org/EX_" --add-prefix "XA: http://x.org/XA_"

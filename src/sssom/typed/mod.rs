@@ -1,16 +1,19 @@
 //! A mapping set by what its slots are: a slot has a kind, an entity is an IRI, a number a
 //! number and a list a list.
 //!
-//! `sssom-cli` works on this form. Reading a set ([`read`]) checks each value against the kind
-//! of its slot and expands every CURIE; writing one ([`write`]) shortens the IRIs again, with
-//! the prefixes the set then has. What happens in between compares IRIs, so two sets that
-//! shorten one namespace differently hold the same entities.
+//! `sssom transform` and the `sssom:` commands work on this form. Reading a set ([`read`])
+//! checks each value against the kind of its slot and expands every CURIE; writing one
+//! ([`write`]) shortens the IRIs again, with the prefixes the set then has. What happens in
+//! between compares IRIs, so two sets that shorten one namespace differently hold the same
+//! entities.
 
 pub mod format;
+mod hash;
 pub mod read;
 pub mod rules;
 pub mod write;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
@@ -651,6 +654,8 @@ pub struct Namespaces {
     names: HashMap<String, String>,
     /// How long the namespaces are, from the longest.
     lengths: Vec<usize>,
+    /// The IRIs that were to be shortened and are in none.
+    unshortened: RefCell<BTreeSet<String>>,
 }
 
 impl Namespaces {
@@ -660,15 +665,24 @@ impl Namespaces {
             names.entry(prefixes.namespaces[name].clone()).or_insert_with(|| name.to_string());
         }
         let lengths: BTreeSet<usize> = names.keys().map(String::len).filter(|length| *length > 0).collect();
-        Namespaces { names, lengths: lengths.into_iter().rev().collect() }
+        Namespaces { names, lengths: lengths.into_iter().rev().collect(), unshortened: RefCell::default() }
     }
 
     /// The prefix of an IRI, and what follows its namespace.
     pub fn split<'a>(&self, iri: &'a str) -> Option<(&str, &'a str)> {
-        self.lengths.iter().find_map(|&length| {
+        let found = self.lengths.iter().find_map(|&length| {
             let namespace = iri.get(..length)?;
             Some((self.names.get(namespace)?.as_str(), &iri[length..]))
-        })
+        });
+        if found.is_none() && !self.unshortened.borrow().contains(iri) {
+            self.unshortened.borrow_mut().insert(iri.to_string());
+        }
+        found
+    }
+
+    /// Each IRI that was to be shortened and could not be.
+    pub fn unshortened(&self) -> Vec<String> {
+        self.unshortened.borrow().iter().cloned().collect()
     }
 
     /// The IRI as a CURIE, or as it is.
@@ -900,41 +914,6 @@ impl Set {
             extensions(&mut mapping.extensions);
         }
     }
-
-    /// The same set, of one whose slots are texts and whose entities are CURIEs.
-    pub fn of(set: &super::MappingSet) -> Set {
-        let mut undeclared = BTreeSet::new();
-        let mut typed = Set { prefixes: set.curie_map.iter().map(|(name, ns)| (name.clone(), ns.clone())).collect(), ..Set::default() };
-        let mut known = Prefixes::builtin();
-        known.extend(&typed.prefixes);
-        let mut value = |slot: &Slot, items: Vec<String>| {
-            let mut expanded = items.into_iter().map(|item| match slot.kind {
-                Kind::Entity => known.expand(&item, &mut undeclared),
-                _ => item,
-            });
-            match slot.kind {
-                _ if slot.list => Some(Value::List(expanded.collect())),
-                Kind::Number(..) => expanded.next().and_then(|text| crate::java_number::parse_double(&text)).map(Value::Number),
-                _ => expanded.next().map(Value::Text),
-            }
-        };
-        for (name, stated) in &set.metadata {
-            if let Some((at, slot)) = Of::Set.slot(name) {
-                typed.slots.set(at, value(slot, super::flatten_value(stated)));
-            }
-        }
-        for record in &set.mappings {
-            let mut mapping = Mapping::default();
-            for (name, cell) in record.iter().filter(|(_, cell)| !cell.is_empty()) {
-                if let Some((at, slot)) = Of::Mapping.slot(name) {
-                    let items = if slot.list { super::split_multivalued(cell) } else { vec![cell.clone()] };
-                    mapping.slots.set(at, value(slot, items));
-                }
-            }
-            typed.mappings.push(mapping);
-        }
-        typed
-    }
 }
 
 /// Whether a slot, or this value of it, is in no version of the standard before 1.1.
@@ -987,6 +966,11 @@ pub fn entity_type(text: &str) -> Option<&'static str> {
         return Some("owl data property");
     }
     ENTITY_TYPES.iter().find(|(name, iri, curie)| !text.is_empty() && [*name, *iri, *curie].contains(&text)).map(|(name, ..)| *name)
+}
+
+/// The IRI of a kind of entity, by its name.
+pub fn entity_type_iri(name: &str) -> Option<&'static str> {
+    ENTITY_TYPES.iter().find(|(named, ..)| *named == name).map(|(_, iri, _)| *iri)
 }
 
 pub const CARDINALITIES: [&str; 7] = ["1:1", "1:n", "n:1", "1:0", "0:1", "n:n", "0:0"];
@@ -1042,5 +1026,37 @@ impl ExtendedMap {
     pub fn canonical(&self, iri: &str) -> String {
         let found = self.lengths.iter().find_map(|&length| Some((self.namespaces.get(iri.get(..length)?)?, &iri[length..])));
         found.map_or_else(|| iri.to_string(), |(namespace, local)| format!("{namespace}{local}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cardinalities of mappings, each its subject, its predicate and its object, counted
+    /// among those alike in the slots of `scope`.
+    fn cardinalities(mappings: &[[&str; 3]], scope: &[&'static str]) -> Vec<String> {
+        let mapping = |[subject, predicate, object]: &[&str; 3]| {
+            let mut mapping = Mapping::default();
+            mapping.set_text("subject_id", subject);
+            mapping.set_text("predicate_id", predicate);
+            mapping.set_text("object_id", object);
+            mapping
+        };
+        let mut mappings: Vec<Mapping> = mappings.iter().map(mapping).collect();
+        let all: Vec<usize> = (0..mappings.len()).collect();
+        Set::fill_cardinality(&mut mappings, &all, scope);
+        mappings.iter().map(|mapping| mapping.text("mapping_cardinality").unwrap().to_string()).collect()
+    }
+
+    /// The subjects that share a mapping's object, and the objects its subject has.
+    #[test]
+    fn a_cardinality_counts_both_sides() {
+        assert_eq!(cardinalities(&[["A", "p", "X"], ["A", "p", "Y"], ["B", "p", "X"]], &[]), ["n:n", "1:n", "n:1"]);
+        let two = [["A", "exact", "X"], ["A", "broad", "Y"]];
+        assert_eq!(cardinalities(&two, &[]), ["1:n", "1:n"]);
+        assert_eq!(cardinalities(&two, &["predicate_id"]), ["1:1", "1:1"]);
+        let one_side = [["C", "p", NO_TERM_FOUND], [NO_TERM_FOUND, "p", "D"], [NO_TERM_FOUND, "p", NO_TERM_FOUND]];
+        assert_eq!(cardinalities(&one_side, &[]), ["1:0", "0:1", "0:0"]);
     }
 }

@@ -1,0 +1,15 @@
+[__default]
+ontology-iri: http://x.org/%filename.owl
+ontology-version: http://x.org/1/%filename.owl
+
+[a]
+file: a.ofn
+add-axiom: EX:1 SubClassOf: EX:2
+
+[b]
+file: b.ofn
+dc-title: The bridge
+dc-creator: Someone
+
+[d]
+file: d.ofn
