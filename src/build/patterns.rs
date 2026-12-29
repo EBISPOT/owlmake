@@ -170,7 +170,10 @@ pub(super) fn ensure_definitions(repo: &Repo, plan: &Plan) -> Result<()> {
     let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
     let Some(dosdp) = dosdp else { return Ok(()) };
     let released: Vec<String> = plan.artefacts.iter().map(|a| a.target.clone()).collect();
-    let needs_of = |target: &str| repo.target(target).map(|a| a.needs.clone()).unwrap_or_default();
+    let needs_of = |target: &str| match repo.target(target) {
+        Some(a) => a.needs.iter().chain(a.inputs()).cloned().collect(),
+        None => Vec::new(),
+    };
     if !crate::plan::reaches(&released, &needs_of, &|target| target == dosdp.output) {
         return Ok(());
     }
@@ -240,7 +243,8 @@ fn made_from<'b>(batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
 
 /// Bring what the modules of `batch` are made from up to date, each by the plan's own
 /// rule for it: what the plan says they need, the tables and the templates. A table or a
-/// template that no rule makes and that is not there is for the generator to say.
+/// template that no rule makes and that is not there is for the generator to say. A phony
+/// name no rule makes (`.PHONY: .FORCE`) is no file: it has the modules made in every run.
 fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
     let needed = batch.iter().flat_map(|p| &p.needs).map(|need| (need, true));
@@ -249,7 +253,7 @@ fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
         if repo.target(need).is_some() {
             run_target_recipe_inner(repo, need, &mut Default::default())
                 .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-        } else if stated && !repo.there(&repo.dir.join(need)) {
+        } else if stated && !repo.plan.is_phony(need) && !repo.there(&repo.dir.join(need)) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
     }

@@ -11939,3 +11939,65 @@ fn an_artefact_that_needs_no_definitions_is_made_without_them() {
     assert!(definitions.is_file(), "the base artefact needs the definitions");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The address of a download may be a word that says it is to be given one
+/// (`TEMPLATE_URL = NO_TEMPLATE_URL_PROVIDED`, MAxO's). The run gives it, with the scheme or
+/// without, as wget takes either; a run that gives none is told by the word that no such
+/// host is there.
+#[test]
+fn a_run_gives_the_address_a_download_has_a_word_for() {
+    let root = scratch("address_of_the_run");
+    write(
+        &root.join("Makefile"),
+        "TEMPLATE_URL = NO_TEMPLATE_URL_PROVIDED\nmerged.txt: template.tsv\n\tcat $< > $@\n\
+         template.tsv:\n\twget \"$(TEMPLATE_URL)\" -O $@\n",
+    );
+    let om = |args: &[&str]| bin().arg("make").args(args).current_dir(&root).output().unwrap();
+    assert!(om(&["--regenerate", "--plan-only"]).status.success());
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let there = format!("127.0.0.1:{}/a.tsv", serve("a template\n"));
+    for given in [format!("TEMPLATE_URL=http://{there}"), format!("TEMPLATE_URL={there}")] {
+        let out = om(&["merged.txt", &given]);
+        assert!(out.status.success(), "{given}:\n{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(root.join("merged.txt")).unwrap(), "a template\n", "{given}");
+        ["merged.txt", "template.tsv"].iter().for_each(|file| std::fs::remove_file(root.join(file)).unwrap());
+    }
+    assert!(om(&["-n", "merged.txt"]).status.success(), "a dry run downloads nothing");
+    let none = om(&["merged.txt"]);
+    let said = String::from_utf8_lossy(&none.stderr);
+    assert!(!none.status.success() && said.contains("NO_TEMPLATE_URL_PROVIDED"), "{said}");
+    assert!(!root.join("template.tsv").exists(), "a download that failed left a file");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A rule may have its target made in every run by needing a phony name that nothing makes
+/// (`.PHONY: .FORCE`). So may the rule of the pattern modules.
+#[test]
+fn a_phony_name_nothing_makes_has_the_pattern_modules_made_in_every_run() {
+    let root = scratch("modules_made_in_every_run");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    std::fs::remove_file(root.join("owlmake.yaml")).unwrap();
+    write(
+        &ont.join("Makefile"),
+        "PATTERNDIR = ../patterns\n.PHONY: .FORCE\n\
+         $(PATTERNDIR)/definitions.owl: $(PATTERNDIR)/data/default/part_of_x.ofn\n\
+         \trobot merge -i $< -o $@\n\
+         $(PATTERNDIR)/data/default/%.ofn: $(PATTERNDIR)/data/default/%.tsv $(PATTERNDIR)/dosdp-patterns/%.yaml cl-edit.owl .FORCE\n\
+         \tdosdp-tools generate --infile=$< --template=$(PATTERNDIR)/dosdp-patterns/$*.yaml --ontology=cl-edit.owl \
+         --obo-prefixes=true --outfile=$@\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--regenerate", "--plan-only"]);
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    let module = root.join("src/patterns/data/default/part_of_x.ofn");
+    let made = || std::fs::metadata(&module).unwrap().modified().unwrap();
+    om(&["../patterns/definitions.owl"]);
+    let first = made();
+    om(&["../patterns/definitions.owl"]);
+    assert!(made() > first, "the module was not made again");
+    let _ = std::fs::remove_dir_all(&root);
+}

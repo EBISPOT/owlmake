@@ -198,9 +198,8 @@ const ODK_1_6_RENAMED: &[(&str, &str)] =
 
 /// An ODK configuration's options as owlmake names them, as the ODK release of
 /// `build` reads the configuration: an option with no value left out, the tool-only
-/// options left out (each noted
-/// when `note` is set), those the release has not left out too, and the
-/// tool-named ones renamed.
+/// options left out (each noted when `note` is set), those the release has not left
+/// out too, and the tool-named ones renamed.
 pub fn from_odk_options(mut value: serde_json::Value, build: StandardBuild, note: bool) -> serde_json::Value {
     without_nulls(&mut value);
     if build >= StandardBuild::Odk1_7 {
