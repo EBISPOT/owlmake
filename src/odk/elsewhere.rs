@@ -89,16 +89,17 @@ impl OdkRepo {
     }
 }
 
-/// The plan file a run in `path` would build from although it is the build of another
-/// directory, with that directory. A person may name a target from any folder of the
-/// repository. A make that a recipe starts builds what its own directory says.
-pub fn plan_of_another_directory(path: &Path) -> anyhow::Result<Option<(PathBuf, PathBuf)>> {
-    if super::resolve_ontology_dir(path).is_ok_and(|dir| dir.join("Makefile").exists() || super::has_odk_yaml(&dir)) {
-        return Ok(None);
-    }
-    let Some(plan) = super::find_owlmake_json(path)? else { return Ok(None) };
-    let holds = plan.parent().unwrap_or(Path::new("."));
-    let of = crate::spec::build_dir_of(holds);
-    let here = real(path);
-    Ok((here != real(holds) && here != real(&of)).then_some((plan, of)))
+/// The directory whose build a run in `path` is, where that is another one. A person may
+/// name a target from the root of a repository or from any folder of it. A make that a recipe
+/// starts builds what its own directory says: a folder with no build has none, and a Makefile
+/// at a root whose plan file is that of `src/ontology` is one no plan states.
+pub fn builds_another_directory(path: &Path) -> anyhow::Result<Option<PathBuf>> {
+    let configured = super::resolve_ontology_dir(path).ok();
+    let configured = configured.filter(|dir| dir.join("Makefile").exists() || super::has_odk_yaml(dir));
+    let of = match (configured, super::find_owlmake_json(path)?) {
+        (Some(dir), _) => dir,
+        (None, Some(plan)) => crate::spec::build_dir_of(plan.parent().unwrap_or(Path::new("."))),
+        (None, None) => return Ok(None),
+    };
+    Ok((real(&of) != real(path)).then_some(of))
 }

@@ -419,7 +419,8 @@ a build of its own, with a plan file of its own beside it (`diffs/owlmake.yaml`)
 needs its Makefile. The plan file at the root of a repository is that of its ontology
 directory alone. A directory with neither a Makefile nor a plan file refuses such a
 make, which is what make does, where a person may name a target of the repository
-from any folder of it.
+from any folder of it. So is one refused at the root of a repository that has a
+Makefile there besides the one in `src/ontology`: no plan file states that build.
 
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it

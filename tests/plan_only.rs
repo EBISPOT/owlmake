@@ -11882,6 +11882,18 @@ fn a_make_started_in_another_directory_builds_what_that_directory_says() {
     let (ok, said) = run(&root, &[]);
     assert!(!ok && said.contains("a make a recipe starts builds what its own directory says"), "{said}");
     // A person may still name a target of the repository from any folder of it.
-    let out = bin().args(["make", "x.txt"]).current_dir(root.join("src/ontology/diffs")).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    for from in ["src/ontology/diffs", ""] {
+        let out = bin().args(["make", "x.txt"]).current_dir(root.join(from)).output().unwrap();
+        assert!(out.status.success(), "{from}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    // The plan file at the root is that of `src/ontology`, so none states a Makefile there,
+    // and what it makes is not taken for a target of the other's name.
+    let root = scratch("elsewhere-root");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    write(&root.join("Makefile"), "x.txt:\n\techo root > $@\n");
+    write(&root.join("src/ontology/Makefile"), "all:\n\tcd ../.. && make x.txt\nx.txt:\n\techo ontology > $@\n");
+    let (ok, said) = run(&root, &[]);
+    assert!(!ok && said.contains("no plan states a build of"), "{said}");
+    assert!(!root.join("src/ontology/x.txt").exists(), "{said}");
 }

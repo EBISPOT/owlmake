@@ -552,12 +552,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
     let run = make_vars.all.clone();
     let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
-    if let Some((plan, of)) = (make_vars.level() > 0).then(|| crate::odk::elsewhere::plan_of_another_directory(&args.repo)).transpose()?.flatten() {
+    let is_started_by_a_make = make_vars.level() > 0;
+    if let Some(of) = is_started_by_a_make.then(|| crate::odk::elsewhere::builds_another_directory(&args.repo)).transpose()?.flatten() {
         bail!(
-            "a make a recipe starts builds what its own directory says, and {} has neither a build configuration nor a \
-             plan file: {} is the build of {}",
+            "a make a recipe starts builds what its own directory says, and no plan states a build of {}: a run there \
+             is that of {}",
             std::path::absolute(&args.repo)?.display(),
-            plan.display(),
             of.display()
         );
     }
