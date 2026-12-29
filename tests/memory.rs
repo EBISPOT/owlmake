@@ -1,6 +1,7 @@
 //! What a build holds while a command it started works: the command reads an ontology
 //! into a process of its own, so the machine holds that ontology twice where the build
-//! keeps one that no later step reads.
+//! keeps one that no later step reads. And what a download takes, which may be of a
+//! document larger than the memory there is.
 #![cfg(target_os = "linux")]
 
 mod scratch;
@@ -130,5 +131,99 @@ fn a_build_lets_go_of_an_ontology_before_a_command_reads_it() {
         too_much.push(format!("twice.txt: {twice} MiB at most, where one of its two lines alone takes {once}"));
     }
     assert!(too_much.is_empty(), "{}", too_much.join("\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// How many MiB the document has that a server gives.
+const DOWNLOADED: usize = 128;
+
+/// A server that gives the same document of [`DOWNLOADED`] MiB for every URL, or for one
+/// that ends in `.gz` its gzip file, and the port it listens on.
+fn serve_a_large_document() -> u16 {
+    use std::io::{BufRead as _, Write as _};
+    let part = std::sync::Arc::new(vec![b'x'; 1 << 20]);
+    let mut file = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    (0..DOWNLOADED).for_each(|_| file.write_all(&part).unwrap());
+    let file = std::sync::Arc::new(file.finish().unwrap());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (Ok(mut stream), part, file) = (stream, part.clone(), file.clone()) else { continue };
+            std::thread::spawn(move || {
+                let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                let request = lines.next().unwrap_or_default();
+                lines.find(|line| line.is_empty());
+                let gzip = request.split(' ').nth(1).is_some_and(|url| url.ends_with(".gz"));
+                let length = if gzip { file.len() } else { DOWNLOADED << 20 };
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+                let parts = if gzip { vec![&file] } else { vec![&part; DOWNLOADED] };
+                parts.iter().all(|part| stream.write_all(part).is_ok());
+            });
+        }
+    });
+    port
+}
+
+/// Build `target`, and the most that the build, or a command it started, held at any time,
+/// in MiB.
+fn most_held(dir: &Path, target: &str, port: u16) -> u64 {
+    let build = Command::new(env!("CARGO_BIN_EXE_om"))
+        .args(["make", target])
+        .current_dir(dir)
+        .env("no_proxy", "127.0.0.1")
+        .env("ftp_proxy", format!("http://127.0.0.1:{port}"))
+        .stderr(Stdio::from(std::fs::File::create(dir.join("said")).unwrap()))
+        .spawn()
+        .unwrap();
+    let (mut status, mut usage) = (0, std::mem::MaybeUninit::<libc::rusage>::zeroed());
+    // SAFETY: both are written by the call, and `rusage` is a valid value when it is zero.
+    let (waited, usage) = unsafe {
+        let waited = libc::wait4(build.id() as libc::pid_t, &mut status, 0, usage.as_mut_ptr());
+        (waited, usage.assume_init())
+    };
+    assert!(waited == build.id() as libc::pid_t && status == 0, "{target}:\n{}", std::fs::read_to_string(dir.join("said")).unwrap());
+    usage.ru_maxrss as u64 / 1024
+}
+
+/// A download is held on disk until the whole of it is there, whichever way a recipe makes
+/// it, so one of any size takes no more memory than a build has anyway.
+#[test]
+fn a_build_holds_no_download_in_memory() {
+    let dir = scratch::dir().join("downloads");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = serve_a_large_document();
+    let url = format!("http://127.0.0.1:{port}/x.owl");
+    let rules = [
+        ("curl.owl", format!("curl -L {url} -o $@")),
+        ("redirected.owl", format!("curl -L {url} > $@")),
+        ("wget.owl", format!("wget {url} -O $@")),
+        ("two.owl", format!("wget {url} {url} -O $@")),
+        ("ftp.owl", "wget ftp://example.org/x.owl -O $@".to_string()),
+        ("piped.owl", format!("curl -L {url} | cat > $@")),
+        ("shell.owl", format!("if true; then curl -L {url} -o $@; fi")),
+        ("helper.owl", format!("odk-helper download --no-try-gzip -o $@ {url}")),
+        ("helper-gz.owl", format!("odk-helper download -o $@ {url}")),
+    ];
+    let makefile: String = rules.iter().map(|(target, recipe)| format!("{target}:\n\t{recipe}\n\n")).collect();
+    std::fs::write(dir.join("Makefile"), format!("idle.txt:\n\techo idle > $@\n\n{makefile}")).unwrap();
+    let idle = most_held(&dir, "idle.txt", port);
+    let mut wrong = Vec::new();
+    for (target, _) in &rules {
+        let held = most_held(&dir, target, port);
+        if held > idle + DOWNLOADED as u64 / 4 {
+            wrong.push(format!("{target}: {held} MiB, where a build that fetches nothing takes {idle}"));
+        }
+        let documents = if *target == "two.owl" { 2 } else { 1 };
+        let written = std::fs::metadata(dir.join(target)).unwrap().len();
+        if written != (documents * DOWNLOADED as u64) << 20 {
+            wrong.push(format!("{target}: {written} bytes"));
+        }
+        std::fs::remove_file(dir.join(target)).unwrap();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert!(!left.iter().any(|name| name.to_string_lossy().starts_with(".om-fetch")), "{left:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

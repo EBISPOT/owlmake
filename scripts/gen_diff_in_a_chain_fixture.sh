@@ -29,13 +29,25 @@ markdown remove remove -i edit.ofn --term http://example.org/B
 markdown extract extract -i edit.ofn --method BOT --term http://example.org/A
 markdown extract-named extract -i edit.ofn --method BOT --term http://example.org/A --output-iri http://example.org/module.owl
 markdown filter filter -i edit.ofn --term http://example.org/A
+markdown filter-named filter -i edit.ofn --term http://example.org/A --ontology-iri http://example.org/kept.owl
 markdown repair repair -i edit.ofn
+markdown repair-named repair -i edit.ofn --output-iri http://example.org/repaired.owl
+markdown repair-named-remove repair -i edit.ofn -O http://example.org/repaired.owl remove --term http://example.org/B
+markdown climb extract -i edit.ofn --method MIREOT --lower-term http://example.org/A
+markdown climb-named extract -i edit.ofn --method MIREOT --lower-term http://example.org/A -O http://example.org/module.owl
+markdown descend extract -i edit.ofn --method MIREOT --branch-from-term http://example.org/A
+markdown descend-named extract -i edit.ofn --method MIREOT --branch-from-term http://example.org/A -O module.owl
 markdown update query -i edit.ofn --update update.ru
 robot merge -i edit.ofn diff --right right.ofn --format html -o robot/merge.html
 plain unnamed-ofn merge -i unnamed.ofn
 plain unnamed-omn merge -i unnamed.omn
 plain unnamed-two merge -i unnamed.ofn -i unnamed.omn
 plain unnamed-filter filter -i unnamed.ofn --term http://example.org/A
+plain unnamed-climb extract -i unnamed.ofn --method MIREOT --lower-term http://example.org/A
+plain unnamed-climb-filter extract -i unnamed.ofn --method MIREOT --lower-term http://example.org/A filter --term http://example.org/A
+plain descend extract -i edit.ofn --method MIREOT --branch-from-term http://example.org/A
+plain unnamed-both extract -i unnamed.ofn --method MIREOT --lower-term http://example.org/A --branch-from-term http://example.org/B
+plain unnamed-both-filter extract -i unnamed.ofn --method MIREOT --lower-term http://example.org/A --branch-from-term http://example.org/B filter --term http://example.org/A
 plain unnamed-update query -i unnamed.ofn --update update.ru
 plain unnamed-template template --template terms.tsv
 plain unnamed-template-input template -i unnamed.ofn --template terms.tsv
