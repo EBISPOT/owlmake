@@ -1043,3 +1043,32 @@ AnnotationAssertion(oio:p <http://x.org/XA_12> "[mapping:fa17e08932044bd1879cc4b
 AnnotationAssertion(oio:p <http://x.org/XA_2> "[mapping:b74de5df6149c09f894593e104146b327e0bee081b689077145bc0d5bf5fe7cd]")
 AnnotationAssertion(oio:p <http://x.org/XA_8> "[mapping:aed09e3b74ef617fab247a068d58f4e23444d568a66b9eb70a6c459556488cbc]")
 AnnotationAssertion(oio:p <http://x.org/XA_part_of> "[mapping:7873fb3d388eaa3ea491fa79fb1335b4dc0d25689ad4e4d3da2de6c4be38a752]")
+==> 143 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> " %object_curie  <>")
+==> 144 <==
+refused
+==> 145 <==
+refused
+==> 146 <==
+refused
+==> 147 <==
+refused
+==> 148 <==
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_10>))
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_10>)
+==> 149 <==
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> <http://x.org/XA_10>)
+AnnotationAssertion(<http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+==> 150 <==
+refused
+==> 151 <==
+refused
+==> 152 <==
+refused
+==> 153 <==
+refused

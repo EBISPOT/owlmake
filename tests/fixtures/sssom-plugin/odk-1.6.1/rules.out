@@ -1069,3 +1069,32 @@ AnnotationAssertion(oio:p <http://x.org/XA_12> "")
 AnnotationAssertion(oio:p <http://x.org/XA_2> "")
 AnnotationAssertion(oio:p <http://x.org/XA_8> "")
 AnnotationAssertion(oio:p <http://x.org/XA_part_of> "")
+==> 143 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> " %object_curie  <>")
+==> 144 <==
+refused
+==> 145 <==
+refused
+==> 146 <==
+refused
+==> 147 <==
+refused
+==> 148 <==
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_10>))
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_10>)
+==> 149 <==
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> <http://x.org/XA_10>)
+AnnotationAssertion(<http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+==> 150 <==
+refused
+==> 151 <==
+refused
+==> 152 <==
+refused
+==> 153 <==
+refused

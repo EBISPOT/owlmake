@@ -81,6 +81,8 @@ enum Source<'a> {
     Slot(u8),
     /// The label of a side: the one the set gives it, or else the ontology.
     Label { side: &'static str, ontology: &'a dyn Ontology },
+    /// The entity in a slot, by its CURIE.
+    Curie(u8),
     /// An extension, by its name or its property.
     Extension(String, String),
     Variable(Rc<Variable<'a>>),
@@ -233,6 +235,11 @@ impl<'a> Format<'a> {
             ("hash", Release::V1_6_1 | Release::V1_7) => return Ok(Source::Hash(hash::hash)),
             ("legacy_hash", Release::V1_7) => return Ok(Source::Hash(hash::long_hash)),
             ("mapping_sameness_id", Release::V1_7) => return Ok(Source::Hash(hash::sameness)),
+            // In ODK 1.6 the rules of `sssom:inject` have a name for the CURIE of a side.
+            ("subject_curie" | "object_curie", Release::V1_6_0) if names.ontology.is_some() => {
+                let slot = if name == "subject_curie" { "subject_id" } else { "object_id" };
+                return Ok(Source::Curie(Of::Mapping.slot(slot).expect("a mapping has the slot").0));
+            }
             _ => {}
         }
         let side = [("subject_label", "subject"), ("object_label", "object")].into_iter().find(|(label, _)| *label == name);
@@ -252,6 +259,10 @@ impl<'a> Format<'a> {
             Part::Name(source, functions) => {
                 let value = match source {
                     Source::Slot(slot) => mapping.slots.get(*slot).cloned().map_or(Filled::Nothing, Filled::Value),
+                    Source::Curie(slot) => match mapping.slots.get(*slot) {
+                        Some(Value::Text(iri)) => Filled::Value(Value::Text(self.namespaces.shorten(iri))),
+                        _ => Filled::Nothing,
+                    },
                     Source::Extension(name, property) => {
                         let extensions = mapping.extensions.as_ref();
                         let extension = extensions.and_then(|extensions| extensions.get(name).or_else(|| extensions.get(property)));

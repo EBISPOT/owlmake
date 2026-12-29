@@ -230,13 +230,14 @@ impl Annots {
         Release::current() == Release::V1_6_0
     }
 
-    fn of(call: &Call) -> Annots {
+    /// What a call says, where `unnamed` is the argument that says it in no name.
+    fn of(call: &Call, unnamed: Option<&str>) -> Annots {
         let by_name = match call.named("annots_uris") {
             Some("direct") => true,
             Some("standard_map") => false,
             _ => Annots::by_name_unsaid(),
         };
-        Annots::named(call.named("annots").unwrap_or_default(), by_name)
+        Annots::named(call.named("annots").or(unnamed).unwrap_or_default(), by_name)
     }
 
     fn named(list: &str, by_name: bool) -> Annots {
@@ -272,6 +273,7 @@ impl<'a> Making<'a> for Axiom<'a> {
         let options: &[&str] = match call.name.as_str() {
             "annotate" => &["annots", "annots_uris", "type"],
             "create_axiom" | "direct" => &["annots", "annots_uris"],
+            "annotate_subject" | "annotate_object" if Release::current() == Release::V1_6_0 => &["annots", "annots_uris"],
             _ => return Ok(None),
         };
         if let Some((name, _)) = call.named.iter().find(|(name, _)| !options.contains(&name.as_str())) {
@@ -297,16 +299,28 @@ impl<'a> Making<'a> for Axiom<'a> {
                     property: Format::parse(&property, names)?,
                     value: Format::parse(&value, names)?,
                     kind,
-                    annots: Annots::of(call),
+                    annots: Annots::of(call, None),
+                }
+            }
+            "annotate_subject" | "annotate_object" => {
+                let ([property, value], annots) = call.arguments_and_last()?;
+                let entity = if call.name == "annotate_subject" { "%{subject_id}" } else { "%{object_id}" };
+                Axiom::Annotation {
+                    entity: Format::parse(entity, names)?,
+                    property: Format::parse(&property, names)?,
+                    value: Format::parse(&value, names)?,
+                    kind: ValueKind::Text,
+                    annots: Annots::of(call, annots),
                 }
             }
             "create_axiom" => {
-                let [text] = call.arguments()?;
-                Axiom::Written { text: Format::parse_entities(&text, names)?, annots: Annots::of(call) }
+                let ([text], annots) = call.arguments_and_last()?;
+                Axiom::Written { text: Format::parse_entities(&text, names)?, annots: Annots::of(call, annots) }
             }
             _ => {
-                let [] = call.arguments()?;
-                Axiom::Direct(if call.named("annots").is_some() { Annots::of(call) } else { Annots::of_direct() })
+                let ([], annots) = call.arguments_and_last()?;
+                let says = call.named("annots").or(annots).is_some();
+                Axiom::Direct(if says { Annots::of(call, annots) } else { Annots::of_direct() })
             }
         }))
     }

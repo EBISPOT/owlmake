@@ -1617,8 +1617,10 @@ fn rules_make_what_the_plugin_makes_of_them() {
     };
     let nothing = made(&[], 0, "subject==EX:9 -> stop();");
     // Of lists, ODK 1.6 shortens no item, and before 1.7 a placeholder knows nothing of
-    // `cardinality_scope`.
-    holds_to("rules", &[("1.6.1", &[105]), ("1.6", &[50, 66])], |emulated, at, line| match made(emulated, at, line) {
+    // `cardinality_scope`. What annotates an axiom stands behind the arguments of lines 148
+    // and 149 in no name, which ODK 1.6 reads and the others leave out: here they refuse it.
+    let apart: [(&str, &[usize]); 3] = [("1.7", &[148, 149]), ("1.6.1", &[105, 148, 149]), ("1.6", &[50, 66])];
+    holds_to("rules", &apart, |emulated, at, line| match made(emulated, at, line) {
         added if at == 0 || added == "refused\n" => added,
         added => added.split_inclusive('\n').filter(|l| !nothing.split_inclusive('\n').any(|n| n == *l)).collect(),
     });

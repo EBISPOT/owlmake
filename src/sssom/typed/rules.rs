@@ -371,6 +371,17 @@ impl Call {
         self.arguments.clone().try_into().map_err(|_| anyhow!("Invalid call for function {}", self.name))
     }
 
+    /// The arguments of a function that takes as many, and the one that in ODK 1.6 can stand
+    /// behind them.
+    pub fn arguments_and_last<const N: usize>(&self) -> Result<([String; N], Option<&str>)> {
+        match self.arguments.split_last() {
+            Some((last, ahead)) if ahead.len() == N && Release::current() == Release::V1_6_0 => {
+                Ok((ahead.to_vec().try_into().expect("they are as many"), Some(last)))
+            }
+            _ => Ok((self.arguments()?, None)),
+        }
+    }
+
     /// The argument of this name.
     pub fn named(&self, name: &str) -> Option<&str> {
         self.named.iter().rev().find(|(given, _)| given == name).map(|(_, value)| value.as_str())
@@ -507,10 +518,24 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
     /// entities that the axioms made of them may name although the ontology does not declare
     /// them.
     fn directive(&mut self, call: &Call) -> Result<()> {
+        let of_1_6 = Release::current() == Release::V1_6_0 && self.names.ontology.is_some();
         match call.name.as_str() {
+            // In ODK 1.6 a value can be for the mappings of which a side stands below a class.
+            "set_var" if of_1_6 && call.arguments.len() == 3 => {
+                let [name, value, condition] = call.arguments()?;
+                let filter = self.stands_below(&condition)?;
+                self.names.variable(&name).say(Some(Rc::new(filter)), self.names.value(&value)?);
+            }
             "set_var" => {
                 let [name, value] = call.arguments()?;
                 self.names.variable(&name).say(None, self.names.value(&value)?);
+            }
+            "declare_class" | "declare_object_property" if of_1_6 => {
+                if call.arguments.is_empty() {
+                    bail!("Invalid call for function {}", call.name);
+                }
+                let kind = call.name.trim_start_matches("declare_");
+                self.declared.extend(call.arguments.iter().map(|iri| (kind.to_string(), iri.clone())));
             }
             "declare" if self.names.ontology.is_some() => {
                 let kind = call.named("type").unwrap_or("class");
@@ -526,6 +551,19 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
             name => bail!("Unrecognised function: {name}"),
         }
         Ok(())
+    }
+
+    /// The filter that a condition is, `%subject_id is_a EX:1`.
+    fn stands_below(&mut self, condition: &str) -> Result<Filter<'a>> {
+        let mut words = condition.splitn(3, ' ');
+        let (Some(side @ ("%subject_id" | "%object_id")), Some("is_a"), Some(parent), Some(ontology)) =
+            (words.next(), words.next(), words.next(), self.names.ontology)
+        else {
+            bail!("Invalid condition for set_var: {condition}");
+        };
+        let parent = self.names.prefixes.expand(parent, &mut self.undeclared);
+        let [entity, parent] = [side, &parent].map(|text| Format::parse(text, &self.names));
+        Ok(Filter::IsA { entity: entity?, parent: parent?, among: Some(Among::Classes), ontology })
     }
 
     /// Read a rule, for the mappings `around` takes where it is given; `outer` are the tags of
@@ -764,12 +802,21 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
         words.expect(";")?;
         let (name, arguments) = (call.name.as_str(), &call.arguments);
         let wrong = |e: anyhow::Error| anyhow!("Invalid argument for function {name}: {e}");
-        let action = match name {
-            "stop" => {
+        let mut filter = filter.clone();
+        let action = match (name, self.names.ontology) {
+            ("stop", _) => {
                 let [] = call.arguments()?;
                 Action::Stop
             }
-            "invert" => {
+            // Keeps from the rules behind it a mapping of which the ontology has not the side.
+            ("check_subject_existence" | "check_object_existence", Some(ontology)) if Release::current() == Release::V1_6_0 => {
+                let [] = call.arguments()?;
+                let side = if name == "check_subject_existence" { "%{subject_id}" } else { "%{object_id}" };
+                let there = Filter::Exists(Format::parse(side, &self.names)?, ontology);
+                filter = Rc::new(Filter::Shared(filter).and(there.not()));
+                Action::Stop
+            }
+            ("invert", _) => {
                 let yes = |key: &str| call.named(key).is_some_and(|value| ["yes", "true", "on"].contains(&value.to_lowercase().as_str()));
                 let of_1_7 = Release::current() >= Release::V1_7;
                 if arguments.len() > 1 {
@@ -778,14 +825,14 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                 let predicate = arguments.first().map(|predicate| Format::parse(predicate, &self.names)).transpose()?;
                 Action::Invert { predicate, justify: yes("fill_justification") && of_1_7, derive: yes("fill_derived_from") && of_1_7 }
             }
-            "assign" => {
+            ("assign", _) => {
                 if arguments.is_empty() || arguments.len() % 2 != 0 {
                     bail!("Invalid call for function {name}");
                 }
                 let edits = arguments.chunks(2).map(|pair| self.assigned(&pair[0], &pair[1], true)).collect::<Result<_>>();
                 Action::Edit(edits.map_err(wrong)?)
             }
-            "edit" if Release::current() < Release::V1_7 => {
+            ("edit", _) if Release::current() < Release::V1_7 => {
                 let mut edits = Vec::new();
                 for argument in arguments {
                     let (slot, value) = argument.split_once('=').ok_or_else(|| anyhow!("expected \"key=value\" pair, found {argument}")).map_err(wrong)?;
@@ -796,7 +843,7 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                 }
                 Action::Edit(edits)
             }
-            "replace" => {
+            ("replace", _) => {
                 if arguments.is_empty() || arguments.len() % 3 != 0 {
                     bail!("Invalid call for function {name}");
                 }
@@ -811,10 +858,10 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                 }
                 Action::Edit(edits)
             }
-            "infer_cardinality" => {
+            ("infer_cardinality", _) => {
                 Action::InferCardinality(arguments.iter().filter_map(|name| Of::Mapping.slot(name)).map(|(_, slot)| slot.name).collect())
             }
-            "set_var" => {
+            ("set_var", _) => {
                 let [name, value] = call.arguments()?;
                 // In the rules of `sssom transform` a variable is one from the `set_var` ahead of
                 // them on, and in those of `sssom:inject` also from the first rule that sets it.
@@ -823,13 +870,13 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                 }
                 Action::SetVariable(name, self.names.value(&value)?)
             }
-            "uriexpr_toext" => bail!("the function {name} is not one owlmake has"),
+            ("uriexpr_toext", _) => bail!("the function {name} is not one owlmake has"),
             _ => match M::of(&call, &self.names)? {
                 Some(made) => Action::Make(made),
                 None => bail!("Unrecognised function: {name}"),
             },
         };
-        self.rules.push(Rule { tags: tags.to_vec(), filter: filter.clone(), counts: filter.needs_cardinality(), action });
+        self.rules.push(Rule { tags: tags.to_vec(), counts: filter.needs_cardinality(), filter, action });
         Ok(())
     }
 
