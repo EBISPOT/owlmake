@@ -12,11 +12,16 @@ use std::process::{Command, Stdio};
 /// has read none holds.
 const CLASSES: usize = 20_000;
 
-fn ontology() -> String {
+/// How many the one has that two command lines read in turn. What is told apart there
+/// is the most a build ever held, which reading an ontology takes several times what
+/// holding it does.
+const CLASSES_READ_TWICE: usize = 3 * CLASSES;
+
+fn ontology(classes: usize) -> String {
     let mut out = "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nPrefix(:=<http://example.org/>)\n\
          Ontology(<http://example.org/big.owl>\n"
         .to_string();
-    for c in 0..CLASSES {
+    for c in 0..classes {
         out.push_str(&format!(
             "Declaration(Class(:C{c}))\nAnnotationAssertion(rdfs:label :C{c} \"the class numbered {c}\")\n"
         ));
@@ -72,13 +77,15 @@ fn held_beside_a_command(dir: &Path, target: &str, large: u64) -> u64 {
 
 /// A build holds no ontology beside the command it hands it to where no step goes on
 /// from it: neither one the command reads from the file it names, nor one the steps
-/// before the command made, nor one that a line of the shell's follows.
+/// before the command made, nor one that a line of the shell's follows. Nor does it hold
+/// the ontology of one command line while it reads that of the next.
 #[test]
 fn a_build_lets_go_of_an_ontology_before_a_command_reads_it() {
     let dir = scratch::dir().join("lets-go");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("big.ofn"), ontology()).unwrap();
+    std::fs::write(dir.join("big.ofn"), ontology(CLASSES)).unwrap();
+    std::fs::write(dir.join("bigger.ofn"), ontology(CLASSES_READ_TWICE)).unwrap();
     std::fs::write(dir.join("none.rq"), "SELECT ?s WHERE { ?s a <http://example.org/none> }\n").unwrap();
     let explain = "explain --reasoner ELK --axiom \"'the class numbered 5555' SubClassOf 'the class numbered 5'\"";
     let rules = [
@@ -88,9 +95,16 @@ fn a_build_lets_go_of_an_ontology_before_a_command_reads_it() {
         ("merged-verified.txt", "robot merge -i $< verify --queries none.rq -O out\n\ttouch $@".to_string()),
         ("tolerated.txt", "robot merge -i $< verify --queries none.rq -O out || true\n\ttouch $@".to_string()),
         ("line.txt", "robot merge -i $< -o merged.ofn\n\tgrep VmRSS /proc/$$PPID/status > $@".to_string()),
+        ("once.txt", "robot merge -i bigger.ofn -o merged.ofn\n\tgrep VmHWM /proc/$$PPID/status > $@".to_string()),
+        (
+            "twice.txt",
+            "robot merge -i bigger.ofn -o merged.ofn\n\trobot merge -i bigger.ofn -o again.ofn\n\t\
+             grep VmHWM /proc/$$PPID/status > $@"
+                .to_string(),
+        ),
         ("idle.txt", "grep VmRSS /proc/$$PPID/status > $@".to_string()),
     ];
-    let makefile: String = rules.iter().map(|(target, recipe)| format!("{target}: big.ofn\n\t{recipe}\n\n")).collect();
+    let makefile: String = rules.iter().map(|(target, recipe)| format!("{target}: big.ofn bigger.ofn\n\t{recipe}\n\n")).collect();
     std::fs::write(dir.join("Makefile"), format!("all: idle.txt\n\n{makefile}")).unwrap();
 
     let make = |target: &str| {
@@ -111,6 +125,10 @@ fn a_build_lets_go_of_an_ontology_before_a_command_reads_it() {
         judge(target, held_beside_a_command(&dir, target, idle + 50));
     }
     judge("line.txt", make("line.txt"));
+    let (once, twice) = (make("once.txt"), make("twice.txt"));
+    if twice > once + 30 {
+        too_much.push(format!("twice.txt: {twice} MiB at most, where one of its two lines alone takes {once}"));
+    }
     assert!(too_much.is_empty(), "{}", too_much.join("\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -6063,6 +6063,9 @@ fn run_steps(
             // model it starts from is its OWN `--input` — never what the previous
             // command line happened to leave in memory.
             Step::Boundary { input, catalog: named } => {
+                // Its input may be a file this run is still to make, by whatever
+                // commands that takes.
+                let_go(&mut model);
                 // A new command line is a new run, so its blank nodes number from
                 // the start again.
                 crate::io::reset_anon_counter();
@@ -7941,6 +7944,7 @@ fn run_read_steps(
             // without this arm the step fell through to the catch-all and failed
             // the target outright.
             Step::Boundary { input, catalog: named } => {
+                let_go(&mut model);
                 crate::io::reset_anon_counter();
                 // The one before is put back first.
                 drop(opened_by.take());
