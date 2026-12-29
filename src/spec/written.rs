@@ -17,9 +17,11 @@
 //! ids are first named in. So what all of them have alike is stated once, for all their
 //! names, and what some have alike once for those.
 //!
-//! [`state`] writes a document that way and [`read`] is its inverse.
+//! [`state`] writes a document that way. [`read`] and then [`read_inputs`] are its
+//! inverse: whether a need is one the target only waits for is told by its path, which is
+//! spelled one way between the two.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 
 /// The keys of a file under which there are steps.
@@ -37,6 +39,14 @@ pub fn state(document: &mut Value) {
     if let Some(imports) = document.get_mut("imports").and_then(Value::as_array_mut) {
         in_parts(imports);
     }
+    each_rule(document, &mut |rule| {
+        let Some(first) = first_need(rule) else { return };
+        match rule.get("input") {
+            Some(input) if *input == first => drop(rule.shift_remove("input")),
+            Some(_) => {}
+            None => drop(rule.insert("input".to_string(), Value::Null)),
+        }
+    });
     let stated = each_list_of_steps(document, &mut |steps| {
         steps.iter_mut().for_each(|step| each_step(step, &mut as_a_line));
         let ends_a_line = |step: &Value| step.get("op").is_some_and(|op| op == NEXT_LINE);
@@ -46,30 +56,13 @@ pub fn state(document: &mut Value) {
         Ok(())
     });
     debug_assert!(stated.is_ok(), "stating a recipe refuses nothing");
-    each_rule(document, &mut |rule| {
-        let Some(first) = first_need(rule) else { return };
-        match rule.get("input") {
-            Some(input) if *input == first => drop(rule.shift_remove("input")),
-            Some(_) => {}
-            None => drop(rule.insert("input".to_string(), Value::Null)),
-        }
-    });
 }
 
-/// Give a document what [`state`] leaves out of it or writes in another way.
+/// Give a document the imports and the steps [`state`] writes in another way.
 pub fn read(document: &mut Value) -> Result<()> {
     if let Some(imports) = document.get_mut("imports").and_then(Value::as_array_mut) {
         put_together(imports)?;
     }
-    each_rule(document, &mut |rule| match rule.get("input") {
-        Some(Value::Null) => drop(rule.shift_remove("input")),
-        Some(_) => {}
-        None => {
-            if let Some(first) = first_need(rule) {
-                rule.insert("input".to_string(), first);
-            }
-        }
-    });
     each_list_of_steps(document, &mut |steps| {
         let lines = steps.iter().filter(|step| step.is_array()).count();
         if lines == 0 {
@@ -93,6 +86,19 @@ pub fn read(document: &mut Value) -> Result<()> {
         steps.iter_mut().for_each(|step| each_step(step, &mut as_a_step));
         Ok(())
     })
+}
+
+/// Give each rule of a document the input [`state`] leaves out of it.
+pub fn read_inputs(document: &mut Value) {
+    each_rule(document, &mut |rule| match rule.get("input") {
+        Some(Value::Null) => drop(rule.shift_remove("input")),
+        Some(_) => {}
+        None => {
+            if let Some(first) = first_need(rule) {
+                rule.insert("input".to_string(), first);
+            }
+        }
+    });
 }
 
 /// State the imports in parts, where that is shorter: first the fields all of them have
@@ -188,11 +194,7 @@ fn each_rule(document: &mut Value, to: &mut dyn FnMut(&mut Map<String, Value>)) 
 }
 
 fn each_rule_of(target: &mut Map<String, Value>, to: &mut dyn FnMut(&mut Map<String, Value>)) {
-    let lines = target.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten();
-    let steps = lines.flat_map(|line| match line {
-        Value::Array(steps) => steps.iter_mut().collect::<Vec<_>>(),
-        step => vec![step],
-    });
+    let steps = target.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten();
     for rule in steps.filter_map(Value::as_object_mut).filter(|step| step.get("op").is_some_and(|op| op == "rule")) {
         to(rule);
     }
@@ -235,7 +237,20 @@ fn each_list_of_steps(document: &mut Value, to: &mut dyn FnMut(&mut Vec<Value>) 
             _ => Ok(()),
         }
     }
-    WITH_STEPS.iter().try_for_each(|key| document.get_mut(key).map_or(Ok(()), |value| within(value, to)))
+    for key in WITH_STEPS {
+        match document.get_mut(key) {
+            Some(Value::Array(entries)) => {
+                for entry in entries {
+                    let name = ["target", "id"].iter().find_map(|field| entry.get(field)?.as_str());
+                    let name = name.unwrap_or_default().to_string();
+                    within(entry, to).with_context(|| format!("`{name}`, in `{key}`"))?;
+                }
+            }
+            Some(value) => within(value, to).with_context(|| format!("in `{key}`"))?,
+            None => {}
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -249,6 +264,7 @@ mod tests {
         let mut back = stated.clone();
         crate::plan::names::read(&mut back);
         read(&mut back).unwrap();
+        read_inputs(&mut back);
         assert_eq!(back, document, "written as {stated}");
         stated
     }
@@ -412,6 +428,7 @@ mod tests {
     #[test]
     fn a_list_of_steps_and_lines_is_refused() {
         let mut document = json!({ "targets": [{ "target": "a", "steps": [[{ "op": "relax" }], { "op": "reduce" }] }] });
-        assert!(read(&mut document).unwrap_err().to_string().contains("both steps and lists"));
+        let refused = format!("{:#}", read(&mut document).unwrap_err());
+        assert!(refused.contains("`a`, in `targets`") && refused.contains("both steps and lists"), "{refused}");
     }
 }

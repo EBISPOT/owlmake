@@ -5860,6 +5860,7 @@ fn as_the_plan_has_it(document: &mut serde_json::Value, dir: &Path) -> Result<()
     // A file may spell a path several ways (`./mondo.owl`), and everything that reads
     // the plan compares names.
     spell_document(document, dir);
+    written::read_inputs(document);
     crate::plan::listing::read(document);
     Ok(())
 }
@@ -6814,6 +6815,18 @@ mod tests {
         assert_eq!(held["imports"], serde_json::json!([ro, cl]));
         save(&spec, &path).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    /// A target's input is told by what its needs are, and not by how a file spells them.
+    #[test]
+    fn a_need_that_is_only_waited_for_is_no_input_however_it_is_spelled() {
+        let path = crate::scratch::dir().join("waited-for.yaml");
+        let text = "id: x\nversion: 1a\nuse_builtin_rules: false\n\
+                    targets:\n- {target: a.txt, needs: [./made.txt, ./b.txt], order_only: [made.txt], steps: [touch a.txt]}\n";
+        std::fs::write(&path, text).unwrap();
+        let spec = load(&path).unwrap();
+        assert_eq!(spec.targets[0].input.as_deref(), Some("b.txt"));
         std::fs::remove_file(&path).unwrap();
     }
 
