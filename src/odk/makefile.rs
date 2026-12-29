@@ -393,6 +393,10 @@ pub struct OwnVariable {
     /// A line that is not marked `override` gives a part of it, which a command line
     /// replaces: where another is marked so, the two come to a value no plan says.
     plain: bool,
+    /// A line for a pattern adds to what the command line of the run this is read for gives:
+    /// what it comes to depends on how many of the targets above this one the pattern fits,
+    /// which no plan says.
+    added_to_the_runs: bool,
     /// What lines for patterns give the target where the run gives the variable, and this,
     /// a default of the target's own, gives nothing.
     otherwise: Option<Box<OwnVariable>>,
@@ -4521,13 +4525,19 @@ impl MakeModel {
     fn own_value(&self, name: &str, autos: &Autos, depth: usize) -> Option<String> {
         let own = self.own.borrow().get(name).cloned()?;
         self.own_read.borrow_mut().insert(name.to_string());
+        if own.added_to_the_runs {
+            self.undecided.borrow_mut().insert(format!(
+                "a line for a pattern adds to `{name}`, which a recipe that has it made gives a value on a make's command line: \
+                 what the two come to depends on what that make made before it"
+            ));
+        }
         let value = self.as_the_lines_give_it(name, &own, autos, depth);
         let otherwise = own.otherwise.as_ref();
         // What the environment comes to is no plan's where the build assigns the variable
         // below the line, or where the lines for patterns give a default too.
         let is_assigned = self.vars.contains_key(name) && !self.defaulted.contains(name);
         if (own.how.yields && is_assigned) || otherwise.is_some_and(|there| there.how.yields || !own.yields_alone()) {
-            self.hold_in_environment(name);
+            self.hold_in_environment(name, crate::plan::HeldInEnvironment::Value);
         }
         // Nor is what a command line comes to where a line for a pattern adds to it.
         if otherwise.is_some_and(|there| there.added_by_a_pattern || there.how.overriding || !self.tells_a_command_line(name)) {
@@ -4562,7 +4572,8 @@ impl MakeModel {
             // What is added to follows a blank only where there is something to follow, which
             // of a variable the configuration leaves to its caller is a case of it.
             let first = own.after_the_builds.then(|| {
-                let value = match self.is_kept_from(name, autos) {
+                let is_kept = self.is_kept_from(name, autos);
+                let value = match is_kept {
                     true => String::new(),
                     false => self.value_of_the_builds(name, autos, depth),
                 };
@@ -4576,8 +4587,9 @@ impl MakeModel {
                     }),
                     false => value,
                 };
-                // What an `override` adds to is what a command line gives, where one does.
-                let value = match own.how.overriding && self.tells_a_command_line(name) {
+                // What an `override` adds to is what a command line gives, where one does and
+                // the target has it.
+                let value = match own.how.overriding && !is_kept && self.tells_a_command_line(name) {
                     true => self.told_by_a_command_line(name, value),
                     false => value,
                 };
@@ -10101,7 +10113,11 @@ impl MakeModel {
             let undefined = self.undefined.contains(name);
             how.yields &= !undefined;
             let says_how = op == "?=" && so_far.contains_key(name);
-            if op == "?=" && !says_how {
+            // One a line above keeps from the targets has no value for the target's lines
+            // below it, and a default among them gives it one, whatever the run does.
+            let is_hidden = !is_pattern(&of) && self.has_a_value_for_all(name) && self.private.contains(name);
+            how.yields &= !is_hidden;
+            if op == "?=" && !says_how && !is_hidden {
                 let has_a_value = self.has_a_value_for_all(name);
                 self.note_a_targets_default(&of, name, how);
                 if !is_pattern(&of) && has_a_value {
@@ -10155,6 +10171,7 @@ impl MakeModel {
         let mut kept: std::collections::BTreeMap<(&str, bool), bool> = Default::default();
         for line in lines {
             if self.command_line_vars.contains(&line.name) && !line.how.overriding && !Self::is_run_input(&line.name) {
+                self.give_what_the_run_does(line, &mut out);
                 continue;
             }
             // One for the names of a pattern gives nothing where the build has the variable.
@@ -10197,6 +10214,7 @@ impl MakeModel {
                 added_by_a_pattern: false,
                 of_patterns: false,
                 plain: false,
+                added_to_the_runs: false,
                 otherwise,
                 how,
             };
@@ -10219,6 +10237,28 @@ impl MakeModel {
             own.plain |= !line.how.overriding;
         }
         out
+    }
+
+    /// Take in `line`, one for the target `own` is of, where the command line gives its
+    /// variable a value. That value is the target's own, in the place of the line's, so a
+    /// line that hides the variable from every target (`x: private V ?= 1`) hides it from
+    /// none that has one.
+    fn give_what_the_run_does(&self, line: &TargetVariable, own: &mut std::collections::BTreeMap<String, OwnVariable>) {
+        let adds = line.adds && is_pattern(&line.of);
+        let is_hidden = self.private.contains(&line.name);
+        let Some(given) = self.vars.get(&line.name).filter(|_| (adds || is_hidden) && !line.how.yields) else { return };
+        let there = own.get(&line.name).is_some();
+        let own = own.entry(line.name.clone()).or_insert_with(|| OwnVariable {
+            after_the_builds: false,
+            parts: vec![given.clone()],
+            added_by_a_pattern: false,
+            of_patterns: false,
+            plain: true,
+            added_to_the_runs: false,
+            otherwise: None,
+            how: Given { yields: false, overriding: false, ..line.how },
+        });
+        own.added_to_the_runs |= adds && (there || !is_hidden);
     }
 
     /// Whether the pattern of a line that gives a variable fits `target`. For a
@@ -10761,7 +10801,7 @@ impl MakeModel {
             parameters.entry(name).or_insert(decided);
         }
         let held = self.own_defaults.held_in_environment.borrow().clone();
-        for name in &held {
+        for (name, of_what) in &held {
             let parameter = parameters.entry(name.clone()).or_insert_with(|| match self.vars.contains_key(name) {
                 true => crate::plan::Parameter {
                     default: self.default_of_assigned(name),
@@ -10770,7 +10810,7 @@ impl MakeModel {
                 },
                 false => Default::default(),
             });
-            parameter.held_in_environment = true;
+            parameter.held_in_environment = Some(*of_what);
         }
         parameters
     }

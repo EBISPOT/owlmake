@@ -2159,13 +2159,24 @@ fn run_parameters(
             Some(Named::InTheEnvironment) => "the environment",
             None => "the plan",
         };
-        if let (true, Some(held)) = (parameter.held_in_environment && from != "the command line", parameter_in_environment(name)) {
-            bail!(
-                "`{name}={held}`, from the environment, asks for a build this plan does not describe: a line of the \
-                 build configuration gives `{name}` to targets as a default, so what a recipe finds of a value there \
-                 depends on what was made before it.{}",
-                if parameter.fixed { String::new() } else { format!(" `{name}={held}` on the command line is taken.") }
-            );
+        let in_environment = parameter.held_in_environment.and_then(|of_what| Some((of_what, parameter_in_environment(name)?)));
+        if let Some((of_what, held)) = in_environment {
+            use crate::plan::HeldInEnvironment;
+            let depends = match of_what {
+                HeldInEnvironment::Value => "what a recipe finds of a value there",
+                HeldInEnvironment::Processes => "whether the processes of a recipe have it",
+            };
+            if of_what == HeldInEnvironment::Processes || from != "the command line" {
+                bail!(
+                    "`{name}={held}`, from the environment, asks for a build this plan does not describe: a line of the \
+                     build configuration gives `{name}` to targets as a default, so {depends} depends on what was made \
+                     before it.{}",
+                    match of_what {
+                        HeldInEnvironment::Value if !parameter.fixed => format!(" `{name}={held}` on the command line is taken."),
+                        _ => String::new(),
+                    }
+                );
+            }
         }
         if let Some(by) = by {
             given.insert(name.clone(), by);
