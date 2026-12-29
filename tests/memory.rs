@@ -137,8 +137,11 @@ fn a_build_lets_go_of_an_ontology_before_a_command_reads_it() {
 /// How many MiB the document has that a server gives.
 const DOWNLOADED: usize = 128;
 
+/// A MiB of `x`, as bzip2 1.0.8 writes it.
+const MIB_BZ2: &[u8] = &[0x42, 0x5a, 0x68, 0x39, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59, 0xed, 0x2d, 0x00, 0x66, 0x00, 0x08, 0x0a, 0x40, 0x80, 0x80, 0x04, 0x00, 0x40, 0x00, 0x08, 0x20, 0x00, 0x30, 0xcc, 0x05, 0x49, 0xea, 0x71, 0x06, 0x01, 0x40, 0x60, 0x1e, 0x2e, 0xe4, 0x8a, 0x70, 0xa1, 0x21, 0xda, 0x5a, 0x00, 0xcc];
+
 /// A server that gives the same document of [`DOWNLOADED`] MiB for every URL, or for one
-/// that ends in `.gz` its gzip file, and the port it listens on.
+/// that ends in `.gz` or `.bz2` its gzip or bzip2 file, and the port it listens on.
 fn serve_a_large_document() -> u16 {
     use std::io::{BufRead as _, Write as _};
     let part = std::sync::Arc::new(vec![b'x'; 1 << 20]);
@@ -154,10 +157,15 @@ fn serve_a_large_document() -> u16 {
                 let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
                 let request = lines.next().unwrap_or_default();
                 lines.find(|line| line.is_empty());
-                let gzip = request.split(' ').nth(1).is_some_and(|url| url.ends_with(".gz"));
-                let length = if gzip { file.len() } else { DOWNLOADED << 20 };
+                let url = request.split(' ').nth(1).unwrap_or_default();
+                let bzip2 = MIB_BZ2.to_vec();
+                let parts = match url.rsplit('.').next() {
+                    Some("gz") => vec![&*file],
+                    Some("bz2") => vec![&bzip2; DOWNLOADED],
+                    _ => vec![&*part; DOWNLOADED],
+                };
+                let length: usize = parts.iter().map(|part| part.len()).sum();
                 let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
-                let parts = if gzip { vec![&file] } else { vec![&part; DOWNLOADED] };
                 parts.iter().all(|part| stream.write_all(part).is_ok());
             });
         }
@@ -205,6 +213,7 @@ fn a_build_holds_no_download_in_memory() {
         ("shell.owl", format!("if true; then curl -L {url} -o $@; fi")),
         ("helper.owl", format!("odk-helper download --no-try-gzip -o $@ {url}")),
         ("helper-gz.owl", format!("odk-helper download -o $@ {url}")),
+        ("helper-bz2.owl", format!("odk-helper download -o $@ {url}.bz2")),
     ];
     let makefile: String = rules.iter().map(|(target, recipe)| format!("{target}:\n\t{recipe}\n\n")).collect();
     std::fs::write(dir.join("Makefile"), format!("idle.txt:\n\techo idle > $@\n\n{makefile}")).unwrap();
