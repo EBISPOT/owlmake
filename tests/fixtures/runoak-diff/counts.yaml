@@ -1,0 +1,44 @@
+__RESIDUAL__:
+  RemoveTextDefinition: 1
+  NodeRename: 2
+  NodeObsoletion: 2
+  EdgeDeletion: 1
+  NodeDeletion: 2
+  ClassCreation: 1
+  MappingCreation: 2
+  EdgeCreation: 1
+  NodeUnobsoletion: 1
+  NodeTextDefinitionChange: 1
+  NodeCreation: 2
+  NewTextDefinition: 1
+  All_Obsoletion: 2
+  All_Synonym: 0
+plants:
+  NewSynonym: 31
+  NodeTextDefinitionChange: 1
+  NodeRename: 1
+  RemoveNodeFromSubset: 1
+  AddNodeToSubset: 1
+  RemoveMapping: 1
+  MappingCreation: 1
+  EdgeDeletion: 3
+  EdgeCreation: 2
+  RemoveSynonym: 2
+  All_Obsoletion: 0
+  All_Synonym: 33
+fungi:
+  ClassCreation: 1
+  NewTextDefinition: 1
+  AddNodeToSubset: 1
+  MappingCreation: 1
+  EdgeCreation: 3
+  NewSynonym: 1
+  All_Obsoletion: 0
+  All_Synonym: 1
+animals:
+  NodeRename: 1
+  NodeObsoletionWithDirectReplacement: 1
+  EdgeDeletion: 3
+  NodeDeletion: 1
+  All_Obsoletion: 1
+  All_Synonym: 0
