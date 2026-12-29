@@ -53,6 +53,168 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
     p
 }
 
+/// Each command of `sssom-commands` writes the bytes recorded for it. Those of
+/// `commands.tsv` are what sssom 0.4.22 writes: the columns of a set in the schema's order, whichever of the schema's they
+/// are; an inverted set's new columns behind its own, and a merged set's in the order the
+/// sets bring them; a merged set that is one of its own and not the first; and the
+/// prefixes a set uses and no others where mappings are removed or split.
+///
+/// A build that emulates an earlier release writes what the sssom of that release does: the
+/// namespaces `parse` gives the prefixes the lists of the releases differ in, the inverse
+/// of `rdfs:subClassOf`, and the header's characters outside ASCII.
+///
+/// `diff` has its rows in an order of its own, and they are compared sorted.
+#[test]
+fn the_set_commands_write_what_is_recorded_of_them() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-commands");
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap_or_else(|e| format!("{e}\n"));
+    let sorted = |text: String| {
+        let rows = text.rfind("\n# ").map_or(0, |i| i + 1 + text[i + 1..].find('\n').unwrap() + 1);
+        let (header, table) = text.split_at(rows);
+        let (columns, rows) = table.split_once('\n').unwrap_or((table, ""));
+        let mut rows: Vec<&str> = rows.lines().collect();
+        rows.sort_unstable();
+        format!("{header}{columns}\n{}\n", rows.join("\n"))
+    };
+    let releases: [(&str, &str, &[&str]); 3] = [
+        ("odk-1.7", "commands.tsv", &[]),
+        (
+            "odk-1.6.1",
+            "commands-odk-1.6.1.tsv",
+            &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"],
+        ),
+        ("odk-1.6", "commands-odk-1.6.tsv", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
+    ];
+    let commands = releases.iter().flat_map(|(release, list, emulated)| {
+        let lines: Vec<String> = read(&dir.join(list)).lines().map(str::to_string).collect();
+        lines.into_iter().map(move |line| (*release, *emulated, line))
+    });
+    let mut wrong = Vec::new();
+    for (release, emulated, line) in commands {
+        let (name, command) = line.split_once('\t').unwrap();
+        let split = name.starts_with("split-");
+        let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { ".tsv" }));
+        let _ = std::fs::remove_dir_all(&out);
+        let run = Command::new(BIN)
+            .args(emulated)
+            .arg("sssom")
+            .args(command.split(' '))
+            .arg(if split { "-d" } else { "-o" })
+            .arg(&out)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{release} {command}: {}", String::from_utf8_lossy(&run.stderr));
+        let recorded = dir.join(release);
+        let mut pairs = vec![(out.clone(), recorded.join(format!("{name}.tsv")))];
+        if split {
+            let files = |dir: &std::path::Path| {
+                let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().file_name()).collect();
+                names.sort();
+                names
+            };
+            assert_eq!(files(&out), files(&recorded.join(name)), "{command}: the files it writes");
+            pairs = files(&out).iter().map(|f| (out.join(f), recorded.join(name).join(f))).collect();
+        }
+        for (written, recorded) in pairs {
+            let texts = [&written, &recorded].map(|path| read(path));
+            let [ours, theirs] = if name.starts_with("diff-") { texts.map(sorted) } else { texts };
+            if ours != theirs {
+                wrong.push(format!("{release} {command}: compare {} and {}", recorded.display(), written.display()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A mapping whose prefix nobody declares is refused where mappings are removed, and a
+/// removed mapping is the one the other set has, not its negation.
+#[test]
+fn remove_refuses_an_undeclared_prefix_and_keeps_a_mapping_another_set_denies() {
+    let of = |rows: &str| {
+        format!(
+            "#curie_map:\n#  X: http://example.org/x_\n#  Y: http://example.org/y_\n\
+             subject_id\tpredicate_id\tobject_id\tpredicate_modifier\tmapping_justification\n{rows}"
+        )
+    };
+    let set = tmp("remove-from.sssom.tsv", &of("X:1\tskos:exactMatch\tY:1\t\tsemapv:LexicalMatching\n"));
+    let denied = tmp("remove-denied.sssom.tsv", &of("X:1\tskos:exactMatch\tY:1\tNot\tsemapv:LexicalMatching\n"));
+    let undeclared = tmp("remove-undeclared.sssom.tsv", &of("X:1\tskos:exactMatch\tW:1\t\tsemapv:LexicalMatching\n"));
+    let remove = |set: &std::path::Path| {
+        run(&["sssom", "remove", set.to_str().unwrap(), "--remove-map", denied.to_str().unwrap()], None)
+    };
+    let (out, err, code) = remove(&set);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("X:1\tskos:exactMatch\tY:1"), "{out}");
+    let (_, err, code) = remove(&undeclared);
+    assert_eq!(code, 1);
+    assert!(err.contains("undeclared prefix in CURIE: W"), "{err}");
+}
+
+/// Each file of a split set declares the prefixes its mappings use in any column, and those
+/// the header uses.
+#[test]
+fn a_split_set_declares_every_prefix_it_uses() {
+    let set = tmp(
+        "split-declares.sssom.tsv",
+        "#curie_map:\n#  X: http://example.org/x_\n#  Y: http://example.org/y_\n#  Z: http://example.org/z_\n\
+         #  orcid: https://orcid.org/\n#creator_id:\n#- orcid:1\n\
+         subject_id\tpredicate_id\tobject_id\tmapping_justification\tauthor_id\n\
+         X:1\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\torcid:2\n\
+         X:1\tskos:exactMatch\tZ:1\tsemapv:LexicalMatching\torcid:2\n",
+    );
+    let out = scratch::dir().join("sssom-split-declares");
+    let (_, err, code) = run(&["sssom", "split", set.to_str().unwrap(), "-d", out.to_str().unwrap()], None);
+    assert_eq!(code, 0, "{err}");
+    let part = std::fs::read_to_string(out.join("x_exactmatch_y.sssom.tsv")).unwrap();
+    assert!(part.contains("#   orcid: https://orcid.org/\n"), "{part}");
+    assert!(!part.contains("#   Z:"), "{part}");
+}
+
+/// `None` in a table is a cell without a value. The label of a node of a graph is what the
+/// graph says it is.
+#[test]
+fn a_null_marker_is_one_in_a_table_alone() {
+    let table = tmp(
+        "null-marker.sssom.tsv",
+        "subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\n\
+         X:1\tNone\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\n",
+    );
+    let graph = tmp(
+        "null-marker.json",
+        r#"{"graphs": [{"id": "g", "edges": [], "nodes": [{"id": "http://purl.obolibrary.org/obo/GO_1",
+            "lbl": "None", "meta": {"xrefs": [{"val": "HP:1"}]}}]}]}"#,
+    );
+    let (out, err, code) = run(&["sssom", "convert", table.to_str().unwrap()], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(!out.contains("None"), "{out}");
+    let (out, err, code) = run(&["sssom", "parse", graph.to_str().unwrap(), "-I", "obographs-json"], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("GO:1\tNone\t"), "{out}");
+}
+
+/// A cell holds a separator, a quotation mark or a line break in quotes, and is read back
+/// as it was; a quotation mark that nothing closes is text.
+#[test]
+fn a_quoted_cell_is_read_and_written() {
+    let set = tmp(
+        "quoted.sssom.tsv",
+        "subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\tcomment\n\
+         X:1\t\"tab\there\"\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\t\"two\nlines \"\"of\"\" it\"\n\
+         X:2\t\"open\tskos:exactMatch\tY:2\tsemapv:LexicalMatching\t\n",
+    );
+    let (json, err, code) = run(&["sssom", "convert", set.to_str().unwrap(), "-O", "json"], None);
+    assert_eq!(code, 0, "{err}");
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["mappings"][0]["subject_label"], "tab\there");
+    assert_eq!(json["mappings"][0]["comment"], "two\nlines \"of\" it");
+    assert_eq!(json["mappings"][1]["subject_label"], "\"open");
+    let (table, _, _) = run(&["sssom", "convert", set.to_str().unwrap()], None);
+    assert!(table.contains("X:1\t\"tab\there\"\t"), "{table}");
+    assert!(table.contains("\t\"two\nlines \"\"of\"\" it\"\n"), "{table}");
+    assert!(table.contains("X:2\t\"\"\"open\"\t"), "{table}");
+}
+
 #[test]
 fn convert_roundtrip_tsv() {
     let f = tmp("a.sssom.tsv", SAMPLE);

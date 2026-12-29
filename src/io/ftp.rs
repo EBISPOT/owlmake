@@ -213,7 +213,7 @@ type Login = (Vec<u8>, Vec<u8>);
 pub(crate) fn retrieve(
     url: &FtpUrl,
     login: Option<&str>,
-    netrc: bool,
+    netrc: super::Netrc,
     dated: bool,
     limits: &Limits,
     but: u64,
@@ -221,7 +221,7 @@ pub(crate) fn retrieve(
 ) -> anyhow::Result<Option<i64>> {
     let given = match (login, &url.login) {
         (Some(login), _) => Some(login.to_string()),
-        (None, None) if netrc => net::netrc_login(&url.host)?,
+        (None, None) if !netrc.is_never() => net::netrc_login(&url.host)?,
         _ => None,
     };
     let login: Option<Login> = match given {
@@ -258,7 +258,7 @@ pub(crate) fn retrieve(
 pub(crate) fn retrieve(
     url: &FtpUrl,
     _login: Option<&str>,
-    _netrc: bool,
+    _netrc: super::Netrc,
     _dated: bool,
     _limits: &Limits,
     _but: u64,

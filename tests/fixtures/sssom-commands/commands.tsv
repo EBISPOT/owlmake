@@ -1,0 +1,32 @@
+annotate-value	annotate header.sssom.tsv --mapping_set_version 2.0
+annotate-list	annotate header.sssom.tsv --creator_id orcid:7 --replace-multivalued true
+annotate-twice	annotate header.sssom.tsv --mapping_set_title one --mapping_set_title two
+convert-header	convert header.sssom.tsv
+convert-as-given	convert header.sssom.tsv --no-propagate
+convert-records	convert records.sssom.tsv
+convert-every-slot	convert every-slot.sssom.tsv
+parse-cells	parse cells.sssom.tsv
+parse-texts	parse texts.sssom.tsv
+sort-told	sort -k true --by-rows yes every-slot.sssom.tsv
+dedupe-confidences	dedupe confidences.sssom.tsv
+dedupe-cells	dedupe cells.sssom.tsv
+dedupe-without-confidence	dedupe labels.sssom.tsv
+invert-labels	invert other.sssom.tsv
+invert-only	invert confidences.sssom.tsv --no-merge-inverted
+invert-to-prefix	invert no-identity.sssom.tsv --subject-prefix X --no-merge-inverted
+invert-by-prefix	invert confidences.sssom.tsv --subject-prefix Y
+invert-by-map	invert no-identity.sssom.tsv --inverse-map inverse.yaml
+invert-as-justified	invert every-slot.sssom.tsv --no-update-justification
+merge-two	merge predicates.sssom.tsv other.sssom.tsv
+merge-three	merge other.sssom.tsv predicates.sssom.tsv two.sssom.tsv
+merge-with-itself	merge header.sssom.tsv header.sssom.tsv
+merge-long	merge predicates.sssom.tsv two.sssom.tsv --no-condense
+merge-reconciled	merge confidences.sssom.tsv confidences.sssom.tsv --reconcile true
+merge-not-reconciled	merge confidences.sssom.tsv other.sssom.tsv -R false
+remove-two	remove other.sssom.tsv --remove-map two.sssom.tsv
+remove-labelled	remove labels.sssom.tsv --remove-map two.sssom.tsv
+diff-two	diff predicates.sssom.tsv other.sssom.tsv
+diff-turned	diff labels.sssom.tsv no-identity.sssom.tsv
+split-other	split other.sssom.tsv
+parse-prefixes	parse prefixes.json -I obographs-json
+invert-subclasses	invert predicates.sssom.tsv

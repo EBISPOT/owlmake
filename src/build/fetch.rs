@@ -13,7 +13,7 @@
 use super::recipe::{form_body, header_parts, http_date_secs, set_file_mtime, FileOp, FormField};
 use crate::io::ftp::{is_ftp, FtpUrl};
 use crate::io::spool::{Spool, Store};
-use crate::io::{Coding, Limits, Transfer};
+use crate::io::{Coding, Limits, Netrc, Transfer};
 use crate::odk::robot::SimpleCommand;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -213,8 +213,7 @@ pub(crate) struct FetchLine {
     form: Vec<FormPart>,
     /// curl's `-u USER:PASSWORD`, sent as basic authorization.
     user: Option<String>,
-    /// curl's `-n`, `--netrc` or `--netrc-optional`. See
-    /// [`FetchLine::logs_in_from_netrc`].
+    /// curl's `-n`, `--netrc` or `--netrc-optional`. See [`FetchLine::netrc`].
     netrc: bool,
     compression: Compression,
     /// A file is dated by the server: wget's way unless
@@ -600,11 +599,16 @@ impl FetchLine {
         self.server_time && !(self.tool == Tool::Wget && is_ftp(url))
     }
 
-    /// Whether a server that neither the line nor `url` gives a login is given
-    /// the one `~/.netrc` has for it: wget's way over FTP, and curl's where it is
-    /// told to.
-    fn logs_in_from_netrc(&self, url: &str) -> bool {
-        self.user.is_none() && (self.netrc || (self.tool == Tool::Wget && is_ftp(url)))
+    /// When a server that neither the line nor the URL gives a login is given the
+    /// one `~/.netrc` has for it: wget's way is to wait to be asked, and curl's to
+    /// send it where the line says to.
+    fn netrc(&self) -> Netrc {
+        match self.tool {
+            _ if self.user.is_some() => Netrc::Never,
+            Tool::Wget => Netrc::WhenAsked,
+            Tool::Curl if self.netrc => Netrc::Sent,
+            Tool::Curl => Netrc::Never,
+        }
     }
 
     /// The line as a step that fetches one URL to one file, where it is that:
@@ -653,7 +657,7 @@ impl FetchLine {
             form: if ftp { Vec::new() } else { form },
             server_time,
             create_dirs,
-            netrc: self.logs_in_from_netrc(url),
+            netrc: self.netrc(),
             limits: self.limits,
         })
     }
@@ -714,11 +718,7 @@ impl FetchLine {
             }
         }
         for (i, url) in urls.iter().enumerate() {
-            let login = match &self.user {
-                Some(given) => Login::Given(given),
-                None if self.logs_in_from_netrc(url) => Login::Netrc,
-                None => Login::Anonymous,
-            };
+            let login = self.user.as_deref().map_or(Login::Netrc(self.netrc()), Login::Given);
             let dated = self.dated_by_server(url);
             // The file a fetch goes on with, by what of the document is in it
             // and in hand.
@@ -891,12 +891,11 @@ fn is_fetched(url: &str) -> bool {
 /// The login a fetch gives a server its URL gives none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Login<'a> {
-    Anonymous,
     /// `USER:PASSWORD`, which an HTTP request's `headers` hold already. It is
     /// given in place of the URL's.
     Given(&'a str),
-    /// The one `~/.netrc` has for the server, where it has one.
-    Netrc,
+    /// The one `~/.netrc` has for the server, where it has one, when [`Netrc`] says.
+    Netrc(Netrc),
 }
 
 /// Fetch `url` into `into`. Over HTTP or HTTPS it is a `method` request with `headers`
@@ -917,13 +916,12 @@ pub(super) fn fetch(
     transfer: Transfer,
     into: &mut dyn Store,
 ) -> Result<Option<i64>> {
-    let netrc = login == Login::Netrc;
+    let (given, netrc) = match login {
+        Login::Given(given) => (Some(given), Netrc::Never),
+        Login::Netrc(netrc) => (None, netrc),
+    };
     if is_ftp(url) {
         let file = FtpUrl::parse(url).map_err(|why| anyhow::anyhow!("`{url}` {why}"))?;
-        let given = match login {
-            Login::Given(given) => Some(given),
-            Login::Anonymous | Login::Netrc => None,
-        };
         return crate::io::ftp::retrieve(&file, given, netrc, dated, &transfer.limits, transfer.held.unwrap_or(0), into);
     }
     let answer = crate::io::http_transfer(method, url, coding, headers, body, netrc, transfer, into)?;

@@ -650,7 +650,7 @@ fn fetch_document(iri: &str, format: Option<&str>) -> Result<Model> {
     let asks_for_gzip_file = iri.ends_with(".gz");
     let coding = if asks_for_gzip_file { Coding::AsSent } else { Coding::Decoded };
     let mut body = Vec::new();
-    let answer = http_transfer("GET", iri, coding, &[], None, false, Transfer::default(), &mut body)
+    let answer = http_transfer("GET", iri, coding, &[], None, Netrc::Never, Transfer::default(), &mut body)
         .with_context(|| format!("fetching {iri}"))?;
     let gzip_file = asks_for_gzip_file || ends_in_gz(&answer.url);
     let bytes = if gzip_file {
@@ -717,6 +717,31 @@ pub enum Coding {
     DecodedUnlessGzipFile,
 }
 
+/// When a fetch gives a server the login that the `~/.netrc` of whoever runs it has
+/// for that server. A login the fetch's URL or its headers give comes before it.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Netrc {
+    /// Never: an FTP server is given `anonymous`, and an HTTP server nothing.
+    #[default]
+    Never,
+    /// With the request (`curl --netrc`).
+    Sent,
+    /// Once the server asks who it is, which an HTTP server does by the answer 401
+    /// and an FTP server always (`wget`). An HTTP server is given the login of an
+    /// entry of its own with a password in it, and a URL that names a user and no
+    /// password the password of that user.
+    WhenAsked,
+}
+
+impl Netrc {
+    pub(crate) fn is_never(&self) -> bool {
+        *self == Netrc::Never
+    }
+}
+
 /// Whether an answer is a gzip file in its own right rather than a document in
 /// a gzip coding: its media type is `gzip` or `x-gzip`, or the URL it came
 /// from, after redirects, names a `.gz` or `.tgz` file. A
@@ -752,7 +777,7 @@ pub(crate) fn http_get(url: &str, coding: Coding) -> Result<Vec<u8>> {
 /// [`http_get`], whose answer goes into `into`.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_into(url: &str, coding: Coding, into: &mut dyn Store) -> Result<()> {
-    http_transfer("GET", url, coding, &[], None, false, Transfer::default(), into).map(drop)
+    http_transfer("GET", url, coding, &[], None, Netrc::Never, Transfer::default(), into).map(drop)
 }
 
 /// The `Accept-Encoding` header that `coding` sends.
@@ -862,9 +887,9 @@ fn start_of_rest(resp: &ureq::Response, from: u64) -> Result<Option<u64>> {
 
 /// Send a `method` request of `url` with `headers` and a `form` body, which goes as
 /// `application/x-www-form-urlencoded` unless they give its type, and put the answer's
-/// body into `into`, its gzip coding undone where `coding` says so. With `netrc`, a
-/// server the request gives no login is sent the one `~/.netrc` does. `transfer` says how
-/// the answer is waited for and what of it is wanted.
+/// body into `into`, its gzip coding undone where `coding` says so. `netrc` says when a
+/// server is given the login `~/.netrc` has for it, and `transfer` how the answer is
+/// waited for and what of it is wanted.
 ///
 /// A downloaded file's MTIME is load-bearing in a timestamp-driven build: the
 /// server's `Last-Modified` is stamped onto the file, so MONDO's
@@ -891,7 +916,7 @@ pub(crate) fn http_transfer(
     coding: Coding,
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
-    netrc: bool,
+    netrc: Netrc,
     transfer: Transfer,
     into: &mut dyn Store,
 ) -> Result<Answer> {
@@ -993,7 +1018,7 @@ pub(crate) fn http_get_unless_current(
         .collect();
     let mut tried = 0;
     loop {
-        let (why, again) = match net::send_through(31, "GET", url, &sent, None, Limits::default().waits(std::time::Instant::now()), false)? {
+        let (why, again) = match net::send_through(31, "GET", url, &sent, None, Limits::default().waits(std::time::Instant::now()), Netrc::Never)? {
             Ok(resp) if resp.status() == 304 => return Ok(None),
             Ok(resp) if resp.status() == 200 => {
                 let etag = resp.header("ETag").map(str::to_string);
@@ -1033,7 +1058,7 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
         let waits = Limits::default().waits(std::time::Instant::now());
-        let resp = match net::send("GET", url, &sent, None, waits, false).with_context(|| format!("HTTP GET {url}"))? {
+        let resp = match net::send("GET", url, &sent, None, waits, Netrc::Never).with_context(|| format!("HTTP GET {url}"))? {
             Ok(resp) => Some(resp),
             Err(ureq::Error::Status(code, resp)) if !(500..600).contains(&code) => Some(resp),
             Err(e) => {
@@ -1063,7 +1088,7 @@ pub(crate) fn http_transfer(
     _coding: Coding,
     _headers: &[(&str, &str)],
     _form: Option<&[u8]>,
-    _netrc: bool,
+    _netrc: Netrc,
     _transfer: Transfer,
     _into: &mut dyn Store,
 ) -> Result<Answer> {
@@ -1096,7 +1121,7 @@ pub(crate) fn http_post_json(url: &str, bearer: Option<&str>, body: &[u8]) -> Re
     let headers: Vec<(&str, &str)> = std::iter::once(("Content-Type", "application/json"))
         .chain(bearer.as_deref().map(|given| ("Authorization", given)))
         .collect();
-    let resp = match net::send("POST", url, &headers, Some(body), Limits::silent_for(None), false).with_context(|| format!("HTTP POST {url}"))? {
+    let resp = match net::send("POST", url, &headers, Some(body), Limits::silent_for(None), Netrc::Never).with_context(|| format!("HTTP POST {url}"))? {
         Ok(r) => r,
         Err(ureq::Error::Status(code, r)) => {
             let mut buf = Vec::new();

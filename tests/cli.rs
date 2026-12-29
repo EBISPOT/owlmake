@@ -6604,6 +6604,101 @@ fn an_escape_in_a_quoted_obo_text_is_the_character_it_stands_for() {
     assert_fixture_writes("obo-escapes", &[("convert", "quoted.obo", "quoted.robot.ofn")]);
 }
 
+/// A synonym with a scope of its own states its text under the property the scope names,
+/// as a `property_value:` would: a name of the document, the property of a `[Typedef]`, an
+/// id with a prefix or an IRI. Its type and xrefs annotate that, and the name counts among
+/// the ones that decide what a bare name stands for. As ROBOT 1.9.10 converts
+/// `obo-synonym-scopes`.
+#[test]
+fn a_synonym_scope_that_is_none_of_the_four_names_a_property() {
+    assert_fixture_writes(
+        "obo-synonym-scopes",
+        &[("convert", "scopes.obo", "scopes.robot.ofn"), ("convert", "names.obo", "names.robot.ofn")],
+    );
+}
+
+/// `template --external-template` has the row of template strings for every `--template`,
+/// whose tables hold a header and data, as ROBOT 1.9.10 builds `external-template`. Of
+/// several, the first is read; one with another header, or with nothing below it, fails.
+/// A build does as the command does.
+#[test]
+fn an_external_template_has_the_template_strings_of_every_table() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/external-template");
+    let recorded = std::fs::read_to_string(dir.join("both.robot.ofn")).unwrap();
+    let out = tmp("external-template.ofn");
+    let template = |external: &[&str]| {
+        let _ = std::fs::remove_file(&out);
+        let mut command = bin();
+        command.current_dir(&dir).args(["template", "-t", "animals.csv", "--template", "plants.csv"]);
+        for table in external {
+            command.args(["-E", table]);
+        }
+        let run = command.arg("-o").arg(&out).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    for external in [&["strings.csv"][..], &["strings.csv", "narrow.csv"]] {
+        let (made, said) = template(external);
+        assert!(made, "{external:?}: {said}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded, "{external:?}");
+    }
+    for (external, reason) in [("narrow.csv", "MISMATCHED ROBOT HEADER"), ("header.csv", "MISSING ROBOT HEADER")] {
+        let (made, said) = template(&[external]);
+        assert!(!made && said.contains(reason), "{external}: {said}");
+        assert!(!out.exists(), "{external}");
+    }
+
+    let build = tmp("external-template-build");
+    let _ = std::fs::remove_dir_all(&build);
+    std::fs::create_dir_all(&build).unwrap();
+    for file in ["animals.csv", "plants.csv", "strings.csv"] {
+        std::fs::copy(dir.join(file), build.join(file)).unwrap();
+    }
+    std::fs::write(
+        build.join("Makefile"),
+        "x.ofn: animals.csv plants.csv strings.csv\n\
+         \trobot template -t animals.csv -t plants.csv --external-template strings.csv -o $@\n",
+    )
+    .unwrap();
+    let make = |args: &[&str]| {
+        let run = bin().arg("make").args(args).arg("-C").arg(&build).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+    };
+    make(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(build.join("Makefile")).unwrap();
+    make(&["x.ofn"]);
+    assert_eq!(std::fs::read_to_string(build.join("x.ofn")).unwrap(), recorded, "built from the plan alone");
+    let _ = std::fs::remove_dir_all(&build);
+}
+
+/// `$(EXTENDED_PREFIX_MAP)` is the prefix map in the image of the release a build emulates,
+/// wherever that image has it, and the last one's where the build emulates none.
+#[test]
+fn a_build_copies_the_prefix_map_of_the_release_it_emulates() {
+    use owlmake::sssom::release::Release;
+    let dir = tmp("prefix-map-of-a-release");
+    let cases = [
+        ("odk-1.6", "emulate_odk_version: 1.6.0\n", Release::V1_6_0),
+        ("odk-1.6", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
+        ("odk-1.6", "", Release::V1_7),
+        ("odk-1.7", "emulate_odk_version: 1.7.0\n", Release::V1_7),
+        ("odk-1.7", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
+        ("odk-1.7", "", Release::V1_7),
+    ];
+    for (standard_build, emulates, release) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tmp")).unwrap();
+        std::fs::write(dir.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n").unwrap();
+        let file = format!("id: tiny\nedit_format: obo\nstandard_build: {standard_build}\n{emulates}");
+        std::fs::write(dir.join("owlmake.yaml"), &file).unwrap();
+        let run = bin().args(["make", "tmp/obo.epm.json", "-C"]).arg(&dir).output().unwrap();
+        assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+        let copied = std::fs::read_to_string(dir.join("tmp/obo.epm.json")).unwrap();
+        // Compared, not printed: a map has two thousand prefixes.
+        assert!(copied == release.image_prefix_map(), "{file}: not the map of {release:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The datatype of an OBO `property_value:` is one of OWL 2's datatype map, given as
 /// `xsd:` and a local name or as an IRI in full. Any other fails the read, and the
 /// message names it. ROBOT 1.9.10 reads and refuses the same ones.

@@ -142,8 +142,8 @@ def sort(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPath] = Non
     Arguments:
     input: [required] Input mapping set.
     output: (--output / -o) Output path (default: stdout).
-    by_columns: (--by-columns) (default False) Sort columns into canonical order.
-    by_rows: (--by-rows) (default False) Sort rows.
+    by_columns: (--by-columns) (default True) Sort columns into canonical order.
+    by_rows: (--by-rows) (default True) Sort rows.
     """
     return _rt.run_sssom('sort', {
         "input": input,
@@ -154,7 +154,7 @@ def sort(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPath] = Non
 
 
 def filter(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPath] = None, slots: Optional[Mapping[str, StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Filter mappings by one or more mapping-slot constraints (glob `*` supported).
+    """Filter mappings by one or more mapping-slot patterns (`%` for any text, `_` for one character).
 
     Arguments:
     input: [required] Input mapping set.

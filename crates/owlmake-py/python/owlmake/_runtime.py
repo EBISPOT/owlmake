@@ -265,12 +265,14 @@ def render_sssom(name: str, values: Mapping[str, Any], slots: Mapping[str, Any])
         else:
             out.extend([flag, _fspath(v)])
 
-    # Boolean flags (single form, or --x/--no-x pairs).
+    # Boolean flags (single form, --x/--no-x pairs, or an option given true or false).
     for fl in spec.get("flags", []):
         v = values.get(fl["name"])
         if v is None:
             continue
-        if v:
+        if fl.get("value"):
+            out.extend([fl["true"], "true" if v else "false"])
+        elif v:
             out.append(fl["true"])
         elif fl.get("false"):
             out.append(fl["false"])

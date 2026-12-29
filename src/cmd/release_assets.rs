@@ -45,7 +45,7 @@ impl Api {
         headers.extend(content.map(|(media_type, _)| ("Content-Type", media_type)));
         let body = content.map(|(_, body)| body);
         let wait = std::time::Duration::from_secs(600);
-        match crate::io::net::send(method, url, &headers, body, crate::io::Limits::silent_for(Some(wait)), false).with_context(|| what.to_string())? {
+        match crate::io::net::send(method, url, &headers, body, crate::io::Limits::silent_for(Some(wait)), crate::io::Netrc::Never).with_context(|| what.to_string())? {
             Ok(r) => {
                 let mut text = String::new();
                 r.into_reader().read_to_string(&mut text)?;
