@@ -1,0 +1,35 @@
+Prefix(:=<http://example.org/copied-inverses#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/copied-inverses>
+
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:r))
+Declaration(ObjectProperty(ex:s))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+EquivalentObjectProperties(Annotation(rdfs:comment "the inverse of q") ex:p ObjectInverseOf(ex:q))
+SubObjectPropertyOf(Annotation(rdfs:comment "below the inverse of q") ex:p ObjectInverseOf(ex:q))
+SubObjectPropertyOf(Annotation(rdfs:comment "below the inverse of r") ex:p ObjectInverseOf(ex:r))
+DisjointObjectProperties(Annotation(rdfs:comment "disjoint with the inverse of s") ex:p ObjectInverseOf(ex:s))
+
+# Object Property: ex:q (ex:q)
+
+SubObjectPropertyOf(Annotation(rdfs:comment "another of two") ex:q ObjectInverseOf(ex:s))
+SubObjectPropertyOf(Annotation(rdfs:comment "one of two") ex:q ObjectInverseOf(ex:s))
+
+
+
+)

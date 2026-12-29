@@ -17,6 +17,9 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
+    // SAFETY: it takes no pointer, and frees nothing that is in use.
+    #[cfg(not(target_arch = "wasm32"))]
+    owlmake::gives_memory_back_by(|| unsafe { libmimalloc_sys::mi_collect(true) });
     // The large-stack worker, command interception, and command chaining all
     // live in `owlmake::cli::run_argv_main`; the binary just supplies argv and
     // propagates the exit code.

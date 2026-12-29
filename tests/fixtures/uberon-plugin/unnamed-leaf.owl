@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/unnamed-leaf.owl#" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/unnamed-leaf.owl"/>
+    <owl:ObjectProperty rdf:about="http://example.org/p"/>
+    <owl:Class rdf:about="http://example.org/Root">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/Root"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:seeAlso>
+            <rdf:Description><rdfs:label>imported</rdfs:label></rdf:Description>
+        </rdfs:seeAlso>
+    </owl:Class>
+</rdf:RDF>

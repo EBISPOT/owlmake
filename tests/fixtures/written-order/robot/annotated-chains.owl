@@ -1,0 +1,2303 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/annotated-chains#"
+     xml:base="http://example.org/annotated-chains"
+     xmlns:ex="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/annotated-chains"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/op11_d -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op11_d">
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_e"/>
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_f"/>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_f"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op11_e -->
+
+    <rdf:Description rdf:about="http://example.org/op11_e">
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_f"/>
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_g"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_f"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op11_f -->
+
+    <rdf:Description rdf:about="http://example.org/op11_f">
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_g"/>
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_h"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_f"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op11_g -->
+
+    <rdf:Description rdf:about="http://example.org/op11_g">
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_h"/>
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_k"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_f"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op11_h -->
+
+    <rdf:Description rdf:about="http://example.org/op11_h">
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_k"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_f"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op11_k -->
+
+    <rdf:Description rdf:about="http://example.org/op11_k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_f"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op11_e -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op11_e"/>
+    
+
+
+    <!-- http://example.org/op11_f -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op11_f">
+        <owl:equivalentProperty rdf:resource="http://example.org/op11_k"/>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op11_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op11_k"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/op11_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op11_g -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op11_g"/>
+    
+
+
+    <!-- http://example.org/op11_h -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op11_h"/>
+    
+
+
+    <!-- http://example.org/op11_k -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op11_k"/>
+    
+
+
+    <!-- http://example.org/op4_d -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op4_d">
+        <owl:equivalentProperty rdf:resource="http://example.org/op4_e"/>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op4_e -->
+
+    <rdf:Description rdf:about="http://example.org/op4_e">
+        <owl:equivalentProperty rdf:resource="http://example.org/op4_f"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op4_f -->
+
+    <rdf:Description rdf:about="http://example.org/op4_f"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/op4_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/op4_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/op4_e -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op4_e"/>
+    
+
+
+    <!-- http://example.org/op4_f -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/op4_f"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/dp4_d -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/dp4_d">
+        <owl:equivalentProperty rdf:resource="http://example.org/dp4_e"/>
+    </owl:DatatypeProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_e"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/dp4_e -->
+
+    <rdf:Description rdf:about="http://example.org/dp4_e">
+        <owl:equivalentProperty rdf:resource="http://example.org/dp4_f"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_e"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/dp4_f -->
+
+    <rdf:Description rdf:about="http://example.org/dp4_f"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_e"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp4_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp4_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/dp4_e -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/dp4_e"/>
+    
+
+
+    <!-- http://example.org/dp4_f -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/dp4_f"/>
+    
+
+
+    <!-- http://example.org/dp8_d -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/dp8_d">
+        <owl:equivalentProperty rdf:resource="http://example.org/dp8_e"/>
+        <owl:equivalentProperty rdf:resource="http://example.org/dp8_f"/>
+    </owl:DatatypeProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/dp8_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/dp8_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/dp8_e -->
+
+    <rdf:Description rdf:about="http://example.org/dp8_e">
+        <owl:equivalentProperty rdf:resource="http://example.org/dp8_f"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/dp8_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/dp8_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/dp8_f -->
+
+    <rdf:Description rdf:about="http://example.org/dp8_f"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/dp8_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/dp8_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/dp8_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/dp8_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/dp8_e -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/dp8_e"/>
+    
+
+
+    <!-- http://example.org/dp8_f -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/dp8_f"/>
+    
+
+
+    <!-- http://example.org/pairs_d -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/pairs_d">
+        <owl:equivalentProperty rdf:resource="http://example.org/pairs_e"/>
+        <owl:equivalentProperty rdf:resource="http://example.org/pairs_f"/>
+    </owl:DatatypeProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_f"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/pairs_e -->
+
+    <rdf:Description rdf:about="http://example.org/pairs_e">
+        <owl:equivalentProperty rdf:resource="http://example.org/pairs_f"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_f"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/pairs_f -->
+
+    <rdf:Description rdf:about="http://example.org/pairs_f"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_f"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/pairs_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/pairs_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/pairs_e -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/pairs_e"/>
+    
+
+
+    <!-- http://example.org/pairs_f -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/pairs_f"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/cl1_d -->
+
+    <owl:Class rdf:about="http://example.org/cl1_d">
+        <owl:equivalentClass rdf:resource="http://example.org/cl1_e"/>
+        <owl:equivalentClass rdf:resource="http://example.org/cl1_f"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_e"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl1_e -->
+
+    <rdf:Description rdf:about="http://example.org/cl1_e">
+        <owl:equivalentClass rdf:resource="http://example.org/cl1_f"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_e"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl1_f -->
+
+    <rdf:Description rdf:about="http://example.org/cl1_f">
+        <owl:equivalentClass rdf:resource="http://example.org/cl1_g"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_e"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl1_g -->
+
+    <rdf:Description rdf:about="http://example.org/cl1_g"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_e"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl1_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl1_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl1_e -->
+
+    <owl:Class rdf:about="http://example.org/cl1_e"/>
+    
+
+
+    <!-- http://example.org/cl1_f -->
+
+    <owl:Class rdf:about="http://example.org/cl1_f"/>
+    
+
+
+    <!-- http://example.org/cl1_g -->
+
+    <owl:Class rdf:about="http://example.org/cl1_g"/>
+    
+
+
+    <!-- http://example.org/cl7_d -->
+
+    <owl:Class rdf:about="http://example.org/cl7_d">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_e"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_e -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_e">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_g"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_g -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_g">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_h"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_h -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_h">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_k"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_k -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_e"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_e -->
+
+    <owl:Class rdf:about="http://example.org/cl7_e">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_f"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_f -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_f">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_k"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_k -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_f -->
+
+    <owl:Class rdf:about="http://example.org/cl7_f">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_g"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_g -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_g">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_h"/>
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_k"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_h -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_h">
+        <owl:equivalentClass rdf:resource="http://example.org/cl7_k"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_k -->
+
+    <rdf:Description rdf:about="http://example.org/cl7_k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_g"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/cl7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/cl7_k"/>
+        <rdfs:seeAlso rdf:resource="http://example.org/cl7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/cl7_g -->
+
+    <owl:Class rdf:about="http://example.org/cl7_g"/>
+    
+
+
+    <!-- http://example.org/cl7_h -->
+
+    <owl:Class rdf:about="http://example.org/cl7_h"/>
+    
+
+
+    <!-- http://example.org/cl7_k -->
+
+    <owl:Class rdf:about="http://example.org/cl7_k"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/in3_d -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_d">
+        <owl:sameAs rdf:resource="http://example.org/in3_e"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in3_e -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_e">
+        <owl:sameAs rdf:resource="http://example.org/in3_f"/>
+        <owl:sameAs rdf:resource="http://example.org/in3_g"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in3_f -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_f">
+        <owl:sameAs rdf:resource="http://example.org/in3_g"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in3_g -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_g">
+        <owl:sameAs rdf:resource="http://example.org/in3_h"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in3_h -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_h">
+        <owl:sameAs rdf:resource="http://example.org/in3_k"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in3_k -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_k"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_h"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in3_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_e"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in3_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in3_g"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in3_e -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_e"/>
+    
+
+
+    <!-- http://example.org/in3_f -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_f"/>
+    
+
+
+    <!-- http://example.org/in3_g -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_g"/>
+    
+
+
+    <!-- http://example.org/in3_h -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_h"/>
+    
+
+
+    <!-- http://example.org/in3_k -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in3_k"/>
+    
+
+
+    <!-- http://example.org/in7_d -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in7_d">
+        <owl:sameAs rdf:resource="http://example.org/in7_f"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_h"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_f -->
+
+    <rdf:Description rdf:about="http://example.org/in7_f">
+        <owl:sameAs rdf:resource="http://example.org/in7_g"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_h"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_g -->
+
+    <rdf:Description rdf:about="http://example.org/in7_g">
+        <owl:sameAs rdf:resource="http://example.org/in7_h"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_h"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_h -->
+
+    <rdf:Description rdf:about="http://example.org/in7_h">
+        <owl:sameAs rdf:resource="http://example.org/in7_k"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_h"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_k -->
+
+    <rdf:Description rdf:about="http://example.org/in7_k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_h"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_g"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_h"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_e -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in7_e">
+        <owl:sameAs rdf:resource="http://example.org/in7_f"/>
+        <owl:sameAs rdf:resource="http://example.org/in7_k"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_f -->
+
+    <rdf:Description rdf:about="http://example.org/in7_f">
+        <owl:sameAs rdf:resource="http://example.org/in7_g"/>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_g -->
+
+    <rdf:Description rdf:about="http://example.org/in7_g"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_k -->
+
+    <rdf:Description rdf:about="http://example.org/in7_k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_f"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:comment>a</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_k"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</rdfs:comment>
+        <rdfs:seeAlso rdf:resource="http://example.org/in7_z"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_f -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in7_f">
+        <owl:sameAs rdf:resource="http://example.org/in7_g"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_g -->
+
+    <rdf:Description rdf:about="http://example.org/in7_g"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/in7_f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/in7_g"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/in7_g -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in7_g"/>
+    
+
+
+    <!-- http://example.org/in7_h -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in7_h"/>
+    
+
+
+    <!-- http://example.org/in7_k -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/in7_k"/>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

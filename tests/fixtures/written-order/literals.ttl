@@ -1,0 +1,12 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://example.org/literals> a owl:Ontology .
+ex:d a owl:DatatypeProperty .
+ex:e a owl:DatatypeProperty .
+ex:A a owl:Class ;
+    rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:d ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "b" "2"^^xsd:integer "a"@en ) ] ] .
+ex:d rdfs:range [ a rdfs:Datatype ; owl:oneOf ( "a" "1"^^xsd:integer "b"@en "zz"^^xsd:string "c" "1.5"^^xsd:decimal "u"^^xsd:anyURI "0"@en ) ] .
+ex:e rdfs:range [ a rdfs:Datatype ; owl:onDatatype xsd:string ;
+    owl:withRestrictions ( [ xsd:pattern "a" ] [ xsd:pattern "1"^^xsd:integer ] [ xsd:pattern "b"@en ] ) ] .

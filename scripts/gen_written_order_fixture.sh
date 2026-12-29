@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Record the order in which ROBOT and OWLTools write what a document holds, and where in the
+# document: the values of a data range, the pairs of an equivalence, the declarations an
+# ontology that imports others needs, annotations of annotations, anonymous individuals.
+#
+#   scripts/gen_written_order_fixture.sh
+#
+# It writes robot/<document>.<format> and owltools/<document>.<format> in
+# tests/fixtures/written-order, over the documents there. Each is converted twice, since an
+# order that differs from one run to the next has no place here. Needs docker, for the
+# ROBOT 1.9.11 and the OWLTools of the ODK image.
+#
+# tests/cli.rs holds owlmake to them.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+image="${ODK_IMAGE:-obolibrary/odkfull:v1.7}"
+
+docker run --rm -i -v "$here/tests/fixtures/written-order:/files" -w /files "$image" bash -s <<'IN_IMAGE'
+set -euo pipefail
+export ROBOT_JAVA_ARGS=-Xmx1G
+mkdir -p robot owltools
+# robot DOCUMENT FORMAT…
+by_robot() {
+  local input="$1"
+  shift
+  for format in "$@"; do
+    out="robot/${input%.*}.$format"
+    robot convert -i "$input" -o "$out"
+    robot convert -i "$input" -o "/tmp/again.$format"
+    cmp "$out" "/tmp/again.$format"
+  done
+}
+by_owltools() {
+  local input="$1"
+  shift
+  for format in "$@"; do
+    out="owltools/${input%.*}.$format"
+    options=(-o -f "$format")
+    [ "$format" = owl ] && options=(-o)
+    owltools "$input" "${options[@]}" "$out" > /dev/null
+    owltools "$input" "${options[@]}" "/tmp/again.$format" > /dev/null
+    cmp "$out" "/tmp/again.$format"
+  done
+}
+by_robot literals.ttl ofn owl omn
+by_robot prefixes-alone.ofn ofn
+by_robot annotated-chains.ofn owl ttl
+by_robot general-classes.ofn omn
+by_robot importing-kinds.ofn owl ttl
+by_robot diamond-root.ofn owx ofn
+by_owltools prefixes-alone.ofn ofn
+by_owltools annotated-chains.ofn owl ttl
+by_owltools annotated-annotations.ofn owl ttl
+by_owltools anonymous-individuals.ofn owl ttl
+by_owltools general-classes.ofn omn
+chown -R "$(stat -c %u:%g .)" robot owltools
+IN_IMAGE

@@ -1,0 +1,177 @@
+Prefix: ex: <http://example.org/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/general-classes>
+
+
+
+Ontology: <http://example.org/general-classes>
+
+
+AnnotationProperty: rdfs:comment
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:integer
+
+    
+ObjectProperty: ex:p
+
+    
+ObjectProperty: ex:q
+
+    
+ObjectProperty: ex:r
+
+    
+DataProperty: ex:d
+
+    
+Class: ex:A
+
+    
+Class: ex:B
+
+    
+Class: ex:C
+
+    
+Class: ex:D
+
+    
+Class: ex:E
+
+    
+Class: ex:F
+
+    
+Individual: ex:i0
+
+    
+Individual: ex:i1
+
+    
+Individual: ex:i2
+
+    
+EquivalentClasses: 
+    
+        Annotations: rdfs:comment "c2"
+    ex:A,ex:C
+     and (ex:A
+     and ex:B)
+     and (ex:d some xsd:integer),{ex:i0}
+
+EquivalentClasses: 
+    ex:A,ex:r some 
+        (ex:E),ex:p only 
+        (ex:A or ex:F)
+
+EquivalentClasses: 
+    ex:A or (ex:A
+     and ex:B
+     and ex:D), inverse (ex:p) some 
+        (ex:A or ex:E),ex:r only 
+        (ex:A or ex:E)
+
+EquivalentClasses: 
+    ex:A or (ex:p only ex:E), inverse (ex:p) only 
+        (ex:A or ex:D),ex:p min 2 (ex:r min 0 ex:B)
+
+EquivalentClasses: 
+    not (ex:F),not (ex:d some xsd:integer),ex:p only ( inverse (ex:p) value ex:i0)
+
+EquivalentClasses: 
+     inverse (ex:p) some ( inverse (ex:p) only ex:E),ex:p only (ex:q only ex:E),ex:r only (ex:r only ex:C)
+
+Class: not (not (ex:D))
+
+    SubClassOf: 
+        
+            Annotations: rdfs:comment "c2"
+         inverse (ex:p) only ( inverse (ex:p) min 1 ex:F)
+    
+    Class: ex:E or (ex:r value ex:i0)
+    
+        SubClassOf: 
+            ex:B or (ex:p min 1 ex:C)
+        
+        Class: ex:C
+         and ({ex:i2})
+         and (ex:q only ex:F)
+        
+            SubClassOf: 
+                ex:D or ex:F
+            
+            Class: ex:E or (ex:q only ex:F)
+            
+                SubClassOf: 
+                    ex:D or (not (ex:F))
+                
+                Class: ex:A or ex:E
+                
+                    SubClassOf: 
+                        ex:A or ({ex:i2})
+                    
+                    Class: ex:B or (ex:q min 2 ex:E)
+                    
+                        SubClassOf: 
+                            ex:D
+                             and (not (ex:B))
+                        
+                        Class:  inverse (ex:p) some (ex:r some ex:D)
+                        
+                            SubClassOf: 
+                                
+                                    Annotations: rdfs:comment "c2"
+                                 inverse (ex:p) min 1 ( inverse (ex:p) some ex:B)
+                            
+                            Class: not (ex:A
+                             and ex:B
+                             and ex:E)
+                            
+                                SubClassOf: 
+                                    ex:A
+                                
+                                Class: ex:p some 
+                                    (ex:A
+                                     and ex:B
+                                     and ex:F)
+                                
+                                    SubClassOf: 
+                                        ex:E
+                                    
+                                    Class: ex:E or (not (ex:E))
+                                    
+                                        SubClassOf: 
+                                            ex:r only 
+                                                (ex:D
+                                                 and ex:E
+                                                 and ex:F)
+                                        
+                                        Class: ex:q min 0 (ex:r only ex:C)
+                                        
+                                            SubClassOf: 
+                                                 inverse (ex:p) some ex:E
+                                            
+                                            Class: ex:q only (ex:q some ex:B)
+                                            
+                                                SubClassOf: 
+                                                    ex:E
+                                                
+                                                Class: ex:p some 
+                                                    (ex:C
+                                                     and ex:D
+                                                     and ex:E)
+                                                
+                                                    SubClassOf: 
+                                                        
+                                                            Annotations: rdfs:comment "c3"
+                                                        ex:r some ( inverse (ex:p) Self )
+                                                    
+                                                    

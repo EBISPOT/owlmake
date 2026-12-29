@@ -1,0 +1,13 @@
+Makefile
+big.txt
+imports/big_import.owl
+imports/small_import.owl
+kept.txt
+mirror/big.owl
+mirror/small.owl
+out.txt
+runs.txt
+small.txt
+tmp/mirror-big.owl
+tmp/mirror-small.owl
+x-edit.ofn
