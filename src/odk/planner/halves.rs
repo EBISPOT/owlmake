@@ -35,19 +35,6 @@ impl Ways<Vec<String>> {
     }
 }
 
-/// The variables a configuration assigns, by name, with the value of each.
-type Assigned = BTreeMap<String, Option<String>>;
-
-impl Ways<Assigned> {
-    /// Of the variables a configuration assigns: `assigned`, and what each of `cases` says of
-    /// them under other values.
-    pub(super) fn of_variables(assigned: Assigned, cases: &[SwitchVariables]) -> Ways<Assigned> {
-        let with = |more: &Assigned| assigned.clone().into_iter().chain(more.clone()).collect();
-        let under = cases.iter().filter_map(|case| Some((case.of.switches()?.clone(), with(&case.assigned)))).collect();
-        Ways { alone: assigned, under }
-    }
-}
-
 impl<T: Clone> Ways<T> {
     /// The values of switches that this has to state something of for a plan to say what both
     /// build under other values, with what it is: none where it states that as it is. A run is
@@ -74,6 +61,25 @@ impl<T: Clone> Ways<T> {
     }
 }
 
+/// The variables a configuration assigns, by name, with the value of each.
+type Assigned = BTreeMap<String, Option<String>>;
+
+/// Whether the values of the switches give the variables of a configuration the same values in
+/// two readings, each given as what it assigns and what it states of other values of the
+/// switches. What one of them does not state is what it assigns.
+pub(super) fn assign_alike(one: (&Assigned, &[SwitchVariables]), other: (&Assigned, &[SwitchVariables])) -> bool {
+    let stated = |of: &BranchOf, by: &[SwitchVariables]| by.iter().find(|case| case.of == *of).map(|case| case.assigned.clone());
+    let is_stated_alike = one.1.len() == other.1.len() && one.1.iter().all(|case| stated(&case.of, other.1).is_some());
+    let is_said_by = |case: &SwitchVariables, (assigned, cases): (&Assigned, &[SwitchVariables])| match stated(&case.of, cases) {
+        Some(there) => case.assigned == there,
+        None => case.assigned.iter().all(|(name, value)| assigned.get(name) == Some(value)),
+    };
+    // With several, one that is left out may be what another of them says.
+    (is_stated_alike || one.1.len() + other.1.len() == 1)
+        && one.1.iter().all(|case| is_said_by(case, other))
+        && other.1.iter().all(|case| is_said_by(case, one))
+}
+
 /// Whether two branches build a target alike, whatever selects them.
 pub(super) fn build_alike(one: &Branch, other: &Branch) -> bool {
     let written = |branch: &Branch| {
@@ -91,6 +97,31 @@ mod tests {
     fn ways(alone: &str, under: &[(&str, &str)]) -> Ways<String> {
         let values = |named: &str| named.split(' ').map(|flag| (flag.to_string(), "false".to_string())).collect();
         Ways { alone: alone.into(), under: under.iter().map(|(named, what)| (values(named), what.to_string())).collect() }
+    }
+
+    /// What a switch gives a variable is compared with what the other reading assigns, where
+    /// that states nothing of the switch, and with nothing else.
+    #[test]
+    fn a_variable_a_switch_assigns_may_be_assigned_without_it() {
+        let assigned = |named: &[(&str, &str)]| -> Assigned {
+            named.iter().map(|(name, value)| (name.to_string(), Some(value.to_string()))).collect()
+        };
+        let under = |flag: &str, named: &[(&str, &str)]| SwitchVariables {
+            of: BranchOf::switch(flag, "true"),
+            assigned: assigned(named),
+            fixed: Default::default(),
+            inputs: Default::default(),
+        };
+        let (none, k) = (assigned(&[]), assigned(&[("K", "with")]));
+        let fast = [under("FAST", &[("K", "with")])];
+        assert!(assign_alike((&none, &fast), (&k, &[])));
+        assert!(!assign_alike((&none, &fast), (&assigned(&[("K", "other")]), &[])));
+        assert!(!assign_alike((&none, &fast), (&none, &[])));
+        // A variable the switch says nothing of is another thing in the two, and no matter here.
+        assert!(assign_alike((&none, &fast), (&assigned(&[("M", "m")]), &fast)));
+        let two = [under("FAST", &[("K", "with")]), under("SLOW", &[("K", "slow")])];
+        assert!(!assign_alike((&none, &two), (&k, &two[1..])));
+        assert!(!assign_alike((&none, &two[..1]), (&k, &two[1..])));
     }
 
     /// What one reading leaves out is what it builds otherwise.

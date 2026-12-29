@@ -622,8 +622,10 @@ struct Reading {
     plan: Option<Plan>,
     /// The variables the configuration assigns there.
     assigns: std::collections::BTreeSet<String>,
-    /// The variables it assigns that the build reads, with the value of each.
-    variables: halves::Ways<std::collections::BTreeMap<String, Option<String>>>,
+    /// The variables it assigns that the build reads, with the value of each, and what the plan
+    /// states of them under other values of the switches.
+    assigned: std::collections::BTreeMap<String, Option<String>>,
+    switch_variables: Vec<crate::plan::SwitchVariables>,
     /// The switches something of it depends on, each with the value it is written under and the
     /// texts that tell its values apart.
     switches: std::collections::BTreeMap<String, (String, Option<crate::plan::SwitchWords>)>,
@@ -677,8 +679,8 @@ impl Reading {
         let of_a_switch = |(flag, value): (&String, &String)| (flag.clone(), (value.clone(), plan.switch_words.get(flag).cloned()));
         let switches = plan.gating_flags.iter().map(of_a_switch).collect();
         let assigns = make.all_it_assigns();
-        let variables = halves::Ways::of_variables(make.assigned(), &plan.switch_variables);
-        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, variables, switches, goal, goal_cases, exported, shell, transient, makes, patterns, places, all, targets })
+        let (assigned, switch_variables) = (make.assigned(), plan.switch_variables.clone());
+        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, assigned, switch_variables, switches, goal, goal_cases, exported, shell, transient, makes, patterns, places, all, targets })
     }
 
     /// Take `places` for where its pattern targets stand in the order of every reading's.
@@ -702,7 +704,7 @@ impl Reading {
     /// And whether each of their values gives the variables that are assigned the same values.
     fn switches_as(&self, other: &Reading) -> bool {
         self.switches.iter().all(|(flag, said)| other.switches.get(flag).is_none_or(|there| there == said))
-            && self.variables.to_state(&other.variables, &|one, other| one == other).is_some()
+            && halves::assign_alike((&self.assigned, &self.switch_variables), (&other.assigned, &other.switch_variables))
     }
 
     /// Whether the build removes the files it does in `other` ([`remove_alike`]).
