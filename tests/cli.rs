@@ -15454,6 +15454,43 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
     }
 }
 
+/// An unnamed node that a document names from several general axioms, or from one and an
+/// entity's, is one node of the graph a query runs over, and so are the atoms of a list
+/// that two rules have. It stays one while a command leaves the axioms that hold it as
+/// they are; an axiom that is rewritten has a node of its own, and one that has an
+/// expression twice has a node for each place. The answers are ROBOT 1.9.11's
+/// (`scripts/gen_shared_nodes_queried_fixture.sh`).
+#[test]
+fn a_query_finds_a_node_that_several_axioms_hold_once() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes-queried");
+    let commands = std::fs::read_to_string(fixtures.join("commands.tsv")).unwrap();
+    let mut wrong = Vec::new();
+    for document in ["general-axioms", "rules"] {
+        for line in commands.lines() {
+            let (case, commands) = line.split_once('\t').unwrap();
+            for query in ["nodes", "order"] {
+                let answer = format!("{document}.{case}.{query}.csv");
+                let out = tmp(&format!("shared-queried-{answer}"));
+                let run = bin()
+                    .current_dir(&fixtures)
+                    .args(commands.replace("INPUT", &format!("{document}.ttl")).split(' '))
+                    .args(["--query", &format!("{query}.sparql")])
+                    .arg(&out)
+                    .output()
+                    .unwrap();
+                assert!(run.status.success(), "{answer}: {}", String::from_utf8_lossy(&run.stderr));
+                let robot = std::fs::read_to_string(fixtures.join("robot").join(&answer)).unwrap();
+                if std::fs::read_to_string(&out).unwrap() == robot {
+                    let _ = std::fs::remove_file(&out);
+                } else {
+                    wrong.push(format!("compare {answer} and {}", out.display()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A graph is written with the same bytes on every run in each format, whatever
 /// blank nodes the template makes: the ones it does not name have no name of their
 /// own for the order to rest on.

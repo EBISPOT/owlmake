@@ -1,0 +1,23 @@
+@prefix : <http://ex.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+
+<http://ex.org/o> a owl:Ontology .
+:r a owl:ObjectProperty .
+:A a owl:Class . :B a owl:Class . :C a owl:Class .
+<urn:x> a swrl:Variable . <urn:y> a swrl:Variable .
+
+# The body of two rules, and one like it.
+_:body a swrl:AtomList ;
+    rdf:first [ a swrl:ClassAtom ; swrl:classPredicate :A ; swrl:argument1 <urn:x> ] ;
+    rdf:rest [ a swrl:AtomList ;
+        rdf:first [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate :r ; swrl:argument1 <urn:x> ; swrl:argument2 <urn:y> ] ;
+        rdf:rest () ] .
+[] a swrl:Imp ; swrl:body _:body ;
+    swrl:head [ a swrl:AtomList ; rdf:first [ a swrl:ClassAtom ; swrl:classPredicate :B ; swrl:argument1 <urn:x> ] ; rdf:rest () ] .
+[] a swrl:Imp ; swrl:body _:body ;
+    swrl:head [ a swrl:AtomList ; rdf:first [ a swrl:ClassAtom ; swrl:classPredicate :C ; swrl:argument1 <urn:x> ] ; rdf:rest () ] .
+[] a swrl:Imp ;
+    swrl:body [ a swrl:AtomList ; rdf:first [ a swrl:ClassAtom ; swrl:classPredicate :A ; swrl:argument1 <urn:x> ] ; rdf:rest () ] ;
+    swrl:head [ a swrl:AtomList ; rdf:first [ a swrl:ClassAtom ; swrl:classPredicate :C ; swrl:argument1 <urn:y> ] ; rdf:rest () ] .
