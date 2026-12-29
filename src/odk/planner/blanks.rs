@@ -148,10 +148,11 @@ fn describe(repo: &OdkRepo, only: &[String], plan: &mut Plan, names: &[String]) 
         let mut of_the_set = super::OfTheSet::default();
         let branches = super::recipe_assignment_branches(plan, &without, &of, &mut of_the_set)?;
         let Some(branches) = branches else { return Ok(false) };
-        described.push((values, branches, of_the_set.defaults));
+        described.push((values, branches, of_the_set));
     }
-    for (values, (branches, goal, exported), defaults) in described {
-        for (name, default) in defaults {
+    for (values, (branches, goal, exported), of_the_set) in described {
+        super::remove_also(plan, &of_the_set.removed);
+        for (name, default) in of_the_set.defaults {
             plan.parameters.entry(name).or_default().defaults_given.push(default);
         }
         super::add_branches(plan, branches);

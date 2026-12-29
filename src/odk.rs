@@ -186,6 +186,9 @@ pub struct OdkRepo {
     /// the configuration ([`OdkRepo::assuming`]); none, for the repository as
     /// a run that gives every parameter its default builds it.
     pub assumed: Vec<(String, crate::plan::Case)>,
+    /// Whether its build is planned for the values of the switches it is read under, and for
+    /// no other ([`OdkRepo::under`]).
+    pub one_half: bool,
 }
 
 /// What the rules of a repository give ([`OdkRepo::worked_out`]): its plan, with the names
@@ -573,6 +576,7 @@ impl OdkRepo {
             seeded: false,
             seeded_vars: Vec::new(),
             assumed,
+            one_half: false,
             spec: None,
             builtin: Some(config),
             changed_in_generated: changed,
@@ -650,6 +654,7 @@ impl OdkRepo {
                     seeded: false,
                     seeded_vars: Vec::new(),
                     assumed: Vec::new(),
+                    one_half: false,
                     spec: None,
                     builtin: None,
                     changed_in_generated: Vec::new(),
@@ -690,6 +695,7 @@ impl OdkRepo {
                     seeded: true,
                     seeded_vars: Vec::new(),
                     assumed: Vec::new(),
+                    one_half: false,
                     spec: None,
                     builtin: None,
                     changed_in_generated: Vec::new(),
@@ -758,6 +764,7 @@ impl OdkRepo {
             seeded: false,
             seeded_vars: Vec::new(),
             assumed,
+            one_half: false,
             spec: None,
             builtin: None,
             changed_in_generated: Vec::new(),
@@ -871,6 +878,7 @@ impl OdkRepo {
             seeded: false,
             seeded_vars: seeded,
             assumed: Vec::new(),
+            one_half: false,
             spec: Some(spec),
             builtin: config,
             changed_in_generated: Vec::new(),
@@ -1205,13 +1213,18 @@ impl OdkRepo {
             changed_in_generated: self.changed_in_generated.clone(),
             seeded_vars: self.seeded_vars.clone(),
             assumed: cases.to_vec(),
+            one_half: self.one_half,
         })
     }
 
     /// This repository as a run that gives each switch of `values` its value there
     /// builds it: the same files, the configuration resolved under those values.
-    /// `None` as for [`OdkRepo::configuration_under`].
+    /// `None` as for [`OdkRepo::configuration_under`], and where this is the build of one half
+    /// alone.
     pub fn under(&self, values: &std::collections::BTreeMap<String, String>) -> Option<OdkRepo> {
+        if self.one_half {
+            return None;
+        }
         let flags: Vec<(&str, &str)> = values.iter().map(|(flag, value)| (flag.as_str(), value.as_str())).collect();
         Some(OdkRepo {
             built: Default::default(),
@@ -1230,6 +1243,7 @@ impl OdkRepo {
             changed_in_generated: self.changed_in_generated.clone(),
             seeded_vars: self.seeded_vars.clone(),
             assumed: self.assumed.clone(),
+            one_half: self.one_half,
         })
     }
 
@@ -1350,6 +1364,7 @@ impl OdkRepo {
             changed_in_generated: self.changed_in_generated.clone(),
             seeded_vars: self.seeded_vars.clone(),
             assumed: self.assumed.clone(),
+            one_half: self.one_half,
         })
     }
 
@@ -1401,6 +1416,7 @@ impl OdkRepo {
             changed_in_generated: self.changed_in_generated.clone(),
             seeded_vars,
             assumed: self.assumed.clone(),
+            one_half: self.one_half,
         })
     }
 

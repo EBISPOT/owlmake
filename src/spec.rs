@@ -1292,16 +1292,21 @@ impl GoalCaseSpec {
 pub struct StopSpec {
     /// The case of each parameter that decides it.
     pub given: Vec<GivenSpec>,
+    /// The values of rebuild switches it stops under, by the name of each (`MIR: 'true'`),
+    /// where it goes on under others.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub under: std::collections::BTreeMap<String, String>,
     pub text: String,
 }
 
 impl StopSpec {
     fn from_case(case: &crate::plan::StopCase) -> StopSpec {
-        StopSpec { given: Selects::of(&case.of).given, text: case.text.clone() }
+        StopSpec { given: Selects::of(&case.of).given, under: case.under.clone(), text: case.text.clone() }
     }
 
     fn into_case(self) -> crate::plan::StopCase {
-        crate::plan::StopCase { of: crate::plan::BranchOf::Parameters(GivenSpec::cases(self.given)), text: self.text }
+        let of = crate::plan::BranchOf::Parameters(GivenSpec::cases(self.given));
+        crate::plan::StopCase { of, under: self.under, text: self.text }
     }
 }
 
@@ -3432,7 +3437,7 @@ pub fn bind_cases(
 /// this swaps in the branch of `run`, and drops every other.
 pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<String, String>>) -> Plan {
     let selects = |of: Option<&std::collections::BTreeMap<String, String>>| of.is_some() && of == run;
-    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = a.branches.iter().find(|b| selects(b.assigned())).cloned();
         a.branches.retain(|b| b.assigned().is_none());
         if let Some(b) = chosen {
@@ -7924,7 +7929,16 @@ mod format_floor_tests {
         // to be named from the root, and writes it so: it reads the default of such a file as
         // another path, and this build one of its files. As for `netrc`, the floor stays, and
         // the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "8f66fa484427acba";
+        //
+        // A case that stops the build may say the values of the switches it does under
+        // (`stops`: `under`), and a parameter that a value may have no `%` in it
+        // (`no_pattern`). An older build knows neither key there and refuses the file. A
+        // pattern target may be made in another way under values a recipe gives
+        // (`branches`: `assigned`). 0.5.0 reads that and builds it in the first way, as it
+        // does with the file it writes itself, which says nothing of the second. As for
+        // `netrc`, the floor stays, and the release that ships it is the version to raise it
+        // to.
+        const PLAN_SCHEMA_DIGEST: &str = "f7ad098788a2c2f8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8115,6 +8129,7 @@ mod round_trip_tests {
             default_targets: vec!["tiny.owl".into(), "qc".into()],
             stops: vec![crate::plan::StopCase {
                 of: crate::plan::BranchOf::Parameters(vec![("QUICK".into(), crate::plan::Case::Is(String::new()))]),
+                under: [("MIR".to_string(), "true".to_string())].into(),
                 text: "QUICK is not set, and FAST is {param:FAST}".into(),
             }],
             default_target_cases: vec![
@@ -8145,6 +8160,7 @@ mod round_trip_tests {
                 "QUICK".to_string(),
                 crate::plan::Parameter {
                     default: "false".into(),
+                    no_pattern: true,
                     command_line_only: true,
                     defaults_given: vec![crate::plan::DefaultGiven {
                         assigned: [("TSV".to_string(), "data.tsv".to_string())].into(),

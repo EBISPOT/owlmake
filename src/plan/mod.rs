@@ -489,6 +489,9 @@ pub struct GoalCase {
 pub struct StopCase {
     /// The cases of the parameters of such a run.
     pub of: BranchOf,
+    /// The values of the switches of such a run, by the name of each (`MIR: 'true'`), where
+    /// it stops under some alone. As [`step::Capture::under`].
+    pub under: std::collections::BTreeMap<String, String>,
     /// What it stops with. It may refer to what the run gives (`{param:NAME}`).
     pub text: String,
 }
@@ -1463,6 +1466,10 @@ pub struct Parameter {
     /// text fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+    /// A `patsubst` puts the value ahead of the `%` of what it makes of each word, and would
+    /// read a `%` or a `\` of the value itself: a run that gives one with either is refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_pattern: bool,
     /// The build configuration assigns the variable itself, and only its
     /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the
@@ -2411,11 +2418,12 @@ impl Plan {
 
     /// The switches a run may give either value, by their variables: each that
     /// covers a group of targets, each the plan states a case for, and each that a command
-    /// it runs as it starts runs under.
+    /// it runs as it starts runs under, or that a run stops under.
     pub fn switches(&self) -> std::collections::BTreeSet<&str> {
         let groups = self.refresh_groups.iter().map(|group| group.flag.as_str()).filter(|flag| !flag.is_empty());
         let under = self.captures.iter().flat_map(|(_, capture)| capture.under.keys().map(String::as_str));
-        groups.chain(under).chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
+        let stops = self.stops.iter().flat_map(|stop| stop.under.keys().map(String::as_str));
+        groups.chain(under).chain(stops).chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
     }
 
     /// Call each switch a case names by the variable of the configuration it is.

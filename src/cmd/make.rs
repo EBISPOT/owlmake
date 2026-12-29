@@ -1533,6 +1533,8 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
+    // And it stops under those its lines stop it under.
+    plan.stops.retain(|stop| stop.under.iter().all(|(flag, value)| on.get(flag) == Some(&crate::plan::is_on(value))));
     // Where a run gives what a recipe of the build does, a default is the one it has then.
     let differing = differing_assignments(&plan, &run.all);
     plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
@@ -2186,6 +2188,13 @@ fn run_parameters(
             bail!(
                 "`{name}=`, from {from}, asks for a build this plan does not describe: which rules exist depends on \
                  whether `{name}` is defined, and the plan is written for a run in which it is."
+            );
+        }
+        if parameter.no_pattern && from != "the plan" && value.contains(['%', '\\']) {
+            bail!(
+                "`{name}={value}`, from {from}, asks for a build this plan does not describe: the configuration puts \
+                 the value ahead of the `%` of a `patsubst`, which reads a `%` and a `\\` there, and the plan is written \
+                 for a value that has neither."
             );
         }
         values.push((name.clone(), value));

@@ -252,16 +252,17 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
     let rest = |plan: &Plan| -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
-        // A pattern target is told apart by no case, but for what it says of one name:
-        // one that a case changes holds the parameter to its default.
+        // What a pattern target is made of is told apart by case, as a target is. Which of
+        // them there are, and their order, is the same under every case.
         let of_every_name = plan.pattern_targets.iter().filter(|a| a.only_for.is_none());
-        let patterns: Vec<crate::spec::ArtefactSpec> = of_every_name.map(crate::spec::ArtefactSpec::from_plan).collect();
+        let patterns: Vec<&str> = of_every_name.map(|a| a.target.as_str()).collect();
         if let Some(fields) = value.as_object_mut() {
             fields.remove("targets");
             fields.remove("parameters");
             fields.remove("default_targets");
             fields.remove("exported");
             fields.remove("shell");
+            fields.remove("transient_targets");
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
             fields.insert("pattern targets".to_string(), serde_json::to_value(patterns)?);
         }
@@ -463,27 +464,24 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             held.iter().for_each(|p| make.fix_parameter(names[*p]));
             continue;
         }
-        // Which runs stop, by the parameters that decide it.
-        let stops_with = |choice: &[usize]| stopping.iter().find(|(stops, _)| stops == choice).map(|(_, text)| text);
-        let decides = |p: &usize| {
-            stopping.iter().any(|(choice, text)| {
-                (0..cases[*p].len()).filter(|case| *case != choice[*p]).any(|case| {
-                    let mut other = choice.clone();
-                    other[*p] = case;
-                    stops_with(&other) != Some(text)
-                })
-            })
+        // Which runs stop, by the parameters and the switches that decide it.
+        let mut going_on: Vec<Vec<usize>> = readings.iter().map(|reading| reading.choice.clone()).collect();
+        going_on.retain(|choice| named.iter().all(|p| choice[*p] == 0));
+        let assumed = |choice: &[usize]| -> Vec<(String, Case)> {
+            choice.iter().enumerate().map(|(p, case)| (names[p].clone(), cases[p][*case].clone())).collect()
         };
-        let stop_depends: Vec<usize> = compared.iter().copied().filter(decides).collect();
+        let (stopping, stop_depends) = stopping_by_the_switches(repo, plan, &going_on, stopping, &compared, &assumed, &|here, there| {
+            let read = |repo: &OdkRepo| Reading::of(Vec::new(), &build_as_resolved(repo, only)?, Default::default(), &rest, &written);
+            Ok(read(here)?.builds_as(&read(there)?))
+        })?;
         let mut stops: Vec<crate::plan::StopCase> = Vec::new();
-        for (choice, text) in &stopping {
+        for (choice, under, text) in &stopping {
             let of = stop_depends.iter().map(|p| (names[*p].clone(), cases[*p][choice[*p]].clone())).collect();
-            let stop = crate::plan::StopCase { of: BranchOf::Parameters(of), text: text.clone() };
+            let stop = crate::plan::StopCase { of: BranchOf::Parameters(of), under: under.clone(), text: text.clone() };
             if !stops.contains(&stop) {
                 stops.push(stop);
             }
         }
-        stops_whatever_the_switches(repo, plan, &stops)?;
         let mut deciding: std::collections::BTreeSet<String> =
             goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
         deciding.extend(exports.iter().flat_map(|e| e.of.cases().into_iter().flatten().map(|(name, _)| name.clone())));
@@ -493,35 +491,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         plan.default_target_cases.extend(goals);
         deciding.extend(stop_depends.iter().map(|p| names[*p].clone()));
         plan.stops = stops;
+        readings.iter().for_each(|reading| remove_also(plan, &reading.transient));
         for (target, of_target) in branches {
             for b in &of_target {
                 deciding.extend(b.cases().into_iter().flatten().map(|(name, _)| name.clone()));
             }
-            let (name, by) = target;
-            if let Some(by) = by {
-                // The pattern target of the names of its shape that it goes with, and where
-                // the entries for one name stand ahead of that one.
-                let mut of_every_name = plan.pattern_targets.iter().enumerate().filter(|(_, a)| a.only_for.is_none());
-                let Some(at) = of_every_name.nth(by).map(|(at, _)| at) else { continue };
-                let own = plan.pattern_targets[..at].iter().rposition(|a| a.only_for.is_none()).map_or(0, |before| before + 1);
-                match plan.pattern_targets[own..at].iter_mut().find(|a| a.only_for.as_ref() == Some(&name)) {
-                    Some(a) => a.branches.extend(of_target),
-                    None => {
-                        let target = crate::spec::ArtefactSpec::named(&plan.pattern_targets[at].target).into_plan();
-                        let stated = ArtefactPlan { missing_rule: true, only_for: Some(name), branches: of_target, ..target };
-                        plan.pattern_targets.insert(at, stated);
-                    }
-                }
-                continue;
-            }
-            match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == name) {
-                Some(a) => a.branches.extend(of_target),
-                None => plan.prerequisites.push(ArtefactPlan {
-                    missing_rule: true,
-                    branches: of_target,
-                    ..crate::spec::ArtefactSpec::named(&name).into_plan()
-                }),
-            }
+            state_ways(plan, target, of_target);
         }
         plan.parameters = make.parameters();
         plan.assigned = make.assigned();
@@ -579,33 +554,89 @@ fn refuse_what_is_not_stopped(repo: &OdkRepo, plan: &Plan) -> Result<()> {
     Ok(())
 }
 
-/// Refuse the plan where a run stops under one value of a switch, by `stops`, and goes on
-/// under the other, or stops there where `plan` has it go on: a plan states the runs that
-/// stop by their parameters alone.
-fn stops_whatever_the_switches(repo: &OdkRepo, plan: &Plan, stops: &[crate::plan::StopCase]) -> Result<()> {
-    if stops.is_empty() {
-        return Ok(());
+/// The choices of cases under which a line of the configuration stops the build, each with the
+/// values of the switches it does under, where it goes on under others, and what it stops it
+/// with; and the parameters, among `compared`, that decide it. `stopping` are those under the
+/// values the plan is written with, and `going_on` the others.
+///
+/// What a run builds that goes on under another value of a switch, though it stops under the
+/// plan's, is told by the plan where `alike` says that it builds what the run of no such choice
+/// does there. Where it does not, the plan is refused.
+#[allow(clippy::type_complexity)]
+fn stopping_by_the_switches(
+    repo: &OdkRepo,
+    plan: &Plan,
+    going_on: &[Vec<usize>],
+    stopping: Vec<(Vec<usize>, String)>,
+    compared: &[usize],
+    assumed: &dyn Fn(&[usize]) -> Vec<(String, crate::plan::Case)>,
+    alike: &dyn Fn(&OdkRepo, &OdkRepo) -> Result<bool>,
+) -> Result<(Vec<(Vec<usize>, Values, String)>, Vec<usize>)> {
+    type Stops = Vec<(Vec<usize>, Option<String>)>;
+    let here: Stops = going_on.iter().map(|choice| (choice.clone(), None)).chain(stopping.iter().cloned().map(|(c, t)| (c, Some(t)))).collect();
+    // The parameters by which one of `stops` differs from another.
+    let deciding = |stops: &Stops| -> Vec<usize> {
+        let differ = |p: usize, (one, text): &(Vec<usize>, Option<String>), (other, there): &(Vec<usize>, Option<String>)| {
+            text != there && one.iter().zip(other).enumerate().all(|(n, (a, b))| (a == b) != (n == p))
+        };
+        let is_one = |p: &usize| stops.iter().any(|one| stops.iter().any(|other| differ(*p, one, other)));
+        compared.iter().copied().filter(is_one).collect()
+    };
+    if stopping.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
-    let going_on = (&repo.assumed[..], None);
-    let stopping = stops.iter().filter_map(|stop| Some((stop.of.cases()?, Some(&stop.text))));
+    let there = |values: &Values, choice: &[usize]| {
+        let there = repo.assuming(&assumed(choice)).and_then(|repo| repo.under(values));
+        there.map(|there| OdkRepo { one_half: true, ..there })
+    };
+    let under = |values: &Values| -> Stops {
+        let stops = |choice: &Vec<usize>| there(values, choice).map_or_else(|| None, |there| there.make.stops());
+        here.iter().map(|(choice, _)| (choice.clone(), stops(choice))).collect()
+    };
     // One that nothing else of the build depends on is no switch of the plan.
     let mut switches = plan.switches();
     switches.extend(repo.make.switch_vars.iter().map(String::as_str));
-    for (cases, text) in std::iter::once(going_on).chain(stopping) {
-        for flag in &switches {
-            let value = [(flag.to_string(), repo.make.other_value(flag))].into();
-            let other = repo.assuming(cases).and_then(|repo| repo.under(&value));
-            if other.is_some_and(|other| other.make.stops().as_ref() != text) {
-                anyhow::bail!(
-                    "the build configuration stops a build by the value of the switch `{flag}` beside that of `{}` \
-                     (`$(error …)`): a plan states the runs that stop by their parameters alone",
-                    cases.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join("`, `")
-                );
+    let other = |flags: &[&str]| -> Values { flags.iter().map(|flag| (flag.to_string(), repo.make.other_value(flag))).collect() };
+    let decide: Vec<&str> = switches.into_iter().filter(|flag| under(&other(&[flag])) != here).collect();
+    if decide.is_empty() {
+        let stopping = stopping.into_iter().map(|(choice, text)| (choice, Values::new(), text)).collect();
+        return Ok((stopping, deciding(&here)));
+    }
+    let named = || decide.iter().map(|flag| format!("`{flag}`")).collect::<Vec<_>>().join(", ");
+    if decide.len() > MOST_SWITCHES_THAT_STOP {
+        anyhow::bail!("the build configuration stops a build by the values of more switches than a plan states it for: {}", named());
+    }
+    let mut depends: Vec<usize> = Vec::new();
+    let mut all = Vec::new();
+    for chosen in 0..1usize << decide.len() {
+        let flipped: Vec<&str> = decide.iter().enumerate().filter(|(n, _)| chosen & (1 << n) != 0).map(|(_, flag)| *flag).collect();
+        let values = other(&flipped);
+        let stops = if flipped.is_empty() { here.clone() } else { under(&values) };
+        depends.extend(deciding(&stops));
+        let is_on = |flag: &str| repo.make.has_on(flag) != flipped.contains(&flag);
+        let stated: Values = decide.iter().map(|flag| (flag.to_string(), is_on(flag).to_string())).collect();
+        // The run the plan is written for goes on wherever some run does.
+        let base = there(&values, &going_on[0]);
+        for ((choice, text), (_, text_here)) in stops.into_iter().zip(&here) {
+            match text {
+                Some(text) if choice != going_on[0] => all.push((choice, stated.clone(), text)),
+                None if text_here.is_none() => {}
+                None if base.is_some() && there(&values, &choice).is_some_and(|run| alike(&run, base.as_ref().unwrap_or(repo)).unwrap_or(false)) => {}
+                _ => anyhow::bail!(
+                    "the build configuration stops a build by the value of {} beside that of a parameter (`$(error …)`), \
+                     and what a run builds that it does not stop there is another build for each",
+                    named()
+                ),
             }
         }
     }
-    Ok(())
+    depends.sort_unstable();
+    depends.dedup();
+    Ok((all, depends))
 }
+
+/// The most switches whose values a plan states a run stops under together.
+const MOST_SWITCHES_THAT_STOP: usize = 3;
 
 /// Every choice of cases of the parameters `which`, each other at its default: for each
 /// parameter, which of its `cases` it is. `None` where there are more than a plan is
@@ -640,13 +671,16 @@ struct Reading {
     goal: Vec<String>,
     exported: std::collections::BTreeMap<String, crate::plan::Exported>,
     shell: crate::plan::RecipeShell,
+    /// The files the build removes when it is done with them.
+    transient: Vec<String>,
     /// Each target as the plan file would write it, and what it writes of its switches.
     targets: std::collections::BTreeMap<Told, (String, String)>,
 }
 
 /// What a plan says of one name: a target of that name, or how the name is made by a
 /// pattern target ([`ArtefactPlan::only_for`]), with how many of those for every name
-/// come before that one.
+/// come before that one. A pattern target for every name goes by its pattern, with how many
+/// come before it.
 type Told = (String, Option<usize>);
 
 impl Reading {
@@ -659,17 +693,31 @@ impl Reading {
     ) -> Result<Reading> {
         let targets = Reading::targets(plan).map(|(name, a)| Ok((name, written(a)?))).collect::<Result<_>>()?;
         let (goal, exported) = (plan.default_targets.clone(), plan.exported.clone());
-        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, goal, exported, shell: plan.shell.clone(), targets })
+        let (shell, transient) = (plan.shell.clone(), plan.transient_targets.clone());
+        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, goal, exported, shell, transient, targets })
     }
 
-    /// All `plan` says of one name each.
+    /// Whether a plan says the same of the build as of the one of `other`.
+    fn builds_as(&self, other: &Reading) -> bool {
+        let of_all = |reading: &Reading| (reading.goal.clone(), reading.exported.clone(), reading.shell.clone(), reading.transient.clone());
+        self.rest == other.rest && self.targets == other.targets && of_all(self) == of_all(other)
+    }
+
+    /// Whether the build removes the files it does in `other` ([`remove_alike`]).
+    fn removes_as(&self, other: &Reading) -> bool {
+        let makes = |reading: &Reading, name: &String| reading.targets.contains_key(&(name.clone(), None));
+        remove_alike((&self.transient, &|name| makes(self, name)), (&other.transient, &|name| makes(other, name)))
+    }
+
+    /// All `plan` says of one name, or of one pattern, each.
     fn targets(plan: &Plan) -> impl Iterator<Item = (Told, &ArtefactPlan)> {
         let mut before = 0;
-        let of_one_name = plan.pattern_targets.iter().filter_map(move |a| {
+        let of_patterns = plan.pattern_targets.iter().map(move |a| {
+            let by = before;
             before += usize::from(a.only_for.is_none());
-            a.only_for.as_ref().map(|name| ((name.clone(), Some(before)), a))
+            ((a.only_for.as_ref().unwrap_or(&a.target).clone(), Some(by)), a)
         });
-        plan.prerequisites.iter().chain(&plan.artefacts).map(|a| ((a.target.clone(), None), a)).chain(of_one_name)
+        plan.prerequisites.iter().chain(&plan.artefacts).map(|a| ((a.target.clone(), None), a)).chain(of_patterns)
     }
 }
 
@@ -709,7 +757,7 @@ impl ToldApart {
             each.filter(|(_, depends)| !depends.is_empty()).collect()
         }
         ToldApart {
-            rest: depends(&|a, b| a.rest == b.rest),
+            rest: depends(&|a, b| a.rest == b.rest && a.removes_as(b)),
             goal: depends(&|a, b| a.goal == b.goal),
             exported: depends(&|a, b| (&a.exported, &a.shell) == (&b.exported, &b.shell)),
             targets: among(readings.iter().flat_map(|r| r.targets.keys()).collect(), &depends, &|target, a, b| {
@@ -831,10 +879,11 @@ fn record_recipe_assignments(
     // a make given the set has been followed into.
     let mut planned: Vec<(Values, Plan, Vec<String>)> = Vec::new();
     let mut unplanned: Vec<Values> = Vec::new();
-    let mut branches: Vec<(String, Branch)> = Vec::new();
+    let mut branches: Vec<(Told, Branch)> = Vec::new();
     let mut goals: Vec<GoalCase> = Vec::new();
     let mut exports: Vec<crate::plan::ExportCase> = Vec::new();
     let mut defaults: Vec<(String, crate::plan::DefaultGiven)> = Vec::new();
+    let mut removed: Vec<String> = Vec::new();
     let mut replaced = std::collections::BTreeSet::new();
     let mut prevent = std::collections::BTreeSet::new();
     let mut at = 0;
@@ -863,6 +912,7 @@ fn record_recipe_assignments(
                     continue;
                 };
                 defaults.extend(of_the_set.defaults);
+                removed.extend(of_the_set.removed);
                 branches.extend(differ);
                 goals.extend(goal);
                 exports.extend(exported);
@@ -905,6 +955,7 @@ fn record_recipe_assignments(
         }
     }
     add_branches(plan, branches);
+    remove_also(plan, &removed);
     plan.default_target_cases.extend(goals);
     plan.exported_cases.extend(exports);
     defaults.sort_by(|(_, a), (_, b)| a.assigned.cmp(&b.assigned));
@@ -926,19 +977,58 @@ struct OfTheSet {
     defaults: Vec<(String, crate::plan::DefaultGiven)>,
     /// The parameters that differ in what no plan states of one.
     not_stated: Vec<String>,
+    /// The files the build removes when it is done with them.
+    removed: Vec<String>,
 }
 
-/// Give each target named in `branches` its branch there. One `plan` has no target of the
-/// name for is a target with no rule otherwise.
-fn add_branches(plan: &mut Plan, branches: Vec<(String, crate::plan::Branch)>) {
-    for (target, branch) in branches {
-        match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
-            Some(a) => a.branches.push(branch),
-            None => plan.prerequisites.push(ArtefactPlan {
-                missing_rule: true,
-                branches: vec![branch],
-                ..crate::spec::ArtefactSpec::named(&target).into_plan()
-            }),
+/// Whether two builds remove the same files when they are done with them, but for those that
+/// only one of them has a target for: of each, the files, and whether it has a target of a name.
+fn remove_alike(one: (&[String], &dyn Fn(&String) -> bool), other: (&[String], &dyn Fn(&String) -> bool)) -> bool {
+    let of_one_alone = |(files, makes): (&[String], &dyn Fn(&String) -> bool), (others, other_makes): (&[String], &dyn Fn(&String) -> bool)| {
+        files.iter().filter(|name| !others.contains(name)).all(|name| makes(name) && !other_makes(name))
+    };
+    of_one_alone(one, other) && of_one_alone(other, one)
+}
+
+/// Have `plan` say that the build removes `files` as well when it is done with them.
+fn remove_also(plan: &mut Plan, files: &[String]) {
+    let more: Vec<String> = files.iter().filter(|name| !plan.transient_targets.contains(name)).cloned().collect();
+    plan.transient_targets.extend(more);
+}
+
+/// Give each thing `branches` tells of its branch there.
+fn add_branches(plan: &mut Plan, branches: Vec<(Told, crate::plan::Branch)>) {
+    for (told, branch) in branches {
+        state_ways(plan, told, vec![branch]);
+    }
+}
+
+/// Have `plan` say that `told` is also built in the ways `branches` says. A target it has no
+/// entry for is one with no rule otherwise.
+fn state_ways(plan: &mut Plan, told: Told, branches: Vec<crate::plan::Branch>) {
+    let (name, by) = told;
+    let named = |target: &str| crate::spec::ArtefactSpec::named(target).into_plan();
+    let Some(by) = by else {
+        match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == name) {
+            Some(a) => a.branches.extend(branches),
+            None => plan.prerequisites.push(ArtefactPlan { missing_rule: true, branches, ..named(&name) }),
+        }
+        return;
+    };
+    // The pattern target for every name of its shape, or the one of the names it goes with,
+    // and where the entries for one name stand ahead of that one.
+    let mut of_every_name = plan.pattern_targets.iter().enumerate().filter(|(_, a)| a.only_for.is_none());
+    let Some(at) = of_every_name.nth(by).map(|(at, _)| at) else { return };
+    if plan.pattern_targets[at].target == name {
+        plan.pattern_targets[at].branches.extend(branches);
+        return;
+    }
+    let own = plan.pattern_targets[..at].iter().rposition(|a| a.only_for.is_none()).map_or(0, |before| before + 1);
+    match plan.pattern_targets[own..at].iter_mut().find(|a| a.only_for.as_ref() == Some(&name)) {
+        Some(a) => a.branches.extend(branches),
+        None => {
+            let target = named(&plan.pattern_targets[at].target);
+            plan.pattern_targets.insert(at, ArtefactPlan { missing_rule: true, only_for: Some(name), branches, ..target });
         }
     }
 }
@@ -970,7 +1060,7 @@ fn recipe_assignment_branches(
     alt: &Plan,
     of: &crate::plan::BranchOf,
     of_the_set: &mut OfTheSet,
-) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
+) -> Result<Option<(Vec<(Told, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     let given = |flag: &str| of.assigned().and_then(|given| given.get(flag));
     let is_of_another_half = |of: &crate::plan::BranchOf| {
@@ -986,7 +1076,7 @@ fn recipe_assignment_branches(
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
         if let Some(fields) = value.as_object_mut() {
-            for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported"] {
+            for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported", "transient_targets"] {
                 fields.remove(key);
             }
             fields.remove("parameters");
@@ -1006,12 +1096,19 @@ fn recipe_assignment_branches(
             variables.retain(|case| !is_of_another_half(&case.of));
             fields.insert("switch_variables".to_string(), serde_json::json!(format!("{variables:?}")));
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
+            // Which pattern targets there are, and their order, is no branch's to say.
+            let of_every_name = plan.pattern_targets.iter().filter(|a| a.only_for.is_none());
+            let patterns: Vec<&str> = of_every_name.map(|a| a.target.as_str()).collect();
+            fields.insert("pattern targets".to_string(), serde_json::json!(patterns));
         }
         Ok(value)
     };
-    if rest(plan)? != rest(alt)? {
+    let makes = |plan: &Plan, name: &String| plan.prerequisites.iter().chain(&plan.artefacts).any(|a| a.target == *name);
+    let removes = remove_alike((&plan.transient_targets, &|name| makes(plan, name)), (&alt.transient_targets, &|name| makes(alt, name)));
+    if rest(plan)? != rest(alt)? || !removes {
         return Ok(None);
     }
+    of_the_set.removed = alt.transient_targets.clone();
     // A value of the set may be made of the version or of files, which are the run's.
     let is_text = |value: &String| crate::plan::listing::marks(value).is_empty() && !value.contains('{');
     let values = of.assigned().filter(|values| values.values().all(is_text));
@@ -1040,18 +1137,17 @@ fn recipe_assignment_branches(
         Ok(serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&alone))?)
     };
     let others = |a: &ArtefactPlan| a.branches.iter().any(|b| b.assigned().is_none() && !is_of_another_half(&b.of));
-    let find = |p: &'_ Plan, target: &str| -> Option<ArtefactPlan> {
-        p.prerequisites.iter().chain(p.artefacts.iter()).find(|a| a.target == target).cloned()
-    };
-    let mut names: Vec<&str> = Vec::new();
-    for a in plan.prerequisites.iter().chain(&plan.artefacts).chain(&alt.prerequisites).chain(&alt.artefacts) {
-        if !names.contains(&a.target.as_str()) {
-            names.push(&a.target);
+    let (here, there): (Vec<_>, Vec<_>) = (Reading::targets(plan).collect(), Reading::targets(alt).collect());
+    let find = |among: &[(Told, &ArtefactPlan)], told: &Told| among.iter().find(|(of, _)| of == told).map(|(_, a)| (*a).clone());
+    let mut all: Vec<&Told> = Vec::new();
+    for (told, _) in here.iter().chain(&there) {
+        if !all.contains(&told) {
+            all.push(told);
         }
     }
     let mut out = Vec::new();
-    for target in names {
-        let branch = match (find(plan, target), find(alt, target)) {
+    for told in all {
+        let branch = match (find(&here, told), find(&there, told)) {
             (Some(mine), Some(theirs)) => {
                 if written(&mine)? == written(&theirs)? {
                     continue;
@@ -1065,7 +1161,7 @@ fn recipe_assignment_branches(
                 if others(&mine) {
                     return Ok(None);
                 }
-                Branch { missing_rule: true, ..Branch::of(of.clone(), &crate::spec::ArtefactSpec::named(target).into_plan()) }
+                Branch { missing_rule: true, ..Branch::of(of.clone(), &crate::spec::ArtefactSpec::named(&told.0).into_plan()) }
             }
             (None, Some(theirs)) => {
                 if others(&theirs) {
@@ -1075,7 +1171,7 @@ fn recipe_assignment_branches(
             }
             (None, None) => continue,
         };
-        out.push((target.to_string(), branch));
+        out.push((told.clone(), branch));
     }
     let goal = (alt.default_targets != plan.default_targets)
         .then(|| crate::plan::GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
@@ -1094,8 +1190,10 @@ fn recipe_assignment_branches(
 /// the files a pattern names (`TSV="$^"`), is given as [`listed_value`] holds
 /// it.
 fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
+    use crate::plan::stems::{Stem, STEM};
     let all: Vec<&ArtefactPlan> = plan.prerequisites.iter().chain(plan.artefacts.iter()).collect();
     let find = |target: &str| all.iter().copied().find(|a| a.target == target);
+    let of_patterns = plan.pattern_targets.iter();
     let built: Vec<&ArtefactPlan> = match goals {
         Some(goals) if goals.iter().all(|g| find(g).is_some()) => {
             let mut reached: Vec<&str> = Vec::new();
@@ -1110,9 +1208,15 @@ fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
                 let of_branches = a.branches.iter().flat_map(|b| b.needs.iter().chain(&b.order_only));
                 stack.extend(needs.chain(of_branches).map(String::as_str));
             }
-            all.iter().copied().filter(|a| reached.contains(&a.target.as_str())).collect()
+            // What no target is named may be made by a pattern target.
+            let is_reached = |a: &&ArtefactPlan| {
+                let unnamed = reached.iter().filter(|name| find(name).is_none());
+                unnamed.into_iter().any(|name| Stem::of(&a.target, STEM, name).is_some())
+            };
+            let named = all.iter().copied().filter(|a| reached.contains(&a.target.as_str()));
+            named.chain(of_patterns.filter(is_reached)).collect()
         }
-        _ => all,
+        _ => all.iter().copied().chain(of_patterns).collect(),
     };
     let mut out = Vec::new();
     for a in built {

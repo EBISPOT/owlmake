@@ -1001,6 +1001,21 @@ fn a_plan_holds_nothing_a_caller_set() {
     });
 }
 
+/// `SRC` is what a build of an ontology calls its edit file, and any other build may call what
+/// it likes by that name. A plan of one that has no ontology names no edit file.
+#[test]
+fn a_build_of_no_ontology_names_no_edit_file() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/plan-time/source-files-under-the-name-of-an-edit-file");
+    let dir = repository(&fixture, "no-edit-file");
+    let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+    assert!(ok, "{stderr}");
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(plan.contains("main.c"), "the plan has no step that reads `$(SRC)`:\n{plan}");
+    assert!(!plan.contains("edit_file"), "the plan names an edit file:\n{plan}");
+}
+
 /// An assignment a plan cannot honour is refused, by the name assigned: one
 /// that gives a variable the configuration assigns another value, and one to
 /// a parameter the plan's shape was decided under — a conditional's test of

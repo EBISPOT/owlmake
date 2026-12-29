@@ -1,0 +1,6 @@
+exit 0
+echo other > other.txt
+mkdir -p made
+echo "a " > out.txt
+cat other.txt >> out.txt
+echo "p a" > p.md
