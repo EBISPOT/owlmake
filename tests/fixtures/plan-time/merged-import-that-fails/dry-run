@@ -1,0 +1,73 @@
+exit 2
+make x.owl y.owl z.owl
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
+cat a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+cat mirror/a.owl mirror/b.owl > mirror/merged.owl
+echo made mirror/merged.owl >> runs.txt
+echo cutting imports/merged_import.owl >> runs.txt
+test -f ready.txt
+cat mirror/merged.owl > imports/merged_import.owl
+cat x-edit.ofn imports/merged_import.owl > y.owl
+echo made y.owl >> runs.txt
+cat x-edit.ofn > z.owl
+echo made z.owl >> runs.txt
+echo "# under -k" >> runs.txt
+make -k x.owl y.owl z.owl
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
+cat a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+cat mirror/a.owl mirror/b.owl > mirror/merged.owl
+echo made mirror/merged.owl >> runs.txt
+echo cutting imports/merged_import.owl >> runs.txt
+test -f ready.txt
+cat mirror/merged.owl > imports/merged_import.owl
+cat x-edit.ofn imports/merged_import.owl > y.owl
+echo made y.owl >> runs.txt
+cat x-edit.ofn > z.owl
+echo made z.owl >> runs.txt
+echo "# one that can be made" >> runs.txt
+touch ready.txt
+make x.owl y.owl z.owl
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
+cat a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+cat mirror/a.owl mirror/b.owl > mirror/merged.owl
+echo made mirror/merged.owl >> runs.txt
+echo cutting imports/merged_import.owl >> runs.txt
+test -f ready.txt
+cat mirror/merged.owl > imports/merged_import.owl
+cat x-edit.ofn imports/merged_import.owl > y.owl
+echo made y.owl >> runs.txt
+cat x-edit.ofn > z.owl
+echo made z.owl >> runs.txt
+echo "# a new source" >> runs.txt
+make -W a.ofn x.owl y.owl z.owl
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
+cat a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+echo made mirror/b.owl >> runs.txt
+cat mirror/a.owl mirror/b.owl > mirror/merged.owl
+echo made mirror/merged.owl >> runs.txt
+echo cutting imports/merged_import.owl >> runs.txt
+test -f ready.txt
+cat mirror/merged.owl > imports/merged_import.owl
+cat x-edit.ofn imports/merged_import.owl > y.owl
+echo made y.owl >> runs.txt
+cat x-edit.ofn > z.owl
+echo made z.owl >> runs.txt
+echo "# a new source, the switch off" >> runs.txt
+make IMP=false -W a.ofn x.owl y.owl z.owl
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
