@@ -3676,6 +3676,12 @@ pub fn bind_cases(
     plan.stops.retain(|stop| {
         stop.of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
     });
+    plan.captures.retain(|(_, capture)| {
+        let is_the_runs = |given: &Vec<crate::plan::Given>| {
+            crate::plan::Given::cases(given.clone()).iter().all(|(name, case)| run.get(name.as_str()) == Some(case))
+        };
+        capture.given.is_empty() || capture.given.iter().any(is_the_runs)
+    });
     let goal = of_cases.into_iter().find(|g| {
         g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
     });
@@ -3906,7 +3912,7 @@ const DATA_FIELDS: [&str; 17] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 112] = [
+const STATED_FIELDS: [&str; 113] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3982,6 +3988,7 @@ const STATED_FIELDS: [&str; 112] = [
     "output_dir",
     "output_not_translated",
     "output_source_changed",
+    "parameter",
     "paths",
     "precious",
     "precious_files",
@@ -6694,6 +6701,7 @@ mod tests {
             prints_nothing: false,
             message: None,
             under: Default::default(),
+            given: Vec::new(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -8341,7 +8349,11 @@ mod format_floor_tests {
         // the rule stands outside `MIR` (`mirror_outside_its_switch`). An older build refuses
         // each of the keys. A target `made_by` another lists what it needs, and
         // not that one, which an older build refuses by name. So the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "444bef2317dff4c7";
+        //
+        // A capture of the plan's own may say the cases of the parameters it runs under
+        // (`given`). An older build knows no such key there and refuses the file, so the
+        // floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "2671ddc2c9274e1b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8655,6 +8667,7 @@ mod round_trip_tests {
                             prints_nothing: true,
                             message: Some(crate::plan::step::Message::Warning("{capture:1} lines".into())),
                             under: [("MIR".to_string(), "false".to_string())].into(),
+                            given: vec![crate::plan::Given::of(&[("WHO".to_string(), crate::plan::Case::Other)])],
                         }],
                         overrides: true,
                         replaces: false,

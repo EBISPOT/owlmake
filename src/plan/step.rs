@@ -675,6 +675,11 @@ pub struct Capture {
     /// in a run under every one of them, and in no other. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub under: std::collections::BTreeMap<String, String>,
+    /// The cases of the parameters it runs under, each a choice of cases a run has all of
+    /// (`[[{parameter: VERBOSE, value: '1'}]]`): it runs where one of them is the run's, and
+    /// in every run where there is none here. Of a plan's own captures alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<Vec<crate::plan::Given>>,
 }
 
 /// What a build says as it starts (`$(info …)`). The text may refer to what the captures
@@ -901,6 +906,25 @@ impl Capture {
         }
         let blank = |c: char| matches!(c, ' ' | '\t'..='\r');
         Ok(printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// One that prints `message` and runs nothing.
+    pub fn printing(message: Message) -> Capture {
+        Capture {
+            command: String::new(),
+            words: Vec::new(),
+            on_demand: false,
+            requires: Vec::new(),
+            as_assignment: None,
+            expanded: false,
+            strip: false,
+            word: false,
+            single_quoted: false,
+            prints_nothing: false,
+            message: Some(message),
+            under: Default::default(),
+            given: Vec::new(),
+        }
     }
 
     /// The choice the capture is, where it is one.
