@@ -151,7 +151,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
         }
     };
     let rest = sources.map(|s| s.read(fmt, &iri_catalog, catalog)).collect::<anyhow::Result<Vec<_>>>()?;
-    target.doc.opened.named += rest.iter().map(|input| input.doc.opened.named).sum::<u32>();
+    target.doc.opened.others_are_named(rest.iter().map(|input| input.doc.opened.named).sum());
     args.common.apply(&mut target.doc)?;
 
     let has_imports = !target.imports.is_empty();
@@ -221,7 +221,7 @@ impl Source {
             Source::File(p) => Some(p.as_path()),
             Source::Iri(_) => None,
         };
-        let (map, base) = crate::cmd::import_resolution(catalog, path)?;
+        let map = crate::cmd::import_catalog(catalog, path)?;
         let mut doc = crate::cmd::load_before_imports(catalog, path, || self.load(format, iri_catalog))?;
         doc.imports_from = Some(crate::model::ImportsFrom {
             catalog: catalog.map(PathBuf::from),
@@ -234,7 +234,7 @@ impl Source {
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
-            &crate::cmd::command_import_rule(&map, &base),
+            &crate::cmd::command_import_rule(&map),
             |source, m, _| {
                 read.push((source, m));
                 Ok(())
@@ -373,11 +373,11 @@ impl Input {
             catalog: catalog.map(PathBuf::from),
             input: None,
         });
-        let (map, base) = crate::cmd::import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
+        let map = crate::cmd::import_catalog(from.catalog.as_deref(), from.input.as_deref())?;
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
-            &crate::cmd::command_import_rule(&map, &base),
+            &crate::cmd::command_import_rule(&map),
             |source, mut m, _| {
                 doc.imports_changed.give(&source, &mut m);
                 read.push((source, m));

@@ -1,0 +1,10 @@
+6 axioms in left ontology but not in right ontology:
+- Declaration(Class(<http://example.org/B>))
+- Declaration(Class(<http://example.org/T>))
+- Import(<http://example.org/part.owl>)
+- OntologyID(Anonymous-3)
+- SubClassOf(<http://example.org/A> <http://example.org/B>)
+- SubClassOf(<http://example.org/T> <http://example.org/A>)
+
+1 axioms in right ontology but not in left ontology:
++ OntologyID(OntologyIRI(<http://example.org/right.owl>) VersionIRI(<null>))

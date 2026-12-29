@@ -608,11 +608,20 @@ impl<'a> Lines<'a, '_> {
                 o.one("--reasoner", reasoner);
                 ("uberon:merge-equivalent-sets", &[])
             }
-            Op::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files } => {
+            Op::Expand {
+                expand_terms,
+                expand_term_files,
+                no_expand_terms,
+                no_expand_term_files,
+                create_new_ontology,
+                annotate_expansion_axioms,
+            } => {
                 o.all("--expand-term", expand_terms);
                 o.all("--expand-term-file", expand_term_files);
                 o.all("--no-expand-term", no_expand_terms);
                 o.all("--no-expand-term-file", no_expand_term_files);
+                o.switch("--create-new-ontology", *create_new_ontology);
+                o.switch("--annotate-expansion-axioms", *annotate_expansion_axioms);
                 ("expand", &[])
             }
             Op::Subset { subset, queries, terms, term_files, reasoner, ancestors, fill_gaps } => {
