@@ -225,8 +225,14 @@ the target or a switch stays a variable the plan is written under.
 A line may give a target a default (`x.txt: V ?= own`). It counts only where the variable
 has no value where the line stands, from the run's environment or a line above. Where what
 the environment gives would reach a recipe otherwise than a plan states, the parameter says
-so (`held_in_environment`), and a run whose environment gives the variable is refused by
-name.
+what depends on it (`held_in_environment`): the `value`, which one on the command line
+settles, or which `processes` have the variable, which none does. A run whose environment
+gives the variable is refused by name.
+
+A value a make has on its command line is the target's own where a line gives the target
+the variable, so a default that keeps the variable from every target (`x.txt: private V ?= 1`)
+keeps it from none of those. What a line for a pattern adds to such a value (`%.txt: V += a`)
+no plan says, and the target is refused by name.
 
 A variable the configuration marks `export` is in the environment of every
 process a step starts, as the run's assignments are, and names the proxy a

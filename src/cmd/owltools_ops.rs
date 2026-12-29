@@ -483,6 +483,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     }
 
     let _strings_apart = crate::io::turtle::tell_strings_apart();
+    let _atoms_hashed = crate::io::hash_rule_atoms();
     let (first, rest) = inputs.split_first().context("owltools: no input ontology given")?;
     let input = std::path::Path::new(first);
     let mut model = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(input))

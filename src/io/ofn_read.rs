@@ -1,0 +1,437 @@
+//! Functional syntax, read a run of axioms at a time.
+//!
+//! A parse holds what it makes of its text until it has come to the end, and that is many
+//! times what the axioms take: a document parsed whole needs three times the memory of the
+//! ontology it states. The axioms of a document stand side by side, though, and none has a
+//! say in how another is read. So the document is parsed in parts, each a document of its
+//! own with the same prefixes: its head, with the ontology's IRIs, imports and annotations,
+//! and then its axioms, so many at a time. What each states is taken in the order the
+//! document states it, as from one parse.
+//!
+//! A document whose parts cannot be told for certain is parsed whole, and so is one with a
+//! part that does not parse: what is wrong is then said of the whole document.
+
+use anyhow::Result;
+use horned_owl::curie::PrefixMapping;
+use horned_owl::io::ParserConfiguration;
+use horned_owl::model::{AnnotatedComponent, Build, Component, MutableOntology, Ontology, RcStr};
+use rustc_hash::FxHashSet;
+
+use crate::identity::Stated;
+use crate::model::Onto;
+use crate::strings;
+
+type Axiom = AnnotatedComponent<RcStr>;
+
+/// How much of a document a run of axioms is, in bytes.
+const RUN: usize = 1 << 20;
+
+/// [`RUN`], or more of a document whose declarations of prefixes, which each run is read
+/// with again, are `prefixes` bytes.
+fn run_beside(prefixes: usize) -> usize {
+    RUN.max(8 * prefixes)
+}
+
+/// The ontology the document `text` states and the prefixes it declares, those of
+/// `prelude`, declarations of prefixes too, ahead of its own.
+pub(super) fn read(prelude: &str, text: &str) -> Result<(Onto, PrefixMapping)> {
+    if text.len() > RUN {
+        if let Some(read) = Parts::of(text.trim(), run_beside).and_then(|parts| in_parts(prelude, &parts)) {
+            return Ok(read);
+        }
+    }
+    let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[prelude, text])?;
+    Ok((ont.into_ontology(), prefixes))
+}
+
+/// Parse the document that `pieces` make up.
+fn parse<O>(build: &Build<RcStr>, pieces: &[&str]) -> Result<(O, PrefixMapping)>
+where
+    O: MutableOntology<RcStr> + Ontology<RcStr> + Default,
+{
+    let mut config = ParserConfiguration::new(build);
+    config.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
+    horned_owl::io::ofn::reader::read(&mut pieces.concat().as_bytes(), config)
+        .map_err(|e| anyhow::anyhow!("Functional Syntax parse error: {e}"))
+}
+
+/// The ontology of a document parsed in `parts`, or `None` where one of them does not
+/// parse.
+fn in_parts(prelude: &str, parts: &Parts) -> Option<(Onto, PrefixMapping)> {
+    // One table of IRIs, so that an IRI many axioms name is held once.
+    let build = Build::new();
+    let mut taken = Taken::default();
+    let (head, prefixes): (InOrder, PrefixMapping) =
+        parse(&build, &[prelude, parts.prefixes, parts.opening, ")"]).ok()?;
+    // The ontology takes its own annotations after its axioms.
+    let (annotations, head): (Vec<Axiom>, Vec<Axiom>) =
+        head.0.into_iter().partition(|ac| matches!(ac.component, Component::OntologyAnnotation(_)));
+    head.into_iter().for_each(|ac| taken.take(ac));
+    for run in &parts.runs {
+        let (axioms, _): (InOrder, _) = parse(&build, &[prelude, parts.prefixes, "Ontology(", run, ")"]).ok()?;
+        // The document of a run names no ontology.
+        let axioms = axioms.0.into_iter().filter(|ac| !matches!(ac.component, Component::OntologyID(_)));
+        axioms.for_each(|ac| taken.take(ac));
+    }
+    for ac in annotations {
+        taken.stated.insert(ac);
+    }
+    Some((taken.stated.into_ontology(), prefixes))
+}
+
+/// The statements of a document, as it makes them.
+#[derive(Default)]
+struct Taken {
+    stated: Stated,
+    /// The untyped form of every one taken that types a string.
+    typed: FxHashSet<Axiom>,
+}
+
+impl Taken {
+    /// Take `ac`, unless one taken before is the same but for the typing of its strings.
+    fn take(&mut self, ac: Axiom) {
+        let untyped = match strings::untyped(&ac) {
+            std::borrow::Cow::Borrowed(_) => None,
+            std::borrow::Cow::Owned(untyped) => Some(untyped),
+        };
+        if !self.typed.is_empty() && self.typed.contains(untyped.as_ref().unwrap_or(&ac)) {
+            return;
+        }
+        if let Some(untyped) = untyped {
+            if let Some(stated) = self.stated.take(&untyped) {
+                self.stated.insert(stated);
+                return;
+            }
+            self.typed.insert(untyped);
+        }
+        self.stated.insert(ac);
+    }
+}
+
+/// The statements of one part, in order, each as often as it is made.
+#[derive(Default)]
+struct InOrder(Vec<Axiom>);
+
+impl IntoIterator for InOrder {
+    type Item = Axiom;
+    type IntoIter = std::vec::IntoIter<Axiom>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+impl Ontology<RcStr> for InOrder {
+    type ComponentIter<'c> = std::slice::Iter<'c, Axiom>;
+
+    fn iter(&self) -> Self::ComponentIter<'_> {
+        self.0.iter()
+    }
+}
+
+impl MutableOntology<RcStr> for InOrder {
+    fn insert<AA: Into<Axiom>>(&mut self, ac: AA) -> bool {
+        self.0.push(ac.into());
+        true
+    }
+
+    /// Nothing is found here: [`Taken`] looks through all that the document states.
+    fn take(&mut self, _: &Axiom) -> Option<Axiom> {
+        None
+    }
+}
+
+/// A document, taken apart.
+#[derive(Debug, PartialEq)]
+struct Parts<'t> {
+    /// Its declarations of prefixes.
+    prefixes: &'t str,
+    /// `Ontology(` and what stands ahead of the first axiom.
+    opening: &'t str,
+    /// Its axioms, so many at a time.
+    runs: Vec<&'t str>,
+}
+
+impl<'t> Parts<'t> {
+    /// The parts of `text`, with runs of the length `run` gives for that of the prefixes, or
+    /// as much longer as the axiom takes that passes it. `None` where the text is not made
+    /// up as a document is, or where a parse could see other parts than are seen here.
+    fn of(text: &'t str, run: fn(usize) -> usize) -> Option<Self> {
+        let mut scan = Scan { text, at: 0 };
+        loop {
+            match scan.word()? {
+                "Prefix" => scan.prefix()?,
+                "Ontology" => break,
+                _ => return None,
+            }
+        }
+        let prefixes = scan.at - "Ontology".len();
+        let run = run(prefixes);
+        if scan.next()? != Token::Open {
+            return None;
+        }
+        // The head: up to two IRIs, and then statements the ontology makes of itself.
+        let mut names = 0;
+        let mut runs = Vec::new();
+        let mut opening = scan.at;
+        let mut start = None;
+        loop {
+            match scan.next()? {
+                Token::Close => break,
+                Token::Iri if names < 2 && start.is_none() => names += 1,
+                Token::Word(name) if names < 2 && start.is_none() && name.contains(':') => names += 1,
+                Token::Word("Import" | "Annotation") => {
+                    if start.is_some() {
+                        return None;
+                    }
+                    names = 2;
+                    scan.parentheses()?;
+                    opening = scan.at;
+                    continue;
+                }
+                Token::Word(_) => {
+                    let from = *start.get_or_insert(opening);
+                    scan.parentheses()?;
+                    if scan.at - from >= run {
+                        runs.push(&text[from..scan.at]);
+                        start = Some(scan.at);
+                    }
+                    continue;
+                }
+                _ => return None,
+            }
+            opening = scan.at;
+        }
+        let end = scan.at - 1;
+        if let Some(from) = start.filter(|from| *from < end) {
+            runs.push(&text[from..end]);
+        }
+        scan.blank();
+        (scan.at == text.len()).then(|| Parts {
+            prefixes: &text[..prefixes],
+            opening: &text[prefixes..opening],
+            runs,
+        })
+    }
+}
+
+/// What a document is made of, as far as its parts go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Token<'t> {
+    Open,
+    Close,
+    Iri,
+    /// A run of characters none of which ends a name.
+    Word(&'t str),
+    Other,
+}
+
+struct Scan<'t> {
+    text: &'t str,
+    at: usize,
+}
+
+impl<'t> Scan<'t> {
+    /// Pass white space, and comments: a `#` where a token could begin, and the rest of its
+    /// line.
+    fn blank(&mut self) {
+        let bytes = self.text.as_bytes();
+        while let Some(byte) = bytes.get(self.at) {
+            match byte {
+                b' ' | b'\t' | b'\n' | b'\r' => self.at += 1,
+                b'#' => {
+                    let line = bytes[self.at..].iter().position(|b| matches!(b, b'\n' | b'\r'));
+                    self.at = line.map_or(bytes.len(), |line| self.at + line);
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// The next token. `None` at the end of the text, and where a token does not end or
+    /// could end in more than one place.
+    fn next(&mut self) -> Option<Token<'t>> {
+        self.blank();
+        let bytes = self.text.as_bytes();
+        let from = self.at;
+        let first = *bytes.get(from)?;
+        self.at += 1;
+        Some(match first {
+            b'(' => Token::Open,
+            b')' => Token::Close,
+            b'<' => {
+                self.at += bytes[self.at..].iter().position(|b| *b == b'>')? + 1;
+                Token::Iri
+            }
+            b'"' => {
+                loop {
+                    match bytes.get(self.at)? {
+                        b'"' => break,
+                        b'\\' if matches!(bytes.get(self.at + 1), Some(b'\\' | b'"')) => self.at += 2,
+                        _ => self.at += 1,
+                    }
+                }
+                self.at += 1;
+                Token::Other
+            }
+            b'=' | b'>' | b'@' | b'^' => Token::Other,
+            _ => {
+                let ends = |b: &u8| b"=\"()<>@^ \t\n\r".contains(b);
+                self.at = bytes[from..].iter().position(ends).map_or(bytes.len(), |end| from + end);
+                let word = &self.text[from..self.at];
+                // Within an abbreviated IRI a `#` is one of its characters. After any other
+                // word it begins a comment.
+                let abbreviated = |hash: usize| word[..hash].contains(':') && !word.starts_with("_:");
+                if word.find('#').is_some_and(|hash| !abbreviated(hash)) {
+                    return None;
+                }
+                Token::Word(word)
+            }
+        })
+    }
+
+    fn word(&mut self) -> Option<&'t str> {
+        match self.next()? {
+            Token::Word(word) => Some(word),
+            _ => None,
+        }
+    }
+
+    /// Pass what a declaration of a prefix has after its keyword. A `#` after the colon of
+    /// the name begins a comment there, and no name of a prefix has one.
+    fn prefix(&mut self) -> Option<()> {
+        let opens = self.next()? == Token::Open;
+        let name = self.word()?;
+        let named = name.ends_with(':') && !name.contains('#');
+        (opens && named && self.next()? == Token::Other && self.next()? == Token::Iri && self.next()? == Token::Close)
+            .then_some(())
+    }
+
+    /// Pass a parenthesis and what it holds, to the end of the one that closes it.
+    fn parentheses(&mut self) -> Option<()> {
+        if self.next()? != Token::Open {
+            return None;
+        }
+        let mut open = 1usize;
+        while open > 0 {
+            match self.next()? {
+                Token::Open => open += 1,
+                Token::Close => open -= 1,
+                _ => {}
+            }
+        }
+        Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The axioms of the ontology, and the prefixes, in an order.
+    fn listed((ont, prefixes): (Onto, PrefixMapping)) -> (Vec<String>, Vec<(String, String)>) {
+        let mut axioms: Vec<String> = ont.iter().map(|ac| format!("{ac:?}")).collect();
+        axioms.sort();
+        (axioms, prefixes.mappings().map(|(name, ns)| (name.clone(), ns.clone())).collect())
+    }
+
+    fn whole(text: &str) -> Result<(Onto, PrefixMapping)> {
+        let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[text])?;
+        Ok((ont.into_ontology(), prefixes))
+    }
+
+    /// Every document of the fixtures, read an axiom at a time, states what it states read
+    /// at once, and none that parses goes unread in parts.
+    #[test]
+    fn a_document_read_in_parts_states_what_it_states_read_at_once() {
+        fn documents(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                match path.is_dir() {
+                    true => documents(&path, out),
+                    false if path.extension().is_some_and(|e| e == "ofn") => out.push(path),
+                    false => {}
+                }
+            }
+        }
+        let mut paths = Vec::new();
+        documents(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"), &mut paths);
+        let mut compared = 0;
+        for path in paths {
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let text = text.trim();
+            let Ok(at_once) = whole(text) else { continue };
+            let parts = Parts::of(text, |_| 1).unwrap_or_else(|| panic!("{}: no parts", path.display()));
+            let read = in_parts("", &parts).unwrap_or_else(|| panic!("{}: a part does not parse", path.display()));
+            assert!(listed(read) == listed(at_once), "{}", path.display());
+            compared += 1;
+        }
+        assert!(compared > 100, "{compared} documents compared");
+    }
+
+    /// The runs of a document of `axioms`, an axiom to each.
+    fn runs(axioms: &str) -> Option<Vec<String>> {
+        let text = format!("Prefix(ex:=<http://example.org/>)\nOntology(<http://example.org/o>\n{axioms}\n)");
+        let runs = Parts::of(&text, |_| 1)?.runs;
+        Some(runs.into_iter().map(|run| run.trim().to_string()).collect())
+    }
+
+    /// A parenthesis within a string, an IRI or a comment closes nothing, and a `#` is a
+    /// character of the IRI it stands in.
+    #[test]
+    fn an_axiom_ends_where_its_parentheses_do() {
+        assert!(runs("").unwrap().is_empty());
+        let axioms = [
+            r##"AnnotationAssertion(ex:p ex:A "a ) # ( \" ) \\")"##,
+            r##"AnnotationAssertion(ex:p ex:A "\\" )"##,
+            "SubClassOf(ex:A <http://example.org/B)#(>)",
+            "# a comment ) of ( them\nSubClassOf(ex:A ex:B)",
+            "SubClassOf(ex:A#B ex:C)",
+            "SubClassOf( # of a class )\nex:A ex:C )",
+        ];
+        for axiom in axioms {
+            assert_eq!(runs(axiom).unwrap(), [axiom, ""], "{axiom}");
+        }
+        let all = runs(&axioms.join("\n")).unwrap();
+        assert_eq!(all[..axioms.len()], axioms);
+        // An abbreviated IRI ends at a parenthesis, and that one is closed by the axiom's.
+        assert_eq!(runs("SubClassOf(ex:A#( ex:B)"), None);
+    }
+
+    /// Where a comment follows a word at once the parser may see it begin or not, so the
+    /// document has no parts here.
+    #[test]
+    fn a_document_that_could_be_taken_apart_two_ways_is_not() {
+        for text in [
+            "Ontology(SubClassOf#(\n(<A> <B>))",
+            "Ontology(ClassAssertion(<A> _:x#)\n))",
+            "Prefix(ex:#(\n=<http://example.org/>)Ontology()",
+            "Ontology(<http://example.org/o> SubClassOf(<A> <B>) Import(<http://example.org/i>))",
+            "Ontology(<http://example.org/o> SubClassOf(<A> <B>) Annotation(<p> \"v\"))",
+            "Ontology(<http://example.org/o> \"unended)",
+            "Ontology(<http://example.org/o>) and more",
+        ] {
+            assert_eq!(Parts::of(text, |_| 1), None, "{text}");
+        }
+    }
+
+    /// Two axioms that differ only in typing a string are one, the first, though they stand
+    /// in different runs; the ontology's annotations are those one parse holds.
+    #[test]
+    fn one_axiom_is_taken_of_those_that_type_a_string_otherwise() {
+        let label = |value: &str| format!("AnnotationAssertion(rdfs:label <http://example.org/A> {value})\n");
+        let (plain, typed) = (label("\"x\""), label("\"x\"^^xsd:string"));
+        for axioms in [[&plain, &typed, &plain], [&typed, &plain, &typed]] {
+            let text = format!(
+                "Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n\
+                 Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<http://example.org/o>\n\
+                 Annotation(rdfs:comment \"c\")\nAnnotation(rdfs:comment \"c\"^^xsd:string)\n{}{}{})",
+                axioms[0], axioms[1], axioms[2]
+            );
+            let parts = Parts::of(&text, |_| 1).unwrap();
+            assert_eq!(parts.runs.iter().filter(|run| run.contains("rdfs:label")).count(), 3);
+            let read = listed(in_parts("", &parts).unwrap());
+            assert_eq!(read, listed(whole(&text).unwrap()));
+        }
+    }
+}

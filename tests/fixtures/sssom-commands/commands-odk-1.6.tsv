@@ -1,2 +1,8 @@
 parse-prefixes	parse prefixes.json -I obographs-json
 invert-subclasses	invert predicates.sssom.tsv
+ptable	ptable clique.sssom.tsv
+ptable-confidences	ptable confidences.sssom.tsv
+correlations	correlations clique.sssom.tsv
+correlations-transposed	correlations clique.sssom.tsv -t true -f predicate_id subject_category
+crosstab-transposed	crosstab clique.sssom.tsv -t true -f predicate_id subject_category
+reconcile-prefixes	reconcile-prefixes clique.sssom.tsv -p reconcile.yaml

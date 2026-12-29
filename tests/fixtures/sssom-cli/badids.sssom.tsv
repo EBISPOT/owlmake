@@ -1,0 +1,10 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/badids
+#license: https://example.org/lic
+#sssom_version: "1.1"
+record_id	subject_id	predicate_id	object_id	mapping_justification
+X:r	X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
+X:r	X:1	skos:exactMatch	Y:1	semapv:LexicalMatching

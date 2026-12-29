@@ -1,0 +1,13 @@
+prefix X: <http://example.org/x_>
+prefix Y: <http://example.org/y_>
+prefix Z: <http://example.org/z_>
+
+set_var("WHO", "nobody");
+
+# a comment
+subject==X:1 -> set_var("WHO", "one");
+[tag,other] subject==X:* && object==Y:* {
+  predicate==skos:exactMatch -> { assign("comment", "%{WHO} %{subject_id|short} %{object_id}"); assign("other", "%{serial}"); }
+  !(object==Y:1 || object==Y:2) -> stop();
+}
+predicate==* -> include();

@@ -776,6 +776,14 @@ pub fn hashset_order(hashes: &[i32]) -> Vec<usize> {
     hashset_order_of(hashes, hashes.len())
 }
 
+/// Put the atoms of a rule's body or head in the order a hash set of them holds them,
+/// which a rule that is made from one keeps.
+pub(crate) fn rehash_atoms(atoms: &mut Vec<horned_owl::model::Atom<RcStr>>, order: NaturalOrder) {
+    let hashes: Vec<i32> = atoms.iter().map(|atom| swrl_atom_hash(atom, order)).collect();
+    let mut taken: Vec<_> = std::mem::take(atoms).into_iter().map(Some).collect();
+    *atoms = hashset_order(&hashes).into_iter().filter_map(|i| taken[i].take()).collect();
+}
+
 /// The iteration order of one subject's annotation assertions. The subject's
 /// set is filled from the ontology's set of every annotation assertion, so
 /// two of its members in one bucket stand in the order that larger set holds

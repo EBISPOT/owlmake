@@ -6561,6 +6561,79 @@ fn an_iri_opened_by_no_catalog_is_fetched() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A server that asks for a login by Digest is given one from `~/.netrc` or from the URL, once
+/// it asks, and a wget line has a request hold the headers it gives. A login among those goes
+/// where a redirect leads on the same server, and not to another one.
+#[test]
+fn a_wget_line_logs_in_by_digest_and_gives_headers() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listeners = [0, 1].map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    let ports = [&listeners[0], &listeners[1]].map(|listener| listener.local_addr().unwrap().port());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    for (which, listener) in listeners.into_iter().enumerate() {
+        let record = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                let path = lines.next().unwrap_or_default().split(' ').nth(1).unwrap_or("/").to_string();
+                let headers: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
+                let held = |name: &str| headers.iter().find(|line| line.to_lowercase().starts_with(&format!("{name}:"))).cloned();
+                let login = held("authorization").unwrap_or_default();
+                let own: Vec<String> = ["authorization", "x-one", "accept"].into_iter().filter_map(held).collect();
+                let own: Vec<String> = own.into_iter().filter(|header| header != "Accept: */*").collect();
+                // The digest is one of what the server says and of a word the client makes up.
+                let own = own.join(" ");
+                let shown = own.split("response=").next().unwrap().to_string();
+                record.lock().unwrap().push(format!("{which} {path} {shown}").trim_end().to_string());
+                let by_digest = login.contains(&format!("Digest username=\"me\", realm=\"r\", nonce=\"n\", uri=\"{path}\""));
+                let answer = match path.split('?').next().unwrap() {
+                    "/locked" if !by_digest => {
+                        "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"r\", nonce=\"n\", qop=\"auth\"".to_string()
+                    }
+                    "/moved" => "302 Found\r\nLocation: /open".to_string(),
+                    "/away" => format!("302 Found\r\nLocation: http://127.0.0.1:{}/open", ports[1]),
+                    _ => "200 OK".to_string(),
+                };
+                let _ = write!(stream, "HTTP/1.1 {answer}\r\nContent-Length: 3\r\nConnection: close\r\n\r\nin\n");
+            }
+        });
+    }
+    let dir = workdir("wget_digest");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(".netrc"), "machine 127.0.0.1 login me password pw\n").unwrap();
+    let at = |path: &str| format!("127.0.0.1:{}/{path}", ports[0]);
+    let wget = |args: &[&str]| {
+        let _ = std::fs::remove_file(dir.join("o"));
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_om"));
+        for name in ["http_proxy", "https_proxy", "all_proxy", "no_proxy", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"] {
+            cmd.env_remove(name);
+        }
+        let out = cmd.arg("wget").args(args).args(["-O", "o"]).current_dir(&dir).env("HOME", &home).output().unwrap();
+        let read = std::fs::read_to_string(dir.join("o")).ok().filter(|_| out.status.success());
+        (read, std::mem::take(&mut *asked.lock().unwrap()))
+    };
+    let (locked, given) = (format!("http://{}", at("locked?a=b%20c")), format!("http://me:pw@{}", at("locked?a=b%20c")));
+    let digest = "Authorization: Digest username=\"me\", realm=\"r\", nonce=\"n\", uri=\"/locked?a=b%20c\",";
+    for url in [&locked, &given] {
+        let (read, said) = wget(&[url]);
+        assert_eq!(read.as_deref(), Some("in\n"), "{url}: {said:?}");
+        assert_eq!(said, ["0 /locked?a=b%20c".to_string(), format!("0 /locked?a=b%20c {digest}")]);
+    }
+    let headers = ["--header", "X-One: 1", "--header=Authorization: Bearer t", "--header=Accept: text/turtle"];
+    let all = "Authorization: Bearer t X-One: 1 Accept: text/turtle";
+    for (path, second) in [("moved", format!("0 /open {all}")), ("away", "1 /open X-One: 1 Accept: text/turtle".to_string())] {
+        let url = format!("http://{}", at(path));
+        let (read, said) = wget(&[&headers[..], &[&url]].concat());
+        assert_eq!(read.as_deref(), Some("in\n"), "{path}: {said:?}");
+        assert_eq!(said, [format!("0 /{path} {all}"), second]);
+    }
+    std::fs::remove_file(home.join(".netrc")).unwrap();
+    let (read, said) = wget(&[&locked]);
+    assert_eq!((read, said.len()), (None, 1));
+}
+
 /// A fetch to a file keeps the bytes the server sent. A `.gz` served with
 /// `Content-Encoding: x-gzip`, as proconsortium.org serves PRO, is the gzip file
 /// on the wire, so the file a `curl` or `wget` writes is that gzip file and the
