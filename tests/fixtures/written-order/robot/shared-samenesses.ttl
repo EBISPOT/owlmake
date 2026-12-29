@@ -1,0 +1,441 @@
+@prefix : <http://example.org/shared-samenesses#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/shared-samenesses> .
+
+<http://example.org/shared-samenesses> rdf:type owl:Ontology .
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/g1
+ex:g1 rdf:type owl:DatatypeProperty ;
+      owl:equivalentProperty ex:g2 ,
+                             ex:g3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g1 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g3 ;
+   rdfs:comment "g"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g3 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g4 ;
+   rdfs:comment "g"
+ ] .
+
+
+###  http://example.org/g2
+ex:g2 rdf:type owl:DatatypeProperty ;
+      owl:equivalentProperty ex:g3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g1 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g3 ;
+   rdfs:comment "g"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g3 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g4 ;
+   rdfs:comment "g"
+ ] .
+
+
+###  http://example.org/g3
+ex:g3 rdf:type owl:DatatypeProperty ;
+      owl:equivalentProperty ex:g5 ,
+                             ex:g4 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g1 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g3 ;
+   rdfs:comment "g"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g3 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g4 ;
+   rdfs:comment "g"
+ ] .
+
+
+###  http://example.org/g4
+ex:g4 rdf:type owl:DatatypeProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g1 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g3 ;
+   rdfs:comment "g"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g3 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g4 ;
+   rdfs:comment "g"
+ ] .
+
+
+###  http://example.org/g5
+ex:g5 rdf:type owl:DatatypeProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g1 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g3 ;
+   rdfs:comment "g"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:g3 ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget ex:g4 ;
+   rdfs:comment "g"
+ ] .
+
+
+###  http://example.org/g2
+ex:g2 rdf:type owl:DatatypeProperty .
+
+
+###  http://example.org/g3
+ex:g3 rdf:type owl:DatatypeProperty .
+
+
+###  http://example.org/g4
+ex:g4 rdf:type owl:DatatypeProperty .
+
+
+###  http://example.org/g5
+ex:g5 rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/F1
+ex:F1 rdf:type owl:Class ;
+      owl:equivalentClass ex:F2 ,
+                          ex:F3 .
+
+
+###  http://example.org/F2
+ex:F2 rdf:type owl:Class ;
+      owl:equivalentClass ex:F3 .
+
+
+###  http://example.org/F3
+ex:F3 rdf:type owl:Class ;
+      owl:equivalentClass ex:F5 ,
+                          ex:F4 .
+
+
+###  http://example.org/F4
+ex:F4 rdf:type owl:Class .
+
+
+###  http://example.org/F5
+ex:F5 rdf:type owl:Class .
+
+
+###  http://example.org/F2
+ex:F2 rdf:type owl:Class .
+
+
+###  http://example.org/F3
+ex:F3 rdf:type owl:Class .
+
+
+###  http://example.org/F4
+ex:F4 rdf:type owl:Class .
+
+
+###  http://example.org/F5
+ex:F5 rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/a1
+ex:a1 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:a2 ,
+                 ex:a3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:a3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid3 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:a1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:a3 ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/a2
+ex:a2 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:a3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:a3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid3 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:a1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:a3 ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/a3
+ex:a3 rdf:type owl:NamedIndividual ;
+      owl:sameAs _:genid3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:a3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid3 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:a1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:a3 ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/a2
+ex:a2 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/a3
+ex:a3 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/b1
+ex:b1 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:b2 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:b2 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid6 ;
+   rdfs:comment "b"
+ ] .
+
+
+###  http://example.org/b2
+ex:b2 rdf:type owl:NamedIndividual ;
+      owl:sameAs _:genid6 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:b2 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid6 ;
+   rdfs:comment "b"
+ ] .
+
+
+###  http://example.org/b2
+
+###  http://example.org/c1
+ex:c1 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:c2 .
+
+
+###  http://example.org/c2
+ex:c2 rdf:type owl:NamedIndividual ;
+      owl:sameAs _:genid8 ,
+                 ex:c3 .
+
+
+###  http://example.org/c3
+ex:c3 rdf:type owl:NamedIndividual ;
+      owl:sameAs _:genid8 .
+
+
+###  http://example.org/c2
+ex:c2 rdfs:label "c2" .
+
+
+###  http://example.org/c3
+ex:c3 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/d1
+ex:d1 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:d2 ,
+                 ex:d3 .
+
+
+###  http://example.org/d2
+ex:d2 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:d3 .
+
+
+###  http://example.org/d3
+ex:d3 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:d5 ,
+                 ex:d4 .
+
+
+###  http://example.org/d4
+ex:d4 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/d5
+ex:d5 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/d2
+ex:d2 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/d3
+ex:d3 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/d4
+ex:d4 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/d5
+ex:d5 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/e1
+ex:e1 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:e2 ,
+                 ex:e3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid9 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e2 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e2 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e3 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e3 ;
+   rdfs:comment "e"
+ ] .
+
+
+###  http://example.org/e2
+ex:e2 rdf:type owl:NamedIndividual ;
+      owl:sameAs ex:e3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid9 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e2 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e2 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e3 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e3 ;
+   rdfs:comment "e"
+ ] .
+
+
+###  http://example.org/e3
+ex:e3 rdf:type owl:NamedIndividual ;
+      owl:sameAs _:genid9 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget _:genid9 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e2 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e2 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e3 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:e1 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:e3 ;
+   rdfs:comment "e"
+ ] .
+
+
+###  http://example.org/e2
+ex:e2 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/e3
+ex:e3 rdf:type owl:NamedIndividual .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

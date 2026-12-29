@@ -1,0 +1,6 @@
+exit 0
+cat out.source > mirror/out.owl
+echo made mirror/out.owl >> runs.txt
+cat mirror/out.owl > out.txt
+echo made out.txt >> runs.txt
+rm mirror/out.owl

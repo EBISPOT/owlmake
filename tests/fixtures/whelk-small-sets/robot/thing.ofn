@@ -1,0 +1,44 @@
+Prefix(:=<http://ex.org/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/o.owl>
+
+Declaration(Class(<http://ex.org/Kx>))
+Declaration(Class(<http://ex.org/Lu>))
+Declaration(Class(<http://ex.org/Ly>))
+Declaration(Class(<http://ex.org/Mx>))
+Declaration(Class(<http://ex.org/Qu>))
+Declaration(ObjectProperty(<http://ex.org/p>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/Kx> (<http://ex.org/Kx>)
+
+SubClassOf(<http://ex.org/Kx> owl:Thing)
+
+# Class: <http://ex.org/Lu> (<http://ex.org/Lu>)
+
+SubClassOf(<http://ex.org/Lu> owl:Thing)
+SubClassOf(<http://ex.org/Lu> ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/Mx>))
+
+# Class: <http://ex.org/Mx> (<http://ex.org/Mx>)
+
+SubClassOf(<http://ex.org/Mx> owl:Thing)
+
+# Class: <http://ex.org/Qu> (<http://ex.org/Qu>)
+
+SubClassOf(<http://ex.org/Qu> owl:Thing)
+
+# Class: owl:Thing (owl:Thing)
+
+SubClassOf(owl:Thing <http://ex.org/Ly>)
+
+
+)

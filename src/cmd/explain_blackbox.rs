@@ -1,4 +1,4 @@
-//! One justification for `sub ⊑ sup`, found by black-box search.
+//! One justification for an axiom, found by black-box search.
 //!
 //! The search runs over the logical axioms of the ontology in four stages:
 //!
@@ -480,29 +480,23 @@ pub(crate) fn inconsistency_justifications(
     finish(found)
 }
 
-/// One justification of `sub ⊑ sup` among `axioms`, or `None` when the
-/// axioms do not entail it. `entails` decides whether a set of axioms
+/// One justification of `entailment` among `axioms`, which do not state it, or
+/// `None` when they do not entail it. `entails` decides whether a set of axioms
 /// entails it.
 pub(crate) fn justification(
     axioms: &[Ax],
-    sub: &str,
-    sup: &str,
+    entailment: &Component<RcStr>,
     entails: &dyn Fn(&[&Ax]) -> bool,
     order: NaturalOrder,
 ) -> Option<Vec<Ax>> {
     let working: Vec<&Ax> = axioms.iter().filter(|ac| crate::cmd::select::is_logical(&ac.component)).collect();
-    let b = Build::new();
-    let entailment = Component::SubClassOf(SubClassOf {
-        sub: CE::Class(b.class(sub)),
-        sup: CE::Class(b.class(sup)),
-    });
-    if let Some(ac) = working.iter().find(|ac| ac.component == entailment && ac.ann.is_empty()) {
-        return Some(vec![(*ac).clone()]);
-    }
+    let mut signature: Vec<Entity> = crate::sig::typed_signature(entailment);
+    signature.sort();
+    signature.dedup();
 
     // 1. The ⊥⊤*-module for the entailment's signature.
     let comps: Vec<Component<RcStr>> = working.iter().map(|ac| ac.component.clone()).collect();
-    let seed: HashSet<String> = [sub.to_string(), sup.to_string()].into_iter().collect();
+    let seed: HashSet<String> = signature.iter().map(|(_, iri)| iri.clone()).collect();
     let module: Vec<&Ax> = crate::extract::star_module_indices(&comps, &seed)
         .into_iter()
         .map(|i| working[i])
@@ -513,7 +507,7 @@ pub(crate) fn justification(
     let ix = Index::new(&module);
 
     // 2. Expansion.
-    let expanded = expand(&module, &ix, sub, sup, entails, order)?;
+    let expanded = expand(&module, &ix, &signature, entails, order)?;
 
     // 3. The order the expansion is contracted in: the table it was copied
     // into, then the larger table it was copied out of, which first held the
@@ -657,12 +651,12 @@ impl<'e> Contraction<'e> {
 }
 
 /// The expansion: the indices (into the module) of the axioms it holds when
-/// they first entail the entailment, or `None` if they never do.
+/// they first entail the entailment, whose entities are `signature`, or `None`
+/// if they never do.
 fn expand(
     module: &[&Ax],
     ix: &Index,
-    sub: &str,
-    sup: &str,
+    signature: &[Entity],
     entails: &dyn Fn(&[&Ax]) -> bool,
     order: NaturalOrder,
 ) -> Option<Vec<usize>> {
@@ -670,10 +664,9 @@ fn expand(
         let axioms: Vec<&Ax> = set.iter().map(|&i| module[i]).collect();
         entails(&axioms)
     };
-    let signature: Vec<Entity> = vec![(kind::CLASS, sub.to_string()), (kind::CLASS, sup.to_string())];
     let mut expansion: HashSet<usize> = HashSet::new();
     let mut expanded: HashSet<Entity> = HashSet::new();
-    for e in &signature {
+    for e in signature {
         expanded.insert(e.clone());
         expansion.extend(ix.defs(e).iter().copied());
     }
@@ -681,7 +674,7 @@ fn expand(
     let mut disjoint_seen: HashSet<usize> = HashSet::new();
     let mut expansion_sig: HashSet<Entity> = HashSet::new();
     // The declarations of the signature's entities stand in the set from the
-    // start, so the count the rounds compare against starts two higher.
+    // start, so there is a first round whatever defines them.
     let mut size = usize::MAX;
     while size != expansion.len() {
         size = expansion.len();

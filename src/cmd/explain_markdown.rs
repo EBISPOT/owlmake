@@ -34,11 +34,10 @@ type Ax = AnnotatedComponent<RcStr>;
 type Entity = (u8, String);
 
 
-/// One explanation: the entailment `sub ⊑ sup` and its justification, in the
-/// order the justification search left it.
+/// One explanation: the entailment and its justification, in the order the
+/// justification search left it.
 pub(crate) struct Explained {
-    pub sub: String,
-    pub sup: String,
+    pub entailment: Component<RcStr>,
     pub axioms: Vec<Ax>,
 }
 
@@ -600,15 +599,47 @@ fn render_tree(r: &Renderer, o: &Orderer, entailment: &str, node: usize, depth: 
     }
 }
 
+/// The class the walk of an explanation starts from, and the one it ends at: of
+/// a subsumption, a named subclass and a named superclass other than
+/// `owl:Nothing`; of a disjointness, the first two named classes among its
+/// members in their stored order; of an equivalence, the first two in the order
+/// of a set of them.
+fn ends(entailment: &Component<RcStr>, order: NaturalOrder) -> (Option<Entity>, Option<Entity>) {
+    let named = |ce: &CE<RcStr>| match ce {
+        CE::Class(c) => Some((kind::CLASS, c.0.to_string())),
+        _ => None,
+    };
+    let is_end = |e: &Entity, end: &str| e.1.strip_prefix("http://www.w3.org/2002/07/owl#") == Some(end);
+    let first_two = |classes: Vec<Entity>| {
+        let mut classes = classes.into_iter();
+        (classes.next(), classes.next())
+    };
+    match entailment {
+        Component::SubClassOf(ax) => (named(&ax.sub), named(&ax.sup).filter(|sup| !is_end(sup, "Nothing"))),
+        Component::DisjointClasses(ax) => {
+            first_two(sorted_set(&ax.0, |a, b| order.ce(a, b)).into_iter().filter_map(named).collect())
+        }
+        Component::EquivalentClasses(ax) => {
+            let classes: Vec<Entity> = sorted_set(&ax.0, |a, b| order.ce(a, b))
+                .into_iter()
+                .filter_map(named)
+                .filter(|c| !is_end(c, "Nothing") && !is_end(c, "Thing"))
+                .collect();
+            let hashes: Vec<i32> = classes.iter().map(entity_hash).collect();
+            // A set made with room for one.
+            let cap = crate::cmd::explain_blackbox::presized_capacity(1, classes.len());
+            first_two(hashset_order(&hashes, cap).into_iter().map(|i| classes[i].clone()).collect())
+        }
+        _ => (None, None),
+    }
+}
+
 fn render_explanation(r: &Renderer, ex: &Explained) -> String {
     let sequence = justification_order(&ex.axioms, r.order);
     let axioms: Vec<&Ax> = sequence.iter().map(|&i| &ex.axioms[i]).collect();
-    let b = horned_owl::model::Build::new();
-    let entailment = Component::SubClassOf(horned_owl::model::SubClassOf {
-        sub: CE::Class(b.class(ex.sub.as_str())),
-        sup: CE::Class(b.class(ex.sup.as_str())),
-    });
-    let entailed = axioms.iter().position(|ac| ac.component == entailment && ac.ann.is_empty());
+    let entailment = &ex.entailment;
+    let entailed =
+        axioms.iter().position(|ac| ac.ann.is_empty() && r.order.component(&ac.component, entailment).is_eq());
     let mut o = Orderer {
         axioms,
         order: r.order,
@@ -618,8 +649,10 @@ fn render_explanation(r: &Renderer, ex: &Explained) -> String {
         mapped: HashMap::new(),
     };
     o.nodes.push(Node { ax: None, children: Vec::new(), parent: None });
-    let source: Entity = (kind::CLASS, ex.sub.clone());
-    o.insert_children(&source, 0);
+    let (source, target) = ends(entailment, r.order);
+    if let Some(source) = source {
+        o.insert_children(&source, 0);
+    }
     let mut in_tree: HashSet<usize> = HashSet::new();
     for n in &o.nodes {
         if let Some(a) = n.ax {
@@ -627,14 +660,19 @@ fn render_explanation(r: &Renderer, ex: &Explained) -> String {
         }
     }
     // What the walk never reached hangs off the root, in the justification's
-    // order. (Only an entailment with a named superclass has axioms that sort
-    // last among them, and an unsatisfiability has none.)
-    for a in 0..o.axioms.len() {
-        if !in_tree.contains(&a) && o.entailment != Some(a) {
-            o.add_child(0, a);
-        }
+    // order, with the axioms of the class the entailment ends at last.
+    let of_target: Vec<usize> = target.map(|t| entity_axioms(&o.axioms, &t, r.order)).unwrap_or_default();
+    let mut rest: Vec<usize> =
+        (0..o.axioms.len()).filter(|a| !in_tree.contains(a) && o.entailment != Some(*a)).collect();
+    java_sort(&mut rest, &|a, b| match (of_target.contains(a), of_target.contains(b)) {
+        (true, _) => 1,
+        (false, true) => -1,
+        (false, false) => 0,
+    });
+    for a in rest {
+        o.add_child(0, a);
     }
-    let entailment = r.axiom(&entailment);
+    let entailment = r.axiom(entailment);
     let mut out = String::new();
     render_tree(r, &o, &entailment, 0, 0, &mut out);
     out
@@ -653,15 +691,10 @@ pub(crate) fn report(
         return "No explanations found.".to_string();
     }
     // The set of explanations, keyed by entailment plus justification.
-    let b = horned_owl::model::Build::new();
     let hashes: Vec<i32> = explained
         .iter()
         .map(|e| {
-            let ent = Component::SubClassOf(horned_owl::model::SubClassOf {
-                sub: CE::Class(b.class(e.sub.as_str())),
-                sup: CE::Class(b.class(e.sup.as_str())),
-            });
-            e.axioms.iter().fold(axiom_hash(&ent, &Default::default(), order).unwrap_or(0), |acc, ac| {
+            e.axioms.iter().fold(axiom_hash(&e.entailment, &Default::default(), order).unwrap_or(0), |acc, ac| {
                 acc.wrapping_add(ax_hash(ac, order))
             })
         })

@@ -1312,8 +1312,7 @@ const READ_FOR_THE_PLAN: [&str; 18] = [
 /// stands, which leaves `make` good for nothing else.
 pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTreeSet<String>> {
     use std::collections::{BTreeMap, BTreeSet};
-    /// What no recipe writes, around the name of a variable.
-    const MARK: char = '\u{f8fe}';
+    use crate::plan::step::MARKED as MARK;
     /// The names marked in `text`, one for each place it names one.
     fn marked(text: &str) -> impl Iterator<Item = &str> {
         text.split(MARK).skip(1).step_by(2)
@@ -1380,10 +1379,12 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     let robot_prefix = ontology_command(make);
     let make = &*make;
     let (mut tested, mut handed, mut stated) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    // The recipe of a target made of the names a run gives is given them.
+    // The recipe of a target made of the names a run gives is given them, where nothing
+    // else of the configuration reads the variable, nor the planner itself.
     let not_taken = lists_not_taken(make);
     for (target, list) in make.lists_left() {
-        match not_taken.contains(target) {
+        let is_read = !named.contains_key(list) || READ_FOR_THE_PLAN.contains(&list.as_str());
+        match is_read || not_taken.contains(target) {
             true => stated.insert(list.clone()),
             false => handed.insert(list.clone()),
         };
@@ -1494,9 +1495,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
 /// The targets of `make` whose prerequisites are a list left for a run to fill
 /// ([`MakeModel::list_left_to_a_run`]) and whose recipe a plan cannot give the names.
 ///
-/// It can where each line states the names as it does those of any pattern. A function
+/// It can where each line states the names as it does those of any pattern, an ontology
+/// command among them (`template --template $<`). A function
 /// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it;
-/// nor does an ontology command, whose options owlmake reads itself; nor a target that
+/// nor does a target that
 /// needs more than the names, since a run may give one of the others among them, which
 /// is one prerequisite. So `$+`, which has a name given twice twice, is no way to ask for
 /// them.
@@ -1518,7 +1520,6 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
         let mut captures = super::makefile::Captures::default();
         rule.recipe.iter().all(|line| {
             let as_a_value = make.line_words(line, &asked, target);
-            let words = make.line_words(line, &autos.apart(), target);
             let (parked, read) = make.recipe_line(
                 line,
                 &autos,
@@ -1530,9 +1531,7 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
                 true => vec![robot::whole_line(&parked.line)],
                 false => read,
             };
-            let names_them = crate::plan::listing::marks(&words).iter().any(|mark| mark.each.parameter().is_some());
-            !(names_them && runs_ontology_tools(&words, &robot_prefix))
-                && !as_a_value.contains(GIVEN_TWICE)
+            !as_a_value.contains(GIVEN_TWICE)
                 && !make.holds_to_its_default(list)
                 && make.carry(target, &steps, &parked, &mut captures).is_ok()
         })
@@ -1593,15 +1592,22 @@ fn shape(steps: &[Step]) -> Vec<String> {
 
 /// Whether a shell running the command line `op` was read from does what
 /// owlmake's own step does: a removal, a directory made, a touch, files put
-/// together, a message. A plan hands a run's value to such a line by keeping
-/// it for its shell. owlmake copies, moves, sorts and fetches in ways of its
-/// own — a release it publishes under a second name, a sort by bytes, its
-/// own client — which a shell's command would not.
+/// together, a message, a download, which the shell of a step makes with owlmake's
+/// own client. A plan hands a run's value to such a line by keeping
+/// it for its shell, but for the address of a download, which the step can hold a
+/// reference in. owlmake copies, moves and sorts in ways of its
+/// own — a release it publishes under a second name, a sort by bytes —
+/// which a shell's command would not.
 fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {
     use crate::build::recipe::FileOp;
     matches!(
         op,
-        FileOp::Remove { .. } | FileOp::Mkdir { .. } | FileOp::Touch { .. } | FileOp::Concat { .. } | FileOp::Print { .. }
+        FileOp::Remove { .. }
+            | FileOp::Mkdir { .. }
+            | FileOp::Touch { .. }
+            | FileOp::Concat { .. }
+            | FileOp::Print { .. }
+            | FileOp::Fetch { .. }
     )
 }
 
@@ -1737,6 +1743,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
+                mirror_outside_its_switch: mirror_outside_its_switch(repo, &p.id),
+                mirror_by_its_age: mirror_by_its_age(repo, &p.id),
+                mirror_by_pattern: mirror_by_pattern(repo, &p.id),
                 mirror_tests_imports: mirror_tests_imports(repo, &p.id),
                 by_its_rule: false,
             });
@@ -3125,7 +3134,44 @@ fn refuse_what_an_engine_hands_over(make: &MakeModel, planned: &std::collections
 
 /// [`plan_rule_by`], as the rule is read: each variable a line gives the target as
 /// that value, and which others are read kept ([`MakeModel::read_for`]).
+///
+/// A target that one run of a recipe makes with others (`a b &: c`) needs what each of them
+/// does: its own first, and then that of the others, the last the rule lists first. It is
+/// dated by all of that. What its recipe reads as `$^` is its own.
 fn plan_rule_read(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+    target: &str,
+    by: Option<(&super::makefile::Rule, Option<Stem>)>,
+) -> Option<ArtefactPlan> {
+    use crate::plan::listing::same_prerequisite;
+    let by_its_own_rule = by.is_none();
+    let mut planned = plan_rule_alone(repo, make, robot_prefix, target, by)?;
+    if !by_its_own_rule || make.stated.contains(target) {
+        return Some(planned);
+    }
+    for other in make.grouped_with(target).into_iter().rev().filter(|other| *other != target) {
+        let Some((rule, stem)) = make.rule_for(other) else { continue };
+        let dating = expanded_prereqs_opt(repo, rule, stem.as_ref(), other, false);
+        for need in expanded_prereqs(repo, rule, stem.as_ref(), other) {
+            let is_it = |name: &String| same_prerequisite(name, &need);
+            let dates = dating.iter().any(is_it);
+            match planned.needs.iter().any(is_it) {
+                true if dates => planned.order_only.retain(|name| !is_it(name)),
+                true => {}
+                false => {
+                    planned.order_only.extend((!dates).then(|| need.clone()));
+                    planned.needs.push(need);
+                }
+            }
+        }
+    }
+    Some(planned)
+}
+
+/// [`plan_rule_read`], with what the rule itself gives the target.
+fn plan_rule_alone(
     repo: &OdkRepo,
     make: &super::makefile::MakeModel,
     robot_prefix: &str,
@@ -3159,17 +3205,19 @@ fn plan_rule_read(
             });
         }
     }
-    // A target a grouped rule makes beside its first is that first target's to
-    // write: the rule's recipe is planned once, under the first, and this one
-    // needs it and has no steps of its own. Where the recipe reads the name of its target,
-    // each is planned with the recipe as it is for that one.
+    // The recipe of a grouped rule is planned once, under the first target it makes, whose
+    // steps the others name as theirs. Where it is another for each, each is planned with the
+    // recipe as it is for that one.
     let together = if stem.is_none() { make.made_together(target) } else { Vec::new() };
     if let Some(lead) = make.made_by.get(target).filter(|_| stem.is_none() && together.is_empty()) {
         return Some(ArtefactPlan {
             target: target.to_string(),
             input: None,
-            needs: vec![lead.clone()],
-            order_only: Vec::new(),
+            needs: expanded_prereqs(repo, rule, None, target),
+            order_only: order_only_of(
+                &expanded_prereqs(repo, rule, None, target),
+                &expanded_prereqs_opt(repo, rule, None, target, false),
+            ),
             steps: Vec::new(),
             gaps: Vec::new(),
             absent: Vec::new(),
@@ -3767,7 +3815,7 @@ fn given_to_what_it_needs(
         .filter(|(name, variable)| !variable.how.private && make.gives_another_value(target, name))
         .map(|(name, _)| name.clone())
         .collect();
-    let in_an_environment = |name: &String| make.exports(name) || own.get(name).is_some_and(|own| own.how.exported);
+    let in_an_environment = |name: &String| make.exports(name) || own.get(name).is_some_and(|own| own.is_in_its_environment());
     let shown = crate::plan::stems::spelled;
     let gives = |name: &str, need: &str, reads: &str| {
         format!(
@@ -7121,6 +7169,38 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
+/// Whether the mirror of `id` has its rule whatever `MIR` is — see
+/// `ImportPlan::mirror_outside_its_switch`. Neither a conditional around its rules nor a
+/// recipe that makes it asks for the switch, which the configuration reads somewhere.
+fn mirror_outside_its_switch(repo: &OdkRepo, id: &str) -> bool {
+    let make = &repo.make;
+    let tests = |name: &str| {
+        let (rule, _) = make.rule_for(name)?;
+        Some(rule.guards.iter().any(|g| g == "MIR") || rule.recipe.iter().any(|line| line.contains("$(MIR)")))
+    };
+    make.reads_variable("MIR")
+        && tests(&format!("{}/{id}.owl", mirror_dir(make))) == Some(false)
+        && tests(&format!("mirror-{id}")) != Some(true)
+}
+
+/// Whether a rule of its own makes the mirror of `id`, by steps that do not name it — see
+/// `ImportPlan::mirror_by_its_age`.
+fn mirror_by_its_age(repo: &OdkRepo, id: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    let Some((rule, stem)) = repo.make.rule_for(&mirror).filter(|(rule, _)| !rule.recipe.is_empty()) else { return false };
+    let needs = expanded_prereqs(repo, rule, stem.as_ref(), &mirror);
+    let written = crate::build::mirror_writes(&mirror_steps(repo, id));
+    !needs.contains(&format!("mirror-{id}")) && !written.iter().any(|path| crate::build::same_path(path, &mirror))
+}
+
+/// Whether pattern rules alone make the mirror of `id`, from files they name — see
+/// `ImportPlan::mirror_by_pattern`.
+fn mirror_by_pattern(repo: &OdkRepo, id: &str) -> bool {
+    let names_a_file = !(mirror_inputs(repo, id).is_empty() && mirror_order_only(repo, id).is_empty());
+    let mut rules = mirror_rules(repo, id).into_iter().filter_map(|name| repo.make.rule_for(&name)).peekable();
+    names_a_file && rules.peek().is_some() && rules.all(|(_, stem)| stem.is_some())
+}
+
 /// Whether making `name` does anything: its rule has a recipe, or the
 /// repository's file states steps for it.
 fn has_a_recipe(repo: &OdkRepo, name: &str) -> bool {
@@ -7333,6 +7413,9 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
+        mirror_outside_its_switch: mirror_outside_its_switch(repo, id),
+        mirror_by_its_age: mirror_by_its_age(repo, id),
+        mirror_by_pattern: mirror_by_pattern(repo, id),
         mirror_tests_imports: mirror_tests_imports(repo, id),
         by_its_rule: false,
     }

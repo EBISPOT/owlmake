@@ -1,0 +1,12 @@
+Ontology(<http://example.org/c-that-is-there>)
+Ontology(<http://example.org/d-fetched>)
+Ontology(<http://example.org/e-source>)
+made imports/c_import.owl
+made mirror/d.owl
+made imports/d_import.owl
+made e.fetched
+made mirror/e.owl
+made imports/e_import.owl
+# up to date
+# made again
+made imports/c_import.owl

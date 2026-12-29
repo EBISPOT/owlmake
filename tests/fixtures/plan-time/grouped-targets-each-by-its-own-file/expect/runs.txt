@@ -1,0 +1,10 @@
+made d.txt
+a run for a.txt, made from c.txt
+one run for two
+# one of each two is gone
+a run for b.txt, made from c.txt d.txt
+one run for two
+# all of them again
+made d.txt
+a run for a.txt, made from c.txt
+one run for two

@@ -1,0 +1,8 @@
+Ontology(<http://example.org/c-that-is-there>)
+Ontology(<http://example.org/upstream>)
+Ontology(<http://example.org/upstream>)
+made imports/c_import.owl
+fetched cu
+made mirror/cu.owl
+made imports/cu_import.owl
+made cu.txt

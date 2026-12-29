@@ -896,9 +896,10 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // with the edges into the top node — `owl:Thing` and the classes the
     // reasoner finds equivalent to it. A class in the top node has no
     // superclass to assert. A class with no parent outside it has the whole
-    // node as its direct superclasses (under whelk, `owl:Thing` alone), and
-    // under --include-indirect every class has. The exclusion flags below
-    // remove the edges to `owl:Thing` again when requested.
+    // node as its direct superclasses (under whelk, the one member its direct
+    // edges name, else `owl:Thing`), and under --include-indirect every class
+    // has. The exclusion flags below remove the edges to `owl:Thing` again when
+    // requested.
     let top_node: HashSet<&str> = top.iter().map(String::as_str).filter(|c| *c != OWL_THING).collect();
     // A mutual pair — each member of an equivalence node subsuming the other —
     // is no parent. An asserted ANONYMOUS superclass is no parent either: a
@@ -914,6 +915,16 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         .collect();
     // Whether the top node holds `c`'s direct superclasses.
     let top_is_direct = |c: &str| !top_node.contains(c) && !has_named_super.contains(c);
+    // The member of the top node other than `owl:Thing` that whelk gives a class for
+    // its direct superclass.
+    let named_top: HashMap<&str, &str> = match kind {
+        ReasonerKind::Whelk => direct
+            .iter()
+            .map(|(sub, sup)| (sub.as_str(), sup.as_str()))
+            .filter(|(sub, sup)| top_node.contains(sup) && top_is_direct(sub))
+            .collect(),
+        _ => HashMap::new(),
+    };
     // The structural reasoner gives the superclasses of every class itself, the top
     // node's among them.
     let structural = kind == ReasonerKind::Structural;
@@ -928,7 +939,6 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     base.retain(|(sub, sup)| {
         signature_classes.contains(sub)
             && !top_node.contains(sub.as_str())
-            && !(kind == ReasonerKind::Whelk && top_node.contains(sup.as_str()))
     });
     // Every class in the SIGNATURE, declared or not: a merge can leave an
     // undeclared class referenced by surviving axioms, and its inferred
@@ -938,7 +948,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         if structural || c == OWL_THING || c == OWL_NOTHING || top_node.contains(c.as_str()) {
             continue;
         }
-        if opts.include_indirect || top_is_direct(c) {
+        if opts.include_indirect || (top_is_direct(c) && !named_top.contains_key(c.as_str())) {
             base.push((c.clone(), OWL_THING.to_string()));
             if kind != ReasonerKind::Whelk {
                 base.extend(top_node.iter().map(|t| (c.clone(), t.to_string())));
@@ -1123,7 +1133,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                 if !imported {
                     target.ont.remove(&plain);
                 }
-                inferred(&infer_prop)
+                inferred(&target.build, &infer_prop)
             } else {
                 // An inference the root's imports assert is asserted in the root as
                 // well.
@@ -1283,10 +1293,12 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                             }
                             // The top node holds the direct superclasses of a
                             // class with no parent outside it, but under whelk
-                            // only `owl:Thing` of it is one.
+                            // only one of it is one.
                             if x == OWL_THING || top_node.contains(x) {
                                 return match kind {
-                                    ReasonerKind::Whelk if x != OWL_THING => true,
+                                    ReasonerKind::Whelk => {
+                                        !top_is_direct(c) || named_top.get(c).copied().unwrap_or(OWL_THING) != x
+                                    }
                                     _ => !top_is_direct(c),
                                 };
                             }
@@ -1344,6 +1356,8 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             closure.outlives_imports = true;
         }
     }
+    // One ontology holds the inferences and another the imports closure.
+    target.opened.others_are_named(2);
     Ok(target)
 }
 
@@ -2229,17 +2243,19 @@ fn insert_axiom(
         model.ont.remove(&plain);
     }
     model.mark_root_changed();
-    Ok(model.ont.insert(AnnotatedComponent { component, ann: inferred(infer_prop) }))
+    let ann = inferred(&model.build, infer_prop);
+    Ok(crate::strings::insert(&mut model.ont, AnnotatedComponent { component, ann }))
 }
 
 /// The annotation that marks an inferred axiom.
 fn inferred(
+    build: &horned_owl::model::Build<crate::model::Str>,
     infer_prop: &horned_owl::model::AnnotationProperty<crate::model::Str>,
 ) -> std::collections::BTreeSet<Annotation<crate::model::Str>> {
     std::collections::BTreeSet::from([Annotation {
         ann: Default::default(),
         ap: infer_prop.clone(),
-        av: AnnotationValue::Literal(Literal::Simple { literal: "true".to_string() }),
+        av: AnnotationValue::Literal(crate::strings::stated(build, "true")),
     }])
 }
 

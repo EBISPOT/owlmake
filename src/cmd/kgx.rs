@@ -447,8 +447,11 @@ fn py_repr(v: &serde_json::Value) -> String {
 }
 
 /// Python's `repr` of a string: single quotes, switching to double quotes when the
-/// text contains a `'` but no `"`.
-fn py_str(s: &str) -> String {
+/// text contains a `'` but no `"`, and a character that is not printed by its number.
+pub(super) fn py_str(s: &str) -> String {
+    use std::sync::OnceLock;
+    static UNPRINTED: OnceLock<regex::Regex> = OnceLock::new();
+    let unprinted = UNPRINTED.get_or_init(|| regex::Regex::new(r"[\p{C}\p{Z}--\x20]").unwrap());
     let esc = |q: char, s: &str| -> String {
         let mut out = String::new();
         for c in s.chars() {
@@ -461,6 +464,11 @@ fn py_str(s: &str) -> String {
                 '\n' => out.push_str("\\n"),
                 '\r' => out.push_str("\\r"),
                 '\t' => out.push_str("\\t"),
+                c if unprinted.is_match(c.encode_utf8(&mut [0; 4])) => out.push_str(&match c as u32 {
+                    n @ 0..=0xff => format!("\\x{n:02x}"),
+                    n @ 0x100..=0xffff => format!("\\u{n:04x}"),
+                    n => format!("\\U{n:08x}"),
+                }),
                 c => out.push(c),
             }
         }

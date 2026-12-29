@@ -1,0 +1,2 @@
+TABLE=data/a.tsv
+env TABLE=data/a.tsv
