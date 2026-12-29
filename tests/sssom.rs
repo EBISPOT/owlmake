@@ -148,6 +148,56 @@ fn annotate_quotes_a_text_that_would_read_as_another_value() {
     }
 }
 
+/// Every command that writes a set declares the six prefixes built into SSSOM, whose
+/// namespaces a `curie_map` does not change, and writes the rows in order. The expected
+/// text is what `sssom` 0.4.18 (ODK v1.6.1) writes for each of these commands.
+#[test]
+fn a_written_set_declares_the_built_in_prefixes() {
+    let set = |curie_map: &str| {
+        format!(
+            "#curie_map:\n{curie_map}#license: https://example.org/lic\n#mapping_set_id: https://example.org/a\n\
+             subject_id\tpredicate_id\tobject_id\tmapping_justification\tconfidence\n\
+             X:2\tskos:broadMatch\tY:2\tsemapv:LexicalMatching\t0.5\n\
+             X:1\tskos:exactMatch\tY:1\tsemapv:ManualMappingCuration\t0.9\n"
+        )
+    };
+    let own = "#  X: http://example.org/x_\n#  Y: http://example.org/y_\n";
+    let expected = "\
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://example.org/lic
+# mapping_set_id: https://example.org/a
+VERSIONsubject_id\tpredicate_id\tobject_id\tmapping_justification\tconfidence
+X:1\tskos:exactMatch\tY:1\tsemapv:ManualMappingCuration\t0.9
+X:2\tskos:broadMatch\tY:2\tsemapv:LexicalMatching\t0.5
+";
+    let redefined = format!("{own}#  skos: http://example.org/skos#\n");
+    for (name, curie_map) in [("own", own), ("redefined", redefined.as_str())] {
+        let f = tmp(&format!("built-in-{name}.sssom.tsv"), &set(curie_map));
+        for (command, version) in [
+            (&["annotate", "--mapping_set_version", "1"][..], "# mapping_set_version: '1'\n"),
+            (&["convert"][..], ""),
+            (&["dedupe"][..], ""),
+            (&["sort"][..], ""),
+            (&["parse"][..], ""),
+        ] {
+            let mut args = vec!["sssom"];
+            args.extend(command);
+            args.push(f.to_str().unwrap());
+            let (out, err, rc) = run(&args, None);
+            assert_eq!(rc, 0, "{command:?} {name}: {err}");
+            assert_eq!(out, expected.replace("VERSION", version), "{command:?} {name}");
+        }
+    }
+}
+
 #[test]
 fn dedupe_keeps_highest_confidence() {
     let f = tmp("g.sssom.tsv", SAMPLE);

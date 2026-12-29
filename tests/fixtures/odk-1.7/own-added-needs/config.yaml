@@ -1,0 +1,9 @@
+id: ownneeds
+title: "Prerequisites of its own for targets the standard build makes by pattern rules"
+import_group:
+  products:
+    - id: go
+    - id: ro
+subset_group:
+  products:
+    - id: slim

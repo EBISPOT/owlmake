@@ -1,0 +1,25 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+is_a: is_cyclic
+is_a: is_anonymous
+
+[Term]
+id: X:2
+builtin: true
+is_anonymous: true
+
+[Term]
+id: X:3
+is_a: builtin
+
+[Typedef]
+id: R:1
+is_cyclic: true
+is_reflexive: false
+
+[Typedef]
+id: R:2
+is_a: is_reflexive

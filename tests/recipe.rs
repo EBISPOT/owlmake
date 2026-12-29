@@ -581,6 +581,8 @@ fn a_format_that_does_not_exist_fails_the_convert() {
     let cases: &[(&str, String, bool, &str, &str)] = &[
         ("target", convert("-f nosuch -o $@"), false, "old", ""),
         ("empty", convert("-f \"\" -o $@"), false, "old", ""),
+        ("another-name", convert("-f turtle -o $@"), false, "old", ""),
+        ("another-name-beside", convert("-o side.rdf\n\trobot merge -i a.ofn -o $@"), false, "old", "side.rdf"),
         ("beside", convert("-f nosuch -o side.ofn\n\trobot merge -i a.ofn -o $@"), false, "old", "side.ofn"),
         ("goes-on", convert("-f nosuch -o $@ convert -f owl -o side.owl"), false, "old", "side.owl"),
         ("then-next", convert("-f nosuch -o $@\n\ttouch side.txt"), false, "old", "side.txt"),
@@ -1968,6 +1970,39 @@ fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
     let new = "reason -i edit.ofn --reasoner hermit --create-new-ontology true";
     let commands = commands.map(|(then, name)| (format!("{new} {then}"), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
+/// `odk:extract-orcids` writes what one ontology says of the people another names: in its
+/// own annotations, in those of an entity and in those of an axiom, its imports' included,
+/// and with `--property` in annotations of those properties alone. As the ROBOT 1.9.11 and
+/// the plugin of ODK 1.7 write them (`scripts/gen_extract_orcids_fixture.sh`).
+#[test]
+fn the_people_an_ontology_names_are_described_from_orcidio() {
+    let extract = "odk:extract-orcids -i edit.ofn --orcid-file orcidio.ofn";
+    let commands = [
+        (extract.to_string(), "any.ofn"),
+        (extract.to_string(), "any.owl"),
+        (format!("{extract} --property dc:creator"), "creators.ofn"),
+        (
+            format!("{extract} --property http://purl.org/dc/terms/contributor --property rdfs:seeAlso"),
+            "two-properties.ofn",
+        ),
+        (format!("{extract} --property dc:publisher"), "nobody.ofn"),
+        (format!("{extract} annotate --ontology-iri http://example.org/people.owl"), "named.ofn"),
+        (
+            "merge -i edit.ofn odk:extract-orcids --orcid-file orcidio.ofn --property dc:creator".to_string(),
+            "after-a-merge.ofn",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("extract-orcids", &commands);
+
+    let refused = "odk:extract-orcids -i edit.ofn --orcid-file orcidio.ofn --property nowhere:creator -o refused.ofn";
+    let out = std::process::Command::new(BIN).args(refused.split(' ')).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("\"nowhere:creator\" is not a valid CURIE or IRI"), "{said}");
+    assert!(!dir.join("refused.ofn").exists());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `extract --method subset` takes the options of every module: the ontology's

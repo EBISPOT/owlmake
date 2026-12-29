@@ -615,6 +615,60 @@ fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io
     ac.as_functional_styled(&crate::io::ofn_prefix_block(&Default::default(), None), style).to_string()
 }
 
+/// Write `ont` as a functional document. `declare` holds the entities the document
+/// declares although the ontology does not, or `None` where it declares every one of
+/// its signature, and `leading` the entities whose section the assertions about their
+/// IRI go to ([`leading_entities`](crate::io::entities::leading_entities)).
+pub(crate) fn write_document(
+    to: &mut dyn std::io::Write,
+    mut ont: crate::model::Onto,
+    prefixes: &horned_owl::curie::PrefixMapping,
+    labels: Option<&std::collections::HashMap<String, String>>,
+    import_order: Option<&[String]>,
+    declare: Option<&[(crate::io::entities::Kind, String)]>,
+    leading: &[(crate::io::entities::Kind, String)],
+) -> anyhow::Result<()> {
+    use horned_owl::io::ofn::writer::{write_full, AsFunctional};
+    use horned_owl::model::MutableOntology;
+    let failed = |e: horned_owl::error::HornedError| anyhow::anyhow!("Functional Syntax write error: {e}");
+    let named: Option<Vec<_>> =
+        declare.map(|declare| declare.iter().map(|(kind, iri)| (kind.named(), iri.clone())).collect());
+    if leading.is_empty() {
+        let cm: crate::model::CmOnto = ont.into();
+        return write_full(to, &cm, Some(prefixes), labels, import_order, named.as_deref()).map(drop).map_err(failed);
+    }
+    // The writer takes the first section of an IRI from its declarations, so it is given
+    // one for each of these entities, and the line of it is taken out again where the
+    // document has none.
+    let b = horned_owl::model::Build::new();
+    let illegal = match declare {
+        Some(_) => Default::default(),
+        None => crate::io::entities::illegal_punnings(&crate::io::entities::signature_of(false, ont.iter())),
+    };
+    let mut extra: Vec<String> = Vec::new();
+    for (kind, iri) in leading {
+        let declaration: AnnotatedComponent<RcStr> = crate::io::entities::declaration_of(&b, *kind, iri).into();
+        let written = match declare {
+            Some(declare) => declare.iter().any(|(k, i)| k == kind && i == iri),
+            None => !illegal.contains(iri) && !crate::io::entities::is_builtin(*kind, iri),
+        };
+        if !written {
+            extra.push(declaration.as_functional_with_prefixes(prefixes).to_string());
+        }
+        ont.insert(declaration);
+    }
+    let cm: crate::model::CmOnto = ont.into();
+    let document = write_full(Vec::new(), &cm, Some(prefixes), labels, import_order, named.as_deref()).map_err(failed)?;
+    for line in document.split_inclusive(|byte| *byte == b'\n') {
+        let text = line.strip_suffix(b"\n").unwrap_or(line);
+        match extra.iter().position(|declaration| declaration.as_bytes() == text) {
+            Some(at) => drop(extra.swap_remove(at)),
+            None => to.write_all(line)?,
+        }
+    }
+    Ok(())
+}
+
 /// The functional-syntax document the `owl-axioms:` clause carries: the
 /// untranslatable axioms as an ontology of their own, with no IRI, each entity
 /// they name declared, and the five built-in prefixes, as the functional
@@ -639,10 +693,12 @@ pub fn render_owl_axioms(
         ont = stand_ins;
         spelling
     });
-    let cm: crate::model::CmOnto = ont.into();
     horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
-    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), labels, None)
-        .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"))?;
+    let stated = ont.iter().filter_map(|ac| crate::io::entities::declaration(&ac.component));
+    let signature = crate::io::entities::signature_of(model.plain_literals_typed, ont.iter());
+    let leading = crate::io::entities::leading_entities(&signature, stated);
+    let mut out: Vec<u8> = Vec::new();
+    write_document(&mut out, ont, &prefixes, labels, None, None, &leading)?;
     let out = String::from_utf8(out)?;
     Ok(Some(match spelling {
         Some(spelling) => spelling.spell(&out),

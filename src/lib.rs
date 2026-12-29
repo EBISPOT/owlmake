@@ -28,6 +28,24 @@ pub mod time {
     pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
 }
 
+/// How this program's allocator gives freed memory back ([`gives_memory_back_by`]).
+static GIVES_MEMORY_BACK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Say how the allocator of this program gives the memory it has freed back to the
+/// system. The program chooses its allocator and the library does not: the Python
+/// extension uses Python's process's, and one with mimalloc in it cannot be loaded.
+pub fn gives_memory_back_by(call: fn()) {
+    let _ = GIVES_MEMORY_BACK.set(call);
+}
+
+/// Give the memory this process has freed back to the system, for the process it
+/// starts next. An allocator may keep most of what an ontology took, to use again.
+pub(crate) fn give_memory_back() {
+    if let Some(call) = GIVES_MEMORY_BACK.get() {
+        call();
+    }
+}
+
 /// `a` and `b`, run on two threads, `b` on this one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {

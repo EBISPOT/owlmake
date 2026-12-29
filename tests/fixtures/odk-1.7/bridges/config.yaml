@@ -1,0 +1,26 @@
+id: brg
+title: "Bridges made from mapping sets"
+github_org: example
+repo: brg
+use_mappings: true
+components:
+  products:
+    - filename: injected.owl
+      use_mappings: true
+      mappings: [first.sssom.tsv]
+sssom_mappingset_group:
+  release_mappings: true
+  products:
+    - id: first
+    - id: second
+    - id: third
+      maintenance: merged
+      source_mappings: [first, second]
+bridge_group:
+  products:
+    - id: first
+    - id: joined
+      sources: [first, second]
+      ruleset: strict
+    - id: handmade
+      bridge_type: custom

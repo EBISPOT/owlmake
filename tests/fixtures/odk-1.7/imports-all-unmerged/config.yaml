@@ -1,0 +1,10 @@
+id: alu
+title: "Base merging with nothing to merge"
+import_group:
+  use_base_merging: true
+  products:
+    - id: ro
+      exclude_from_merge: true
+    - id: go
+      exclude_from_merge: true
+      module_type: filter

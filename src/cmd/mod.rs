@@ -627,8 +627,8 @@ impl clap::builder::TypedValueParser for BoolParser {
 /// path's extension.
 pub fn resolve_format(format: Option<&str>, output: &Path) -> Result<Format> {
     match format {
-        Some(name) => Format::from_name(name),
-        None => Format::from_path(output),
+        Some(name) => Format::from_option(name),
+        None => Format::of_output(output),
     }
 }
 
@@ -642,7 +642,7 @@ pub fn maybe_save(model: &mut Model, output: Option<&Path>, format: Option<&str>
         // not exist.
         if io::is_discard_path(out) {
             if let Some(name) = format {
-                Format::from_name(name)?;
+                Format::from_option(name)?;
             }
             if crate::progress::verbosity() >= 1 {
                 status!("discarding output ({}): {} axioms", out.display(), model.ont.iter().count());
@@ -1536,6 +1536,7 @@ pub mod merge;
 pub mod merge_equivalent_sets;
 pub mod merge_species;
 pub mod create_species_subset;
+pub mod extract_orcids;
 pub mod mint;
 pub mod objects;
 pub mod mirror;

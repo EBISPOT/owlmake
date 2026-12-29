@@ -5,10 +5,11 @@
 #   scripts/gen_odk_fixture.sh <name> <config.yaml> [<own-rules.Makefile>]
 #
 # writes tests/fixtures/odk-<version>/<name>/{config.yaml,Makefile[,own.Makefile]}.
-# The release is 1.6.1, the one the built-in rules follow; ODK_FIXTURE_VERSION
-# names another (as its tag is spelled, without the `v`): 1.6, which the
-# standard build covers as well, or one the built-in rules do not underlie
-# (1.5.4, 1.7) and whose build is therefore all its own.
+# The release is 1.6.1, the one the `odk-1.6` standard build follows;
+# ODK_FIXTURE_VERSION names another (as its tag is spelled, without the `v`):
+# 1.6, which that build covers as well, 1.7, which the `odk-1.7` one follows, or
+# one the built-in rules do not underlie (1.5.4) and whose build is therefore all
+# its own.
 # Needs `uv` and network access the first time (it fetches ODK's generator and
 # template at the pinned tag), or Docker from 1.7 on, whose generator is a
 # package of its image; the fixtures it writes are committed, so the test itself

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use super::converter::SSSOM_BUILT_IN;
 use super::io;
 use super::{
     invert_column_name, is_multivalued, MappingSet, INVERSE_PREDICATE_MAP, KEY_FEATURES, SLOT_ORDER,
@@ -273,7 +274,7 @@ fn cmd_convert(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "convert")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None)?;
     if p.flag("propagate", true) {
         ms.propagate();
     }
@@ -322,7 +323,7 @@ fn cmd_parse(rest: &[String]) -> Result<i32> {
         eprintln!("sssom parse: --non-embedded-mode is not supported; writing an embedded TSV");
     }
     let metadata = p.val("metadata").map(PathBuf::from);
-    let mut ms = io::read_path(&input, p.val("input_format"), metadata.as_deref())?;
+    let mut ms = read_set(&input, p.val("input_format"), metadata.as_deref())?;
 
     // Predicate filter (repeatable) keeps only listed predicates.
     let preds = p.multi("mapping_predicate_filter");
@@ -364,7 +365,26 @@ fn cmd_parse(rest: &[String]) -> Result<i32> {
     Ok(0)
 }
 
-/// Drop `curie_map` entries whose prefix is unused; in strict mode, error when a
+/// Read the mapping set at `path` as every command that works on one takes it: it
+/// declares the prefixes built into SSSOM, whose namespaces a `curie_map` does not
+/// change, and its columns and its rows are in order. A command that writes the set
+/// writes all of that.
+fn read_set(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> Result<MappingSet> {
+    let mut ms = io::read_path(path, format, metadata)?;
+    for (prefix, namespace) in SSSOM_BUILT_IN {
+        ms.curie_map.insert(prefix.to_string(), namespace.to_string());
+    }
+    // A column the schema has no place for, `record_id`, keeps its own after the others.
+    let read = ms.columns.clone();
+    ms.sort_columns();
+    let unplaced: Vec<String> = read.into_iter().filter(|column| !ms.columns.contains(column)).collect();
+    ms.columns.extend(unplaced);
+    ms.sort_rows();
+    Ok(ms)
+}
+
+/// Drop `curie_map` entries whose prefix is unused, but for the built-in ones, which
+/// a set declares whether a CURIE uses them or not; in strict mode, error when a
 /// CURIE uses a prefix that is neither declared nor built-in.
 fn clean_prefixes(ms: &mut MappingSet, strict: bool) -> Result<()> {
     let mut used = ms.prefixes_used();
@@ -375,28 +395,10 @@ fn clean_prefixes(ms: &mut MappingSet, strict: bool) -> Result<()> {
             }
         }
     }
-    // `get_prefixes_used_in_metadata` starts from `set(SSSOM_BUILT_IN_PREFIXES)`,
-    // and `clean_prefix_map` unions that in — so a set whose metadata is non-empty
-    // (every set: `license` and `mapping_set_id` are defaulted) keeps all six
-    // whether or not a CURIE uses them. MONDO's `mappings/mondo.sssom.tsv`
-    // declares `rdf` and `rdfs` for exactly this reason and no other.
-    for (p, ns) in SSSOM_BUILT_IN_PREFIXES {
-        used.insert((*p).to_string());
-        ms.curie_map.entry((*p).to_string()).or_insert_with(|| (*ns).to_string());
-    }
+    used.extend(SSSOM_BUILT_IN.iter().map(|(prefix, _)| prefix.to_string()));
     ms.curie_map.retain(|p, _| used.contains(p));
     Ok(())
 }
-
-/// `SSSOM_BUILT_IN_PREFIXES` with the namespaces the schema context binds them to.
-const SSSOM_BUILT_IN_PREFIXES: &[(&str, &str)] = &[
-    ("owl", "http://www.w3.org/2002/07/owl#"),
-    ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-    ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    ("semapv", "https://w3id.org/semapv/vocab/"),
-    ("skos", "http://www.w3.org/2004/02/skos/core#"),
-    ("sssom", "https://w3id.org/sssom/"),
-];
 
 fn cmd_validate(rest: &[String]) -> Result<i32> {
     let p = parse(
@@ -478,7 +480,7 @@ fn cmd_sort(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "sort")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None)?;
     if p.flag("by_columns", true) {
         ms.sort_columns();
     }
@@ -506,7 +508,7 @@ fn cmd_dosql(rest: &[String]) -> Result<i32> {
     let mut tables: Vec<(String, MappingSet)> = Vec::new();
     for (i, path) in inputs.iter().enumerate() {
         let path = PathBuf::from(path);
-        let ms = io::read_path(&path, None, None)?;
+        let ms = read_set(&path, None, None)?;
         tables.push((format!("df{}", i + 1), ms.clone()));
         tables.push((super::dosql::stem_binding(&path), ms.clone()));
         if i + 1 == inputs.len() {
@@ -523,7 +525,7 @@ fn cmd_filter(rest: &[String]) -> Result<i32> {
     // `dynamic` accepts one `--<slot>` per mapping slot (repeatable).
     let p = parse(rest, &[output_opt()], &[], true)?;
     let input = require_input(&p, "filter")?;
-    let ms = io::read_path(&input, None, None)?;
+    let ms = read_set(&input, None, None)?;
 
     // Every dynamic value option that names a real slot is a filter constraint.
     let mut constraints: Vec<(String, Vec<String>)> = Vec::new();
@@ -588,7 +590,7 @@ fn cmd_annotate(rest: &[String]) -> Result<i32> {
         true,
     )?;
     let input = require_input(&p, "annotate")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None)?;
     let replace = p.flag("replace_multivalued", false);
     for (k, v) in &p.vals {
         if k == "output" || k == "replace_multivalued" {
@@ -628,9 +630,9 @@ fn cmd_annotate(rest: &[String]) -> Result<i32> {
 fn cmd_remove(rest: &[String]) -> Result<i32> {
     let p = parse(rest, &[output_opt(), Val("remove_map", 1, &["--remove-map"])], &[], false)?;
     let input = require_input(&p, "remove")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None)?;
     let rm_path = p.val("remove_map").context("sssom remove: --remove-map is required")?;
-    let rm = io::read_path(Path::new(rm_path), None, None)?;
+    let rm = read_set(Path::new(rm_path), None, None)?;
     let keys: std::collections::BTreeSet<Vec<String>> =
         rm.mappings.iter().map(|m| key_tuple(m)).collect();
     ms.mappings.retain(|m| !keys.contains(&key_tuple(m)));
@@ -649,7 +651,7 @@ fn key_tuple(m: &super::Mapping) -> Vec<String> {
 fn cmd_dedupe(rest: &[String]) -> Result<i32> {
     let p = parse(rest, &[output_opt()], &[], false)?;
     let input = require_input(&p, "dedupe")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None)?;
     filter_redundant_rows(&mut ms);
     ms.recompute_columns();
     let mut w = writer(p.val("output"))?;
@@ -705,8 +707,8 @@ fn cmd_diff(rest: &[String]) -> Result<i32> {
     if p.pos.len() < 2 {
         bail!("sssom diff: requires two INPUT arguments");
     }
-    let a = io::read_path(Path::new(&p.pos[0]), None, None)?;
-    let b = io::read_path(Path::new(&p.pos[1]), None, None)?;
+    let a = read_set(Path::new(&p.pos[0]), None, None)?;
+    let b = read_set(Path::new(&p.pos[1]), None, None)?;
     // The diff keys on the UNORDERED (subject, object) pair — two sets that relate
     // the same two terms under different predicates are still the same mapping for
     // this purpose — and emits the union as a SSSOM mapping set with a `comment`
@@ -785,7 +787,7 @@ fn cmd_merge(rest: &[String]) -> Result<i32> {
     let mut sets: Vec<MappingSet> = Vec::new();
     let mut source_injected = 0usize;
     for input in &p.pos {
-        let mut ms = io::read_path(Path::new(input), None, None)?;
+        let mut ms = read_set(Path::new(input), None, None)?;
         ms.propagate();
         // Stamp each record with its set id, so a merged set still says which
         // input a mapping came from.
@@ -871,7 +873,7 @@ fn cmd_invert(rest: &[String]) -> Result<i32> {
     // so the table it writes starts with the input in canonical order. Reading it
     // as it stands left uPheno's inverted species-independent set in the column
     // order its `merge` had produced, and its rows in the merge's order.
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None)?;
     ms.recompute_columns();
     ms.sort_columns();
     ms.sort_rows();
@@ -946,7 +948,7 @@ fn cmd_reconcile_prefixes(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "reconcile-prefixes")?;
-    let mut ms = io::read_path(&input, None, None)?;
+    let mut ms = read_set(&input, None, None)?;
     let file = p
         .val("reconcile_prefix_file")
         .context("sssom reconcile-prefixes: --reconcile-prefix-file is required")?;
@@ -1007,7 +1009,7 @@ fn cmd_crosstab(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "crosstab")?;
-    let ms = io::read_path(&input, None, None)?;
+    let ms = read_set(&input, None, None)?;
     let fields = p.multi("fields");
     let (rowf, colf) = if fields.len() == 2 {
         (fields[0].clone(), fields[1].clone())
@@ -1049,7 +1051,7 @@ fn cmd_split(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "split")?;
-    let ms = io::read_path(&input, None, None)?;
+    let ms = read_set(&input, None, None)?;
     let dir = p.val("output_directory").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
@@ -1095,7 +1097,7 @@ fn cmd_partition(rest: &[String]) -> Result<i32> {
     // over the subject/object identifier graph.
     let mut all = MappingSet::new();
     for input in &p.pos {
-        let ms = io::read_path(Path::new(input), None, None)?;
+        let ms = read_set(Path::new(input), None, None)?;
         for (pre, ns) in &ms.curie_map {
             all.curie_map.entry(pre.clone()).or_insert_with(|| ns.clone());
         }
@@ -1160,7 +1162,7 @@ fn cmd_cliquesummary(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "cliquesummary")?;
-    let ms = io::read_path(&input, None, None)?;
+    let ms = read_set(&input, None, None)?;
     let comps = connected_components(&ms.mappings);
     let mut w = writer(p.val("output"))?;
     writeln!(w, "clique_id\tsize\tmembers")?;
@@ -1198,7 +1200,7 @@ fn cmd_rewire(rest: &[String]) -> Result<i32> {
     )?;
     let input = require_input(&p, "rewire")?;
     let map_file = p.val("mapping_file").context("sssom rewire: --mapping-file is required")?;
-    let ms = io::read_path(Path::new(map_file), None, None)?;
+    let ms = read_set(Path::new(map_file), None, None)?;
     let precedence = p.multi("precedence");
     let in_fmt = p.val("input_format").unwrap_or("turtle");
     let out_fmt = p.val("output_format").unwrap_or("turtle");

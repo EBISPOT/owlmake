@@ -292,7 +292,11 @@ impl<'a> Lines<'a, '_> {
                 if own || !works_on_one {
                     self.chain().opens = None;
                 }
-                let name = if name == "create-species-subset" { "uberon:create-species-subset" } else { name };
+                let name = match name.as_str() {
+                    "create-species-subset" => "uberon:create-species-subset",
+                    "extract-orcids" => "odk:extract-orcids",
+                    name => name,
+                };
                 // The chain says by which catalog it opens its documents.
                 let mut args = args.clone();
                 if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && self.chain().catalog.as_ref() == Some(&w[1])) {
@@ -1062,6 +1066,7 @@ mod tests {
             "robot kgcl:mint -i a.owl --temp-id-prefix http://example.org/T_ --id-range-name bot --id-ranges i.owl -o c.owl",
             "robot upheno:extract-upheno-relations -i a.owl -r U:1 -t U:2 -T t.txt -p U:3 -P p.txt -o c.owl",
             "robot merge -i a.owl uberon:create-species-subset --taxon NCBITaxon:9606 --write-tags-to t.ofn -o c.owl",
+            "robot odk:extract-orcids -i a.owl --orcid-file o.owl --property dc:creator annotate -O http://example.org/o -o c.owl",
             "robot report -i a.owl --fail-on none -o r.tsv",
             "robot diff --left a.owl --right b.owl -o d.txt",
             "robot --add-prefix 'a: http://example.org/a' --prefixes p.json merge -i a.owl annotate -O http://example.org/o",
