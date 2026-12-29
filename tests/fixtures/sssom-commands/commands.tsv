@@ -7,6 +7,7 @@ convert-records	convert records.sssom.tsv
 convert-every-slot	convert every-slot.sssom.tsv
 parse-cells	parse cells.sssom.tsv
 parse-texts	parse texts.sssom.tsv
+parse-metadata	parse labels.sssom.tsv --metadata metadata.yaml -C merged
 sort-told	sort -k true --by-rows yes every-slot.sssom.tsv
 dedupe-confidences	dedupe confidences.sssom.tsv
 dedupe-cells	dedupe cells.sssom.tsv

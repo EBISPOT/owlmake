@@ -64,7 +64,8 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
 
     let mut ms = MappingSet::new();
 
-    // Metadata: embedded header overlaid by an external metadata file.
+    // What the set says of itself comes before what a metadata file says of it, slot by
+    // slot, and so does the namespace it gives a prefix.
     let mut meta_map: serde_yaml::Mapping = serde_yaml::Mapping::new();
     if !header_yaml.trim().is_empty() {
         let v: serde_yaml::Value = serde_yaml::from_str(&header_yaml)
@@ -73,17 +74,30 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
             meta_map = m;
         }
     }
+    let stated: Vec<String> = meta_map.keys().map(super::value_to_cell).collect();
     if let Some(ext) = external_meta {
         let v: serde_yaml::Value =
             serde_yaml::from_str(ext).context("parsing external SSSOM metadata file")?;
         if let serde_yaml::Value::Mapping(m) = v {
             for (k, val) in m {
-                meta_map.insert(k, val);
+                match (meta_map.get_mut(&k), val) {
+                    (None, val) => {
+                        meta_map.insert(k, val);
+                    }
+                    (Some(serde_yaml::Value::Mapping(own)), serde_yaml::Value::Mapping(prefixes)) => {
+                        for (prefix, namespace) in prefixes {
+                            own.entry(prefix).or_insert(namespace);
+                        }
+                    }
+                    (Some(_), _) => {}
+                }
             }
         }
     }
     apply_metadata(&mut ms, meta_map);
-    ms.dates.extend(dates_in(&header_yaml).chain(external_meta.into_iter().flat_map(dates_in)));
+    ms.dates.extend(dates_in(&header_yaml));
+    let of_the_file = external_meta.into_iter().flat_map(dates_in);
+    ms.dates.extend(of_the_file.filter(|slot| !stated.contains(slot)));
 
     // Body: first non-comment line is the column header.
     let mut rows = rows_of(body, sep).into_iter();

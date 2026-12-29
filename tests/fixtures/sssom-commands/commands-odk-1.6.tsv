@@ -13,6 +13,7 @@ convert-header	convert header.sssom.tsv
 convert-records	convert records.sssom.tsv
 convert-every-slot	convert every-slot.sssom.tsv
 parse-texts	parse texts.sssom.tsv
+parse-metadata	parse labels.sssom.tsv --metadata metadata.yaml -C merged
 sort-told	sort -k true --by-rows yes every-slot.sssom.tsv
 invert-to-prefix	invert no-identity.sssom.tsv --subject-prefix X --no-merge-inverted
 invert-by-map	invert no-identity.sssom.tsv --inverse-map inverse.yaml
