@@ -1,0 +1,9 @@
+Makefile
+a.env
+a.log
+b.log
+bb.env
+declared.txt
+out.adds
+out.keeps
+out.txt

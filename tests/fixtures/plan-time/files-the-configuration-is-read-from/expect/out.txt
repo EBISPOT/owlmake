@@ -1,0 +1,5 @@
+a
+b
+one.txt
+Makefile reads 2: Makefile parts/one.mk (one)
+<Makefile> <one.mk>

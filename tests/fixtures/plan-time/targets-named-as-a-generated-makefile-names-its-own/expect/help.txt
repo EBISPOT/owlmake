@@ -1,0 +1,2 @@
+Usage: make TARGET
+* out.txt:	the only file there is to make

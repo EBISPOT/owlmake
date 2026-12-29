@@ -1,0 +1,4 @@
+exit 0
+cp t/a.tsv t/a.owl
+cp t/b.tsv t/b.owl
+cat t/a.owl t/b.owl > out.txt

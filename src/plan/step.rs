@@ -653,10 +653,40 @@ pub struct Capture {
     /// prints: output that is more than blanks fails the build.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub prints_nothing: bool,
+    /// A line the build prints as it starts, in place of a command it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<Message>,
     /// Values of rebuild switches, by the name of each (`MIR: 'false'`): the command runs
     /// in a run under every one of them, and in no other. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub under: std::collections::BTreeMap<String, String>,
+}
+
+/// What a build says as it starts (`$(info …)`). The text may refer to what the captures
+/// before it gave.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Message {
+    /// On standard output.
+    Info(String),
+    /// On standard error, as a warning.
+    Warning(String),
+}
+
+impl Message {
+    pub fn text(&self) -> &String {
+        match self {
+            Message::Info(text) | Message::Warning(text) => text,
+        }
+    }
+
+    /// The message with this text.
+    pub fn saying(&self, text: String) -> Message {
+        match self {
+            Message::Info(_) => Message::Info(text),
+            Message::Warning(_) => Message::Warning(text),
+        }
+    }
 }
 
 /// What a command prints, read as the text of a variable assignment: a `\#` is a `#`, a
@@ -870,7 +900,7 @@ impl Capture {
     /// before it: its command, and those of its choice.
     pub fn texts(&self) -> impl Iterator<Item = &String> {
         let chosen = self.choice().into_iter().flat_map(|choice| [&choice.r#if, &choice.then, &choice.r#else]);
-        std::iter::once(&self.command).chain(chosen)
+        std::iter::once(&self.command).chain(chosen).chain(self.message.iter().map(Message::text))
     }
 
     /// The capture with each of its [`Capture::texts`] as `write` gives it.
@@ -881,11 +911,15 @@ impl Capture {
             }
             None => self.words.clone(),
         };
-        Ok(Capture { command: write(&self.command)?, words, ..self.clone() })
+        let message = self.message.as_ref().map(|message| Ok::<_, anyhow::Error>(message.saying(write(message.text())?)));
+        Ok(Capture { command: write(&self.command)?, words, message: message.transpose()?, ..self.clone() })
     }
 
     /// The capture as a message names it.
     pub fn shown(&self) -> String {
+        if let Some(message) = &self.message {
+            return message.text().clone();
+        }
         if self.words.is_empty() {
             return self.command.clone();
         }
