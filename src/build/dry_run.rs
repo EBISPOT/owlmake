@@ -233,13 +233,6 @@ fn made_by_the_same_recipe<'a>(repo: &'a Repo, a: &'a ArtefactPlan) -> Vec<&'a s
         .collect()
 }
 
-/// The makes a line that a shell runs starts, as the line gives them.
-fn makes_in(line: &str) -> Vec<String> {
-    use crate::odk::robot::{is_make, programs_of};
-    let makes = programs_of(line).into_iter().filter(|(program, _)| is_make(program));
-    makes.map(|(_, args)| args.join(" ")).collect()
-}
-
 /// Whether `step` is a make that a run which carries out nothing starts all the same, to say
 /// what it would do in its turn.
 fn is_a_make_started_here(step: &Step) -> bool {
@@ -250,8 +243,8 @@ fn is_a_make_started_here(step: &Step) -> bool {
 fn starts_a_make(step: &Step) -> bool {
     match step {
         Step::OwlmakeCli { .. } => is_a_make_started_here(step),
-        Step::Shell { command, .. } => !makes_in(command).is_empty(),
-        Step::OrElse { steps, command, .. } => steps.iter().any(starts_a_make) || !makes_in(command).is_empty(),
+        Step::Shell { command, not_started_in_dry_run, .. } => !not_started_in_dry_run && !crate::odk::robot::makes_in(command).is_empty(),
+        Step::OrElse { steps, command, .. } => steps.iter().any(starts_a_make) || !crate::odk::robot::makes_in(command).is_empty(),
         Step::MayFail(steps) => steps.iter().any(starts_a_make),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(starts_a_make),
         _ => false,
@@ -269,7 +262,7 @@ fn start_its_makes(repo: &Repo, step: &Step) -> Result<()> {
         return Ok(());
     }
     let not_started = |line: &str| {
-        for make in makes_in(line) {
+        for make in crate::odk::robot::makes_in(line) {
             status!(
                 "make: what `make {make}` would do is not printed: it is part of a line a shell runs, and this run \
                  runs none"
@@ -278,8 +271,10 @@ fn start_its_makes(repo: &Repo, step: &Step) -> Result<()> {
     };
     match step {
         Step::OwlmakeCli { .. } => run_shell_step(repo, step),
-        Step::Shell { command, .. } => {
-            not_started(command);
+        Step::Shell { command, not_started_in_dry_run, .. } => {
+            if !not_started_in_dry_run {
+                not_started(command);
+            }
             Ok(())
         }
         // A failure that is not the recipe's is said on standard error, and no more

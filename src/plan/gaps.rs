@@ -84,7 +84,7 @@ pub(crate) fn may_write(step: &Step, file: &str) -> bool {
                 || steps.iter().any(|s| may_write(s, file))
                 || may_write(&crate::odk::robot::answering_step(command), file)
         }
-        Step::Shell { command, requires } if !requires.is_empty() || runs_a_script(command) => true,
+        Step::Shell { command, requires, .. } if !requires.is_empty() || runs_a_script(command) => true,
         // A copy into a folder leaves a file of its source's name there.
         Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. })
             if dst == "." || file.strip_prefix(dst.trim_end_matches('/')).is_some_and(|f| f.starts_with('/')) =>

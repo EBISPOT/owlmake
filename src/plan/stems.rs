@@ -1180,7 +1180,7 @@ mod tests {
     fn target(name: &str, needs: &[&str], command: &str) -> ArtefactPlan {
         let mut t = crate::spec::ArtefactSpec::named(name).into_plan();
         t.needs = needs.iter().map(|n| n.to_string()).collect();
-        t.steps = vec![Step::Shell { command: command.to_string(), requires: Vec::new() }];
+        t.steps = vec![Step::Shell { command: command.to_string(), requires: Vec::new(), not_started_in_dry_run: false }];
         t
     }
 
@@ -1546,7 +1546,7 @@ mod tests {
             vec![target("{stem}.res", &["{stem}.one"], "one {stem}"), target("{stem}.res", &["{stem}.two"], "two {stem}")];
         // The recipe of the first names every prerequisite it has.
         let mut stated = made_for(&patterns[0], &stem("", "a")).unwrap().joined_to(&own);
-        stated.steps = vec![Step::Shell { command: "one a.one extra".into(), requires: Vec::new() }];
+        stated.steps = vec![Step::Shell { command: "one a.one extra".into(), requires: Vec::new(), not_started_in_dry_run: false }];
         let chosen = |stated: &ArtefactPlan, files: &[&str]| {
             let dir = empty_dir("beside");
             files.iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());

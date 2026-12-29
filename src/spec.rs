@@ -2178,6 +2178,10 @@ pub enum StepSpec {
         /// tool it knows. They must be present in the build environment.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
+        /// The line starts a make that a run which only says what it would do (`om make -n`)
+        /// has no more to say of: it names it as plain `make`, not as `$(MAKE)`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        not_started_in_dry_run: bool,
     },
     /// A list of commands and what runs in its place where it fails — a
     /// recipe's `LIST || command`. The `steps` of the list run in order, and the
@@ -2193,7 +2197,14 @@ pub enum StepSpec {
     /// or a `cmd` a `;` ends with more of the line to come — as the steps it is
     /// made of. They run in order, and the first that fails ends the command. See
     /// [`crate::plan::step::Step::MayFail`].
-    MayFail { steps: Vec<StepSpec> },
+    ///
+    /// `marked` says that the line is one the recipe marks so (`-cmd`): `om make -n` says it
+    /// without the `|| true` it says any other with.
+    MayFail {
+        steps: Vec<StepSpec>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        marked: bool,
+    },
     /// The bundled jq engine (`owlmake jq`) with its argument tokens.
     Jq { args: Vec<String> },
     /// The bundled SSSOM CLI (`owlmake sssom`) with its argument tokens
@@ -4254,7 +4265,9 @@ impl StepSpec {
             // An Op or a Partial both serialize by their operation; partial-ness
             // (the coverage gaps) is re-derived on load from the op's options.
             Step::Op(op) | Step::Partial { op, .. } => Self::from_op(op),
-            Step::MayFail(cmd) => StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect() },
+            Step::MayFail(cmd) => {
+                StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect(), marked: cmd.marked }
+            }
             Step::Boundary { input, catalog } => StepSpec::Boundary {
                 input: match catalog.clone() {
                     Some(catalog) => Some(InvocationInput::ByCatalog { file: input.clone(), catalog }),
@@ -4264,10 +4277,12 @@ impl StepSpec {
             Step::NextLine => StepSpec::NextLine,
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
-            Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![] },
-            Step::Shell { command, requires } => {
-                StepSpec::Shell { command: command.clone(), requires: requires.clone() }
-            }
+            Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![], not_started_in_dry_run: false },
+            Step::Shell { command, requires, not_started_in_dry_run } => StepSpec::Shell {
+                command: command.clone(),
+                requires: requires.clone(),
+                not_started_in_dry_run: *not_started_in_dry_run,
+            },
             Step::OrElse { steps, command, requires } => StepSpec::OrElse {
                 steps: steps.iter().map(StepSpec::from_step).collect(),
                 command: command.clone(),
@@ -5007,11 +5022,17 @@ impl StepSpec {
             StepSpec::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
                 Step::Op(Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner })
             }
-            StepSpec::Shell { command, requires } => Step::Shell { command, requires },
+            StepSpec::Shell { command, requires, not_started_in_dry_run } => {
+                Step::Shell { command, requires, not_started_in_dry_run }
+            }
             StepSpec::OrElse { steps, command, requires } => {
                 Step::OrElse { steps: steps.into_iter().map(StepSpec::into_step).collect(), command, requires }
             }
-            StepSpec::MayFail { steps } => Step::MayFail(steps.into_iter().map(StepSpec::into_step).collect()),
+            StepSpec::MayFail { steps, marked } => {
+                let mut steps: step::Tolerated = steps.into_iter().map(StepSpec::into_step).collect::<Vec<_>>().into();
+                steps.marked = marked;
+                Step::MayFail(steps)
+            }
             StepSpec::Jq { args } => Step::Jq(args),
             StepSpec::Sssom { args } => Step::Sssom(args),
             StepSpec::CopyFile { src, dst, recursive, relative, rsync } => {

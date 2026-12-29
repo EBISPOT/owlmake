@@ -291,6 +291,7 @@ fn parse_configuration_under(
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
+    make.hold_what_is_assigned_after_a_rule_needs_it();
     Ok(make)
 }
 
@@ -540,6 +541,7 @@ fn configuration_under(
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
+    make.hold_what_is_assigned_after_a_rule_needs_it();
     Ok(make)
 }
 

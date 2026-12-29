@@ -275,9 +275,6 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&switches))?,
         ))
     };
-    // One a rule needs a file by is no run's alone to name where the configuration goes on
-    // to give it a value of its own.
-    make.hold_what_is_assigned_after_a_rule_needs_it();
     let first = make.parameters();
     let stops = stops::Stops::of(repo, plan)?;
     'cases: loop {
@@ -286,7 +283,6 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         for name in make.all_replaced_by_command_line().iter().filter(|name| make.holds_to_its_default(name)) {
             make.leave_to_the_configuration(name, first.get(name));
         }
-        make.hold_what_is_assigned_after_a_rule_needs_it();
         let tested = make.tested_parameters();
         if tested.is_empty() {
             break;
@@ -1208,7 +1204,7 @@ fn makes_of<'a>(steps: &'a [Step], mut capture: Option<&'a [Capture]>, out: &mut
                 makes_of(then_steps, capture, out);
                 makes_of(else_steps, capture, out);
             }
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => makes_of(steps, capture, out),
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => makes_of(steps, capture, out),
             _ => {}
         }
     }
@@ -2653,7 +2649,7 @@ fn read_own_catalog(plan: &mut Plan) {
                 read(else_steps, names_own, is_own);
                 true
             }
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => {
                 read(steps, names_own, is_own);
                 true
             }
@@ -3393,7 +3389,7 @@ fn plan_rule_alone(
         if stdout_file.is_none() && !as_lines {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
-        let mut line_steps = if shell_line { vec![robot::whole_line(&expanded)] } else { read };
+        let mut line_steps = if shell_line { vec![super::makefile::whole_line(line, &expanded)] } else { read };
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -7554,7 +7550,7 @@ fn works_on_an_ontology(step: &Step) -> bool {
     match step {
         Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
         Step::OwlmakeCli { name, .. } => crate::build::takes_an_ontology(name),
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_an_ontology),
         _ => false,
     }
@@ -7567,7 +7563,7 @@ fn open_the_first_listed(steps: &mut [Step], target: &str) {
     for step in steps {
         match step {
             Step::Boundary { input: Some(file), .. } => *file = first_prerequisite(file, target),
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => open_the_first_listed(steps, target),
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => open_the_first_listed(steps, target),
             Step::Branch { then_steps, else_steps, .. } => {
                 open_the_first_listed(then_steps, target);
                 open_the_first_listed(else_steps, target);
@@ -7582,7 +7578,7 @@ fn open_the_first_listed(steps: &mut [Step], target: &str) {
 fn first_opened(step: &Step) -> Option<&str> {
     match step {
         Step::Boundary { input, .. } => input.as_deref(),
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().find_map(first_opened),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().find_map(first_opened),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).find_map(first_opened),
         _ => None,
     }
@@ -7598,7 +7594,7 @@ fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
         Some(Step::Boundary { input: Some(_), catalog: None }) => {
             steps.remove(0);
         }
-        Some(Step::MayFail(list) | Step::OrElse { steps: list, .. }) => {
+        Some(Step::MayFail(crate::plan::step::Tolerated { steps: list, .. }) | Step::OrElse { steps: list, .. }) => {
             *list = on_the_engines_ontology(std::mem::take(list));
         }
         _ => {}
@@ -7626,7 +7622,7 @@ fn opening_its_own_files(steps: Vec<Step>, line: &str, robot_prefix: &str) -> Ve
     fn open(steps: &mut Vec<Step>, input: String) {
         let Some(at) = steps.iter().position(works_on_an_ontology) else { return };
         match &mut steps[at] {
-            Step::MayFail(list) | Step::OrElse { steps: list, .. } => open(list, input),
+            Step::MayFail(crate::plan::step::Tolerated { steps: list, .. }) | Step::OrElse { steps: list, .. } => open(list, input),
             _ => steps.insert(at, Step::Boundary { input: Some(input), catalog: None }),
         }
     }
@@ -7703,12 +7699,12 @@ fn drop_inert(steps: &mut Vec<Step>) {
                 drop_inert(then_steps);
                 drop_inert(else_steps);
             }
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => drop_inert(steps),
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => drop_inert(steps),
             _ => {}
         }
     }
     // What answers for a list with nothing in it to fail never runs.
-    steps.retain(|s| !matches!(s, Step::MayFail(steps) | Step::OrElse { steps, .. } if steps.is_empty()));
+    steps.retain(|s| !matches!(s, Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } if steps.is_empty()));
 }
 
 /// Replace every branch whose condition is already decided by the body that will
@@ -7735,7 +7731,7 @@ fn fold_static_branches(steps: Vec<Step>) -> Vec<Step> {
             Step::OrElse { steps, command, requires } => {
                 out.push(Step::OrElse { steps: fold_static_branches(steps), command, requires });
             }
-            Step::MayFail(steps) => out.push(Step::MayFail(fold_static_branches(steps))),
+            Step::MayFail(steps) => out.push(Step::MayFail(steps.with(fold_static_branches(steps.to_vec())))),
             s => out.push(s),
         }
     }
@@ -7768,7 +7764,7 @@ fn where_tables_are_listed(steps: Vec<Step>) -> Vec<Step> {
                     None => out.push(Step::Branch { condition: Condition::Shell(raw), then_steps, else_steps }),
                 }
             }
-            Step::MayFail(steps) => out.push(Step::MayFail(where_tables_are_listed(steps))),
+            Step::MayFail(steps) => out.push(Step::MayFail(steps.with(where_tables_are_listed(steps.to_vec())))),
             step => out.push(step),
         }
     }
@@ -7958,7 +7954,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             }
             make.name_the_files_read(&mut parked, &line_steps, &steps, false);
             if parked.runs_backticks() && parked.backticks_only_read() {
-                line_steps = vec![robot::whole_line(&parked.line)];
+                line_steps = vec![super::makefile::whole_line(line, &parked.line)];
             } else if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
                     "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \
@@ -8288,7 +8284,7 @@ fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
         Step::Boundary { .. } => Some(true),
         Step::Branch { .. } if works_on_an_ontology(step) => Some(true),
         Step::Op(_) | Step::Partial { .. } => Some(false),
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => opens_its_input(steps),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => opens_its_input(steps),
         _ => None,
     })
 }
@@ -8401,7 +8397,7 @@ fn changes_model(step: &Step) -> bool {
         }
         Step::Boundary { .. } => true,
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(changes_model),
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(changes_model),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().any(changes_model),
         _ => false,
     }
 }

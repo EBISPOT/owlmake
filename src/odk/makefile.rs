@@ -1022,8 +1022,10 @@ pub struct MakeModel {
     /// ([`crate::plan::Parameter::computed`]). Shared as `tests` is.
     computed: Shared<std::collections::BTreeSet<String>>,
     /// The parameters a run may name a file by that a rule needs
-    /// ([`MakeModel::named_by_a_run`]). Shared as `tests` is.
-    named_in_needs: Shared<std::collections::BTreeSet<String>>,
+    /// ([`MakeModel::named_by_a_run`]).
+    named_in_needs: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// Those of the resolution this one is another of, which names no file by any other.
+    named_in_needs_there: Option<std::collections::BTreeSet<String>>,
     /// The files that are named so, each as a plan states it.
     files_needed: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The variables the configuration gives a value of its own that no plan tells a run
@@ -1137,6 +1139,16 @@ fn is_run_in_a_dry_run(line: &str, expanded: &str) -> bool {
         line[..line.len() - command.len()].contains('+')
     };
     line.contains("$(MAKE)") || line.contains("${MAKE}") || opens_with_a_plus(line) || opens_with_a_plus(expanded)
+}
+
+/// The step that hands the recipe line written `line`, which comes to `expanded`, to its shell
+/// whole.
+pub(super) fn whole_line(line: &str, expanded: &str) -> Step {
+    let mut step = super::robot::whole_line(expanded);
+    if !is_run_in_a_dry_run(line, expanded) {
+        step.not_started_in_a_dry_run();
+    }
+    step
 }
 
 /// The variables recipes have to do with, by name, each with the targets whose
@@ -1675,7 +1687,7 @@ impl MakeModel {
         if let Some(first) = under.first {
             m.ending_blanks = first.ending_blanks.share();
             (m.defaults, m.computed, m.untold) = (first.defaults.share(), first.computed.share(), first.untold.share());
-            m.named_in_needs = first.named_in_needs.share();
+            m.named_in_needs_there = Some(first.named_in_needs.borrow().clone());
             m.holdings = first.holdings.share();
             m.replaced_by_command_line = first.replaced_by_command_line.share();
         }
@@ -9856,7 +9868,7 @@ mod tests {
     fn written(m: &MakeModel, text: &str) -> (String, Vec<String>) {
         let parked = park(&m.expand_with(text, &Autos::default()), "t", Listed::Words);
         let mut captures = Captures::default();
-        let line = Step::Shell { command: parked.line.clone(), requires: Vec::new() };
+        let line = Step::Shell { command: parked.line.clone(), requires: Vec::new(), not_started_in_dry_run: false };
         let steps = m.carry("t", &[line], &parked, &mut captures).unwrap();
         let [Step::Shell { command, .. }] = steps.as_slice() else { panic!("{steps:?}") };
         (command.clone(), captures.commands.iter().map(|c| c.command.clone()).collect())
@@ -9935,7 +9947,7 @@ mod tests {
             "t",
             Listed::Words,
         );
-        m.carry("t", &[Step::Shell { command: parked.line.clone(), requires: none.clone() }], &parked, &mut captures)
+        m.carry("t", &[Step::Shell { command: parked.line.clone(), requires: none.clone(), not_started_in_dry_run: false }], &parked, &mut captures)
             .unwrap();
         assert_eq!(captures.commands[0].requires, ["git"]);
 

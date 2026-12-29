@@ -77,16 +77,20 @@ impl MakeModel {
             && !matches!(name, CURDIR | crate::plan::LAUNCHER | crate::plan::MAKELEVEL | "MAKE" | "SHELL")
             && !self.overriding.contains(name)
             && !self.private.contains(name)
+            && self.named_in_needs_there.as_ref().is_none_or(|there| there.contains(name))
             && !self.run_switches.contains_key(name)
             && !self.replaced_by_command_line(name)
             && !self.holds_to_its_default(name)
     }
 
     /// Hold to its default each parameter a run would name a file by, above the line where the
-    /// configuration assigns the variable: a command line gives the value of both.
+    /// configuration assigns the variable: a command line gives the value of both. Asked once
+    /// every line is read.
     pub(in crate::odk) fn hold_what_is_assigned_after_a_rule_needs_it(&self) {
-        let named = self.named_in_needs.borrow().clone();
-        named.iter().filter(|name| self.assigns(name) && !self.holds_to_its_default(name)).for_each(|name| self.fix_parameter(name));
+        let named = self.named_in_needs.take();
+        let (assigned, named): (Vec<String>, Vec<String>) = named.into_iter().partition(|name| self.assigns(name));
+        self.named_in_needs.borrow_mut().extend(named);
+        assigned.iter().for_each(|name| self.fix_parameter(name));
     }
 
     /// Whether this resolution is of a run that names the parameter `name`.
