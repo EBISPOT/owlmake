@@ -1,0 +1,11 @@
+exit 0
+echo mid >> log.txt
+cp one.a mid.txt
+cat mid.txt log.txt > out.txt
+cp one.a one.h
+cp one.h one.g
+cp one.g one.d
+cp two.a two.h
+cp two.h two.g
+cp two.g two.d
+rm two.g one.g

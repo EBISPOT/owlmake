@@ -222,6 +222,12 @@ then refers to those of them a run gives a value (`default: 'v{version}'`,
 the text of the others. One whose value holds what a command prints, the names of files,
 the target or a switch stays a variable the plan is written under.
 
+A line may give a target a default (`x.txt: V ?= own`). It counts only where the variable
+has no value where the line stands, from the run's environment or a line above. Where what
+the environment gives would reach a recipe otherwise than a plan states, the parameter says
+so (`held_in_environment`), and a run whose environment gives the variable is refused by
+name.
+
 A variable the configuration marks `export` is in the environment of every
 process a step starts, as the run's assignments are, and names the proxy a
 download goes through. The plan states each with its value (`exported`): one made
@@ -256,6 +262,13 @@ interrupted takes the file it was making with it, in every build. A recipe that 
 does where the configuration has `.DELETE_ON_ERROR`, which the plan states
 (`delete_on_error`). Neither touches a file the recipe had not changed, or one of a
 target the plan lists as `precious`: the names and patterns of `.PRECIOUS`.
+
+A file a rule makes only on the way to others is removed once the build is done, unless a
+line keeps it: `.PRECIOUS`, `.SECONDARY`, or its name among a rule's targets or
+prerequisites. The plan states the ones removed (`transient_targets`). Where such a line
+stands inside a conditional on a switch, it states too what a run under the other value
+keeps or removes (`transient_target_cases`). A missing one is made after everything else its
+target needs, and only where the target is made.
 
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
@@ -393,6 +406,12 @@ assignment once, when the build starts. So does a line that is a command alone
 under the values of the switches whose conditionals it stands in (`under`). The
 plan records the COMMAND — a `capture` step of the target, or the plan's
 `captures` — and never what it printed on the day the plan was written.
+A `$(info …)` or `$(warning …)` line that holds a command is one of the plan's
+`captures` as well: its text is a `message`, printed as the build starts.
+
+`$(MAKEFILE_LIST)` is the files read so far, by name. A recipe may print the names or
+take their folder. One that opens a file of them fails its own target by name, since a
+build from the plan alone has none.
 
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files
@@ -548,7 +567,8 @@ Not any of these, each of which has been proposed and turned down:
   targets, compacting argument lists. It makes a file that should not exist
   smaller. (The planner does record what a recipe's tail DOES rather than how it
   staged it, and drops a generated file's self-management targets; that is so
-  the oracle below can compare exactly, not to save lines.)
+  the oracle below can compare exactly, not to save lines. A `help` or
+  `config_check` that the repository wrote itself is a target like any other.)
 - **A repository's own rules kept as rules** — targets, prerequisites and recipe
   lines with `$(VAR)` references, in the file. It handles a variable append
   without effort and commits the generated file's language for good. Measured

@@ -300,6 +300,10 @@ pub struct OwlmakeSpec {
     /// the chain that needed it is done. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transient_targets: Vec<String>,
+    /// Which of those paths a run under other values of the switches keeps, and which
+    /// others it does not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transient_target_cases: Vec<TransientCaseSpec>,
     /// A recipe that fails takes the file it was making with it. Without this the file
     /// stays as the recipe left it, and a later run may take it for made.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -785,9 +789,12 @@ pub struct ArtefactSpec {
     /// make one of them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
-    /// Of a pattern target (`{stem}`): the others that its recipe makes with it, where one
-    /// rule is for several (`%.g %.h: %.a`). A run that makes one of them on the way to
-    /// another target has made them all, and keeps those it does not ask for first.
+    /// The others that its recipe makes with it. Of a pattern target (`{stem}`), where one
+    /// rule is for several (`%.g %.h: %.a`): a run that makes one of them on the way to
+    /// another target has made them all, and keeps those it does not ask for first. Of any
+    /// other target, where one run of a recipe makes several files and its steps name the
+    /// one that is asked for (`a.txt b.txt &: c.txt` with `$@`): each is stated with the
+    /// steps that make it, and a run takes those of the first it comes to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub made_with: Vec<String>,
     /// The variables this target's steps are written under a value of its own for,
@@ -1295,6 +1302,42 @@ impl GoalCaseSpec {
     fn into_case(self) -> crate::plan::GoalCase {
         let Self { group, value, groups, assigned, given, targets } = self;
         crate::plan::GoalCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), targets }
+    }
+}
+
+/// What a run under other values of the switches does otherwise with the files it makes on
+/// its way to something else. See [`crate::plan::TransientCase`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TransientCaseSpec {
+    /// The rebuild group whose switch this is of, as `when` spells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value of that group's switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// Where this is of the values of several switches together, each with its group's
+    /// name, in place of `group` and `value`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
+    /// The paths such a run does not keep.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<String>,
+    /// The paths of `transient_targets` that it keeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
+}
+
+impl TransientCaseSpec {
+    fn from_case(case: &crate::plan::TransientCase) -> TransientCaseSpec {
+        let Selects { group, value, groups, .. } = Selects::of(&case.of);
+        TransientCaseSpec { group, value, groups, targets: case.targets.clone(), kept: case.kept.clone() }
+    }
+
+    fn into_case(self) -> crate::plan::TransientCase {
+        let Self { group, value, groups, targets, kept } = self;
+        let of = Selects { group, value, groups, assigned: Default::default(), given: Vec::new() }.into_branch_of();
+        crate::plan::TransientCase { of, targets, kept }
     }
 }
 
@@ -2388,6 +2431,7 @@ impl OwlmakeSpec {
             stops: plan.stops.iter().map(StopSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
+            transient_target_cases: plan.transient_target_cases.iter().map(TransientCaseSpec::from_case).collect(),
             delete_on_error: plan.delete_on_error,
             precious: plan.precious.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
@@ -2529,6 +2573,7 @@ impl OwlmakeSpec {
             stops: self.stops.into_iter().map(StopSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
+            transient_target_cases: self.transient_target_cases.into_iter().map(TransientCaseSpec::into_case).collect(),
             delete_on_error: self.delete_on_error,
             precious: self.precious,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
@@ -2665,6 +2710,10 @@ impl OwlmakeSpec {
         plan.run_options.sort();
         plan.run_options.dedup();
         join(&mut plan.transient_targets, &self.transient_targets);
+        if !self.transient_target_cases.is_empty() {
+            plan.transient_target_cases =
+                self.transient_target_cases.iter().cloned().map(TransientCaseSpec::into_case).collect();
+        }
         join(&mut plan.precious, &self.precious);
         plan.delete_on_error |= self.delete_on_error;
         for c in &self.captures {
@@ -2952,6 +3001,7 @@ impl Bound<'_> {
             Ok(match exported.clone() {
                 Exported::Text(value) => Exported::Text((self.line)(&value)?),
                 Exported::Withheld(withheld) => Exported::Withheld(withheld),
+                Exported::Given { command_line_only } => Exported::Given { command_line_only },
                 Exported::Made { value, commands, overrides, replaces } => {
                     Exported::Made { value: (self.line)(&value)?, commands, overrides, replaces }
                 }
@@ -3295,7 +3345,7 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         use crate::plan::Exported;
         match exported {
             Exported::Text(value) => *value = line(value)?,
-            Exported::Withheld(_) => {}
+            Exported::Withheld(_) | Exported::Given { .. } => {}
             Exported::Made { value, commands, .. } => {
                 *value = line(value)?;
                 commands.iter_mut().try_for_each(|c| c.rewritten(&line).map(|written| *c = written))?;
@@ -3492,6 +3542,9 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     }
     // What is exported under the value this run gives a switch.
     plan.take_exports_of_switches(&on);
+    // Which files it makes on its way to something else and does not keep.
+    let cases = std::mem::take(&mut plan.transient_target_cases);
+    crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
     // And what runs as the build starts.
     plan.captures.retain(|(_, capture)| capture.under.iter().all(|(flag, value)| on(flag) == crate::plan::is_on(value)));
     // What a bare build makes under the value this run gives a switch.
@@ -3551,6 +3604,16 @@ pub fn bind_cases(
     if let Some(goal) = goal {
         plan.default_targets = goal.targets;
     }
+    // A target there is no rule for under these cases is stated for the others, and here is
+    // a name like any other the plan does not state: a pattern target may make it.
+    let fits = |target: &str| {
+        use crate::plan::stems::{Stem, STEM};
+        plan.pattern_targets.iter().any(|p| p.only_for.is_none() && Stem::of(&p.target, STEM, target).is_some())
+    };
+    let left: Vec<bool> =
+        plan.prerequisites.iter().map(|a| a.missing_rule && a.branches.is_empty() && fits(&a.target)).collect();
+    let mut left = left.into_iter();
+    plan.prerequisites.retain(|_| left.next() != Some(true));
     plan
 }
 
@@ -3726,7 +3789,7 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 14] = [
+const DATA_FIELDS: [&str; 16] = [
     "environment",
     "exported",
     "value",
@@ -3742,6 +3805,9 @@ const DATA_FIELDS: [&str; 14] = [
     "if",
     "then",
     "else",
+    // What a build says as it starts.
+    "info",
+    "warning",
 ];
 
 /// The step fields that hold a name the plan states: a path, a term, a format,
@@ -5751,13 +5817,23 @@ impl OwlmakeSpec {
                 );
             }
             let with = t.made_with.iter().chain(t.branches.iter().flat_map(|b| &b.made_with));
-            for name in with.chain((!t.made_with.is_empty()).then_some(&t.target)) {
-                if !crate::plan::stems::holds_stem(name) {
+            for name in with {
+                use crate::plan::stems::{holds_stem, STEM};
+                if holds_stem(name) != holds_stem(&t.target) {
+                    let what = |name: &str| if holds_stem(name) { "a pattern target" } else { "a target of one name" };
                     bail!(
-                        "target `{}` has `{name}` for one of the pattern targets a recipe makes together \
-                         (`made_with`), and it is a target of one name: no `{}` stands in it",
+                        "target `{}` is {} and has `{name}`, {}, for one a recipe makes with it (`made_with`): a \
+                         `{STEM}` stands in the names of all of them or of none",
                         t.target,
-                        crate::plan::stems::STEM
+                        what(&t.target),
+                        what(name),
+                    );
+                }
+                if !holds_stem(name) && !self.targets.iter().any(|other| other.target == *name) {
+                    bail!(
+                        "target `{}` has `{name}` for one a recipe makes with it (`made_with`), and this file states \
+                         no target of that name: each is stated with the steps that make it",
+                        t.target
                     );
                 }
             }
@@ -6073,6 +6149,9 @@ impl OwlmakeSpec {
         }
         if mine.exported_cases != base.exported_cases {
             self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
+        }
+        if mine.transient_target_cases != base.transient_target_cases {
+            self.transient_target_cases = mine.transient_target_cases.iter().map(TransientCaseSpec::from_case).collect();
         }
         if mine.switch_variables != base.switch_variables {
             self.switch_variables = mine.switch_variables.iter().map(SwitchVariablesSpec::from_case).collect();
@@ -6489,6 +6568,7 @@ mod tests {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            message: None,
             under: Default::default(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
@@ -7035,6 +7115,7 @@ imports:
             stops: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
+            transient_target_cases: vec![],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
@@ -8050,6 +8131,14 @@ mod format_floor_tests {
         // `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
         //
+        // A capture may be a line the build prints as it starts (`message`), the files a
+        // build makes on the way to others and keeps may be others under a value of a switch
+        // (`transient_target_cases`), and a target of one name may be made with others by one
+        // run of a recipe (`made_with`). An older build refuses the first two keys, and the
+        // third where the name is no pattern target's, so the floor stays. So it does for an
+        // exported variable that a process has only from a command line (`command_line_only`),
+        // and for a parameter no environment gives a value (`held_in_environment`).
+        //
         // A parameter may say what its default is under values a recipe of the build gives
         // other variables (`defaults_given`). A parameter takes no key an older build does not
         // know, so that build refuses the file. Its default may refer to other parameters
@@ -8100,7 +8189,7 @@ mod format_floor_tests {
         // does with the file it writes itself, which says nothing of the second. As for
         // `netrc`, the floor stays, and the release that ships it is the version to raise it
         // to.
-        const PLAN_SCHEMA_DIGEST: &str = "c8968996589a015f";
+        const PLAN_SCHEMA_DIGEST: &str = "2d028cf6c106a67a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8315,6 +8404,11 @@ mod round_trip_tests {
             ],
             phony: vec!["qc".into()],
             transient_targets: vec![],
+            transient_target_cases: vec![crate::plan::TransientCase {
+                of: crate::plan::BranchOf::switch("MIR", "false"),
+                targets: vec!["a.mid".into()],
+                kept: vec!["{stem}.mid".into()],
+            }],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
@@ -8324,6 +8418,7 @@ mod round_trip_tests {
                     default: "false".into(),
                     no_pattern: true,
                     command_line_only: true,
+                    held_in_environment: true,
                     defaults_given: vec![crate::plan::DefaultGiven {
                         assigned: [("TSV".to_string(), "data.tsv".to_string())].into(),
                         default: "{param:SLOW} true".into(),
@@ -8386,6 +8481,7 @@ mod round_trip_tests {
                             word: false,
                             single_quoted: true,
                             prints_nothing: true,
+                            message: Some(crate::plan::step::Message::Warning("{capture:1} lines".into())),
                             under: [("MIR".to_string(), "false".to_string())].into(),
                         }],
                         overrides: true,
@@ -8397,6 +8493,7 @@ mod round_trip_tests {
                     Exported::Made { value: "mine".into(), commands: vec![], overrides: false, replaces: true },
                 ),
                 ("SECRET".to_string(), Exported::Withheld(crate::plan::Withheld)),
+                ("TOLD".to_string(), Exported::Given { command_line_only: true }),
             ]
             .into_iter()
             .collect(),
@@ -8544,6 +8641,7 @@ mod round_trip_tests {
             assert_eq!(was.needs, is.needs, "what a branch needs changed");
         }
         assert_eq!(back.default_target_cases, plan.default_target_cases, "default_target_cases was dropped");
+        assert_eq!(back.transient_target_cases, plan.transient_target_cases, "transient_target_cases was dropped");
         assert_eq!(back.stops, plan.stops, "stops was dropped: a run the build stops would build");
         assert_eq!(
             back.gating_flags, plan.gating_flags,
@@ -8834,6 +8932,7 @@ mod round_trip_tests {
             stops: vec![],
             phony: vec![],
             transient_targets: vec![],
+            transient_target_cases: vec![],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],

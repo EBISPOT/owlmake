@@ -98,9 +98,12 @@ impl MakeModel {
                 bail!("`{line}`: the files the build configuration includes include one another without end");
             }
             self.reading.push(name.clone());
+            if active {
+                self.reads_a_build_file(&name);
+            }
             let half = super::half_of(within);
             let around = CondFrame { active, taken: true, flags: flags.clone(), at_its_last_half: true, half };
-            let balanced = self.ingest_within(&text, Some(around))?;
+            let balanced = self.reading_text(&text, |make| make.ingest_within(&text, Some(around)))?;
             self.reading.pop();
             if !balanced && active {
                 self.refuse(format!(
@@ -118,6 +121,7 @@ impl MakeModel {
     fn files_included(&self, line: &str, names: &str) -> Vec<String> {
         let why = || Structural::included(line);
         let read = self.read_as(true, || self.expand_inner(names, &Autos::default(), 0));
+        let read = build_files::as_plain_names(&read);
         let mut text = String::new();
         for piece in pieces(&read) {
             match piece {

@@ -111,10 +111,14 @@ pub(super) fn state_single_names(
 /// Whether a target planned by the rule for its name and one `made` by a pattern target
 /// are the same, whichever list a name either needs is read in.
 fn made_alike(planned: &ArtefactPlan, made: &ArtefactPlan) -> bool {
-    let input = |a: &ArtefactPlan| a.input.as_deref().map(in_any_list);
-    let needing =
-        |a: &ArtefactPlan| ArtefactPlan { needs: a.needs.iter().map(|n| in_any_list(n)).collect(), ..a.clone() };
-    input(planned) == input(made) && built_alike(&needing(planned), &needing(made))
+    let each = |needs: &[String]| needs.iter().map(|need| in_any_list(need)).collect();
+    let needing = |a: &ArtefactPlan| ArtefactPlan {
+        input: a.input.as_deref().map(in_any_list),
+        needs: each(&a.needs),
+        order_only: each(&a.order_only),
+        ..a.clone()
+    };
+    built_alike(&needing(planned), &needing(made))
 }
 
 /// What a pattern target is for: the names of a shape, or one of them.
