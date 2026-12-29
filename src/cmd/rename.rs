@@ -281,6 +281,8 @@ struct Renamer {
     rewritten: BTreeSet<usize>,
     build: Build<RcStr>,
     order: crate::io::natural_order::NaturalOrder,
+    /// [`Model::stated_order`], each entry that of the axiom as it is renamed.
+    stated_order: crate::io::stated_order::StatedOrder,
 }
 
 impl Renamer {
@@ -295,6 +297,7 @@ impl Renamer {
             rewritten: BTreeSet::new(),
             build: Build::new(),
             order: model.natural_order(),
+            stated_order: std::mem::take(&mut model.stated_order),
         };
         for ac in ont.into_iter() {
             match ac.component {
@@ -365,10 +368,14 @@ impl Renamer {
         for slot in slots {
             let Some(mut ac) = self.slots[slot].take() else { continue };
             self.index(slot, &ac, false);
+            let place = self.stated_order.take(&ac);
             replace_iris(&mut ac, &rename, &self.build);
             if let Component::Rule(rule) = &mut ac.component {
                 crate::owlapi_hash::rehash_atoms(&mut rule.body, self.order);
                 crate::owlapi_hash::rehash_atoms(&mut rule.head, self.order);
+            }
+            if let Some(place) = place {
+                self.stated_order.put(&ac, place);
             }
             self.index(slot, &ac, true);
             self.slots[slot] = Some(ac);
@@ -434,6 +441,7 @@ impl Renamer {
         for ac in self.fixed.into_iter().chain(self.slots.into_iter().flatten()) {
             model.ont.insert(ac);
         }
+        model.stated_order = self.stated_order;
         let renamed: HashMap<String, String> = self.made.into_iter().filter(|(old, new)| old != new).collect();
         separate_rewritten(model, &renamed, &rewritten);
     }

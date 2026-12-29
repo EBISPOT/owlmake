@@ -1,0 +1,82 @@
+Prefix(:=<http://example.org/twins#>)
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/twins>
+
+Declaration(Class(ex:A1))
+Declaration(Class(ex:C2))
+Declaration(Class(ex:D1))
+Declaration(Class(ex:D2))
+Declaration(Class(ex:D3))
+Declaration(Class(ex:D4))
+Declaration(Class(ex:D6))
+Declaration(ObjectProperty(ex:p1))
+Declaration(ObjectProperty(ex:p2))
+Declaration(ObjectProperty(ex:p3))
+Declaration(ObjectProperty(ex:p4))
+Declaration(ObjectProperty(ex:p6))
+Declaration(ObjectProperty(ex:q3))
+Declaration(ObjectProperty(ex:q4))
+Declaration(DataProperty(ex:e5))
+Declaration(NamedIndividual(ex:j6))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:s))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:q3 (ex:q3)
+
+ObjectPropertyDomain(Annotation(Annotation(ex:r "m") ex:s "a") ex:q3 ObjectSomeValuesFrom(ex:p3 ex:D3))
+ObjectPropertyDomain(Annotation(Annotation(ex:r "n") ex:s "a") ex:q3 ObjectSomeValuesFrom(ex:p3 ex:D3))
+
+# Object Property: ex:q4 (ex:q4)
+
+ObjectPropertyRange(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") ex:q4 ObjectSomeValuesFrom(ex:p4 ex:D4))
+ObjectPropertyRange(Annotation(ex:s "a") ex:q4 ObjectSomeValuesFrom(ex:p4 ex:D4))
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:e5 (ex:e5)
+
+DataPropertyRange(Annotation(Annotation(ex:r "n") ex:s "a") ex:e5 DataOneOf("1" "2"))
+DataPropertyRange(Annotation(Annotation(Annotation(ex:r "x") ex:r "n") ex:s "a") ex:e5 DataOneOf("1" "2"))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A1 (ex:A1)
+
+SubClassOf(Annotation(ex:s "a") ex:A1 ObjectSomeValuesFrom(ex:p1 ex:D1))
+SubClassOf(Annotation(Annotation(ex:r "n") ex:s "a") ex:A1 ObjectSomeValuesFrom(ex:p1 ex:D1))
+
+# Class: ex:C2 (ex:C2)
+
+EquivalentClasses(Annotation(Annotation(ex:r "n") ex:s "a") ex:C2 ObjectSomeValuesFrom(ex:p2 ex:D2))
+EquivalentClasses(Annotation(Annotation(ex:r "m") ex:s "a") ex:C2 ObjectSomeValuesFrom(ex:p2 ex:D2))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:j6 (ex:j6)
+
+ClassAssertion(Annotation(Annotation(ex:r "n") ex:s "a") ObjectSomeValuesFrom(ex:p6 ex:D6) ex:j6)
+ClassAssertion(Annotation(ex:s "a") ObjectSomeValuesFrom(ex:p6 ex:D6) ex:j6)
+
+
+)

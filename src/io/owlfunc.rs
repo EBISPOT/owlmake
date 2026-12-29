@@ -626,10 +626,13 @@ fn render_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::wri
 /// Write `ont` as a functional document. `declare` holds the entities the document
 /// declares although the ontology does not, or `None` where it declares every one of
 /// its signature, and `leading` the entities whose section the assertions about their
-/// IRI go to ([`leading_entities`](crate::io::entities::leading_entities)).
+/// IRI go to ([`leading_entities`](crate::io::entities::leading_entities)). `order` is that
+/// of the axioms no other order tells apart.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn write_document(
     to: &mut dyn std::io::Write,
     mut ont: crate::model::Onto,
+    order: &crate::io::stated_order::StatedOrder,
     prefixes: &horned_owl::curie::PrefixMapping,
     labels: Option<&std::collections::HashMap<String, String>>,
     import_order: Option<&[String]>,
@@ -638,6 +641,12 @@ pub(crate) fn write_document(
 ) -> anyhow::Result<()> {
     use horned_owl::io::ofn::writer::{write_full, AsFunctional};
     use horned_owl::model::MutableOntology;
+    let twins = crate::io::stated_order::Lines::of(order, &ont, prefixes);
+    if !twins.is_empty() {
+        let mut document: Vec<u8> = Vec::new();
+        write_document(&mut document, ont, &Default::default(), prefixes, labels, import_order, declare, leading)?;
+        return Ok(to.write_all(twins.in_order(&String::from_utf8(document)?).as_bytes())?);
+    }
     let failed = |e: horned_owl::error::HornedError| anyhow::anyhow!("Functional Syntax write error: {e}");
     let named: Option<Vec<_>> =
         declare.map(|declare| declare.iter().map(|(kind, iri)| (kind.named(), iri.clone())).collect());
@@ -706,7 +715,7 @@ pub fn render_owl_axioms(
     let signature = crate::io::entities::signature_of(model.plain_literals_typed, ont.iter());
     let leading = crate::io::entities::leading_entities(&signature, stated);
     let mut out: Vec<u8> = Vec::new();
-    write_document(&mut out, ont, &prefixes, labels, None, None, &leading)?;
+    write_document(&mut out, ont, &model.stated_order, &prefixes, labels, None, None, &leading)?;
     let out = String::from_utf8(out)?;
     Ok(Some(match spelling {
         Some(spelling) => spelling.spell(&out),

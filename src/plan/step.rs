@@ -162,13 +162,11 @@ pub enum Op {
         /// without it ECTO's `custom_reports` yields 24 rows where the closure
         /// yields 19,677.
         use_graphs: bool,
-        /// `-t,--tdb`: the query is evaluated in memory either way, so this decides
-        /// only the ROW ORDER of a `SELECT` with no `ORDER BY` — set, the rows come
-        /// back in each term's order of first appearance in the input document;
-        /// unset, in the in-memory store's own order. It permutes all 36,080 rows
-        /// of MONDO's `reports/mondo_base_current_release-report.tsv`, and that
-        /// ordering propagates into the release artefact
-        /// `reports/mondo_release_diff_changed_terms.tsv`.
+        /// `-t,--tdb`: the queries are asked of the input document as a dataset on disk
+        /// holds it (`crate::sparql`'s `dataset`), and not of the ontology in it. The rows
+        /// of a `SELECT` with no `ORDER BY` are in the order of that dataset's indexes, as
+        /// the 36,080 of MONDO's `reports/mondo_base_current_release-report.tsv` are,
+        /// which `reports/mondo_release_diff_changed_terms.tsv` is made of.
         tdb: bool,
     },
     /// `repair`: merge the annotations of axioms that are otherwise the same,

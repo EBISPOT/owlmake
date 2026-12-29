@@ -1,0 +1,38 @@
+Prefix: : <http://e.org/>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+
+Ontology: <http://e.org/o>
+
+AnnotationProperty: :note
+
+ObjectProperty: :p
+
+ObjectProperty: :q
+
+DataProperty: :d
+
+Class: :B
+
+Class: :C
+
+Class: :D
+
+Class: :that
+    SubClassOf: :B that :that
+
+Class: :A
+    SubClassOf: :p onlysome [:B, :C or :D, # not the last
+            :B] , :D,
+        Annotations: :note "p onlysome [B, that]" inverse :p ONLYSOME :B or :C and :D,
+        :q some (:p onlysome [:q onlysome [:B, :C], :d some xsd:integer[>= 5, < 7]] that :D)
+    EquivalentTo: :B that :p some :C That inverse (:q) some Self,
+        :d some xsd:integer[> 3] that :C
+    DisjointWith: :d only (xsd:integer or xsd:integer) that not (:B or :B)
+    SuperClassOf: :p onlysome [:B, :B]
+
+Class: :D
+    SubClassOf: (:B and :C) or (:C and :B)
+
+Individual: :i
+    Types: {:i} that
+        :p some Self

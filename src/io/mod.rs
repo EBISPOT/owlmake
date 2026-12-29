@@ -121,6 +121,7 @@ pub mod turtle;
 pub(crate) mod graph_jsonld;
 pub(crate) mod graph_rdfxml;
 mod headings;
+pub mod stated_order;
 pub mod jena_ttl;
 
 /// A serialization format for OWL ontologies.
@@ -2333,7 +2334,7 @@ fn load_functional(text: String) -> Result<Model> {
             (reminted.unwrap_or(text), names_nodes)
         }
     };
-    let (mut ont, prefixes) = ofn_read::read(&prelude, &text)?;
+    let (mut ont, stated_order, prefixes) = ofn_read::read(&prelude, &text)?;
     // Everything the text says is read.
     drop(text);
     if names_nodes {
@@ -2343,6 +2344,7 @@ fn load_functional(text: String) -> Result<Model> {
         crate::strings::taken_over(&mut ont);
     }
     let mut model = Model::from_parts(ont, prefixes);
+    model.stated_order = stated_order;
     model.banner_labels = banner_labels;
     model.plain_literals_typed = strings_typed;
     if imports_unread {
@@ -2455,12 +2457,13 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let (ont, _): (Stated, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("OWL/XML parse error: {e}"))?;
-            let ont = ont.into_ontology();
+            let (ont, stated_order) = ont.into_parts();
             let mut prefixes = PrefixMapping::default();
             for (name, ns) in &declared {
                 let _ = prefixes.add_prefix(name, ns);
             }
             let mut model = Model::from_parts(ont, prefixes);
+            model.stated_order = stated_order;
             // The document's `Prefix` elements are its format prefixes, which a
             // write in another format carries over.
             model.rdf_prefixes = declared;
@@ -2702,6 +2705,40 @@ fn canonical_ce(
         }
         other => other.clone(),
     }
+}
+
+/// `members`, each once: two that differ only in the order of a set's members are one,
+/// and the first of them stays.
+fn each_once<T: PartialEq>(members: Vec<T>, canonical: impl Fn(&T) -> T) -> Vec<T> {
+    let mut seen: Vec<T> = Vec::with_capacity(members.len());
+    let mut once = Vec::with_capacity(members.len());
+    for member in members {
+        let form = canonical(&member);
+        if !seen.contains(&form) {
+            seen.push(form);
+            once.push(member);
+        }
+    }
+    once
+}
+
+/// What a set of classes read from Manchester syntax makes: the class itself where they
+/// are all one, as in `B and B`, and `nary` of them otherwise.
+pub(crate) fn of_the_set(
+    classes: Vec<horned_owl::model::ClassExpression<horned_owl::model::RcStr>>,
+    nary: fn(Vec<horned_owl::model::ClassExpression<horned_owl::model::RcStr>>) -> horned_owl::model::ClassExpression<horned_owl::model::RcStr>,
+) -> horned_owl::model::ClassExpression<horned_owl::model::RcStr> {
+    let mut once = each_once(classes, canonical_ce);
+    if once.len() == 1 { once.remove(0) } else { nary(once) }
+}
+
+/// [`of_the_set`], of data ranges.
+pub(crate) fn of_the_ranges(
+    ranges: Vec<horned_owl::model::DataRange<horned_owl::model::RcStr>>,
+    nary: fn(Vec<horned_owl::model::DataRange<horned_owl::model::RcStr>>) -> horned_owl::model::DataRange<horned_owl::model::RcStr>,
+) -> horned_owl::model::DataRange<horned_owl::model::RcStr> {
+    let mut once = each_once(ranges, canonical_dr);
+    if once.len() == 1 { once.remove(0) } else { nary(once) }
 }
 
 /// A rule's atom with the set-valued operands of what it is about in canonical order.
@@ -3129,7 +3166,7 @@ fn write_to_with<W: Write>(
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.
             // Set per WRITE, from the model, the same way `owlrdf` does it.
             horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
-            owlfunc::write_document(to, ont, &prefixes, labels_opt, Some(order.as_slice()), Some(&undeclared), &leading)?;
+            owlfunc::write_document(to, ont, &model.stated_order, &prefixes, labels_opt, Some(order.as_slice()), Some(&undeclared), &leading)?;
             if respelled {
                 let mut document = String::from_utf8(document)?;
                 if let Some((_, spelling)) = spelled {

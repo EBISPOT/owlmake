@@ -1,0 +1,44 @@
+@prefix : <http://example.org/t#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/t> a owl:Ontology .
+
+:p a owl:ObjectProperty ; rdfs:domain _:named .
+:q a owl:ObjectProperty .
+:i a owl:NamedIndividual , _:typed .
+
+:A a owl:Class ; rdfs:subClassOf _:disjoint , [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom _:inside ] .
+:B a owl:Class ; rdfs:subClassOf _:named .
+:C a owl:Class ; owl:equivalentClass _:both .
+:D a owl:Class ; rdfs:subClassOf _:general , _:plain .
+:E a owl:Class .
+:F a owl:Class .
+:G a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :q ; owl:maxQualifiedCardinality "9"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger> ; owl:onClass :A ] , _:last .
+
+# A disjointness and an equivalence are of the class they name, whichever side it is on.
+_:disjoint a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:disjointWith :E .
+_:named a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :B ; owl:equivalentClass :F .
+_:inside a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :C ; owl:disjointWith :F .
+_:both a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :D ; owl:equivalentClass :C ; owl:disjointWith :E .
+_:typed a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :E ; owl:equivalentClass :E .
+[ a owl:Axiom ; owl:annotatedSource :A ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:disjoint ; rdfs:comment "a superclass" ] .
+[ a owl:Axiom ; owl:annotatedSource _:named ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget :F ; rdfs:comment "an equivalence" ] .
+
+# Annotated general axioms over the nodes of entities and of one another.
+_:general a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom :A .
+_:plain a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom :B .
+_:alone a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom :C .
+_:first a owl:Restriction ; owl:onProperty :q ; owl:allValuesFrom :A ; rdfs:subClassOf _:general , _:plain ; owl:disjointWith _:alone .
+_:second a owl:Class ; owl:complementOf :B ; rdfs:subClassOf _:alone , _:general .
+[ a owl:Axiom ; owl:annotatedSource :D ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:general ; rdfs:comment "of a class" ] .
+[ a owl:Axiom ; owl:annotatedSource _:first ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:general ; rdfs:comment "of a node defined above" ] .
+[ a owl:Axiom ; owl:annotatedSource _:second ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:general ; rdfs:comment "of the same" ] .
+[ a owl:Axiom ; owl:annotatedSource _:first ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:plain ; rdfs:comment "of a node written in full above" ] .
+[ a owl:Axiom ; owl:annotatedSource _:first ; owl:annotatedProperty owl:disjointWith ; owl:annotatedTarget _:alone ; rdfs:comment "of a node of general axioms" ] .
+[ a owl:Axiom ; owl:annotatedSource _:second ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:alone ; rdfs:comment "of the same" ] .
+
+# What is numbered after them.
+_:last a owl:Restriction ; owl:onProperty :q ; owl:allValuesFrom :D .
+[ a owl:Axiom ; owl:annotatedSource :G ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:last ; rdfs:comment "the last" ] .

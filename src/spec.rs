@@ -1865,8 +1865,8 @@ pub enum StepSpec {
         /// `-g,--use-graphs`: query the import closure, not just the root.
         #[serde(default, skip_serializing_if = "is_false")]
         use_graphs: bool,
-        /// `-t,--tdb`: for a SELECT with no `ORDER BY`, order rows by each term's
-        /// first appearance in the input document — see [`crate::plan::step::Op`].
+        /// `-t,--tdb`: ask the input document as a dataset on disk holds it, and not the
+        /// ontology in it — see [`crate::plan::step::Op`].
         #[serde(default, skip_serializing_if = "is_false")]
         tdb: bool,
     },
@@ -8552,7 +8552,10 @@ mod format_floor_tests {
         //
         // A repository's plugins are an option (`robot_plugins`), which `all_robot_plugins`
         // reads. An older build refuses the key by its name, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "bf494bfb866a85d5";
+        //
+        // The text that describes the `tdb` of a `query` says that the document is asked as
+        // a dataset holds it. The key is what it was, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "d170fc6b3b4f450a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
