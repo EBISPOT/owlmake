@@ -1818,13 +1818,6 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         }
     }
 
-    // --- Patterns (DOSDP → definitions.owl) --------------------------------
-    // With patterns generated (`PAT=true`, the default) the definitions are brought up
-    // to date with the templates and the tables, so a bare build has a curator's edits
-    // to them. `--patterns cached` (`PAT=false`) takes the committed file. They come
-    // before the imports, whose seed is made from the merged edit file they are part of.
-    patterns::ensure_definitions(repo).with_context(|| "building the pattern definitions")?;
-
     // The modules something this release builds is made from by name
     // ([`named_by`]), in the order the plan lists them, each made where a target that
     // needs it is ([`Release::module`]). A module only the edit file declares is no
@@ -1838,6 +1831,10 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     let modules = match opts.imports_mode {
         _ if plan.merged_import.is_some() => Vec::new(),
         ImportsMode::Fresh if !stated => {
+            // Their seed is made from the merged edit file, which the pattern definitions
+            // are part of. Everything else has them made where it needs them
+            // ([`patterns::ensure_product`]).
+            patterns::ensure_definitions(repo).with_context(|| "building the pattern definitions")?;
             prepare_imports(repo, plan, opts)?;
             Vec::new()
         }
@@ -3240,9 +3237,11 @@ fn import_rule_prerequisites(
 
 /// Whether `need`, a prerequisite, is there or something makes it. What owlmake
 /// makes by its own engines and serves from its own bytes is made, a phony name
-/// needs no file, and one the run takes as given (`--assume-new`) counts as there.
+/// needs no file, and one the run takes as given (`--assume-new`) counts as there. So does
+/// the plan's own file: a run that writes nothing may hold a plan that is in none.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
     image::is_left_out(need)
+        || Path::new(need).file_name().is_some_and(|name| name == crate::spec::PLAN_FILE)
         || repo.there(&repo.dir.join(need))
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)

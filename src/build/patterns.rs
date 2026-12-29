@@ -151,11 +151,11 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
             };
             // The run of the generator is for the module asked for: another of its
             // folder that is out of date is no reason for one.
-            make_what_modules_need(repo, batch)?;
-            if !out_of_date(repo, &beside_table(pattern, "ofn"), made_from(batch)) {
+            make_what_modules_need(repo, dosdp, batch)?;
+            if !out_of_date(repo, &beside_table(pattern, "ofn"), made_from(dosdp, batch)) {
                 return Ok(false);
             }
-            make_modules(repo, batch, &OnceCell::new())
+            make_modules(repo, dosdp, batch, &OnceCell::new())
         }
         Product::Terms(pattern) => make_terms(repo, pattern),
         Product::Seed(PatternSeed::OwlSeed) => make_owl_seed(repo, dosdp, target),
@@ -164,8 +164,8 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
 }
 
 /// Bring the definitions up to date where the plan generates patterns and this run
-/// does not keep them, as a release build does before anything else. The other
-/// products are made as a target needs them.
+/// does not keep them, for what reads them without naming them. A target that names a
+/// product has it made where it needs it ([`ensure_product`]).
 pub(super) fn ensure_definitions(repo: &Repo) -> Result<()> {
     let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
     let Some(dosdp) = dosdp else { return Ok(()) };
@@ -227,15 +227,39 @@ fn batches(dosdp: &DosdpSpec) -> Vec<Vec<&DosdpPattern>> {
 /// annotation property.
 type Labels = (HashMap<String, String>, HashMap<String, HashMap<String, Vec<String>>>);
 
-/// What each module of `batch` is made from: they come of one run of the generator,
-/// which reads every template and table of the folder and what else the plan says.
-fn made_from<'b>(batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
-    batch.iter().flat_map(|p| [&p.template, &p.data].into_iter().chain(&p.needs)).map(String::as_str)
+/// Every template the plan names, those with no table among them, in the order of
+/// their names.
+fn templates(dosdp: &DosdpSpec) -> Vec<&str> {
+    let mut templates: Vec<&str> = match dosdp.templates.is_empty() {
+        true => dosdp.patterns.iter().map(|p| p.template.as_str()).collect(),
+        false => dosdp.templates.iter().map(String::as_str).collect(),
+    };
+    templates.sort();
+    templates
 }
 
-/// Bring what the modules of `batch` are made from besides templates and tables up to
-/// date, by the plan's own rule for it.
-fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
+/// Bring each of `templates` up to date by the plan's own rule for it, where it has
+/// one: a repository may list templates another one maintains, which are downloaded and
+/// copied to their places before anything is made from them.
+fn make_templates<'t>(repo: &Repo, templates: impl IntoIterator<Item = &'t str>) -> Result<()> {
+    for template in templates.into_iter().filter(|t| repo.target(t).is_some()) {
+        run_target_recipe_inner(repo, template, &mut Default::default())
+            .with_context(|| format!("building the DOSDP template `{template}`"))?;
+    }
+    Ok(())
+}
+
+/// What each module of `batch` is made from: they come of one run of the generator,
+/// which reads every table of the folder and what else the plan says, and each lists
+/// all the templates there are, so one with no table yet is among them.
+fn made_from<'b>(dosdp: &'b DosdpSpec, batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
+    let of_the_batch = batch.iter().flat_map(|p| [&p.template, &p.data].into_iter().chain(&p.needs));
+    of_the_batch.map(String::as_str).chain(templates(dosdp))
+}
+
+/// Bring what the modules of `batch` are made from besides their tables up to date, by
+/// the plan's own rule for it: what else the plan says, and then the templates.
+fn make_what_modules_need(repo: &Repo, dosdp: &DosdpSpec, batch: &[&DosdpPattern]) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
     for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
         if repo.target(need).is_some() {
@@ -245,19 +269,24 @@ fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
     }
-    Ok(())
+    make_templates(repo, templates(dosdp))
 }
 
 /// Make the modules of `batch`, the patterns of one folder, where one of them is not
 /// there or is older than what they are [`made_from`]. They are made together, as one
 /// run of the generator makes them, with the `labels` of the ontology, which are read
 /// at the first batch that needs them.
-fn make_modules(repo: &Repo, batch: &[&DosdpPattern], labels: &OnceCell<Labels>) -> Result<bool> {
+fn make_modules(
+    repo: &Repo,
+    dosdp: &DosdpSpec,
+    batch: &[&DosdpPattern],
+    labels: &OnceCell<Labels>,
+) -> Result<bool> {
     let Some(first) = batch.first() else { return Ok(false) };
     let folder = Path::new(&first.data).parent().unwrap_or(Path::new("")).display().to_string();
     once(repo, &format!("patterns:{folder}"), || {
-        make_what_modules_need(repo, batch)?;
-        if !batch.iter().any(|p| out_of_date(repo, &beside_table(p, "ofn"), made_from(batch))) {
+        make_what_modules_need(repo, dosdp, batch)?;
+        if !batch.iter().any(|p| out_of_date(repo, &beside_table(p, "ofn"), made_from(dosdp, batch))) {
             return Ok(false);
         }
         if !repo.builds() {
@@ -366,7 +395,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         }
         let labels = OnceCell::new();
         for batch in batches(dosdp) {
-            make_modules(repo, &batch, &labels)?;
+            make_modules(repo, dosdp, &batch, &labels)?;
         }
         let modules: Vec<String> = dosdp.patterns.iter().map(|p| beside_table(p, "ofn")).collect();
         if !out_of_date(repo, &dosdp.output, modules.iter().map(String::as_str)) {
@@ -428,12 +457,8 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         return Ok(true);
     }
     once(repo, "pattern.owl", || {
-        // Every template the plan names, those with no table among them.
-        let mut templates: Vec<&str> = match dosdp.templates.is_empty() {
-            true => dosdp.patterns.iter().map(|p| p.template.as_str()).collect(),
-            false => dosdp.templates.iter().map(String::as_str).collect(),
-        };
-        templates.sort();
+        let templates = templates(dosdp);
+        make_templates(repo, templates.iter().copied())?;
         if !out_of_date(repo, &target, templates.iter().copied()) {
             return Ok(false);
         }
@@ -461,6 +486,7 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
 fn make_terms(repo: &Repo, pattern: &DosdpPattern) -> Result<bool> {
     let target = beside_table(pattern, "txt");
     once(repo, &format!("terms:{target}"), || {
+        make_templates(repo, [pattern.template.as_str()])?;
         if !out_of_date(repo, &target, [pattern.template.as_str(), &pattern.data]) {
             return Ok(false);
         }

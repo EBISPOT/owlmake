@@ -2634,6 +2634,96 @@ fn an_output_directory_nothing_would_be_written_in_is_refused() {
     }
 }
 
+/// The DOSDP patterns of a repository, whose templates others keep: a run brings each
+/// template up to date by its own rule before it makes anything from it, takes one with no
+/// table yet for a part of what the modules are made from, and makes no pattern product
+/// for a goal that needs none. `scripts/gen_patterns_of_others_fixture.sh` recorded what
+/// GNU Make and the tools of the ODK 1.7 image do.
+#[test]
+fn a_pattern_product_is_made_where_a_goal_needs_it_and_from_the_templates_others_keep() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7/patterns-of-others");
+    let recorded = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    let root = repository_for(&fixture, "templates");
+    let ont = root.join("src/ontology");
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_om")).args(args).current_dir(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "om {args:?}:\n{said}{}", String::from_utf8_lossy(&out.stderr));
+        said
+    };
+    om(&["make", "--regenerate", "--plan-only"]);
+    remove_build_files(&root);
+    std::fs::create_dir_all(ont.join("tmp")).unwrap();
+
+    // A target that is to be made again when the configuration changes is made from the
+    // plan, which is the configuration now, and again when that is written anew.
+    let documented = || std::fs::read_to_string(ont.join("docs.md")).ok();
+    om(&["make", "docs.md"]);
+    assert_eq!(documented().as_deref(), Some("documented\n"));
+    std::fs::write(ont.join("docs.md"), "edited\n").unwrap();
+    om(&["make", "docs.md"]);
+    assert_eq!(documented().as_deref(), Some("edited\n"));
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+    std::fs::File::options().append(true).open(root.join("owlmake.yaml")).unwrap().set_modified(later).unwrap();
+    om(&["make", "docs.md"]);
+    assert_eq!(documented().as_deref(), Some("documented\n"));
+
+    // What a run says it would make, of the files the patterns are made of.
+    let patterns = "../patterns/";
+    for line in recorded("goals").lines() {
+        let (run, makes) = line.split_once(" :").unwrap();
+        let expected: std::collections::BTreeSet<&str> =
+            makes.split(' ').filter(|made| made.starts_with(patterns)).collect();
+        let args: Vec<&str> = ["make", "-n"].into_iter().chain(run.split(' ')).collect();
+        let said = om(&args);
+        let written = |line: &str| -> Vec<String> {
+            let words: Vec<&str> = line.split_whitespace().map(|w| w.trim_end_matches(';')).collect();
+            let after = |option: &str| words.iter().find_map(|w| w.strip_prefix(option)).map(str::to_string);
+            if line.starts_with("dosdp-tools generate") {
+                let folder = after("--outfile=").unwrap();
+                let names = line.split_once("--batch-patterns=").unwrap().1.trim_matches('"');
+                return names.split(' ').map(|name| format!("{folder}/{name}.ofn")).collect();
+            }
+            let copied = words.iter().position(|w| *w == "cp").map(|at| words[at + 2].to_string());
+            let output = words.iter().position(|w| *w == "--output").map(|at| words[at + 1].to_string());
+            after("--outfile=").or(copied).or(output).into_iter().collect()
+        };
+        let made: std::collections::BTreeSet<String> =
+            said.lines().flat_map(written).filter(|made| made.starts_with(patterns)).collect();
+        assert_eq!(made.iter().map(String::as_str).collect::<std::collections::BTreeSet<_>>(), expected, "{run}\n{said}");
+    }
+
+    // What the runs write: in a clean tree, after a template came by download, and after
+    // the one with no table was edited.
+    let build = |recorded_in: &str, day: &str| {
+        let (version, today) = (format!("VERSION={day}"), format!("TODAY={day}"));
+        let (definitions, prototype) = ("../patterns/definitions.owl", "../patterns/pattern.owl");
+        let terms = "../patterns/data/default/location.txt";
+        om(&["make", "IMP=false", "MIR=true", &version, &today, definitions, prototype, terms]);
+        for made in [definitions, prototype, terms] {
+            let name = made.rsplit('/').next().unwrap();
+            let text = std::fs::read_to_string(ont.join(made)).unwrap();
+            assert_eq!(text, recorded(&format!("{recorded_in}/{name}")), "{recorded_in}: {name}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    build("first", "2026-01-02");
+    let templates = root.join("src/patterns/dosdp-patterns");
+    let edited = |name: &str, from: &str, to: &str| {
+        let text = std::fs::read_to_string(templates.join(name)).unwrap();
+        assert!(text.contains(from), "{text}");
+        text.replace(from, to)
+    };
+    let theirs = edited("location.yaml", "A thing in a place", "A thing in a place, as others say it")
+        .replace("PMAP:0000001", "PMAP:0000004");
+    std::fs::create_dir_all(ont.join("tmp/dosdp")).unwrap();
+    std::fs::write(ont.join("tmp/dosdp/location.yaml"), theirs).unwrap();
+    build("again", "2026-01-03");
+    std::fs::remove_file(ont.join("tmp/dosdp/location.yaml")).unwrap();
+    std::fs::write(templates.join("spare.yaml"), edited("spare.yaml", "with no table", "with no table yet")).unwrap();
+    build("spare", "2026-01-04");
+}
+
 /// A bare build makes the release artefacts in the order GNU Make makes them:
 /// each fixture's `make-order` is every target `make all` remakes, in order
 /// (`scripts/gen_make_order.sh`), and the artefacts among them are built in that

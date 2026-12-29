@@ -5113,6 +5113,12 @@ fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
     (file_dir, exec)
 }
 
+/// The plan file of the repository at `root` as a path of the directory its build runs in.
+pub(crate) fn plan_file_of(root: &Path) -> String {
+    let (file_dir, exec) = exec_dir(&root.join(PLAN_FILE));
+    relative_to(&file_dir.join(PLAN_FILE), &exec).to_string_lossy().into_owned()
+}
+
 /// Resolve `.`/`..` lexically (no filesystem, no symlink semantics), so a path
 /// can be rebased without existing yet.
 pub(crate) fn normalize(p: &Path) -> PathBuf {

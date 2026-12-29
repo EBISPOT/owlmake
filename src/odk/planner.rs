@@ -2329,6 +2329,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     read_own_catalog(&mut plan);
     drop_inert_targets(&mut plan, make);
+    wait_for_the_plan_file(&mut plan, make, repo);
     drop_unspelled_robot_launcher(&mut plan);
     // A switch that nothing of the plan depends on decides nothing: the build is
     // the same under either value, whichever of them a run gives it. `IMP` is
@@ -2654,6 +2655,44 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
     plan.native_targets.retain(keep);
     for g in &mut plan.refresh_groups {
         g.targets.retain(keep);
+    }
+}
+
+/// State the plan's own file where a rule needs a file of the build configuration
+/// (`x.txt: Makefile`), so that a target made again when the build changes is made again
+/// when the plan does. The plan is the configuration once it is written, and the files it
+/// was written from may be gone. What a step reads of such a file is not touched, and a
+/// file the build makes is that target's.
+fn wait_for_the_plan_file(plan: &mut Plan, make: &super::makefile::MakeModel, repo: &OdkRepo) {
+    let place = |name: &str| crate::spec::normalize(&repo.dir.join(name));
+    let made: std::collections::HashSet<&str> = plan.prerequisites.iter().map(|a| a.target.as_str()).collect();
+    let configuration: std::collections::HashSet<std::path::PathBuf> = make
+        .files_read()
+        .iter()
+        .filter(|name| !made.contains(name.as_str()))
+        .map(|name| place(name))
+        .chain(repo.config_file_name().map(|name| place(&name)))
+        .collect();
+    let plan_file = crate::spec::plan_file_of(&repo.root);
+    let restate = |name: &mut String| {
+        if configuration.contains(&place(name)) {
+            name.clone_from(&plan_file);
+        }
+    };
+    let restate_all = |names: &mut Vec<String>| {
+        names.iter_mut().for_each(restate);
+        let mut seen = std::collections::HashSet::new();
+        names.retain(|name| *name != plan_file || seen.insert(name.clone()));
+    };
+    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
+        restate_all(&mut a.needs);
+        restate_all(&mut a.order_only);
+        a.input.iter_mut().for_each(restate);
+        for b in &mut a.branches {
+            restate_all(&mut b.needs);
+            restate_all(&mut b.order_only);
+            b.input.iter_mut().for_each(restate);
+        }
     }
 }
 
