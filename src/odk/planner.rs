@@ -7818,6 +7818,7 @@ fn synth_import_pipeline(p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
         exclude_imports: false,
         annotate_with_source: false,
         sources: None,
+        output_iri: None,
     }));
     steps
 }

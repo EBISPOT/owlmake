@@ -8373,6 +8373,7 @@ fn closure_for_rendering(
     } else if let Some(cl) = load_closure(repo, model, catalog)? {
         model.imports_closure = cl.imports_closure.clone();
     }
+    model.imports_are_read();
     Ok(())
 }
 
@@ -9168,7 +9169,13 @@ fn run_op(
                 },
             )?
         }
-        Op::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file } => {
+        Op::Repair {
+            invalid_references,
+            merge_axiom_annotations,
+            annotation_properties,
+            annotation_properties_file,
+            output_iri,
+        } => {
             let mut properties = annotation_properties.clone();
             for file in resolve_term_files(repo, annotation_properties_file.as_slice(), work)? {
                 properties.extend(cmd::repair::read_annotation_properties(&file)?);
@@ -9177,6 +9184,7 @@ fn run_op(
                 invalid_references: *invalid_references,
                 merge_axiom_annotations: *merge_axiom_annotations,
                 annotation_properties: properties,
+                output_iri: output_iri.clone(),
             };
             let repair = |m| Ok(cmd::repair::repair_with(m, &options));
             match closure {
@@ -9228,7 +9236,7 @@ fn run_op(
             method, terms, term_files, copy_ontology_annotations, individuals,
             branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
             upper_terms, upper_term_files, intermediates, force, exclude_imports, annotate_with_source,
-            sources,
+            sources, output_iri,
         } => {
             // A MIREOT climbs the input's imports closure, and every other method
             // takes the module from the closure as a whole.
@@ -9259,7 +9267,7 @@ fn run_op(
                 intermediates: intermediates.clone().unwrap_or_else(|| "all".into()),
                 sources: sources.as_ref().map(rp),
                 force: Some(*force),
-                output_iri: None,
+                output_iri: output_iri.clone(),
                 common: Default::default(),
             };
             cmd::extract::step(Some(model), &eargs)?.unwrap_or_else(crate::model::Model::new)
@@ -10118,6 +10126,7 @@ fn selection_options(repo: &Repo, spec: &SelectionSpec, work: &Path) -> Result<c
         allow_punning: spec.allow_punning.clone(),
         preserve_structure: spec.preserve_structure.clone(),
         whole_ontology_without_terms: true,
+        ontology_iri: spec.ontology_iri.clone(),
     })
 }
 

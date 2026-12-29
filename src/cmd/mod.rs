@@ -440,9 +440,7 @@ pub(crate) fn read_imports(
         None => common.apply_catalog(&mut imports, input)?,
     }
     model.imports_closure = imports.imports_closure.clone();
-    if let Some(closure) = &model.imports_closure {
-        model.opened.read_imports(closure.labels.iter().map(|import| (import.syntax, import.iri.is_none())));
-    }
+    model.imports_are_read();
     // What is handed back is the closure's own content, and `model` says what
     // it imports.
     imports.drop_imports();
@@ -1032,9 +1030,7 @@ pub(crate) fn documents_among_imports(model: &Model) -> Result<Vec<Model>> {
 /// give are gathered.
 pub(crate) fn finish_lending(model: &mut Model) {
     model.closure_lent = true;
-    if let Some(closure) = &model.imports_closure {
-        model.opened.read_imports(closure.labels.iter().map(|import| (import.syntax, import.iri.is_none())));
-    }
+    model.imports_are_read();
     fold_import_labels(model);
 }
 

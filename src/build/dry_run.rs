@@ -445,6 +445,7 @@ pub(super) fn say_merged_import(
             exclude_imports: false,
             annotate_with_source: false,
             sources: None,
+            output_iri: None,
         }),
     ];
     steps.extend(excluded(plan));
@@ -461,6 +462,7 @@ pub(super) fn say_merged_import(
             merge_axiom_annotations: true,
             annotation_properties: Vec::new(),
             annotation_properties_file: None,
+            output_iri: None,
         }),
         Step::Op(Op::Annotate(crate::plan::step::AnnotateSpec {
             ontology_iri: Some(iri),

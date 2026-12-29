@@ -866,6 +866,22 @@ impl Opened {
         self.from = Some(ReadFrom::Iri(format!("inputstream:ontology{}", self.read_back)));
     }
 
+    /// How a module of this ontology comes to be open, one that is made by climbing from
+    /// terms, by descending from them or by both, and is said to be loaded from `iri`.
+    /// What a climb reaches is an ontology of this one's identity, and what a descent
+    /// reaches a new one without an IRI: the module is the first that is made.
+    pub(crate) fn module(&self, climbs: bool, descends: bool, iri: Option<String>) -> Opened {
+        let mut module = self.clone();
+        if descends {
+            module.make(None);
+        }
+        if climbs {
+            module.unnamed = self.unnamed;
+        }
+        module.from = iri.map(ReadFrom::Iri);
+        module
+    }
+
     /// A command makes a new ontology, `iri`.
     fn make(&mut self, iri: Option<String>) {
         self.unnamed = self.named;
@@ -1139,6 +1155,13 @@ impl Model {
             let mut opened = Opened::default();
             opened.read(from, self);
             self.opened = opened;
+        }
+    }
+
+    /// The documents of the imports closure have been read with this ontology's own.
+    pub(crate) fn imports_are_read(&mut self) {
+        if let Some(closure) = &self.imports_closure {
+            self.opened.read_imports(closure.labels.iter().map(|import| (import.syntax, import.iri.is_none())));
         }
     }
 

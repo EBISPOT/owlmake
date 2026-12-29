@@ -1699,6 +1699,10 @@ pub enum StepSpec {
         /// `--drop-axiom-annotations`, every value in recipe order.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         drop_axiom_annotations: Vec<String>,
+        /// The IRI of the ontology the filter makes, in place of the one it was made
+        /// from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ontology_iri: Option<String>,
     },
     /// Add ontology annotations / set the ontology and version IRIs.
     Annotate {
@@ -1920,6 +1924,10 @@ pub enum StepSpec {
         /// Extract even when the ontology names none of the terms.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         force: bool,
+        /// The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that
+        /// it was loaded from this one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_iri: Option<String>,
     },
     /// Write the model to `output`, in the format its extension names, and go
     /// on with the model: a command's `-o` part way through a chain.
@@ -1935,6 +1943,10 @@ pub enum StepSpec {
         annotation_properties: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         annotation_properties_file: Option<String>,
+        /// The IRI that `diff` says the ontology was loaded from. The ontology keeps its
+        /// own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_iri: Option<String>,
     },
     /// Collapse equivalent-class cliques by IRI-prefix priority.
     MergeEquivalentSets {
@@ -3531,12 +3543,13 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 14] = [
+const DATA_FIELDS: [&str; 15] = [
     "environment",
     "exported",
     "value",
     "version_iri",
     "ontology_iri",
+    "output_iri",
     "message",
     "url",
     "base_iri",
@@ -4036,6 +4049,7 @@ impl StepSpec {
                     preserve_structure: s.preserve_structure.clone(),
                     allow_punning: s.allow_punning.clone(),
                     drop_axiom_annotations: s.drop_axiom_annotations,
+                    ontology_iri: s.ontology_iri,
                 }
             }
             Op::Annotate(s) => StepSpec::Annotate {
@@ -4093,7 +4107,7 @@ impl StepSpec {
                 method, terms, term_files, copy_ontology_annotations, individuals,
                 branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
                 upper_terms, upper_term_files, intermediates, force, exclude_imports, annotate_with_source,
-                sources,
+                sources, output_iri,
             } => {
                 let method = match *exclude_imports || *annotate_with_source || sources.is_some() {
                     true => ExtractMethod::With {
@@ -4118,6 +4132,7 @@ impl StepSpec {
                     upper_term_files: upper_term_files.clone(),
                     intermediates: intermediates.clone(),
                     force: *force,
+                    output_iri: output_iri.clone(),
                 }
             }
             Op::Collapse { precious, precious_files, threshold } => StepSpec::Collapse {
@@ -4163,12 +4178,19 @@ impl StepSpec {
                 use_graphs: *use_graphs,
                 tdb: *tdb,
             },
-            Op::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file } => {
+            Op::Repair {
+                invalid_references,
+                merge_axiom_annotations,
+                annotation_properties,
+                annotation_properties_file,
+                output_iri,
+            } => {
                 StepSpec::Repair {
                     invalid_references: *invalid_references,
                     merge_axiom_annotations: *merge_axiom_annotations,
                     annotation_properties: annotation_properties.clone(),
                     annotation_properties_file: annotation_properties_file.clone(),
+                    output_iri: output_iri.clone(),
                 }
             }
             Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
@@ -4333,15 +4355,16 @@ impl StepSpec {
                 terms, term_files, include_terms, include_term_files, exclude_terms, exclude_term_files,
                 selects, axioms, base_iri, trim, signature, preserve_structure, allow_punning,
                 drop_axiom_annotations,
+                ontology_iri: None,
             }),
             StepSpec::Filter {
                 terms, term_files, include_terms, include_term_files, exclude_terms, exclude_term_files,
                 selects, axioms, base_iri, trim, signature, preserve_structure, allow_punning,
-                drop_axiom_annotations,
+                drop_axiom_annotations, ontology_iri,
             } => step::filter_step(SelectionSpec {
                 terms, term_files, include_terms, include_term_files, exclude_terms, exclude_term_files,
                 selects, axioms, base_iri, trim, signature, preserve_structure, allow_punning,
-                drop_axiom_annotations,
+                drop_axiom_annotations, ontology_iri,
             }),
             StepSpec::Annotate {
                 ontology_iri,
@@ -4426,7 +4449,7 @@ impl StepSpec {
             StepSpec::Extract {
                 method, terms, term_files, copy_ontology_annotations, individuals,
                 branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
-                upper_terms, upper_term_files, intermediates, force,
+                upper_terms, upper_term_files, intermediates, force, output_iri,
             } => {
                 let (method, exclude_imports, annotate_with_source, sources) = match method {
                     ExtractMethod::Named(name) => (name, false, false, None),
@@ -4438,12 +4461,22 @@ impl StepSpec {
                     method, terms, term_files, copy_ontology_annotations, individuals,
                     branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
                     upper_terms, upper_term_files, intermediates, force, exclude_imports, annotate_with_source,
-                    sources,
+                    sources, output_iri,
                 })
             }
-            StepSpec::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file } => {
-                Step::Op(Op::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file })
-            }
+            StepSpec::Repair {
+                invalid_references,
+                merge_axiom_annotations,
+                annotation_properties,
+                annotation_properties_file,
+                output_iri,
+            } => Step::Op(Op::Repair {
+                invalid_references,
+                merge_axiom_annotations,
+                annotation_properties,
+                annotation_properties_file,
+                output_iri,
+            }),
             StepSpec::Babelon { input, output, format } => Step::Op(Op::Babelon { input, output, format }),
             StepSpec::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files } => {
                 Step::Op(Op::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files })
@@ -7849,7 +7882,14 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "8f66fa484427acba";
+        //
+        // An `extract` and a `repair` state their `output_iri`, and a `filter` the
+        // `ontology_iri` of what it makes, which an `annotate` step after it stated. A
+        // step's unknown keys are ignored, so 0.5.0 leaves a module and what a filter
+        // keeps under the IRI of what they were made from. As for `netrc`, no released
+        // build reads the fields, so the floor stays, and the release that ships them is
+        // the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "08d4d8f851afe78a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8347,11 +8387,13 @@ mod round_trip_tests {
             preserve_structure: Some(false.into()),
             allow_punning: Some(true.into()),
             drop_axiom_annotations: vec!["oboInOwl:source=ZFIN curators/2020".into(), "all".into()],
+            ontology_iri: None,
         };
         match StepSpec::from_op(&Op::Remove(spec.clone())).into_step() {
             Step::Op(Op::Remove(back)) => assert_eq!(back, spec),
             other => panic!("remove came back as {other:?}"),
         }
+        let spec = SelectionSpec { ontology_iri: Some("http://example.org/kept.owl".into()), ..spec };
         match StepSpec::from_op(&Op::Filter(spec.clone())).into_step() {
             Step::Op(Op::Filter(back)) => assert_eq!(back, spec),
             other => panic!("filter came back as {other:?}"),
@@ -8380,6 +8422,7 @@ mod round_trip_tests {
                 exclude_imports: true,
                 annotate_with_source: true,
                 sources: Some("sources.tsv".into()),
+                output_iri: Some("http://example.org/module.owl".into()),
             }),
             Step::Op(Op::Extract {
                 method: "MIREOT".into(),
@@ -8398,6 +8441,7 @@ mod round_trip_tests {
                 exclude_imports: false,
                 annotate_with_source: false,
                 sources: None,
+                output_iri: None,
             }),
             Step::Op(Op::Reduce {
                 reasoner: Some("ELK".into()),
