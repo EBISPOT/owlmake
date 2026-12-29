@@ -262,6 +262,11 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             fields.remove("default_target_cases");
             fields.remove("gating_flags");
             fields.remove("switch_words");
+            // The values of the variables a value of a switch assigns are compared as such.
+            fields.remove("switch_variables");
+            let others = plan.switch_variables.iter().map(|case| (&case.of, &case.fixed, &case.inputs));
+            let others: Vec<_> = others.filter(|(_, fixed, inputs)| !(fixed.is_empty() && inputs.is_empty())).collect();
+            fields.insert("held under a switch".to_string(), serde_json::json!(format!("{others:?}")));
             fields.remove("exported");
             fields.remove("shell");
             fields.remove("transient_targets");
@@ -343,9 +348,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         // The choices whose cases are those of no run that a line of the configuration does not
         // stop.
         let mut stopping: Vec<Vec<usize>> = Vec::new();
-        // The pattern targets of all of them, in one order.
-        let mut patterns: Vec<String> = Vec::new();
-        let told_apart = loop {
+        // What is told apart by the cases, and the pattern targets of all of them in one order.
+        let (told_apart, patterns) = loop {
             if readings.len() + wanted.len() > MOST_READINGS {
                 hold(&named);
                 continue 'cases;
@@ -353,7 +357,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             let assumed = |choice: &[usize]| -> Vec<(String, Case)> {
                 choice.iter().enumerate().map(|(p, case)| (names[p].clone(), cases[p][*case].clone())).collect()
             };
-            let of_a_half = |half: &OdkRepo| Reading::of(Vec::new(), &build_as_resolved(half, only)?, Default::default(), &rest, &written);
+            let of_a_half = |half: &OdkRepo| Reading::of(Vec::new(), &build_as_resolved(half, only)?, &half.make, &rest, &written);
             for choice in wanted {
                 if !choice.iter().all(|case| *case == 0) && !stopped.leaves(&|p| choice[p] != 0, &choice) {
                     stopping.push(choice);
@@ -363,25 +367,23 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 // where a run of `choice` goes on.
                 let read_as = stops.instead_of(&stopped, &choice, &assumed, &|here, there| Ok(of_a_half(here)?.builds_as(&of_a_half(there)?)));
                 let reading = if read_as.iter().all(|case| *case == 0) {
-                    Reading::of(choice, plan, make.all_it_assigns(), &rest, &written)?
+                    Reading::of(choice, plan, make, &rest, &written)?
                 } else {
                     let alt = repo.assuming(&assumed(&read_as));
-                    let planned =
-                        alt.and_then(|alt| build_as_resolved(&alt, only).ok().map(|plan| (plan, alt.make.all_it_assigns())));
-                    let Some((planned, assigns)) = planned else {
+                    let planned = alt.and_then(|alt| Some((build_as_resolved(&alt, only).ok()?, alt)));
+                    let Some((planned, alt)) = planned else {
                         (0..names.len()).filter(|p| choice[*p] != 0).for_each(|p| make.fix_parameter(names[p]));
                         continue 'cases;
                     };
-                    let reading = Reading::of(choice, &planned, assigns, &rest, &written)?;
+                    let reading = Reading::of(choice, &planned, &alt.make, &rest, &written)?;
                     Reading { plan: Some(planned), ..reading }
                 };
                 readings.push(reading);
             }
             // The pattern targets of every case, in one order.
             let lists: Vec<Vec<String>> = readings.iter().map(|reading| reading.patterns.clone()).collect();
-            let (order, places) = orders::in_one_order(&lists);
+            let (patterns, places) = orders::in_one_order(&lists);
             readings.iter_mut().zip(places).for_each(|(reading, places)| reading.stand(places));
-            patterns = order;
             // A resolution under another case may read a conditional none read
             // before, or decide part of the plan's shape under a parameter.
             if make.tested_parameters() != tested {
@@ -408,7 +410,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 wanted.extend(choices);
             }
             if wanted.is_empty() {
-                break told_apart;
+                break (told_apart, patterns);
             }
         };
         let plan_of = |i: usize| -> &Plan { readings[i].plan.as_ref().unwrap_or(plan) };
@@ -506,6 +508,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         let mut deciding: std::collections::BTreeSet<String> =
             goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
         deciding.extend(exports.iter().flat_map(|e| e.of.cases().into_iter().flatten().map(|(name, _)| name.clone())));
+        let variables: Vec<_> = (1..combinations).flat_map(|i| plan_of(i).switch_variables.clone()).collect();
         plan.exported_cases.retain(|e| e.of.switches().is_some());
         plan.exported_cases.extend(exports);
         plan.default_target_cases.retain(|g| g.switches().is_some());
@@ -515,6 +518,11 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             plan.gating_flags.entry(flag.clone()).or_insert_with(|| value.clone());
             if let Some(words) = words {
                 plan.switch_words.entry(flag.clone()).or_insert_with(|| words.clone());
+            }
+        }
+        for case in variables {
+            if !plan.switch_variables.iter().any(|said| said.of == case.of) {
+                plan.switch_variables.push(case);
             }
         }
         orders::stand_in(plan, &patterns, &readings[0].places);
@@ -614,6 +622,8 @@ struct Reading {
     plan: Option<Plan>,
     /// The variables the configuration assigns there.
     assigns: std::collections::BTreeSet<String>,
+    /// The variables it assigns that the build reads, with the value of each.
+    variables: halves::Ways<std::collections::BTreeMap<String, Option<String>>>,
     /// The switches something of it depends on, each with the value it is written under and the
     /// texts that tell its values apart.
     switches: std::collections::BTreeMap<String, (String, Option<crate::plan::SwitchWords>)>,
@@ -650,7 +660,7 @@ impl Reading {
     fn of(
         choice: Vec<usize>,
         plan: &Plan,
-        assigns: std::collections::BTreeSet<String>,
+        make: &MakeModel,
         rest: &dyn Fn(&Plan) -> Result<serde_json::Value>,
         written: &dyn Fn(&ArtefactPlan) -> Result<(String, String)>,
     ) -> Result<Reading> {
@@ -666,7 +676,9 @@ impl Reading {
         let goal_cases = plan.default_target_cases.clone();
         let of_a_switch = |(flag, value): (&String, &String)| (flag.clone(), (value.clone(), plan.switch_words.get(flag).cloned()));
         let switches = plan.gating_flags.iter().map(of_a_switch).collect();
-        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, switches, goal, goal_cases, exported, shell, transient, makes, patterns, places, all, targets })
+        let assigns = make.all_it_assigns();
+        let variables = halves::Ways::of_variables(make.assigned(), &plan.switch_variables);
+        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, variables, switches, goal, goal_cases, exported, shell, transient, makes, patterns, places, all, targets })
     }
 
     /// Take `places` for where its pattern targets stand in the order of every reading's.
@@ -687,8 +699,10 @@ impl Reading {
 
     /// Whether each switch that something depends on both here and in `other` is the same one. One
     /// that nothing depends on in either may have any value there.
+    /// And whether each of their values gives the variables that are assigned the same values.
     fn switches_as(&self, other: &Reading) -> bool {
         self.switches.iter().all(|(flag, said)| other.switches.get(flag).is_none_or(|there| there == said))
+            && self.variables.to_state(&other.variables, &|one, other| one == other).is_some()
     }
 
     /// Whether the build removes the files it does in `other` ([`remove_alike`]).

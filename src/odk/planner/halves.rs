@@ -6,7 +6,7 @@
 //! in one and not in the other, and which of them they state is no answer. Here each is taken
 //! for what it comes to.
 
-use crate::plan::{ArtefactPlan, Branch, BranchOf, GoalCase};
+use crate::plan::{ArtefactPlan, Branch, BranchOf, GoalCase, SwitchVariables};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Values of switches, by name.
@@ -32,6 +32,19 @@ impl Ways<Vec<String>> {
     pub(super) fn of_goal(goal: &[String], cases: &[GoalCase]) -> Ways<Vec<String>> {
         let under = cases.iter().filter_map(|case| Some((case.switches()?.clone(), case.targets.clone()))).collect();
         Ways { alone: goal.to_vec(), under }
+    }
+}
+
+/// The variables a configuration assigns, by name, with the value of each.
+type Assigned = BTreeMap<String, Option<String>>;
+
+impl Ways<Assigned> {
+    /// Of the variables a configuration assigns: `assigned`, and what each of `cases` says of
+    /// them under other values.
+    pub(super) fn of_variables(assigned: Assigned, cases: &[SwitchVariables]) -> Ways<Assigned> {
+        let with = |more: &Assigned| assigned.clone().into_iter().chain(more.clone()).collect();
+        let under = cases.iter().filter_map(|case| Some((case.of.switches()?.clone(), with(&case.assigned)))).collect();
+        Ways { alone: assigned, under }
     }
 }
 
