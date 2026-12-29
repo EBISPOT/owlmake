@@ -1,0 +1,132 @@
+//! Changes to the axioms an ontology itself states.
+//!
+//! A command that edits an ontology works out what to add and what to take away while it
+//! reads the ontology as it was, and makes the changes afterwards, in the order it gives
+//! them. What the ontology's imports state is theirs: taking such an axiom away does
+//! nothing, and adding one makes the ontology state it as well.
+
+use horned_owl::model::{
+    AnnotatedComponent, Build, Class, ClassExpression, DataProperty, Individual, MutableOntology, NamedIndividual,
+    ObjectProperty, ObjectPropertyExpression, Ontology, RcStr, SubObjectPropertyExpression, IRI,
+};
+use horned_owl::visitor::mutable::{VisitMut, WalkMut};
+
+use crate::identity::Held;
+use crate::model::Model;
+use crate::sig::kind;
+
+type Axiom = AnnotatedComponent<RcStr>;
+
+#[derive(Clone, Debug)]
+pub(crate) enum Change {
+    Add(Axiom),
+    Remove(Axiom),
+}
+
+/// Make `changes` to the axioms `model` itself states, in their order.
+pub(crate) fn make(model: &mut Model, changes: Vec<Change>) {
+    let axioms: Vec<Axiom> = changes.iter().map(|(Change::Add(ac) | Change::Remove(ac))| ac.clone()).collect();
+    let mut held = Held::beside(&model.ont, &axioms);
+    let mut came = Vec::new();
+    for change in changes {
+        match change {
+            Change::Remove(ac) => {
+                let there = held.find(&ac, |ac| model.ont.i().contains(ac)).map(std::borrow::Cow::into_owned);
+                if there.is_some_and(|there| !model.imported_components.contains(&there)) {
+                    held.remove(&mut model.ont, &ac);
+                }
+            }
+            Change::Add(ac) => match held.find(&ac, |ac| model.ont.i().contains(ac)).map(std::borrow::Cow::into_owned) {
+                Some(there) => {
+                    if model.imported_components.remove(&there) {
+                        model.also_imported.insert(there);
+                    }
+                }
+                None => {
+                    held.insert(&mut model.ont, ac.clone());
+                    came.push(ac);
+                }
+            },
+        }
+    }
+    model.is_given_axioms(None);
+    model.has_come_to_have(came.iter());
+}
+
+/// `ac` with the entity `to` in the place of `from`, as another axiom: of the kind
+/// ([`crate::sig::kind`]) both are, and nowhere else its IRI stands. A member a set then has
+/// twice it has once.
+pub(crate) fn in_place_of(ac: &Axiom, kind: u8, from: &str, to: &str, build: &Build<RcStr>) -> Axiom {
+    let mut ac = ac.clone();
+    let mut walk = WalkMut::new(Replace { kind, from, to: build.iri(to) });
+    walk.component(&mut ac.component);
+    let mut walk = WalkMut::new(Once::default());
+    walk.component(&mut ac.component);
+    ac
+}
+
+struct Replace<'a> {
+    kind: u8,
+    from: &'a str,
+    to: IRI<RcStr>,
+}
+
+impl Replace<'_> {
+    fn replace(&self, kind: u8, iri: &mut IRI<RcStr>) {
+        if self.kind == kind && iri.as_ref() == self.from {
+            *iri = self.to.clone();
+        }
+    }
+}
+
+impl VisitMut<RcStr> for Replace<'_> {
+    fn visit_class(&mut self, e: &mut Class<RcStr>) {
+        self.replace(kind::CLASS, &mut e.0);
+    }
+    fn visit_object_property(&mut self, e: &mut ObjectProperty<RcStr>) {
+        self.replace(kind::OBJECT_PROPERTY, &mut e.0);
+    }
+    fn visit_data_property(&mut self, e: &mut DataProperty<RcStr>) {
+        self.replace(kind::DATA_PROPERTY, &mut e.0);
+    }
+    fn visit_named_individual(&mut self, e: &mut NamedIndividual<RcStr>) {
+        self.replace(kind::NAMED_INDIVIDUAL, &mut e.0);
+    }
+}
+
+/// Leaves each member of a set in it once.
+#[derive(Default)]
+struct Once {
+    /// The properties next come to are a chain, which is no set.
+    chain: bool,
+}
+
+fn once<T: PartialEq>(members: &mut Vec<T>) {
+    let mut kept: Vec<T> = Vec::with_capacity(members.len());
+    for member in members.drain(..) {
+        if !kept.contains(&member) {
+            kept.push(member);
+        }
+    }
+    *members = kept;
+}
+
+impl VisitMut<RcStr> for Once {
+    fn visit_class_expression_vec(&mut self, members: &mut Vec<ClassExpression<RcStr>>) {
+        once(members);
+    }
+    fn visit_sub_object_property_expression(&mut self, e: &mut SubObjectPropertyExpression<RcStr>) {
+        self.chain = matches!(e, SubObjectPropertyExpression::ObjectPropertyChain(_));
+    }
+    fn visit_object_property_expression_vec(&mut self, members: &mut Vec<ObjectPropertyExpression<RcStr>>) {
+        if !std::mem::take(&mut self.chain) {
+            once(members);
+        }
+    }
+    fn visit_data_property_vec(&mut self, members: &mut Vec<DataProperty<RcStr>>) {
+        once(members);
+    }
+    fn visit_individual_vec(&mut self, members: &mut Vec<Individual<RcStr>>) {
+        once(members);
+    }
+}

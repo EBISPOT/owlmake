@@ -7351,10 +7351,17 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
                     out.extend(pairs.map(|w| w[2].clone()));
                 }
                 for w in args.windows(2) {
-                    if matches!(
-                        w[0].as_str(),
-                        "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
-                    ) {
+                    let written = match name.as_str() {
+                        "kgcl:extract" => matches!(w[0].as_str(), "--kgcl-file" | "--yaml-file"),
+                        "kgcl:apply" => w[0] == "--reject-file",
+                        _ => false,
+                    };
+                    if written
+                        || matches!(
+                            w[0].as_str(),
+                            "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
+                        )
+                    {
                         out.push(w[1].clone());
                     }
                 }
