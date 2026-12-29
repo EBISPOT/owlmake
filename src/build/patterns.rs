@@ -554,7 +554,7 @@ fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> 
 /// Write to `target` the rows the query in the file `query` finds in the ontology
 /// `file`, as CSV with a `term` header and CRLF line endings: nothing, not a header
 /// either, where it finds none. It is the query that is run, and not the signature
-/// read: the rows are in the order the query engine gives them.
+/// read: the rows are in the order `query` writes them in.
 fn make_terms_found(repo: &Repo, file: &str, query: &str, target: &str) -> Result<()> {
     if !repo.builds() {
         dry_run::say_terms_found(repo, file, query, target);
@@ -562,7 +562,7 @@ fn make_terms_found(repo: &Repo, file: &str, query: &str, target: &str) -> Resul
     }
     let query = std::fs::read_to_string(repo.dir.join(query)).with_context(|| format!("reading {query}"))?;
     let model = crate::io::load(&repo.dir.join(file)).with_context(|| format!("reading {file}"))?;
-    let table = crate::sparql::Queryable::from_model(&model)?.query_table(&query)?;
+    let table = crate::cmd::query::ordered_table(&crate::sparql::Queryable::from_model(&model)?, &query, None)?;
     let terms = table.rows.iter().filter_map(|row| row.first());
     let lines = (!table.rows.is_empty()).then_some("term").into_iter().chain(terms.map(|t| t.as_ref()));
     write_product(repo, target, &lines.map(|line| format!("{line}\r\n")).collect::<String>())

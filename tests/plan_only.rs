@@ -9052,7 +9052,8 @@ fn a_target_made_from_the_definitions_has_them_brought_up_to_date_first() {
 /// What each run makes, and which of three terms the list then holds, is what
 /// GNU Make 4.3 did with the generated Makefile and these files, with the tools
 /// of `obolibrary/odkfull:v1.7`. The last two are given an option of owlmake's own,
-/// `--rebuild patterns`, which makes again what the goal needs of the patterns.
+/// `--rebuild patterns`, which makes again what the goal needs of the patterns. The
+/// terms of the kept definitions are in the order ROBOT 1.9.11 gives them.
 #[test]
 fn the_pattern_terms_of_the_import_seed_are_made_by_the_rule_of_the_run() {
     let root = scratch("seed_pattern_terms");
@@ -9072,7 +9073,10 @@ fn the_pattern_terms_of_the_import_seed_are_made_by_the_rule_of_the_run() {
     write(
         &root.join("src/patterns/definitions.owl"),
         "Ontology(<http://purl.obolibrary.org/obo/pats/patterns/definitions.owl>\n\
-         Declaration(Class(<http://purl.obolibrary.org/obo/CL_7777777>))\n)\n",
+         <http://purl.obolibrary.org/obo/pats/releases/2026-10-05/patterns/definitions.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/CL_7777777>))\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/CL_7777778>))\n\
+         SubClassOf(<http://purl.obolibrary.org/obo/CL_7777777> <http://purl.obolibrary.org/obo/CL_7777778>)\n)\n",
     );
     write(
         &ont.join("imports/ro_import.owl"),
@@ -9165,6 +9169,18 @@ fn the_pattern_terms_of_the_import_seed_are_made_by_the_rule_of_the_run() {
         };
         let how = format!("run {}, `om make {}`", step + 1, args.join(" "));
         assert_eq!(files.iter().filter(new).map(|f| f.0).collect::<String>(), made, "made by {how}:\n{said}");
+        if step == 2 {
+            let listed = std::fs::read_to_string(ont.join("tmp/all_pattern_terms.txt")).unwrap();
+            let terms = [
+                "http://www.w3.org/2002/07/owl#Class",
+                "http://purl.obolibrary.org/obo/pats/releases/2026-10-05/patterns/definitions.owl",
+                "http://www.w3.org/2002/07/owl#Ontology",
+                "http://purl.obolibrary.org/obo/CL_7777778",
+                "http://purl.obolibrary.org/obo/pats/patterns/definitions.owl",
+                "http://purl.obolibrary.org/obo/CL_7777777",
+            ];
+            assert_eq!(listed, format!("term\r\n{}\r\n", terms.join("\r\n")));
+        }
         for list in ["tmp/all_pattern_terms.txt", seed] {
             if held.is_empty() {
                 assert!(!ont.join(list).exists(), "{list} was made by {how}:\n{said}");
