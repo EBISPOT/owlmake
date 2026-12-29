@@ -1,0 +1,5 @@
+# How many statements there are of each kind: a node that is one has its own once.
+SELECT ?p ?v (COUNT(*) AS ?n) {
+  ?s ?p ?o
+  BIND(IF(isBlank(?o), "node", STR(?o)) AS ?v)
+} GROUP BY ?p ?v ORDER BY ?p ?v

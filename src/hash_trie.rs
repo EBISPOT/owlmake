@@ -22,6 +22,63 @@ pub fn improve(hcode: i32) -> u32 {
     h as u32
 }
 
+/// The most members a persistent set has while it keeps them in the order they were
+/// added; one with more is a hash trie.
+pub const SMALL_SET: usize = 4;
+
+/// A persistent set, in the order it is iterated in: that its members were added in up
+/// to [`SMALL_SET`] of them, and a trie's ([`order`]) beyond. One made of the members of
+/// a trie is a trie, however few they are.
+pub struct PersistentSet<T> {
+    members: Vec<T>,
+    trie: bool,
+}
+
+impl<T: Copy + Ord + std::hash::Hash> PersistentSet<T> {
+    /// The set the elements of `items`, `(element, hash)` pairs, are added to in turn;
+    /// `of_a_trie` where they are taken out of one.
+    pub fn of(of_a_trie: bool, items: impl IntoIterator<Item = (T, i32)>) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        let distinct: Vec<(T, i32)> = items.into_iter().filter(|(item, _)| seen.insert(*item)).collect();
+        let trie = of_a_trie || distinct.len() > SMALL_SET;
+        let members = if trie { order(&distinct) } else { distinct.into_iter().map(|(item, _)| item).collect() };
+        PersistentSet { members, trie }
+    }
+
+    pub fn members(&self) -> &[T] {
+        &self.members
+    }
+
+    pub fn into_members(self) -> Vec<T> {
+        self.members
+    }
+
+    pub fn is_trie(&self) -> bool {
+        self.trie
+    }
+}
+
+/// The order the distinct elements of `items`, `(element, hash)` pairs, have in a hash
+/// table they are added to in turn: by bucket, which is the low bits of the element's
+/// spread hash (`h ^ h >>> 16`), and within a bucket by that spread hash, elements with
+/// equal hashes in the order added. The table has 16 buckets and doubles whenever an
+/// addition would fill three quarters of it.
+pub fn table_order<T>(items: Vec<(T, i32)>) -> Vec<T> {
+    let mut buckets = 16usize;
+    while items.len() >= buckets * 3 / 4 {
+        buckets *= 2;
+    }
+    let mut keyed: Vec<(usize, i32, T)> = items
+        .into_iter()
+        .map(|(item, h)| {
+            let spread = h ^ ((h as u32) >> 16) as i32;
+            ((spread as u32 as usize) & (buckets - 1), spread, item)
+        })
+        .collect();
+    keyed.sort_by_key(|(bucket, spread, _)| (*bucket, *spread));
+    keyed.into_iter().map(|(_, _, item)| item).collect()
+}
+
 /// The order a set of `(element, hash)` pairs is iterated in. The hashes are the
 /// elements' own — this scrambles them.
 pub fn order<T: Clone + Ord>(items: &[(T, i32)]) -> Vec<T> {

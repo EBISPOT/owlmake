@@ -1,0 +1,27 @@
+@prefix : <http://ex.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://ex.org/o> a owl:Ontology .
+:p a owl:ObjectProperty . :r a owl:ObjectProperty .
+:A a owl:Class . :B a owl:Class . :C a owl:Class . :D a owl:Class . :E a owl:Class .
+:i a owl:NamedIndividual .
+
+# One node, the subject of three axioms, a superclass, a domain, a type and a part of another.
+_:one a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :C ;
+    rdfs:subClassOf :A , :B ; owl:hasKey ( :r ) .
+:D rdfs:subClassOf _:one .
+:r rdfs:domain _:one .
+:i a _:one .
+[ a owl:Restriction ; owl:onProperty :r ; owl:allValuesFrom _:one ] rdfs:subClassOf :D .
+
+# Another of the same structure.
+[ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :C ] rdfs:subClassOf :D .
+
+# A union, which has a list for each place it is stated in.
+_:union a owl:Class ; owl:unionOf ( :A :B ) ; rdfs:subClassOf :C ; owl:disjointWith :E .
+[ a owl:AllDisjointClasses ; owl:members ( _:union :E [ a owl:Class ; owl:complementOf :B ] ) ] .
+
+# One in an axiom that has it twice, where each place is a node of its own.
+_:twice a owl:Class ; owl:intersectionOf ( :A :B ) ; rdfs:subClassOf :C , _:twice .

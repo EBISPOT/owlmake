@@ -427,6 +427,14 @@ pub struct Genids {
     span_shared: std::collections::HashMap<String, u64>,
     /// `owner\u{1}key` -> group for nodes the source shared across classes.
     cross_shared: std::collections::HashMap<String, u64>,
+    /// Whether `cross_shared` has nodes that axioms hold
+    /// ([`shared_key::is_held_by_an_axiom`]), and the walk is for the statements of one
+    /// graph, which has each once.
+    held_by_axioms: bool,
+    /// The axiom being translated, as the holder of such a node.
+    holder: Option<String>,
+    /// group -> the node of the atom that several rules have.
+    atom_nodes: std::collections::HashMap<u64, u64>,
     /// Group of the re-link currently being translated, if any.
     span_pending: Option<u64>,
     /// Cross-owner group whose member is currently being translated, if any.
@@ -1095,7 +1103,24 @@ impl Genids {
         if self.cross_shared.is_empty() {
             return None;
         }
-        self.cross_shared.get(&shared_key::inside(&self.cur_owner, &shared_key::of(ce)?)).copied()
+        let inside = self.cross_shared.get(&shared_key::inside(&self.cur_owner, &shared_key::of(ce)?));
+        inside.copied().or_else(|| self.group_of_the_axiom(ce))
+    }
+
+    /// The axiom `c` as the holder of nodes it has in common with others. One that has one
+    /// structure twice has none ([`has_shared_structure`]).
+    fn as_holder(&self, c: &Component<RcStr>) -> Option<String> {
+        if !self.held_by_axioms || has_shared_structure(c) {
+            return None;
+        }
+        shared_key::axiom(c)
+    }
+
+    /// The group of `ce`, which the axiom being translated holds, where a general axiom
+    /// holds its node too.
+    fn group_of_the_axiom(&self, ce: &CE<RcStr>) -> Option<u64> {
+        let holder = self.holder.as_ref()?;
+        self.cross_shared.get(&shared_key::held_by(holder, &shared_key::of(ce)?)).copied()
     }
 
     /// Reach the shared expression `ce`, numbered `id`, once more: a graph that did
@@ -1358,7 +1383,7 @@ impl Genids {
         // many classes now carry it. Take the id silently — it is not recorded as
         // "shared", because each entity references it once and so still renders it
         // inline.
-        if let Some(g) = self.span_pending.take() {
+        if let Some(g) = self.span_pending.take().or_else(|| self.group_of_the_axiom(ce)) {
             if let Some(&id) = self.span_intern.get(&(g, ce_sig(ce))) {
                 if self.trace.as_deref() == Some(self.cur_owner.as_str()) {
                     eprintln!("  [trace {}] REUSE-span genid{id}", self.cur_owner);
@@ -1950,6 +1975,8 @@ fn walk_in(
         stated_in: Default::default(),
         doc_shared_intern: Default::default(),
         span_shared: model.span_shared.clone(),
+        held_by_axioms: matches!(to, Reader::Statements(_))
+            && model.cross_shared.keys().any(|k| shared_key::is_held_by_an_axiom(k)),
         cross_shared: model.cross_shared.clone(),
         shared_occurrences: model.shared_occurrences.clone(),
         order: model.natural_order(),
@@ -2494,6 +2521,7 @@ fn walk_in(
                 let id = g.fresh();
                 g.rule_ids.push(id);
                 g.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
+                g.holder = g.as_holder(&ac.component);
                 g.translate_node_annotations(id, &ac.ann);
                 for v in r.body.iter().chain(&r.head).flat_map(atom_variables) {
                     if !variables.contains(&v) {
@@ -2846,6 +2874,7 @@ impl Genids {
         // other arm must start clean.
         self.span_pending = None;
         self.cross_pending = None;
+        self.holder = self.as_holder(&ac.component);
         self.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
         match &ac.component {
             Component::SubClassOf(ax) => {
@@ -3768,8 +3797,18 @@ impl Genids {
         let mut list = CellsAndMembers::default();
         for i in (0..atoms.len()).rev() {
             list.cells.insert(0, self.fresh());
-            let atom = self.fresh();
-            self.translate_atom_parts(&atoms[i], &Node::Blank(atom));
+            let group = self.holder.as_ref().and_then(|rule| {
+                self.cross_shared.get(&shared_key::held_by(rule, &shared_key::of_atom(&atoms[i]))).copied()
+            });
+            let atom = match group.and_then(|group| self.atom_nodes.get(&group)) {
+                Some(&atom) => atom,
+                None => {
+                    let atom = self.fresh();
+                    self.translate_atom_parts(&atoms[i], &Node::Blank(atom));
+                    self.atom_nodes.extend(group.map(|group| (group, atom)));
+                    atom
+                }
+            };
             list.members.insert(0, Node::Blank(atom));
         }
         self.state_list(&list.cells, &list.members, "http://www.w3.org/2003/11/swrl#AtomList")

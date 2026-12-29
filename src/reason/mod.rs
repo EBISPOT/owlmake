@@ -18,6 +18,7 @@ pub mod entail;
 pub mod told;
 pub mod whelk;
 pub mod whelk_individuals;
+mod whelk_axioms;
 pub mod whelk_order;
 
 pub use dl::{Datatypes, DlReasoner, Reading};
