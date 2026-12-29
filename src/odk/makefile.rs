@@ -4592,6 +4592,13 @@ impl MakeModel {
         let told = |there: &&Box<OwnVariable>| own.yields_alone() && !there.how.yields && !is_assigned;
         let Some(otherwise) = otherwise.filter(told) else {
             return Some(match own.yields_alone() {
+                // Marked `private`, the line hides from every target what a run gives, and
+                // from this one too, which then has no value of its own.
+                true if own.how.private && self.private.contains(name) => {
+                    let named = |case: &crate::plan::Case| *case != crate::plan::Case::Unnamed;
+                    let told = self.told_by_name(name, value);
+                    if self.assumed.get(name).is_some_and(named) { String::new() } else { told }
+                }
                 true => self.told_by_name(name, value),
                 false if self.yields_to_a_command_line(name, &own) => self.told_by_a_command_line(name, value),
                 false => value,
