@@ -36,6 +36,7 @@ if robot --prefix "e: http://e.org/" template -i properties.ofn -t refused-cell.
 fi
 robot convert -i bare-classes.omn -f ofn -o bare-classes.out.ofn
 robot convert -i other-sides.omn -f ofn -o other-sides.out.ofn
+robot convert -i expressions.omn -f ofn -o expressions.out.ofn
 robot convert -i ../owltools-profile/manchester.owltools.omn -f ofn -o of-owltools.out.ofn
 cd names
 for file in *.omn; do

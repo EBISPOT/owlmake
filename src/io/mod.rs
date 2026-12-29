@@ -2704,6 +2704,40 @@ fn canonical_ce(
     }
 }
 
+/// `members`, each once: two that differ only in the order of a set's members are one,
+/// and the first of them stays.
+fn each_once<T: PartialEq>(members: Vec<T>, canonical: impl Fn(&T) -> T) -> Vec<T> {
+    let mut seen: Vec<T> = Vec::with_capacity(members.len());
+    let mut once = Vec::with_capacity(members.len());
+    for member in members {
+        let form = canonical(&member);
+        if !seen.contains(&form) {
+            seen.push(form);
+            once.push(member);
+        }
+    }
+    once
+}
+
+/// What a set of classes read from Manchester syntax makes: the class itself where they
+/// are all one, as in `B and B`, and `nary` of them otherwise.
+pub(crate) fn of_the_set(
+    classes: Vec<horned_owl::model::ClassExpression<horned_owl::model::RcStr>>,
+    nary: fn(Vec<horned_owl::model::ClassExpression<horned_owl::model::RcStr>>) -> horned_owl::model::ClassExpression<horned_owl::model::RcStr>,
+) -> horned_owl::model::ClassExpression<horned_owl::model::RcStr> {
+    let mut once = each_once(classes, canonical_ce);
+    if once.len() == 1 { once.remove(0) } else { nary(once) }
+}
+
+/// [`of_the_set`], of data ranges.
+pub(crate) fn of_the_ranges(
+    ranges: Vec<horned_owl::model::DataRange<horned_owl::model::RcStr>>,
+    nary: fn(Vec<horned_owl::model::DataRange<horned_owl::model::RcStr>>) -> horned_owl::model::DataRange<horned_owl::model::RcStr>,
+) -> horned_owl::model::DataRange<horned_owl::model::RcStr> {
+    let mut once = each_once(ranges, canonical_dr);
+    if once.len() == 1 { once.remove(0) } else { nary(once) }
+}
+
 /// A rule's atom with the set-valued operands of what it is about in canonical order.
 fn canonical_atom(
     atom: &horned_owl::model::Atom<horned_owl::model::RcStr>,
