@@ -1,0 +1,34 @@
+- id: CHANGE:001
+  type: NodeRename
+  about_node: EX:0000003
+  old_value: kidney
+  new_value: nephros
+- id: CHANGE:002
+  type: ClassCreation
+  about_node: EX:0000020
+  new_value: liver
+- id: CHANGE:003
+  type: PlaceUnder
+  about_edge:
+    subject: EX:0000020
+    object: EX:0000001
+- id: CHANGE:004
+  type: NewSynonym
+  about_node: EX:0000003
+  new_value: ren
+  new_language: la
+  qualifier: exact
+- id: CHANGE:005
+  type: NodeObsoletionWithDirectReplacement
+  about_node: EX:0000006
+  has_direct_replacement: EX:0000005
+- id: CHANGE:006
+  type: AddNodeToSubset
+  about_node: EX:0000008
+  in_subset: EX:slim
+- id: CHANGE:007
+  type: NewTextDefinition
+  about_node: EX:0000003
+  new_value: An organ.
+  change_date: 2026-01-02T03:04:05Z
+  creator: ORCID:0000

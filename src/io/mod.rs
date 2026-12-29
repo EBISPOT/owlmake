@@ -3159,21 +3159,60 @@ fn write_to_with<W: Write>(
     Ok(())
 }
 
-/// `ont` with the member of each axiom about a set of one stated twice; `None` where
-/// it has no such axiom. A document leaves such an axiom out, such as the equivalence
-/// of classes that have all become one, and the ontology has it: a file one command
-/// of a build hands another states it so, and it is read as the axiom it was.
+/// `ont` with the member of each set of one stated twice, whether an axiom is about the
+/// set or an expression holds it; `None` where it has no such set. A document leaves such
+/// an axiom out, such as the equivalence of classes that have all become one, and has the
+/// member for such an expression, such as a union of one class. The ontology has both: a
+/// file one command of a build hands another states them so, and it is read as what it was.
 fn lone_members_twice(ont: &crate::model::Onto) -> Option<crate::model::Onto> {
-    use horned_owl::model::{self as m, Component as C, MutableOntology};
-    fn twice<T: Clone, A>(members: &[T], axiom: fn(Vec<T>) -> A) -> Option<A> {
+    use horned_owl::model::{self as m, ClassExpression as CE, Component as C, DataRange as DR, MutableOntology, RcStr};
+    use horned_owl::visitor::{immutable, mutable};
+
+    fn twice<T: Clone, A>(members: &[T], axiom: impl FnOnce(Vec<T>) -> A) -> Option<A> {
         let [lone] = members else { return None };
         Some(axiom(vec![lone.clone(), lone.clone()]))
     }
+    fn lone_class(e: &CE<RcStr>) -> bool {
+        matches!(e, CE::ObjectIntersectionOf(members) | CE::ObjectUnionOf(members) if members.len() == 1)
+    }
+    fn lone_range(e: &DR<RcStr>) -> bool {
+        matches!(e, DR::DataIntersectionOf(members) | DR::DataUnionOf(members) if members.len() == 1)
+    }
+
+    /// Whether a walk came to an expression with a set of one.
+    struct Holds(bool);
+    impl immutable::Visit<RcStr> for Holds {
+        fn visit_class_expression(&mut self, e: &CE<RcStr>) {
+            self.0 |= lone_class(e);
+        }
+        fn visit_data_range(&mut self, e: &DR<RcStr>) {
+            self.0 |= lone_range(e);
+        }
+    }
+    struct Twice;
+    impl mutable::VisitMut<RcStr> for Twice {
+        fn visit_class_expression(&mut self, e: &mut CE<RcStr>) {
+            if lone_class(e) {
+                if let CE::ObjectIntersectionOf(members) | CE::ObjectUnionOf(members) = e {
+                    members.push(members[0].clone());
+                }
+            }
+        }
+        fn visit_data_range(&mut self, e: &mut DR<RcStr>) {
+            if lone_range(e) {
+                if let DR::DataIntersectionOf(members) | DR::DataUnionOf(members) = e {
+                    members.push(members[0].clone());
+                }
+            }
+        }
+    }
+
     let mut out = None;
     for ac in ont.iter() {
-        let component = match &ac.component {
+        let mut component = match &ac.component {
             C::EquivalentClasses(ax) => twice(&ax.0, m::EquivalentClasses).map(C::from),
             C::DisjointClasses(ax) => twice(&ax.0, m::DisjointClasses).map(C::from),
+            C::DisjointUnion(ax) => twice(&ax.1, |members| m::DisjointUnion(ax.0.clone(), members)).map(C::from),
             C::EquivalentObjectProperties(ax) => twice(&ax.0, m::EquivalentObjectProperties).map(C::from),
             C::DisjointObjectProperties(ax) => twice(&ax.0, m::DisjointObjectProperties).map(C::from),
             C::EquivalentDataProperties(ax) => twice(&ax.0, m::EquivalentDataProperties).map(C::from),
@@ -3182,10 +3221,15 @@ fn lone_members_twice(ont: &crate::model::Onto) -> Option<crate::model::Onto> {
             C::DifferentIndividuals(ax) => twice(&ax.0, m::DifferentIndividuals).map(C::from),
             _ => None,
         };
+        let mut walk = immutable::Walk::new(Holds(false));
+        walk.component(&ac.component);
+        if walk.into_visit().0 {
+            mutable::WalkMut::new(Twice).component(component.get_or_insert_with(|| ac.component.clone()));
+        }
         if let Some(component) = component {
             let out = out.get_or_insert_with(|| ont.clone());
             out.remove(ac);
-            out.insert(horned_owl::model::AnnotatedComponent { component, ann: ac.ann.clone() });
+            out.insert(m::AnnotatedComponent { component, ann: ac.ann.clone() });
         }
     }
     out

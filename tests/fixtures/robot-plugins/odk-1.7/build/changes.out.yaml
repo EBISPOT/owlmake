@@ -1,0 +1,25 @@
+---
+- has_nondirect_replacement:
+  - EX:0000005
+  - EX:0000010
+  about_node: EX:0000009
+  id: CHANGE:0000001
+  type: NodeObsoletion
+- about_node: EX:0000003
+  id: CHANGE:0000002
+  type: NewSynonym
+  new_language: ""
+  new_value: nephros
+- has_direct_replacement: EX:0000005
+  about_node: EX:0000006
+  id: CHANGE:0000003
+  type: NodeObsoletion
+- about_node: EX:0000003
+  qualifier: exact
+  id: CHANGE:0000004
+  type: NewSynonym
+  new_language: la
+  new_value: ren
+- about_node: EX:0000008
+  id: CHANGE:0000005
+  type: NodeObsoletion

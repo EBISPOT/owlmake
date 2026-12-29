@@ -13,6 +13,8 @@ Declaration(Class(obo:EX_0000001))
 Declaration(Class(obo:EX_0000002))
 Declaration(Class(obo:EX_0000003))
 Declaration(Class(obo:EX_0000004))
+Declaration(Class(obo:EX_0000005))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
 Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
 Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
 Declaration(AnnotationProperty(rdfs:label))
@@ -34,9 +36,9 @@ AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id>
 #   Classes
 ############################
 
-# Class: obo:EX_0000001 (one)
+# Class: obo:EX_0000001 (uno)
 
-AnnotationAssertion(rdfs:label obo:EX_0000001 "one")
+AnnotationAssertion(rdfs:label obo:EX_0000001 "uno")
 
 # Class: obo:EX_0000002 (two)
 
@@ -51,8 +53,14 @@ SubClassOf(obo:EX_0000003 obo:EX_0000001)
 
 # Class: obo:EX_0000004 (four)
 
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:EX_0000004 "quattro")
 AnnotationAssertion(rdfs:label obo:EX_0000004 "four")
 SubClassOf(obo:EX_0000004 obo:EX_0000001)
+
+# Class: obo:EX_0000005 (five)
+
+AnnotationAssertion(rdfs:label obo:EX_0000005 "five")
+SubClassOf(obo:EX_0000005 obo:EX_0000004)
 
 
 )

@@ -11,6 +11,7 @@ docker run --rm -v "$here:/fixture" obolibrary/odkfull:v1.7 bash -ec '
     work=$(mktemp -d); cp -r /fixture/patches "$work"; cd "$work"
     robot convert --input /fixture/edit.owl --format "$format" --output "edit.$format"
     odk-helper apply-patches --format "$format" "edit.$format" patches
-    test "$(ls patches)" = "c-fails.tsv"
+    test "$(ls patches | tr "\n" " ")" = "c-fails.tsv e-fails.kgcl e-fails.kgcl.rej "
+    cp patches/e-fails.kgcl.rej /fixture/expect.rej
     cp "edit.$format" "/fixture/expect.$format"
   done'

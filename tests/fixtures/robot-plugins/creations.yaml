@@ -1,0 +1,35 @@
+- id: CHANGE:001
+  type: ClassCreation
+  about_node: EX:0000020
+  new_value: liver
+- id: CHANGE:002
+  type: ObjectPropertyCreation
+  about_node: EX:touches
+  new_value: touches
+  new_language: en
+- id: CHANGE:003
+  type: PlaceUnder
+  about_edge: {subject: EX:0000020, object: EX:0000001}
+- id: CHANGE:004
+  type: PlaceUnder
+  subject: EX:0000020
+  object: EX:0000005
+- id: CHANGE:005
+  type: NewLabel
+  about_node: EX:0000003
+  new_value: Niere
+  new_language: DE
+- id: CHANGE:006
+  type: NewSynonym
+  about_node: EX:0000003
+  new_value: ren
+  new_datatype: xsd:token
+  qualifier: narrow
+- id: CHANGE:007
+  type: TextDefinitionReplacement
+  about_node: EX:0000001
+  new_value: "yes"
+- id: CHANGE:008
+  type: RemoveTextDefinition
+  about_node: EX:0000002
+  old_value: Un organe double.

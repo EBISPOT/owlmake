@@ -1,0 +1,4 @@
+rename EX:0000003 from 'kidney' to 'nephros'
+rename EX:0000003 to 'nephros'
+obsolete
+make a class

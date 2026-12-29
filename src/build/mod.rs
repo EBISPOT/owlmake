@@ -7351,10 +7351,17 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
                     out.extend(pairs.map(|w| w[2].clone()));
                 }
                 for w in args.windows(2) {
-                    if matches!(
-                        w[0].as_str(),
-                        "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
-                    ) {
+                    let written = match name.as_str() {
+                        "kgcl:extract" => matches!(w[0].as_str(), "--kgcl-file" | "--yaml-file"),
+                        "kgcl:apply" => w[0] == "--reject-file",
+                        _ => false,
+                    };
+                    if written
+                        || matches!(
+                            w[0].as_str(),
+                            "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
+                        )
+                    {
                         out.push(w[1].clone());
                     }
                 }
@@ -7793,8 +7800,12 @@ fn run_read_steps(
     }
     // Whether the model is written over the target at the end (see below), where
     // the steps leave it to that write.
-    let no_model_op = !a.steps.is_empty()
-        && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
+    let hands_one_on = |s: &Step| match s {
+        Step::Op(_) | Step::Partial { .. } => true,
+        Step::OwlmakeCli { name, args, .. } => takes_an_ontology(name) && !is_terminal_command(name, args),
+        _ => false,
+    };
+    let no_model_op = !a.steps.is_empty() && !a.steps.iter().any(hands_one_on);
     let model_written = !no_model_op && !a.side_effect_only;
     // A *source* op (e.g. `babelon convert`) reads a non-OWL input (`$<` is a
     // TSV) and produces the model itself — so skip the OWL load and start empty.

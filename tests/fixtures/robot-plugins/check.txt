@@ -1,0 +1,26 @@
+-i terms.ofn --checks deprecated-references
+-i terms.ofn --checks deprecated-references --fail true
+-i terms.ofn -c deprecated-references -x true
+-i terms.ofn --checks deprecated-references --fail false
+-i terms.ofn --checks deprecated-references --fail maybe
+-i terms.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/EX_00000 --fail true
+-i terms.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/IM_ --fail true
+-i terms.ofn --checks deprecated-references --base-iri EX:000001 --fail true
+-i terms.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/EX_000001 --base-iri http://purl.obolibrary.org/obo/BFO_ --fail true
+-i importing.ofn --checks deprecated-references --fail true
+-i importing.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/EX_ --fail true
+-i importing.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/IM_ --fail true
+-i imported.ofn --checks deprecated-references --fail true
+-i terms.ofn --checks no-such-check --fail true
+-i terms.ofn --checks no-such-check --checks deprecated-references --fail true
+-i terms.ofn --checks deprecated-references,other --fail true
+-i terms.ofn --fail true
+-i deprecated.ofn --checks deprecated-references --fail true
+-i deprecated.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/DP_1 --fail true
+-v -i terms.ofn --checks deprecated-references
+-v -i terms.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/EX_000001 --fail true
+-v -i terms.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/IM_
+-v -i importing.ofn --checks deprecated-references
+-v -i deprecated.ofn --checks deprecated-references
+-v -i deprecated.ofn --checks deprecated-references --base-iri http://purl.obolibrary.org/obo/DP_1 --base-iri http://example.org/
+-v -i deprecated.ofn --checks deprecated-references --checks deprecated-references
