@@ -1,1 +1,1 @@
-<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="http://dep.invalid/dep.owl" uri="dep.ofn"/></catalog>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="file:///nowhere/dep.owl" uri="dep.ofn"/></catalog>

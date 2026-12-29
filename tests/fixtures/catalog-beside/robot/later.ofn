@@ -1,4 +1,4 @@
-Prefix(:=<http://dep.invalid/edit.owl#>)
+Prefix(:=<http://example.org/edit.owl#>)
 Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
 Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
 Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
@@ -6,27 +6,27 @@ Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
 Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
 
 
-Ontology(<http://dep.invalid/edit.owl>
+Ontology(<http://example.org/edit.owl>
 
-Declaration(Class(<http://dep.invalid/A>))
-Declaration(Class(<http://dep.invalid/D>))
-Declaration(Class(<http://dep.invalid/E>))
-Declaration(Class(<http://dep.invalid/OfTheFolderOfTheFile>))
-Declaration(Class(<http://dep.invalid/OfTheOntologyFolder>))
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/E>))
+Declaration(Class(<http://example.org/OfTheFolderOfTheFile>))
+Declaration(Class(<http://example.org/OfTheOntologyFolder>))
 
 
 ############################
 #   Classes
 ############################
 
-# Class: <http://dep.invalid/A> (<http://dep.invalid/A>)
+# Class: <http://example.org/A> (<http://example.org/A>)
 
-SubClassOf(<http://dep.invalid/A> <http://dep.invalid/D>)
+SubClassOf(<http://example.org/A> <http://example.org/D>)
 
-# Class: <http://dep.invalid/D> (from OfTheOntologyFolder)
+# Class: <http://example.org/D> (from OfTheOntologyFolder)
 
-AnnotationAssertion(rdfs:label <http://dep.invalid/D> "from OfTheFolderOfTheFile")
-AnnotationAssertion(rdfs:label <http://dep.invalid/D> "from OfTheOntologyFolder")
+AnnotationAssertion(rdfs:label <http://example.org/D> "from OfTheFolderOfTheFile")
+AnnotationAssertion(rdfs:label <http://example.org/D> "from OfTheOntologyFolder")
 
 
 )

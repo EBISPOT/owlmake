@@ -1,4 +1,4 @@
-Ontology(<http://dep.invalid/edit.owl>
-Import(<http://dep.invalid/dep.owl>)
-Declaration(Class(<http://dep.invalid/E>))
+Ontology(<http://example.org/edit.owl>
+Import(<file:///nowhere/dep.owl>)
+Declaration(Class(<http://example.org/E>))
 )

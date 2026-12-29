@@ -1,5 +1,5 @@
-Ontology(<http://dep.invalid/dep.owl>
-Declaration(Class(<http://dep.invalid/D>))
-Declaration(Class(<http://dep.invalid/OfTheFolderOfTheFile>))
-AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> <http://dep.invalid/D> "from OfTheFolderOfTheFile")
+Ontology(<http://example.org/dep.owl>
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/OfTheFolderOfTheFile>))
+AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> <http://example.org/D> "from OfTheFolderOfTheFile")
 )
