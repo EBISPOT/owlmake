@@ -1,0 +1,181 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://www.w3.org/2002/07/owl"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:foaf="http://xmlns.com/foaf/0.1/"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <Ontology/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://xmlns.com/foaf/0.1/knows -->
+
+    <ObjectProperty rdf:about="http://xmlns.com/foaf/0.1/knows"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://xmlns.com/foaf/0.1/age -->
+
+    <DatatypeProperty rdf:about="http://xmlns.com/foaf/0.1/age"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/Curator -->
+
+    <Class rdf:about="http://example.org/Curator"/>
+    
+
+
+    <!-- http://xmlns.com/foaf/0.1/Person -->
+
+    <Class rdf:about="http://xmlns.com/foaf/0.1/Person"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- https://orcid.org/0000-0000-0000-0001 -->
+
+    <NamedIndividual rdf:about="https://orcid.org/0000-0000-0000-0001">
+        <rdf:type rdf:resource="http://example.org/Curator"/>
+        <rdf:type rdf:resource="http://xmlns.com/foaf/0.1/Person"/>
+        <differentFrom rdf:resource="https://orcid.org/0000-0000-0000-0006"/>
+        <foaf:knows rdf:resource="https://orcid.org/0000-0000-0000-0005"/>
+        <foaf:age rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">7</foaf:age>
+        <rdfs:label>One</rdfs:label>
+    </NamedIndividual>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/>
+        <sourceIndividual rdf:resource="https://orcid.org/0000-0000-0000-0001"/>
+        <assertionProperty rdf:resource="http://xmlns.com/foaf/0.1/age"/>
+        <targetValue rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">8</targetValue>
+    </rdf:Description>
+    
+
+
+    <!-- https://orcid.org/0000-0000-0000-0002 -->
+
+    <NamedIndividual rdf:about="https://orcid.org/0000-0000-0000-0002">
+        <rdf:type rdf:resource="http://xmlns.com/foaf/0.1/Person"/>
+        <sameAs rdf:resource="https://orcid.org/0000-0000-0000-0005"/>
+        <rdfs:label>Two</rdfs:label>
+    </NamedIndividual>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/>
+        <sourceIndividual rdf:resource="https://orcid.org/0000-0000-0000-0002"/>
+        <assertionProperty rdf:resource="http://xmlns.com/foaf/0.1/knows"/>
+        <targetIndividual rdf:resource="https://orcid.org/0000-0000-0000-0005"/>
+    </rdf:Description>
+    <Axiom>
+        <annotatedSource rdf:resource="https://orcid.org/0000-0000-0000-0002"/>
+        <annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <annotatedTarget>Two</annotatedTarget>
+        <rdfs:comment>why</rdfs:comment>
+    </Axiom>
+    
+
+
+    <!-- https://orcid.org/0000-0000-0000-0005 -->
+
+    <NamedIndividual rdf:about="https://orcid.org/0000-0000-0000-0005"/>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/>
+        <sourceIndividual rdf:resource="https://orcid.org/0000-0000-0000-0002"/>
+        <assertionProperty rdf:resource="http://xmlns.com/foaf/0.1/knows"/>
+        <targetIndividual rdf:resource="https://orcid.org/0000-0000-0000-0005"/>
+    </rdf:Description>
+    <Axiom>
+        <annotatedSource rdf:resource="https://orcid.org/0000-0000-0000-0002"/>
+        <annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <annotatedTarget>Two</annotatedTarget>
+        <rdfs:comment>why</rdfs:comment>
+    </Axiom>
+    
+
+
+    <!-- https://orcid.org/0000-0000-0000-0003 -->
+
+    <NamedIndividual rdf:about="https://orcid.org/0000-0000-0000-0003">
+        <rdf:type rdf:resource="http://xmlns.com/foaf/0.1/Person"/>
+        <rdfs:label>Three</rdfs:label>
+    </NamedIndividual>
+    
+
+
+    <!-- https://orcid.org/0000-0000-0000-0005 -->
+
+    <NamedIndividual rdf:about="https://orcid.org/0000-0000-0000-0005"/>
+    
+
+
+    <!-- https://orcid.org/0000-0000-0000-0006 -->
+
+    <NamedIndividual rdf:about="https://orcid.org/0000-0000-0000-0006">
+        <rdf:type rdf:resource="http://xmlns.com/foaf/0.1/Person"/>
+        <rdfs:label>Six</rdfs:label>
+    </NamedIndividual>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotations
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description rdf:about="https://orcid.org/0000-0000-0000-0004">
+        <rdfs:label xml:lang="en">Four</rdfs:label>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

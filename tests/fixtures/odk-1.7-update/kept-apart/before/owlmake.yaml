@@ -1,0 +1,28 @@
+standard_build: odk-1.7
+emulate_odk_version: 1.7.0
+id: apt
+title: "Modules kept apart, bridges, a component not yet made"
+use_dosdps: true
+use_context: true
+import_pattern_ontology: true
+import_group:
+  use_base_merging: true
+  products:
+    - id: ro
+      use_variant: base
+    - id: orcidio
+    - id: pato
+      exclude_from_merge: true
+components:
+  products:
+    - filename: new.owl
+    - filename: there.owl
+sssom_mappingset_group:
+  products:
+    - id: held
+bridge_group:
+  products:
+    - id: held
+    - id: strict
+      sources: [held]
+      ruleset: strict

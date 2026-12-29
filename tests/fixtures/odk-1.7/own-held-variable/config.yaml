@@ -1,0 +1,10 @@
+id: ohv
+title: "A standard variable an ontology command of the repository's own reads"
+import_group:
+  use_base_merging: true
+  products:
+    - id: ro
+      use_variant: base
+    - id: go
+    - id: foodon
+      mirror_type: custom

@@ -1540,6 +1540,7 @@ pub mod merge;
 pub mod merge_equivalent_sets;
 pub mod merge_species;
 pub mod create_species_subset;
+pub mod extract_orcids;
 pub mod mint;
 pub mod objects;
 pub mod mirror;
