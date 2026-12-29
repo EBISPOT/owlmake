@@ -1,0 +1,53 @@
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_7>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_4>))
+Declaration(ObjectProperty(<http://x.org/XA_op>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://x.org/XA_op> (op)
+
+AnnotationAssertion(rdfs:label <http://x.org/XA_op> "op")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x.org/EX_2> (two)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "two"@en)
+SubClassOf(<http://x.org/EX_2> ObjectSomeValuesFrom(<http://x.org/XA_op> <http://x.org/EX_3>))
+
+# Class: <http://x.org/EX_3> (three)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "three")
+
+# Class: <http://x.org/XA_1> (one)
+
+AnnotationAssertion(rdfs:label <http://x.org/XA_1> "one")
+SubClassOf(<http://x.org/XA_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/XA_4> (<http://x.org/XA_4>)
+
+SubClassOf(<http://x.org/XA_4> <http://x.org/EX_7>)
+
+
+)

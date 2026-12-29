@@ -59,3 +59,5 @@
 -i crossed.ofn -s small.sssom.tsv --hasdbxref --prefix "XA: http://x.org/XA_"
 -i crossed.ofn -s small.sssom.tsv --hasdbxref --no-default-prefixes --use-input-prefix-map
 -s properties.sssom.tsv --direct -i properties.ofn
+-i labelled.ofn -s labelled.sssom.tsv --ruleset labelled.rules
+-i importing.ofn -s small.sssom.tsv --ruleset tagged.rules --use-input-prefix-map

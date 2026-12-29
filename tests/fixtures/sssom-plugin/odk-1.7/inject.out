@@ -4200,3 +4200,235 @@ SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3
 
 AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) rdfs:subPropertyOf ex:no ex:no2)
 )
+==> 62 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "XA")
+
+Declaration(Class(<http://x.org/EX_10>))
+Declaration(Class(<http://x.org/EX_11>))
+Declaration(Class(<http://x.org/EX_14>))
+Declaration(Class(<http://x.org/EX_16>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/EX_7>))
+Declaration(Class(<http://x.org/EX_8>))
+Declaration(Class(<http://x.org/EX_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x.org/EX_10> (zz)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_10> "XA:10")
+AnnotationAssertion(oio:note <http://x.org/EX_10> "zz / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "0bone")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "1nose")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "2Leber")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "3liver")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "4blood")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "5cell")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "6foot")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "7bone")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "8lung")
+AnnotationAssertion(rdfs:label <http://x.org/EX_10> "tooth")
+AnnotationAssertion(rdfs:label <http://x.org/EX_10> "zz"@fr)
+
+# Class: <http://x.org/EX_11> (arm)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_11> "XA:11")
+AnnotationAssertion(oio:note <http://x.org/EX_11> "arm / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "0two")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "1foie")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "2zz")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "3beta")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "4eye")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "5liver")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "6three")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "7tooth")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "8gamma")
+AnnotationAssertion(rdfs:label <http://x.org/EX_11> "Leber")
+AnnotationAssertion(rdfs:label <http://x.org/EX_11> "arm")
+
+# Class: <http://x.org/EX_14> (gamma)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_14> "XA:14")
+AnnotationAssertion(oio:note <http://x.org/EX_14> "gamma / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "0alpha")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "1delta")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "2liver")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "3aa")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "4three")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "5Zelle")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "6muscle")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "7lung")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "8brain")
+AnnotationAssertion(rdfs:label <http://x.org/EX_14> "bone")
+AnnotationAssertion(rdfs:label <http://x.org/EX_14> "gamma"@en)
+
+# Class: <http://x.org/EX_16> (eye)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_16> "XA:16")
+AnnotationAssertion(oio:note <http://x.org/EX_16> "eye / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_16> "0cell")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_16> "1two")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_16> "2foie")
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "arm"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "eye"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "foot"@fr)
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "hand"@de)
+
+# Class: <http://x.org/EX_2> (gamma)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+AnnotationAssertion(oio:note <http://x.org/EX_2> "gamma / Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "Zelle"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "gamma"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "muscle")
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "one")
+
+# Class: <http://x.org/EX_3> (cell)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_3> "XA:3")
+AnnotationAssertion(oio:note <http://x.org/EX_3> "cell / Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "arm")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "cell")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "gamma"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "nerve")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "zz"@de)
+
+# Class: <http://x.org/EX_4> (muscle)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:4")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "muscle / Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "liver")
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "muscle"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "nerve")
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "nose"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "two"@fr)
+
+# Class: <http://x.org/EX_7> (coeur)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_7> "XA:7")
+AnnotationAssertion(oio:note <http://x.org/EX_7> "coeur / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_7> "0three")
+AnnotationAssertion(rdfs:label <http://x.org/EX_7> "coeur")
+AnnotationAssertion(rdfs:label <http://x.org/EX_7> "two"@en)
+
+# Class: <http://x.org/EX_8> (bone)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_8> "XA:8")
+AnnotationAssertion(oio:note <http://x.org/EX_8> "bone / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_8> "0blood")
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "Zelle")
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "arm"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "bone")
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "zz"@de)
+
+# Class: <http://x.org/EX_9> (foie)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_9> "foie / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_9> "0foie")
+AnnotationAssertion(rdfs:label <http://x.org/EX_9> "brain"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_9> "foie")
+AnnotationAssertion(rdfs:label <http://x.org/EX_9> "nerve")
+
+
+)
+==> 63 <==
+Prefix(:=<http://x.org/importing.ofn#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/importing.ofn>
+Import(<http://x.org/imported.ofn>)
+
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#note>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (u one of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "FMA:77")
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (one of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_2> (two of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_2> "XA:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_2> "two / xa two")
+)
