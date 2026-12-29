@@ -2162,7 +2162,7 @@ impl MakeModel {
     /// `.PHONY` is skipped but `../patterns/foo.owl` is not.
     fn take_the_goal_from(&mut self, targets: &[String]) {
         let named = self.vars.get(crate::plan::DEFAULT_GOAL).is_some_and(|goal| !goal.value.is_empty());
-        if named || targets.iter().any(|t| is_pattern(t)) {
+        if named || targets.first().is_some_and(|t| is_pattern(t)) {
             return;
         }
         if let Some(t) = targets.iter().find(|t| !t.starts_with('.') || t.contains('/')) {

@@ -211,8 +211,9 @@ pub(super) fn by_case(starts: &[(Vec<crate::plan::Given>, &[(String, Capture)])]
             at += 1;
         }
     }
+    // What the repository's file states of one says under which it runs itself.
     let given = |line: &Line| match line.of.len() == starts.len() {
-        true => Vec::new(),
+        true => line.capture.given.clone(),
         false => line.of.iter().map(|choice| starts[*choice].0.clone()).collect(),
     };
     all.into_iter().map(|line| (line.name.clone(), Capture { given: given(&line), ..line.capture })).collect()

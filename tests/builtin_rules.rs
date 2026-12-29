@@ -588,6 +588,27 @@ fn a_build_has_what_its_rules_read_out_of_the_image() {
     }
 }
 
+/// What a repository's own rules print beside the standard build (`$(info …)`) is printed
+/// by a build from its file alone as GNU Make prints it: under each value of a variable a
+/// conditional tests, and of a switch.
+#[test]
+fn a_build_prints_the_messages_of_a_repositorys_own_rules() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7/own-messages");
+    let root = repository_for(&fixture, "own-messages");
+    let ont = root.join("src/ontology");
+    let runs: [&[&str]; 4] = [&[], &["VERBOSE=1"], &["VERBOSE=2", "IMP=false"], &["IMP=false", "VERBOSE=1"]];
+    let of_make: Vec<String> = runs.iter().map(|given| gnu_make(&ont, &[&["-s", "config_check"], *given].concat()).0).collect();
+    let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+    assert!(out.status.success(), "{said}");
+    remove_build_files(&root);
+    for (given, printed) in runs.iter().zip(of_make) {
+        assert!(printed.starts_with("own words\n"), "{printed}");
+        let (out, said) = om_in(&root, &[&["make", "config_check"], *given].concat());
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout) == printed, "{given:?}: {said}\n{printed}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A jar a repository has a rule of its own for is a file of its build like any other, in
 /// the folder of the ontology command's plugins too: from the file alone it is made where
 /// something needs it. One the standard build installs in that folder is a plugin, which no
