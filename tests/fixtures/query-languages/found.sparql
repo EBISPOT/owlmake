@@ -1,0 +1,3 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?s WHERE { { ?s rdfs:label "colour"@en-GB } UNION { ?s rdfs:label "a name that is longer than sixteen letters"@EN-gb } UNION { ?s rdfs:label "a private tag"@X-A-Tag-That-Is-Long } } ORDER BY ?s

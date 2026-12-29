@@ -1,0 +1,16 @@
+@prefix owl:   <http://owl.org/> .
+@prefix swrl:  <http://swrl.org/> .
+@prefix GO:    <http://GO.org/> .
+@prefix skos:  <http://skos.org/> .
+@prefix CL:    <http://CL.org/> .
+@prefix cito:  <http://cito.org/> .
+@prefix ex:    <http://ex.org/> .
+@prefix sh:    <http://sh.org/> .
+@prefix IAO:   <http://IAO.org/> .
+@prefix UBERON: <http://UBERON.org/> .
+@prefix dcterms: <http://dcterms.org/> .
+@prefix sssom: <http://sssom.org/> .
+@prefix foaf:  <http://foaf.org/> .
+@prefix dc:    <http://dc.org/> .
+
+foaf:a  CL:p    UBERON:c .

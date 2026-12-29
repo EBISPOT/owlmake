@@ -1,0 +1,25 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:o a owl:Ontology .
+:A a owl:Class .
+:B a owl:Class .
+:p a owl:ObjectProperty .
+:d a owl:DatatypeProperty .
+:n a owl:AnnotationProperty ;
+    rdfs:subPropertyOf rdfs:label .
+:i a owl:NamedIndividual .
+:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :B ] ,
+        [ a owl:Restriction ; owl:onProperty :p ; owl:hasSelf true ] ,
+        [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :p ] ; owl:allValuesFrom :B ] ,
+        [ a owl:Restriction ; owl:onProperty :p ; owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass :B ] ,
+        [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:date ] ;
+    owl:equivalentClass [ a owl:Class ; owl:unionOf ( :B [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :i ] ) ] .
+[] a owl:Axiom ;
+    owl:annotatedSource :i ;
+    owl:annotatedProperty :d ;
+    owl:annotatedTarget "x" ;
+    :n "y" .
+:i :d "x" .

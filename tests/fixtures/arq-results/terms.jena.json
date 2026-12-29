@@ -1,0 +1,64 @@
+{ "head": {
+    "vars": [ "name" , "long_column" ]
+  } ,
+  "results": {
+    "bindings": [
+      { 
+        "name": { "type": "uri" , "value": "http://x.org/a" } ,
+        "long_column": { "type": "literal" , "value": "two\nlines\tand \"quotes\" \\ back" }
+      } ,
+      { 
+        "name": { "type": "uri" , "value": "http://y.org/q" } ,
+        "long_column": { "type": "literal" , "value": "" }
+      } ,
+      { 
+        "name": { "type": "literal" , "value": "x,y" }
+      } ,
+      { 
+        "long_column": { "type": "literal" , "value": "it's" }
+      } ,
+      { 
+      } ,
+      { 
+        "name": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#integer" , "value": "5" } ,
+        "long_column": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#integer" , "value": "-05" }
+      } ,
+      { 
+        "name": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#decimal" , "value": "+5.50" } ,
+        "long_column": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#decimal" , "value": "5" }
+      } ,
+      { 
+        "name": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#double" , "value": "1e3" } ,
+        "long_column": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#boolean" , "value": "true" }
+      } ,
+      { 
+        "name": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#int" , "value": "7" } ,
+        "long_column": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#date" , "value": "2020-01-01" }
+      } ,
+      { 
+        "name": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#integer" , "value": "abc" } ,
+        "long_column": { "type": "literal" , "datatype": "http://x.org/dt" , "value": "z" }
+      } ,
+      { 
+        "name": { "type": "literal" , "value": "<&>é😀" } ,
+        "long_column": { "type": "literal" , "value": "\r\u0001\f\b" }
+      } ,
+      { 
+        "name": { "type": "literal" , "xml:lang": "en-GB" , "value": "plain" } ,
+        "long_column": { "type": "literal" , "xml:lang": "zh-Hans-CN" , "value": "tag" }
+      } ,
+      { 
+        "name": { "type": "literal" , "xml:lang": "en-CA-x-ca" , "value": "x" } ,
+        "long_column": { "type": "literal" , "xml:lang": "de-CH-1901" , "value": "x" }
+      } ,
+      { 
+        "name": { "type": "literal" , "value": "^^<not a type>" } ,
+        "long_column": { "type": "literal" , "xml:lang": "en" , "value": "1^^<x>" }
+      } ,
+      { 
+        "name": { "type": "literal" , "value": "<\/b> a/b" } ,
+        "long_column": { "type": "literal" , "value": "\u0085\u007F 1\u20132" }
+      }
+    ]
+  }
+}

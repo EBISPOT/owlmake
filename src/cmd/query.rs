@@ -3,9 +3,10 @@
 //! Supports repeatable `--query <FILE> <OUTPUT>`, `--queries <FILE>...`, single
 //! `--query`/`--query-string`, multiple `--update <FILE>` (SPARQL UPDATE applied
 //! to the model), result `--format`, and `--output-dir`.
-//! Evaluation is always in memory; `--tdb` and its companions additionally
-//! materialize an on-disk dataset, and `--tdb true` also orders a solution table
-//! with no `ORDER BY` by each term's first appearance in the `--input` file.
+//! Evaluation is always in memory. `--tdb true` and `--tdb-directory` order a solution
+//! table with no `ORDER BY` by each term's first appearance in the `--input` file, and
+//! `--create-tdb true` leaves the ontology in a folder that a later `--tdb-directory`
+//! names in the place of an `--input`.
 
 use std::path::PathBuf;
 
@@ -73,12 +74,12 @@ pub struct Args {
     pub queries: Vec<PathBuf>,
     /// Apply one or more SPARQL UPDATE files to the model before output
     /// (repeatable). The updated model is what gets passed along the chain and
-    /// saved by --output.
+    /// saved by --output. No query is run beside an update.
     #[arg(short = 'u', long = "update", num_args = 1..)]
     pub update: Vec<PathBuf>,
     /// Output file for a single query (defaults to stdout), or for the ontology an
-    /// --update leaves. With queries that each name their own OUTPUT, and with
-    /// --queries, nothing is written to it.
+    /// --update leaves. With queries that each name their own OUTPUT, with --queries
+    /// and with --create-tdb, nothing is written to it.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
     /// Directory for query outputs. Used by --queries. Without it, or with an empty
@@ -101,24 +102,24 @@ pub struct Args {
     /// and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports.
     #[arg(short = 'g', long = "use-graphs", num_args = 1, default_missing_value = "true", value_parser = crate::cmd::SwitchParser)]
     pub use_graphs: Option<Switch>,
-    /// Load RDF onto disk via TDB. Accepted for compatibility; owlmake
-    /// always evaluates in memory.
+    /// Give the rows of a SELECT with no ORDER BY in the order the --input file first
+    /// has their terms. The query is evaluated in memory either way.
     #[arg(short = 't', long = "tdb", num_args = 1, default_missing_value = "true", value_parser = crate::cmd::SwitchParser)]
     pub tdb: Option<Switch>,
-    /// Keep the TDB directory. No-op (no TDB).
+    /// With --tdb or --tdb-directory, leave the ontology in the folder when the
+    /// queries are done, for a later --tdb-directory to read.
     #[arg(short = 'k', long = "keep-tdb-mappings", num_args = 1, default_missing_value = "true", value_parser = crate::cmd::SwitchParser)]
     pub keep_tdb_mappings: Option<Switch>,
-    /// TDB directory. No-op (no TDB).
+    /// A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is
+    /// queried where no --input is given. What it holds is removed when the queries are
+    /// done, unless --keep-tdb-mappings is given. For those two, the folder to make.
     #[arg(short = 'd', long = "tdb-directory")]
     pub tdb_directory: Option<PathBuf>,
-    /// Create a TDB directory without querying. Accepted for compatibility;
-    /// owlmake always evaluates in memory and never creates a TDB store, so
-    /// this is a no-op.
+    /// Leave the ontology in the folder --tdb-directory names (.tdb without it), and
+    /// run no query.
     #[arg(short = 'C', long = "create-tdb", num_args = 1, default_missing_value = "true", value_parser = crate::cmd::SwitchParser)]
     pub create_tdb: Option<Switch>,
-    /// Store intermediate --update results in a temporary file to reduce heap
-    /// usage. TDB-only; accepted for compatibility and a no-op in the in-
-    /// memory engine.
+    /// Accepted for compatibility: an --update is applied in memory.
     #[arg(short = 'y', long = "temporary-file", num_args = 1, default_missing_value = "true", value_parser = crate::cmd::SwitchParser)]
     pub temporary_file: Option<Switch>,
     #[command(flatten)]
@@ -338,7 +339,10 @@ fn render_solutions(table: &QueryTable, syntax: Syntax) -> anyhow::Result<String
     let lang = match syntax {
         Syntax::Csv => return Ok(table.render(true)),
         Syntax::Tsv => return Ok(table.render(false)),
-        Syntax::ResultsXml => return Ok(render_results_xml(table)),
+        Syntax::ResultsXml => {
+            let line_end = |c| matches!(c, '\r' | '\n').then(|| format!("&#x{:02X};", c as u32));
+            return Ok(render_results_xml(table, line_end));
+        }
         Syntax::Turtle => "Turtle",
         Syntax::NTriples => "N-Triples",
         Syntax::NQuads => "N-Quads",
@@ -349,14 +353,23 @@ fn render_solutions(table: &QueryTable, syntax: Syntax) -> anyhow::Result<String
 }
 
 /// A table of solutions as SPARQL Query Results XML. A variable a solution leaves
-/// unbound has no binding in it.
-fn render_results_xml(table: &QueryTable) -> String {
+/// unbound has no binding in it. `escape` gives the reference a control character is
+/// written as, where it is not written as itself.
+pub(crate) fn render_results_xml(table: &QueryTable, escape: impl Fn(char) -> Option<String>) -> String {
     let text = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('\r', "&#x0D;")
-            .replace('\n', "&#x0A;")
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                c => match escape(c) {
+                    Some(reference) => out.push_str(&reference),
+                    None => out.push(c),
+                },
+            }
+        }
+        out
     };
     let value = |cell: &str| {
         if let Some(iri) = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>')) {
@@ -469,6 +482,7 @@ pub(crate) fn literal_parts(t: &str) -> (String, Option<String>, String) {
                     Some('n') => lex.push('\n'),
                     Some('r') => lex.push('\r'),
                     Some('t') => lex.push('\t'),
+                    Some('f') => lex.push('\u{c}'),
                     Some(other) => lex.push(other),
                     None => {}
                 },
@@ -510,10 +524,9 @@ pub fn step(
     // `--tdb-directory`) or `--use-graphs` in memory. A switch it does not
     // read is left alone, whatever it says.
     let read = |switch: &Option<Switch>, name: &str| Switch::read(switch.as_ref(), name, false);
-    let (mut temporary_file, mut create_tdb, mut on_disk, mut keep_tdb_mappings, mut use_graphs) =
-        (false, false, false, false, false);
+    let (mut create_tdb, mut on_disk, mut keep_tdb_mappings, mut use_graphs) = (false, false, false, false);
     if !args.update.is_empty() {
-        temporary_file = read(&args.temporary_file, "temporary-file")?;
+        read(&args.temporary_file, "temporary-file")?;
     } else {
         create_tdb = read(&args.create_tdb, "create-tdb")?;
         if !create_tdb {
@@ -525,38 +538,66 @@ pub fn step(
             }
         }
     }
+    // An update's ontology is what the command is for, and a dataset is. A query beside
+    // either is not run, and the console says so.
+    let runs_queries = args.update.is_empty() && !create_tdb;
+    if !runs_queries && asks_a_query(args) {
+        let instead = if create_tdb { "--create-tdb true" } else { "--update" };
+        status!("query: {instead} is given, so no query is run: {}", asked_queries(args).join(", "));
+    }
+    // An on-disk query is of its `--input`, or of the dataset the folder it names holds
+    // where it gives none.
+    let folder = args.tdb_directory.clone().unwrap_or_else(|| crate::cmd::TDB_DIRECTORY.into());
+    let dataset = match (&args.input, &args.tdb_directory) {
+        (None, Some(dir)) if on_disk || create_tdb => {
+            let Some(dataset) = crate::cmd::open_tdb(dir) else {
+                bail!(
+                    "Running query without an input requires an existing TDB directory: {} holds no dataset",
+                    dir.display()
+                );
+            };
+            Some(dataset)
+        }
+        (None, None) if create_tdb || on_disk && piped.is_none() => {
+            bail!("Either an --input or existing --tdb-directory is required")
+        }
+        _ => None,
+    };
+    if create_tdb {
+        // The chain goes on with the ontology it had.
+        if dataset.is_none() {
+            let model = crate::cmd::take_or_load_no_imports(None, args.input.as_deref(), &args.common)?;
+            crate::cmd::create_tdb(&model, args.input.as_deref(), &folder)?;
+        }
+        return Ok(piped);
+    }
     // `-g,--use-graphs true` resolves the `owl:imports` closure and MERGES it into
     // the model before the store is loaded, so the single graph the query sees is
     // the root ontology unioned with everything it imports. Without the flag the
     // root document is loaded on its own and only its own axioms are visible, and so
     // they are for an ontology that imports nothing, though it has a closure that
     // outlives its imports.
-    // An on-disk dataset is made from its own `--input`, whatever the chain holds.
-    let input = args.input.as_deref().filter(|_| piped.is_none() || !(on_disk || create_tdb));
     let imports_nothing = piped.as_ref().is_some_and(crate::model::Model::outlives_imports);
-    let mut model = if use_graphs && !imports_nothing {
-        crate::cmd::take_or_load(piped, input, &args.common)?
-    } else {
-        crate::cmd::take_or_load_no_imports(piped, input, &args.common)?
+    // A dataset is queried apart from the chain, which goes on with the ontology it had.
+    let (chained, piped) = if dataset.is_some() { (piped, None) } else { (None, piped) };
+    let mut model = match &dataset {
+        Some(dataset) => crate::cmd::take_or_load_no_imports(None, Some(dataset), &args.common)?,
+        None => {
+            // On disk, `--input` names the document the ontology of a chain was read from.
+            let input = args.input.as_deref().filter(|_| piped.is_none() || !on_disk);
+            if use_graphs && !imports_nothing {
+                crate::cmd::take_or_load(piped, input, &args.common)?
+            } else {
+                crate::cmd::take_or_load_no_imports(piped, input, &args.common)?
+            }
+        }
     };
     args.common.apply(&mut model)?;
 
-    // SPARQL is evaluated in memory, but --tdb/--create-tdb/--temporary-file still
-    // materialize a real on-disk dataset (kept afterwards only with
-    // --keep-tdb-mappings).
     if use_graphs && crate::progress::verbosity() >= 1 {
         status!("query: --use-graphs: querying the root ontology unioned with its import closure");
     }
-    let want_tdb = on_disk || create_tdb || temporary_file;
-    let tdb = if want_tdb {
-        crate::cmd::materialize_tdb(
-            &model,
-            args.tdb_directory.as_deref(),
-            temporary_file,
-        )?
-    } else {
-        None
-    };
+    let document = dataset.as_deref().or(args.input.as_deref()).filter(|_| on_disk);
 
     // Apply any SPARQL UPDATE files to the model. This mutates the model that is
     // passed along the chain / saved by --output. We round-trip through an
@@ -714,30 +755,37 @@ pub fn step(
         model = out;
     }
 
-    if asks_a_query(args) {
-        run_queries(&mut model, args, use_graphs, on_disk)?;
-    } else if args.update.is_empty() {
+    if runs_queries && asks_a_query(args) {
+        run_queries(&mut model, args, use_graphs, document)?;
+    } else if runs_queries {
         bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
     }
 
-    // An update's ontology is what `--output` is for, unless a query wrote its result
-    // there. Only a *single*-form query (no dedicated OUTPUT) does — which, since
-    // `--select`/`--construct` chunk in twos, is an ODD-length list.
-    let wrote_output = args.query.len() == 1
-        || args.query_string.is_some()
-        || args.construct.len() % 2 == 1
-        || args.select.len() % 2 == 1;
-    if !args.update.is_empty() && !wrote_output {
+    if !args.update.is_empty() {
         crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
     }
 
-    // Remove the on-disk TDB dataset unless --keep-tdb-mappings was given.
-    crate::cmd::cleanup_tdb(tdb, keep_tdb_mappings);
+    if on_disk && !keep_tdb_mappings {
+        crate::cmd::remove_tdb(&folder);
+    } else if on_disk && dataset.is_none() {
+        crate::cmd::create_tdb(&model, document, &folder)?;
+    }
 
-    Ok(Some(model))
+    Ok(chained.or(Some(model)))
 }
 
-/// Whether the command line gives a query to run, beside the updates.
+/// The queries the command line gives, as it names them.
+fn asked_queries(args: &Args) -> Vec<String> {
+    let mut asked: Vec<String> = Vec::new();
+    for pairs in [&args.query, &args.select, &args.construct, &args.query_pairs] {
+        asked.extend(query_pairs(pairs).iter().map(|(query, _)| query.display().to_string()));
+    }
+    asked.extend(args.queries.iter().map(|query| query.display().to_string()));
+    asked.extend(args.query_string.iter().map(|_| "--query-string".to_string()));
+    asked
+}
+
+/// Whether the command line gives a query to run.
 fn asks_a_query(args: &Args) -> bool {
     args.query_string.is_some()
         || [&args.query, &args.query_pairs, &args.queries, &args.construct, &args.select]
@@ -745,12 +793,13 @@ fn asks_a_query(args: &Args) -> bool {
             .any(|given| !given.is_empty())
 }
 
-/// Run every query `args` gives over `model`, each to its own output.
+/// Run every query `args` gives over `model`, each to its own output. `document` is
+/// the file the model was read from where the query is on disk.
 fn run_queries(
     model: &mut crate::model::Model,
     args: &Args,
     use_graphs: bool,
-    on_disk: bool,
+    document: Option<&std::path::Path>,
 ) -> anyhow::Result<()> {
     // `--use-graphs`: the root and each ontology of its imports closure are graphs of
     // their own, and the default graph is their union.
@@ -768,8 +817,7 @@ fn run_queries(
     // document to key on and `--tdb true` leaves its solution order untouched.
     // Only built when `--tdb true` is actually given, so no other query is
     // re-ordered.
-    let tdb_order: Option<std::collections::HashMap<String, usize>> =
-        if on_disk { args.input.as_deref().and_then(first_appearance_order) } else { None };
+    let tdb_order: Option<std::collections::HashMap<String, usize>> = document.and_then(first_appearance_order);
 
     let result = |path: &std::path::Path, out: Option<&std::path::Path>| -> anyhow::Result<(String, Vec<u8>)> {
         let sparql =
@@ -820,38 +868,6 @@ fn run_queries(
         write_result(out, &answer(&q, &sparql, &name, tdb_order.as_ref())?)?;
     }
     Ok(())
-}
-
-/// The `CONSTRUCT { … }` template block, braces included.
-fn construct_block(sparql: &str) -> Option<&str> {
-    let at = sparql.to_ascii_uppercase().find("CONSTRUCT")?;
-    let open = sparql[at..].find('{')? + at;
-    let bytes = sparql.as_bytes();
-    let mut depth = 0usize;
-    let mut i = open;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&sparql[open..=i]);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
-/// The query rewritten to SELECT the solutions its template is instantiated
-/// over: the `CONSTRUCT { … }` block becomes `SELECT *`, everything else stays.
-fn construct_as_select(sparql: &str) -> Option<String> {
-    let at = sparql.to_ascii_uppercase().find("CONSTRUCT")?;
-    let block = construct_block(sparql)?;
-    let block_end = block.as_ptr() as usize - sparql.as_ptr() as usize + block.len();
-    Some(format!("{}SELECT *{}", &sparql[..at], &sparql[block_end..]))
 }
 
 /// Write a result to `out`, or to standard output, where one that does not end
@@ -930,7 +946,7 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
     use crate::io::jena_ttl::{JNode, JenaGraph};
     use oxigraph::model::Term;
     use spargebra::term::{NamedNodePattern, TermPattern};
-    let (Some(template), Some(select)) = (crate::sparql::construct_template(sparql), construct_as_select(sparql))
+    let (Some(template), Some(select)) = (crate::sparql::construct_template(sparql), crate::sparql::construct_as_select(sparql))
     else {
         // The parser reports what is wrong with it.
         return Ok(None);

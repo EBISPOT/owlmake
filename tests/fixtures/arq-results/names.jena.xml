@@ -1,0 +1,53 @@
+<?xml version="1.0"?>
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+  <head>
+    <variable name="a"/>
+    <variable name="b"/>
+    <variable name="c"/>
+    <variable name="d"/>
+    <variable name="e"/>
+    <variable name="f"/>
+  </head>
+  <results>
+    <result>
+      <binding name="a">
+        <uri>http://y.org/q</uri>
+      </binding>
+      <binding name="b">
+        <uri>http://y.org/qq</uri>
+      </binding>
+      <binding name="c">
+        <uri>http://x.org/sub/z</uri>
+      </binding>
+      <binding name="d">
+        <uri>http://x.org/1a</uri>
+      </binding>
+      <binding name="e">
+        <uri>http://x.org/a.b.</uri>
+      </binding>
+      <binding name="f">
+        <uri>http://x.org/</uri>
+      </binding>
+    </result>
+    <result>
+      <binding name="a">
+        <uri>http://x.org/</uri>
+      </binding>
+      <binding name="b">
+        <uri>http://y.org/q/r</uri>
+      </binding>
+      <binding name="c">
+        <uri>http://x.org/sub/</uri>
+      </binding>
+      <binding name="d">
+        <uri>http://x.org/-a</uri>
+      </binding>
+      <binding name="e">
+        <uri>http://x.org/a%20b</uri>
+      </binding>
+      <binding name="f">
+        <literal datatype="http://x.org/sub/t">t</literal>
+      </binding>
+    </result>
+  </results>
+</sparql>

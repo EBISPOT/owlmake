@@ -6,6 +6,7 @@
 //! anonymous individual takes. [`Statements`] records both, for this parse
 //! and for the Turtle reader's.
 
+mod declared;
 pub(crate) mod dtd;
 pub(crate) mod order;
 pub(crate) mod parse;
@@ -94,8 +95,11 @@ pub(crate) struct Read {
     /// What each statement that properties are equivalent or disjoint is read as, where
     /// it names them all.
     pub related: Vec<order::Related>,
-    /// The statements nothing is read from.
+    /// The statements nothing is read from. In a strict reading, those read by a kind that
+    /// nothing says, where there are any.
     pub unread: Vec<Unread>,
+    /// Whether every statement a strict reading reads by a kind has that kind said.
+    pub kinds_said: bool,
     /// The classes and the datatypes the reader made, in the order it made them: each
     /// stands where the document has a blank node no expression is read from.
     pub made_entities: Vec<(Kind, String)>,
@@ -148,6 +152,10 @@ pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
         .iter()
         .find_map(|stand_in| iri.strip_prefix(stand_in))
 }
+
+/// What the label of a node that stands for the expression a name is defined by starts
+/// with ([`Statements::state_definitions`]).
+pub(crate) const DEFINITION_STAND_IN: &str = "_:owlmake-stand-in-definition-";
 
 /// What the variable of an atom that stands for one of a rule's starts with, before the
 /// atom's place in [`Read::atoms`]. The atom that stands for a side of a rule with nothing
@@ -795,7 +803,7 @@ impl Statements {
                 continue;
             }
             let name = self.order.term(&format!("{CLASS_STAND_IN}{}", self.order.name(of.name)));
-            let node = self.order.term(&format!("_:owlmake-stand-in-definition-{}", restated.len()));
+            let node = self.order.term(&format!("{DEFINITION_STAND_IN}{}", restated.len()));
             restated.insert(statement, (name, node));
             stated.push((node, rdf_type, Object::Node(if of.data { datatype } else { class })));
             stated.push((node, of.connective, Object::Node(of.object)));
@@ -1026,6 +1034,10 @@ impl Statements {
     pub(crate) fn finish(mut self) -> Result<Read> {
         self.strings = Default::default();
         self.annotate_classes();
+        let undeclared = match crate::io::run_options().strict {
+            true => declared::undeclared(&mut self),
+            false => Vec::new(),
+        };
         let mut names = self.order.end();
         if let Some(refused) = names.refused.take() {
             anyhow::bail!(refused);
@@ -1049,7 +1061,14 @@ impl Statements {
             .chain(self.parts_left(&names.unread))
             .chain(self.blocks_left(&names.unread, &names.named_blocks))
             .collect();
-        let unread = self.unread(std::mem::take(&mut names.unread));
+        let kinds_said = undeclared.is_empty();
+        let mut left = undeclared;
+        for statement in std::mem::take(&mut names.unread) {
+            if !left.contains(&statement) {
+                left.push(statement);
+            }
+        }
+        let unread = self.unread(left);
         // Under `--strict` a restriction on an annotation property is an error, so
         // none is taken for anything else.
         let strict = crate::io::run_options().strict;
@@ -1219,6 +1238,7 @@ impl Statements {
             sub_properties: names.sub_properties,
             related: names.related,
             unread,
+            kinds_said,
             made_entities,
             made: before + names.made,
             definitions: names.definitions,

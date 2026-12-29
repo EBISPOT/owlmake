@@ -1414,9 +1414,10 @@ impl PrefixOptions {
 /// them, so a line that gives one runs as the line it is, in a process of its own.
 const OF_A_PROCESS: [&str; 3] = ["--strict", "--input-format", "--xml-entities"];
 
-/// The steps of the chain of commands `toks`, and whether it has an option
-/// [`OF_A_PROCESS`] that the plan does not state. `--strict` and `--xml-entities`
-/// in `$(ROBOT)` are the plan's own ([`crate::plan::Plan::strict`]).
+/// The steps of the chain of commands `toks`, and whether it runs as the line it is: it
+/// has an option [`OF_A_PROCESS`] that the plan does not state, or opens an IRI by no
+/// catalog. `--strict` and `--xml-entities` in `$(ROBOT)` are the plan's own
+/// ([`crate::plan::Plan::strict`]).
 fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Skip the launcher prefix: drop tokens until the first subcommand…
     let mut i = launcher_len(toks, robot_prefix);
@@ -1516,8 +1517,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             // the rule's prerequisites and the line before it are not its input.
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             let names_input = given("--input") || given("--input-iri");
+            // A `query` of a folder's dataset opens what the folder holds.
+            let of_a_folder = name == "query" && given("--tdb-directory") && !given("--update");
             if first_command && !names_input && super::robot_cli::needs_an_ontology(&name, &options) {
-                if !given("--inputs") {
+                if !given("--inputs") && !of_a_folder {
                     let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
                     steps.push(Step::Refused {
                         message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
@@ -1583,6 +1586,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
         let own = named(["--catalog", "--catalog"]);
+        // An IRI is found by the catalog the line names, and where it names none it is
+        // fetched, and so is what its document imports: the plan's catalog and the one
+        // beside a file are for a line that names the first and an input that is a file.
+        // Such a line runs as it is written.
+        of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
         let own_document = opened_by(own.clone());
         if first_command {
             chain_catalog = own_document.clone();
@@ -2076,15 +2084,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // `odk:subset -i $< -r whelk -a true --query "BFO:0000050 some UBERON:…"
         // --query UBERON:… -o $@` — and recording only `--subset` left them with
         // an empty selector, so each built from nothing and reported success.
-        // Note `-a` is `--ancestors`, not `--fill-gaps`.
         "subset" => Step::Op(Op::Subset {
-            subset: val("--subset").unwrap_or_default(),
+            subset: val2("--subset", "-s").unwrap_or_default(),
             queries: all2("--query", "-q"),
             terms: all2("--term", "-t"),
             term_files: all2("--term-file", "-T"),
             reasoner: val2("--reasoner", "-r"),
             ancestors: val2("--ancestors", "-a").map(|s| s == "true"),
-            fill_gaps: boolv("--fill-gaps"),
+            fill_gaps: val2("--fill-gaps", "-f").map(|s| s == "true"),
         }),
         // `-I/--input-iri` is an input like any other, so it belongs in the same
         // list — the plan then NAMES the IRI the build reads. Dropping it left
@@ -2217,7 +2224,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 check: switch("--check", true, true),
             }),
         },
-        "query" => {
+        "query" => 'query: {
             let pairs = |keys: &[&str]| -> Vec<(String, String)> {
                 take(keys)
                     .into_iter()
@@ -2255,13 +2262,29 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             let ignored = |keys: &[&str]| {
                 take(keys);
             };
-            let (use_graphs, tdb) = if given("--update") {
-                ignored(&["--create-tdb", "--tdb", "--keep-tdb-mappings", "--use-graphs"]);
-                (false, switch("--temporary-file", true, false) == Some(true))
-            } else if switch("--create-tdb", true, false) == Some(true) {
-                ignored(&["--tdb", "--keep-tdb-mappings", "--use-graphs", "--temporary-file"]);
-                (false, true)
-            } else if switch("--tdb", true, false) == Some(true) || given("--tdb-directory") {
+            if given("--update") {
+                // No query is run beside an update, whose ontology is all that is made.
+                ignored(&["--create-tdb", "--tdb", "--tdb-directory", "--keep-tdb-mappings", "--use-graphs"]);
+                ignored(&["--query", "-q", "--select", "-s", "--construct", "-c"]);
+                let tdb = switch("--temporary-file", true, false) == Some(true);
+                break 'query Step::Op(Op::Query {
+                    updates: all2("--update", "-u"),
+                    selects: Vec::new(),
+                    constructs: Vec::new(),
+                    queries: Vec::new(),
+                    output_dir: None,
+                    format: None,
+                    use_graphs: false,
+                    tdb,
+                });
+            }
+            let creates = switch("--create-tdb", true, false) == Some(true);
+            if refusal.borrow().is_none() && (creates || given("--tdb-directory")) {
+                // The folder of a dataset is the command's own to make, to read and to
+                // remove.
+                break 'query Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() };
+            }
+            let (use_graphs, tdb) = if switch("--tdb", true, false) == Some(true) {
                 switch("--keep-tdb-mappings", false, false);
                 ignored(&["--use-graphs", "--temporary-file"]);
                 (false, true)
@@ -3795,7 +3818,7 @@ mod tests {
             ("if [ -f f ]; then robot convert -i a.owl -o x.owl; fi", &["a.owl"][..]),
             ("if [ -f f ]; then echo no; else robot convert -i a.owl -o x.owl; fi", &["a.owl"]),
             ("if [ -f f ]; then robot convert -i a.owl -o t.owl; robot merge -i t.owl -i b.owl -o x.owl; fi", &["a.owl", "t.owl"]),
-            ("if [ -f f ]; then robot convert -I http://example.org/a.owl -o x.owl; fi", &["http://example.org/a.owl"]),
+            ("if [ -f f ]; then robot --catalog c.xml convert -I http://example.org/a.owl -o x.owl; fi", &["http://example.org/a.owl"]),
             ("if [ -f f ]; then robot convert -i a.owl -o x.owl || true; fi", &["a.owl"]),
             ("robot convert -i a.owl -o x.owl || touch x.owl", &["a.owl"]),
             ("robot convert -i a.owl -o t.owl && robot convert -i t.owl -o x.owl || touch x.owl", &["a.owl", "t.owl"]),
@@ -4331,7 +4354,7 @@ mod tests {
             "{steps:?}"
         );
         let steps = parse_command(
-            "robot merge -i a.owl -I http://example.org/b.owl -d true -a true --annotate-derived-from false -o y.owl",
+            "robot --catalog c.xml merge -i a.owl -I http://example.org/b.owl -d true -a true --annotate-derived-from false -o y.owl",
             "robot",
         );
         assert!(
@@ -4719,6 +4742,27 @@ mod tests {
         assert_eq!(stated("robot merge -i a.owl reduce --catalog c.xml -o out.owl"), None);
     }
 
+    /// An IRI that a command opens is found by the catalog the line names, ahead of the
+    /// command or as its own. A line that names none runs as it is written, and one that
+    /// opens files alone does not, nor one whose command is handed an ontology and reads no
+    /// `--input-iri`.
+    #[test]
+    fn a_line_that_opens_an_iri_by_no_catalog_runs_as_it_is_written() {
+        for (line, launcher, as_written) in [
+            ("robot convert -I http://x.org/a.owl -o y.owl", "robot --catalog c.xml", true),
+            ("robot merge -i a.owl --input-iri http://x.org/b.owl -o y.owl", "robot --catalog c.xml", true),
+            ("robot relax -i a.owl unmerge -I http://x.org/b.owl -o y.owl", "robot --catalog c.xml", true),
+            ("robot --catalog c.xml convert -I http://x.org/a.owl -o y.owl", "robot --catalog c.xml", false),
+            ("robot --catalog c.xml merge -i a.owl -I http://x.org/b.owl -o y.owl", "robot", false),
+            ("robot convert --catalog d.xml -I http://x.org/a.owl -o y.owl", "robot --catalog c.xml", false),
+            ("robot convert -i a.owl -o y.owl", "robot --catalog c.xml", false),
+            ("robot relax -i a.owl reduce -I http://x.org/b.owl -o y.owl", "robot --catalog c.xml", false),
+        ] {
+            let steps = parse_command(line, launcher);
+            assert_eq!(matches!(&steps[..], [Step::Shell { command, .. }] if command == line), as_written, "{line}: {steps:?}");
+        }
+    }
+
     /// `unmerge` subtracts each ontology it is given, one step for each, and
     /// takes every `--input` before every `--input-iri`. When it opens the
     /// chain, its first input is the ontology the chain opens with, and the
@@ -4734,9 +4778,9 @@ mod tests {
             ("robot unmerge -i a.owl -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
             ("robot unmerge -i a.owl -i a.owl -o out.owl", &[Some("a.owl")]),
             ("robot unmerge -i a.owl -o out.owl", &[None]),
-            ("robot unmerge -i a.owl -I http://x.org/b.owl -o out.owl", &[Some("http://x.org/b.owl")]),
+            ("robot --catalog c.xml unmerge -i a.owl -I http://x.org/b.owl -o out.owl", &[Some("http://x.org/b.owl")]),
             ("robot merge -i a.owl unmerge -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
-            ("robot merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
+            ("robot --catalog c.xml merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
         ] {
             let steps = parse_command(line, "robot");
             let found: Vec<Option<String>> = steps

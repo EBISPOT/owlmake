@@ -1,0 +1,1 @@
+SELECT (LANG(?t) AS ?l) (?t = "tag"@EN-gb AS ?same) (STRLANG("x", "en-us") AS ?made) (STRLANG("x", "en_US") AS ?odd) WHERE { ?s <http://x.org/r> ?t FILTER(LANG(?t) = "en-GB") }

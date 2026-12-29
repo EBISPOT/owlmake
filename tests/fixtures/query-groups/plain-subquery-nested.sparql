@@ -1,0 +1,3 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?a ?b ?c WHERE { ?a rdfs:subClassOf ?b { SELECT DISTINCT ?b ?c WHERE { ?b rdfs:subClassOf ?c { SELECT DISTINCT ?c WHERE { ?c :category ?a ; :count ?z } } } } } LIMIT 9
