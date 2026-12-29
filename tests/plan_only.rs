@@ -9787,6 +9787,42 @@ fn serve_proxy(files: Vec<(String, &'static [u8])>) -> (u16, std::sync::Arc<std:
     (port, asked)
 }
 
+/// An import that no catalog maps and only the web has is read before the steps of a build
+/// say what the ontology's own statements are: the property it alone declares is the one the
+/// cardinalities are on, and its unnamed individual is numbered where it is named. A run
+/// fetches it once, however many recipes open an ontology that imports it. As ROBOT 1.9.11
+/// has it (`scripts/gen_imports_on_the_web_fixture.sh`).
+#[test]
+fn a_build_reads_an_import_only_the_web_has_before_what_imports_it() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/imports-on-the-web");
+    const LEAF: &[u8] = include_bytes!("fixtures/imports-on-the-web/leaf.owl");
+    let import = "http://ontology.invalid/leaf.owl";
+    let (port, asked) = serve_proxy(vec![(import.to_string(), LEAF)]);
+    let root = scratch("import-on-the-web");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::copy(fixtures.join("in.owl"), root.join("in.owl")).unwrap();
+    let makefile = "all: converted.ofn merged.ofn alone.ofn tested.ofn\n\
+         converted.ofn: in.owl\n\trobot convert -i $< -f ofn -o $@\n\
+         merged.ofn: in.owl\n\trobot merge -i $< -o $@\n\
+         alone.ofn: in.owl\n\trobot remove -i $< --select imports --trim false convert -f ofn -o $@\n\
+         tested.ofn: in.owl\n\tif [ -f in.owl ]; then robot convert --input in.owl --format ofn --output $@ ; fi\n";
+    std::fs::write(root.join("Makefile"), makefile).unwrap();
+    let planned = bin().args(["make", "--regenerate", "--plan-only", "-C"]).arg(&root).output().unwrap();
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let proxy = format!("http://127.0.0.1:{port}");
+    let built = make_with_proxies(&root, &["all"], &[("http_proxy", &proxy)]);
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    for (made, recorded) in [("converted", "converted"), ("merged", "merged"), ("alone", "alone"), ("tested", "converted")] {
+        let text = std::fs::read_to_string(root.join(format!("{made}.ofn"))).unwrap();
+        let robot = std::fs::read_to_string(fixtures.join(format!("{recorded}.robot.ofn"))).unwrap();
+        assert_eq!(text, robot, "{made}.ofn");
+    }
+    assert_eq!(*asked.lock().unwrap(), [format!("GET {import}")]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A build that exports its proxy (`export http_proxy = …`) downloads through
 /// it with the build configuration gone, whatever proxy the machine names, and
 /// one a run assigns stands in its place: a fetch step, a fetch in a shell

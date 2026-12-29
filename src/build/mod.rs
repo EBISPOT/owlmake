@@ -4400,15 +4400,18 @@ fn cut_one_import(
     if made_by_its_rule(repo, imp, &imp.output) {
         return run_target_recipe_inner(repo, &imp.output, &mut Default::default());
     }
-    crate::io::imports::through(planned_places(catalog), || {
+    crate::io::imports::through(planned_places(repo, catalog), || {
         as_the_recipe_of(None, || build_import_module_steps(repo, plan, imp, catalog, work))
     })
 }
 
 /// Where the documents a step reads find their imports: in the plan's catalog, or
-/// the one its invocation names.
-fn planned_places(catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
-    crate::io::imports::Places { catalog: catalog.clone(), ..Default::default() }
+/// the one its invocation names, and on the network, in the file the run keeps of
+/// each it fetches from there ([`fetch_import_iri`]).
+fn planned_places(repo: &Repo, catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
+    let dir = repo.dir.clone();
+    let kept = move |iri: &str| fetch_import_iri(iri, &dir).ok();
+    crate::io::imports::Places { catalog: catalog.clone(), web: crate::io::imports::Web::Kept(Box::new(kept)) }
 }
 
 fn build_import_module_steps(
@@ -5929,7 +5932,7 @@ impl OpenedBy {
             status!("catalog {file} is not a file: imports are read without a catalog");
         }
         let catalog = read_catalog(path.parent().unwrap_or(&repo.dir), &path);
-        let _through = crate::io::imports::read_through(planned_places(&catalog));
+        let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
         OpenedBy { catalog, _through }
     }
 }
@@ -7421,7 +7424,7 @@ fn run_artefact(
     // The plan's catalog is where every document these steps read finds its
     // imports, when it names them as much as when they are read.
     repo.making(&a.target, out, || {
-        crate::io::imports::through(planned_places(catalog), || {
+        crate::io::imports::through(planned_places(repo, catalog), || {
             as_the_recipe_of(Some(a), || run_artefact_steps(repo, a, catalog, work, out_dir, out))
         })
     })

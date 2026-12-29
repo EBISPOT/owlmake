@@ -1248,7 +1248,7 @@ pub(crate) fn load_before_imports(
     load: impl FnOnce() -> Result<Model>,
 ) -> Result<Model> {
     match import_catalog(catalog, input) {
-        Ok(catalog) => io::imports::through(io::imports::Places { catalog, web: true }, load),
+        Ok(catalog) => io::imports::through(io::imports::Places { catalog, web: io::imports::Web::Fetched }, load),
         Err(_) => load(),
     }
 }
