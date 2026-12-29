@@ -472,6 +472,7 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
     };
     if opts.has("add-pubdate") {
         ms.metadata.insert("publication_date".into(), serde_yaml::Value::String(crate::plan::today()));
+        ms.dates.insert("publication_date".into());
     }
 
     // The prefixes the command line has, and those of the set the mappings go into.
@@ -846,14 +847,8 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
     // then a set of; the prefixes of another are for its own CURIEs.
     let declared_by_set = parts[0].curie_map.clone();
     for (at, mut part) in parts.into_iter().enumerate() {
-        // What a set says of all its mappings, each of them says to the rules. An
-        // export states it of the set, and passes it on itself.
-        if !direct {
-            part.propagate();
-        }
-        if direct {
-            propagate_for_export(&mut part);
-        }
+        // What a set says of all its mappings, each of them says.
+        part.propagate();
         if at == 0 {
             ms.metadata = part.metadata;
         }
@@ -1084,20 +1079,6 @@ fn leave_out_newer_slots(set: &mut MappingSet) {
     }
     for slot in SET_SLOTS_ADDED_1_1 {
         set.metadata.remove(*slot);
-    }
-}
-
-/// Say of each mapping what the set says of all of them, and no longer of the set, unless
-/// some mapping speaks for itself.
-fn propagate_for_export(ms: &mut MappingSet) {
-    let propagated: Vec<&str> = super::PROPAGATABLE_SLOTS
-        .iter()
-        .copied()
-        .filter(|slot| ms.metadata.contains_key(*slot) && !ms.mappings.iter().any(|m| m.contains_key(*slot)))
-        .collect();
-    ms.propagate();
-    for slot in propagated {
-        ms.metadata.remove(slot);
     }
 }
 

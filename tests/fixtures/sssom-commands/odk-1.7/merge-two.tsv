@@ -1,0 +1,28 @@
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   Z: http://example.org/z_
+#   oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#   orcid: https://orcid.org/
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://w3id.org/sssom/license/unspecified
+# mapping_set_id: https://w3id.org/sssom/mappings/owlmake
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	mapping_justification	author_id	subject_source	mapping_tool	confidence	comment	mapping_source	object_label
+X:1	one	skos:exactMatch		Y:1	semapv:ManualMappingCuration	orcid:3|orcid:4	Z:s	tool one	0.9	why	https://example.org/p	
+X:2	two	skos:broadMatch		Y:2	semapv:LexicalMatching	orcid:3	Z:s	tool one	0.5		https://example.org/p	
+X:3	three	skos:exactMatch	Not	Y:3	semapv:ManualMappingCuration	orcid:3	Z:s	tool one			https://example.org/p	
+X:5	five	rdfs:subClassOf		Y:5	semapv:LexicalMatching			tool one	0.7		https://example.org/p	
+X:6	six	owl:equivalentClass		Y:6	semapv:LexicalMatching			tool one	0.7		https://example.org/p	
+X:7	seven	oboInOwl:hasDbXref		Y:7	semapv:LexicalMatching			tool one	0.7		https://example.org/p	
+X:8	eight	rdfs:seeAlso		Y:8	semapv:LexicalMatching			tool one	0.7		https://example.org/p	
+X:9	nine	skos:closeMatch		X:10	semapv:LexicalMatching			tool one	0.7		https://example.org/p	
+X:9	nine	skos:relatedMatch		Y:9	semapv:LexicalMatching			tool one	0.7		https://example.org/p	
+Y:4	four	skos:narrowMatch		X:4	semapv:LexicalMatching			tool one	0.7		https://example.org/p	
+X:1		skos:exactMatch		Y:1	semapv:ManualMappingCuration			tool two	0.9		https://example.org/q	ONE
+X:2		skos:broadMatch		Y:2	semapv:LexicalMatching			tool two	0.6		https://example.org/q	
+X:20		skos:exactMatch		Z:20	semapv:ManualMappingCuration			tool two	1.0		https://example.org/q	TWENTY

@@ -2173,9 +2173,9 @@ pub struct Plan {
     /// besides ([`crate::io::obo::set_instance_frames`]).
     pub emulate_robot_version: Option<(u32, u32, u32)>,
     /// The ODK release this repo's outputs were made under, when the repo states
-    /// one. It settles more than the tool version does — the OBO extended prefix
-    /// map is baked into the image and the releases' maps differ by 388 prefixes —
-    /// so where a repo names it, this is the fact the build obeys and
+    /// one. It settles more than the tool version does — which extended prefix map
+    /// a recipe copies and which one `sssom parse` holds
+    /// ([`crate::sssom::release::Release`]) — so where a repo names it, this is the fact the build obeys and
     /// `emulate_robot_version` follows from it. `None` for a repo that ships its
     /// own tool and names only that.
     pub emulate_odk_version: Option<(u32, u32, u32)>,

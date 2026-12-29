@@ -22,10 +22,13 @@ pub mod conformance;
 pub mod converter;
 pub mod dosql;
 mod filter;
+pub mod header;
 pub mod io;
 pub mod owl;
 mod prefixes;
+pub mod release;
 pub mod sssom_cli;
+pub mod table;
 mod text;
 pub mod transform;
 
@@ -115,13 +118,14 @@ pub const MAPPING_COLUMN_ORDER: &[&str] = &[
 ];
 
 /// Slots whose set-level value propagates to individual records (and back, on
-/// condensation). Verbatim from the schema's `propagated: true` annotations.
+/// condensation), in the order their columns are added. The schema's `propagated: true`
+/// annotations name them.
 pub const PROPAGATABLE_SLOTS: &[&str] = &[
-    "subject_type", "predicate_type", "object_type", "subject_source",
-    "subject_source_version", "object_source", "object_source_version", "mapping_provider",
+    "subject_type", "subject_source", "subject_source_version", "object_type",
+    "object_source", "object_source_version", "predicate_type", "mapping_provider",
     "cardinality_scope", "mapping_tool", "mapping_tool_id", "mapping_tool_version",
     "mapping_date", "subject_match_field", "object_match_field", "subject_preprocessing",
-    "object_preprocessing", "curation_rule", "curation_rule_text", "similarity_measure",
+    "object_preprocessing", "similarity_measure", "curation_rule", "curation_rule_text",
 ];
 
 /// Multivalued slots — cell values are `|`-separated lists.
@@ -131,6 +135,19 @@ pub const MULTIVALUED_SLOTS: &[&str] = &[
     "mapping_set_source", "cardinality_scope", "subject_match_field", "object_match_field",
     "match_string", "subject_preprocessing", "object_preprocessing", "curation_rule",
     "curation_rule_text", "derived_from", "see_also", "extension_definitions",
+];
+
+/// The slots a mapping set may state of itself, which `annotate` has an option for.
+pub const MAPPING_SET_SLOTS: &[&str] = &[
+    "cardinality_scope", "comment", "creator_id", "creator_label", "curation_rule",
+    "curation_rule_text", "extension_definitions", "issue_tracker", "license", "mapping_date",
+    "mapping_provider", "mapping_set_confidence", "mapping_set_description", "mapping_set_id",
+    "mapping_set_source", "mapping_set_title", "mapping_set_version", "mapping_tool",
+    "mapping_tool_id", "mapping_tool_version", "object_match_field", "object_preprocessing",
+    "object_source", "object_source_version", "object_type", "other", "predicate_type",
+    "publication_date", "see_also", "similarity_measure", "sssom_version",
+    "subject_match_field", "subject_preprocessing", "subject_source", "subject_source_version",
+    "subject_type",
 ];
 
 /// Slots whose values are entity references (CURIEs) rather than literals.
@@ -186,7 +203,7 @@ pub fn is_uri_valued(slot: &str) -> bool {
 /// The slots whose range is a number. A missing cell of one of these is no value
 /// rather than the empty string, which is what puts it last in a row sort.
 pub const NUMERIC_SLOTS: &[&str] =
-    &["confidence", "similarity_score", "mapping_set_confidence", "registry_confidence"];
+    &["confidence", "reviewer_agreement", "similarity_score", "mapping_set_confidence", "registry_confidence"];
 
 /// Identity/key columns used by `remove`, `dedupe`, merge de-duplication.
 pub const KEY_FEATURES: &[&str] = &["subject_id", "predicate_id", "object_id", "predicate_modifier"];
@@ -257,6 +274,8 @@ pub struct MappingSet {
     pub curie_map: BTreeMap<String, String>,
     /// Mapping-set-level metadata slots (everything except `curie_map`/`mappings`).
     pub metadata: BTreeMap<String, serde_yaml::Value>,
+    /// The metadata slots whose text is a date and was given as one, not in quotes.
+    pub dates: std::collections::BTreeSet<String>,
     /// Column order as it should be serialized.
     pub columns: Vec<String>,
     /// The mapping records.
@@ -301,22 +320,6 @@ impl MappingSet {
         self.columns = cols;
     }
 
-    /// Order columns canonically: mapping-level schema order first, then any
-    /// extension columns alphabetically.
-    pub fn sort_columns(&mut self) {
-        let present: std::collections::BTreeSet<String> = self.columns.iter().cloned().collect();
-        let mut cols: Vec<String> = MAPPING_COLUMN_ORDER
-            .iter()
-            .filter(|s| present.contains(**s))
-            .map(|s| s.to_string())
-            .collect();
-        let mut extras: Vec<String> =
-            present.iter().filter(|c| !SLOT_ORDER.contains(&c.as_str())).cloned().collect();
-        extras.sort();
-        cols.extend(extras);
-        self.columns = cols;
-    }
-
     /// Sort records ascending by every column in current column order, so a
     /// re-serialized set is byte-stable regardless of the order it was read in.
     pub fn sort_rows(&mut self) {
@@ -347,29 +350,31 @@ impl MappingSet {
         });
     }
 
-    /// Push propagatable set-metadata slots down into every record, only when no
-    /// record already carries that slot (spec-compliant `propagate()`).
+    /// Move each propagatable slot of the set's metadata down into every record, as a
+    /// new last column, unless some record speaks for itself. A set without records
+    /// keeps its metadata: there is nothing else to say it.
     pub fn propagate(&mut self) {
-        let mut propagated = Vec::new();
+        if self.mappings.is_empty() {
+            return;
+        }
         for &slot in PROPAGATABLE_SLOTS {
-            let Some(val) = self.metadata.get(slot) else { continue };
-            // Only propagate if no record already has the slot.
             if self.mappings.iter().any(|m| m.contains_key(slot)) {
                 continue;
             }
-            let cell = value_to_cell(val);
+            let Some(value) = self.metadata.remove(slot) else { continue };
+            self.dates.remove(slot);
+            let cell = value_to_cell(&value);
             for m in &mut self.mappings {
                 m.insert(slot.to_string(), cell.clone());
             }
-            propagated.push(slot.to_string());
-        }
-        if !propagated.is_empty() {
-            self.recompute_columns();
+            if !self.columns.iter().any(|c| c == slot) {
+                self.columns.push(slot.to_string());
+            }
         }
     }
 
     /// Lift propagatable columns whose value is identical across all records up to
-    /// the set metadata, dropping the column (spec-compliant `condense()`).
+    /// the set metadata, dropping the column. The other columns keep their order.
     pub fn condense(&mut self) {
         if self.mappings.is_empty() {
             return;
@@ -379,10 +384,9 @@ impl MappingSet {
             if !self.columns.iter().any(|c| c == slot) {
                 continue;
             }
-            // All records must share one identical value.
-            let mut iter = self.mappings.iter().map(|m| m.get(slot).cloned().unwrap_or_default());
-            let first = iter.next().unwrap_or_default();
-            if !iter.all(|v| v == first) {
+            // All records must share one identical value, and have one.
+            let Some(first) = self.mappings[0].get(slot).cloned() else { continue };
+            if self.mappings.iter().any(|m| m.get(slot) != Some(&first)) {
                 continue;
             }
             let new_val = cell_to_value(slot, &first);
@@ -400,9 +404,7 @@ impl MappingSet {
                 m.remove(slot);
             }
         }
-        if !condensed.is_empty() {
-            self.recompute_columns();
-        }
+        self.columns.retain(|c| !condensed.contains(c));
     }
 
     /// Infer and set the `mapping_cardinality` slot on every record (SSSOM 1.1).

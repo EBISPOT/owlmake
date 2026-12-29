@@ -1,0 +1,749 @@
+# curie_map:
+#   CHR: http://purl.obolibrary.org/obo/CHR_
+#   ChEMROF: https://w3id.org/chemrof/
+#   EC: https://purl.expasy.org/enzyme/EC/
+#   ENSEMBL: http://rdf.ebi.ac.uk/resource/ensembl/
+#   GO: http://purl.obolibrary.org/obo/GO_
+#   METPO: https://w3id.org/metpo/
+#   MIXS: https://w3id.org/mixs/
+#   OEO: https://openenergyplatform.org/ontology/oeo/OEO_
+#   PBPKO: http://purl.obolibrary.org/obo/PBPKO_
+#   SIO: https://semanticscience.org/resource/SIO_
+#   aacdb: https://i.uestc.edu.cn/AACDB/details.php?id=
+#   abs: http://identifiers.org/abs/
+#   ac.subtype: http://rs.tdwg.org/acsubtype/
+#   acl: http://www.w3.org/ns/auth/acl#
+#   afo: http://purl.allotrope.org/ontologies/
+#   antibodypedia.gene: https://www.antibodypedia.com/gene/
+#   antibodypedia.supplier: https://www.antibodypedia.com/supplier_details.php?supplier_id=
+#   aopo: http://aopkb.org/aop_ontology#
+#   atomistic: https://w3id.org/emmo/domain/atomistic#
+#   bacmap.map: http://identifiers.org/bacmap.map/
+#   battinfo: https://w3id.org/emmo/domain/battery#battery_
+#   biolink: https://biolink.github.io/biolink-model/
+#   biomodels.db: https://biomodels.org/
+#   bmrb.entry: https://bmrb.io/data_library/summary/index.php?bmrbId=
+#   bodc.cf: http://vocab.nerc.ac.uk/collection/P07/current/
+#   bodc.sdn: http://vocab.nerc.ac.uk/collection/L05/current/
+#   bonsai: http://ontology.bonsai.uno/core#
+#   bot: https://w3id.org/bot#
+#   brc.feature: https://www.bv-brc.org/view/Feature/
+#   brc.genome: https://www.bv-brc.org/view/Genome/
+#   brick: https://brickschema.org/schema/Brick#
+#   bugguide: https://bugguide.net/node/view/
+#   building: http://bimerr.iot.linkeddata.es/def/building#
+#   cabri: http://identifiers.org/cabri/
+#   cannabisdatabase: https://cannabisdatabase.ca/compounds/CDB
+#   cath.funfam: https://www.cathdb.info/version/latest/funfam/
+#   cazy: http://identifiers.org/cazy/
+#   cdcode.cmod: https://cd-code.org/c-mods/
+#   cdcode.condensate: https://cd-code.org/condensates/
+#   ceds.learning_resource_type: https://ceds.ed.gov/element/000928#
+#   cessda: https://vocabularies.cessda.eu/vocabulary/
+#   cessda.cdcpublishernames: https://vocabularies.cessda.eu/vocabulary/CdcPublisherNames?lang=en#code_
+#   cessda.cessdadatacataloguecollections: https://vocabularies.cessda.eu/vocabulary/CESSDADataCatalogueCollections?lang=en#code_
+#   cessda.cessdapersistentidentifiertypes: https://vocabularies.cessda.eu/vocabulary/CessdaPersistentIdentifierTypes?lang=en#code_
+#   cessda.countrynamesandcodes: https://vocabularies.cessda.eu/vocabulary/CountryNamesAndCodes?lang=en#code_
+#   cessda.topicclassification: https://vocabularies.cessda.eu/vocabulary/TopicClassification?lang=en#code_
+#   chemrxiv: https://doi.org/10.26434/CHEMRXIV.
+#   cidoc.crm: http://www.cidoc-crm.org/cidoc-crm/
+#   cim: http://www.iec.ch/TC57/CIM#
+#   cldb: http://identifiers.org/cldb/
+#   clinvar.variation: https://www.ncbi.nlm.nih.gov/clinvar/variation/
+#   cmecs: https://w3id.org/CMECS/CMECS_
+#   cog.cluster: https://www.ncbi.nlm.nih.gov/research/cog/cog/
+#   combine.specifications: http://identifiers.org/combine.specifications/
+#   condo: http://www.w3id.org/Concept/Ontology/COnDO#
+#   cora: http://purl.org/ieee1872-owl/cora
+#   corpusvitrearum: https://corpusvitrearum.de/id/
+#   coypu: https://schema.coypu.org/global#
+#   coypu.emdat: https://schema.coypu.org/em-dat#
+#   coypu.gta: https://schema.coypu.org/gta#
+#   coypu.ta: https://schema.coypu.org/ta#
+#   coypu.tiva: https://schema.coypu.org/vtf#
+#   croissant: http://mlcommons.org/croissant/
+#   cst.antibody: http://identifiers.org/cst.ab/
+#   cst.pathway: http://identifiers.org/cst/
+#   ctcae: http://ncicb.nci.nih.gov/xml/owl/EVS/ctcae5.owl#
+#   cubedb: http://identifiers.org/cubedb/
+#   d1id: http://identifiers.org/d1id/
+#   dashr.expression: http://identifiers.org/dashr.expression/
+#   dashr.rna: http://lisanwanglab.org/DASHR/entry/
+#   dbamp: https://awi.cuhk.edu.cn/dbAMP/information.php?db=dbamp_
+#   dbd: http://identifiers.org/dbd/
+#   dblp.publication: https://dblp.org/rec/
+#   dbpedia.resource: http://dbpedia.org/resource/
+#   ddi.aggregationmethod: https://vocabularies.cessda.eu/vocabulary/AggregationMethod?lang=en#code_
+#   ddi.analysisunit: https://vocabularies.cessda.eu/vocabulary/AnalysisUnit?lang=en#code_
+#   ddi.characterset: https://vocabularies.cessda.eu/vocabulary/CharacterSet?lang=en#code_
+#   ddi.commonalitytype: https://vocabularies.cessda.eu/vocabulary/CommonalityType?lang=en#code_
+#   ddi.contributorrole: https://vocabularies.cessda.eu/vocabulary/ContributorRole?lang=en#code_
+#   ddi.datasourcetype: https://vocabularies.cessda.eu/vocabulary/DataSourceType?lang=en#code_
+#   ddi.datatype: https://vocabularies.cessda.eu/vocabulary/DataType?lang=en#code_
+#   ddi.datetype: https://vocabularies.cessda.eu/vocabulary/DateType?lang=en#code_
+#   ddi.generaldataformat: https://vocabularies.cessda.eu/vocabulary/GeneralDataFormat?lang=en#code_
+#   ddi.languageproficiency: https://vocabularies.cessda.eu/vocabulary/LanguageProficiency?lang=en#code_
+#   ddi.lifecycleeventtype: https://vocabularies.cessda.eu/vocabulary/LifecycleEventType?lang=en#code_
+#   ddi.modeofcollection: https://vocabularies.cessda.eu/vocabulary/ModeOfCollection?lang=en#code_
+#   ddi.numerictype: https://vocabularies.cessda.eu/vocabulary/NumericType?lang=en#code_
+#   ddi.responseunit: https://vocabularies.cessda.eu/vocabulary/ResponseUnit?lang=en#code_
+#   ddi.samplingprocedure: https://vocabularies.cessda.eu/vocabulary/SamplingProcedure?lang=en#code_
+#   ddi.softwarepackage: https://vocabularies.cessda.eu/vocabulary/SoftwarePackage?lang=en#code_
+#   ddi.summarystatistictype: https://vocabularies.cessda.eu/vocabulary/SummaryStatisticType?lang=en#code_
+#   ddi.timemethod: https://vocabularies.cessda.eu/vocabulary/TimeMethod?lang=en#code_
+#   ddi.timezone: https://vocabularies.cessda.eu/vocabulary/TimeZone?lang=en#code_
+#   ddi.typeofaddress: https://vocabularies.cessda.eu/vocabulary/TypeOfAddress?lang=en#code_
+#   ddi.typeofconceptgroup: https://vocabularies.cessda.eu/vocabulary/TypeOfConceptGroup?lang=en#code_
+#   ddi.typeoffrequency: https://vocabularies.cessda.eu/vocabulary/TypeOfFrequency?lang=en#code_
+#   ddi.typeofinstrument: https://vocabularies.cessda.eu/vocabulary/TypeOfInstrument?lang=en#code_
+#   ddi.typeofnote: https://vocabularies.cessda.eu/vocabulary/TypeOfNote?lang=en#code_
+#   ddi.typeoftelephone: https://vocabularies.cessda.eu/vocabulary/TypeOfTelephone?lang=en#code_
+#   ddi.typeoftranslationmethod: https://vocabularies.cessda.eu/vocabulary/TypeOfTranslationMethod?lang=en#code_
+#   destatis.subject: https://onto.tib.eu/destf/cs/
+#   dfg.fo: https://w3id.org/dfgfo/2020/
+#   digitalconstruction.energy: https://w3id.org/digitalconstruction/0.5/Energy#
+#   digitalconstruction.lifecycle: https://w3id.org/digitalconstruction/0.5/Lifecycle#
+#   digitalconstruction.occupancy: https://w3id.org/digitalconstruction/0.5/Occupancy#
+#   dnasu.clone: https://dnasu.org/DNASU/GetCloneDetail.do?cloneid=
+#   dnasu.vector: https://dnasu.org/DNASU/GetVectorDetail.do?vectorid=
+#   dogont: http://elite.polito.it/ontologies/dogont.owl#
+#   dragondb.allele: http://identifiers.org/dragondb.allele/
+#   dragondb.dna: http://identifiers.org/dragondb.dna/
+#   dragondb.locus: http://identifiers.org/dragondb.locus/
+#   dragondb.protein: http://identifiers.org/dragondb.protein/
+#   dsw: http://purl.org/dsw/
+#   dwc.doe: http://rs.tdwg.org/dwcdoe/
+#   dwc.em: http://rs.tdwg.org/dwcem/
+#   dwc.pw: http://rs.tdwg.org/dwcpw/
+#   eclas: http://data.europa.eu/bkc/notation_
+#   ecn: https://www.echa.europa.eu/information-on-chemicals/ec-inventory/-/dislist/details/
+#   ecoliwiki: http://identifiers.org/ecoliwiki/
+#   edcc: http://data.europa.eu/ett/kos/c_
+#   edm: http://www.europeana.eu/schemas/edm/
+#   edm.fibo: https://spec.edmcouncil.org/fibo/ontology/
+#   eli: http://data.europa.eu/eli/ontology#
+#   elm: http://identifiers.org/elm/
+#   emg: https://purls.helmholtz-metadaten.de/emg/EMG_
+#   emsl.project: https://sc-data.emsl.pnnl.gov/?projectId=
+#   energymarketroles: http://www.purl.org/dabgeo/conceptual/energymarketroles#
+#   ensembl.fungi: https://fungi.ensembl.org/id/
+#   ensembl.metazoa: https://metazoa.ensembl.org/id/
+#   envthes: http://vocabs.lter-europe.net/EnvThes/
+#   erudite: http://www.bigdatau.org/schema#
+#   europa.dcf: http://data.europa.eu/snb/dcf/
+#   eurovoc: http://eurovoc.europa.eu/
+#   factgrid: https://database.factgrid.de/viewer/item/
+#   fair: https://w3id.org/fair/principles/terms/
+#   fbol: http://identifiers.org/fbol/
+#   fidbaudigital.subject: https://purl.org/fidbaudigital/subjects#
+#   fiesta.iot: http://purl.org/iot/ontology/fiesta-iot#
+#   findex.bau: https://terminology.fraunhofer.de/voc/bau#
+#   findex.raum: https://terminology.fraunhofer.de/voc/raum#
+#   florabase: https://florabase.dpaw.wa.gov.au/browse/profile/
+#   fluorophores: https://www.fluorophores.tugraz.at/substance/
+#   ftonto: http://iot.uni-trier.de/FTOnto#
+#   funggrowth: https://www.fung-growth.org/page/Display%20page%20FG/
+#   gabi: http://identifiers.org/gabi/
+#   genecards.gene: https://www.genecards.org/cgi-bin/carddisp.pl?gene=
+#   genpept: http://identifiers.org/genpept/
+#   geosparql: http://www.opengis.net/ont/geosparql#
+#   gepris: https://gepris.dfg.de/gepris/projekt/
+#   gesah: http://ontology.tib.eu/gesah/
+#   gesis.kategorienschemawahlstudien: https://vocabularies.cessda.eu/vocabulary/KategorienschemaWahlstudien?lang=en#code_
+#   gesis.rexconcepts: https://vocabularies.cessda.eu/vocabulary/rexconcepts?lang=en#code_
+#   gesis.rexdatatype: https://vocabularies.cessda.eu/vocabulary/rexdatatype?lang=en#code_
+#   gesis.rexgroups: https://vocabularies.cessda.eu/vocabulary/rexgroups?lang=en#code_
+#   gesis.variables-relations: https://vocabularies.cessda.eu/vocabulary/Variables-Relations?lang=en#code_
+#   getty.att: http://vocab.getty.edu/aat/
+#   getty.cona: http://vocab.getty.edu/page/cona/
+#   getty.gvp: http://vocab.getty.edu/ontology#
+#   getty.ia: http://vocab.getty.edu/page/ia/
+#   getty.tgn: http://vocab.getty.edu/tgn/
+#   getty.ulan: http://vocab.getty.edu/ulan/
+#   gfbio.ets: http://terminologies.gfbio.org/terms/ETS/
+#   gist: https://w3id.org/semanticarts/ns/ontology/gist/
+#   gmd: http://identifiers.org/gmd/
+#   gndo: https://d-nb.info/standards/elementset/gnd#
+#   gold: https://gold.jgi.doe.gov/resolver?id=
+#   googlescholar.paper: https://scholar.google.com/scholar?cluster=
+#   gpml: http://vocabularies.wikipathways.org/gpml#
+#   gr: http://purl.org/goodrelations/v1#
+#   grin.publication: http://www.ars.usda.gov/research/publications/publications.htm?seq_no_115=
+#   gtn: 'https://gxy.io/GTN:'
+#   gtr.condition: https://www.ncbi.nlm.nih.gov/gtr/conditions/
+#   gtr.lab: https://www.ncbi.nlm.nih.gov/gtr/labs/
+#   gtr.test: https://www.ncbi.nlm.nih.gov/gtr/tests/
+#   hemolytik: http://crdd.osdd.net/raghava/hemolytik/display_sub.php?details=
+#   hgnc.symbol: https://www.genenames.org/data/gene-symbol-report/#!/symbol/
+#   horsetelex: https://www.horsetelex.com/horses/pedigree/
+#   hovergen: http://identifiers.org/hovergen/
+#   hssp: http://identifiers.org/hssp/
+#   idsa: https://w3id.org/idsa/core/
+#   ifloprop: https://purl.infoflora.ch/concept/ifloprop/
+#   iirds.core: http://iirds.tekom.de/iirds#
+#   iirds.mch: http://iirds.tekom.de/iirds/domain/machinery#
+#   iirds.sft: http://iirds.tekom.de/iirds/domain/software#
+#   imgt.hla: http://identifiers.org/imgt.hla/
+#   infosecsos: http://www.labesc.unirio.br/InfoSecSoS#
+#   insdc.sra: https://www.ncbi.nlm.nih.gov/sra/
+#   iofcore: https://spec.industrialontologies.org/ontology/core/Core/
+#   ipi: http://identifiers.org/ipi/
+#   ipni.author: https://www.ipni.org/a/
+#   ipni.plant: 'http://ipni.org/urn:lsid:ipni.org:names:'
+#   ipni.publication: https://www.ipni.org/p/
+#   isbn: https://www.worldcat.org/isbn/
+#   kdbirp: http://www.kdbirp.aiddlab.com/detail/
+#   kdsf.ffk: https://w3id.org/kdsf-ffk/
+#   kegg.brite: https://www.kegg.jp/brite/
+#   kegg.pathway: https://www.kegg.jp/pathway/
+#   kim.amb: https://dini-ag-kim.github.io/amb/20231019/#
+#   kit.mtxx: https://purls.helmholtz-metadaten.de/vp/kitmtxx-41732562-vp/
+#   kpio: http://bimerr.iot.linkeddata.es/def/key-performance-indicator#
+#   leadscope: https://www.leadscope.com/structure_search_results.php?ss_string=
+#   lexvo.ontology: http://lexvo.org/ontology#
+#   lgic: http://identifiers.org/lgic/
+#   ligandexpo: http://identifiers.org/ligandexpo/
+#   lipidbank: http://identifiers.org/lipidbank/
+#   listdb.onto: https://w3id.org/listdb/onto#
+#   lncipedia: http://www.lncrnadb.org/
+#   loc.fdd: https://www.loc.gov/preservation/digital/formats/fdd/
+#   loc.relator: http://id.loc.gov/vocabulary/relators/
+#   loop: https://loop.frontiersin.org/people/
+#   lrg: http://identifiers.org/lrg/
+#   lrmi.alignmenttype: http://purl.org/dcx/lrmi-vocabs/alignmentType/
+#   lrmi.educationalaudiencerole: http://purl.org/dcx/lrmi-vocabs/educationalAudienceRole/
+#   lrmi.eduse: http://purl.org/dcx/lrmi-vocabs/educationalUse/
+#   lrmi.interact: http://purl.org/dcx/lrmi-vocabs/interactivityType/
+#   lrmi.resourcetype: http://purl.org/dcx/lrmi-vocabs/learningResourceType/
+#   mathmoddb: https://mardi4nfdi.de/mathmoddb#
+#   medlineplus: http://identifiers.org/medlineplus/
+#   minid: https://hdl.handle.net/hdl:20.500.12582/
+#   mirex: http://identifiers.org/mirex/
+#   mobivoc: http://schema.mobivoc.org/#
+#   modalia: https://purl.org/ontology/modalia#
+#   modeldb.concept: https://modeldb.science/modellist/
+#   modsci: https://w3id.org/skgo/modsci#
+#   molgluedb: https://www.molgluedb.com/browseDB/
+#   mona: https://massbank.us/spectra/display/
+#   mw.mgp: https://www.metabolomicsworkbench.org/databases/proteome/MGP_detail.php?MGP_ID=
+#   mw.refmet: https://www.metabolomicsworkbench.org/databases/refmet/refmet_details.php?REFMET_ID=
+#   mw.structure: https://www.metabolomicsworkbench.org/data/StructureData.php?RegNo=
+#   n4e: http://nfdi4earth.de/ontology/
+#   neurolex: http://uri.neuinfo.org/nif/nifstd/nlx_
+#   nexus: http://purl.org/nexusformat/definitions/NeXusOntology#
+#   nfdi4chem.osmo: https://purl.org/vimmp/osmo#
+#   nfportal.tool: https://nf.synapse.org/Explore/Tools/DetailsPage?resourceId=
+#   nist.codata: https://physics.nist.gov/cgi-bin/cuu/Value?
+#   nmrxiv.compound: https://nmrxiv.org/spectra?compound=
+#   nmrxiv.project: https://nmrxiv.org/project/
+#   nmrxiv.sample: https://nmrxiv.org/sample/
+#   noaa.species: https://www.fisheries.noaa.gov/species/
+#   oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#   ocdo: http://purls.helmholtz-metadaten.de/cdos/cdco/
+#   oefos: https://vocabs.acdh.oeaw.ac.at/oefosdisciplines/
+#   ogc.sf: http://www.opengis.net/ont/sf#
+#   okn.sd: https://w3id.org/okn/o/sd#
+#   openadr: https://w3id.org/def/openadr#
+#   openeduhub.context: http://w3id.org/openeduhub/vocabs/educationalContext/
+#   opentrials: https://explorer.opentrials.net/trials/
+#   org: http://www.w3.org/ns/org#
+#   owl: http://www.w3.org/2002/07/owl#
+#   p3db.protein: http://identifiers.org/p3db.protein/
+#   p3db.site: http://identifiers.org/p3db.site/
+#   pahg: https://www.pahgncb.com/genomedb/public/genefamily/
+#   panet: http://purl.org/pan-science/PaNET/PaNET
+#   pathguide: http://www.pathguide.org/fullrecord.php?DBID=
+#   pdb.ligand: http://www.rcsb.org/ligand/
+#   peptideatlas.peptide: https://db.systemsbiology.net/sbeams/cgi/PeptideAtlas/Summarize_Peptide?query=QUERY&searchForThis=
+#   pharmgkb: https://www.clinpgx.org/accession/
+#   phibase.gene: 'http://www.phi-base.org/searchFacet.htm?queryTerm=PHI:'
+#   phosphopoint.kinase: http://identifiers.org/phosphopoint.kinase/
+#   phosphopoint.protein: http://identifiers.org/phosphopoint.protein/
+#   physh: https://doi.org/10.29172/
+#   pir: https://proteininformationresource.org/cgi-bin/nbrfget?uid=
+#   pmads: https://pmads-db.org/result/?id=
+#   pmap.substratedb: http://identifiers.org/pmap.substratedb/
+#   pmdco: https://w3id.org/pmd/co/PMD_
+#   pmr.exposure: https://models.physiomeproject.org/exposure/
+#   pocketome: http://identifiers.org/pocketome/
+#   polbase: http://identifiers.org/polbase/
+#   polymat: https://w3id.org/polymat/
+#   ppeo: http://purl.org/ppeo/PPEO.owl#
+#   prints: http://identifiers.org/prints/
+#   pror: http://w3id.org/nfdi4ing/pro-research#
+#   proteomicsdb.protein: http://identifiers.org/proteomicsdb.protein/
+#   pscdb: http://identifiers.org/pscdb/
+#   pseudogene: 'https://bioregistry.io/pseudogene:'
+#   pto: http://www.productontology.org/id/
+#   pubmed.health: https://www.ncbi.nlm.nih.gov/pubmedhealth/
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   rebase: http://identifiers.org/rebase/
+#   ribocirc: http://www.ribocirc.com/rna_detail.php?circ_id=
+#   rosetta: http://kif.cs.lth.se/ontologies/rosetta.owl#
+#   saref: https://saref.etsi.org/core/
+#   saref.agri: https://saref.etsi.org/saref4agri/
+#   saref.auto: https://saref.etsi.org/saref4auto/
+#   saref.building: https://saref.etsi.org/saref4bldg/
+#   saref.city: https://saref.etsi.org/saref4city/
+#   saref.ehaw: https://saref.etsi.org/saref4ehaw/
+#   saref.ener: https://saref.etsi.org/saref4ener/
+#   saref.environment: https://saref.etsi.org/saref4envi/
+#   saref.grid: https://saref.etsi.org/saref4grid/
+#   saref.industry: https://saref.etsi.org/saref4inma/
+#   saref.lift: https://saref.etsi.org/saref4lift/
+#   saref.maritime: https://saref.etsi.org/saref4mari/
+#   saref.system: https://saref.etsi.org/saref4syst/
+#   saref.water: https://saref.etsi.org/saref4watr/
+#   saref.wearable: https://saref.etsi.org/saref4wear/
+#   sargon: https://sargon-n5geh.netlify.app/ontology/1.0/object_properties/
+#   scor: http://purl.org/eis/vocab/scor#
+#   sdy: https://immport.org/shared/study/
+#   semapv: https://w3id.org/semapv/vocab/
+#   semion: https://web.archive.org/web/1/https://www.semion.io/Author/
+#   sfld: https://www.ebi.ac.uk/interpro/entry/sfld/
+#   shnex: http://www.w3.org/ns/shacl-node-expr#
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sparql: http://www.w3.org/ns/sparql#
+#   spike.map: http://identifiers.org/spike.map/
+#   sssom: https://w3id.org/sssom/
+#   strenda: https://beilstein-strenda-db.org/strenda/public/doiQuery.xhtml?doi=10.22011/strenda_db.
+#   streptomedb: http://streptomedb.vm.uni-freiburg.de/streptomedb/get_drugcard/
+#   surechembl: https://www.surechembl.org/chemical/
+#   sustaingraph: https://netmode.gitlab.io/sustaingraph/
+#   sweet: http://sweetontology.net/human/
+#   tdwg.format: http://rs.tdwg.org/format/
+#   tdwg.vms: http://www.tdwg.org/standards/642
+#   tfsco: https://purl.archive.org/tfsco/TFSCO_
+#   tib.bk: http://uri.gbv.de/terminology/bk/
+#   tib.bo: https://git.onem2m.org/MAS/BaseOntology/raw/master/base_ontology.owl#
+#   tib.cgo: https://www.tno.nl/agrifood/ontology/common-greenhouse-ontology#
+#   tib.dot: https://w3id.org/dot#
+#   tib.dr: http://www.w3id.org/ecsel-dr-SO#
+#   tib.fto: http://dase.cs.ksu.edu/ontology/food-traceability#
+#   tib.gpo: https://gpo.ontology.link/GPO_
+#   tib.hpont: https://w3id.org/hpont#
+#   tib.ifc: https://standards.buildingsmart.org/IFC/DEV/IFC4/ADD2_TC1/OWL#
+#   tib.io: http://bimerr.iot.linkeddata.es/def/information-objects#
+#   tib.ioc: http://w3id.org/ioc#
+#   tib.linsearch: https://purl.org/linsearch/
+#   tib.lis: http://rds.posccaesar.org/ontology/lis14/rdl/
+#   tib.mat: http://bimerr.iot.linkeddata.es/def/material-properties#
+#   tib.mdo: https://w3id.org/mdo/
+#   tib.mdv: https://data.nist.gov/od/dm/nmrr/vocab/?tema=
+#   tib.meth: https://w3id.org/geochem/1.0/analyticalmethod/
+#   tib.mt: https://w3id.org/mobilitydcat-ap/mobility-theme/
+#   tib.n0: https://w3id.org/ac-ontology/aco#
+#   tib.ofm: http://www.ontologies.com/Ontology3197.owl#
+#   tib.re: https://www.lidcast.co.uk/ontologies/RE#
+#   tib.sto: https://w3id.org/i40/sto#
+#   tib.ts: https://terminology.tib.eu/ts/ontologies/
+#   tib.tso: https://w3id.org/tso#
+#   treebase: http://identifiers.org/treebase/
+#   tribain: http://ktmfk.de/ontology/tribAIn/
+#   uat: http://astrothesaurus.org/uat/
+#   udsaes.fmi: https://purl.org/fmi-ontology#
+#   udsaes.sms: https://purl.org/sms-ontology#
+#   vann: http://purl.org/vocab/vann/
+#   vega: 'https://bioregistry.io/vega:'
+#   vietherb.metabolite: https://vietherb.com.vn/metabolites/
+#   vietherb.species: https://vietherb.com.vn/species/
+#   vipr: http://identifiers.org/vipr/
+#   vssocore: https://github.com/w3c/vsso-core#
+#   wikipathways.type: http://vocabularies.wikipathways.org/wpTypes#
+#   wlmo: https://wildlive.senckenberg.de/wlmo/
+#   woc.ontology: http://rdf.webofcode.org/woc/
+#   world2dpage: http://world-2dpage.expasy.org/repository/database=
+#   worldavatar.compchem: http://theworldavatar.com/ontology/ontocompchem/ontocompchem.owl#
+#   worldavatar.os: http://www.theworldavatar.com/ontology/ontospecies/OntoSpecies.owl#
+#   wos.work: 'https://www.webofscience.com/wos/woscc/full-record/WOS:'
+#   wot.hypermedia: https://www.w3.org/2019/wot/hypermedia#
+#   wot.security: https://www.w3.org/2019/wot/security#
+#   wot.td: https://www.w3.org/2019/wot/td#
+#   wot.tm: https://www.w3.org/2022/wot/tm#
+#   xl: http://purl.obolibrary.org/obo/XL_
+#   zobodat.person: https://www.zobodat.at/personen.php?id=
+#   zobodat.taxon: https://www.zobodat.at/arten.php?id=
+# license: https://w3id.org/sssom/license/unspecified
+# mapping_set_id: https://w3id.org/sssom/mappings/owlmake
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+GO:1	one	oboInOwl:hasDbXref	CHR:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ChEMROF:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	EC:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ENSEMBL:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	METPO:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	MIXS:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	MIXS:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	OEO:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	PBPKO:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	SIO:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	SIO:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	aacdb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	abs:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ac.subtype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	acl:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	afo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	antibodypedia.gene:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	antibodypedia.supplier:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	aopo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	atomistic:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bacmap.map:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	battinfo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	biolink:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	biomodels.db:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bmrb.entry:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bmrb.entry:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bodc.cf:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bodc.sdn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bonsai:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bot:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	brc.feature:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	brc.genome:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	brick:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	bugguide:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	building:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cabri:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cannabisdatabase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cath.funfam:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cazy:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cdcode.cmod:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cdcode.condensate:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ceds.learning_resource_type:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cessda.cdcpublishernames:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cessda.cessdadatacataloguecollections:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cessda.cessdapersistentidentifiertypes:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cessda.countrynamesandcodes:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cessda.topicclassification:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cessda:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	chemrxiv:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cidoc.crm:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cim:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cldb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	clinvar.variation:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	clinvar.variation:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cmecs:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cog.cluster:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cog.cluster:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	combine.specifications:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	condo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cora:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	corpusvitrearum:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	coypu.emdat:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	coypu.gta:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	coypu.ta:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	coypu.tiva:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	coypu:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	croissant:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cst.antibody:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cst.antibody:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cst.pathway:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cst.pathway:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ctcae:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	cubedb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	d1id:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dashr.expression:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dashr.rna:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dashr.rna:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dbamp:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dbd:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dblp.publication:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dbpedia.resource:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dbpedia.resource:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.aggregationmethod:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.analysisunit:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.characterset:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.commonalitytype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.contributorrole:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.datasourcetype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.datatype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.datetype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.generaldataformat:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.languageproficiency:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.lifecycleeventtype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.modeofcollection:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.numerictype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.responseunit:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.samplingprocedure:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.softwarepackage:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.summarystatistictype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.timemethod:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.timezone:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.typeofaddress:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.typeofconceptgroup:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.typeoffrequency:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.typeofinstrument:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.typeofnote:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.typeoftelephone:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ddi.typeoftranslationmethod:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	destatis.subject:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dfg.fo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	digitalconstruction.energy:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	digitalconstruction.lifecycle:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	digitalconstruction.occupancy:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dnasu.clone:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dnasu.vector:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dogont:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.allele:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.dna:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.locus:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dragondb.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dsw:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dwc.doe:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dwc.em:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	dwc.pw:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	eclas:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ecn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ecoliwiki:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	edcc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	edm.fibo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	edm:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	eli:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	elm:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	emg:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	emsl.project:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	energymarketroles:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ensembl.fungi:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ensembl.metazoa:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	envthes:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	erudite:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	europa.dcf:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	eurovoc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	factgrid:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	fair:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	fbol:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	fidbaudigital.subject:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	fiesta.iot:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	findex.bau:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	findex.raum:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	florabase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	fluorophores:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ftonto:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	funggrowth:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gabi:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	genecards.gene:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	genecards.gene:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	genpept:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	geosparql:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gepris:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gesah:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gesis.kategorienschemawahlstudien:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gesis.rexconcepts:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gesis.rexdatatype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gesis.rexgroups:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gesis.variables-relations:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	getty.att:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	getty.cona:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	getty.gvp:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	getty.ia:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	getty.tgn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	getty.tgn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	getty.ulan:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gfbio.ets:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gist:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gmd:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gndo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gold:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	googlescholar.paper:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gpml:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	grin.publication:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	grin.publication:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gtn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gtr.condition:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gtr.condition:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gtr.lab:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	gtr.test:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	hemolytik:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	hgnc.symbol:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	horsetelex:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	hovergen:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	hssp:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	idsa:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ifloprop:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	iirds.core:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	iirds.mch:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	iirds.sft:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	imgt.hla:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	infosecsos:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	insdc.sra:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	iofcore:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ipi:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ipni.author:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ipni.plant:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ipni.publication:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	isbn:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kdbirp:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kdsf.ffk:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kegg.brite:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kegg.pathway:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kim.amb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kit.mtxx:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	kpio:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	leadscope:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lexvo.ontology:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lgic:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ligandexpo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lipidbank:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	listdb.onto:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lncipedia:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	loc.fdd:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	loc.relator:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	loop:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lrg:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lrmi.alignmenttype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lrmi.educationalaudiencerole:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lrmi.eduse:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lrmi.interact:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	lrmi.resourcetype:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mathmoddb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	medlineplus:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	minid:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mirex:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mobivoc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	modalia:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	modeldb.concept:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	modsci:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	molgluedb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mona:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mw.mgp:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mw.refmet:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	mw.structure:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	n4e:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	neurolex:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nexus:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nfdi4chem.osmo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nfportal.tool:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nist.codata:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nmrxiv.compound:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nmrxiv.project:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	nmrxiv.sample:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	noaa.species:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	noaa.species:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ocdo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	oefos:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ogc.sf:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	okn.sd:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	openadr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	openeduhub.context:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	opentrials:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	org:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	p3db.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	p3db.site:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pahg:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	panet:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pathguide:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pdb.ligand:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	peptideatlas.peptide:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	peptideatlas.peptide:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pharmgkb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	phibase.gene:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	phosphopoint.kinase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	phosphopoint.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	physh:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pir:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pmads:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pmap.substratedb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pmdco:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pmr.exposure:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pmr.exposure:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pocketome:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	polbase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	polymat:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ppeo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	prints:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pror:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	proteomicsdb.protein:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pscdb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pseudogene:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pto:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	pubmed.health:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	rebase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	ribocirc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	rosetta:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.agri:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.auto:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.building:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.city:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.ehaw:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.ener:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.environment:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.grid:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.industry:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.lift:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.maritime:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.system:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.water:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref.wearable:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	saref:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sargon:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	scor:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sdy:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	semion:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sfld:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	shnex:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sparql:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	spike.map:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	strenda:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	streptomedb:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	surechembl:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sustaingraph:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sweet:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	sweet:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tdwg.format:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tdwg.vms:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tfsco:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.bk:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.bo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.cgo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.dot:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.dr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.fto:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.gpo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.hpont:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.ifc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.io:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.ioc:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.linsearch:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.lis:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.mat:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.mdo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.mdv:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.meth:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.mt:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.n0:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.ofm:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.re:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.sto:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.ts:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tib.tso:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	treebase:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	tribain:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	uat:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	udsaes.fmi:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	udsaes.sms:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vann:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vega:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vietherb.metabolite:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vietherb.species:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vipr:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	vssocore:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wikipathways.type:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wlmo:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	woc.ontology:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	world2dpage:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	worldavatar.compchem:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	worldavatar.os:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wos.work:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wos.work:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wot.hypermedia:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wot.security:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wot.td:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	wot.tm:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	xl:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	zobodat.person:1	semapv:UnspecifiedMatching
+GO:1	one	oboInOwl:hasDbXref	zobodat.taxon:1	semapv:UnspecifiedMatching

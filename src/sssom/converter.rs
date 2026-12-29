@@ -2,8 +2,8 @@
 //!
 //! Every IRI read is compressed through a CHAIN of prefix maps, not through the
 //! SSSOM built-in map alone: `sssom parse -C merged` chains the `-m` file's
-//! `curie_map`, then the six SSSOM built-ins, then the extended prefix map
-//! bundled beside this file.
+//! `curie_map`, then the six SSSOM built-ins, then the extended prefix map of
+//! the release the build writes as ([`Release::parse_prefix_map`]).
 //!
 //! That EPM is where
 //! `RO`, `BFO`, `SCTID: http://snomed.info/id/` and the rest of MONDO's mapping
@@ -18,9 +18,11 @@
 //! both become `OMIM:…` — and which of the two the CURIE map then declares
 //! depends on which converter in the chain won the prefix.
 
-use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::Deserialize;
+
+use super::release::Release;
 
 /// One `curies` record: a canonical prefix and URI prefix, plus the synonyms
 /// that resolve to them.
@@ -32,37 +34,6 @@ pub struct Record {
     pub prefix_synonyms: Vec<String>,
     #[serde(default)]
     pub uri_prefix_synonyms: Vec<String>,
-}
-
-/// The OBO extended prefix map, vendored verbatim — one copy per emulated
-/// version, because the map is part of what a version IS.
-///
-/// It is a data asset rather than a tool: a recipe that wants it copies it out of
-/// the reference image, so there is nothing to reimplement and no way to derive
-/// it — owlmake carries the bytes or the map does not exist. Each entry is a
-/// prefix with its URI prefix and the synonyms that resolve to it.
-///
-/// The two differ by 388 prefixes and 1,418 shared entries, so which one is in
-/// hand decides how every CURIE in every SSSOM artefact resolves. Emulating one
-/// version with the other's map is not an approximation, it is a different
-/// answer. Re-vendor by copying the file straight out of the image for that
-/// version; there is no generation step to run.
-const OBO_EPM_PRE_1_9_9: &str = include_str!("obo.epm.1.9.8.json");
-const OBO_EPM: &str = include_str!("obo.epm.json");
-
-/// Which of the two maps is in hand. Resolved at ingest, recorded as
-/// `Plan::emulate_robot_version`, and set by `build::set_emulation` — the plan is
-/// its only writer, as it is for the other version-dependent switches. There is
-/// deliberately no environment override: it decides bytes.
-static EPM_POST_1_9_9: AtomicBool = AtomicBool::new(true);
-
-/// Select the map of 1.9.9 and later, or the one before — see the static above.
-pub fn set_obo_epm(post_1_9_9: bool) {
-    EPM_POST_1_9_9.store(post_1_9_9, Ordering::Relaxed);
-}
-
-pub fn obo_epm() -> &'static str {
-    if EPM_POST_1_9_9.load(Ordering::Relaxed) { OBO_EPM } else { OBO_EPM_PRE_1_9_9 }
 }
 
 /// The six prefixes built into SSSOM, with the namespaces its schema gives them —
@@ -143,9 +114,9 @@ impl Converter {
         Converter { records: out }
     }
 
-    /// The standing chain: the SSSOM built-ins, then the bundled EPM.
-    pub fn sssom_default() -> Converter {
-        let epm: Vec<Record> = serde_json::from_str(obo_epm()).unwrap_or_default();
+    /// The standing chain of a release: the SSSOM built-ins, then its EPM.
+    pub fn sssom_default(release: Release) -> Converter {
+        let epm: Vec<Record> = serde_json::from_str(release.parse_prefix_map()).unwrap_or_default();
         // `_get_default_converter` drops any record whose prefix is not an
         // NCName, and any prefix synonym that is not one.
         let epm: Vec<Record> = epm
@@ -165,15 +136,15 @@ impl Converter {
     /// `ensure_converter(prefix_map)` for a NON-empty map, then `_merge_converter`
     /// under `-C merged`: the metadata's own map is chained behind the built-ins
     /// and ahead of the default map.
-    pub fn merged_with_metadata(curie_map: &BTreeMap<String, String>) -> Converter {
+    pub fn merged_with_metadata(curie_map: &BTreeMap<String, String>, release: Release) -> Converter {
         if curie_map.is_empty() {
-            return Converter::sssom_default();
+            return Converter::sssom_default(release);
         }
         let meta = Converter::chain(vec![
             Converter::from_prefix_map(SSSOM_BUILT_IN.iter().copied()),
             Converter::from_prefix_map(curie_map.iter().map(|(p, u)| (p.clone(), u.clone()))),
         ]);
-        Converter::chain(vec![meta, Converter::sssom_default()])
+        Converter::chain(vec![meta, Converter::sssom_default(release)])
     }
 
     /// `safe_compress`: the CURIE for `uri`, or `None` when no URI prefix in the
@@ -250,35 +221,44 @@ mod tests {
 
     #[test]
     fn epm_supplies_what_the_metadata_does_not() {
-        let c = Converter::sssom_default();
-        // MONDO's config declares none of these; the bundled EPM does, and the
-        // ODK's own `tmp/mondo-extracted.sssom.tsv` compresses all three.
-        assert_eq!(c.compress("http://purl.obolibrary.org/obo/RO_0002162").as_deref(), Some("RO:0002162"));
-        assert_eq!(c.compress("http://purl.obolibrary.org/obo/BFO_0000054").as_deref(), Some("BFO:0000054"));
-        assert_eq!(c.compress("http://snomed.info/id/62251004").as_deref(), Some("SCTID:62251004"));
+        for release in [Release::V1_6_0, Release::V1_6_1, Release::V1_7] {
+            let c = Converter::sssom_default(release);
+            // MONDO's config declares none of these; the bundled EPM does, and the
+            // ODK's own `tmp/mondo-extracted.sssom.tsv` compresses all three.
+            assert_eq!(c.compress("http://purl.obolibrary.org/obo/RO_0002162").as_deref(), Some("RO:0002162"));
+            assert_eq!(c.compress("http://purl.obolibrary.org/obo/BFO_0000054").as_deref(), Some("BFO:0000054"));
+            assert_eq!(c.compress("http://snomed.info/id/62251004").as_deref(), Some("SCTID:62251004"));
+        }
     }
 
-    /// Probed against the ODK's own `sssom.io._get_converter_and_metadata(
-    /// metadata_path=metadata/mondo.sssom.config.yml, prefix_map_mode='merged')`,
-    /// not reasoned about: every line below is what that converter returns.
+    /// Probed against `sssom.io._get_converter_and_metadata(
+    /// metadata_path=metadata/mondo.sssom.config.yml, prefix_map_mode='merged')`
+    /// of ODK 1.6.1 and 1.7, not reasoned about: every line below is what those
+    /// converters return.
     #[test]
     fn merged_matches_the_odk_converter() {
         let mut m = BTreeMap::new();
         m.insert("OMIM".to_string(), "https://omim.org/entry/".to_string());
         m.insert("MedDRA".to_string(), "http://identifiers.org/meddra/".to_string());
-        let c = Converter::merged_with_metadata(&m);
-        assert_eq!(c.uri_prefix("OMIM"), Some("https://omim.org/entry/"));
-        for (uri, curie) in [
-            ("https://omim.org/entry/607208", "OMIM:607208"),
-            ("http://identifiers.org/meddra/10001843", "MedDRA:10001843"),
-            ("http://purl.obolibrary.org/obo/RO_0002162", "RO:0002162"),
-            ("http://snomed.info/id/62251004", "SCTID:62251004"),
-            ("http://purl.obolibrary.org/obo/MONDO_0000001", "MONDO:0000001"),
-            // The EPM binds OMIM to omim.org, so the obo-style spelling is NOT an
-            // OMIM synonym and falls to the `obo` record.
-            ("http://purl.obolibrary.org/obo/OMIM_607208", "obo:OMIM_607208"),
+        // The namespace of `EC`, and whether the obo-style spelling of an OMIM entry is a
+        // synonym of it: where it is not, it falls to the `obo` record.
+        for (release, ec, obo_omim) in [
+            (Release::V1_6_1, "https://www.enzyme-database.org/query.php?ec=", "obo:OMIM_607208"),
+            (Release::V1_7, "https://purl.expasy.org/enzyme/EC/", "OMIM:607208"),
         ] {
-            assert_eq!(c.compress(uri).as_deref(), Some(curie), "compressing {uri}");
+            let c = Converter::merged_with_metadata(&m, release);
+            assert_eq!(c.uri_prefix("OMIM"), Some("https://omim.org/entry/"));
+            assert_eq!(c.uri_prefix("EC"), Some(ec));
+            for (uri, curie) in [
+                ("https://omim.org/entry/607208", "OMIM:607208"),
+                ("http://identifiers.org/meddra/10001843", "MedDRA:10001843"),
+                ("http://purl.obolibrary.org/obo/RO_0002162", "RO:0002162"),
+                ("http://snomed.info/id/62251004", "SCTID:62251004"),
+                ("http://purl.obolibrary.org/obo/MONDO_0000001", "MONDO:0000001"),
+                ("http://purl.obolibrary.org/obo/OMIM_607208", obo_omim),
+            ] {
+                assert_eq!(c.compress(uri).as_deref(), Some(curie), "compressing {uri} under {release:?}");
+            }
         }
     }
 }

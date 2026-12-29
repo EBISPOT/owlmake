@@ -109,7 +109,8 @@ pub struct Args {
     #[arg(short = 'e', long, value_name = "FILE")]
     pub errors: Option<PathBuf>,
 
-    /// Additional template file(s), treated exactly like `--template`.
+    /// The table that holds the row of template strings for every `--template`,
+    /// under the same header row; the tables then hold only the header and data.
     #[arg(short = 'E', long = "external-template", value_name = "FILE")]
     pub external_template: Vec<PathBuf>,
 
@@ -148,6 +149,17 @@ pub struct Args {
     pub common: crate::cmd::CommonArgs,
 }
 
+/// The rows of a template file.
+fn read_template(path: &std::path::Path) -> anyhow::Result<Vec<Vec<String>>> {
+    let name = path.display();
+    if !path.exists() {
+        bail!("TEMPLATE FILE ERROR template file '{name}' does not exist");
+    }
+    let delimiter = crate::table::delimiter_of(path).map_err(|e| anyhow::anyhow!(e))?;
+    let text = std::fs::read_to_string(path).with_context(|| format!("template {name}"))?;
+    crate::table::read_instructions(&text, delimiter).map_err(|e| anyhow::anyhow!("template {name}: {e}"))
+}
+
 pub fn run(args: Args) -> anyhow::Result<()> {
     step(None, &args)?;
     Ok(())
@@ -158,14 +170,7 @@ pub fn step(
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
     args.common.activate();
-    // --template and --external-template are processed identically.
-    let templates: Vec<PathBuf> = args
-        .template
-        .iter()
-        .chain(args.external_template.iter())
-        .cloned()
-        .collect();
-    if templates.is_empty() {
+    if args.template.is_empty() {
         bail!("template requires at least one --template file");
     }
     let force = args.force.unwrap_or(false);
@@ -210,16 +215,32 @@ pub fn step(
     // The names cells may use: the entities of the input and of what it imports,
     // then every table's own rows, so a cell in any table can name an entity another table defines.
     let names = Names::new(&model);
-    let mut tables: Vec<Table> = Vec::new();
-    for path in &templates {
-        let name = path.display().to_string();
-        if !path.exists() {
-            bail!("TEMPLATE FILE ERROR template file '{name}' does not exist");
+    let external = args.external_template.first().map(|path| read_template(path)).transpose()?;
+    if let [_, unread @ ..] = args.external_template.as_slice() {
+        for path in unread {
+            status!("template: {} not read; the first --external-template is the one used", path.display());
         }
-        let delim = crate::table::delimiter_of(path).map_err(|e| anyhow::anyhow!(e))?;
-        let text = std::fs::read_to_string(path).with_context(|| format!("template {name}"))?;
-        let rows = crate::table::read_instructions(&text, delim).map_err(|e| anyhow::anyhow!("template {name}: {e}"))?;
-        tables.push(Table::parse(&name, rows, &names)?);
+    }
+    let mut tables: Vec<Table> = Vec::new();
+    for path in &args.template {
+        let mut rows = read_template(path)?;
+        if let Some(external) = &external {
+            let [header, strings, ..] = external.as_slice() else {
+                bail!(
+                    "MISSING ROBOT HEADER external template file '{}' has no row of template strings",
+                    args.external_template[0].display()
+                );
+            };
+            if rows.first() != Some(header) {
+                bail!(
+                    "MISMATCHED ROBOT HEADER template file '{}' and external template file '{}' have different headers",
+                    path.display(),
+                    args.external_template[0].display()
+                );
+            }
+            rows.insert(1, strings.clone());
+        }
+        tables.push(Table::parse(&path.display().to_string(), rows, &names)?);
     }
     for table in &tables {
         for (_, cells) in &table.rows {

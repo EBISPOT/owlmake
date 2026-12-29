@@ -1,0 +1,24 @@
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://example.org/lic
+# mapping_set_id: https://example.org/z
+subject_id	predicate_id	predicate_modifier	object_id	mapping_justification	confidence
+Y:4	skos:exactMatch		X:0	semapv:MappingInversion	0.3
+Y:4	skos:broadMatch		X:0	semapv:MappingInversion	0.3
+Y:1	skos:closeMatch		X:1	semapv:MappingInversion	0.8
+Y:1	skos:exactMatch		X:1	semapv:MappingInversion	0.4
+Y:1	skos:exactMatch		X:1	semapv:MappingInversion	0.8
+Y:2	skos:exactMatch		X:2	semapv:MappingInversion	0.3
+Y:3	skos:closeMatch		X:3	semapv:MappingInversion	
+Y:3	skos:exactMatch		X:3	semapv:MappingInversion	
+Y:4	skos:broadMatch		X:4	semapv:MappingInversion	0.3
+X:1	skos:exactMatch	Not	Y:1	semapv:LexicalMatching	0.8
+X:2	skos:relatedMatch	Not	Y:2	semapv:LexicalMatching	0.3
+X:4	oboInOwl:hasDbXref		Y:4	semapv:LexicalMatching	0.3

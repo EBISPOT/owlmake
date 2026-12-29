@@ -95,27 +95,17 @@ pub fn run(query: &str, tables: &[(String, MappingSet)]) -> Result<MappingSet> {
                     ValueRef::Null => continue,
                     ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
                     ValueRef::Integer(n) => n.to_string(),
-                    ValueRef::Real(f) => format_real(f),
+                    ValueRef::Real(f) => super::table::number_cell(f),
                     ValueRef::Blob(b) => String::from_utf8_lossy(b).into_owned(),
                 };
                 m.insert(col.clone(), cell);
             }
             out.mappings.push(m);
         }
+        // The table has the columns the query asks for, in the order it asks.
+        out.columns = columns;
     }
-    out.recompute_columns();
     Ok(out)
-}
-
-/// A REAL back to text the way pandas' `to_csv` writes a float: an integral value
-/// keeps its `.0` (`1.0`, not `1`).
-#[cfg(not(target_arch = "wasm32"))]
-fn format_real(f: f64) -> String {
-    if f.fract() == 0.0 && f.abs() < 1e15 {
-        format!("{f:.1}")
-    } else {
-        format!("{f}")
-    }
 }
 
 /// `to_sql`: one column per slot, in the set's own column order, typed as pandas
@@ -133,8 +123,7 @@ fn load_table(conn: &rusqlite::Connection, name: &str, ms: &MappingSet) -> Resul
     {
         let mut stmt = tx.prepare(&sql)?;
         for m in &ms.mappings {
-            let values: Vec<Option<&str>> =
-                cols.iter().map(|c| m.get(c).map(String::as_str).filter(|v| !v.is_empty())).collect();
+            let values: Vec<Option<&str>> = cols.iter().map(|c| m.get(c).map(String::as_str)).collect();
             stmt.execute(rusqlite::params_from_iter(values))?;
         }
     }
