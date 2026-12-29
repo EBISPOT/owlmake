@@ -1844,7 +1844,8 @@ fn a_class_keeps_the_name_it_had_before_a_label_that_shares_its_slot_came() {
 /// `diff` after another command says where the ontology that command hands on was loaded
 /// from: the first document of the line, or, where a command made a new ontology, that
 /// one's IRI, or the one an option of the command gives for it. One without an IRI has the
-/// name it was opened or made under. As ROBOT 1.9.11 writes them
+/// name it was opened or made under, and a file is named by its path as it is given. As
+/// ROBOT 1.9.11 writes them
 /// (`scripts/gen_diff_in_a_chain_fixture.sh`), as commands and as the recipe of a build
 /// from the plan alone.
 #[test]
@@ -1856,6 +1857,9 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     }
     let a = "--term http://example.org/A";
     let module = format!("extract -i edit.ofn --method BOT {a}");
+    std::fs::create_dir_all(dir.join("other")).unwrap();
+    std::fs::copy(dir.join("right.ofn"), dir.join("other/right[1].ofn")).unwrap();
+    std::os::unix::fs::symlink("right.ofn", dir.join("link.ofn")).unwrap();
     let mireot = "extract -i edit.ofn --method MIREOT";
     let unnamed = "extract -i unnamed.ofn --method MIREOT";
     let climb = "--lower-term http://example.org/A";
@@ -1880,6 +1884,9 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
         ("descend-named.md", format!("{mireot} {descend}/A -O module.owl")),
         ("update.md", "query -i edit.ofn --update update.ru".to_string()),
         ("merge.html", "merge -i edit.ofn".to_string()),
+        ("dotted-right.md", "merge -i edit.ofn".to_string()),
+        ("link-right.md", "merge -i edit.ofn".to_string()),
+        ("bracketed-right.md", "merge -i edit.ofn".to_string()),
         ("unnamed-ofn.txt", "merge -i unnamed.ofn".to_string()),
         ("unnamed-omn.txt", "merge -i unnamed.omn".to_string()),
         ("unnamed-two.txt", "merge -i unnamed.ofn -i unnamed.omn".to_string()),
@@ -1907,7 +1914,13 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     };
     let line = |by: &str, name: &str, command: &str| {
-        let right = if name == "unnamed-right.txt" { "unnamed.ofn" } else { "right.ofn" };
+        let right = match name {
+            "unnamed-right.txt" => "unnamed.ofn",
+            "dotted-right.md" => "./other/../right.ofn",
+            "link-right.md" => "link.ofn",
+            "bracketed-right.md" => "other/right[1].ofn",
+            _ => "right.ofn",
+        };
         let format = match name.rsplit_once('.').unwrap().1 {
             "md" => " --format markdown",
             "html" => " --format html",

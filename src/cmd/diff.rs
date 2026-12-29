@@ -230,17 +230,18 @@ fn loaded_from(side: &Side) -> String {
     }
 }
 
-/// The IRI of the document at `path` or `iri`. For a file it is `file:` plus
-/// the ABSOLUTE path with a single slash, not three (`` `file:/work/src/ontology/cl.owl` ``),
-/// which is the spelling committed diff reports carry; a side loaded from an IRI
+/// The IRI of the document at `path` or `iri`. For a file it is that of the path as it
+/// was given ([`crate::io::file_iri`]), which is the spelling committed diff reports
+/// carry (`` `file:/work/src/ontology/../../cl.owl` ``); a side loaded from an IRI
 /// reports that IRI unchanged.
 fn document_iri(path: Option<&std::path::Path>, iri: Option<&str>) -> String {
     match (path, iri) {
         (Some(p), _) => {
-            let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-            match odk_work_path(&abs) {
-                Some(w) => format!("file:{w}"),
-                None => format!("file:{}", abs.display()),
+            let iri = crate::io::file_iri(p).unwrap_or_else(|| format!("file:{}", p.display()));
+            let root = std::fs::canonicalize(p).ok().and_then(|abs| odk_root(&abs)).and_then(|root| crate::io::file_iri(&root));
+            match root.and_then(|root| iri.strip_prefix(&format!("{root}/")).map(str::to_string)) {
+                Some(within) => format!("file:/work/{within}"),
+                None => iri,
             }
         }
         (None, Some(i)) => i.to_string(),
@@ -248,10 +249,9 @@ fn document_iri(path: Option<&std::path::Path>, iri: Option<&str>) -> String {
     }
 }
 
-/// The path a document has inside the ODK container, where the repository is
-/// mounted at `/work`: for a file under a repository whose plan emulates an
-/// ODK release, `/work/<path from the repository root>`.
-fn odk_work_path(abs: &std::path::Path) -> Option<String> {
+/// The root of the repository that holds the document `abs`, where its plan emulates an
+/// ODK release: inside the ODK container it is mounted at `/work`.
+fn odk_root(abs: &std::path::Path) -> Option<std::path::PathBuf> {
     let mut dir = abs.parent()?;
     loop {
         let plan = dir.join("owlmake.yaml");
@@ -261,8 +261,7 @@ fn odk_work_path(abs: &std::path::Path) -> Option<String> {
             if !emulates {
                 return None;
             }
-            let rel = abs.strip_prefix(dir).ok()?;
-            return Some(format!("/work/{}", rel.display()));
+            return Some(dir.to_path_buf());
         }
         dir = dir.parent()?;
     }

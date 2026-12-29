@@ -39,6 +39,14 @@ markdown descend extract -i edit.ofn --method MIREOT --branch-from-term http://e
 markdown descend-named extract -i edit.ofn --method MIREOT --branch-from-term http://example.org/A -O module.owl
 markdown update query -i edit.ofn --update update.ru
 robot merge -i edit.ofn diff --right right.ofn --format html -o robot/merge.html
+# A file is named by its path as it is given, a link by its own.
+mkdir other
+ln -s right.ofn link.ofn
+cp right.ofn 'other/right[1].ofn'
+robot merge -i edit.ofn diff --right ./other/../right.ofn --format markdown -o robot/dotted-right.md
+robot merge -i edit.ofn diff --right link.ofn --format markdown -o robot/link-right.md
+robot merge -i edit.ofn diff --right 'other/right[1].ofn' --format markdown -o robot/bracketed-right.md
+rm -r other link.ofn
 plain unnamed-ofn merge -i unnamed.ofn
 plain unnamed-omn merge -i unnamed.omn
 plain unnamed-two merge -i unnamed.ofn -i unnamed.omn
