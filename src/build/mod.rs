@@ -9743,9 +9743,11 @@ fn run_op(
                 // to scan. Left `None`, that ordering would hold for a bare
                 // `om query -i mondo-base.owl` and not on the build path, where
                 // `reports/mondo_base_current_release-report.tsv` would come out as
-                // the same 36,080 rows permuted.
+                // the same 36,080 rows permuted. An update writes no rows: it is of the
+                // ontology in hand, on disk or not.
+                let scanned = pipeline_input.filter(|_| *tdb && updates.is_empty());
                 let qargs = cmd::query::Args {
-                    input: if *tdb { pipeline_input.map(|p| p.to_path_buf()) } else { None },
+                    input: scanned.map(|p| p.to_path_buf()),
                     query: vec![],
                     query_string: None,
                     construct: vec![],

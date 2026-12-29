@@ -7161,3 +7161,46 @@ fn a_command_that_names_no_catalog_reads_the_one_beside_each_file() {
     let out = om(&dir, &["make", "-k", "all"]);
     held(&dir, "from the plan alone", &String::from_utf8_lossy(&out.stderr));
 }
+
+/// A `query --update` that works over a dataset on disk (`--temporary-file true`) is of the
+/// ontology the command before it left, as one in memory is, and so is the command after
+/// it. The files are what ROBOT 1.9.8 writes (`scripts/gen_update_on_disk_fixture.sh`):
+/// owlmake writes the same by hand and as the steps of a build from the plan alone.
+#[test]
+fn an_update_on_disk_is_of_the_ontology_in_hand() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/update-on-disk");
+    let lines = std::fs::read_to_string(fixture.join("lines.txt")).unwrap();
+    let lines: Vec<(&str, &str)> = lines.lines().map(|l| l.split_once(' ').unwrap()).collect();
+    let laid_out = |name: &str| {
+        let dir = workdir(name);
+        for file in ["a.ofn", "b.ofn", "seen.ru", "up.ru"] {
+            std::fs::copy(fixture.join(file), dir.join(file)).unwrap();
+        }
+        dir
+    };
+    let held = |dir: &std::path::Path, how: &str, said: &str| {
+        for (made, line) in &lines {
+            let read = |file: std::path::PathBuf| std::fs::read_to_string(file).ok();
+            assert_eq!(read(dir.join(made)), read(fixture.join("robot").join(made)), "robot {line} ({how})\n{said}");
+        }
+    };
+    let dir = laid_out("update_on_disk_by_hand");
+    for (_, line) in &lines {
+        run(&format!("robot {line}"), &dir);
+    }
+    held(&dir, "by hand", "");
+
+    let dir = laid_out("update_on_disk_in_a_build");
+    let names: Vec<&str> = lines.iter().map(|(made, _)| *made).collect();
+    let mut makefile = format!("all: {}\n", names.join(" "));
+    for (made, line) in &lines {
+        makefile += &format!("{made}:\n\trobot {line}\n");
+    }
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let om = |args: &[&str]| std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+    let out = om(&["make", "--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = om(&["make", "-k", "all"]);
+    held(&dir, "in a build", &String::from_utf8_lossy(&out.stderr));
+}
