@@ -412,6 +412,15 @@ therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKEOVERRIDES` and
 An option the configuration gives every run itself (`MAKEFLAGS += -k`) is
 declared (`run_options`), and one owlmake has not is refused by name.
 
+A make a recipe starts in another directory (`cd diffs && make all`, `$(MAKE) -C
+diffs all`) builds what that directory says. Where it has a Makefile of its own it is
+a build of its own, with a plan file of its own beside it (`diffs/owlmake.yaml`):
+`--regenerate` writes that one with the plan of the build that starts it, so neither
+needs its Makefile. The plan file at the root of a repository is that of its ontology
+directory alone. A directory with neither a Makefile nor a plan file refuses such a
+make, which is what make does, where a person may name a target of the repository
+from any folder of it.
+
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
 is two. A target's steps are those of all its lines, so the plan says where a line

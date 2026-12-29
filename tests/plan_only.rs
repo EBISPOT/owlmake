@@ -11807,3 +11807,70 @@ fn the_files_of_queries_are_every_word_up_to_the_next_option() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A recipe may start a make in a directory that has a Makefile of its own (`cd diffs &&
+/// make all`). That is a build of its own, with a plan file of its own beside it, which is
+/// written with the plan of the build that starts it: each builds what its directory says,
+/// with its Makefile in the tree and without it, as GNU Make does. Where such a directory
+/// says nothing, a make started there is refused, and does not build the repository's plan.
+#[test]
+fn a_make_started_in_another_directory_builds_what_that_directory_says() {
+    let repository = |name: &str| {
+        let root = scratch(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let ont = root.join("src/ontology");
+        write(&ont.join("a.ref"), "a\n");
+        write(
+            &ont.join("Makefile"),
+            ".PHONY: all report\n\
+             all: report\n\
+             x.txt:\n\techo x > $@\n\
+             report: x.txt\n\tcd diffs && make all\n\t$(MAKE) -C ../../tables WHO=me totals.txt\n",
+        );
+        write(
+            &ont.join("diffs/Makefile"),
+            "FROM = ..\n\
+             all: diff.txt\n\
+             diff.txt: $(FROM)/x.txt $(wildcard ../*.ref)\n\tcat $^ > $@\n\tcd ../../../tables && $(MAKE) deep.txt\n",
+        );
+        write(&root.join("tables/Makefile"), "WHO = none\n%.txt:\n\techo $* of $(WHO) > $@\n");
+        root
+    };
+    let made = ["src/ontology/x.txt", "src/ontology/diffs/diff.txt", "tables/totals.txt", "tables/deep.txt"];
+    let read = |root: &Path| made.map(|file| std::fs::read_to_string(root.join(file)).unwrap_or_default());
+    let clean = |root: &Path| made.iter().for_each(|file| std::fs::remove_file(root.join(file)).unwrap_or(()));
+    let run = |root: &Path, args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(root.join("src/ontology")).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+
+    let by_make = repository("elsewhere-make");
+    let out = Command::new("make").current_dir(by_make.join("src/ontology")).env_remove("MAKEFLAGS").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let expected = read(&by_make);
+    assert_eq!(expected, ["x\n", "x\na\n", "totals of me\n", "deep of none\n"]);
+
+    let root = repository("elsewhere-om");
+    let (ok, said) = run(&root, &["--regenerate", "--plan-only"]);
+    assert!(ok, "{said}");
+    for dir in ["", "src/ontology/diffs", "tables"] {
+        assert!(root.join(dir).join("owlmake.yaml").is_file(), "`{dir}` has no plan file:\n{said}");
+    }
+    let (ok, said) = run(&root, &[]);
+    assert!(ok && read(&root) == expected, "with the Makefiles: {:?}\n{said}", read(&root));
+
+    clean(&root);
+    for dir in ["src/ontology", "src/ontology/diffs", "tables"] {
+        std::fs::remove_file(root.join(dir).join("Makefile")).unwrap();
+    }
+    let (ok, said) = run(&root, &[]);
+    assert!(ok && read(&root) == expected, "without them: {:?}\n{said}", read(&root));
+
+    clean(&root);
+    std::fs::remove_file(root.join("src/ontology/diffs/owlmake.yaml")).unwrap();
+    let (ok, said) = run(&root, &[]);
+    assert!(!ok && said.contains("a make a recipe starts builds what its own directory says"), "{said}");
+    // A person may still name a target of the repository from any folder of it.
+    let out = bin().args(["make", "x.txt"]).current_dir(root.join("src/ontology/diffs")).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}

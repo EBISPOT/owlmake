@@ -8,6 +8,7 @@
 //! wrappers over the same routing, so `owlmake refresh-imports` and
 //! `owlmake make refresh-imports` behave identically.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -551,6 +552,15 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
     let run = make_vars.all.clone();
     let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
+    if let Some((plan, of)) = (make_vars.level() > 0).then(|| crate::odk::elsewhere::plan_of_another_directory(&args.repo)).transpose()?.flatten() {
+        bail!(
+            "a make a recipe starts builds what its own directory says, and {} has neither a build configuration nor a \
+             plan file: {} is the build of {}",
+            std::path::absolute(&args.repo)?.display(),
+            plan.display(),
+            of.display()
+        );
+    }
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
@@ -1766,7 +1776,19 @@ fn bind_run_version(
 /// [`check_plan_file`] for why that has to be louder than a rewrite. A file
 /// that passes is the build, as the file `--regenerate` writes is.
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
-    let plan_path = repo.root.join(format.file_name());
+    regen_plan_of(repo, format, write, &mut BTreeSet::new())
+}
+
+/// [`regen_plan`], where the plan files of the builds that run in the directories `written`
+/// are written already.
+fn regen_plan_of(
+    repo: &OdkRepo,
+    format: spec::PlanFormat,
+    write: PlanWrite,
+    written: &mut BTreeSet<PathBuf>,
+) -> Result<Kept> {
+    let plan_dir = repo.plan_dir();
+    let plan_path = plan_dir.join(format.file_name());
     let rules = repo.worked_out()?;
     rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
@@ -1777,7 +1799,7 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         // configuration is gone ([`spec::find_in`]).
         let mut kept = None;
         for name in [spec::PLAN_FILE, spec::PLAN_FILE_JSON] {
-            let path = repo.root.join(name);
+            let path = plan_dir.join(name);
             if path.is_file() {
                 check_plan_file(&path, &spec)?;
                 kept.get_or_insert(path);
@@ -1793,7 +1815,7 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
     // Keep an existing plan in the OTHER spelling in step. Leaving it
     // stale would make the next build fail the "both files, same build" check for
     // no reason the user did anything about.
-    let other = repo.root.join(match format {
+    let other = plan_dir.join(match format {
         spec::PlanFormat::Yaml => spec::PLAN_FILE_JSON,
         spec::PlanFormat::Json => spec::PLAN_FILE,
     });
@@ -1802,6 +1824,17 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         status!("make: regenerated {} alongside it", other.display());
     }
     status!("make: (run `owlmake schema` for the JSON Schema to validate it against)");
+    // A build that a recipe starts in another directory has a plan file of its own there.
+    // One no plan can state is refused where the recipe starts it.
+    written.insert(spec::normalize(&std::path::absolute(&repo.dir)?));
+    for dir in repo.builds_started(&full) {
+        if !written.contains(&dir) {
+            let its = OdkRepo::load(&dir).and_then(|its| regen_plan_of(&its, format, write, written));
+            if let Err(e) = its {
+                status!("make: warning: a recipe starts a make in {}, and no plan file states its build: {e:#}", dir.display());
+            }
+        }
+    }
     Ok(Kept::File(plan_path))
 }
 

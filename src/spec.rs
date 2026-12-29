@@ -5349,6 +5349,11 @@ fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
     (file_dir, exec)
 }
 
+/// The directory the build of a plan file in `dir` runs in.
+pub(crate) fn build_dir_of(dir: &Path) -> PathBuf {
+    exec_dir(&dir.join(PLAN_FILE)).1
+}
+
 /// The plan file of the repository at `root` as a path of the directory its build runs in.
 pub(crate) fn plan_file_of(root: &Path) -> String {
     let (file_dir, exec) = exec_dir(&root.join(PLAN_FILE));

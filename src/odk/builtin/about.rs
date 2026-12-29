@@ -36,13 +36,17 @@ pub(super) fn update(b: &mut Build) {
     b.phony("update_repo", "", "", &[crate::odk::makefile::managed::UPDATE], &[]);
 }
 
-/// `custom_robot_plugins`, `extra_robot_plugins` and `all_robot_plugins`.
+/// `custom_robot_plugins`, `extra_robot_plugins` and `all_robot_plugins`. The second is one
+/// of the `odk-1.7` build only where the repository names a plugin.
 pub(super) fn plugins(b: &mut Build, c: &Config) {
     let named: Vec<String> = c.robot_plugins.iter().map(|name| format!("$(ROBOT_PLUGINS_DIRECTORY)/{name}.jar")).collect();
     b.phony("custom_robot_plugins", "", "", &[], &[]);
-    b.phony("extra_robot_plugins", &named.join(" "), "", &[], &[]);
-    let every = [crate::odk::makefile::managed::PROVIDE_ALL];
-    b.phony("all_robot_plugins", "custom_robot_plugins extra_robot_plugins", "", &every, &[]);
+    let mut needs = "custom_robot_plugins".to_string();
+    if !c.is_1_7() || !named.is_empty() {
+        b.phony("extra_robot_plugins", &named.join(" "), "", &[], &[]);
+        needs.push_str(" extra_robot_plugins");
+    }
+    b.phony("all_robot_plugins", &needs, "", &[crate::odk::makefile::managed::PROVIDE_ALL], &[]);
 }
 
 /// `help`, and the variable it prints, which every process a step starts finds in its

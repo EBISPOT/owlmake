@@ -25,6 +25,7 @@ pub mod builtin;
 // Rewrites a repository's files on disk, and reads its XML catalog to do it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod update;
+pub mod elsewhere;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
 mod run_text;
@@ -957,7 +958,13 @@ impl OdkRepo {
             let nested = root.join("src/ontology");
             if nested.is_dir() { nested } else { root.clone() }
         };
-        Self::from_file(parsed, root, dir)
+        // The plan file of a build in another directory of a repository stands there, and
+        // the repository is the same one it is with the build configuration in the tree.
+        let repository = repo_root(&dir);
+        match std::fs::canonicalize(&root).is_ok_and(|real| real == repository) {
+            true => Self::from_file(parsed, root, dir),
+            false => Self::from_file(parsed, repository, std::fs::canonicalize(&dir).unwrap_or(dir)),
+        }
     }
 
     /// The targets this repository's file states, taken as written in place of

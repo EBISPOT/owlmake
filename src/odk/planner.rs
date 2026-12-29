@@ -2728,7 +2728,7 @@ fn wait_for_the_plan_file(plan: &mut Plan, make: &super::makefile::MakeModel, re
         .map(|name| place(name))
         .chain(repo.config_file_name().map(|name| place(&name)))
         .collect();
-    let plan_file = crate::spec::plan_file_of(&repo.root);
+    let plan_file = crate::spec::plan_file_of(&repo.plan_dir());
     let restate = |name: &mut String| {
         if configuration.contains(&place(name)) {
             name.clone_from(&plan_file);
