@@ -11880,8 +11880,9 @@ fn a_release_artefact_named_with_the_version_is_made_by_that_name() {
 
 /// The templates of the patterns are files a build may make: the standard build of ODK 1.7
 /// downloads those its `external.txt` lists under `MIR=true`, and makes the modules of what it
-/// downloaded. So does a run that asks for the definitions and nothing else, for the templates
-/// no table fills in too. Under `MIR=false` the ones there are stand.
+/// downloaded. So does a run that asks for the definitions, or for the prototype of the
+/// patterns, and nothing else, for the templates no table fills in too. Under `MIR=false` the
+/// ones there are stand.
 #[test]
 fn the_templates_a_build_downloads_are_made_before_the_modules() {
     const TEMPLATE: &str = "pattern_name: part_of_x\n\
@@ -11897,21 +11898,25 @@ fn the_templates_a_build_downloads_are_made_before_the_modules() {
     let from = format!("http://127.0.0.1:{}", serve(TEMPLATE));
     let templates = root.join("src/patterns/dosdp-patterns");
     write(&templates.join("external.txt"), &format!("{from}/part_of_x.yaml\n{from}/not_used.yaml\n"));
-    write(&templates.join("not_used.yaml"), "as it was\n");
     let stated = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     std::fs::write(root.join("owlmake.yaml"), format!("standard_build: odk-1.7\n{stated}")).unwrap();
-    for (mirrors, downloaded) in [("MIR=false", false), ("MIR=true", true)] {
-        let out = bin()
-            .args(["make", "../patterns/definitions.owl", "IMP=false", mirrors, "-C"])
-            .arg(&ont)
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success(), "{mirrors}:\n{said}");
-        let made = std::fs::read_to_string(root.join("src/patterns/definitions.owl")).unwrap();
-        assert_eq!(made.contains("cell, as downloaded"), downloaded, "{mirrors}:\n{said}\n{made}");
-        let unused = std::fs::read_to_string(templates.join("not_used.yaml")).unwrap();
-        assert_eq!(unused == TEMPLATE, downloaded, "{mirrors}: a template no table fills in\n{said}");
+    let as_it_was = TEMPLATE.replace(", as downloaded", "");
+    for product in ["definitions.owl", "pattern.owl"] {
+        for (mirrors, downloaded) in [("MIR=false", false), ("MIR=true", true)] {
+            for template in ["part_of_x.yaml", "not_used.yaml"] {
+                write(&templates.join(template), &as_it_was);
+            }
+            // What says when each was last downloaded.
+            let _ = std::fs::remove_dir_all(ont.join("tmp"));
+            let goal = format!("../patterns/{product}");
+            let out = bin().args(["make", "-B", &goal, "IMP=false", mirrors, "-C"]).arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{product}, {mirrors}:\n{said}");
+            let made = std::fs::read_to_string(root.join("src/patterns").join(product)).unwrap();
+            assert_eq!(made.contains("cell, as downloaded"), downloaded, "{product}, {mirrors}:\n{said}\n{made}");
+            let unused = std::fs::read_to_string(templates.join("not_used.yaml")).unwrap();
+            assert_eq!(unused == TEMPLATE, downloaded, "{product}, {mirrors}: a template no table fills in\n{said}");
+        }
     }
     let _ = std::fs::remove_dir_all(&root);
 }

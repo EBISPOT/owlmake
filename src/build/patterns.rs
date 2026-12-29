@@ -256,15 +256,32 @@ fn made_from<'b>(batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
 /// name no rule makes (`.PHONY: .FORCE`) is no file: it has the modules made in every run.
 fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
-    let needed = batch.iter().flat_map(|p| &p.needs).map(|need| (need, true));
-    let read = batch.iter().flat_map(|p| [&p.data, &p.template]).map(|file| (file, false));
-    for (need, stated) in needed.chain(read).filter(|(need, _)| looked_at.insert(need)) {
-        if repo.target(need).is_some() {
-            run_target_recipe_inner(repo, need, &mut Default::default())
-                .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-        } else if stated && !repo.plan.is_phony(need) && !repo.there(&repo.dir.join(need)) {
+    for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
+        let made = make_by_its_rule(repo, need, "the pattern modules")?;
+        if !made && !repo.plan.is_phony(need) && !repo.there(&repo.dir.join(need)) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
+    }
+    make_what_is_read(repo, batch.iter().flat_map(|p| [&p.data, &p.template]), "the pattern modules")
+}
+
+/// Bring `file`, which `product` is made from, up to date by the plan's own rule for it, and
+/// say whether it has one.
+fn make_by_its_rule(repo: &Repo, file: &str, product: &str) -> Result<bool> {
+    if repo.target(file).is_none() {
+        return Ok(false);
+    }
+    run_target_recipe_inner(repo, file, &mut Default::default())
+        .with_context(|| format!("building `{file}`, needed by {product}"))?;
+    Ok(true)
+}
+
+/// Bring each of `files`, templates and tables that `product` is made from, up to date where
+/// a rule of the plan makes it. One that none makes is read as it stands.
+fn make_what_is_read<'f>(repo: &Repo, files: impl IntoIterator<Item = &'f String>, product: &str) -> Result<()> {
+    let mut looked_at: HashSet<&str> = HashSet::new();
+    for file in files.into_iter().filter(|file| looked_at.insert(file)) {
+        make_by_its_rule(repo, file, product)?;
     }
     Ok(())
 }
@@ -450,12 +467,13 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
     }
     once(repo, "pattern.owl", || {
         // Every template the plan names, those with no table among them.
-        let mut templates: Vec<&str> = match dosdp.templates.is_empty() {
-            true => dosdp.patterns.iter().map(|p| p.template.as_str()).collect(),
-            false => dosdp.templates.iter().map(String::as_str).collect(),
+        let mut templates: Vec<&String> = match dosdp.templates.is_empty() {
+            true => dosdp.patterns.iter().map(|p| &p.template).collect(),
+            false => dosdp.templates.iter().collect(),
         };
         templates.sort();
-        if !out_of_date(repo, &target, templates.iter().copied()) {
+        make_what_is_read(repo, templates.iter().copied(), &target)?;
+        if !out_of_date(repo, &target, templates.iter().map(|template| template.as_str())) {
             return Ok(false);
         }
         if !repo.builds() {
@@ -482,6 +500,7 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
 fn make_terms(repo: &Repo, pattern: &DosdpPattern) -> Result<bool> {
     let target = beside_table(pattern, "txt");
     once(repo, &format!("terms:{target}"), || {
+        make_what_is_read(repo, [&pattern.data, &pattern.template], &target)?;
         if !out_of_date(repo, &target, [pattern.template.as_str(), &pattern.data]) {
             return Ok(false);
         }
