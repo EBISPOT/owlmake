@@ -2376,6 +2376,11 @@ pub enum StepSpec {
         command: CliCommand,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
+        /// Of a `make`: a run that only says what it would do (`om make -n`) prints the
+        /// command and does not start it. Any other make is started there, to say what it
+        /// would do in its turn.
+        #[serde(default, skip_serializing_if = "is_false")]
+        not_started_in_dry_run: bool,
     },
 }
 
@@ -2946,6 +2951,14 @@ pub(crate) fn read_as_more(c: char, word: bool, field: &str) -> bool {
     "\"$`\\".contains(c) || (word && (c.is_whitespace() || bare.contains(c)))
 }
 
+/// The address `value` is where it is one in quotes of its own, as a run may give it and a
+/// shell reads it: `"http://x.org/a?b=1&c=2"`.
+fn quoted_address(value: &str) -> Option<&str> {
+    let within = |quote: char| value.strip_prefix(quote)?.strip_suffix(quote);
+    let is_text = |text: &&str| !text.is_empty() && !text.contains(['"', '\'', '$', '`', '\\']);
+    within('"').or_else(|| within('\'')).filter(is_text)
+}
+
 /// Whether `value` is, in double quotes as out of them, the text it is: each backslash
 /// of it stands ahead of a character it takes no meaning from there, so that a shell
 /// leaves both. The message of an `echo` may hold one, which the `echo` reads.
@@ -3052,8 +3065,12 @@ impl Bound<'_> {
                     );
                 }
                 let word = (self.word)(&name);
+                let is_alone = (self.refs)(text).len() == 1 && (self.line)(text)? == given;
+                if let Some(address) = quoted_address(&given).filter(|_| word && is_alone && field == "url") {
+                    return Ok(Some(address.to_string()));
+                }
                 // A word of a command line that is the reference alone.
-                let is_the_word = word && (self.may_be_a_word)(field) && (self.refs)(text).len() == 1 && (self.line)(text)? == given;
+                let is_the_word = word && (self.may_be_a_word)(field) && is_alone;
                 if is_the_word && (given.is_empty() || given.starts_with('-')) {
                     bail!(
                         "target `{target}`: `{name}={given}` is no word of the command line where a step takes it as \
@@ -4097,12 +4114,13 @@ impl StepSpec {
                 side_effect_only: *side_effect_only,
                 stdout_file: stdout_file.clone(),
             },
-            Step::OwlmakeCli { name, args, environment } => {
+            Step::OwlmakeCli { name, args, environment, not_started_in_dry_run } => {
                 let command = match environment.is_empty() {
                     true => CliCommand::Named(name.clone()),
                     false => CliCommand::With { name: name.clone(), environment: environment.clone() },
                 };
-                StepSpec::OwlmakeCli { command, args: args.clone() }
+                let not_started_in_dry_run = *not_started_in_dry_run;
+                StepSpec::OwlmakeCli { command, args: args.clone(), not_started_in_dry_run }
             }
         }
     }
@@ -4870,12 +4888,12 @@ impl StepSpec {
             StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file } => {
                 Step::Rule { needs, order_only, input, side_effect_only, stdout_file }
             }
-            StepSpec::OwlmakeCli { command, args } => {
+            StepSpec::OwlmakeCli { command, args, not_started_in_dry_run } => {
                 let (name, environment) = match command {
                     CliCommand::Named(name) => (name, Vec::new()),
                     CliCommand::With { name, environment } => (name, environment),
                 };
-                Step::OwlmakeCli { name, args, environment }
+                Step::OwlmakeCli { name, args, environment, not_started_in_dry_run }
             }
         }
     }
@@ -8239,10 +8257,15 @@ mod format_floor_tests {
         // build reads the fields, so the floor stays, and the release that ships them is
         // the version to raise it to.
         //
+        // A make that a dry run prints and does not start says so (`not_started_in_dry_run`).
+        // An older build ignores the key, and its `om make -n` says what that make would do
+        // as well, as it does with the file it writes itself. It builds the same, so the floor
+        // stays.
+        //
         // A capture of the plan's own may say the cases of the parameters it runs under
         // (`given`). An older build knows no such key there and refuses the file, so the
         // floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "fdbc43331deb2574";
+        const PLAN_SCHEMA_DIGEST: &str = "f1ab9b430917802d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8867,6 +8890,7 @@ mod round_trip_tests {
             name: "make".into(),
             args: vec!["notes".into()],
             environment: environment.iter().map(|given| given.to_string()).collect(),
+            not_started_in_dry_run: false,
         };
         for (given, written) in [
             (&["WHO=me", "TEAM=a b"][..], r#""command":{"name":"make","environment":["WHO=me","TEAM=a b"]}"#),

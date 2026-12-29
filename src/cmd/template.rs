@@ -81,7 +81,6 @@ use crate::owlapi_hash::iri_short_form;
 use crate::sig::{kind, typed_signature};
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
-const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -1839,19 +1838,13 @@ fn literals(b: &Build<RcStr>, names: &Names, value: &str, split: Option<&str>) -
                 let datatype_iri = datatype(names, dt)?;
                 literal_as_made(Literal::Datatype { literal: text.trim().to_string(), datatype_iri: b.iri(datatype_iri) })
             }
-            None => string_literal(b, v.trim()),
+            None => crate::strings::stated(b, v.trim()),
         };
         if !out.contains(&lit) {
             out.push(lit);
         }
     }
     Ok(out)
-}
-
-/// A string literal: its text typed `xsd:string`, as a data factory makes a
-/// literal from text alone.
-fn string_literal(b: &Build<RcStr>, text: &str) -> Literal<RcStr> {
-    Literal::Datatype { literal: text.to_string(), datatype_iri: b.iri(XSD_STRING) }
 }
 
 fn annotation(b: &Build<RcStr>, ap: &str, av: AnnotationValue<RcStr>) -> Annotation<RcStr> {
@@ -1881,14 +1874,14 @@ fn annotations_for(b: &Build<RcStr>, names: &Names, template: &str, value: &str)
     if template == "LABEL" {
         return Ok(each(value)
             .into_iter()
-            .map(|v| annotation(b, RDFS_LABEL, AnnotationValue::Literal(string_literal(b, &v))))
+            .map(|v| annotation(b, RDFS_LABEL, AnnotationValue::Literal(crate::strings::stated(b, &v))))
             .collect());
     }
     if template.starts_with("A ") || template.starts_with("C ") {
         let ap = annotation_property(names, template[1..].trim())?;
         return Ok(each(value)
             .into_iter()
-            .map(|v| annotation(b, &ap, AnnotationValue::Literal(string_literal(b, &v))))
+            .map(|v| annotation(b, &ap, AnnotationValue::Literal(crate::strings::stated(b, &v))))
             .collect());
     }
     if template.starts_with("AT ") || template.starts_with("CT ") {
@@ -1967,7 +1960,7 @@ fn annotation_pairs(b: &Build<RcStr>, names: &Names, split: Option<&str>, value:
         };
         let ap = annotation_property(names, &c[1])?;
         let av = match which {
-            0 | 1 => AnnotationValue::Literal(string_literal(b, &c[2])),
+            0 | 1 => AnnotationValue::Literal(crate::strings::stated(b, &c[2])),
             2 | 3 => AnnotationValue::Literal(literal_as_made(Literal::Language {
                 literal: c[2].to_string(),
                 lang: c[3].to_string(),

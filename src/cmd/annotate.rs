@@ -115,15 +115,6 @@ pub fn step(
     Ok(Some(model))
 }
 
-/// The literal `--annotation` and `--axiom-annotation` make of a value: typed
-/// `xsd:string`, as a data factory makes one from text alone.
-fn string_literal(model: &crate::model::Model, value: &str) -> Literal<crate::model::Str> {
-    Literal::Datatype {
-        literal: value.to_string(),
-        datatype_iri: model.build.iri("http://www.w3.org/2001/XMLSchema#string"),
-    }
-}
-
 /// The ontology's IRI and version IRI, where it has them.
 pub(crate) fn ontology_iris(model: &crate::model::Model) -> (Option<String>, Option<String>) {
     model
@@ -259,7 +250,7 @@ pub fn annotate_with(
             bail!("ANNOTATION FORMAT ERROR each annotation must include PROP VALUE")
         };
         let ap = annotation_property(&model, prop)?;
-        let literal = string_literal(&model, &value(v));
+        let literal = crate::strings::stated(&model.build, &value(v));
         add_ontology_annotation(&mut model, ap, AnnotationValue::Literal(literal));
     }
     for pair in opts.link_annotation.chunks(2) {
@@ -300,7 +291,7 @@ pub fn annotate_with(
         let annotation = Annotation {
             ann: BTreeSet::new(),
             ap: annotation_property(&model, prop)?,
-            av: AnnotationValue::Literal(string_literal(&model, &value(v))),
+            av: AnnotationValue::Literal(crate::strings::stated(&model.build, &value(v))),
         };
         let axioms: Vec<_> = model.ont.iter().filter(|ac| own_axiom(&model, ac)).cloned().collect();
         if let Some(other) = axioms.iter().find(|ac| !matches!(ac.component, Component::SubClassOf(_))) {

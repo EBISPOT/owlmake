@@ -601,7 +601,7 @@ fn stopping_by_the_switches(
         return Ok((Vec::new(), Vec::new()));
     }
     let there = |values: &Values, choice: &[usize]| {
-        let there = repo.assuming(&assumed(choice)).and_then(|repo| repo.under(values));
+        let there = repo.assuming(&assumed(choice)).and_then(|repo| repo.half(values));
         there.map(|there| OdkRepo { one_half: true, ..there })
     };
     let under = |values: &Values| -> Stops {
@@ -1385,8 +1385,7 @@ const READ_FOR_THE_PLAN: [&str; 18] = [
 /// stands, which leaves `make` good for nothing else.
 pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTreeSet<String>> {
     use std::collections::{BTreeMap, BTreeSet};
-    /// What no recipe writes, around the name of a variable.
-    const MARK: char = '\u{f8fe}';
+    use crate::plan::step::MARKED as MARK;
     /// The names marked in `text`, one for each place it names one.
     fn marked(text: &str) -> impl Iterator<Item = &str> {
         text.split(MARK).skip(1).step_by(2)
@@ -1453,10 +1452,12 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     let robot_prefix = ontology_command(make);
     let make = &*make;
     let (mut tested, mut handed, mut stated) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    // The recipe of a target made of the names a run gives is given them.
+    // The recipe of a target made of the names a run gives is given them, where nothing
+    // else of the configuration reads the variable, nor the planner itself.
     let not_taken = lists_not_taken(make);
     for (target, list) in make.lists_left() {
-        match not_taken.contains(target) {
+        let is_read = !named.contains_key(list) || READ_FOR_THE_PLAN.contains(&list.as_str());
+        match is_read || not_taken.contains(target) {
             true => stated.insert(list.clone()),
             false => handed.insert(list.clone()),
         };
@@ -1567,9 +1568,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
 /// The targets of `make` whose prerequisites are a list left for a run to fill
 /// ([`MakeModel::list_left_to_a_run`]) and whose recipe a plan cannot give the names.
 ///
-/// It can where each line states the names as it does those of any pattern. A function
+/// It can where each line states the names as it does those of any pattern, an ontology
+/// command among them (`template --template $<`). A function
 /// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it;
-/// nor does an ontology command, whose options owlmake reads itself; nor a target that
+/// nor does a target that
 /// needs more than the names, since a run may give one of the others among them, which
 /// is one prerequisite. So `$+`, which has a name given twice twice, is no way to ask for
 /// them.
@@ -1591,7 +1593,6 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
         let mut captures = super::makefile::Captures::default();
         rule.recipe.iter().all(|line| {
             let as_a_value = make.line_words(line, &asked, target);
-            let words = make.line_words(line, &autos.apart(), target);
             let (parked, read) = make.recipe_line(
                 line,
                 &autos,
@@ -1603,9 +1604,7 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
                 true => vec![robot::whole_line(&parked.line)],
                 false => read,
             };
-            let names_them = crate::plan::listing::marks(&words).iter().any(|mark| mark.each.parameter().is_some());
-            !(names_them && runs_ontology_tools(&words, &robot_prefix))
-                && !as_a_value.contains(GIVEN_TWICE)
+            !as_a_value.contains(GIVEN_TWICE)
                 && !make.holds_to_its_default(list)
                 && make.carry(target, &steps, &parked, &mut captures).is_ok()
         })
@@ -1666,15 +1665,22 @@ fn shape(steps: &[Step]) -> Vec<String> {
 
 /// Whether a shell running the command line `op` was read from does what
 /// owlmake's own step does: a removal, a directory made, a touch, files put
-/// together, a message. A plan hands a run's value to such a line by keeping
-/// it for its shell. owlmake copies, moves, sorts and fetches in ways of its
-/// own — a release it publishes under a second name, a sort by bytes, its
-/// own client — which a shell's command would not.
+/// together, a message, a download, which the shell of a step makes with owlmake's
+/// own client. A plan hands a run's value to such a line by keeping
+/// it for its shell, but for the address of a download, which the step can hold a
+/// reference in. owlmake copies, moves and sorts in ways of its
+/// own — a release it publishes under a second name, a sort by bytes —
+/// which a shell's command would not.
 fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {
     use crate::build::recipe::FileOp;
     matches!(
         op,
-        FileOp::Remove { .. } | FileOp::Mkdir { .. } | FileOp::Touch { .. } | FileOp::Concat { .. } | FileOp::Print { .. }
+        FileOp::Remove { .. }
+            | FileOp::Mkdir { .. }
+            | FileOp::Touch { .. }
+            | FileOp::Concat { .. }
+            | FileOp::Print { .. }
+            | FileOp::Fetch { .. }
     )
 }
 
@@ -2100,6 +2106,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         .iter()
         .flat_map(|half| half.values.keys().flat_map(|flag| half.alike.iter().map(move |t| (flag.clone(), t.clone()))))
         .collect();
+    let without_patterns: SwitchValues = [("PAT".to_string(), "false".to_string())].into();
+    let runs_the_pattern_engine = repo.own_dosdp().is_none() && !repo.own_build() && pattern_pipeline_dir(make).is_some();
+    let cached_seed_query = match under_other_values.iter().find(|half| half.values == without_patterns) {
+        _ if !runs_the_pattern_engine => None,
+        Some(half) => cached_pattern_seed_query(&half.repo.make),
+        None => repo.half(&without_patterns).and_then(|half| cached_pattern_seed_query(&half.make)),
+    };
     drop(under_other_values);
     by_name(&mut artefacts);
     by_name(&mut prerequisites);
@@ -2213,7 +2226,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         None
     } else {
         pattern_pipeline_dir(make)
-            .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), Some(repo), &ontbase, version))
+            .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), cached_seed_query, &ontbase, version))
     };
     let variables = exec_variables(repo);
     let gating_flags: std::collections::BTreeMap<String, String> =
@@ -2356,6 +2369,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
+    make.say_what_is_left_out();
     // A name the plan holds outside its steps, a prerequisite's, that is what a
     // file holds is read when a run starts. A file a step of the build writes holds
     // something else by then.
@@ -4628,7 +4642,7 @@ fn attach_branches(
         let other = make.other_value(flag);
         let on = make.turned_on(flag, &other);
         let values: SwitchValues = [(flag.clone(), other)].into();
-        let Some(alt_repo) = repo.under(&values) else { continue };
+        let Some(alt_repo) = repo.half(&values) else { continue };
         let mut half = OtherHalf::of(make, values, alt_repo);
         // Where turning a switch on gives rules no plan can state, the plan does
         // not describe that value, and a run that gives it is refused.
@@ -4741,7 +4755,7 @@ fn attach_joint_branches(
         .filter(|flag| halves.iter().any(|half| changed_by(half, flag)))
         .filter_map(|flag| {
             let values: SwitchValues = [(flag.clone(), make.cond_vars.get(flag)?.clone())].into();
-            Some(OtherHalf::of(make, values.clone(), repo.under(&values)?))
+            Some(OtherHalf::of(make, values.clone(), repo.half(&values)?))
         })
         .collect();
     let first_held = halves.len();
@@ -4780,7 +4794,7 @@ fn attach_joint_branches(
         for set in &sets {
             let of: Vec<&OtherHalf> = set.iter().map(|at| halves[*at]).collect();
             let values: SwitchValues = of.iter().flat_map(|half| half.values.clone()).collect();
-            let Some(there) = repo.under(&values) else { continue };
+            let Some(there) = repo.half(&values) else { continue };
             let mut half = OtherHalf::of(make, values, there);
             // Each switch a conditional comes to be on under these values together, and each
             // that has a part in the commands a build runs as it starts, where these have.
@@ -5939,11 +5953,9 @@ pub(super) const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
 ///
 /// Read from the rule that branch defines for `$(TMPDIR)/all_pattern_terms.txt`
 /// — the else half of `ifeq ($(PAT),true)`, which ingest's own parse (every flag
-/// TRUE) never sees.
-fn cached_pattern_seed_query(repo: &OdkRepo) -> Option<String> {
-    // The configuration as it stands with pattern generation switched off —
-    // resolved the way the repository's configuration is, wherever it comes from.
-    let alt = repo.configuration_under("PAT", "false")?;
+/// TRUE) never sees. `alt` is the configuration as it stands with pattern generation
+/// switched off.
+fn cached_pattern_seed_query(alt: &MakeModel) -> Option<String> {
     let tmpdir = {
         let d = alt.expand("$(TMPDIR)").trim().to_string();
         if d.is_empty() { "tmp".to_string() } else { d }
@@ -5990,7 +6002,7 @@ fn plan_dosdp(
     dir: &std::path::Path,
     pattern_dir: &str,
     make: Option<&super::makefile::MakeModel>,
-    repo: Option<&OdkRepo>,
+    cached_seed_query: Option<String>,
     ontbase: &str,
     version: &str,
 ) -> crate::spec::DosdpSpec {
@@ -6048,7 +6060,7 @@ fn plan_dosdp(
 
     DosdpSpec {
         output,
-        cached_seed_query: repo.and_then(cached_pattern_seed_query),
+        cached_seed_query,
         patterns,
         steps,
         templates,
@@ -7745,6 +7757,10 @@ fn where_tables_are_listed(steps: Vec<Step>) -> Vec<Step> {
 /// — a build output, a run input — is left standing, because those are answered
 /// when the build runs and not before.
 fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
+    // Most recipes ask nothing, and which file it is has to be looked for.
+    if !steps.iter().any(|step| matches!(step, Step::Branch { .. } | Step::OrElse { .. } | Step::MayFail(_))) {
+        return;
+    }
     let Some(config) = repo.config_file_name() else { return };
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     for step in steps.drain(..) {
@@ -8800,7 +8816,9 @@ mod pattern_target_tests {
                     %.id:\n\techo $(ID_$*) > $@\n";
         std::fs::write(dir.join("Makefile"), text).unwrap();
         let repo = OdkRepo::load(&root).unwrap();
-        let plan = repo.plan(&[]).unwrap();
+        // What planning a repository finds is noted in the copy of it that is planned.
+        let repo = repo.to_plan();
+        let plan = super::build(&repo, &[]).unwrap();
         let stated: Vec<(&str, bool)> =
             plan.pattern_targets.iter().map(|a| (a.target.as_str(), a.stem_values.is_empty())).collect();
         assert_eq!(stated, [("{stem}.id", false)]);

@@ -52,7 +52,7 @@ pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers, from_graph: b
 }
 
 /// The solutions of `pattern` where the query has its own.
-fn answered(asked: &Asked, pattern: GraphPattern) -> Result<Ordered> {
+pub(super) fn answered(asked: &Asked, pattern: GraphPattern) -> Result<Ordered> {
     match asked.q.answer(asked.sparql, |_| pattern)? {
         Answer::Solutions(rows) => Ok(rows),
         _ => bail!("SELECT query expected"),

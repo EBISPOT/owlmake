@@ -158,14 +158,18 @@ each target that reads it says how it is built in a run that names a value.
 One list is a run's to fill. Where all the prerequisites of a target are one
 variable that the configuration assigns no text to, or never assigns — ODK's
 `TSV =` and `validate-tsv: $(TSV)`, documented as `make TSV=my.tsv validate-tsv`
-— the plan states them as the names a run gives (`each: '{param:TSV}'`). They are
+— or gives the name of one file — HPO's `MERGE_TEMPLATE_FILE = NOFILE` and
+`merge_template: $(MERGE_TEMPLATE_FILE)` —
+the plan states them as the names a run gives (`each: '{param:TSV}'`), and that one
+name as what they are in a run that gives none. They are
 read when the plan is resolved, as a pattern's names are, and a pattern among them
 (`TSV=data/*.tsv`) is the files there are of it then; `$<` and `$^` in the recipe
 are the first of them and all of them. The environment gives them only to a
 variable that is never assigned, as for any parameter. It is so only where the
 plan can state what the recipe makes of the names, as it does for a pattern's.
 Elsewhere a run that gives a value is refused by name, and the plan is written
-with the list empty: beside another prerequisite, in an ontology command, for a
+with the list as the configuration has it: beside another prerequisite, for several
+names, for a
 variable a conditional tests or decides, and for one given a default (`?=`) or
 assigned below the rule.
 
@@ -198,7 +202,7 @@ run's value to it. The build configuration assigns it plain text and nothing
 but a recipe reads it, and either its value would decide the test of a recipe's
 `if` while the plan is written — MONDO's `if [ $(GITHUB_ACTION) = false ]` — or
 every reading of it is text a shell runs, a step a shell runs as owlmake's
-own step would (`rm -f $(CLEANFILES)`), or the one word of an option that says how
+own step would (`rm -f $(CLEANFILES)`, `wget $(URL) -O $@`), or the one word of an option that says how
 an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`): a level, a
 format, a limit, and no file. Ingest then writes no value into a
 step: the branch stays in the plan, and the variable is a parameter whose
@@ -206,7 +210,7 @@ default is the assigned value and that only a command line gives another
 (`command_line_only`), since make lets no environment replace an assignment.
 Every other reading of it follows a parameter's rules. Unless a recipe tests
 it, a variable read anywhere else in an ontology command, whose options owlmake
-reads itself; as the program a step runs; by a copy, move, sort or fetch, which
+reads itself; as the program a step runs; by a copy, a move or a sort, which
 owlmake does its own way; or under a function, stays a variable the plan is
 written under, and so does any variable that a rule's name, a prerequisite, a
 conditional or an immediate assignment takes the value of, or that a line calls

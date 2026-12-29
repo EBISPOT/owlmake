@@ -389,7 +389,7 @@ impl NewRestrictions {
         let sig = crate::io::genid::ce_sig(&restriction);
         let annotated = !ann.is_empty();
         let component = Component::SubClassOf(SubClassOf { sub: CE::Class(model.build.class(c)), sup: restriction });
-        if !model.ont.insert(horned_owl::model::AnnotatedComponent { component, ann }) {
+        if !crate::strings::insert(&mut model.ont, horned_owl::model::AnnotatedComponent { component, ann }) {
             return false;
         }
         let next = &mut self.next_group;

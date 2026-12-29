@@ -1,0 +1,5 @@
+PLAIN=http://127.0.0.1:10/z.tsv
+env PLAIN=http://127.0.0.1:10/z.tsv
+QUOTED="http://127.0.0.1:10/z.tsv?a=1&b=2"
+INTO=table.tsv
+AGENT=other

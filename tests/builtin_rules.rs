@@ -2900,17 +2900,19 @@ fn a_release_artefact_taken_as_new_is_not_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// How `plan`, bound for a run that gives the switches `values`, differs from the
-/// plan of `repo` read under those values: each target that one of them makes
-/// otherwise than the other, or alone, what a bare build makes, what each process of
-/// a step has in its environment, and what the variables are.
+/// How the plan the `rules` of `repo` give, bound for a run that gives the switches
+/// `values`, differs from the plan of `repo` read under those values: each target that one
+/// of them makes otherwise than the other, or alone, what a bare build makes, what each
+/// process of a step has in its environment, and what the variables are.
 fn differences_under(
     repo: &OdkRepo,
-    plan: &owlmake::plan::Plan,
+    rules: &owlmake::odk::WorkedOut,
     values: &BTreeMap<String, String>,
 ) -> anyhow::Result<Vec<String>> {
     use owlmake::plan::{ArtefactPlan, Plan};
-    let Some(repo_there) = repo.under(values) else { return Ok(Vec::new()) };
+    let planned = || repo.plan_from(rules, &|_, parameter| parameter.default.clone());
+    let plan = planned()?;
+    let Some(mut repo_there) = repo.under(values) else { return Ok(Vec::new()) };
     let there = repo_there.plan(&[])?;
     let said = |flag: &str| values.get(flag).map(|value| plan.turned_on(flag, value));
     let given: BTreeMap<String, bool> = plan
@@ -2951,7 +2953,7 @@ fn differences_under(
             || plan.imports.iter().any(|i| *target == format!("mirror-{}", i.id))
             || (values.get("IMP").is_some_and(|value| !plan.turned_on("IMP", value)) && imports.is_some_and(|g| g.targets.contains(target)))
     };
-    let ((here, goal_here, plan_here), (there, goal_there, plan_there)) = (makes(repo.plan(&[])?), makes(there));
+    let ((here, goal_here, plan_here), (there, goal_there, plan_there)) = (makes(planned()?), makes(there));
     // What only such a file is made from is asked for by neither.
     let of_an_engine: Vec<&String> =
         plan.prerequisites.iter().filter(|a| by_an_engine(&a.target)).flat_map(|a| &a.needs).collect();
@@ -2976,12 +2978,16 @@ fn differences_under(
         plan.parameters.iter().filter(|(_, p)| p.fixed).map(|(name, _)| name.clone()).collect()
     };
     let held = fixed(&plan_here);
-    out.extend(
-        fixed(&plan_there)
-            .into_iter()
-            .filter(|name| !held.contains(name) && !values.contains_key(name))
-            .map(|name| format!("`{name}` is free in the plan and held in the configuration")),
-    );
+    let mut held_there = fixed(&plan_there);
+    held_there.retain(|name| !held.contains(name) && !values.contains_key(name));
+    if !held_there.is_empty() {
+        // A plan that says besides what a run which changes one more switch builds holds a
+        // parameter it cannot tell both ways of. The build of these values alone does not.
+        repo_there.one_half = true;
+        let alone = fixed(&repo_there.plan(&[])?);
+        held_there.retain(|name| alone.contains(name));
+    }
+    out.extend(held_there.iter().map(|name| format!("`{name}` is free in the plan and held in the configuration")));
     if goal_here != goal_there {
         out.push(format!("a bare build makes other targets:\n  plan: {goal_here:?}\n  configuration: {goal_there:?}"));
     }
@@ -3066,6 +3072,98 @@ fn first_difference(one: &str, other: &str) -> String {
     lines.map_or("one ends before the other".to_string(), |(a, b)| format!("`{}` and `{}`", a.trim(), b.trim()))
 }
 
+/// What there is to say of the lines of a configuration is said once, however often it is
+/// read for a plan: a warning for each recipe that takes the place of another, as GNU Make
+/// gives one, showing the plan and writing its file. Of targets named after the files of a
+/// pattern, which make names one by one, it is said once for all of them.
+#[test]
+fn a_recipe_that_takes_the_place_of_another_is_said_once() {
+    let named = |said: &str| -> Vec<String> {
+        let of_a_line = |line: &str| {
+            let (_, target) = line.split_once("overriding recipe for target ")?;
+            Some(target.trim().trim_matches(['`', '\'']).to_string())
+        };
+        said.lines().filter_map(of_a_line).collect()
+    };
+    let fixtures: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.7")).collect();
+    let some = spread::over(&fixtures, |fixture| {
+        let root = repository_for(fixture, "said_once");
+        let ont = root.join("src/ontology");
+        // GNU Make says them as it reads the lines, and has them all read before this fails.
+        let (_, by_make) = gnu_make(&ont, &["-n", "no-such-target"]);
+        let by_make = named(&by_make);
+        for args in [&["make", "--plan-only"][..], &["make", "--regenerate", "--plan-only"]] {
+            let (out, said) = om_in(&root, args);
+            assert!(out.status.success(), "{}: {said}", fixture.display());
+            let (of_files, by_name): (Vec<String>, Vec<String>) = named(&said).into_iter().partition(|name| name.contains("<each of "));
+            let each: BTreeSet<&String> = of_files.iter().collect();
+            assert_eq!(each.len(), of_files.len(), "{}: {said}", fixture.display());
+            let is_one_of_them = |name: &String| {
+                of_files.iter().any(|all| {
+                    let (before, after) = (all.split('<').next().unwrap(), all.rsplit('>').next().unwrap());
+                    name.starts_with(before) && name.ends_with(after)
+                })
+            };
+            let by_make: Vec<String> = by_make.iter().filter(|name| !is_one_of_them(name)).cloned().collect();
+            assert_eq!(by_name, by_make, "{}: om {}", fixture.display(), args.join(" "));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        !by_make.is_empty()
+    });
+    let some = some.into_iter().filter(|has_one| *has_one).count();
+    assert!(some > 1, "{some} fixtures have a recipe that takes the place of another");
+}
+
+/// A repository has one plan, whatever was planned before it in the same process: itself,
+/// some of its targets, itself read under another value of a switch. So has it read under
+/// that value. Over the fixtures, and with `OM_ORACLE_REPOS` over working repositories.
+#[test]
+fn a_repository_has_one_plan_whatever_was_planned_before_it() {
+    let hold = |name: String, root: &Path| -> Vec<String> {
+        let stated = |plan: anyhow::Result<owlmake::plan::Plan>| match plan {
+            Ok(plan) => serde_json::to_string_pretty(&owlmake::spec::OwlmakeSpec::from_plan(&plan)).unwrap(),
+            Err(e) => format!("{e:#}"),
+        };
+        let repo = OdkRepo::load(root).unwrap();
+        let plan = repo.plan(&[]).unwrap();
+        let first = stated(Ok(repo.plan(&[]).unwrap()));
+        let mut failed = Vec::new();
+        let mut hold = |after: &str, first: &str, again: String| {
+            if first != again {
+                failed.push(format!("{name}, planned again after {after}: {}", first_difference(first, &again)));
+            }
+        };
+        for flag in plan.switches() {
+            let Some(value) = plan.stated_values(flag).pop() else { continue };
+            let Some(there) = repo.under(&[(flag.to_string(), value.clone())].into()) else { continue };
+            let under = stated(there.plan(&[]));
+            hold(&format!("it was planned under {flag}={value}"), &first, stated(repo.plan(&[])));
+            hold(&format!("it was, both under {flag}={value}"), &under, stated(there.plan(&[])));
+        }
+        if let Some(target) = plan.default_targets.first() {
+            let _ = repo.plan(std::slice::from_ref(target));
+            hold(&format!("`{target}` alone was planned"), &first, stated(repo.plan(&[])));
+        }
+        hold("nothing", &stated(OdkRepo::load(root).unwrap().plan(&[])), first.clone());
+        failed
+    };
+    let mut failed = Vec::new();
+    if let Ok(repos) = std::env::var("OM_ORACLE_REPOS") {
+        for root in repos.split(':').filter(|r| !r.is_empty()).map(Path::new) {
+            failed.extend(hold(root.file_name().unwrap().to_string_lossy().into_owned(), root));
+        }
+    }
+    let fixtures: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.7")).collect();
+    let of_fixtures = spread::over(&fixtures, |fixture| {
+        let root = repository_for(fixture, "one_plan");
+        let failed = hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
+        let _ = std::fs::remove_dir_all(&root);
+        failed
+    });
+    failed.extend(of_fixtures.into_iter().flatten());
+    assert!(failed.is_empty(), "{} difference(s):\n{}", failed.len(), failed.join("\n"));
+}
+
 /// A plan bound for a run that changes a switch, or two of them, builds each target
 /// as the configuration read under those values does. Over the fixtures, and with
 /// `OM_ORACLE_REPOS` over working repositories.
@@ -3074,7 +3172,9 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
     let hold = |name: String, root: &Path| -> Vec<String> {
         let mut failed = Vec::new();
         let repo = OdkRepo::load(root).unwrap();
-        let plan = repo.plan(&[]).unwrap();
+        // The one plan is held to every pair, and no other is written of the repository.
+        let rules = repo.worked_out().unwrap();
+        let plan = repo.plan_from(&rules, &|_, parameter| parameter.default.clone()).unwrap();
         let switches: Vec<(String, String)> = plan
             .switches()
             .into_iter()
@@ -3091,7 +3191,7 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             for two in switches[at..].iter().chain(&held) {
                 let values: BTreeMap<String, String> = [one.clone(), two.clone()].into();
                 let shown = values.iter().map(|(flag, value)| format!("{flag}={value}")).collect::<Vec<_>>().join(" ");
-                match differences_under(&repo, &plan, &values) {
+                match differences_under(&repo, &rules, &values) {
                     Ok(differ) => failed.extend(differ.iter().map(|d| format!("{name} {shown}: {d}"))),
                     Err(e) => failed.push(format!("{name} {shown}: {e:#}")),
                 }
