@@ -40,8 +40,8 @@ pub(crate) fn read(model: &Model, text: &str) -> anyhow::Result<Component<RcStr>
             }
         }
         other => bail!(
-            "--axiom: only an axiom between two classes is explained (SubClassOf, EquivalentTo or DisjointWith), not {:?}",
-            horned_owl::model::Kinded::kind(other)
+            "--axiom: only an axiom between two classes is explained (SubClassOf, EquivalentTo or DisjointWith), not {}",
+            kind(other)
         ),
     }
     Ok(axiom)
@@ -87,8 +87,14 @@ pub(crate) fn counterexamples(axiom: &Component<RcStr>) -> CE<RcStr> {
 pub(crate) fn described(axiom: &Component<RcStr>) -> String {
     match named(axiom) {
         Some((sub, sup)) => format!("{sub} ⊑ {sup}"),
-        None => format!("{:?}", horned_owl::model::Kinded::kind(axiom)),
+        None => kind(axiom),
     }
+}
+
+/// What kind of axiom it is, as functional syntax calls it.
+fn kind(axiom: &Component<RcStr>) -> String {
+    let kind = format!("{:?}", horned_owl::model::Kinded::kind(axiom));
+    kind.rsplit("::").next().unwrap_or(&kind).to_string()
 }
 
 /// The names of the ontology's entities, by kind, each with the IRI of the
