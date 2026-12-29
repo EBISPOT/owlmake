@@ -32,4 +32,12 @@ false
 rm f.y
 ls *.t *.y x.* >> runs.txt
 rm -f f.t f.y x.txt
+echo "# IMP=false MIR=false DEEP=false" >> runs.txt
+make IMP=false MIR=false DEEP=false g.t f.t
+cat g.x > g.y
+cat g.y > g.t
+cat f.x > f.y
+cat f.y > f.t
+rm f.y
+ls *.t *.y >> runs.txt
 cat runs.txt > out.txt

@@ -19,3 +19,8 @@ x.txt
 f.t
 other.y
 x.in
+# IMP=false MIR=false DEEP=false
+f.t
+g.t
+g.y
+other.y
