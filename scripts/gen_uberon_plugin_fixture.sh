@@ -54,3 +54,5 @@ apart="--collapse-import-closure false"
 robot merge -i unnamed.ofn $apart $subset merge --input unnamed-more.ofn $apart convert -o unnamed.robot.ofn
 robot merge -i unnamed.ofn $apart $subset merge --input unnamed-more.ofn \
   uberon:merge-equivalent-sets -s CL=9 merge --input unnamed-more.ofn convert -o unnamed.merged.robot.ofn
+robot uberon:merge-equivalent-sets -i unnamed.ofn -s CL=9 \
+  $subset merge --input unnamed-more.ofn convert -o unnamed.opened.robot.ofn

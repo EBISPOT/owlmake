@@ -1860,6 +1860,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         literal: true,
     }));
     UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
+    let kinds_said = read.kinds_said;
     let one_target = one_target(&read.statements);
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
@@ -1887,7 +1888,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let (rdfo, left): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
-    if run_options().strict {
+    if run_options().strict && kinds_said {
         UNREAD.with(|u| u.borrow_mut().extend(untranslated(left)));
     }
     // Move components out of the parser's Rc set rather than deep-cloning
@@ -1931,7 +1932,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
 /// on a property nothing declares, a subproperty of one. They are those of the
 /// named things that lose by it, and those of blank nodes where there are none.
 /// That something is an `rdfs:Class` or an `rdf:Property` says nothing to a strict
-/// reading.
+/// reading. A name defined by a connective is under it, and not under the equivalence
+/// that states the definition to the reader.
 fn untranslated<A: horned_owl::model::ForIRI>(
     left: horned_owl::io::rdf::reader::IncompleteParse<A>,
 ) -> Vec<rdfxml::Unread> {
@@ -1957,11 +1959,25 @@ fn untranslated<A: horned_owl::model::ForIRI>(
         "http://www.w3.org/2000/01/rdf-schema#Class",
         "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
     ];
-    let named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
-    match named.is_empty() {
-        true => left.bnode.into_iter().flatten().map(|t| unread(&t)).collect(),
-        false => named,
+    let mut named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
+    let of_nodes: Vec<_> = left.bnode.into_iter().flatten().map(|t| unread(&t)).collect();
+    if named.is_empty() {
+        return of_nodes;
     }
+    for u in &mut named {
+        if let Some(name) = rdfxml::stood_for_iri(&u.subject) {
+            u.subject = name.to_string();
+        }
+        let is_the_definition = |of: &&rdfxml::Unread| {
+            of.subject == u.object && !of.predicate.starts_with("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
+        };
+        if u.object.starts_with(rdfxml::DEFINITION_STAND_IN) {
+            if let Some(definition) = of_nodes.iter().find(is_the_definition) {
+                (u.predicate, u.object) = (definition.predicate.clone(), definition.object.clone());
+            }
+        }
+    }
+    named
 }
 
 /// The subject and the property of each edge of which two or more annotated axioms of
