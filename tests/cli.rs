@@ -5531,6 +5531,53 @@ fn output_within_a_minute(mut cmd: Command, tag: &str) -> std::process::Output {
     output
 }
 
+/// A union asked for each solution of what stands before it is searched from what the
+/// solution binds: here from each deprecated class to the expressions it stands in, and
+/// from those to the classes they define. The query is the shape of uPheno's check that
+/// no class is defined by a deprecated one, over 8,000 definitions.
+#[test]
+fn a_union_is_searched_from_what_stands_before_it() {
+    let ontology = tmp("many-definitions.ofn");
+    let mut text = String::from(
+        "Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n\
+         Prefix(X:=<http://x.org/>)\nOntology(<http://x.org/o.owl>\n",
+    );
+    for i in 0..8_000 {
+        let (genus, part) = ((i * 7 + 1) % 8_000, (i * 11 + 3) % 8_000);
+        text += &format!(
+            "EquivalentClasses(X:c{i} ObjectIntersectionOf(X:c{genus} ObjectSomeValuesFrom(X:p X:c{part})))\n"
+        );
+        if i % 5 == 0 {
+            text += &format!("AnnotationAssertion(owl:deprecated X:c{i} \"true\"^^xsd:boolean)\n");
+        }
+    }
+    std::fs::write(&ontology, text + ")\n").unwrap();
+    let query = tmp("many-definitions.rq");
+    std::fs::write(
+        &query,
+        "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+         PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\
+         PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\
+         SELECT (COUNT(*) AS ?n) {\n\
+         \x20 ?cls a owl:Class .\n\
+         \x20 { ?cls rdfs:subClassOf ?d }\n\
+         \x20 UNION\n\
+         \x20 { ?cls owl:equivalentClass|rdfs:subClassOf ?expr . FILTER(isBlank(?expr))\n\
+         \x20   ?expr (owl:intersectionOf|owl:someValuesFrom|rdf:first|rdf:rest)+ ?d }\n\
+         \x20 ?d owl:deprecated ?deprecated . FILTER(STR(?deprecated) = \"true\")\n\
+         }\n",
+    )
+    .unwrap();
+    let out = tmp("many-definitions.csv");
+    let mut cmd = bin();
+    cmd.args(["query", "-i"]).arg(&ontology).arg("--query").arg(&query).arg(&out);
+    let run = output_within_a_minute(cmd, "many-definitions");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    // Each of the 1,600 deprecated classes stands in two definitions, as the genus of one
+    // and the part of another.
+    assert_eq!(std::fs::read_to_string(&out).unwrap().split_whitespace().last(), Some("3200"));
+}
+
 /// `om export` a fixture with `args` to a file named `out`, whose extension picks
 /// the format when `args` names none; the bytes written.
 fn export_fixture(src: &str, out: &str, args: &[&str]) -> Vec<u8> {
