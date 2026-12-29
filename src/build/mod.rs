@@ -10648,6 +10648,7 @@ mod capture_tests {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: None,
             under: Default::default(),
             given: Vec::new(),

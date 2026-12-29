@@ -1541,6 +1541,8 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
+    let gives = |name: &str| run.all.iter().any(|(given, _)| given == name);
+    plan = spec::give_captures(&plan, &gives, &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
     pattern_targets_of_the_run(&mut plan, run);
     // A variable is what the configuration makes it under this run's switches.
@@ -2234,6 +2236,14 @@ fn run_parameters(
             bail!(
                 "`{name}=`, from {from}, asks for a build this plan does not describe: which rules exist depends on \
                  whether `{name}` is defined, and the plan is written for a run in which it is."
+            );
+        }
+        let is_one_name = || value.split_whitespace().count() == 1 && !value.contains(['*', '?', '[']);
+        if parameter.one_file && from != "the plan" && !is_one_name() {
+            bail!(
+                "`{name}={value}`, from {from}, asks for a build this plan does not describe: a target needs the file \
+                 `{name}` names beside others, or a step names it by itself, and the plan is written for a value that \
+                 is the name of one."
             );
         }
         if parameter.no_pattern && from != "the plan" && value.contains(['%', '\\']) {

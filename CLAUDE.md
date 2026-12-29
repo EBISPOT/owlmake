@@ -171,7 +171,10 @@ Elsewhere a run that gives a value is refused by name, and the plan is written
 with the list as the configuration has it: beside another prerequisite, for several
 names, for a
 variable a conditional tests or decides, and for one given a default (`?=`) or
-assigned below the rule.
+assigned below the rule. The name of one file may stand beside other prerequisites, where
+the recipe does not ask for all of them (`$^`), and an ontology command may name the file by
+the variable — MONDO's `merge_template: $(MERGE_TEMPLATE)`, with `--template $(MERGE_TEMPLATE)`.
+A run then gives one name and no more, and the plan says so (`one_file`).
 
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
@@ -224,7 +227,10 @@ Its value may be made of other variables: ODK's
 then refers to those of them a run gives a value (`default: 'v{version}'`,
 `default: '{param:KEPT} b.txt'`), so a run that names one of them changes it, and holds
 the text of the others. One whose value holds what a command prints, the names of files,
-the target or a switch stays a variable the plan is written under.
+the target or a switch stays a variable the plan is written under. One that is
+what a command prints as the build starts, and nothing else (`TAG := $(shell git describe)`), a
+command line may give: every step that reads it refers to that capture, and the plan says so of
+the capture (`given_by_command_line`). The command runs in such a run too.
 
 A line may give a target a default (`x.txt: V ?= own`). It counts only where the variable
 has no value where the line stands, from the run's environment or a line above. Where what

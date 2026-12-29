@@ -675,6 +675,11 @@ pub struct Capture {
     /// in a run under every one of them, and in no other. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub under: std::collections::BTreeMap<String, String>,
+    /// The capture is what a variable is, of its name: every step that reads the variable
+    /// refers to this, and a run whose command line gives the variable a value gives them
+    /// that. The command runs in such a run as well. Of a plan's own captures alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub given_by_command_line: bool,
     /// The cases of the parameters it runs under, each a choice of cases a run has all of
     /// (`[[{parameter: VERBOSE, value: '1'}]]`): it runs where one of them is the run's, and
     /// in every run where there is none here. Of a plan's own captures alone.
@@ -921,6 +926,7 @@ impl Capture {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: Some(message),
             under: Default::default(),
             given: Vec::new(),
