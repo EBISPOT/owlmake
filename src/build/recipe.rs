@@ -143,12 +143,11 @@ pub enum FileOp {
         /// anything is asked of the server.
         #[serde(default, skip_serializing_if = "is_false")]
         create_dirs: bool,
-        /// A server the URL gives no login is given the one `~/.netrc` has for
-        /// it, where it has one: over FTP what wget does, and anywhere what
-        /// `curl --netrc` does. The login is whoever runs the build's, so the
-        /// file is read when the step runs and no plan holds what it says.
-        #[serde(default, skip_serializing_if = "is_false")]
-        netrc: bool,
+        /// When a server is given the login `~/.netrc` has for it. The login is
+        /// whoever runs the build's, so the file is read when the step runs and
+        /// no plan holds what it says.
+        #[serde(default, skip_serializing_if = "crate::io::Netrc::is_never")]
+        netrc: crate::io::Netrc,
         /// How often the fetch is tried, how long it waits and how fast it reads.
         #[serde(default, skip_serializing_if = "crate::io::Limits::are_none")]
         limits: crate::io::Limits,
@@ -537,7 +536,12 @@ impl FileOp {
                     crate::io::Coding::Decoded => "[decoded]",
                     crate::io::Coding::DecodedUnlessGzipFile => "[decoded unless gzip file]",
                 };
-                let coding = format!("{coding}{}", if *netrc { "[netrc]" } else { "" });
+                let login = match netrc {
+                    crate::io::Netrc::Never => "",
+                    crate::io::Netrc::Sent => "[netrc]",
+                    crate::io::Netrc::WhenAsked => "[netrc when asked]",
+                };
+                let coding = format!("{coding}{login}");
                 if form.is_empty() {
                     format!("fetch{coding} {url} → {dst}")
                 } else {
@@ -779,7 +783,7 @@ impl FileOp {
                 // that writes one has run before this step by then.
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
                 let method = if body.is_some() { "POST" } else { "GET" };
-                let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
+                let login = super::fetch::Login::Netrc(*netrc);
                 let transfer = crate::io::Transfer { limits: *limits, held: None };
                 let (bytes, modified) =
                     super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time, transfer)
@@ -2415,17 +2419,18 @@ mod tests {
         }
     }
 
-    /// A fetch logs in with `~/.netrc` where its tool does: wget over FTP, and
-    /// curl where it says so, unless the line gives a login of its own.
+    /// A fetch logs in with `~/.netrc` where its tool does: wget where the server asks,
+    /// and curl where the line says so, unless the line gives a login of its own.
     #[test]
-    fn a_fetch_says_whether_it_logs_in_from_the_netrc() {
+    fn a_fetch_says_when_it_logs_in_from_the_netrc() {
+        use crate::io::Netrc;
         for (line, expected) in [
-            ("wget ftp://x/a.obo -O a.obo", true),
-            ("wget http://x/a.owl -O a.owl", false),
-            ("curl ftp://x/a.obo -o a.obo", false),
-            ("curl -sSn ftp://x/a.obo -o a.obo", true),
-            ("curl --netrc http://x/a.owl -o a.owl", true),
-            ("curl --netrc-optional https://x/a.owl -o a.owl", true),
+            ("wget ftp://x/a.obo -O a.obo", Netrc::WhenAsked),
+            ("wget http://x/a.owl -O a.owl", Netrc::WhenAsked),
+            ("curl ftp://x/a.obo -o a.obo", Netrc::Never),
+            ("curl -sSn ftp://x/a.obo -o a.obo", Netrc::Sent),
+            ("curl --netrc http://x/a.owl -o a.owl", Netrc::Sent),
+            ("curl --netrc-optional https://x/a.owl -o a.owl", Netrc::Sent),
         ] {
             let Some(FileOp::Fetch { netrc, .. }) = FileOp::parse(&tok(line)) else { panic!("not a fetch: {line}") };
             assert_eq!(netrc, expected, "{line}");
@@ -2535,7 +2540,7 @@ mod tests {
     fn a_curl_post_of_a_form_is_a_fetch() {
         let line = "curl -L -H 'accept:text/turtle' 'https://beta.sparql.swisslipids.org/sparql/'  \
              --data-urlencode 'query=SELECT * WHERE { ?s ?p ?o }' -o tmp/sl_subclassof.ttl";
-        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc: false, .. }) = FileOp::parse(&tok(line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, .. }) = FileOp::parse(&tok(line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");

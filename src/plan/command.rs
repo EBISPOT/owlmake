@@ -12,7 +12,7 @@ use super::step::{AnnotateSpec, Condition, Op, RewriteDefSpec, SelectionSpec, St
 use super::ArtefactPlan;
 use crate::build::recipe::{FileOp, FormField};
 use crate::cmd::Switch;
-use crate::io::{Coding, Limits};
+use crate::io::{Coding, Limits, Netrc};
 
 /// One command line of a recipe.
 pub(crate) struct CommandLine<'a> {
@@ -937,7 +937,7 @@ fn fetch(
     form: &[FormField],
     server_time: bool,
     create_dirs: bool,
-    netrc: bool,
+    netrc: Netrc,
     limits: &Limits,
 ) -> String {
     let mut o = Options::default();
@@ -963,7 +963,7 @@ fn fetch(
     o.flag("--compressed", matches!(coding, Coding::Decoded));
     o.flag("-R", server_time);
     o.flag("--create-dirs", create_dirs);
-    o.flag("--netrc", netrc);
+    o.flag("--netrc", netrc == Netrc::Sent);
     o.all("-H", headers);
     for field in form {
         let value = match (&field.value, &field.file) {

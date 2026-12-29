@@ -9568,7 +9568,9 @@ fn make_with_proxies(root: &Path, args: &[&str], given: &[(&str, &str)]) -> std:
 
 /// An HTTP proxy on a local port that answers for every server behind it: each
 /// address of `files` with its bytes, dated 2015-01-01 00:00:00 UTC, or, where
-/// they open with `Location: `, with that redirect. It opens no tunnel. A
+/// they open with `Location: `, with that redirect. One whose bytes open with
+/// `locked` is given to the login `someone:s3cret`, and any other request of it is
+/// asked for one. It opens no tunnel. A
 /// request made of it as of a server (`GET /a.txt`) is answered the same way.
 /// The port, and each request's method and address, with the login it gave the
 /// proxy and the one it gave the server.
@@ -9598,6 +9600,9 @@ fn serve_proxy(files: Vec<(String, &'static [u8])>) -> (u16, std::sync::Arc<std:
                 ("CONNECT", _) => ("407 Proxy Authentication Required", String::new(), b""),
                 (_, Some(moved)) if moved.starts_with(b"Location: ") => {
                     ("302 Found", format!("{}\r\n", String::from_utf8_lossy(moved)), b"")
+                }
+                (_, Some(locked)) if locked.starts_with(b"locked") && !logins.ends_with("Basic c29tZW9uZTpzM2NyZXQ=") => {
+                    ("401 Unauthorized", "WWW-Authenticate: Basic realm=\"a\"\r\n".to_string(), b"who?")
                 }
                 (_, Some(bytes)) => ("200 OK", "Last-Modified: Thu, 01 Jan 2015 00:00:00 GMT\r\n".to_string(), bytes),
                 (_, None) => ("404 Not Found", String::new(), b"no such file"),
@@ -10638,16 +10643,18 @@ fn a_plan_only_repo_retrieves_files_over_ftp_through_the_runs_proxy() {
 
 /// **The acceptance test applied to a login kept in `~/.netrc`.**
 ///
-/// A wget line logs in to an FTP server with what `~/.netrc` gives it, and a
-/// curl line does where it says `--netrc`, over FTP and over HTTP. The plan says
-/// that a step does and not with what: the file is read when the step runs, so
-/// the login is the one it holds then. Any other line logs in as `anonymous`,
-/// and so does each where the file has no login for the server, or is not there.
+/// A wget line logs in to an FTP server with what `~/.netrc` gives it, and to an HTTP
+/// server that answers 401; a curl line does where it says `--netrc`, over FTP and
+/// over HTTP, with its request. The plan says when a step does and not with what: the
+/// file is read when the step runs, so the login is the one it holds then. Any other
+/// line logs in as `anonymous`, and so does each where the file has no login for the
+/// server, or is not there. A wget line that an HTTP server refuses fails then.
 #[test]
 fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     const RDO: &[u8] = b"ontology: doid/rdo\n";
     let (port, said) = serve_ftp(&[("/pub/RDO.obo", RDO)]);
-    let (http_port, asked) = serve_proxy(vec![("/a.txt".into(), b"over http\n")]);
+    let (http_port, asked) =
+        serve_proxy(vec![("/a.txt".into(), b"over http\n"), ("/locked.txt".into(), b"locked\n"), ("/moved.txt".into(), b"Location: /locked.txt")]);
     let root = scratch("netrc");
     let home = scratch("netrc_home");
     write(
@@ -10679,7 +10686,25 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
              \tcurl -sS $(H) -o $@\n\
              \n\
              http-netrc.txt:\n\
-             \tcurl -sS --netrc-optional $(H) -o $@\n"
+             \tcurl -sS --netrc-optional $(H) -o $@\n\
+             \n\
+             L = http://127.0.0.1:{http_port}/locked.txt\n\
+             locked: wget-locked.txt wget-moved.txt wget-locked-piped.txt wget-user.txt\n\
+             \n\
+             wget-locked.txt:\n\
+             \twget -q $(L) -O $@\n\
+             \n\
+             wget-moved.txt:\n\
+             \twget -q http://127.0.0.1:{http_port}/moved.txt -O $@\n\
+             \n\
+             wget-locked-piped.txt:\n\
+             \twget -q -O - $(L) | cat > $@\n\
+             \n\
+             wget-user.txt:\n\
+             \twget -q http://someone@127.0.0.1:{http_port}/locked.txt -O $@\n\
+             \n\
+             curl-locked.txt:\n\
+             \tcurl -sSf $(L) -o $@\n"
         ),
     );
     let om = |args: &[&str]| {
@@ -10694,9 +10719,14 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     om(&["--plan-only", "--regenerate"]);
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(!plan.contains("planner") && !plan.contains("frozen"), "the plan holds a login:\n{plan}");
-    // A step that reads the file says so, and a shell line says it itself. The
-    // file states `curl-netrc.obo` and `wget.obo` once, for both names.
-    for step in ["dst: \"{each:name}.obo\", netrc: true}", "dst: http-netrc.txt, netrc: true}", "dst: curl.obo}", "dst: http.txt}"] {
+    // A step that reads the file says when, and a shell line says it itself.
+    for step in [
+        "dst: wget.obo, netrc: when_asked}",
+        "dst: curl-netrc.obo, netrc: sent}",
+        "dst: http-netrc.txt, netrc: sent}",
+        "dst: curl.obo}",
+        "dst: http.txt}",
+    ] {
         assert!(plan.contains(step), "{step}:\n{plan}");
     }
 
@@ -10727,7 +10757,44 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     let someone = "someone:s3cret";
     let (ftp, http) = logins();
     assert_eq!(ftp, [someone, someone, someone, someone, anonymous, "given:pw"]);
-    assert_eq!(http, ["GET /a.txt", "GET /a.txt Authorization=Basic c29tZW9uZTpzM2NyZXQ="]);
+    let login = " Authorization=Basic c29tZW9uZTpzM2NyZXQ=";
+    assert_eq!(http, ["GET /a.txt".to_string(), format!("GET /a.txt{login}")]);
+
+    // An HTTP server is given the login once it asks, as wget 1.21.4 gives it: by an
+    // address that redirects there, too, and for the user a URL names.
+    om(&["locked"]);
+    for file in ["wget-locked.txt", "wget-moved.txt", "wget-locked-piped.txt", "wget-user.txt"] {
+        assert_eq!(std::fs::read(root.join(file)).unwrap(), b"locked\n", "{file}");
+    }
+    let (_, http) = logins();
+    let (asks, given) = ("GET /locked.txt".to_string(), format!("GET /locked.txt{login}"));
+    let as_user = "GET /locked.txt Authorization=Basic c29tZW9uZTo=".to_string();
+    assert_eq!(
+        http,
+        [&asks, &given, &"GET /moved.txt".to_string(), &asks, &given, &asks, &given, &as_user, &given].map(String::clone)
+    );
+    let refused = |target: &str, netrc: &str| {
+        write(&home.join(".netrc"), netrc);
+        let _ = std::fs::remove_file(root.join(target));
+        let mut cmd = bin();
+        for name in PROXY_VARIABLES {
+            cmd.env_remove(name);
+        }
+        let out = cmd.args(["make", target, "-C"]).arg(&root).env("HOME", &home).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success() && !root.join(target).exists() && said.contains("401"), "{target}: {netrc}\n{said}");
+        logins().1.len()
+    };
+    let own = "machine 127.0.0.1 login someone password s3cret\n";
+    assert_eq!(refused("curl-locked.txt", own), 1);
+    for (target, netrc) in [
+        ("wget-locked.txt", "machine other login someone password s3cret\n"),
+        ("wget-locked.txt", "default login someone password s3cret\n"),
+        ("wget-locked.txt", "machine 127.0.0.1 login someone\n"),
+        ("wget-user.txt", "machine 127.0.0.1 login another password s3cret\n"),
+    ] {
+        assert_eq!(refused(target, netrc), 1, "{target}: {netrc}");
+    }
 
     let none = ([anonymous, anonymous, anonymous, anonymous, anonymous, "given:pw"], ["GET /a.txt", "GET /a.txt"]);
     write(&home.join(".netrc"), "machine other login no password no\n");

@@ -2168,12 +2168,13 @@ pub enum StepSpec {
         /// --create-dirs`). Absent: a missing folder fails the step.
         #[serde(default, skip_serializing_if = "is_false")]
         create_dirs: bool,
-        /// Log in to a server the URL gives no login with the one the
-        /// `~/.netrc` of whoever runs the build has for it (wget over FTP, and
-        /// `curl --netrc`). Absent, or where it has none: log in to an FTP
-        /// server as `anonymous`, and give an HTTP server no login.
-        #[serde(default, skip_serializing_if = "is_false")]
-        netrc: bool,
+        /// When a server the URL gives no login is given the one the `~/.netrc`
+        /// of whoever runs the build has for it: `sent` with the request (`curl
+        /// --netrc`), or `when_asked`, which an HTTP server does by the answer 401
+        /// and an FTP server always (`wget`). Absent, or where it has none: log in
+        /// to an FTP server as `anonymous`, and give an HTTP server no login.
+        #[serde(default, skip_serializing_if = "crate::io::Netrc::is_never")]
+        netrc: crate::io::Netrc,
         /// The limits its recipe gives the fetch (`curl --retry 4 --max-time 200` is
         /// `{tries: 5, time: 200}`). Absent: owlmake's own.
         #[serde(default, skip_serializing_if = "crate::io::Limits::are_none", deserialize_with = "crate::io::Limits::stated")]
@@ -6228,7 +6229,7 @@ mod tests {
                 form: Vec::new(),
                 server_time: false,
                 create_dirs: false,
-                netrc: false,
+                netrc: Default::default(),
                 limits: Default::default(),
             })],
         )];
@@ -6358,7 +6359,7 @@ mod tests {
             form: form.clone(),
             server_time: true,
             create_dirs: true,
-            netrc: true,
+            netrc: crate::io::Netrc::Sent,
             limits,
         })];
         let path = dir.join("owlmake.yaml");
@@ -6372,7 +6373,7 @@ mod tests {
             "Accept: text/turtle",
             "server_time: true",
             "create_dirs: true",
-            "netrc: true",
+            "netrc: sent",
             "limits: {tries: 5, time: 200, connect: 1.5}",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
@@ -6384,7 +6385,7 @@ mod tests {
             dst,
             server_time: true,
             create_dirs: true,
-            netrc: true,
+            netrc: crate::io::Netrc::Sent,
             limits: l,
             ..
         })) = back
@@ -7578,7 +7579,8 @@ mod format_floor_tests {
         // it, and one that does not may serve another file. No released build
         // reads the field, and a floor above this build's own version would
         // refuse the plans it writes, so the floor stays; the release that ships
-        // `netrc` is the version to raise it to.
+        // `netrc` is the version to raise it to. Its value says when the login is
+        // given (`sent`, `when_asked`), and a value a build does not know is refused.
         //
         // `extends` may be said of a target whose name holds `{stem}`: one more
         // target for the names of that pattern, beside the standard one. The
@@ -7897,7 +7899,7 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0e810cf4bafc3fa7";
+        const PLAN_SCHEMA_DIGEST: &str = "47585b31774fbffd";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8529,7 +8531,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: false, limits: Default::default() });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: Default::default(), limits: Default::default() });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {
