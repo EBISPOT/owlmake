@@ -5216,6 +5216,7 @@ fn could_be_path(tok: &str) -> bool {
         && !tok.starts_with('-')
         && !tok.contains(':')
         && !tok.contains('*')
+        && tok != crate::plan::CATALOG_BESIDE_EACH
         && (tok.contains('/') || tok.contains(HELD_FILE) || PATH_SUFFIXES.iter().any(|s| tok.ends_with(s)))
 }
 

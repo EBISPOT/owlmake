@@ -5521,7 +5521,14 @@ fn run_cli_robot_step(
             _ => argv.extend(["--catalog".to_string(), arg_path(&gained.catalog)]),
         }
     }
-    if !argv.iter().any(|a| a == "--catalog") {
+    if let Some(at) = argv.windows(2).position(|w| w[0] == "--catalog" && w[1] == crate::plan::CATALOG_BESIDE_EACH) {
+        // The file the line names is in a folder of the repository, wherever the command is
+        // given its ontology from.
+        argv.drain(at..at + 2);
+        let file = args.windows(2).find(|w| matches!(w[0].as_str(), "--input" | "-i")).map(|w| w[1].as_str());
+        let beside = file.and_then(crate::plan::catalog_beside).map(|beside| repo.dir.join(beside));
+        argv.extend(beside.filter(|b| repo.is_file(b)).into_iter().flat_map(|b| ["--catalog".to_string(), arg_path(&b)]));
+    } else if !argv.iter().any(|a| a == "--catalog") {
         if let Some(cat) = repo.plan.catalog_file.as_deref() {
             let p = repo.dir.join(cat);
             if p.exists() {
@@ -6074,7 +6081,8 @@ fn run_steps(
                 crate::io::reset_anon_counter();
                 // The one before is put back first.
                 drop(opened_by.take());
-                opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
+                let opens = input.as_deref().filter(|input| !is_url(input)).map(|input| repo.dir.join(input));
+                opened_by = named.as_deref().map(|named| OpenedBy::for_file(repo, named, opens.as_deref()));
                 let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
                     Some(first) => {
@@ -7961,7 +7969,8 @@ fn run_read_steps(
                 crate::io::reset_anon_counter();
                 // The one before is put back first.
                 drop(opened_by.take());
-                opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
+                let opens = input.as_deref().filter(|input| !is_url(input)).map(|input| repo.dir.join(input));
+                opened_by = named.as_deref().map(|named| OpenedBy::for_file(repo, named, opens.as_deref()));
                 let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
                     Some(first) => {

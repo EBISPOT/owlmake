@@ -27,9 +27,20 @@ pub use step::{Op, Step};
 /// none.
 pub const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
 
-/// What a `merge` or an `unmerge` states for its catalog where each file it opens finds
-/// its imports by the one in the folder of that file, and by none where that has none.
+/// What a step states for its catalog where the command is told of none and opens a file of
+/// another folder than the ontology's: each file finds its imports by the catalog in its
+/// own folder, and by none where that folder has none.
 pub const CATALOG_BESIDE_EACH: &str = "{folder}/catalog-v001.xml";
+
+/// The catalog in the folder of `file`, where that is another folder than the ontology's.
+/// An IRI has none.
+pub fn catalog_beside(file: &str) -> Option<String> {
+    if file.contains("://") {
+        return None;
+    }
+    let folder = std::path::Path::new(file.trim_start_matches("./")).parent()?.to_str()?;
+    (!folder.is_empty()).then(|| CATALOG_BESIDE_EACH.replace("{folder}", folder))
+}
 use step as robot;
 
 /// Whether a recipe's steps leave nothing at `target`: there is at least one

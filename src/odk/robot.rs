@@ -8,6 +8,7 @@
 pub use crate::plan::step::*;
 use crate::build::recipe::FileOp;
 use crate::cmd::Switch;
+use crate::plan::{catalog_beside, CATALOG_BESIDE_EACH};
 use std::path::Path;
 
 const SUBCOMMANDS: &[&str] = &[
@@ -1318,17 +1319,6 @@ fn launcher_len(toks: &[String], robot_prefix: &str) -> usize {
     i
 }
 
-/// The catalog in the folder of `file`, which a command that names none opens it by.
-/// `None` for a file of the ontology's own folder, which has the conventional one, and
-/// for an IRI, which has none.
-fn catalog_beside(file: &str) -> Option<String> {
-    if file.contains("://") {
-        return None;
-    }
-    let folder = std::path::Path::new(file.trim_start_matches("./")).parent()?.to_str()?;
-    (!folder.is_empty()).then(|| format!("{folder}/{}", super::planner::CONVENTIONAL_CATALOG))
-}
-
 /// The catalog the words of a launcher name (`robot --catalog FILE`, or
 /// `--catalog=FILE`), the first where they name several.
 pub(crate) fn launcher_catalog(launcher: &[String]) -> Option<String> {
@@ -1486,11 +1476,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         ahead
             .clone()
             .or(own)
-            .or_else(|| opens.and_then(catalog_beside).or_else(|| unnamed.clone()))
+            .or_else(|| match opens.and_then(catalog_beside) {
+                Some(_) => Some(CATALOG_BESIDE_EACH.to_string()),
+                None => unnamed.clone(),
+            })
             .filter(|file| plans_own.as_ref() != Some(file))
     };
-    // The catalog of the document the chain works on, where that is not the plan's.
+    // The catalog of the document the chain works on, where that is not the plan's, and
+    // the file it is in.
     let mut chain_catalog: Option<String> = None;
+    let mut chain_opened: Option<String> = None;
     // The options the model's context is made of as the next command starts.
     let mut in_force = PrefixOptions::default();
     // Whether an input has been named yet: the chain's first is the input of
@@ -1543,8 +1538,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 }
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
-                let value = |key: &str| opts.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.first().cloned());
-                steps.push(Step::Boundary { input: None, catalog: opened_by(value("--catalog"), value("--inputs").as_deref()) });
+                let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
+                steps.push(Step::Boundary { input: None, catalog: opened_by(own, None) });
             }
             // A command that is handed an ontology takes no `--input`, and does not
             // read an `--input-iri`; `merge` and `unmerge` read each as one more.
@@ -1606,25 +1601,19 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // Such a line runs as it is written.
         of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
         // A command that names no catalog finds the imports of each file by the one beside
-        // that file. `merge` and `unmerge` say so themselves where their files are of
-        // several folders, and where they are the ones a listing names: which file is the
-        // first is known when the command runs, and there may be none.
+        // that file. `merge` and `unmerge` say so themselves of the files they open.
         let files = || {
             let given = opts.iter().filter(|(k, _)| matches!(k.as_str(), "--input" | "-i" | "--inputs"));
             given.filter_map(|(_, v)| v.first()).map(String::as_str)
         };
-        let beside: std::collections::BTreeSet<Option<String>> = files().map(catalog_beside).collect();
-        let listed = files().any(|file| crate::plan::listing::holds_stand_in(file) && catalog_beside(file).is_some());
-        let beside_each = ahead.is_none() && own.is_none() && (beside.len() > 1 || listed);
-        // The step that opens the chain names a file, or leaves it to the command.
+        let beside_each = ahead.is_none() && own.is_none() && files().any(|file| catalog_beside(file).is_some());
+        // Which of the files a listing names is the first is known when the command runs,
+        // and there may be none: the command opens it, and no step before it.
         let named_file = opens.clone().filter(|file| !beside_each || !crate::plan::listing::holds_stand_in(file));
-        let first = match beside_each && named_file.is_none() {
-            true => None,
-            false => opens.clone().or_else(|| named(["--inputs", "--inputs"])),
-        };
-        let own_document = opened_by(own.clone(), first.as_deref());
+        let own_document = opened_by(own.clone(), named_file.as_deref());
         if first_command {
             chain_catalog = own_document.clone();
+            chain_opened = named_file.clone();
             if let (Some(catalog), Some(input)) = (&chain_catalog, &named_file) {
                 steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
             }
@@ -1637,8 +1626,9 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 let plans_own = || plans_own.clone().unwrap_or_else(|| super::planner::CONVENTIONAL_CATALOG.to_string());
                 *catalog = Some(own_document.clone().unwrap_or_else(plans_own));
             }
-            if beside_each {
-                *catalog = Some(crate::plan::CATALOG_BESIDE_EACH.to_string());
+            // The step that opens the chain says so of a file that is alone.
+            if beside_each && (!first_command || named_file.is_none() || files().count() > 1) {
+                *catalog = Some(CATALOG_BESIDE_EACH.to_string());
             }
             catalog_is_read = true;
         }
@@ -1646,7 +1636,13 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // line names the catalog it is read by. A `diff` that opens the chain names
         // two documents instead, and its line stands as it is.
         if let Step::OwlmakeCli { args, .. } = &mut step {
-            let catalog = if opens.is_some() { &own_document } else { &chain_catalog };
+            // The ontology of the chain is in no file of the folder it was opened in: the
+            // command is told of the catalog there.
+            let chains = match chain_catalog.as_deref() {
+                Some(CATALOG_BESIDE_EACH) => chain_opened.as_deref().and_then(catalog_beside),
+                other => other.map(str::to_string),
+            };
+            let catalog = if opens.is_some() { &own_document } else { &chains };
             if *catalog != own && !(first_command && opens.is_none()) {
                 while let Some(at) = args.iter().position(|a| a == "--catalog") {
                     args.drain(at..(at + 2).min(args.len()));
