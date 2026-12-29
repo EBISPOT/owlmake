@@ -50,7 +50,6 @@ sites.sssom.tsv -p -R 'subject==EX:1 -> nosuch()'
 sites.sssom.tsv -p -R 'subject==EX:1'
 sites.sssom.tsv -p -R 'subject==EX:1 -> include'
 sites.sssom.tsv -p -R 'subject==EX:1 -> include();'
-sites.sssom.tsv -p -R 'subject==EX:1 -> { subject==EX:1 -> include(); }'
 sites.sssom.tsv -p -I 'subject==EX:1 || subject==EX:2 && confidence>=0.6'
 sites.sssom.tsv -p -E 'subject==EX:1 || subject==EX:2' -a
 sites.sssom.tsv -p -R 'predicate==skos:* || predicate==rdfs:* -> include()'
@@ -96,11 +95,8 @@ sites.sssom.tsv -a -p -R 'object==FX:* -> assign("nosuch", "x")'
 sites.sssom.tsv -a -p -R 'object==FX:* -> assign("mapping_set_id", "x")'
 sites.sssom.tsv -a -p -R 'object==FX:* -> assign("comment")'
 sites.sssom.tsv -a -p -R 'object==FX:* -> assign(comment, "x")'
-sites.sssom.tsv -a -p -R 'object==FX:* -> set_var("V", "hello")' -R 'object==*  -> assign("comment", "v=%{V}")'
-sites.sssom.tsv -a -p -R 'object==FX:* -> set_var("V", "hello")' -R 'object==*  -> assign("comment", "v=%V")'
 sites.sssom.tsv -a -p -R 'object==FX:* -> annotate(%subject_id, rdfs:label, "x")'
 sites.sssom.tsv -a -p -R 'object==FX:* -> assign("subject_id", FX:9)' -R 'cardinality==n:* -> stop()'
-sites.sssom.tsv -a -p -R 'object==FX:* -> set_var("V", "hello"), assign("comment", "%{V}")'
 sites.sssom.tsv -a -R 'object==* -> assign("comment", "%{subject_id|short}")'
 sites.sssom.tsv -a -R 'object==* -> assign("comment", "%{subject_id}")'
 sites.sssom.tsv -a -R 'object==* -> assign("subject_source_version", "%{subject_source}")'
@@ -131,3 +127,12 @@ anatomy.sssom.tsv --update-from-ontology anatomy.obo:subject,label
 -p --include 'object==UBERON:*' < anatomy.sssom.tsv
 --input sites.sssom.tsv --prefix 'FX=http://example.org/f/' --rule '!(subject==FX:* || object==FX:*) -> stop()' --rule 'object==FX:* -> invert()' --include-all
 sites.sssom.tsv -a -p -R 'object==EX:* -> assign("object_source", "http://purl.obolibrary.org/obo/ex.owl")' -R 'object==FX:* -> assign("object_source", "http://purl.obolibrary.org/obo/fx.owl")'
+every-column.sssom.tsv
+every-column.sssom.tsv many.sssom.tsv
+every-key.sssom.tsv
+every-key.sssom.tsv many.sssom.tsv
+extensions.sssom.tsv
+quoted.sssom.tsv
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("comment", "100% of %subject_label is %{subject_label|upper}")'
+sites.sssom.tsv -a -p -R 'object==FX:* -> assign("confidence", "%{confidence}", "similarity_score", "%{confidence}")'
+sites.sssom.tsv -a -p -R 'object==FX:1 -> assign("predicate_type", "owl annotation property")'

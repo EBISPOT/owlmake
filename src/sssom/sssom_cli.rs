@@ -8,8 +8,9 @@
 
 use anyhow::{bail, Context, Result};
 
+use crate::sssom::io::HEADER_ORDER;
 use crate::sssom::prefixes::{Extended, PrefixMap};
-use crate::sssom::{owl, MappingSet};
+use crate::sssom::{owl, MappingSet, MAPPING_COLUMN_ORDER};
 
 /// Process-style entry point. Returns an exit code.
 pub fn main(args: &[String]) -> i32 {
@@ -120,6 +121,14 @@ fn apply_ontology_update(set: &mut MappingSet, u: &OntologyUpdate) -> Result<()>
     Ok(())
 }
 
+/// A filter, which has to say something.
+fn filter(written: &str) -> Result<&str> {
+    if written.trim().is_empty() {
+        bail!("`{written}` is no filter");
+    }
+    Ok(written)
+}
+
 fn next_val(args: &[String], i: &mut usize) -> Result<String> {
     let a = args[*i].clone();
     *i += 1;
@@ -147,11 +156,11 @@ fn run(args: &[String]) -> Result<i32> {
             }
             "-I" | "--include" => {
                 let v = next_val(args, &mut i)?;
-                o.rules.push(format!("{v} -> include()"));
+                o.rules.push(format!("{} -> include()", filter(&v)?));
             }
             "-E" | "--exclude" => {
                 let v = next_val(args, &mut i)?;
-                o.rules.push(format!("{v} -> stop()"));
+                o.rules.push(format!("{} -> stop()", filter(&v)?));
             }
             "-a" | "--include-all" => o.include_all = true,
             "-p" | "--prefix-map-from-input" => o.prefix_map_from_input = true,
@@ -204,7 +213,13 @@ fn run(args: &[String]) -> Result<i32> {
             parts.push(part);
         }
     }
-    for part in parts {
+    for mut part in parts {
+        // What SSSOM has no slot for is no part of a set: a column of a provider's own, a
+        // key of the header, and the `extension_definitions` that describe them.
+        part.metadata.retain(|slot, _| slot != "extension_definitions" && HEADER_ORDER.contains(&slot.as_str()));
+        for m in &mut part.mappings {
+            m.retain(|slot, _| MAPPING_COLUMN_ORDER.contains(&slot.as_str()));
+        }
         merge_into(&mut set, part);
     }
 
@@ -233,15 +248,11 @@ fn run(args: &[String]) -> Result<i32> {
         apply_ontology_update(&mut set, u)?;
     }
 
-    // `sssom-cli` writes no `mapping_cardinality`, whatever the input carried and
-    // whatever this run did to the set: feeding it a table straight from
-    // `sssom:xref-extract --drop-duplicates` — which DOES write the column — gives
-    // the same records back with the column gone, under no rules and no updates.
-    // So it is unconditional here, and it is the RECORDS that are cleared rather
-    // than the column list: the write condenses first, and condensation rebuilds
-    // the columns from the records that still hold a value.
+    // Whatever the rules have made of the set, how many mappings an entity had is no longer
+    // said of it.
     for m in &mut set.mappings {
         m.remove("mapping_cardinality");
+        m.remove("cardinality_scope");
     }
     set.recompute_columns();
 

@@ -997,6 +997,7 @@ pub(super) fn transform(ms: &mut MappingSet, rules: &[String], prefixes: Vec<(St
     let none = Model::new();
     let names = Names::new(&none, &MappingSet::new(), &every);
     let mut engine = Engine::new(&none, &every.prefixes, &names, &every.defaults);
+    engine.makes_axioms = false;
     engine.run(ms, &every.rules)?;
     ms.mappings = engine.included;
     Ok(())
@@ -1337,7 +1338,8 @@ enum Action {
     /// are for the mapping still, and one that includes it again puts it there twice.
     Include,
     SetVar { name: String, value: Argument },
-    /// `assign("slot", value, …)`: each slot given its value, one after the other.
+    /// `assign("slot", value, …)`: each slot given its value, all of them made of the mapping
+    /// as it was.
     Assign(Vec<(&'static str, Argument)>),
     /// `annotate(entity, prop, value, /type="…")`: the entity annotated.
     Annotate { entity: Argument, prop: Argument, value: Argument, kind: ValueKind, annots: Annots },
@@ -1617,6 +1619,9 @@ fn parse_action(s: &str, prefixes: &PrefixMap) -> Result<Action> {
     if let Some(args) = call_args(s, "assign").map(|args| split_top_commas(&args)).filter(|a| a.len() % 2 == 0) {
         let pairs = args.chunks(2).map(|pair| {
             let name = unquote(&pair[0]);
+            if !pair[0].trim().starts_with(['"', '\'']) {
+                bail!("`{s}`: the name of a slot is a text in quotes");
+            }
             let slot = mapping_slot(&name).with_context(|| format!("`{s}`: `{name}` is no slot of a mapping"))?;
             let value = argument(&pair[1])?;
             if let Some(text) = value.constant() {
@@ -1661,11 +1666,7 @@ fn parse_action(s: &str, prefixes: &PrefixMap) -> Result<Action> {
 
 /// The slot of a mapping that has this name.
 fn mapping_slot(name: &str) -> Option<&'static str> {
-    const WITHOUT_COLUMN: [&str; 7] = [
-        "cardinality_scope", "derived_from", "mapping_tool_id", "predicate_type", "record_id", "review_date",
-        "reviewer_agreement",
-    ];
-    super::MAPPING_COLUMN_ORDER.iter().copied().chain(WITHOUT_COLUMN).find(|slot| *slot == name)
+    super::MAPPING_COLUMN_ORDER.iter().copied().find(|slot| *slot == name)
 }
 
 /// Refuse a value that the slot cannot have.
@@ -1858,6 +1859,9 @@ struct Engine<'a> {
     variables: Vec<(String, Filter, &'a Argument)>,
     /// The mappings a rule has included.
     included: Vec<super::Mapping>,
+    /// Whether the rules make axioms, in which a side that has no label anywhere is called
+    /// `Unknown subject`.
+    makes_axioms: bool,
     build: horned_owl::model::Build<Str>,
 }
 
@@ -1878,6 +1882,7 @@ impl<'a> Engine<'a> {
             ontology: Ontology::new(model),
             variables: defaults.iter().map(|(name, value)| (name.clone(), Filter::Always, value)).collect(),
             included: Vec::new(),
+            makes_axioms: true,
             build: horned_owl::model::Build::new(),
         }
     }
@@ -1907,8 +1912,9 @@ impl<'a> Engine<'a> {
                 Action::Assign(pairs) => {
                     for m in &mut ms.mappings {
                         if rule.filter.holds(m, self) {
-                            for (slot, value) in pairs {
-                                let value = self.argument(value, m);
+                            recount = true;
+                            let values: Vec<String> = pairs.iter().map(|(_, value)| self.argument(value, m)).collect();
+                            for ((slot, _), value) in pairs.iter().zip(values) {
                                 fits_slot(slot, &value)?;
                                 match value.is_empty() {
                                     true => m.remove(*slot),
@@ -2027,7 +2033,8 @@ impl<'a> Engine<'a> {
         // The label of a side is the set's, else the ontology's.
         if let Some(side) = name.strip_suffix("_label").filter(|side| matches!(*side, "subject" | "object")) {
             let of_entity = || m.get(&format!("{side}_id")).and_then(|iri| self.ontology.label(iri));
-            let label = cell.cloned().or_else(of_entity).unwrap_or_else(|| format!("Unknown {side}"));
+            let unknown = || if self.makes_axioms { format!("Unknown {side}") } else { String::new() };
+            let label = cell.cloned().or_else(of_entity).unwrap_or_else(unknown);
             return Some(Value::One(label));
         }
         match cell {

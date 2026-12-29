@@ -1,12 +1,123 @@
-//! The metadata header of a table in the Python convention, as YAML.
+//! The metadata header of a table, as YAML.
 //!
-//! A line of the header is folded where a space stands past the eightieth column, a text
+//! In the Python convention a line of the header is folded where a space stands past the eightieth column, a text
 //! is quoted where it would otherwise be read as something else, and a date is a date
 //! only where the set was given one.
 
 use std::fmt::Write;
 
 use serde_yaml::{Mapping, Value};
+
+/// `header` as YAML with nothing folded, each text plain where YAML can have it so and in
+/// double quotes elsewhere, and the items of a list deeper than the key they belong to.
+pub fn to_plain_yaml(header: &Mapping) -> String {
+    let mut out = String::new();
+    for (key, value) in header {
+        plain_entry(&mut out, key, value, 0);
+    }
+    out
+}
+
+/// A key and its value, at `indent`, which the line is at already.
+fn plain_entry(out: &mut String, key: &Value, value: &Value, indent: usize) {
+    out.push_str(&plain_text(key));
+    out.push(':');
+    match value {
+        Value::Sequence(items) if !items.is_empty() => {
+            out.push('\n');
+            for item in items {
+                out.extend(std::iter::repeat_n(' ', indent + INDENT));
+                out.push_str("- ");
+                match item {
+                    Value::Mapping(entries) => plain_entries(out, entries, indent + 2 * INDENT),
+                    item => {
+                        out.push_str(&plain_text(item));
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        Value::Mapping(entries) if !entries.is_empty() => {
+            out.push('\n');
+            out.extend(std::iter::repeat_n(' ', indent + INDENT));
+            plain_entries(out, entries, indent + INDENT);
+        }
+        Value::Sequence(_) => out.push_str(" []\n"),
+        Value::Mapping(_) => out.push_str(" {}\n"),
+        value => {
+            out.push(' ');
+            out.push_str(&plain_text(value));
+            out.push('\n');
+        }
+    }
+}
+
+/// The entries of a mapping, whose first stands where the line is.
+fn plain_entries(out: &mut String, entries: &Mapping, indent: usize) {
+    for (at, (key, value)) in entries.iter().enumerate() {
+        if at > 0 {
+            out.extend(std::iter::repeat_n(' ', indent));
+        }
+        plain_entry(out, key, value, indent);
+    }
+}
+
+/// A scalar, in double quotes where a plain one would not be read as the text it is.
+fn plain_text(value: &Value) -> String {
+    let text = match value {
+        Value::String(text) => text.clone(),
+        Value::Null => return "null".to_string(),
+        other => return super::value_to_cell(other),
+    };
+    let ends_word = |c: Option<char>| c.is_none_or(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{feff}'));
+    let mut chars = text.chars();
+    let mut quoted = match chars.next() {
+        None | Some(' ' | '!' | '"' | '#' | '%' | '&' | '\'' | '*' | ',' | '>' | '@' | '[' | ']' | '`' | '{' | '|' | '}') => true,
+        Some('-' | ':' | '?') => ends_word(chars.next()),
+        // One that a reader takes for no value at all.
+        _ => matches!(text.as_str(), "~" | "null" | "Null" | "NULL"),
+    };
+    let mut written = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let escape = match c {
+            '\0' => "\\0",
+            '\u{7}' => "\\a",
+            '\u{8}' => "\\b",
+            '\t' => "\\t",
+            '\n' => "\\n",
+            '\u{b}' => "\\v",
+            '\u{c}' => "\\f",
+            '\r' => "\\r",
+            '\u{1b}' => "\\e",
+            '\\' => "\\\\",
+            '\u{85}' => "\\N",
+            '\u{a0}' => "\\_",
+            '\u{2028}' => "\\L",
+            '\u{2029}' => "\\P",
+            '\0'..='\u{1f}' | '\u{7f}'..='\u{9f}' => {
+                quoted = true;
+                let _ = write!(written, "\\x{:02x}", c as u32);
+                continue;
+            }
+            _ => {
+                quoted |= match c {
+                    ':' => chars.peek().is_none_or(|next| *next == ' '),
+                    ' ' => chars.peek().is_none_or(|next| *next == '#'),
+                    _ => false,
+                };
+                written.push(c);
+                continue;
+            }
+        };
+        quoted = true;
+        written.push_str(escape);
+    }
+    match quoted {
+        true => format!("\"{}\"", written.replace('"', "\\\"")),
+        false => written,
+    }
+}
 
 /// The column past which a line is folded at the next space.
 const WIDTH: usize = 80;

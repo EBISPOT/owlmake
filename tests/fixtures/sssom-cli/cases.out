@@ -480,7 +480,7 @@ QX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1
 QX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		QX:4	e four	semapv:ManualMappingCuration		2024-01-02		
 ==> 39 <==
-#sssom_version: "1.1"
+#sssom_version: 1.1
 #curie_map:
 #  AX: http://example.org/a/
 #  EX: http://example.org/other/
@@ -499,7 +499,7 @@ AX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		A
 AX:9		skos:closeMatch		EX:9		semapv:ManualMappingCuration		AX:srcb	owl annotation property				
 FX:4	four	oboInOwl:hasDbXref		AX:4	e four	semapv:ManualMappingCuration		AX:src		toolish	2024-01-02		
 ==> 40 <==
-#sssom_version: "1.1"
+#sssom_version: 1.1
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -522,7 +522,7 @@ FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		EX:src		
 #license: http://example.org/lic
 subject_id	predicate_id	object_id	mapping_justification
 ==> 42 <==
-#sssom_version: "1.1"
+#sssom_version: 1.1
 #curie_map:
 #  AX: http://example.org/a/
 #  EX: http://example.org/other/
@@ -539,7 +539,7 @@ AX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		AX:src		toolish	2024-01
 AX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		AX:src		toolish	2024-01-02	0.1	
 AX:9		skos:closeMatch		EX:9		semapv:ManualMappingCuration		AX:srcb	owl annotation property				
 ==> 43 <==
-#sssom_version: "1.1"
+#sssom_version: 1.1
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -556,7 +556,7 @@ EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		EX:src		toolish	2024-01
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		EX:src		toolish	2024-01-02	0.1	
 EX:9		skos:closeMatch		http://example.org/other/9		semapv:ManualMappingCuration		EX:srcb	owl annotation property				
 ==> 44 <==
-#sssom_version: "1.1"
+#sssom_version: 1.1
 #curie_map:
 #  AX: http://example.org/a/
 #  EX: http://example.org/other/
@@ -569,7 +569,7 @@ subject_id	predicate_id	object_id	mapping_justification
 AX:1	skos:exactMatch	EX:1	semapv:ManualMappingCuration
 AX:9	skos:closeMatch	EX:9	semapv:ManualMappingCuration
 ==> 45 <==
-#sssom_version: "1.1"
+#sssom_version: 1.1
 #curie_map:
 #  AX: http://example.org/a/
 #  EX: http://example.org/other/
@@ -605,8 +605,6 @@ refused
 subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	author_id	confidence
 EX:1	one	skos:exactMatch	FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	0.9
 ==> 53 <==
-refused
-==> 54 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -617,7 +615,7 @@ refused
 #mapping_date: 2024-01-02
 subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	author_id	confidence
 EX:1	one	skos:exactMatch	FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	0.9
-==> 55 <==
+==> 54 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -632,7 +630,7 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration	2023-01
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching	2024-01-02	1
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching	2024-01-02	0.1
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration	2024-01-02	
-==> 56 <==
+==> 55 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -645,15 +643,15 @@ subject_id	subject_label	predicate_id	object_id	object_label	mapping_justificati
 EX:1	one	skos:exactMatch	FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9	
 EX:2	two	skos:narrowMatch	FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming
 EX:5		rdfs:subClassOf	GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
-==> 57 <==
+==> 56 <==
 #mapping_set_id: http://example.org/set
 #license: http://example.org/lic
 subject_id	predicate_id	object_id	mapping_justification
+==> 57 <==
+refused
 ==> 58 <==
 refused
 ==> 59 <==
-refused
-==> 60 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -664,7 +662,7 @@ refused
 #mapping_date: 2024-01-02
 subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	author_id	confidence
 EX:1	one	skos:exactMatch	FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	0.9
-==> 61 <==
+==> 60 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -681,14 +679,14 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 62 <==
+==> 61 <==
 refused
-==> 63 <==
+==> 62 <==
 #mapping_set_id: http://example.org/set
 #license: http://example.org/lic
 subject_id	predicate_id	object_id	mapping_justification
-==> 64 <==
-#sssom_version: "1.1"
+==> 63 <==
+#sssom_version: 1.1
 #curie_map:
 #  AX: http://example.org/a/
 #  EX: http://example.org/other/
@@ -700,13 +698,13 @@ subject_id	predicate_id	object_id	mapping_justification
 subject_id	predicate_id	object_id	mapping_justification
 AX:1	skos:exactMatch	EX:1	semapv:ManualMappingCuration
 AX:9	skos:closeMatch	EX:9	semapv:ManualMappingCuration
+==> 64 <==
+refused
 ==> 65 <==
 refused
 ==> 66 <==
 refused
 ==> 67 <==
-refused
-==> 68 <==
 #curie_map:
 #  AX: http://example.org/a/
 #  EX: http://example.org/other/
@@ -717,8 +715,8 @@ refused
 subject_id	predicate_id	object_id	mapping_justification
 AX:1	skos:exactMatch	EX:1	semapv:ManualMappingCuration
 AX:9	skos:closeMatch	EX:9	semapv:ManualMappingCuration
-==> 69 <==
-#sssom_version: "1.1"
+==> 68 <==
+#sssom_version: 1.1
 #curie_map:
 #  AX: http://example.org/a/
 #  EX: http://example.org/other/
@@ -730,7 +728,7 @@ AX:9	skos:closeMatch	EX:9	semapv:ManualMappingCuration
 subject_id	predicate_id	object_id	mapping_justification
 AX:1	skos:exactMatch	EX:1	semapv:ManualMappingCuration
 AX:9	skos:closeMatch	EX:9	semapv:ManualMappingCuration
-==> 70 <==
+==> 69 <==
 #curie_map:
 #  id: "http://identifiers.org/obo/CL:"
 #  io: "https://identifiers.org/uberon/UBERON:"
@@ -746,7 +744,7 @@ obo:CL_0000001	skos:exactMatch	mesh:D02	semapv:ManualMappingCuration
 uberon:0000001	skos:exactMatch	mesh:D01	semapv:ManualMappingCuration
 obo:uberon/core.owl	skos:exactMatch	mesh:D03	semapv:ManualMappingCuration
 io:0000005	skos:exactMatch	io:0000006	semapv:ManualMappingCuration
-==> 71 <==
+==> 70 <==
 #curie_map:
 #  CL: http://purl.obolibrary.org/obo/CL_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -762,6 +760,17 @@ CL:0000001	skos:exactMatch	mesh:D02	semapv:ManualMappingCuration
 UBERON:0000001	skos:exactMatch	mesh:D01	semapv:ManualMappingCuration
 UBERON:0000005	skos:exactMatch	UBERON:0000006	semapv:ManualMappingCuration
 obo:uberon/core.owl	skos:exactMatch	mesh:D03	semapv:ManualMappingCuration
+==> 71 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  mesh: http://id.nlm.nih.gov/mesh/
+#mapping_set_id: http://example.org/m
+#license: http://example.org/lic
+#object_source: CL:0
+subject_id	predicate_id	object_id	mapping_justification
+UBERON:0000001	skos:exactMatch	mesh:D01	semapv:ManualMappingCuration
+UBERON:0000005	skos:exactMatch	UBERON:0000006	semapv:ManualMappingCuration
 ==> 72 <==
 #curie_map:
 #  CL: http://purl.obolibrary.org/obo/CL_
@@ -775,17 +784,6 @@ UBERON:0000001	skos:exactMatch	mesh:D01	semapv:ManualMappingCuration
 UBERON:0000005	skos:exactMatch	UBERON:0000006	semapv:ManualMappingCuration
 ==> 73 <==
 #curie_map:
-#  CL: http://purl.obolibrary.org/obo/CL_
-#  UBERON: http://purl.obolibrary.org/obo/UBERON_
-#  mesh: http://id.nlm.nih.gov/mesh/
-#mapping_set_id: http://example.org/m
-#license: http://example.org/lic
-#object_source: CL:0
-subject_id	predicate_id	object_id	mapping_justification
-UBERON:0000001	skos:exactMatch	mesh:D01	semapv:ManualMappingCuration
-UBERON:0000005	skos:exactMatch	UBERON:0000006	semapv:ManualMappingCuration
-==> 74 <==
-#curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
 #  GX: http://example.org/g/
@@ -797,6 +795,23 @@ UBERON:0000005	skos:exactMatch	UBERON:0000006	semapv:ManualMappingCuration
 subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	object_source	mapping_date	confidence	subject_preprocessing
 EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	http://example.org/f.owl	2024-01-02	0.9	
 EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	http://example.org/f.owl	2024-02-02	0.5	semapv:Stemming
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration			2023-01-02	0.25	
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching			2024-01-02	1	
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching			2024-01-02	0.1	
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration			2024-01-02		
+==> 74 <==
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#subject_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	object_source	mapping_date	confidence	subject_preprocessing
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	EX:f.owl	2024-01-02	0.9	
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	EX:f.owl	2024-02-02	0.5	semapv:Stemming
 EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration			2023-01-02	0.25	
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching			2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching			2024-01-02	0.1	
@@ -826,23 +841,6 @@ FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration			2024-01
 #  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
 #mapping_set_id: http://example.org/set
 #license: http://example.org/lic
-#subject_source: EX:src
-#mapping_tool: toolish
-subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	object_source	mapping_date	confidence	subject_preprocessing
-EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	EX:f.owl	2024-01-02	0.9	
-EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	EX:f.owl	2024-02-02	0.5	semapv:Stemming
-EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration			2023-01-02	0.25	
-EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching			2024-01-02	1	
-EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching			2024-01-02	0.1	
-FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration			2024-01-02		
-==> 77 <==
-#curie_map:
-#  EX: http://example.org/a/
-#  FX: http://example.org/f/
-#  GX: http://example.org/g/
-#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
-#mapping_set_id: http://example.org/set
-#license: http://example.org/lic
 #mapping_tool: toolish
 subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	subject_source	mapping_date	confidence	subject_preprocessing
 EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	http://example.org/f.owl	2024-01-02	0.9	
@@ -851,7 +849,7 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		EX:src
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		EX:src	2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		EX:src	2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		EX:src	2024-01-02		
-==> 78 <==
+==> 77 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -868,9 +866,9 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 79 <==
+==> 78 <==
 refused
-==> 80 <==
+==> 79 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -881,13 +879,13 @@ refused
 #subject_source: EX:src
 #mapping_tool: toolish
 subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing
-EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9	
-EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02		
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02		semapv:Stemming
 EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25	
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 81 <==
+==> 80 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -904,8 +902,25 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 82 <==
+==> 81 <==
 refused
+==> 82 <==
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#subject_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:a|EX:b	2024-01-02	0.9	
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:a|EX:b	2024-02-02	0.5	semapv:Stemming
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25	
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
 ==> 83 <==
 #curie_map:
 #  EX: http://example.org/a/
@@ -933,23 +948,6 @@ FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-
 #license: http://example.org/lic
 #subject_source: EX:src
 #mapping_tool: toolish
-subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing
-EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:a|EX:b	2024-01-02	0.9	
-EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:a|EX:b	2024-02-02	0.5	semapv:Stemming
-EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25	
-EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
-EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
-FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 85 <==
-#curie_map:
-#  EX: http://example.org/a/
-#  FX: http://example.org/f/
-#  GX: http://example.org/g/
-#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
-#mapping_set_id: http://example.org/set
-#license: http://example.org/lic
-#subject_source: EX:src
-#mapping_tool: toolish
 subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	author_label	mapping_date	confidence	subject_preprocessing
 EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	me|you	2024-01-02	0.9	
 EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	me|you	2024-02-02	0.5	semapv:Stemming
@@ -957,7 +955,7 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration			2023-
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching			2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching			2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration			2024-01-02		
-==> 86 <==
+==> 85 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -974,7 +972,7 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			
-==> 87 <==
+==> 86 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -991,7 +989,7 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 88 <==
+==> 87 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1008,9 +1006,9 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 89 <==
+==> 88 <==
 refused
-==> 90 <==
+==> 89 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1027,7 +1025,7 @@ EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
 GX:77	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9	
 GX:77	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming
-==> 91 <==
+==> 90 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1044,9 +1042,9 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration			2023-
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching			2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching			2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration			2024-01-02		
-==> 92 <==
+==> 91 <==
 refused
-==> 93 <==
+==> 92 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1063,7 +1061,7 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 94 <==
+==> 93 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1080,6 +1078,8 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
+==> 94 <==
+refused
 ==> 95 <==
 refused
 ==> 96 <==
@@ -1098,13 +1098,13 @@ refused
 #license: http://example.org/lic
 #subject_source: EX:src
 #mapping_tool: toolish
-subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	comment
-EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		v=
-EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	v=
-EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		v=
-EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		v=
-EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		v=
-FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			v=
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25	
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
+FX:9	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9	
+FX:9	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming
 ==> 100 <==
 #curie_map:
 #  EX: http://example.org/a/
@@ -1116,68 +1116,30 @@ FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-
 #subject_source: EX:src
 #mapping_tool: toolish
 subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	comment
-EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		v=%V
-EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	v=%V
-EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		v=%V
-EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		v=%V
-EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		v=%V
-FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			v=%V
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		http://example.org/a/1
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	http://example.org/a/2
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		http://example.org/a/3
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		http://example.org/a/5
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		http://example.org/a/6
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			http://example.org/f/4
 ==> 101 <==
-refused
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#subject_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	comment
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		http://example.org/a/1
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	http://example.org/a/2
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		http://example.org/a/3
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		http://example.org/a/5
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		http://example.org/a/6
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			http://example.org/f/4
 ==> 102 <==
-#curie_map:
-#  EX: http://example.org/a/
-#  FX: http://example.org/f/
-#  GX: http://example.org/g/
-#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
-#mapping_set_id: http://example.org/set
-#license: http://example.org/lic
-#subject_source: EX:src
-#mapping_tool: toolish
-subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing
-EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25	
-EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
-EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
-FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-FX:9	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9	
-FX:9	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming
-==> 103 <==
-refused
-==> 104 <==
-#curie_map:
-#  EX: http://example.org/a/
-#  FX: http://example.org/f/
-#  GX: http://example.org/g/
-#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
-#mapping_set_id: http://example.org/set
-#license: http://example.org/lic
-#subject_source: EX:src
-#mapping_tool: toolish
-subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	comment
-EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		http://example.org/a/1
-EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	http://example.org/a/2
-EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		http://example.org/a/3
-EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		http://example.org/a/5
-EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		http://example.org/a/6
-FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			http://example.org/f/4
-==> 105 <==
-#curie_map:
-#  EX: http://example.org/a/
-#  FX: http://example.org/f/
-#  GX: http://example.org/g/
-#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
-#mapping_set_id: http://example.org/set
-#license: http://example.org/lic
-#subject_source: EX:src
-#mapping_tool: toolish
-subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	comment
-EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		http://example.org/a/1
-EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	http://example.org/a/2
-EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		http://example.org/a/3
-EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		http://example.org/a/5
-EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		http://example.org/a/6
-FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			http://example.org/f/4
-==> 106 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1195,7 +1157,7 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-0
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02		
-==> 107 <==
+==> 103 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1210,7 +1172,7 @@ EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration
 EX:1	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration
 EX:2	two	skos:exactMatch	EX:12	semapv:ManualMappingCuration
 EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration
-==> 108 <==
+==> 104 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1229,7 +1191,7 @@ EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration	2020-01-01
 EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration	2021-01-01
 EX:7	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration	2021-01-01
 EX:7	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration	2021-01-01
-==> 109 <==
+==> 105 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1248,7 +1210,7 @@ EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration	2020-01-01
 EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration	2021-01-01
 EX:7	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration	2021-01-01
 EX:7	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration	2021-01-01
-==> 110 <==
+==> 106 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1261,7 +1223,7 @@ EX:7	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration	2021-01-01
 subject_id	subject_label	predicate_id	object_id	mapping_justification
 EX:2	two	skos:exactMatch	EX:12	semapv:ManualMappingCuration
 EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration
-==> 111 <==
+==> 107 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1276,7 +1238,7 @@ EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration
 EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration
 EX:1	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration
 EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration
-==> 112 <==
+==> 108 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1288,7 +1250,7 @@ EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration
 #mapping_date: 2020-01-01
 subject_id	subject_label	predicate_id	object_id	mapping_justification
 EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration
-==> 113 <==
+==> 109 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1300,7 +1262,7 @@ EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration
 #mapping_date: 2020-01-01
 subject_id	subject_label	predicate_id	object_id	mapping_justification	comment
 EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration	many
-==> 114 <==
+==> 110 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1315,7 +1277,7 @@ EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration	one
 EX:1	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration	one
 EX:2	two	skos:exactMatch	EX:12	semapv:ManualMappingCuration	two
 EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration	
-==> 115 <==
+==> 111 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  ORCID: https://orcid.org/
@@ -1330,7 +1292,7 @@ EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration
 EX:1	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration	 
 EX:2	two	skos:exactMatch	EX:12	semapv:ManualMappingCuration	 
 EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration	 
-==> 116 <==
+==> 112 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1343,7 +1305,7 @@ subject_id	predicate_id	object_id	object_label	mapping_justification
 mesh:D01	skos:exactMatch	UBERON:0000001	ubi	semapv:ManualMappingCuration
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
 UBERON:0000001	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCuration
-==> 117 <==
+==> 113 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1356,7 +1318,7 @@ subject_id	predicate_id	object_id	object_label	mapping_justification
 mesh:D01	skos:exactMatch	UBERON:0000001	ubi	semapv:ManualMappingCuration
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
 UBERON:0000001	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCuration
-==> 118 <==
+==> 114 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1371,7 +1333,7 @@ mesh:D02	skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration
 mesh:D03	skos:exactMatch	UBERON:0000003	gone	semapv:ManualMappingCuration
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
 UBERON:0000001	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCuration
-==> 119 <==
+==> 115 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1384,7 +1346,7 @@ subject_id	predicate_id	object_id	object_label	mapping_justification
 mesh:D01	skos:exactMatch	UBERON:0000001	wrong	semapv:ManualMappingCuration
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
 UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration
-==> 120 <==
+==> 116 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1398,7 +1360,7 @@ mesh:D02	skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration	obo:ub
 mesh:D03	skos:exactMatch	UBERON:0000003	gone	semapv:ManualMappingCuration	obo:anatomy.owl
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration	obo:anatomy.owl
 UBERON:0000001	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCuration	obo:anatomy.owl
-==> 121 <==
+==> 117 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1412,7 +1374,7 @@ mesh:D02		skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration		obo:
 mesh:D03		skos:exactMatch	UBERON:0000003	gone	semapv:ManualMappingCuration		obo:anatomy.owl
 mesh:D04		skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration		obo:anatomy.owl
 UBERON:0000001	ubi	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCuration	obo:anatomy.owl	obo:anatomy.owl
-==> 122 <==
+==> 118 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1422,7 +1384,7 @@ UBERON:0000001	ubi	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCurat
 #object_source: obo:uberon.owl
 subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification
 UBERON:0000001	ubi	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCuration
-==> 123 <==
+==> 119 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1436,7 +1398,7 @@ mesh:D02	skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration	obo:ub
 mesh:D03	skos:exactMatch	UBERON:0000003	old	semapv:ManualMappingCuration	obo:anatomy.owl
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration	obo:anatomy.owl
 UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration	obo:anatomy.owl
-==> 124 <==
+==> 120 <==
 #curie_map:
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
 #  mesh: http://id.nlm.nih.gov/mesh/
@@ -1447,7 +1409,7 @@ UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration	obo
 subject_id	predicate_id	object_id	object_label	mapping_justification
 mesh:D01	skos:exactMatch	UBERON:0000001	ubi	semapv:ManualMappingCuration
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
-==> 125 <==
+==> 121 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  id: "http://identifiers.org/obo/CL:"
@@ -1468,25 +1430,11 @@ uberon:0000001	skos:exactMatch	mesh:D01		semapv:ManualMappingCuration	https://pu
 uberon:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration	obo:uberon.owl
 obo:uberon/core.owl	skos:exactMatch	mesh:D03		semapv:ManualMappingCuration	https://purl.obolibrary.org/obo/CL_0
 io:0000005	skos:exactMatch	io:0000006		semapv:ManualMappingCuration	https://purl.obolibrary.org/obo/CL_0
-==> 126 <==
+==> 122 <==
 #mapping_set_id: http://example.org/set
 #license: http://example.org/lic
 subject_id	predicate_id	object_id	mapping_justification
-==> 127 <==
-#curie_map:
-#  BFO: http://purl.obolibrary.org/obo/BFO_
-#  UBERON: http://purl.obolibrary.org/obo/UBERON_
-#  mesh: http://id.nlm.nih.gov/mesh/
-#  obo: http://purl.obolibrary.org/obo/
-#mapping_set_id: http://example.org/m
-#license: http://example.org/lic
-subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	subject_source	object_source
-mesh:D01		skos:exactMatch	UBERON:0000001	ubi	semapv:ManualMappingCuration		obo:anatomy.owl
-mesh:D02		skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration		obo:uberon.owl
-mesh:D03		skos:exactMatch	UBERON:0000003	gone	semapv:ManualMappingCuration		obo:anatomy.owl
-mesh:D04		skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration		obo:anatomy.owl
-UBERON:0000001	ubi	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCuration	obo:anatomy.owl	obo:anatomy.owl
-==> 128 <==
+==> 123 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1495,11 +1443,26 @@ UBERON:0000001	ubi	skos:exactMatch	BFO:0000050	part of	semapv:ManualMappingCurat
 #mapping_set_id: http://example.org/m
 #license: http://example.org/lic
 #object_source: obo:uberon.owl
-subject_id	predicate_id	object_id	object_label	mapping_justification
-mesh:D01	skos:exactMatch	UBERON:0000001	wrong	semapv:ManualMappingCuration
-mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
-UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration
-==> 129 <==
+subject_id	predicate_id	object_id	object_label	mapping_justification	subject_type	object_type
+mesh:D01	skos:exactMatch	UBERON:0000001	wrong	semapv:ManualMappingCuration		owl class
+mesh:D02	skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration		
+mesh:D03	skos:exactMatch	UBERON:0000003	old	semapv:ManualMappingCuration		owl class
+mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration		owl class
+UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration	owl class	owl object property
+==> 124 <==
+#curie_map:
+#  BFO: http://purl.obolibrary.org/obo/BFO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  mesh: http://id.nlm.nih.gov/mesh/
+#  obo: http://purl.obolibrary.org/obo/
+#mapping_set_id: http://example.org/m
+#license: http://example.org/lic
+#object_source: obo:uberon.owl
+subject_id	predicate_id	object_id	object_label	mapping_justification	object_type
+mesh:D01	skos:exactMatch	UBERON:0000001	wrong	semapv:ManualMappingCuration	owl class
+mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration	owl class
+UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration	owl object property
+==> 125 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1514,7 +1477,7 @@ mesh:D02		skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration
 mesh:D03		skos:exactMatch	UBERON:0000003	old	semapv:ManualMappingCuration
 mesh:D04		skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
 UBERON:0000001	ubi	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration
-==> 130 <==
+==> 126 <==
 #curie_map:
 #  BFO: http://purl.obolibrary.org/obo/BFO_
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -1529,7 +1492,7 @@ mesh:D02	skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration
 mesh:D03	skos:exactMatch	UBERON:0000003	old	semapv:ManualMappingCuration
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
 UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration
-==> 131 <==
+==> 127 <==
 #curie_map:
 #  UBERON: http://purl.obolibrary.org/obo/UBERON_
 #  mesh: http://id.nlm.nih.gov/mesh/
@@ -1542,7 +1505,7 @@ mesh:D01	skos:exactMatch	UBERON:0000001	wrong	semapv:ManualMappingCuration
 mesh:D02	skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration
 mesh:D03	skos:exactMatch	UBERON:0000003	old	semapv:ManualMappingCuration
 mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
-==> 132 <==
+==> 128 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1554,7 +1517,7 @@ subject_id	subject_label	predicate_id	object_id	object_label	mapping_justificati
 FX:1	f one	skos:exactMatch	EX:1	one	semapv:ManualMappingCuration	EX:me|EX:you		EX:src	2024-01-02	0.9	
 FX:2	f two	skos:broadMatch	EX:2	two	semapv:LexicalMatching	EX:me		EX:src	2024-02-02	0.5	semapv:Stemming
 FX:4	four	oboInOwl:hasDbXref	EX:4	e four	semapv:ManualMappingCuration		EX:src		2024-01-02		
-==> 133 <==
+==> 129 <==
 #curie_map:
 #  EX: http://example.org/a/
 #  FX: http://example.org/f/
@@ -1571,3 +1534,227 @@ EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration			2023-
 EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching			2024-01-02	1	
 EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching			2024-01-02	0.1	
 FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		http://purl.obolibrary.org/obo/ex.owl	2024-01-02		
+==> 130 <==
+#sssom_version: 1.1
+#curie_map:
+#  EX: http://example.org/a/
+#mapping_set_id: http://example.org/s
+#license: http://example.org/l
+record_id	subject_id	subject_label	subject_category	predicate_id	predicate_label	predicate_modifier	object_id	object_label	object_category	mapping_justification	author_id	author_label	reviewer_id	reviewer_label	creator_id	creator_label	license	subject_type	subject_source	subject_source_version	object_type	object_source	object_source_version	predicate_type	mapping_provider	mapping_source	mapping_tool	mapping_tool_id	mapping_tool_version	mapping_date	publication_date	review_date	confidence	reviewer_agreement	curation_rule	curation_rule_text	subject_match_field	object_match_field	match_string	subject_preprocessing	object_preprocessing	similarity_score	similarity_measure	see_also	issue_tracker_item	derived_from	other	comment
+EX:record_id0	EX:subject_id0	subject_label 0	subject_category 0	EX:predicate_id0	predicate_label 0	Not	EX:object_id0	object_label 0	object_category 0	semapv:LexicalMatching	EX:author_id0	author_label 0	EX:reviewer_id0	reviewer_label 0	EX:creator_id0	creator_label 0	http://example.org/license0	owl class	EX:subject_source0	subject_source_version 0	owl class	EX:object_source0	object_source_version 0	owl class	http://example.org/mapping_provider0	EX:mapping_source0	mapping_tool 0	EX:mapping_tool_id0	mapping_tool_version 0	2024-01-01	2024-01-01	2024-01-01	0.123	0.123	EX:curation_rule0	curation_rule_text 0	EX:subject_match_field0	EX:object_match_field0	match_string 0	EX:subject_preprocessing0	EX:object_preprocessing0	0.123	similarity_measure 0	http://example.org/see_also0	EX:issue_tracker_item0	EX:derived_from0	other 0	comment 0
+EX:record_id1	EX:subject_id1	subject_label 1	subject_category 1	EX:predicate_id1	predicate_label 1		EX:object_id1	object_label 1	object_category 1	semapv:LexicalMatching	EX:author_id1	author_label 1	EX:reviewer_id1	reviewer_label 1	EX:creator_id1	creator_label 1	http://example.org/license1	owl object property	EX:subject_source1	subject_source_version 1	owl object property	EX:object_source1	object_source_version 1	owl object property	http://example.org/mapping_provider1	EX:mapping_source1	mapping_tool 1	EX:mapping_tool_id1	mapping_tool_version 1	2024-01-02	2024-01-02	2024-01-02	1	1	EX:curation_rule1	curation_rule_text 1	EX:subject_match_field1	EX:object_match_field1	match_string 1	EX:subject_preprocessing1	EX:object_preprocessing1	1	similarity_measure 1	http://example.org/see_also1	EX:issue_tracker_item1	EX:derived_from1	other 1	comment 1
+==> 131 <==
+#sssom_version: 1.1
+#curie_map:
+#  EX: http://example.org/a/
+#  ORCID: https://orcid.org/
+#mapping_set_id: http://example.org/s
+#creator_id:
+#  - ORCID:1
+#  - ORCID:2
+#license: http://example.org/l
+record_id	subject_id	subject_label	subject_category	predicate_id	predicate_label	predicate_modifier	object_id	object_label	object_category	mapping_justification	author_id	author_label	reviewer_id	reviewer_label	creator_id	creator_label	license	subject_type	subject_source	subject_source_version	object_type	object_source	object_source_version	predicate_type	mapping_provider	mapping_source	mapping_tool	mapping_tool_id	mapping_tool_version	mapping_date	publication_date	review_date	confidence	reviewer_agreement	curation_rule	curation_rule_text	subject_match_field	object_match_field	match_string	subject_preprocessing	object_preprocessing	similarity_score	similarity_measure	see_also	issue_tracker_item	derived_from	other	comment
+EX:record_id0	EX:subject_id0	subject_label 0	subject_category 0	EX:predicate_id0	predicate_label 0	Not	EX:object_id0	object_label 0	object_category 0	semapv:LexicalMatching	EX:author_id0	author_label 0	EX:reviewer_id0	reviewer_label 0	EX:creator_id0	creator_label 0	http://example.org/license0	owl class	EX:subject_source0	subject_source_version 0	owl class	EX:object_source0	object_source_version 0	owl class	http://example.org/mapping_provider0	EX:mapping_source0	mapping_tool 0	EX:mapping_tool_id0	mapping_tool_version 0	2024-01-01	2024-01-01	2024-01-01	0.123	0.123	EX:curation_rule0	curation_rule_text 0	EX:subject_match_field0	EX:object_match_field0	match_string 0	EX:subject_preprocessing0	EX:object_preprocessing0	0.123	similarity_measure 0	http://example.org/see_also0	EX:issue_tracker_item0	EX:derived_from0	other 0	comment 0
+EX:record_id1	EX:subject_id1	subject_label 1	subject_category 1	EX:predicate_id1	predicate_label 1		EX:object_id1	object_label 1	object_category 1	semapv:LexicalMatching	EX:author_id1	author_label 1	EX:reviewer_id1	reviewer_label 1	EX:creator_id1	creator_label 1	http://example.org/license1	owl object property	EX:subject_source1	subject_source_version 1	owl object property	EX:object_source1	object_source_version 1	owl object property	http://example.org/mapping_provider1	EX:mapping_source1	mapping_tool 1	EX:mapping_tool_id1	mapping_tool_version 1	2024-01-02	2024-01-02	2024-01-02	1	1	EX:curation_rule1	curation_rule_text 1	EX:subject_match_field1	EX:object_match_field1	match_string 1	EX:subject_preprocessing1	EX:object_preprocessing1	1	similarity_measure 1	http://example.org/see_also1	EX:issue_tracker_item1	EX:derived_from1	other 1	comment 1
+	EX:1	one		skos:exactMatch			EX:11			semapv:ManualMappingCuration																				2020-01-01																		
+	EX:1	one		skos:exactMatch			EX:12			semapv:ManualMappingCuration																				2020-01-01																		
+	EX:2	two		skos:exactMatch			EX:12			semapv:ManualMappingCuration																				2020-01-01																		
+	EX:3			skos:exactMatch			EX:13			semapv:ManualMappingCuration																				2020-01-01																		
+==> 132 <==
+#sssom_version: 1.1
+#curie_map:
+#  EX: http://example.org/a/
+#mapping_set_id: http://example.org/mapping_set_id
+#mapping_set_version: mapping_set_version x
+#mapping_set_source:
+#  - http://example.org/mapping_set_source
+#mapping_set_title: mapping_set_title x
+#mapping_set_description: mapping_set_description x
+#mapping_set_confidence: 0.512
+#creator_id:
+#  - EX:creator_id
+#creator_label:
+#  - creator_label x
+#license: http://example.org/license
+#subject_type: owl class
+#subject_source: EX:subject_source
+#subject_source_version: subject_source_version x
+#object_type: owl class
+#object_source: EX:object_source
+#object_source_version: object_source_version x
+#predicate_type: owl class
+#mapping_provider: http://example.org/mapping_provider
+#mapping_tool: mapping_tool x
+#mapping_tool_id: EX:mapping_tool_id
+#mapping_tool_version: mapping_tool_version x
+#mapping_date: 2024-01-01
+#publication_date: 2024-01-01
+#subject_match_field:
+#  - EX:subject_match_field
+#object_match_field:
+#  - EX:object_match_field
+#subject_preprocessing:
+#  - EX:subject_preprocessing
+#object_preprocessing:
+#  - EX:object_preprocessing
+#similarity_measure: similarity_measure x
+#curation_rule:
+#  - EX:curation_rule
+#curation_rule_text:
+#  - curation_rule_text x
+#see_also:
+#  - http://example.org/see_also
+#issue_tracker: http://example.org/issue_tracker
+#other: other x
+#comment: comment x
+subject_id	predicate_id	object_id	mapping_justification
+EX:1	skos:exactMatch	EX:2	semapv:LexicalMatching
+==> 133 <==
+#sssom_version: 1.1
+#curie_map:
+#  EX: http://example.org/a/
+#  ORCID: https://orcid.org/
+#mapping_set_id: http://example.org/mapping_set_id
+#mapping_set_version: mapping_set_version x
+#mapping_set_source:
+#  - http://example.org/mapping_set_source
+#mapping_set_title: mapping_set_title x
+#mapping_set_description: mapping_set_description x
+#mapping_set_confidence: 0.512
+#creator_id:
+#  - EX:creator_id
+#  - ORCID:1
+#  - ORCID:2
+#creator_label:
+#  - creator_label x
+#license: http://example.org/license
+#publication_date: 2024-01-01
+#see_also:
+#  - http://example.org/see_also
+#issue_tracker: http://example.org/issue_tracker
+#other: other x
+#comment: comment x
+subject_id	subject_label	predicate_id	object_id	mapping_justification	subject_type	subject_source	subject_source_version	object_type	object_source	object_source_version	predicate_type	mapping_provider	mapping_tool	mapping_tool_id	mapping_tool_version	mapping_date	curation_rule	curation_rule_text	subject_match_field	object_match_field	subject_preprocessing	object_preprocessing	similarity_measure
+EX:1		skos:exactMatch	EX:2	semapv:LexicalMatching	owl class	EX:subject_source	subject_source_version x	owl class	EX:object_source	object_source_version x	owl class	http://example.org/mapping_provider	mapping_tool x	EX:mapping_tool_id	mapping_tool_version x	2024-01-01	EX:curation_rule	curation_rule_text x	EX:subject_match_field	EX:object_match_field	EX:subject_preprocessing	EX:object_preprocessing	similarity_measure x
+EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration												2020-01-01							
+EX:1	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration												2020-01-01							
+EX:2	two	skos:exactMatch	EX:12	semapv:ManualMappingCuration												2020-01-01							
+EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration												2020-01-01							
+==> 134 <==
+#curie_map:
+#  EX: http://example.org/a/
+#mapping_set_id: http://example.org/s
+#license: http://example.org/l
+subject_id	predicate_id	object_id	mapping_justification
+EX:1	skos:exactMatch	EX:2	semapv:LexicalMatching
+==> 135 <==
+#curie_map:
+#  EX: http://example.org/a/
+#mapping_set_id: http://example.org/s
+#mapping_set_version: 2024-01-01
+#mapping_set_title: "a: b"
+#mapping_set_description: "- it's # a \"thing\"\nand more"
+#creator_label:
+#  - a, b
+#  - true
+#  - " lead"
+#  - "x: y"
+#  - ""
+#  - é
+#  - "#c"
+#  - "a #c"
+#  - "{"
+#  - "*a"
+#  - "&b"
+#  - "!c"
+#  - "|"
+#  - ">"
+#  - "%d"
+#  - "@e"
+#  - "`f"
+#  - "'g'"
+#  - "\"h\""
+#  - "-"
+#  - "- i"
+#  - ?j
+#  - "? k"
+#  - :l
+#  - "m:"
+#  - "tail "
+#  - 1e3
+#  - 0x1F
+#  - 12:30
+#  - 2024-01-01
+#  - "a\tb"
+#  - "a\\b"
+#  - =
+#  - <<
+#  - ...
+#  - ---
+#  - no
+#  - NO
+#  - on
+#  - -1
+#  - .5
+#  - a]b
+#  - a}b
+#  - a,b
+#license: http://example.org/l
+#mapping_tool: "[x]"
+#mapping_tool_version: 1.0
+#other: 12
+#comment: yes
+subject_id	predicate_id	object_id	mapping_justification
+EX:1	skos:exactMatch	EX:2	semapv:LexicalMatching
+==> 136 <==
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#subject_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	comment
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		100% of one is ONE
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	100% of two is TWO
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			
+==> 137 <==
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#subject_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	similarity_score
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		0.9
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	0.5
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			
+==> 138 <==
+#sssom_version: 1.1
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#subject_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	predicate_type	mapping_date	confidence	subject_preprocessing
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	owl annotation property	2024-01-02	0.9	
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me		2024-02-02	0.5	semapv:Stemming
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration			2023-01-02	0.25	
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching			2024-01-02	1	
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching			2024-01-02	0.1	
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration			2024-01-02		
