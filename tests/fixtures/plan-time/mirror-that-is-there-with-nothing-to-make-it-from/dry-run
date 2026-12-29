@@ -1,0 +1,23 @@
+exit 0
+make imports/c_import.owl imports/d_import.owl imports/e_import.owl
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+cat d.fetched > mirror/d.owl
+echo made mirror/d.owl >> runs.txt
+cat mirror/d.owl > imports/d_import.owl
+echo made imports/d_import.owl >> runs.txt
+cat e.source > e.fetched
+echo made e.fetched >> runs.txt
+cat e.fetched > mirror/e.owl
+echo made mirror/e.owl >> runs.txt
+cat mirror/e.owl > imports/e_import.owl
+echo made imports/e_import.owl >> runs.txt
+echo "# up to date" >> runs.txt
+make imports/c_import.owl mirror/c.owl
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+echo "# made again" >> runs.txt
+make -B imports/c_import.owl mirror/c.owl
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+cat imports/c_import.owl imports/d_import.owl imports/e_import.owl runs.txt > out.txt

@@ -1,0 +1,8 @@
+-i terms.ofn -s set.sssom.tsv --hasdbxref --no-merge
+-i terms.ofn -s set.sssom.tsv --hasdbxref
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --no-merge
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --no-merge --bridge-iri http://x.org/b.owl
+-i crossed.ofn -s small.sssom.tsv --ruleset tagged.rules --create
+-i importing.ofn -s small.sssom.tsv --ruleset tagged.rules --no-merge
+-i importing.ofn -s small.sssom.tsv --ruleset tagged.rules --no-merge --bridge-format owx
+-i crossed.ofn -s small.sssom.tsv --cross-species NCBITaxon:9606 --no-merge --bridge-iri http://x.org/b.owl

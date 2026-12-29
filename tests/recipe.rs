@@ -5114,18 +5114,19 @@ fn a_build_that_fails_exits_2() {
 /// A target that failed is reported failed by every path that reaches it in the
 /// same run, which goes on past it (`-k`), and is not built again. `broken.obo` is made by the recipe of
 /// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of
-/// `chebi_slim.owl`, so `all` reaches `broken.txt` once as its own prerequisite
-/// and again through `broken.obo`. The second is the same failure, not a pass.
+/// `chebi_slim.owl`, so `all` reaches that recipe once for `broken.txt` and again for
+/// `broken.obo`. The second is the same failure, not a pass.
 #[test]
 fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
     let root = workdir("failed-reached-again");
     let targets = "  - target: broken.txt\n    steps:\n      - op: shell\n        command: echo tried >> tries.txt && exit 3\n\
-                   \x20 - target: broken.obo\n    needs: [broken.txt]\n    made_by: broken.txt\n\
+                   \x20 - target: broken.obo\n    made_by: broken.txt\n\
                    \x20 - target: all\n    needs: [broken.txt, broken.obo]\n";
     let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["-k", "all"]);
     assert!(!ok, "the build succeeded:\n{err}");
     assert!(!err.contains("[PASS] broken.txt"), "a target that failed was reported passed:\n{err}");
-    assert!(err.contains("[FAIL] broken.txt: `broken.txt` failed earlier in this run"), "the second path to the target that failed did not report it:\n{err}");
+    let again = "[FAIL] broken.obo: one run of a recipe makes `broken.obo` with `broken.txt`, and it failed for `broken.txt`";
+    assert!(err.contains(again), "the second path to the recipe that failed did not report it:\n{err}");
     assert_eq!(
         std::fs::read_to_string(root.join("tries.txt")).unwrap_or_default(),
         "tried\n",

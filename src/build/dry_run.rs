@@ -128,8 +128,8 @@ impl Repo<'_> {
         let Some(run) = self.dry_run else { return };
         run.make(&self.dir.join(target));
         run.make(out);
-        for file in self.made_with(target) {
-            run.make(&file);
+        for name in self.made_at_once_with(target).unwrap_or_default() {
+            run.make(&self.dir.join(name));
         }
     }
 
@@ -498,10 +498,10 @@ pub(super) fn say_merged_import(
 /// Print how the modules of `batch`, the patterns whose tables are in one folder, are
 /// made. Those made in the same way are one command's.
 pub(super) fn say_modules(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
-    // A table without a template stops a build before it makes any module.
-    for pattern in batch {
-        std::fs::metadata(repo.dir.join(&pattern.template))
-            .with_context(|| format!("reading DOSDP template {}", pattern.template))?;
+    // A table without a template stops a build before it makes any module. A dry run cannot
+    // tell whether a step ahead of this one would write the template, so it says so and goes on.
+    for pattern in batch.iter().filter(|p| !repo.there(&repo.dir.join(&p.template))) {
+        status!("make: `{}` is not there: a build stops here unless a step before this one writes it", pattern.template);
     }
     let ontology = edit_file(repo).map(|file| repo.named(&file));
     let options = |p: &DosdpPattern| -> Vec<String> {

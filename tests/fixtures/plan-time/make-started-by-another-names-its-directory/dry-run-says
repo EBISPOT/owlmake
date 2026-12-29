@@ -1,0 +1,8 @@
+# `make -n` runs a line that starts a make, and these makes are not told of `-n`: each builds.
+# owlmake's say on standard error what they build, and print none of its lines.
+MAKEFLAGS="" make a.txt
+MAKEFLAGS=k make b.txt V=1
+MAKEFLAGS=s make c.txt
+MAKEFLAGS=" --no-print-directory" make d.txt
+MAKEFLAGS="" MAKELEVEL="" make e.txt
+cat a.txt b.txt c.txt d.txt e.txt > out.txt

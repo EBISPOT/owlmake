@@ -1126,6 +1126,17 @@ pub(crate) fn stand_alone(model: &mut Model) {
     model.made_anew();
 }
 
+/// Have `model`, a document made beside `opened`, name the entities it gives no label by
+/// those that `opened` and what was opened with it give them.
+pub(crate) fn stand_beside(model: &mut Model, opened: &Model) {
+    let mut docs = match opened.banner_docs.is_empty() {
+        true => vec![banner_doc_of(opened, true)],
+        false => opened.banner_docs.clone(),
+    };
+    docs.iter_mut().for_each(|doc| doc.root = false);
+    model.banner_docs = docs;
+}
+
 /// The label a functional write banners each entity with, over every loaded
 /// document. The documents stand in the order [`crate::opened::order`] goes through
 /// them in, and each gives the labels of all it reaches by its imports, itself among

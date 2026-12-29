@@ -1,0 +1,7 @@
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://x.org/importing.ofn>
+Import(<http://x.org/imported.ofn>)
+Declaration(Class(ex:1))
+AnnotationAssertion(rdfs:label ex:1 "one")
+)

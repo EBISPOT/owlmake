@@ -1,0 +1,2 @@
+a.txt [w][-w]
+a.next [w][-w]
