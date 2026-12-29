@@ -1,6 +1,6 @@
-//! What a build holds while a command it started works: the command reads an ontology
-//! into a process of its own, so the machine holds that ontology twice where the build
-//! keeps one that no later step reads.
+//! What a build holds while it reads an ontology, and while a command it started works: the
+//! command reads an ontology into a process of its own, so the machine holds that ontology
+//! twice where the build keeps one that no later step reads.
 #![cfg(target_os = "linux")]
 
 mod scratch;
@@ -130,5 +130,36 @@ fn a_build_lets_go_of_an_ontology_before_a_command_reads_it() {
         too_much.push(format!("twice.txt: {twice} MiB at most, where one of its two lines alone takes {once}"));
     }
     assert!(too_much.is_empty(), "{}", too_much.join("\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Reading an ontology in functional syntax, in which a build hands one on, takes no more
+/// than reading it as RDF/XML.
+#[test]
+fn functional_syntax_is_read_in_the_memory_rdfxml_takes() {
+    let dir = scratch::dir().join("read-in");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("big.ofn"), ontology(CLASSES_READ_TWICE)).unwrap();
+    let om = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_om")).args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["convert", "-i", "big.ofn", "-o", "big.owl"]);
+    std::fs::write(
+        dir.join("Makefile"),
+        "all: ofn.txt owl.txt\n\n%.txt: big.%\n\trobot merge -i $< -o $*.merged.ofn\n\t\
+         grep VmHWM /proc/$$PPID/status > $@\n",
+    )
+    .unwrap();
+    let most = |target: &str| {
+        om(&["make", target]);
+        let said = std::fs::read_to_string(dir.join(target)).unwrap();
+        said.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() / 1024
+    };
+    let (functional, rdfxml) = (most("ofn.txt"), most("owl.txt"));
+    assert!(functional <= rdfxml, "{functional} MiB for functional syntax and {rdfxml} for RDF/XML");
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    assert_eq!(read("ofn.merged.ofn"), read("owl.merged.ofn"));
     let _ = std::fs::remove_dir_all(&dir);
 }
