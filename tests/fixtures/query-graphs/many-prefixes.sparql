@@ -1,0 +1,15 @@
+PREFIX foaf: <http://foaf.org/>
+PREFIX CL: <http://CL.org/>
+PREFIX UBERON: <http://UBERON.org/>
+PREFIX dcterms: <http://dcterms.org/>
+PREFIX ex: <http://ex.org/>
+PREFIX swrl: <http://swrl.org/>
+PREFIX skos: <http://skos.org/>
+PREFIX owl: <http://owl.org/>
+PREFIX cito: <http://cito.org/>
+PREFIX sh: <http://sh.org/>
+PREFIX IAO: <http://IAO.org/>
+PREFIX GO: <http://GO.org/>
+PREFIX sssom: <http://sssom.org/>
+PREFIX dc: <http://dc.org/>
+CONSTRUCT { foaf:a CL:p UBERON:c } WHERE { }

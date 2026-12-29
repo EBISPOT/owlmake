@@ -2598,15 +2598,10 @@ fn signature_true_keeps_seed_annotations_on_logical_axioms() {
     );
 }
 
-/// `--tdb-directory` pointed at a directory that already holds a `dataset.rdf`
-/// leaves that file alone.
-///
-/// owlmake deletes the dataset it materializes when the run ends, so writing over
-/// one it did not create would destroy the caller's file and then remove the
-/// replacement — `--keep-tdb-mappings` would preserve only the replacement, and
-/// the original would be unrecoverable.
+/// `--tdb-directory` pointed at a directory that holds the caller's own files leaves
+/// them alone: what it writes and removes is a file of a name no other program gives.
 #[test]
-fn tdb_directory_does_not_consume_a_dataset_it_did_not_create() {
+fn tdb_directory_leaves_the_caller_s_files_alone() {
     let dir = tmp("tdb-existing");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -2625,26 +2620,22 @@ fn tdb_directory_does_not_consume_a_dataset_it_did_not_create() {
     let q = tmp("tdb.sparql");
     std::fs::write(&q, "SELECT ?s WHERE { ?s ?p ?o } LIMIT 1\n").unwrap();
 
-    let out = bin()
-        .args(["query", "--tdb", "true", "-i"])
-        .arg(&inp)
-        .arg("--tdb-directory")
-        .arg(&dir)
-        .arg("--query")
-        .arg(&q)
-        .arg(tmp("tdb-res.csv"))
-        .output()
-        .unwrap();
-
-    assert!(
-        !out.status.success(),
-        "materializing over an existing dataset must be refused, not silently done"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&dataset).unwrap(),
-        "SENTINEL",
-        "the caller's dataset.rdf was overwritten"
-    );
+    for kept in ["false", "true", "false"] {
+        let out = bin()
+            .args(["query", "--tdb", "true", "--keep-tdb-mappings", kept, "-i"])
+            .arg(&inp)
+            .arg("--tdb-directory")
+            .arg(&dir)
+            .arg("--query")
+            .arg(&q)
+            .arg(tmp("tdb-res.csv"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(&dataset).unwrap(), "SENTINEL", "the caller's file was overwritten");
+        let files = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(files, if kept == "true" { 2 } else { 1 }, "--keep-tdb-mappings {kept}");
+    }
 
     // …and an empty directory is still usable, with the dataset cleaned up after.
     let fresh = tmp("tdb-fresh");
@@ -2661,11 +2652,73 @@ fn tdb_directory_does_not_consume_a_dataset_it_did_not_create() {
         .output()
         .unwrap();
     assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
-    assert!(!fresh.join("dataset.rdf").exists(), "the dataset it created was left behind");
+    assert_eq!(std::fs::read_dir(&fresh).unwrap().count(), 0, "the dataset it created was left behind");
     assert!(fresh.is_dir(), "a directory it did not create was removed");
 
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&fresh);
+}
+
+/// `query --create-tdb true` leaves the ontology in a folder and runs no query, and a
+/// later `query --tdb-directory` with no `--input` reads it from there, and removes the
+/// folder unless it is told to keep it. An `--update` runs no query beside it either.
+/// What is there after each command is what ROBOT 1.9.11 leaves.
+#[test]
+fn query_makes_a_dataset_in_a_folder_and_reads_it_later() {
+    let dir = tmp("tdb-folder");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ontology = "@prefix : <http://x.org/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n<http://x.org/o> a owl:Ontology .\n\
+                    :B a owl:Class ; rdfs:label \"b\" .\n:A a owl:Class ; rdfs:label \"a\" .\n";
+    std::fs::write(dir.join("in.ttl"), ontology).unwrap();
+    let query = "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }";
+    std::fs::write(dir.join("q.rq"), query).unwrap();
+    std::fs::write(dir.join("u.ru"), "INSERT DATA { <http://x.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"new\" }")
+        .unwrap();
+    let there = || {
+        let mut names: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.retain(|name| !["in.ttl", "q.rq", "u.ru"].contains(&name.as_str()));
+        names.sort();
+        names.join(" ")
+    };
+    let rows = "?s\n<http://x.org/B>\n<http://x.org/A>\n";
+    for (line, message, files) in [
+        ("--update u.ru --query q.rq 1.tsv -o u.ofn -i in.ttl", "--update is given, so no query is run: q.rq", "u.ofn"),
+        (
+            "-i in.ttl --create-tdb true --tdb-directory db --select q.rq 2.tsv -o 2.ofn",
+            "--create-tdb true is given, so no query is run: q.rq",
+            "db u.ofn",
+        ),
+        ("--tdb-directory db --keep-tdb-mappings true --query q.rq 3.tsv", "", "3.tsv db u.ofn"),
+        ("--create-tdb true --tdb-directory db", "", "3.tsv db u.ofn"),
+        ("--tdb-directory db --query q.rq 4.tsv", "", "3.tsv 4.tsv u.ofn"),
+        ("-i in.ttl --create-tdb true", "", ".tdb 3.tsv 4.tsv u.ofn"),
+        ("--tdb-directory .tdb --query q.rq 5.tsv", "", "3.tsv 4.tsv 5.tsv u.ofn"),
+        ("-i in.ttl --tdb-directory db --query q.rq 6.tsv", "", "3.tsv 4.tsv 5.tsv 6.tsv u.ofn"),
+    ] {
+        let run = bin().current_dir(&dir).arg("query").args(line.split(' ')).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success() && said.contains(message), "{line}: {said}");
+        assert_eq!(there(), files, "{line}");
+    }
+    for table in ["3.tsv", "4.tsv", "5.tsv", "6.tsv"] {
+        assert_eq!(std::fs::read_to_string(dir.join(table)).unwrap(), rows, "{table}");
+    }
+    assert!(std::fs::read_to_string(dir.join("u.ofn")).unwrap().contains("\"new\""));
+    for (line, message) in [
+        ("--create-tdb true", "Either an --input or existing --tdb-directory is required"),
+        ("--tdb true --query q.rq 7.tsv", "Either an --input or existing --tdb-directory is required"),
+        ("--create-tdb true --tdb-directory db", "requires an existing TDB directory: db holds no dataset"),
+        ("--tdb-directory db --query q.rq 7.tsv", "requires an existing TDB directory: db holds no dataset"),
+    ] {
+        let run = bin().current_dir(&dir).arg("query").args(line.split(' ')).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success() && said.contains(message), "{line}: {said}");
+        assert_eq!(there(), "3.tsv 4.tsv 5.tsv 6.tsv u.ofn", "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Write a two-document import fixture: a root importing `other`, and a catalog
@@ -14578,9 +14631,11 @@ PREFIX o: <http://other.org/>
 /// is. The groups a `HAVING` leaves out count towards the table's size, and
 /// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. A key without a
 /// name is hashed under the one the query numbers it by, and a subquery's groups
-/// come out of a table of their own, wherever the subquery stands. The expected
-/// files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT 1.9.11's,
-/// the same three times over.
+/// come out of a table of their own, wherever the subquery stands. A subquery that
+/// does not group (`plain-subquery…`) is asked for each solution before it, a filter
+/// on what it shows tried inside it, and a `DISTINCT` one gives each solution once. The
+/// expected files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT
+/// 1.9.11's, the same three times over.
 #[test]
 fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
@@ -14615,6 +14670,18 @@ fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
         "subquery-optional",
         "subqueries",
         "over-subquery",
+        "plain-subquery",
+        "plain-subquery-distinct",
+        "plain-subquery-filtered",
+        "plain-subquery-one-of",
+        "plain-subquery-nested",
+        "plain-subquery-hides",
+        "plain-subquery-optional",
+        "plain-subquery-union",
+        "plain-subquery-whole",
+        "plain-subquery-computed",
+        "plain-subquery-over-groups",
+        "plain-subquery-grouped",
     ] {
         let out = tmp(&format!("groups-{name}.tsv"));
         let run = bin()
@@ -14678,6 +14745,66 @@ fn query_lays_out_a_graph_as_rdf_xml_and_as_json_ld() {
                 "{name} as {format}"
             );
         }
+    }
+}
+
+/// A constructed graph is written with the prefixes the query declares, resolved
+/// against its `BASE` and in the order a map of them has: not one in a comment or a
+/// text, and each one whatever words its name or IRI holds. `CONSTRUCT WHERE { … }`
+/// has its pattern for a template. The `.robot.*` files are ROBOT 1.9.11's, the same
+/// three times over.
+#[test]
+fn query_writes_a_graph_with_the_prefixes_the_query_declares() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graphs");
+    for name in ["declared-prefixes", "pattern-for-template", "many-prefixes"] {
+        for format in ["ttl", "xml", "jsonld"] {
+            let out = tmp(&format!("prefixes-{name}.{format}"));
+            let run = bin()
+                .args(["query", "--format", format, "-i"])
+                .arg(fixtures.join("graph.ofn"))
+                .arg("--query")
+                .arg(fixtures.join(format!("{name}.sparql")))
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+            assert_eq!(
+                std::fs::read_to_string(&out).unwrap(),
+                std::fs::read_to_string(fixtures.join(format!("{name}.robot.{format}"))).unwrap(),
+                "{name} as {format}"
+            );
+        }
+    }
+}
+
+/// A language tag is written with the letters the query has. Two spellings of one tag
+/// are two terms: two rows, two groups, two to `DISTINCT` and to `MINUS`. An operator
+/// takes them for one language, and so does a triple pattern, which finds a text of the
+/// ontology, whose tags are in lower case, by any spelling. The `.robot.*` files are
+/// ROBOT 1.9.11's, the same three times over.
+#[test]
+fn query_writes_a_language_tag_as_the_query_spells_it() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-languages");
+    let mut answers: Vec<String> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().to_str().filter(|n| n.contains(".robot.")).map(str::to_owned))
+        .collect();
+    answers.sort();
+    assert_eq!(answers.len(), 14);
+    for answer in answers {
+        let (name, format) = answer.split_once(".robot.").unwrap();
+        let out = tmp(&format!("languages-{name}.{format}"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("languages.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = std::fs::read_to_string(fixtures.join(&answer)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
     }
 }
 
@@ -14745,6 +14872,95 @@ fn arq_writes_a_table_of_solutions() {
             let run = bin().arg("arq").arg("--data").arg(&data).args(results).output().unwrap();
             assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
             assert_eq!(String::from_utf8_lossy(&run.stdout), expected, "{name} {results:?}");
+        }
+    }
+}
+
+/// `om arq` writes an answer in the form `--results` names, and as text where it names
+/// none: a table with every kind of term in it, IRIs with the query's prefixes in the
+/// text form, one without rows, one without columns, and an `ASK`. A language tag is
+/// written as it usually is, in the data and in the query. The `.jena.*` files are Jena
+/// `arq` 6.2.0's.
+#[test]
+fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-results");
+    let mut answers: Vec<String> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().to_str().filter(|n| n.contains(".jena.")).map(str::to_owned))
+        .collect();
+    answers.sort();
+    assert_eq!(answers.len(), 53);
+    let run = |name: &str, results: &[&str]| {
+        let query = fixtures.join(format!("{name}.sparql"));
+        let run = bin().args(["arq", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(query).args(results).output();
+        run.unwrap()
+    };
+    for answer in &answers {
+        let (name, form) = answer.split_once(".jena.").unwrap();
+        let jena = std::fs::read_to_string(fixtures.join(answer)).unwrap();
+        let mut spelled = vec![vec!["--results", form]];
+        match form {
+            "text" => spelled.push(vec![]),
+            "json" => spelled.push(vec!["--results=SRJ"]),
+            _ => {}
+        }
+        for results in spelled {
+            let run = run(name, &results);
+            assert!(run.status.success(), "{answer}: {}", String::from_utf8_lossy(&run.stderr));
+            assert_eq!(String::from_utf8_lossy(&run.stdout), jena, "{answer} {results:?}");
+        }
+    }
+    for (name, results, message) in [
+        ("terms", "table", "Unrecognized output format: table"),
+        ("holds", "table", "Unrecognized output format: table"),
+        ("terms", "ttl", "written as text, csv, tsv, json or xml, and not as ttl"),
+        ("holds", "ttl", "written as text, csv, tsv, json or xml, and not as ttl"),
+        ("holds", "count", "an ASK has no solutions to count"),
+    ] {
+        let run = run(name, &["--results", results]);
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success() && said.contains(message), "{name} {results}: {said}");
+        assert!(run.stdout.is_empty(), "{name} {results} wrote an answer");
+    }
+}
+
+/// The same query over the same files gives the same bytes from `om arq`: a blank node
+/// has no name of its own, and is numbered where the answer first mentions it. Two files
+/// that use one label for a node have two nodes.
+#[test]
+fn arq_names_blank_nodes_alike_on_every_run() {
+    let (one, two) = (tmp("arq-nodes-1.ttl"), tmp("arq-nodes-2.nt"));
+    std::fs::write(
+        &one,
+        "@prefix : <http://x.org/> .\n:a :p [ :r 1 ] , [ :r 2 ] , _:n . _:n :r 3 .\n:b :p [ :r 4 ] , [ :r 5 ] , _:n .\n",
+    )
+    .unwrap();
+    std::fs::write(&two, "<http://x.org/c> <http://x.org/p> _:n .\n").unwrap();
+    let prefix = "PREFIX : <http://x.org/>";
+    let sorted = "?s\t?x\n<http://x.org/a>\t_:b0\n<http://x.org/a>\t_:b1\n<http://x.org/a>\t_:b2\n\
+                  <http://x.org/b>\t_:b2\n<http://x.org/b>\t_:b3\n<http://x.org/b>\t_:b4\n<http://x.org/c>\t_:b5\n";
+    for (query, want) in [
+        ("SELECT ?s ?x WHERE { ?s :p ?x } ORDER BY ?s ?x", Some(sorted)),
+        ("SELECT ?x WHERE { ?s :p ?x }", None),
+        ("SELECT ?x (COUNT(?s) AS ?n) WHERE { ?s :p ?x } GROUP BY ?x", None),
+        ("SELECT DISTINCT ?x WHERE { ?s :p ?x . ?x :r ?n }", None),
+        ("CONSTRUCT { ?s :made [ :from ?x ; :as _:t ] } WHERE { ?s :p ?x }", None),
+        ("CONSTRUCT { ?x :of ?s } WHERE { ?s :p ?x }", None),
+    ] {
+        let run = || {
+            let query = format!("{prefix} {query}");
+            let run = bin().args(["arq", "--results=tsv", "--data"]).arg(&one).arg("--data").arg(&two).args(["-e", &query]).output();
+            let run = run.unwrap();
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+            String::from_utf8(run.stdout).unwrap()
+        };
+        let first = run();
+        assert!(first.contains("_:b0") && !first.contains("genid"), "{query}:\n{first}");
+        if let Some(want) = want {
+            assert_eq!(first, want, "{query}");
+        }
+        for i in 1..5 {
+            assert_eq!(run(), first, "{query}, run {i}");
         }
     }
 }
@@ -14841,8 +15057,10 @@ fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
 /// is whole or not and with every digit it has, a quotient that does not end to 24
 /// digits, a double with an exponent, and a float with a fraction. What is cast from
 /// text keeps its spelling, what is handed on keeps the one it has, a sum of one
-/// number among it, and a part of a date is as the date has it. As ROBOT 1.9.11
-/// answers each query over `numbers.ttl`.
+/// number among it, and a part of a date is as the date has it. A sign right ahead of
+/// a number is part of it, operators of one kind are worked out from the left, and
+/// `SUBSTR` counts places before the first character. As ROBOT 1.9.11 answers each
+/// query over `numbers.ttl`.
 #[test]
 fn a_computed_number_is_written_with_its_fraction_and_exponent() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/computed-numbers");
@@ -14851,7 +15069,7 @@ fn a_computed_number_is_written_with_its_fraction_and_exponent() {
         .filter_map(|entry| entry.unwrap().file_name().to_str()?.strip_suffix(".sparql").map(str::to_owned))
         .collect();
     queries.sort();
-    assert_eq!(queries.len(), 29);
+    assert_eq!(queries.len(), 32);
     let mut wrong = Vec::new();
     for name in queries {
         let ext = if name == "constructed" { "ttl" } else { "tsv" };
@@ -14926,7 +15144,7 @@ fn arq_keeps_the_spelling_of_a_number_and_matches_the_term() {
         ("?s :s ?v VALUES ?v { 1 001 }", "\"1\"\n"),
     ] {
         let query = format!("PREFIX : <http://example.org/> SELECT (STR(?v) AS ?text) WHERE {{ {pattern} }} ORDER BY ?text");
-        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &query]).output().unwrap();
+        let run = bin().args(["arq", "--results=tsv", "--data"]).arg(&data).args(["-e", &query]).output().unwrap();
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?text\n{want}"), "{pattern}");
     }
@@ -17795,7 +18013,7 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
     }
 
     // arq
-    let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
+    let run = bin().args(["arq", "--results=tsv", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?c\t?r\n{rows}"));
     for (filter, replaced) in [(r#"REGEX(?l, "a m o", "x")"#, "?l"), ("true", r#"REPLACE(?l, "a m o", "-", "x")"#)] {
@@ -17814,7 +18032,7 @@ fn arq_reads_a_replacement_group_by_group() {
     std::fs::write(&data, "<http://example.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"amount of X in Y\" .\n")
         .unwrap();
     let run = bin()
-        .args(["arq", "--data"])
+        .args(["arq", "--results", "tsv", "--data"])
         .arg(&data)
         .args([
             "-e",
@@ -19484,4 +19702,82 @@ fn measure_refuses_an_iri_that_is_no_pattern() {
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && said.contains("<http://example.org/a(b>"), "{said}");
     assert!(measure("extended").status.success());
+}
+
+/// `sssom:inject` reads the axioms of a ruleset as the Manchester syntax has them:
+/// every kind of axiom, whatever letters its keywords are in, of the entities the
+/// ontology has, the ruleset declares and a mapping relates, with the annotations and
+/// the text the rule gives. tests/fixtures/plugin-axioms is what the plugins of ODK's
+/// ROBOT 1.9.11 write (`scripts/gen_plugin_axioms_fixture.sh`).
+#[test]
+fn a_ruleset_creates_every_kind_of_axiom() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugin-axioms");
+    let (rules, written) = (fixture.join("axioms.rules"), tmp("plugin-axioms.ofn"));
+    let inject = |rules: &std::path::Path| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_om"))
+            .args(["sssom:inject", "-i"])
+            .arg(fixture.join("terms.ofn"))
+            .arg("--sssom")
+            .arg(fixture.join("terms.sssom.tsv"))
+            .arg("--ruleset")
+            .arg(rules)
+            .arg("-o")
+            .arg(&written)
+            .output()
+            .unwrap()
+    };
+    let out = inject(&rules);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let expected = std::fs::read_to_string(fixture.join("axioms.out.ofn")).unwrap();
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), expected);
+
+    // One it cannot read is refused by the text of the axiom, never left out.
+    let prefixes: String =
+        std::fs::read_to_string(&rules).unwrap().lines().filter(|l| l.starts_with("prefix")).map(|l| format!("{l}\n")).collect();
+    let mut refused = std::fs::read_to_string(fixture.join("refused.txt")).unwrap();
+    refused.push_str("EX:part_of SubPropertyOf: EX:q EX:q\n");
+    for axiom in refused.lines() {
+        let rules = tmp("plugin-axioms-refused.rules");
+        std::fs::write(&rules, format!("{prefixes}predicate==* -> create_axiom(\"{axiom}\");\n")).unwrap();
+        let out = inject(&rules);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success() && said.contains("Error: axiom `"), "{axiom}: {said}");
+    }
+    let rules = tmp("plugin-axioms-argument.rules");
+    std::fs::write(&rules, format!("{prefixes}predicate==* -> create_axiom(\"EX:1 SubClassOf: EX:2\", \"EX:3\");\n")).unwrap();
+    let said = inject(&rules);
+    assert!(!said.status.success() && String::from_utf8_lossy(&said.stderr).contains("unsupported SSSOM/T action"));
+}
+
+/// `subset --query` names an entity by its label, in quotes of either kind or in none,
+/// or by a CURIE; a query that is a class has that class in its result; and a subset
+/// holds what its classes refer to only under `--fill-gaps true`. The answers are those
+/// of `odk:subset` in ODK's ROBOT 1.9.11, which refuses the three lines that have none
+/// (`scripts/gen_plugin_axioms_fixture.sh`).
+#[test]
+fn subset_answers_a_query_by_the_names_it_has() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugin-axioms");
+    let options = std::fs::read_to_string(fixture.join("subsets.txt")).unwrap();
+    let mut answered = 0;
+    for (line, options) in options.lines().enumerate().map(|(i, l)| (i + 1, l)) {
+        let written = tmp(&format!("plugin-subset-{line}.ofn"));
+        let command = format!("\"$OM\" odk:subset -i terms.ofn {options} -o \"$OUT\"");
+        let out = std::process::Command::new("bash")
+            .args(["-c", &command])
+            .env("OM", env!("CARGO_BIN_EXE_om"))
+            .env("OUT", &written)
+            .current_dir(&fixture)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        match std::fs::read_to_string(fixture.join(format!("subsets/{line}.ofn"))) {
+            Ok(expected) => {
+                assert!(out.status.success(), "{options}: {said}");
+                assert_eq!(std::fs::read_to_string(&written).unwrap(), expected, "{options}");
+                answered += 1;
+            }
+            Err(_) => assert!(!out.status.success() && said.contains("Error: subset --query"), "{options}: {said}"),
+        }
+    }
+    assert_eq!(answered, 12);
 }

@@ -1,0 +1,5 @@
+PREFIX x: <http://x.org/> PREFIX xx: <http://x.org/> PREFIX y: <http://y.org/q> PREFIX sub: <http://x.org/sub/>
+SELECT ?a ?b ?c ?d ?e ?f WHERE { VALUES (?a ?b ?c ?d ?e ?f) {
+  (<http://y.org/q> <http://y.org/qq> <http://x.org/sub/z> <http://x.org/1a> <http://x.org/a.b.> <http://x.org/>)
+  (x: <http://y.org/q/r> <http://x.org/sub/> <http://x.org/-a> <http://x.org/a%20b> "t"^^<http://x.org/sub/t>)
+} }

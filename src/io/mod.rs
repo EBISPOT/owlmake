@@ -248,7 +248,7 @@ pub fn is_gzipped_path(path: &Path) -> bool {
 /// 100 MB, so a large import module is committed gzipped: EFO's untrimmed OBA
 /// module is 106 MB as RDF/XML and 2 MB gzipped, and the OWL API (Protégé,
 /// ROBOT) resolves a catalog entry to a `.gz` module transparently.
-fn read_ontology_bytes(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_ontology_bytes(path: &Path) -> Result<Vec<u8>> {
     let raw = std::fs::read(path).with_context(|| format!("opening {}", path.display()))?;
     if !(is_gzipped_path(path) || raw.starts_with(&[0x1f, 0x8b])) {
         return Ok(raw);

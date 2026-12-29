@@ -1,0 +1,14 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns="http://x.org/"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+  <owl:Class rdf:about="http://example.org/B">
+    <rdfs:label>b
+two	tab</rdfs:label>
+    <rdfs:label xml:lang="fr">le b</rdfs:label>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/A">
+    <rdfs:label>a &amp; &lt;b&gt; "q" 'x'</rdfs:label>
+  </owl:Class>
+</rdf:RDF>

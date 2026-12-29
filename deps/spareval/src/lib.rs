@@ -450,6 +450,15 @@ impl QueryEvaluator {
                 Some
             }
 
+            fn build_is_same_term(&mut self) -> impl Fn(&Term, &Term) -> Option<bool> + 'a {
+                |a, b| {
+                    Some(
+                        ExpressionTerm::from(a.clone())
+                            .is_same_term(&ExpressionTerm::from(b.clone())),
+                    )
+                }
+            }
+
             fn now(&mut self) -> DateTime {
                 *self.now.get_or_insert_with(DateTime::now)
             }

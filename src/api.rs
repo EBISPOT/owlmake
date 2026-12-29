@@ -468,6 +468,49 @@ fn insert_local(
     }
 }
 
+/// The class expression a DL query is, in the Manchester syntax.
+///
+/// A name is read in the first of these ways that gives an entity of the ontology: a
+/// full IRI, bare or in angle brackets; an `rdfs:label`; a CURIE by a prefix of the
+/// command line's, by one of the ontology's, or by the convention of the OBO namespaces;
+/// the last part of a declared entity's IRI; and a name of the default namespace. So
+/// `part_of some Brain`, `Cell`, `:Brain` and full IRIs all work. A name that gives none
+/// is refused.
+pub(crate) fn dl_expression(
+    model: &Model,
+    expression: &str,
+) -> Result<horned_owl::model::ClassExpression<crate::model::Str>> {
+    let (labels, locals) = dl_name_indices(model);
+    let mut known: std::collections::HashSet<String> =
+        ["Thing", "Nothing", "topObjectProperty", "bottomObjectProperty"].map(|n| format!("http://www.w3.org/2002/07/owl#{n}")).into();
+    for ac in model.ont.iter() {
+        known.extend(crate::sig::signature(&ac.component));
+    }
+    let prefixes = &model.prefixes;
+    let resolver = |tok: &str| -> Option<String> {
+        let t = tok.trim();
+        if t.is_empty() {
+            return None;
+        }
+        let is_iri = |t: &str| ["http://", "https://", "urn:"].iter().any(|scheme| t.starts_with(scheme));
+        let curie = t.contains(':') && !t.contains(' ');
+        let read = [
+            is_iri(t).then(|| t.to_string()),
+            labels.get(t).cloned(),
+            curie.then(|| model.context.iri(t)).flatten(),
+            curie.then(|| prefixes.expand_curie_string(t).ok()).flatten(),
+            curie.then(|| crate::io::obo::expand_id(t)),
+            locals.get(t).cloned(),
+            prefixes.expand_curie_string(&format!(":{t}")).ok(),
+            matches!(t, "Thing" | "Nothing").then(|| format!("http://www.w3.org/2002/07/owl#{t}")),
+        ];
+        read.into_iter().flatten().find(|iri| known.contains(iri))
+    };
+    crate::io::manchester_parse::parse_class_expression(&model.build, expression, &resolver).map_err(|e| {
+        Error::Other(anyhow::anyhow!("could not parse Manchester class expression '{expression}': {e}"))
+    })
+}
+
 /// A **DL query**: parse a Manchester-syntax class `expression`, then use the
 /// reasoner to return the entities related to it. The expression is asserted
 /// equivalent to a fresh class, the ontology is classified, and that class's
@@ -490,52 +533,7 @@ pub fn dl_query(model: &Model, expression: &str, kind: &str, reasoner: &str) -> 
     let kind: DlQueryKind = kind.parse()?;
     check_reasoner(reasoner)?;
     let mut clone = model.clone();
-    // Resolve Manchester names in order of preference: a full IRI (bare or in
-    // angle brackets), then an exact rdfs:label, then a CURIE, then a declared
-    // entity's local name, then the default namespace. So `part_of some Brain`,
-    // `Cell`, `:Brain` and full IRIs all work.
-    let (labels, locals) = dl_name_indices(&clone);
-    let prefixes = crate::model::clone_prefixes(&clone.prefixes);
-    let resolver = move |tok: &str| -> Option<String> {
-        let t = tok.trim();
-        if t.is_empty() {
-            return None;
-        }
-        let inner = t.strip_prefix('<').and_then(|x| x.strip_suffix('>')).unwrap_or(t);
-        if inner.starts_with("http://") || inner.starts_with("https://") || inner.starts_with("urn:") {
-            return Some(inner.to_string());
-        }
-        if let Some(iri) = labels.get(t) {
-            return Some(iri.clone());
-        }
-        if t.contains(':') {
-            if let Ok(e) = prefixes.expand_curie_string(t) {
-                return Some(e);
-            }
-        }
-        if let Some(iri) = locals.get(t) {
-            return Some(iri.clone());
-        }
-        if let Ok(e) = prefixes.expand_curie_string(&format!(":{t}")) {
-            return Some(e);
-        }
-        // OBO PURL convention for a `PREFIX:LOCAL` CURIE whose prefix the ontology
-        // does not declare (e.g. a `UBERON:…` query against a subset whose header
-        // dropped the prefix): `PREFIX:LOCAL` → `…/obo/PREFIX_LOCAL`.
-        if t.contains(':') && !t.contains(' ') {
-            let iri = crate::io::obo::expand_id(t);
-            if iri != t {
-                return Some(iri);
-            }
-        }
-        None
-    };
-    let ce = crate::io::manchester_parse::parse_class_expression(&clone.build, expression, &resolver)
-        .map_err(|e| {
-            Error::Other(anyhow::anyhow!(
-                "could not parse Manchester class expression '{expression}': {e}"
-            ))
-        })?;
+    let ce = dl_expression(model, expression)?;
     let q = clone.build.class(DL_QUERY_IRI);
     clone.ont.insert(Component::DeclareClass(DeclareClass(q.clone())));
     clone.ont.insert(Component::EquivalentClasses(EquivalentClasses(vec![

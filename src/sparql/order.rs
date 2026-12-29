@@ -16,8 +16,10 @@
 //! variables each part finds bound ([`Plan`]). Last, the query is evaluated with
 //! every variable shown, and the plan places each solution.
 //!
-//! A subquery is answered on its own first, and stands in the pattern as a table of
-//! its rows, in its own order.
+//! A subquery is asked for each solution of what stands before it, and is read as a
+//! part of the pattern, the variables it does not show under names of their own
+//! ([`scope`]). One that groups, or that has an `OFFSET` or a `LIMIT`, is answered on
+//! its own first, and stands in the pattern as a table of its rows, in its own order.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -32,8 +34,8 @@ use spargebra::term::{GroundTerm, NamedNodePattern, TermPattern, TriplePattern};
 
 use super::jena_order as jo;
 use super::{
-    any_part, groups, modifiers_of, own_group, selects_all, term_to_string, term_to_tsv, Bound, OrderObject,
-    PreparedQuery, QueryTable, Queryable, BLANK,
+    any_part, groups, modifiers_of, own_group, scope, selects_all, subqueries_select_all, term_to_string, term_to_tsv,
+    Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -62,7 +64,8 @@ impl<'a> Asked<'a> {
 
     /// Whether the query's text has the variable, and it is not one the parser made.
     pub fn writes(&self, v: &Variable) -> bool {
-        ['?', '$'].iter().any(|mark| self.sparql.contains(&format!("{mark}{}", v.as_str())))
+        let name = scope::as_written(v.as_str());
+        ['?', '$'].iter().any(|mark| self.sparql.contains(&format!("{mark}{name}")))
     }
 
     /// The name a variable goes by in the whole query: one that a subquery does not
@@ -70,7 +73,7 @@ impl<'a> Asked<'a> {
     /// each subquery it is hidden in.
     pub fn scoped(&self, name: String) -> String {
         let visible = self.shown.iter().take_while(|shown| shown.contains(&name)).count();
-        "/".repeat(self.shown.len() - visible) + &name
+        "/".repeat(self.shown.len() - visible) + scope::as_written(&name)
     }
 }
 
@@ -281,11 +284,20 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
             let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
             let mut place = Vec::new();
             places.of(&select.plan, &solution, &mut place);
-            found.push((place, select.columns.iter().map(|c| solution.get(c.as_str()).cloned()).collect()));
+            let columns = select.columns.iter().chain(&select.others);
+            found.push((place, columns.map(|c| solution.get(c.as_str()).cloned()).collect()));
         }
         Ok(())
     })?;
     found.sort_by(|a, b| a.0.cmp(&b.0));
+    // A `DISTINCT` subquery gives one solution for all that differ in what it hides
+    // alone.
+    for told_by in &select.told_by {
+        let mut seen: std::collections::HashSet<Vec<Option<Term>>> = Default::default();
+        found.retain(|(_, row)| seen.insert(told_by.iter().map(|&at| row[at].clone()).collect()));
+    }
+    let own = select.columns.len();
+    found.iter_mut().for_each(|(_, row)| row.truncate(own));
     if select.distinct {
         let mut seen: std::collections::HashSet<Vec<Option<Term>>> = Default::default();
         found.retain(|(_, row)| seen.insert(row.clone()));
@@ -302,6 +314,10 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
 /// A query [`rows`] can order.
 struct Select {
     columns: Vec<String>,
+    /// The other variables a solution is told from another by, and the columns, these
+    /// after the query's own, that tell it for each `DISTINCT` subquery.
+    others: Vec<String>,
+    told_by: Vec<Vec<usize>>,
     distinct: bool,
     offset: usize,
     limit: Option<usize>,
@@ -323,12 +339,25 @@ impl Select {
         let GraphPattern::Project { inner, variables } = pattern else { return None };
         let columns: Vec<String> = variables.iter().map(|v| v.as_str().to_string()).collect();
         let subquery = matches!(*inner, GraphPattern::Project { .. } | GraphPattern::Distinct { .. } | GraphPattern::Slice { .. });
-        let mut reader = Reader { asked, variables, marks: 0, in_graph: false, outermost: asked.whole && subquery };
+        let mut reader = Reader {
+            asked,
+            variables,
+            marks: 0,
+            in_graph: false,
+            outermost: asked.whole && subquery,
+            shown: asked.shown.clone(),
+            subqueries: 0,
+            distinct: Vec::new(),
+        };
         let (inner, op) = reader.read(*inner)?;
         let op = merge_blocks(place_equalities(place_filters(join_strategy(split_disjunctions(op)?))));
         let plan = plan(&op, &mut Bindings::default())?;
+        let every: Vec<String> = reader.variables.iter().map(|v| v.as_str().to_string()).collect();
+        let others = if reader.distinct.is_empty() { Vec::new() } else { every[columns.len()..].to_vec() };
+        let tells = |hides: &Vars| (0..every.len()).filter(|&at| !hides.contains(&every[at])).collect();
+        let told_by = reader.distinct.iter().map(tells).collect();
         let every_variable = GraphPattern::Project { inner: Box::new(inner), variables: reader.variables };
-        Some((Select { columns, distinct, offset, limit, plan }, every_variable))
+        Some((Select { columns, others, told_by, distinct, offset, limit, plan }, every_variable))
     }
 }
 
@@ -351,8 +380,11 @@ enum Op {
     Path(Node, PropertyPathExpression, Node),
     /// The rows of a `VALUES`, the row numbered by a variable.
     Table(Vars, String),
-    /// The rows of a subquery, in its order.
+    /// The rows of a subquery that is answered on its own, in its order.
     Subquery(Subquery),
+    /// A subquery that is asked for each solution before it, by the variables it
+    /// shows. Two solutions that differ in others alone are one where the last is set.
+    Shown(Vars, Box<Op>, bool),
     /// Each part asked once for every solution of those before it.
     Sequence(Vec<Op>),
     /// Both sides asked on their own and joined.
@@ -390,8 +422,6 @@ struct Subquery {
     /// Whether it is asked on its own wherever it stands: its rows come out of its
     /// `SELECT` expressions, its table of groups, its `OFFSET` or its `LIMIT`.
     alone: bool,
-    /// Whether a filter outside goes inside it, and decides the order there.
-    open: bool,
     /// Whether it has a `MINUS`.
     minus: bool,
 }
@@ -464,6 +494,12 @@ struct Reader<'a> {
     /// Whether the pattern is a subquery that a `SELECT *` has nothing beside. The
     /// projection is then the subquery's own, which hides no variable.
     outermost: bool,
+    /// The variables shown by each subquery around the pattern, the innermost first.
+    shown: Vec<Vars>,
+    /// How many subqueries have been read as parts of the pattern.
+    subqueries: usize,
+    /// The variables each `DISTINCT` one of them hides, the inner ones first.
+    distinct: Vec<Vars>,
 }
 
 impl Reader<'_> {
@@ -536,7 +572,13 @@ impl Reader<'_> {
                 (GraphPattern::LeftJoin { left: Box::new(left), right: Box::new(right), expression }, op)
             }
             GraphPattern::Minus { left, right } => {
-                let mut own = Reader { variables: Vec::new(), marks: 0, ..*self };
+                let mut own = Reader {
+                    variables: Vec::new(),
+                    marks: 0,
+                    shown: self.shown.clone(),
+                    distinct: Vec::new(),
+                    ..*self
+                };
                 let ((left, l), (_, r)) = (self.read(*left)?, own.read((*right).clone())?);
                 (GraphPattern::Minus { left: Box::new(left), right }, Op::Minus(Box::new(l), Box::new(r)))
             }
@@ -595,12 +637,62 @@ impl Reader<'_> {
         })
     }
 
-    /// A subquery, answered on its own. `None` where it has no order, where one of
-    /// its rows holds a blank node or leaves a variable unbound, neither of which a
-    /// table joins as the subquery does, and in a `GRAPH`, whose graph it is asked of.
+    /// A subquery, as a part of the pattern where it is asked for each solution of
+    /// what stands before it, and answered on its own otherwise.
     fn subquery(&mut self, pattern: GraphPattern) -> Option<(GraphPattern, Op)> {
         let modifiers = modifiers_of(&pattern);
-        if self.in_graph || modifiers.sorts {
+        if modifiers.sorts {
+            return None;
+        }
+        let sliced = modifiers.offset > 0 || modifiers.limit.is_some();
+        let mut read = pattern;
+        if !modifiers.groups && !sliced {
+            let distinct = matches!(read, GraphPattern::Distinct { .. });
+            if let GraphPattern::Distinct { inner } = read {
+                read = *inner;
+            }
+            let GraphPattern::Project { inner, variables } = read else { return None };
+            return self.shown(*inner, variables, distinct);
+        }
+        self.answered(read, &modifiers)
+    }
+
+    /// The subquery that shows `variables` of `inner`, read as a part of the pattern.
+    fn shown(&mut self, inner: GraphPattern, variables: Vec<Variable>, distinct: bool) -> Option<(GraphPattern, Op)> {
+        let vars: Vars = variables.iter().map(|v| v.as_str().to_string()).collect();
+        let first = self.variables.len();
+        let mut hides_none = true;
+        inner.on_in_scope_variable(|v| hides_none &= vars.contains(v.as_str()));
+        // A `SELECT *` is no more than its pattern. The parser writes one as a `SELECT`
+        // of every variable, as which it cannot be told from one that names them all in
+        // a query that has both.
+        let whole = hides_none && subqueries_select_all(self.asked.sparql)?;
+        let read = if std::mem::take(&mut self.outermost) || whole {
+            self.read(inner)
+        } else {
+            self.shown.insert(0, vars.clone());
+            self.subqueries += 1;
+            let (depth, number) = (self.shown.len(), self.subqueries);
+            let read = self.read(scope::renamed(inner, &|name| {
+                if vars.contains(name) { name.to_string() } else { scope::hidden(name, depth, number) }
+            }));
+            self.shown.remove(0);
+            read
+        };
+        let (inner, op) = read?;
+        vars.iter().for_each(|v| self.show(v));
+        if distinct {
+            let own = self.variables[first..].iter().map(|v| v.as_str().to_string());
+            self.distinct.push(own.filter(|v| !vars.contains(v)).collect());
+        }
+        Some((inner, if whole && !distinct { op } else { Op::Shown(vars, Box::new(op), distinct) }))
+    }
+
+    /// A subquery answered on its own. `None` where it has no order, where one of
+    /// its rows holds a blank node or leaves a variable unbound, neither of which a
+    /// table joins as the subquery does, and in a `GRAPH`, whose graph it is asked of.
+    fn answered(&mut self, pattern: GraphPattern, modifiers: &SolutionModifiers) -> Option<(GraphPattern, Op)> {
+        if self.in_graph {
             return None;
         }
         let minus = any_part(&pattern, &|p| matches!(p, GraphPattern::Minus { .. }));
@@ -617,11 +709,11 @@ impl Reader<'_> {
         let mut shown = Vec::new();
         if !std::mem::take(&mut self.outermost) {
             shown.push(vars.clone());
-            shown.extend(self.asked.shown.iter().cloned());
+            shown.extend(self.shown.iter().cloned());
         }
         let asked = Asked { q: self.asked.q, sparql: self.asked.sparql, pattern, shown, whole: false };
         let Ordered { columns, rows } = if modifiers.groups {
-            let (rows, in_order) = groups::answer(&asked, &modifiers, true).ok()?;
+            let (rows, in_order) = groups::answer(&asked, modifiers, true).ok()?;
             in_order.then_some(rows)?
         } else {
             ordered(&asked, asked.pattern.clone()).ok()??
@@ -637,8 +729,7 @@ impl Reader<'_> {
         vars.iter().for_each(|v| self.show(v));
         let mark = self.mark();
         let variables = columns.iter().chain([&mark]).map(Variable::new_unchecked).collect();
-        let open = keys.is_none() && !sliced;
-        Some((GraphPattern::Values { variables, bindings }, Op::Subquery(Subquery { vars, mark, keys, alone, open, minus })))
+        Some((GraphPattern::Values { variables, bindings }, Op::Subquery(Subquery { vars, mark, keys, alone, minus })))
     }
 
     /// A blank node of a pattern stands for any node, as a variable does.
@@ -869,6 +960,18 @@ impl Usage {
         }
     }
 
+    /// These with the names variables go by where parts of a pattern are compared.
+    fn in_scope(self) -> Usage {
+        let named = |vars: Vars| vars.iter().map(|v| scope::in_scope(v)).collect();
+        Usage {
+            fixed: named(self.fixed),
+            optional: named(self.optional),
+            filter: named(self.filter),
+            filter_only: named(self.filter_only),
+            assign: named(self.assign),
+        }
+    }
+
     fn visible(&self) -> Vars {
         self.fixed.union(&self.optional).cloned().collect()
     }
@@ -923,6 +1026,12 @@ impl Usage {
                 u.fixed.insert(v.clone());
                 u.assign.extend(from.iter().cloned());
             }
+            Op::Shown(vars, inner, _) => {
+                u = Usage::of(inner);
+                for set in [&mut u.fixed, &mut u.optional, &mut u.filter, &mut u.filter_only, &mut u.assign] {
+                    set.retain(|v| vars.contains(v));
+                }
+            }
             Op::Minus(a, b) => {
                 u = Usage::of(a);
                 let right = Usage::of(b);
@@ -965,6 +1074,7 @@ fn map(op: Op, f: &mut impl FnMut(Op) -> Op) -> Op {
         Op::Minus(a, b) => Op::Minus(each(a), each(b)),
         Op::Assign(v, inner) => Op::Assign(v, each(inner)),
         Op::Graph(name, inner) => Op::Graph(name, each(inner)),
+        Op::Shown(vars, inner, distinct) => Op::Shown(vars, each(inner), distinct),
         leaf @ (Op::Unit | Op::Block(_) | Op::Path(..) | Op::Table(..) | Op::Subquery(_)) => leaf,
     }
 }
@@ -1005,6 +1115,7 @@ fn takes_a_node(op: &Op, v: &str) -> bool {
                 safe(a, v) && safe(b, v) && Usage::of(a).visible().contains(v)
             }
             Op::Filter(_, inner) => safe(inner, v),
+            Op::Shown(vars, inner, _) => !vars.contains(v) && safe(inner, v),
             Op::OneOf(..) | Op::Assign(..) | Op::Graph(..) => false,
         }
     }
@@ -1064,16 +1175,26 @@ fn join_strategy(op: Op) -> Op {
                 has_minus(a) || has_minus(b)
             }
             Op::OneOf(_, parts) => parts.iter().any(|(_, p)| has_minus(p)),
-            Op::Filter(_, inner) | Op::Extend(inner, ..) | Op::Assign(_, inner) | Op::Graph(_, inner) => {
-                has_minus(inner)
-            }
+            Op::Filter(_, inner)
+            | Op::Extend(inner, ..)
+            | Op::Assign(_, inner)
+            | Op::Graph(_, inner)
+            | Op::Shown(_, inner, _) => has_minus(inner),
+        }
+    }
+    /// The pattern of a subquery, which is what is asked for each solution.
+    fn within(op: &Op) -> &Op {
+        match op {
+            Op::Shown(_, inner, _) | Op::Graph(_, inner) => within(inner),
+            op => op,
         }
     }
     fn linear(a: &Op, b: &Op) -> bool {
+        let (a, b) = (within(a), within(b));
         if has_minus(a) || has_minus(b) || matches!(b, Op::Extend(..) | Op::Subquery(Subquery { alone: true, .. })) {
             return false;
         }
-        let (a, b) = (Usage::of(a), Usage::of(b));
+        let (a, b) = (Usage::of(a).in_scope(), Usage::of(b).in_scope());
         let own = |vars: &Vars| vars.difference(&b.fixed).cloned().collect::<Vars>();
         let given = a.visible();
         b.filter_only.is_disjoint(&given)
@@ -1093,7 +1214,7 @@ fn join_strategy(op: Op) -> Op {
             let (left, right) = (Usage::of(&a).visible(), Usage::of(&b));
             let own = right.assign.difference(&right.fixed).next().is_none();
             // A subquery is always asked on its own there.
-            if !matches!(*b, Op::Subquery(_))
+            if !matches!(*b, Op::Subquery(_) | Op::Shown(..))
                 && right.filter_only.is_empty()
                 && right.optional.is_disjoint(&left)
                 && right.filter.is_disjoint(&left)
@@ -1236,6 +1357,11 @@ fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
         Op::Table(vars, mark) => {
             let op = wrap(&mut tests, &vars.clone(), Some(Op::Table(vars, mark))).unwrap_or(Op::Unit);
             (op, tests)
+        }
+        Op::Shown(vars, inner, distinct) => {
+            let (inside, outside) = tests.into_iter().partition(|t| t.vars.is_subset(&vars));
+            let (inner, left) = place(inside, *inner);
+            (Op::Shown(vars, Box::new(filtered(left, inner)), distinct), outside)
         }
         Op::Subquery(subquery) => {
             let vars = subquery.vars.clone();
@@ -1468,13 +1594,14 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
             *bound = Bindings::after(after);
             Plan::OneOf(v.clone(), plans)
         }
-        Op::Filter(_, inner) if matches!(**inner, Op::Subquery(Subquery { open: true, .. })) => return None,
         Op::Filter(_, inner) => plan(inner, bound)?,
         Op::Extend(inner, v, _) | Op::Assign(v, inner) => {
             let inner = plan(inner, bound)?;
             bound.fixed.insert(v.clone());
             inner
         }
+        // What is asked for a solution comes after it, a table's rows too.
+        Op::Shown(_, inner, _) => Plan::Each(vec![plan(inner, bound)?]),
         Op::Minus(a, _) => plan(a, bound)?,
         Op::Graph(name, inner) => {
             if let Name::Var(v) = name {

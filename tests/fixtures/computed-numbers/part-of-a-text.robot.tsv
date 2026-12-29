@@ -1,0 +1,6 @@
+?s	?a	?b	?c	?d	?e	?f	?g	?h	?i	?j	?k	?l	?m	?n	?o	?p	?q	?r
+"abcdef"	"abcde"	"abcd"	"ab"	"cdef"	"cd"	"bc"	"bcdef"	"bc"	""	""	"abcdef"	""	""		"bcdef"		""	""
+"a😀bcd"	"a😀bc"	"a😀b"	"a😀"	"bcd"	"bc"	"😀b"	"😀bcd"	"😀b"	""	""	"a😀bcd"	""	""		"😀bcd"		""	""
+"abc"@en	"ab"@en	"a"@en	"ab"@en	"c"@en	"c"@en	"bc"@en	"bc"@en	"bc"@en	""@en	""@en	"abc"@en	""@en	""@en		"bc"@en		""@en	""@en
+""	""	""	""	""	""	""	""	""	""	""	""	""	""		""		""	""
+12345																		

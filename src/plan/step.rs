@@ -363,8 +363,8 @@ pub enum Op {
         no_expand_term_files: Vec<String>,
     },
     /// `subset` (recipes spell it `odk:subset`) — extract an `oboInOwl:inSubset`
-    /// slice (optionally bridging the hierarchy across dropped classes), in either
-    /// of its two modes. `subset` alone is inSubset mode; `queries`/`terms`/
+    /// slice (optionally with the classes it refers to), in either of its two
+    /// modes. `subset` alone is inSubset mode; `queries`/`terms`/
     /// `term_files` select QUERY mode, which UBERON uses for all fourteen of its
     /// `*-minimal` subsets (`--query "BFO:0000050 some UBERON:…"`). Recording only
     /// `subset` left those with an empty selector — a step that ran and produced
@@ -377,8 +377,7 @@ pub enum Op {
         term_files: Vec<String>,
         reasoner: Option<String>,
         ancestors: Option<bool>,
-        /// `None` lets the command apply the mode's own default: true in inSubset
-        /// mode, false in query mode.
+        /// `None` where the command does not say, which is `false`.
         fill_gaps: Option<bool>,
     },
     /// `uberon:merge-species` — fold species-specific classes into taxon-neutral
@@ -1503,8 +1502,7 @@ fn op_label(op: &Op) -> String {
             if !queries.is_empty() {
                 bits.push(format!("query×{}", queries.len()));
             }
-            // ROBOT's default: true in inSubset mode, false in query mode.
-            if fill_gaps.unwrap_or(queries.is_empty()) {
+            if fill_gaps.unwrap_or(false) {
                 bits.push("fill-gaps".into());
             }
             format!("subset[{}]", bits.join(", "))

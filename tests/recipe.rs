@@ -5791,6 +5791,53 @@ fn a_planned_json_conversion_writes_a_graph_for_each_ontology_of_the_closure() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A recipe has a `query` leave the ontology in a folder, and a later one query it
+/// there; a query beside an `--update` or `--create-tdb true` is not run. And a `query`
+/// writes no ontology to its `-o`, so a recipe that moves that file on fails at the `mv`.
+/// What is made is what make and ROBOT 1.9.11 make, the plan alone left in the tree.
+#[test]
+fn a_recipe_queries_an_ontology_an_earlier_one_left_in_a_folder() {
+    let makefile = "\
+all: out.tsv kept.tsv upd.ofn
+db: in.ttl
+\trobot query -i $< --create-tdb true --tdb-directory $@ --query q.rq never.tsv
+out.tsv: db
+\trobot query --tdb-directory $< --keep-tdb-mappings true --query q.rq $@
+kept.tsv: in.ttl
+\trobot query -i $< --tdb-directory db2 --query q.rq $@.tmp && mv $@.tmp $@
+upd.ofn: in.ttl
+\trobot query -i $< --update u.ru --query q.rq never.tsv -o $@
+moved.ofn: in.ttl
+\trobot query -i $< --query q.rq q.tsv -o moved.tmp.ofn && mv moved.tmp.ofn $@
+moved-later.ofn: in.ttl
+\trobot query -i $< --query q.rq q.tsv -o later.tmp.ofn
+\tmv later.tmp.ofn $@
+";
+    for alone in [false, true] {
+        let dir = workdir(&format!("query-folder-{alone}"));
+        let ontology = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://x.org/o> a owl:Ontology .\n\
+                        <http://x.org/A> a owl:Class .\n";
+        std::fs::write(dir.join("in.ttl"), ontology).unwrap();
+        std::fs::write(dir.join("q.rq"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }").unwrap();
+        let update = "INSERT DATA { <http://x.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"new\" }";
+        std::fs::write(dir.join("u.ru"), update).unwrap();
+        let (built, said) = make_from(&dir, makefile, alone, &["all"]);
+        assert!(built, "{said}");
+        // The one is written to a file whose extension is no format, which gives CSV.
+        for (table, rows) in [("out.tsv", "?s\n<http://x.org/A>\n"), ("kept.tsv", "s\r\nhttp://x.org/A\r\n")] {
+            assert_eq!(std::fs::read_to_string(dir.join(table)).unwrap(), rows, "{table}");
+        }
+        assert!(std::fs::read_to_string(dir.join("upd.ofn")).unwrap().contains("\"new\""));
+        assert!(dir.join("db").is_dir() && !dir.join("db2").exists() && !dir.join("never.tsv").exists());
+        for target in ["moved.ofn", "moved-later.ofn"] {
+            let (built, said) = make_from(&dir, makefile, alone, &[target]);
+            assert!(!built && said.contains("mv ") && said.contains("tmp.ofn"), "{target}: {said}");
+            assert!(!dir.join(target).exists(), "{target} was made");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A planned `query --use-graphs` reads its input's imports as every step of a
 /// build does: through the catalog the plan names, else the IRI itself. A
 /// document in the repository that merely shares an import's name is a path
