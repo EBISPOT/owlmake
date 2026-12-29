@@ -1,0 +1,4 @@
+id: jars
+import_group:
+  products:
+    - id: ro
