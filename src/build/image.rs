@@ -91,14 +91,6 @@ pub fn is_a_plugin(path: &str) -> bool {
 /// The targets of a generated configuration that install plugins of the ontology command.
 const INSTALLS_PLUGINS: [&str; 3] = ["all_robot_plugins", "custom_robot_plugins", "extra_robot_plugins"];
 
-/// Whether `target`, a prerequisite, is a plugin of the ontology command, or a target that
-/// installs them. What is built with one is built by a command of owlmake's, so nothing
-/// waits for it, unless it is the file the image has ([`is_a_plugin`]), which a recipe
-/// reads.
-pub fn is_left_out(target: &str) -> bool {
-    INSTALLS_PLUGINS.contains(&target) || (target.ends_with(".jar") && !is_a_plugin(target))
-}
-
 /// Why nothing makes `target`, where it is a plugin or installs plugins.
 pub fn why_no_rule(target: &str) -> Option<&'static str> {
     let path = plain(target);
@@ -162,10 +154,10 @@ mod tests {
     #[test]
     fn a_plugin_an_image_has_is_no_prerequisite_to_pass_over() {
         for path in ["/tools/robot-plugins/odk.jar", "/odk/resources/robot/plugins/kgcl.jar"] {
-            assert!(is_a_plugin(path) && !is_left_out(path) && why_no_rule(path).is_some(), "{path}");
+            assert!(is_a_plugin(path) && why_no_rule(path).is_some(), "{path}");
         }
         for name in ["all_robot_plugins", "tmp/plugins/odk.jar"] {
-            assert!(is_left_out(name) && why_no_rule(name).is_some(), "{name}");
+            assert!(why_no_rule(name).is_some(), "{name}");
         }
         assert!(why_no_rule("bin/x.jar").is_none() && why_no_rule("out.txt").is_none());
     }

@@ -16,8 +16,9 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use super::release::Release;
 use super::typed::format::{Format as Formatted, Names};
+use super::axioms::{deprecated, labels_for_sets};
 use super::typed::read::{self, Checked, Compression, Format};
-use super::typed::rules::Rules;
+use super::typed::rules::{Include, Rules};
 use super::typed::write::{self, Json, Table};
 use super::typed::{ExtendedMap, Extension, Extensions, Extra, Kind, Of, Prefixes, Set, Value, ValueType, Version, UNDEFINED};
 
@@ -264,7 +265,7 @@ impl Update {
     }
 
     fn apply(&self, set: &mut Set, catalog: Option<&Path>) -> Result<()> {
-        use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
+        use horned_owl::model::Component;
         let path = Path::new(&self.ontology);
         let mut model = crate::cmd::load_before_imports(catalog, Some(path), || crate::io::load(path))
             .with_context(|| format!("cannot read ontology {}", self.ontology))?;
@@ -276,29 +277,10 @@ impl Update {
         crate::cmd::resolve_imports_auto(&mut model, catalog, Some(path))
             .with_context(|| format!("cannot read ontology {}", self.ontology))?;
         let mut kinds: HashMap<String, u8> = HashMap::new();
-        // A label without a language stands ahead of one that has one.
-        let mut labels: HashMap<String, (bool, String)> = HashMap::new();
-        let mut retired: BTreeSet<String> = BTreeSet::new();
-        for ac in model.ont.iter() {
-            for (kind, entity) in crate::sig::typed_signature(&ac.component) {
-                *kinds.entry(entity).or_default() |= kind;
-            }
-            let Component::AnnotationAssertion(assertion) = &ac.component else { continue };
-            let AnnotationSubject::IRI(entity) = &assertion.subject else { continue };
-            match assertion.ann.ap.0.as_ref() {
-                "http://www.w3.org/2000/01/rdf-schema#label" => {
-                    let AnnotationValue::Literal(label) = &assertion.ann.av else { continue };
-                    let plain = !matches!(label, horned_owl::model::Literal::Language { .. });
-                    if plain || labels.get(entity.as_ref()).is_none_or(|(plain, _)| !plain) {
-                        labels.insert(entity.as_ref().to_string(), (plain, label.literal().to_string()));
-                    }
-                }
-                crate::model::OWL_DEPRECATED if crate::model::asserts_deprecated(&assertion.ann.av) => {
-                    retired.insert(entity.as_ref().to_string());
-                }
-                _ => {}
-            }
+        for (kind, entity) in model.ont.iter().flat_map(|ac| crate::sig::typed_signature(&ac.component)) {
+            *kinds.entry(entity).or_default() |= kind;
         }
+        let (labels, retired) = (labels_for_sets(&model), deprecated(model.ont.iter()));
         set.mappings.retain_mut(|mapping| {
             let mut keep = true;
             for side in &self.sides {
@@ -308,7 +290,7 @@ impl Update {
                     continue;
                 };
                 keep &= !(self.existence && retired.contains(&entity));
-                if let Some((_, label)) = labels.get(&entity).filter(|_| self.label) {
+                if let Some(label) = labels.get(entity.as_str()).filter(|_| self.label) {
                     mapping.set_text(&format!("{side}_label"), label);
                 }
                 if let Some(iri) = iri.as_ref().filter(|_| self.source) {
@@ -466,7 +448,7 @@ impl<'a> Run<'a> {
         }
         prefixes.extend(&self.prefixes);
         self.prefixes = prefixes;
-        let mut rules = Rules::new(&self.prefixes);
+        let mut rules: Rules<Include> = Rules::new(&self.prefixes, None);
         let invalid = "Invalid SSSOM/T ruleset";
         let mut any = false;
         if let Some(file) = self.given.one("ruleset") {
@@ -569,7 +551,7 @@ impl<'a> Run<'a> {
         });
         let mut prefixes = Prefixes::builtin();
         prefixes.extend(&set.prefixes);
-        let by = Formatted::parse(by, &Names::new(prefixes))?;
+        let by = Formatted::parse(by, &Names::new(prefixes, None))?;
         std::fs::create_dir_all(directory).with_context(|| format!("cannot create directory {directory}"))?;
         let mut parts: BTreeMap<String, Vec<_>> = BTreeMap::new();
         let mut set = set;

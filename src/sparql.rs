@@ -215,8 +215,8 @@ enum OrderObject {
 }
 
 impl OrderObject {
-    /// The graph has every language tag in lower case, and finds a text by its tag
-    /// whatever its case.
+    /// The graph has every language tag as the ontology spells it, and finds a text by
+    /// its tag whatever its case.
     fn literal(l: &oxigraph::model::Literal) -> OrderObject {
         use std::hash::{Hash, Hasher};
         let mut written = rustc_hash::FxHasher::default();
@@ -492,9 +492,7 @@ fn load_graph(
             Node::Literal(l) => {
                 let l = match l {
                     L::Simple { literal } => Literal::new_simple_literal(literal),
-                    L::Language { literal, lang } => {
-                        Literal::new_language_tagged_literal_unchecked(literal, lang.to_ascii_lowercase())
-                    }
+                    L::Language { literal, lang } => Literal::new_language_tagged_literal_unchecked(literal, lang),
                     L::Datatype { literal, datatype_iri } => {
                         Literal::new_typed_literal(literal, NamedNode::new_unchecked(datatype_iri.as_ref()))
                     }

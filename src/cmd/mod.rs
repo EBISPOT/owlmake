@@ -170,12 +170,17 @@ impl CommonArgs {
             let json: serde_json::Value = serde_json::from_str(&text)
                 .with_context(|| format!("parsing prefixes JSON {}", file.display()))?;
             let ctx = json.get("@context").unwrap_or(&json);
+            let mut definitions = Vec::new();
             for (k, v) in ctx.as_object().into_iter().flatten() {
                 let ns = v.as_str().or_else(|| v.get("@id").and_then(|x| x.as_str()));
                 if let Some(ns) = ns {
-                    out.push((k.clone(), ns.to_string()));
+                    definitions.push((k.clone(), ns.to_string()));
                 }
             }
+            out.extend(
+                crate::context::prefixes_defined(&definitions)
+                    .with_context(|| format!("reading prefixes file {}", file.display()))?,
+            );
         }
         for spec in self.prefix.iter().chain(&self.add_prefix) {
             out.push(Self::binding(spec)?);
@@ -198,16 +203,17 @@ impl CommonArgs {
         if let Some(file) = self.add_prefixes.first() {
             let only = CommonArgs { add_prefixes: vec![file.clone()], ..Default::default() };
             for (name, ns) in only.given_prefixes()? {
-                context.bind(&name, &ns);
+                context.bind(&name, &ns)?;
             }
         }
         for spec in self.prefix.iter().chain(&self.add_prefix) {
             let (name, ns) = Self::binding(spec)?;
-            context.bind(&name, &ns);
+            context.bind(&name, &ns)?;
         }
         Ok(())
     }
 
+    /// The name and the value `spec` gives, `name: iri`.
     fn binding(spec: &str) -> Result<(String, String)> {
         let (name, ns) = spec
             .split_once(':')
@@ -237,7 +243,11 @@ impl CommonArgs {
             added.extend(only.given_prefixes()?);
         }
         for spec in &self.add_prefix {
-            added.push(Self::binding(spec)?);
+            // What an output declares has a blank between the name and the address.
+            let [name, ns] = spec.split(": ").collect::<Vec<_>>()[..] else {
+                anyhow::bail!("bad --add-prefix (want \"name: iri\"): {spec}");
+            };
+            added.push((name.trim().to_string(), ns.trim().to_string()));
         }
         for (name, ns) in added {
             let _ = model.prefixes.add_prefix(&name, &ns);
@@ -1114,6 +1124,17 @@ pub(crate) fn stand_alone(model: &mut Model) {
     model.banner_docs = vec![banner_doc_of(model, true)];
     model.banner_labels.clear();
     model.made_anew();
+}
+
+/// Have `model`, a document made beside `opened`, name the entities it gives no label by
+/// those that `opened` and what was opened with it give them.
+pub(crate) fn stand_beside(model: &mut Model, opened: &Model) {
+    let mut docs = match opened.banner_docs.is_empty() {
+        true => vec![banner_doc_of(opened, true)],
+        false => opened.banner_docs.clone(),
+    };
+    docs.iter_mut().for_each(|doc| doc.root = false);
+    model.banner_docs = docs;
 }
 
 /// The label a functional write banners each entity with, over every loaded
