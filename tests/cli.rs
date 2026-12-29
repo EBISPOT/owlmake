@@ -6561,6 +6561,63 @@ fn the_import_of_a_fetched_document_has_the_base_of_its_own_file() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// An import no catalog maps is what its IRI gives, whatever a file of the same name beside
+/// the ontology holds, as ROBOT 1.9.11 has it.
+#[test]
+fn an_import_with_no_catalog_entry_is_fetched_though_a_file_has_its_name() {
+    use std::io::{BufRead as _, Write as _};
+    let dir = tmp("import-beside");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let import = format!("http://127.0.0.1:{}/module.ofn", listener.local_addr().unwrap().port());
+    let labelled = |label: &str| {
+        format!(
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<{import}>\n\
+             Declaration(Class(<http://x.org/B>))\nAnnotationAssertion(rdfs:label <http://x.org/B> \"{label}\"))\n"
+        )
+    };
+    std::fs::write(dir.join("module.ofn"), labelled("beside")).unwrap();
+    std::fs::write(
+        dir.join("edit.ofn"),
+        format!("Ontology(<http://x.org/edit>\nImport(<{import}>)\nDeclaration(Class(<http://x.org/A>)))\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("labels.rq"),
+        "SELECT ?l { ?c <http://www.w3.org/2000/01/rdf-schema#label> ?l }",
+    )
+    .unwrap();
+    let body = labelled("published");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && !line.trim().is_empty() {
+                line.clear();
+            }
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let labels = |chain: &str| {
+        let mut args: Vec<&str> = chain.split(' ').collect();
+        args.extend(["--query", "labels.rq", "labels.csv"]);
+        let run = bin().args(args).current_dir(&dir).output().unwrap();
+        assert!(run.status.success(), "{chain}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(dir.join("labels.csv")).unwrap();
+        written.lines().map(String::from).collect::<Vec<_>>()
+    };
+    for chain in ["merge -i edit.ofn query", "query -i edit.ofn --use-graphs true"] {
+        assert_eq!(labels(chain), ["l", "published"], "{chain}");
+    }
+    let catalog = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+                   <uri name=\"IMPORT\" uri=\"module.ofn\"/>\n</catalog>\n";
+    std::fs::write(dir.join("catalog-v001.xml"), catalog.replace("IMPORT", &import)).unwrap();
+    assert_eq!(labels("merge -i edit.ofn query"), ["l", "beside"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A bare name in an OBO document is one property: the one a `[Typedef]`'s
 /// `xref:` names, whatever the xref is; else the document's own when the name is
 /// used first as an id, and an oboInOwl one when it is first a qualifier or a tag.

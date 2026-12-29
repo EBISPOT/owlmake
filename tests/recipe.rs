@@ -1201,7 +1201,7 @@ fn explain_names_every_ontology_that_states_an_axiom() {
     let command = format!("{reasoned} --axiom-generators EquivalentClass --create-new-ontology true explain --reasoner hermit");
     let out = om(command.split(' ').chain(axiom).collect());
     let error = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && error.contains("A names no class"), "{command}: {error}");
+    assert!(!out.status.success() && error.contains("could not resolve class 'A'"), "{command}: {error}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

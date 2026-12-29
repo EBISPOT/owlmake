@@ -340,7 +340,7 @@ impl Parser<'_> {
             let iri = self
                 .names
                 .class(&head.text, true)
-                .ok_or_else(|| format!("could not resolve entity '{}'", head.text))?;
+                .ok_or_else(|| format!("could not resolve class '{}'", head.text))?;
             return Ok(CE::Class(self.b.class(iri)));
         }
         if let Some(dp) = self.names.data_property(&head.text) {

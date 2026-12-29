@@ -10010,10 +10010,7 @@ fn import_closure_of_model(
 /// Where the build reads the ontology an `owl:imports` IRI names, at any depth
 /// of a closure.
 ///
-/// The plan's catalog map is the answer. `default_local` — a bare basename
-/// probe of the sibling directory — is a filesystem convention that matches
-/// neither the catalog nor the `/obo/` PURL rule, i.e. a third resolution policy
-/// discovered at build time. A catalog entry whose file is missing fails.
+/// The plan's catalog map is the answer. A catalog entry whose file is missing fails.
 ///
 /// Not in the catalog, the next move is the IRI itself: the file a `file:` IRI
 /// names, else the IRI fetched. A fetch is not hypothetical: `mirror/mfomd.owl`
@@ -10545,15 +10542,6 @@ fn import_closure(
         }
     }
     Ok(out)
-}
-
-#[allow(dead_code)]
-fn default_local(iri: &str, dir: &Path) -> Option<PathBuf> {
-    // e.g. http://purl.obolibrary.org/obo/oba/imports/merged_import.owl
-    //   →  imports/merged_import.owl  under the ontology dir.
-    iri.rsplit_once("/obo/").and_then(|(_, tail)| {
-        tail.split_once('/').map(|(_, rel)| dir.join(rel))
-    })
 }
 
 #[cfg(test)]
