@@ -872,6 +872,8 @@ pub struct MakeModel {
     /// assigns further on is left to the run where it was read first, and has the
     /// assigned value after.
     read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// How many lines `.SECONDARY:` there are that name nothing.
+    pub(super) keeps_every_file: i64,
     /// The names `mirror-<id>` whose mirror a plan file states as made from them, and, in a
     /// reading under other values of the switches, those that are targets of the plan.
     pub mirrors_made_of: std::collections::HashSet<String>,
@@ -2309,6 +2311,7 @@ impl MakeModel {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
         self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
+        self.keeps_every_file += i64::from(rule.prereqs.is_empty() && rule.targets.iter().any(|t| t == ".SECONDARY"));
         self.read_dollars_in(rule.prereqs.iter().chain(&rule.order_only));
         // Under `.POSIX` a line stops at the first of its commands that fails, unless
         // the configuration says itself what its shell is given.
@@ -11526,19 +11529,6 @@ impl MakeModel {
     /// Whether a recipe that fails takes the file it was making with it.
     pub(super) fn deletes_on_error(&self) -> bool {
         self.rules.contains_key(".DELETE_ON_ERROR")
-    }
-
-    /// The names and the patterns the configuration calls precious. One known only when
-    /// the build runs is left out.
-    pub(super) fn precious(&self) -> Vec<String> {
-        let named = self.rules.get(".PRECIOUS").into_iter().flat_map(|rule| &rule.prereqs);
-        let mut out: Vec<String> = Vec::new();
-        for text in named.map(|text| self.expand(text)) {
-            // Whichever reading of a pattern it is of, a name made from it is the same one.
-            let name = |name: &str| crate::plan::listing::of_any_reading(&crate::plan::plain_name(name));
-            out.extend(text.split_whitespace().filter(|name| !holds_command(name)).map(name));
-        }
-        out
     }
 
     /// The values of `SHELL` and `.SHELLFLAGS` as the configuration stands.

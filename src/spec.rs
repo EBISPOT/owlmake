@@ -1424,18 +1424,32 @@ pub struct TransientCaseSpec {
     /// The paths of `transient_targets` that it keeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
+    /// The names and patterns precious to such a run beside those of `precious`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub precious: Vec<String>,
+    /// Those of `precious` that are not precious to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_precious: Vec<String>,
 }
 
 impl TransientCaseSpec {
     fn from_case(case: &crate::plan::TransientCase) -> TransientCaseSpec {
         let Selects { group, value, groups, .. } = Selects::of(&case.of);
-        TransientCaseSpec { group, value, groups, targets: case.targets.clone(), kept: case.kept.clone() }
+        TransientCaseSpec {
+            group,
+            value,
+            groups,
+            targets: case.targets.clone(),
+            kept: case.kept.clone(),
+            precious: case.precious.clone(),
+            not_precious: case.not_precious.clone(),
+        }
     }
 
     fn into_case(self) -> crate::plan::TransientCase {
-        let Self { group, value, groups, targets, kept } = self;
+        let Self { group, value, groups, targets, kept, precious, not_precious } = self;
         let of = Selects { group, value, groups, assigned: Default::default(), given: Vec::new() }.into_branch_of();
-        crate::plan::TransientCase { of, targets, kept }
+        crate::plan::TransientCase { of, targets, kept, precious, not_precious }
     }
 }
 
@@ -3691,6 +3705,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     // Which files it makes on its way to something else and does not keep.
     let cases = std::mem::take(&mut plan.transient_target_cases);
     crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
+    crate::plan::take_precious_cases(&mut plan.precious, &cases, &on);
     // And what runs as the build starts.
     plan.captures.retain(|(_, capture)| capture.under.iter().all(|(flag, value)| on(flag) == crate::plan::is_on(value)));
     // What a bare build makes under the value this run gives a switch.
@@ -8397,7 +8412,10 @@ mod format_floor_tests {
         //
         // And how its mirror is made under other values of the switches (`mirror_branches`),
         // where another rule makes it there. An older build refuses the key too.
-        const PLAN_SCHEMA_DIGEST: &str = "adf59e4d83866ffc";
+        //
+        // A case of the files a run does not keep says which targets are precious to it and
+        // which are not (`precious`, `not_precious`). An older build refuses either key.
+        const PLAN_SCHEMA_DIGEST: &str = "a2c9ee29f9611229";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8633,6 +8651,8 @@ mod round_trip_tests {
                 of: crate::plan::BranchOf::switch("MIR", "false"),
                 targets: vec!["a.mid".into()],
                 kept: vec!["{stem}.mid".into()],
+                precious: vec!["src/ontology/mirror/hp.owl".into()],
+                not_precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             }],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],

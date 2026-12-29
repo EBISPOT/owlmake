@@ -277,8 +277,12 @@ A file a rule makes only on the way to others is removed once the build is done,
 line keeps it: `.PRECIOUS`, `.SECONDARY`, or its name among a rule's targets or
 prerequisites. The plan states the ones removed (`transient_targets`). Where such a line
 stands inside a conditional on a switch, it states too what a run under the other value
-keeps or removes (`transient_target_cases`). A missing one is made after everything else its
-target needs, and only where the target is made.
+keeps or removes (`transient_target_cases`), and which targets are `precious` to it. Two lines
+that keep one file, each under a switch of its own, have it go where a run turns both off, and
+that is a case of the two. A missing one is made after everything else its
+target needs, and only where the target is made. Where `.INTERMEDIATE` names what is made from
+the files of a pattern, the plan states it as the pattern, unless the line stands inside a
+conditional or another line keeps one of those files: a file a rule names stays then.
 
 One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
 pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first

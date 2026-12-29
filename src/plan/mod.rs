@@ -505,6 +505,10 @@ pub struct TransientCase {
     pub targets: Vec<String>,
     /// Those it keeps.
     pub kept: Vec<String>,
+    /// The names and the patterns that are precious to it beside those of
+    /// [`Plan::precious`], and those of these that are not.
+    pub precious: Vec<String>,
+    pub not_precious: Vec<String>,
 }
 
 /// Have `transient`, the files a build does not keep, be those a run does not keep that
@@ -519,6 +523,18 @@ pub fn take_transient_cases(transient: &mut Vec<String>, cases: &[TransientCase]
         // A file may be among the names of a pattern and stated by its own as well, and one
         // line that keeps it is enough.
         transient.retain(|target| !case.kept.contains(target));
+    }
+}
+
+/// Have `precious` be the names and patterns that are precious to a run that turns the
+/// switches on that `on` says, as [`take_transient_cases`] does of the files it does not keep.
+pub fn take_precious_cases(precious: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
+    let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
+    of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
+    for case in of_the_run {
+        precious.retain(|name| !case.not_precious.contains(name));
+        let more = case.precious.iter().filter(|name| !precious.contains(name)).cloned().collect::<Vec<_>>();
+        precious.extend(more);
     }
 }
 
