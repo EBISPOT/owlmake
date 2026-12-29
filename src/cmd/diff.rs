@@ -661,8 +661,7 @@ fn frames<'a>(d: &'a diff::Diff, stated: [usize; 2], names: &Renderer) -> anyhow
         .collect();
     rest.sort_by(|a, b| a.1.cmp(&b.1));
     let ordered = [&Grouping::Imports, &Grouping::Annotations].into_iter().chain(rest.into_iter().map(|(g, _)| g));
-    let by_type = LISTS_BY_TYPE.load(std::sync::atomic::Ordering::Relaxed);
-    let whole = by_type.then(|| ChangeSet::of(d, stated, order));
+    let whole = early().then(|| ChangeSet::of(d, stated, order));
     Ok(ordered
         .map(|g| {
             let (mut removed, mut added) = groups.remove(g).unwrap_or_default();
@@ -685,16 +684,21 @@ fn frames<'a>(d: &'a diff::Diff, stated: [usize; 2], names: &Renderer) -> anyhow
         .collect())
 }
 
-/// Whether the changes of a frame are listed by the type of their axioms alone
-/// ([`ChangeSet`]), as the releases before 1.9.8 list them, and not by the axioms as
-/// they are written ([`sort_key`]). A Markdown report of those releases ends without
-/// the last of its newlines.
-static LISTS_BY_TYPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether a Markdown and an HTML report are written as the releases before 1.9.8 write
+/// them. Those list the changes of a frame by the type of their axioms alone
+/// ([`ChangeSet`]), and not by the axioms as they are written ([`sort_key`]), end a
+/// Markdown report without the last of its newlines, and lay an HTML one out otherwise
+/// ([`HtmlLayout::EARLY`]).
+static EARLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Set whether a frame's changes are listed by type alone. Decided by the plan's
-/// `emulate_robot_version`.
-pub fn set_lists_by_type(on: bool) {
-    LISTS_BY_TYPE.store(on, std::sync::atomic::Ordering::Relaxed);
+/// Set whether reports are written as the releases before 1.9.8 write them. Decided by
+/// the plan's `emulate_robot_version`.
+pub fn set_early(on: bool) {
+    EARLY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn early() -> bool {
+    EARLY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Every change of a report in the order a set of them iterates in, for the frames
@@ -900,14 +904,48 @@ fn render_markdown(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<
             list("Added", &frame.added)
         ));
     }
-    if LISTS_BY_TYPE.load(std::sync::atomic::Ordering::Relaxed) {
+    if early() {
         out.pop();
     }
     Ok(out)
 }
 
-/// The style of an HTML report.
-const HTML_STYLE: &str = "  div.frame {
+/// The texts an HTML report has around what it says. A side of the comparison, a frame,
+/// a list of changes and an item of one are each written between the texts of a field,
+/// which stand in the order of what goes between them.
+struct HtmlLayout {
+    /// All that comes ahead of the two sides.
+    page: &'static str,
+    /// Around a side's name, the IRI and the version IRI of its ontology and where that
+    /// was loaded from.
+    side: [&'static str; 5],
+    /// Between the two sides and the frames.
+    after_sides: &'static str,
+    /// Around a frame's header, its IRI, its list of what was removed and its list of
+    /// what was added.
+    frame: [&'static str; 5],
+    /// Around the name of a list and its items.
+    list: [&'static str; 3],
+    /// Around the text of an item, up to the list of its annotations.
+    item: [&'static str; 2],
+    /// What closes an item.
+    item_end: &'static str,
+    /// Between two frames.
+    between: &'static str,
+    /// What ends the page, which closes its `body` and not its `html`.
+    end: &'static str,
+}
+
+impl HtmlLayout {
+    const CURRENT: HtmlLayout = HtmlLayout {
+        page: r#"
+  <!DOCTYPE html>
+  <html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+  div.frame {
       margin-top: 2.5em;
   }
   .status-header {
@@ -925,12 +963,132 @@ const HTML_STYLE: &str = "  div.frame {
       color: gray;
       font-size: 80%;
   }
-";
+  </style>
+    <title>OWL diff</title>
+  </head>
+  <body>
+
+  <h2>Ontology comparison</h2>
+"#,
+        side: [
+            "  <h3>",
+            "</h3>\n  <ul>\n  <li>Ontology IRI: ",
+            "</li>\n  <li>Version IRI: ",
+            "</li>\n  <li>Loaded from: ",
+            "</li>\n  </ul>\n",
+        ],
+        after_sides: "  \n\n",
+        frame: [
+            "<div class=\"frame\">\n        <h3>",
+            "\n          <span class=\"frame-iri\">",
+            "</span>\n        </h3>\n      ",
+            "\n      ",
+            "\n      </div>\n      \n",
+        ],
+        list: ["\n      <h4 class=\"status-header\">", "</h4>\n        <ul>\n          ", "\n        </ul>\n      "],
+        item: ["<li><span class=\"axiom\"> ", " </span>"],
+        item_end: "</li>",
+        between: "\n",
+        end: "</body>\n",
+    };
+
+    /// The layout of the releases before 1.9.8 ([`EARLY`]).
+    const EARLY: HtmlLayout = HtmlLayout {
+        page: r#"
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+div.frame {
+    margin-top: 2.5em;
+}
+.status-header {
+    font-style: italic;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+.frame > ul {
+    margin-top: 0.3em;
+}
+h3 {
+    margin-bottom: 0.5em;
+}
+.frame-iri {
+    color: gray;
+    font-size: 80%;
+}
+</style>
+	<title>OWL diff</title>
+</head>
+<body>
+
+<h2>Ontology comparison</h2>
+"#,
+        side: [
+            "<h3>",
+            "</h3>\n<ul>\n<li>Ontology IRI: ",
+            "</li>\n<li>Version IRI: ",
+            "</li>\n<li>Loaded from: ",
+            "</li>\n</ul>\n",
+        ],
+        after_sides: "",
+        frame: [
+            "<div class=\"frame\">\n        <h3>",
+            " <span class=\"frame-iri\">",
+            "</span></h3>\n        ",
+            "\n        ",
+            "\n        </div>",
+        ],
+        list: ["\n        <h4 class=\"status-header\">", "</h4>\n        <ul>\n        ", "\n        </ul>\n        "],
+        item: ["<li><span class=\"axiom\">", "</span> "],
+        item_end: " </li>",
+        between: "\n\n",
+        end: "\n</body>\n      ",
+    };
+
+    /// What `parts` says, between `texts`.
+    fn between<const N: usize>(texts: &[&str; N], parts: &[&str]) -> String {
+        debug_assert_eq!(N, parts.len() + 1);
+        let mut out = texts[0].to_string();
+        for (part, text) in parts.iter().zip(&texts[1..]) {
+            out.push_str(part);
+            out.push_str(text);
+        }
+        out
+    }
+
+    /// One change as an item of a list: what it states, and a list of its annotations,
+    /// which an import has none of.
+    fn change(&self, r: &Renderer, ac: &AnnotatedComponent<RcStr>) -> String {
+        let body = r.axiom(&ac.component);
+        match &ac.component {
+            Component::Import(_) => format!("{}{body}{}{}", self.item[0], self.item[1], self.item_end),
+            // An ontology annotation's own annotations are on the annotation.
+            Component::OntologyAnnotation(oa) => self.annotated(r, &body, &oa.0.ann),
+            _ => self.annotated(r, &body, &ac.ann),
+        }
+    }
+
+    /// An item for `body` with the list of its annotations, each an item with the
+    /// list of its own, in the order [`annotated_item`] puts them in.
+    fn annotated(
+        &self,
+        r: &Renderer,
+        body: &str,
+        anns: &std::collections::BTreeSet<horned_owl::model::Annotation<RcStr>>,
+    ) -> String {
+        let annotation = |a| self.annotated(r, &r.annotation(a), &a.ann);
+        let nested: Vec<String> = r.order.sorted_annotations(anns).into_iter().map(annotation).collect();
+        let nested = hash_set_order(nested).join("\n");
+        format!("{}{body}{}<ul>{nested}</ul>{}", self.item[0], self.item[1], self.item_end)
+    }
+}
 
 /// The document [`render_markdown`] renders, as an HTML page: the same frames in
 /// the same order, each a `div` with a list of what was removed and one of what
-/// was added, and each entity a link to its IRI. The page closes its `body` and
-/// not its `html`.
+/// was added, and each entity a link to its IRI.
 fn render_html(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
     use crate::html_escape::escape_html4;
     // An IRI that stands for a label is escaped as an IRI, and again as a label.
@@ -938,49 +1096,36 @@ fn render_html(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<Stri
     let order = crate::io::natural_order::NaturalOrder::default();
     let links = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::HtmlLinks };
     let names = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::HtmlNamed };
+    let layout = if early() { HtmlLayout::EARLY } else { HtmlLayout::CURRENT };
 
-    let mut out = format!(
-        "\n  <!DOCTYPE html>\n  <html>\n  <head>\n    <meta charset=\"utf-8\">\n    \
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    \
-         <style>\n{HTML_STYLE}  </style>\n    <title>OWL diff</title>\n  </head>\n  <body>\n\n  \
-         <h2>Ontology comparison</h2>\n"
-    );
+    let mut out = layout.page.to_string();
     let quoted = |iri: Option<&str>| {
         iri.map(|iri| escape_html4(&format!("<{iri}>"))).unwrap_or_else(|| "<i>None</i>".to_string())
     };
     for (name, side) in [("Left", left), ("Right", right)] {
         let (ontology, version) = diff::ontology_id(&side.model);
-        out.push_str(&format!(
-            "  <h3>{name}</h3>\n  <ul>\n  <li>Ontology IRI: {}</li>\n  <li>Version IRI: {}</li>\n  \
-             <li>Loaded from: {}</li>\n  </ul>\n",
-            quoted(ontology.as_deref()),
-            quoted(version.as_deref()),
-            quoted(Some(&loaded_from(side))),
-        ));
+        let ids = [quoted(ontology.as_deref()), quoted(version.as_deref()), quoted(Some(&loaded_from(side)))];
+        out.push_str(&HtmlLayout::between(&layout.side, &[name, &ids[0], &ids[1], &ids[2]]));
     }
-    out.push_str("  \n");
+    out.push_str(layout.after_sides);
 
     let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
         if items.is_empty() {
             return String::new();
         }
-        let rendered: Vec<String> = items.iter().map(|ac| html_item(&links, ac)).collect();
-        format!(
-            "\n      <h4 class=\"status-header\">{name}</h4>\n        <ul>\n          {}\n        </ul>\n      ",
-            rendered.join("\n")
-        )
+        let rendered: Vec<String> = items.iter().map(|ac| layout.change(&links, ac)).collect();
+        HtmlLayout::between(&layout.list, &[name, &rendered.join("\n")])
     };
-    for frame in frames(d, [left.axioms(), right.axioms()], &names)? {
-        let iri = frame.iri.map(|iri| format!("- {iri}")).unwrap_or_default();
-        out.push_str(&format!(
-            "\n<div class=\"frame\">\n        <h3>{}\n          <span class=\"frame-iri\">{iri}</span>\n        \
-             </h3>\n      {}\n      {}\n      </div>\n      \n",
-            frame.header,
-            list("Removed", &frame.removed),
-            list("Added", &frame.added)
-        ));
-    }
-    out.push_str("</body>\n");
+    let frames: Vec<String> = frames(d, [left.axioms(), right.axioms()], &names)?
+        .into_iter()
+        .map(|frame| {
+            let iri = frame.iri.map(|iri| format!("- {iri}")).unwrap_or_default();
+            let (removed, added) = (list("Removed", &frame.removed), list("Added", &frame.added));
+            HtmlLayout::between(&layout.frame, &[&frame.header, &iri, &removed, &added])
+        })
+        .collect();
+    out.push_str(&frames.join(layout.between));
+    out.push_str(layout.end);
     Ok(out)
 }
 
@@ -1051,30 +1196,6 @@ fn annotated_item(
     let nested: Vec<String> =
         r.order.sorted_annotations(anns).into_iter().map(|a| annotated_item(r, level + 1, &r.annotation(a), &a.ann)).collect();
     format!("{}- {body} \n{}", "  ".repeat(level), hash_set_order(nested).join("\n"))
-}
-
-/// One change as an item of an HTML list: what it states, and a list of its
-/// annotations, which an import has none of.
-fn html_item(r: &Renderer, ac: &AnnotatedComponent<RcStr>) -> String {
-    let body = r.axiom(&ac.component);
-    match &ac.component {
-        Component::Import(_) => format!("<li><span class=\"axiom\"> {body} </span></li>"),
-        // An ontology annotation's own annotations are on the annotation.
-        Component::OntologyAnnotation(oa) => annotated_html_item(r, &body, &oa.0.ann),
-        _ => annotated_html_item(r, &body, &ac.ann),
-    }
-}
-
-/// An item for `body` with the list of its annotations, each an item with the
-/// list of its own, in the order [`annotated_item`] puts them in.
-fn annotated_html_item(
-    r: &Renderer,
-    body: &str,
-    anns: &std::collections::BTreeSet<horned_owl::model::Annotation<RcStr>>,
-) -> String {
-    let nested: Vec<String> =
-        r.order.sorted_annotations(anns).into_iter().map(|a| annotated_html_item(r, &r.annotation(a), &a.ann)).collect();
-    format!("<li><span class=\"axiom\"> {body} </span><ul>{}</ul></li>", hash_set_order(nested).join("\n"))
 }
 
 /// The order a Scala mutable hash set filled with `items`, in turn, iterates

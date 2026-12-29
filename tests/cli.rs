@@ -8747,11 +8747,13 @@ fn diff_writes_each_report_as_robot_does() {
     between("iri-labels.ofn", "iri-labels-right.ofn", &html, "iri-labels.diff.robot.html");
 }
 
-/// A plan that states a release before 1.9.8 has a Markdown diff list the changes of a
-/// frame by the type of their axioms, those of one type in the order a set of the
-/// changes iterates in, and end without its last newline. The reports are ROBOT 1.9.7's.
+/// A plan that states a release before 1.9.8 has a Markdown and an HTML diff list the
+/// changes of a frame by the type of their axioms, those of one type in the order a set
+/// of the changes iterates in. The Markdown one ends without its last newline, and the
+/// HTML one is a page of another layout. The reports are ROBOT 1.9.7's.
 #[test]
-fn a_markdown_diff_lists_changes_as_the_release_a_plan_states() {
+fn a_diff_is_written_as_the_release_a_plan_states_writes_it() {
+    let catalog = robot_fixture("diff-imports-catalog.xml");
     for (left, right, expected) in [
         ("diff-class-left.ofn", "diff-class.ofn", "diff-class.1.9.7.robot.md"),
         ("diff-markdown-axioms.ofn", "diff-render-left.ofn", "diff-markdown-axioms-removed.1.9.7.robot.md"),
@@ -8761,20 +8763,32 @@ fn a_markdown_diff_lists_changes_as_the_release_a_plan_states() {
         ("diff-few-left.ofn", "diff-few.ofn", "diff-few.1.9.7.robot.md"),
         ("diff-four-changes-left.ofn", "diff-four-changes.ofn", "diff-four-changes.1.9.7.robot.md"),
         ("diff-four-axioms-left.ofn", "diff-four-axioms.ofn", "diff-four-axioms.1.9.7.robot.md"),
+        ("diff-class-left.ofn", "diff-class.ofn", "diff-class.1.9.7.robot.html"),
+        ("diff-markdown-axioms.ofn", "diff-render-left.ofn", "diff-markdown-axioms-removed.1.9.7.robot.html"),
+        ("diff-render-left.ofn", "annotated-terms.omn.ofn", "annotated-terms.diff.1.9.7.robot.html"),
+        ("diff-few-left.ofn", "diff-few.ofn", "diff-few.1.9.7.robot.html"),
+        // Annotations of annotations, and an import, which has none.
+        ("diff-markdown.ofn", "diff-render-left.ofn", "diff-markdown-removed.1.9.7.robot.html"),
+        ("diff-render-left.ofn", "diff-imports.ofn", "diff-imports.1.9.7.robot.html"),
     ] {
         let out = tmp(&format!("{expected}.txt"));
+        let format = if expected.ends_with(".html") { "html" } else { "markdown" };
         let run = bin()
             .args(["__emulate-robot-version=1.9.7", "diff", "--left"])
             .arg(robot_fixture(left))
             .arg("--right")
             .arg(robot_fixture(right))
-            .args(["-f", "markdown", "-o"])
+            .arg("--right-catalog")
+            .arg(&catalog)
+            .args(["-f", format, "-o"])
             .arg(&out)
             .output()
             .unwrap();
         assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
-        let comparable =
-            |text: String| -> String { text.split_inclusive('\n').filter(|l| !l.starts_with("- Loaded from: ")).collect() };
+        let comparable = |text: String| -> String {
+            let loaded = |l: &str| l.starts_with("- Loaded from: ") || l.starts_with("<li>Loaded from: ");
+            text.split_inclusive('\n').filter(|l| !loaded(l)).collect()
+        };
         assert_eq!(comparable(std::fs::read_to_string(&out).unwrap()), comparable(fixture_text(expected)), "{expected}");
         let _ = std::fs::remove_file(&out);
     }

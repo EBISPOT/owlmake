@@ -1752,7 +1752,7 @@ pub fn set_emulation(emulation: Option<Emulation>) {
     let own_conventions = !emulation.is_some_and(|e| e.is_stated());
     crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(true));
     crate::cmd::query::set_update_keeps_prefixes(post_1_9_9.unwrap_or(true));
-    crate::cmd::diff::set_lists_by_type(robot.is_some_and(|v| v < ROBOT_1_9_8));
+    crate::cmd::diff::set_early(robot.is_some_and(|v| v < ROBOT_1_9_8));
     crate::sssom::converter::set_obo_epm(post_1_9_9.unwrap_or(true));
     crate::report::set_obo_context(robot);
     crate::io::obo::set_instance_frames(own_conventions);
