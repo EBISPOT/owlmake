@@ -257,8 +257,6 @@ enum Kind {
     Steps { after: Vec<String> },
     /// `all_imports` — rebuild every individual import module.
     AllImports,
-    /// `update_repo` — bring the repository's files into step with its options.
-    UpdateRepo,
     /// A pattern product, made by owlmake's own engine.
     Patterns,
     /// One mirror, by file (`mirror/<id>.owl`) or by the phony that fetches it
@@ -310,7 +308,6 @@ fn mirror_targets(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
             || is_pattern_product(plan, need)
             || mirror_target_id(plan, need).is_some()
             || build::image::is_served(need)
-            || build::image::is_left_out(need)
     };
     let has_a_rule = |id: &str| {
         let made = |i: &crate::plan::ImportPlan| {
@@ -481,7 +478,6 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         // of it (`refresh-imports`) or the files it treats as new
         // (`no-mirror-refresh-imports`).
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
-        "update_repo" if !plan_target(plan, target) => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
         "seed" | "seed_via_docker" => {
@@ -605,7 +601,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // Its value, and any other name, was taken when the plan was bound for this
     // run ([`bind_run_inputs`]).
     let can_vary = full_plan.switches();
-    for (name, value) in make_vars.all.iter().chain(&make_vars.inputs_of_the_environment(&full_plan)) {
+    // Of a name assigned more than once the last counts, which is this command line's own where
+    // the make that started it has handed one down.
+    let last_of = |(at, _): &(usize, &(String, String))| {
+        let (name, _) = &make_vars.all[*at];
+        !make_vars.all[at + 1..].iter().any(|(later, _)| later == name)
+    };
+    let last_given = make_vars.all.iter().enumerate().filter(last_of).map(|(_, one)| one);
+    for (name, value) in last_given.chain(&make_vars.inputs_of_the_environment(&full_plan)) {
         if can_vary.contains(name.as_str()) {
             continue;
         }
@@ -869,6 +872,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         Ok(plan)
     };
     let mut full_plan = as_this_run_builds(full_plan)?;
+    if !(args.plan_only || args.list_targets || args.list_files) {
+        let asked_for = if goals.is_empty() { &full_plan.default_targets } else { &goals };
+        if let Some(why) = spec::refused_by_a_value(&full_plan, asked_for) {
+            bail!("{why}");
+        }
+    }
     // Where the lines of a recipe part is said for a run that goes on past one that
     // fails. What a run builds from no longer has it.
     if !args.plan_only {
@@ -1144,14 +1153,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         match kind {
             Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
-            Kind::UpdateRepo if dry_run => {
-                println!("om update-repo");
-                Ok(())
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            Kind::UpdateRepo => crate::odk::update::update_repo(repo),
-            #[cfg(target_arch = "wasm32")]
-            Kind::UpdateRepo => bail!("`update_repo` rewrites a repository's files, which the wasm build has none of"),
             Kind::Patterns => {
                 if !build::build_pattern_product(repo, plan, t, &run_opts)? {
                     status!("make: no DOSDP patterns configured");
@@ -1387,9 +1388,20 @@ pub fn all_imports(a: &RepoArgs) -> Result<()> {
     make_target(&a.repo, "all_imports", &a.assignments, &a.common, |_| {})
 }
 
-/// `update-repo`: bring the repository's files into step with its options.
+/// `update-repo`: bring the repository's files into step with its options. It is what the
+/// target `update_repo` runs, and builds nothing.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn update_repo(a: &RepoArgs) -> Result<()> {
-    make_target(&a.repo, "update_repo", &a.assignments, &a.common, |_| {})
+    let (targets, _) = partition_make_args(&a.assignments)?;
+    if let Some(t) = targets.first() {
+        bail!("`{t}` is not a `VAR=value` assignment, and this command builds nothing");
+    }
+    crate::odk::update::update_repo(&OdkRepo::load(&a.repo)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn update_repo(_: &RepoArgs) -> Result<()> {
+    bail!("`update-repo` rewrites a repository's files, which the wasm build has none of")
 }
 
 /// `test`: run the repository's own QC target, from the plan.
@@ -1552,21 +1564,24 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let differing = differing_assignments(&plan, &run.all);
     plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
     make_defaults(&mut plan, &run.all)?;
-    let (values, named) = run_parameters(&plan, &run.all)?;
-    // Which recipe a target has is settled by the case of each value before
-    // the value itself is given to the steps of that recipe.
-    let plan = spec::bind_cases(plan, &values, &named);
-    let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     // Each input of every run is what its command line says, and else what its environment
     // does where the plan has it read there, but for one no run gives another value.
-    let of_the_environment = run.inputs_of_the_environment(&plan);
-    let input = |name: &str, assigned: &Option<String>| -> Option<String> {
-        let in_environment = || of_the_environment.iter().find(|(n, _)| n == name).map(|(_, value)| value.clone());
-        let overrides = plan.parameters.get(name).is_some_and(|parameter| parameter.overrides);
-        assigned.clone().filter(|_| !overrides).or_else(in_environment)
+    let at_the_release = |plan: &Plan| {
+        let (version, today) = inputs_of_the_run(plan, run);
+        bind_run_version(repo, plan, version.as_deref(), today.as_deref(), run.clock.as_deref())
     };
-    let (version, today) = (input("VERSION", &run.version), input("TODAY", &run.today));
-    let plan = bind_run_version(repo, &plan, version.as_deref(), today.as_deref(), run.clock.as_deref())?;
+    // The version and the day of the run, where a parameter is told by a text made of one.
+    let release = release_of_the_run(repo, &plan, &at_the_release)?;
+    let bound = |text: &str| release.iter().fold(text.to_string(), |text, (reference, value)| text.replace(reference, value));
+    let (values, named) = run_parameters(&plan, &run.all, &bound)?;
+    // Which recipe a target has is settled by the case of each value before
+    // the value itself is given to the steps of that recipe.
+    let mut plan = spec::bind_cases(plan, &values, &named, &bound);
+    // A switch that decided nothing but which runs stop is none of a run that does not.
+    let left: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
+    plan.gating_flags.retain(|flag, _| !on.contains_key(flag) || left.contains(flag));
+    let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
+    let plan = at_the_release(&plan)?;
     // A value the environment gives stands where no command line names another, and where
     // the build assigns none.
     let stands = |name: &str| !plan.assigned.contains_key(name);
@@ -1576,6 +1591,42 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // The values a recipe gives may be made of the version, which is now the
     // run's.
     bind_assigned(plan, &given)
+}
+
+/// The release version and the day `run` gives `plan`, where it gives them.
+fn inputs_of_the_run(plan: &Plan, run: &MakeVars) -> (Option<String>, Option<String>) {
+    let of_the_environment = run.inputs_of_the_environment(plan);
+    let input = |name: &str, assigned: &Option<String>| -> Option<String> {
+        let in_environment = || of_the_environment.iter().find(|(n, _)| n == name).map(|(_, value)| value.clone());
+        let overrides = plan.parameters.get(name).is_some_and(|parameter| parameter.overrides);
+        assigned.clone().filter(|_| !overrides).or_else(in_environment)
+    };
+    (input("VERSION", &run.version), input("TODAY", &run.today))
+}
+
+/// What each reference to the release version and to the day is in a run of `plan`, where a
+/// parameter of the plan is told by a text that holds one
+/// ([`crate::plan::Parameter::is_told_by_the_release`]). `at_the_release` gives a plan those
+/// of the run.
+fn release_of_the_run(
+    repo: &OdkRepo,
+    plan: &Plan,
+    at_the_release: &dyn Fn(&Plan) -> Result<Plan>,
+) -> Result<Vec<(&'static str, String)>> {
+    use crate::plan::{VERSION_REF, VERSION_TODAY};
+    if !plan.parameters.values().any(crate::plan::Parameter::is_told_by_the_release) {
+        return Ok(Vec::new());
+    }
+    // As the plan is bound to them, which a parameter of no plan is given here to be read back.
+    const READ_BACK: &str = "the version and the day";
+    let mut asked = spec::OwlmakeSpec::from_plan(plan).into_plan(&repo.dir);
+    for (n, reference) in [VERSION_REF, VERSION_TODAY].into_iter().enumerate() {
+        let parameter = crate::plan::Parameter { default: reference.to_string(), ..Default::default() };
+        asked.parameters.insert(format!("{READ_BACK} {n}"), parameter);
+    }
+    let bound = at_the_release(&asked)?;
+    let value = |n: usize| bound.parameters[&format!("{READ_BACK} {n}")].default.clone();
+    Ok(vec![(VERSION_REF, value(0)), (VERSION_TODAY, value(1))])
 }
 
 /// Make each default of `plan` that refers to other parameters (`{param:MAIN_FILES} tmp.owl`)
@@ -1717,6 +1768,7 @@ fn bind_run_version(
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
     let rules = repo.worked_out()?;
+    rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
     let spec = repo.plan_file(&full)?;
     if write == PlanWrite::Check {
@@ -2171,6 +2223,7 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 fn run_parameters(
     plan: &Plan,
     assigned: &[(String, String)],
+    bound: &dyn Fn(&str) -> String,
 ) -> Result<(Vec<(String, String)>, std::collections::BTreeMap<String, Named>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
     let mut given = std::collections::BTreeMap::new();
@@ -2235,8 +2288,22 @@ fn run_parameters(
     // parameter of it, and a value the run names for it is no step's to take.
     let case = |name: &str| -> Option<crate::plan::Case> {
         let value = &values.iter().find(|(n, _)| n == name)?.1;
-        Some(plan.parameters.get(name)?.case(value, given.get(name).copied()))
+        Some(plan.parameters.get(name)?.case(value, given.get(name).copied(), bound))
     };
+    // Two texts a plan tells apart may be one in this run, and it says what each builds and
+    // not what both do.
+    for (name, value) in &values {
+        let parameter = &plan.parameters[name];
+        let told: Vec<&String> = parameter.cases.iter().chain(&parameter.stripped_cases).filter(|text| bound(text) == *value).collect();
+        if told.len() > 1 && parameter.is_told_by_the_release() && told[0] != told[1] {
+            bail!(
+                "`{name}={value}` asks for a build this plan does not describe: with the release version of this run that is \
+                 both `{}` and `{}`, and the plan says what each of them builds and not what the two do together.",
+                told[0],
+                told[1]
+            );
+        }
+    }
     for (name, parameter) in &plan.parameters {
         let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
         for given_case in &parameter.assigned_given {

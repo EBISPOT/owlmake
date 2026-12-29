@@ -170,12 +170,17 @@ impl CommonArgs {
             let json: serde_json::Value = serde_json::from_str(&text)
                 .with_context(|| format!("parsing prefixes JSON {}", file.display()))?;
             let ctx = json.get("@context").unwrap_or(&json);
+            let mut definitions = Vec::new();
             for (k, v) in ctx.as_object().into_iter().flatten() {
                 let ns = v.as_str().or_else(|| v.get("@id").and_then(|x| x.as_str()));
                 if let Some(ns) = ns {
-                    out.push((k.clone(), ns.to_string()));
+                    definitions.push((k.clone(), ns.to_string()));
                 }
             }
+            out.extend(
+                crate::context::prefixes_defined(&definitions)
+                    .with_context(|| format!("reading prefixes file {}", file.display()))?,
+            );
         }
         for spec in self.prefix.iter().chain(&self.add_prefix) {
             out.push(Self::binding(spec)?);
@@ -198,16 +203,17 @@ impl CommonArgs {
         if let Some(file) = self.add_prefixes.first() {
             let only = CommonArgs { add_prefixes: vec![file.clone()], ..Default::default() };
             for (name, ns) in only.given_prefixes()? {
-                context.bind(&name, &ns);
+                context.bind(&name, &ns)?;
             }
         }
         for spec in self.prefix.iter().chain(&self.add_prefix) {
             let (name, ns) = Self::binding(spec)?;
-            context.bind(&name, &ns);
+            context.bind(&name, &ns)?;
         }
         Ok(())
     }
 
+    /// The name and the value `spec` gives, `name: iri`.
     fn binding(spec: &str) -> Result<(String, String)> {
         let (name, ns) = spec
             .split_once(':')
@@ -237,7 +243,11 @@ impl CommonArgs {
             added.extend(only.given_prefixes()?);
         }
         for spec in &self.add_prefix {
-            added.push(Self::binding(spec)?);
+            // What an output declares has a blank between the name and the address.
+            let [name, ns] = spec.split(": ").collect::<Vec<_>>()[..] else {
+                anyhow::bail!("bad --add-prefix (want \"name: iri\"): {spec}");
+            };
+            added.push((name.trim().to_string(), ns.trim().to_string()));
         }
         for (name, ns) in added {
             let _ = model.prefixes.add_prefix(&name, &ns);
@@ -1116,6 +1126,17 @@ pub(crate) fn stand_alone(model: &mut Model) {
     model.made_anew();
 }
 
+/// Have `model`, a document made beside `opened`, name the entities it gives no label by
+/// those that `opened` and what was opened with it give them.
+pub(crate) fn stand_beside(model: &mut Model, opened: &Model) {
+    let mut docs = match opened.banner_docs.is_empty() {
+        true => vec![banner_doc_of(opened, true)],
+        false => opened.banner_docs.clone(),
+    };
+    docs.iter_mut().for_each(|doc| doc.root = false);
+    model.banner_docs = docs;
+}
+
 /// The label a functional write banners each entity with, over every loaded
 /// document. The documents stand in the order [`crate::opened::order`] goes through
 /// them in, and each gives the labels of all it reaches by its imports, itself among
@@ -1275,33 +1296,52 @@ pub(crate) fn open_tdb(dir: &Path) -> Option<std::path::PathBuf> {
     TDB_DATASETS.iter().map(|(name, _)| dir.join(name)).find(|dataset| dataset.is_file())
 }
 
-/// Make a dataset of `model` in the folder `dir`. The document it was read from, where
-/// that is RDF, is the dataset as it stands: the order it states things in decides the
-/// order of a query's rows.
-pub(crate) fn create_tdb(model: &Model, document: Option<&Path>, dir: &Path) -> Result<()> {
-    let as_it_stands = document.and_then(|path| {
-        let bytes = crate::io::read_ontology_bytes(path).ok()?;
-        let format = crate::io::document_format(path, &bytes).ok()?;
-        TDB_DATASETS.iter().find(|(_, kind)| *kind == format).map(|(name, _)| (*name, bytes))
-    });
-    let (name, bytes) = match as_it_stands {
-        Some(document) => document,
-        None => {
-            let mut rdf = Vec::new();
-            crate::io::write_to_ref(model, &mut rdf, Format::RdfXml)?;
-            (TDB_DATASETS[0].0, rdf)
+/// What a dataset is made of: a document, whose statements it holds in their order.
+pub(crate) struct Dataset {
+    pub bytes: Vec<u8>,
+    pub format: Format,
+}
+
+impl Dataset {
+    /// The document at `path` as it stands, where that is RDF.
+    pub(crate) fn of_rdf(path: &Path) -> Result<Option<Dataset>> {
+        let bytes = crate::io::read_ontology_bytes(path)?;
+        let format = crate::io::document_format(path, &bytes)?;
+        Ok(TDB_DATASETS.iter().any(|(_, kind)| *kind == format).then_some(Dataset { bytes, format }))
+    }
+
+    /// An ontology in RDF/XML.
+    pub(crate) fn of_model(model: &Model) -> Result<Dataset> {
+        let mut bytes = Vec::new();
+        crate::io::write_to_ref(model, &mut bytes, Format::RdfXml)?;
+        Ok(Dataset { bytes, format: Format::RdfXml })
+    }
+
+    /// The document at `path`, or the ontology it holds where it is not RDF.
+    pub(crate) fn of(path: &Path, common: &CommonArgs) -> Result<Dataset> {
+        match Dataset::of_rdf(path)? {
+            Some(dataset) => Ok(dataset),
+            None => Dataset::of_model(&take_or_load_no_imports(None, Some(path), common)?),
         }
-    };
-    std::fs::create_dir_all(dir).with_context(|| format!("creating TDB directory {}", dir.display()))?;
-    // The folder holds one dataset.
-    for (other, _) in TDB_DATASETS {
-        let _ = std::fs::remove_file(dir.join(other));
     }
-    std::fs::write(dir.join(name), bytes).with_context(|| format!("writing TDB dataset in {}", dir.display()))?;
-    if crate::progress::verbosity() >= 1 {
-        status!("made an on-disk dataset in {}", dir.display());
+
+    /// Leave the dataset in the folder `dir`, for [`open_tdb`] to find.
+    pub(crate) fn leave_in(&self, dir: &Path) -> Result<()> {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating TDB directory {}", dir.display()))?;
+        // The folder holds one dataset.
+        for (name, kind) in TDB_DATASETS {
+            if kind == self.format {
+                std::fs::write(dir.join(name), &self.bytes)
+                    .with_context(|| format!("writing TDB dataset in {}", dir.display()))?;
+            } else {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
+        }
+        if crate::progress::verbosity() >= 1 {
+            status!("made an on-disk dataset in {}", dir.display());
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Remove the dataset in the folder `dir`, and the folder where it then holds nothing.
@@ -1425,9 +1465,12 @@ pub mod collapse;
 pub mod check_align;
 pub mod check_rdfxml;
 pub mod context2csv;
+pub mod odk_check;
 // `odk-helper download` fetches files, and there is no HTTP client on wasm.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod odk_helper;
+pub mod odk_import;
+pub mod odk_obsolete_replace;
 pub mod pattern_tester;
 pub mod config_check;
 pub mod convert;
@@ -1454,6 +1497,9 @@ pub mod runoak_diff;
 pub mod extract_strings;
 pub mod extract_upheno_relations;
 pub mod text_tagger;
+pub mod kgcl_apply;
+pub mod kgcl_extract;
+pub mod kgcl_store;
 pub mod kgx;
 pub mod lexmatch;
 pub mod filter;

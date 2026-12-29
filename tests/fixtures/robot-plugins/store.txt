@@ -1,0 +1,20 @@
+-i terms.ofn -Y dated.yaml
+-i terms.ofn --kgcl-yaml dated-obsoletions.yaml
+-i terms.ofn --kgcl-yaml dated-edges.yaml
+-i terms.ofn --kgcl-yaml dated-unknown-node.yaml
+-i terms.ofn --kgcl-yaml dated-others.yaml
+-i importing.ofn -Y dated.yaml
+-i terms.ofn -k "create exact synonym 'ren' for EX:0000003"
+-i terms.ofn -k "create synonym 'ren'@la for 'kidney'" -k "obsolete EX:0000006"
+-i terms.ofn -k "create edge EX:0000005 rdfs:subClassOf EX:0000001"
+-i terms.ofn -K stored.kgcl
+-i terms.ofn -K stored.kgcl -Y dated.yaml -r whelk
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004,EX:0000005"
+-i terms.ofn -k "obsolete EX:0000099"
+-i terms.ofn -k "create synonym 'x' for EX:0000099"
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'nephros'"
+-i terms.ofn -K syntax.kgcl
+-i terms.ofn -K empty.kgcl
+-i terms.ofn
+-i terms.ofn --prefix 'YY: http://purl.obolibrary.org/obo/EX_' -k "obsolete YY:0000003"
+-i terms.obo --add-prefixes context.json -k "obsolete EX:0000003"

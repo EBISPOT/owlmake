@@ -4149,10 +4149,9 @@ fn odk_helper_checks_and_prints() {
 
 /// `odk-helper apply-patches`: each patch is worked into the ontology in the
 /// order of their names and taken away, and one that cannot be is left where it
-/// is and changes nothing, which fails nothing. The bytes are what the
-/// `odk-helper` of ODK 1.7 writes (`scripts/gen_odk_helper_fixture.sh`). A folder
-/// that holds a kind of patch owlmake does not apply is refused by the patch's
-/// name with none of them applied.
+/// is and changes nothing, which fails nothing. Of a KGCL patch that is every change
+/// or none, and what cannot be made goes with the reason to a file beside it. The bytes
+/// are what the `odk-helper` of ODK 1.7 writes (`scripts/gen_odk_helper_fixture.sh`).
 #[test]
 fn odk_helper_applies_the_patches_of_a_folder() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-helper/apply-patches");
@@ -4194,24 +4193,16 @@ fn odk_helper_applies_the_patches_of_a_folder() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(0), "{err}");
         assert!(err.contains("failed to apply patches/c-fails.tsv"), "{err}");
-        assert_eq!(patches(&work.join("patches")), ["c-fails.tsv", "folder.obo", "note.txt"]);
+        assert!(err.contains("failed to apply patches/e-fails.kgcl"), "{err}");
+        let left = ["c-fails.tsv", "e-fails.kgcl", "e-fails.kgcl.rej", "folder.obo", "note.txt"];
+        assert_eq!(patches(&work.join("patches")), left);
+        assert_eq!(
+            std::fs::read_to_string(work.join("patches/e-fails.kgcl.rej")).unwrap(),
+            std::fs::read_to_string(fixture.join("expect.rej")).unwrap(),
+        );
         let expected = std::fs::read_to_string(fixture.join(format!("expect.{format}"))).unwrap();
         assert_eq!(std::fs::read_to_string(work.join(&edit)).unwrap(), expected, "{format}");
     }
-
-    let work = lay("kgcl");
-    std::fs::copy(fixture.join("edit.owl"), work.join("edit.owl")).unwrap();
-    std::fs::write(work.join("patches/d.kgcl"), "rename EX:0000001 from 'one' to 'uno'\n").unwrap();
-    let out = bin().args(["odk-helper", "apply-patches", "edit.owl", "patches"]).current_dir(&work).output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("patches/d.kgcl: owlmake does not apply KGCL patches"), "{err}");
-    assert_eq!(patches(&work.join("patches")).len(), 6);
-    assert_eq!(
-        std::fs::read(work.join("edit.owl")).unwrap(),
-        std::fs::read(fixture.join("edit.owl")).unwrap(),
-        "a refused folder changed the ontology"
-    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4869,6 +4860,32 @@ fn a_bare_literal_is_of_the_datatype_it_bounds() {
     assert!(written_in(&fixture, &refused, "refused-cell.ofn").is_err());
 }
 
+/// A frame may list what is of the class it is about, or below it: `Individuals:` and
+/// `SuperClassOf:` in a `Class:` frame, `SuperPropertyOf:` in an `ObjectProperty:` one.
+/// Each item states what a frame of its own would, its annotations with it, and declares
+/// nothing. `p some Self` is `p Self`. OWLTools writes documents so. The readings are
+/// ROBOT's.
+#[test]
+fn a_manchester_frame_lists_what_is_below_its_subject() {
+    let read = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let written = written_in(&read, &["convert", "-i", "other-sides.omn"], "other-sides.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(read.join("other-sides.out.ofn")).unwrap());
+    let of_owltools = "../owltools-profile/manchester.owltools.omn";
+    let written = written_in(&read, &["convert", "-i", of_owltools], "of-owltools.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(read.join("of-owltools.out.ofn")).unwrap());
+}
+
+/// `B that p some C` is `B and p some C`, and `p onlysome [B, C]` a `p` to each class of the
+/// list and to nothing else, wherever a class expression stands; with no list it is over
+/// all that follows. What `and`, `or` and a list are over is a set, so `B and B` is `B`. The
+/// document is ROBOT's.
+#[test]
+fn a_manchester_expression_has_that_and_onlysome() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let written = written_in(&fixture, &["convert", "-i", "expressions.omn"], "expressions.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(fixture.join("expressions.out.ofn")).unwrap());
+}
+
 /// `Thing` and `Nothing` standing alone are the classes of OWL where a class stands, in
 /// a document of Manchester syntax, and names of its default prefix anywhere else: an
 /// individual, an annotation property, the value of an annotation. The document is
@@ -4894,6 +4911,7 @@ fn a_manchester_document_declares_the_names_it_uses() {
         ("datatype", "line 17: `e:u` is used as a datatype, and has no `Datatype:` frame"),
         ("import-without", "line 18: `e:C` is used as a class, and has no `Class:` frame"),
         ("individual", "line 17: `e:j` is used as an individual, and has no `Individual:` frame"),
+        ("individual-of-a-class", "line 4: `:i` is used as an individual, and has no `Individual:` frame"),
         ("object-property", "line 17: `e:r` is used as an object property, and has no `ObjectProperty:` frame"),
         ("other-kind", "line 17: `e:p` is used as a class, and has no `Class:` frame"),
         ("rule", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
@@ -7447,6 +7465,61 @@ fn equivalences_that_state_a_pair_in_common_keep_their_other_members() {
     assert_written_in_order("owltools", "shared-pairs.ofn", &["owl", "ttl"]);
 }
 
+/// A node keeps its number in every graph that has it: one that an entity is stated
+/// disjoint with or equivalent to from the node's side, and one that general axioms have in
+/// common with an entity or with one another. A node named by its number is defined once.
+#[test]
+fn a_node_of_either_side_of_an_axiom_keeps_its_number() {
+    assert_written_in_order("robot", "nodes-of-either-side.ttl", &["owl", "ttl"]);
+}
+
+/// Two axioms that differ only in what their annotations are annotated with are two axioms,
+/// in every syntax and of every kind, written as the document states them; a rename leaves
+/// them so. ROBOT 1.9.11 does that in functional syntax and OWL/XML while an ontology has no
+/// more than three axioms of a kind. In RDF/XML, Turtle and Manchester syntax it writes the
+/// first and loses the others, so what is compared there is the document with those alone.
+#[test]
+fn axioms_that_differ_in_what_their_annotations_are_annotated_with_are_all_written() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
+    // The axioms annotated with `ex:s "a"`. Manchester syntax has no annotation for some.
+    let twins = |document: &str, format: &str| {
+        let unannotated = |line: &&str| format == "omn" && line.starts_with("SubAnnotationPropertyOf");
+        document.lines().filter(|line| line.contains("ex:s \"a\"") && !unannotated(line)).count()
+    };
+    for name in ["twins-named", "twins-anonymous", "twins-general"] {
+        let input = format!("{name}.ofn");
+        assert_written_in_order("robot", &input, &["ofn", "owx"]);
+        for format in ["owl", "ttl", "omn"] {
+            let first = format!("{name}-first.ofn");
+            let written = written_in(&dir, &["convert", "-i", &first], &format!("{name}-first.{format}")).unwrap();
+            assert_eq!(written, read(&format!("robot/{name}.{format}")), "{first}: {format}");
+            // Nor for an axiom between two expressions.
+            if format == "omn" && name == "twins-general" {
+                continue;
+            }
+            let whole = tmp(&format!("{name}-whole.{format}"));
+            let run = bin().arg("convert").arg("-i").arg(dir.join(&input)).arg("-o").arg(&whole).output().unwrap();
+            assert!(run.status.success(), "{name}: {format}: {}", String::from_utf8_lossy(&run.stderr));
+            let whole = whole.to_str().unwrap();
+            let back = written_in(&dir, &["convert", "-i", whole], &format!("{name}-{format}-back.ofn")).unwrap();
+            let back = back.replace("<http://example.org/t#s>", "ex:s");
+            assert_eq!(twins(&back, format), twins(&read(&input), format), "{name}: {format}");
+        }
+    }
+    let rename = ["rename", "-i", "twins-named.ofn", "--mapping", "http://example.org/t#A1", "http://example.org/t#Z1"];
+    assert_eq!(written_in(&dir, &rename, "twins-renamed.ofn").unwrap(), read("robot/twins-named.renamed.ofn"));
+}
+
+/// An axiom keeps each of two annotations that differ only in what they are annotated with,
+/// and states what they say of it once in RDF. The annotations of an entity's declarations
+/// are one set in Manchester syntax.
+#[test]
+fn an_axiom_keeps_annotations_that_differ_in_what_they_are_annotated_with() {
+    assert_written_in_order("robot", "annotations-of-one-text.ofn", &["ofn", "owx", "owl", "ttl"]);
+    assert_written_in_order("robot", "annotated-declarations.ofn", &["omn"]);
+}
+
 /// An individual's edges to those it is the same as are in the order in which its graph
 /// states them, and one that two samenesses state is stated once, its object named or
 /// anonymous. A graph that reaches the anonymous member of another individual's sameness
@@ -7488,6 +7561,96 @@ fn a_prefix_has_any_name_that_is_a_word() {
     assert!(!run.status.success() && said.contains("--> 3:19"), "{said}");
     assert!(said.contains("3 | Declaration(Class(a+b:A) a+b:B)"), "{said}");
     let _ = std::fs::remove_file(input);
+}
+
+/// The value of an option may begin with a hyphen: the name of a prefix, a CURIE of it,
+/// the text of an annotation. A word that gives an option of the command is no value.
+#[test]
+fn an_options_value_may_begin_with_a_hyphen() {
+    let input = tmp("hyphened.ofn");
+    let document = "Ontology(<http://example.org/o>\nDeclaration(Class(<http://example.org/n/A>))\n)\n";
+    std::fs::write(&input, document).unwrap();
+    let written = |args: &[&str]| {
+        let out = tmp("hyphened-out.ofn");
+        let _ = std::fs::remove_file(&out);
+        let args = args.iter().map(|a| a.replace("INPUT", input.to_str().unwrap()).replace("OUTPUT", out.to_str().unwrap()));
+        let run = bin().args(args).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        if run.status.success() { Ok(std::fs::read_to_string(&out).unwrap()) } else { Err(said) }
+    };
+    let prefix = "-n: http://example.org/n/";
+    let comment = |text: &str| format!("Annotation(rdfs:comment {text})");
+    for (args, holds) in [
+        (&["--add-prefix", prefix, "convert", "-i", "INPUT", "-o", "OUTPUT"][..], "Declaration(Class(-n:A))".to_string()),
+        (&["convert", "-i", "INPUT", "--add-prefix", prefix, "-o", "OUTPUT"], "Declaration(Class(-n:A))".to_string()),
+        (
+            &["annotate", "--prefix", prefix, "-i", "INPUT", "--link-annotation", "rdfs:seeAlso", "-n:B", "-o", "OUTPUT"],
+            "Annotation(rdfs:seeAlso <http://example.org/n/B>)".to_string(),
+        ),
+        (&["annotate", "-i", "INPUT", "-a", "rdfs:comment", "- a note", "-o", "OUTPUT"], comment("\"- a note\"")),
+        (&["annotate", "-i", "INPUT", "-a", "rdfs:comment", "-5", "-o", "OUTPUT"], comment("\"-5\"")),
+        (
+            &["annotate", "-i", "INPUT", "--language-annotation", "rdfs:comment", "-note", "en", "-o", "OUTPUT"],
+            comment("\"-note\"@en"),
+        ),
+    ] {
+        let written = written(args).unwrap_or_else(|said| panic!("{args:?}: {said}"));
+        assert!(written.contains(&holds), "{args:?}: {written}");
+    }
+    for args in [
+        &["annotate", "-i", "INPUT", "--ontology-iri", "--remove-annotations", "-o", "OUTPUT"][..],
+        &["annotate", "-i", "INPUT", "-a", "rdfs:comment", "-o", "OUTPUT"],
+        &["convert", "-i", "INPUT", "--prefix", "-o", "OUTPUT"],
+    ] {
+        assert!(written(args).is_err(), "{args:?}");
+    }
+    let _ = std::fs::remove_file(input);
+}
+
+/// A prefix is bound to an address, or to what a name or a CURIE that is bound already
+/// comes to: `ex: p` is refused, on a command line and in a file of prefixes. One that
+/// the output is to declare has a blank after its colon.
+#[test]
+fn a_prefix_is_bound_to_an_address() {
+    let (input, out, file) = (tmp("bound.ofn"), tmp("bound-out.ofn"), tmp("bound.jsonld"));
+    std::fs::write(&input, "Ontology(<http://example.org/o>\n)\n").unwrap();
+    let run = |prefix: &[&str]| {
+        let run = bin()
+            .args(prefix)
+            .args(["annotate", "-i"])
+            .arg(&input)
+            .args(["-a", "ex:note", "v", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        if run.status.success() { Ok(std::fs::read_to_string(&out).unwrap()) } else { Err(said) }
+    };
+    for (value, property) in [
+        ("http://x.org/", "<http://x.org/note>"),
+        ("obo:EX_", "<http://purl.obolibrary.org/obo/EX_note>"),
+        ("obo", "<http://purl.obolibrary.org/obo/note>"),
+    ] {
+        let written = run(&["--prefix", &format!("ex: {value}")]).unwrap_or_else(|said| panic!("{value}: {said}"));
+        assert!(written.contains(&format!("Annotation({property} \"v\")")), "{value}: {written}");
+    }
+    let refused = |prefix: &[&str], says: &str| {
+        let said = run(prefix).expect_err("refused");
+        assert!(said.contains(says), "{prefix:?}: {said}");
+    };
+    for option in ["--prefix", "--add-prefix"] {
+        refused(&[option, "ex: p"], "cannot bind the prefix `ex` to `p`");
+        refused(&[option, "ex: p"], "`p` is no address");
+        refused(&[option, "ex: ex:p"], "`ex` is made of itself");
+    }
+    refused(&["--prefix", "ex"], "want \"name: iri\"");
+    refused(&["--add-prefix", "ex:http://x.org/"], "want \"name: iri\"");
+    std::fs::write(&file, r#"{"@context": {"ex": "p"}}"#).unwrap();
+    refused(&["--prefixes", file.to_str().unwrap()], "`p` is no address");
+    std::fs::write(&file, r#"{"@context": {"note": "ex:n", "ex": "http://x.org/", "id": "@id"}}"#).unwrap();
+    let written = run(&["--prefixes", file.to_str().unwrap()]).unwrap();
+    assert!(written.contains("Annotation(<http://x.org/note> \"v\")"), "{written}");
+    let _ = [input, out, file].map(std::fs::remove_file);
 }
 
 /// A rule read from functional syntax has its atoms in the order it states them, and
@@ -11349,45 +11512,61 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
 }
 
-/// `explain --axiom` explains that two classes are equivalent or disjoint, and what holds
-/// of class expressions, as ROBOT 1.9.11 does with each reasoner that `axioms.tsv` lists
-/// for the axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence,
-/// and one the ontology does not entail has no explanation.
+/// `explain --axiom` explains that two classes are equivalent or disjoint, what holds of
+/// class expressions, and what is said of a property or of an individual's class, as ROBOT
+/// 1.9.11 does with each reasoner that `axioms.tsv` and `property-axioms.tsv` list for the
+/// axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence, and an
+/// axiom the ontology does not entail has no explanation.
 #[test]
-fn an_axiom_about_two_classes_or_class_expressions_is_explained() {
+fn an_axiom_that_leaves_a_class_without_members_is_explained() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/explained-axioms");
-    let axioms = std::fs::read_to_string(fixtures.join("axioms.tsv")).unwrap();
-    let explained = |axiom: &str, reasoner: &str, out: &std::path::Path| {
+    let explained = |input: &str, axiom: &str, reasoner: &str, out: &std::path::Path| {
         bin()
             .args(["explain", "--reasoner", reasoner, "--axiom", axiom, "--input"])
-            .arg(fixtures.join("terms.ofn"))
+            .arg(fixtures.join(input))
             .arg("--explanation")
             .arg(out)
             .output()
             .unwrap()
     };
-    for line in axioms.lines() {
-        let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
-        for reasoner in reasoners.split(' ') {
-            let file = format!("{name}.{reasoner}.md");
-            let out = tmp(&format!("explained-{file}"));
-            let run = explained(axiom, reasoner, &out);
-            assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
-            let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{file}: {axiom}");
+    let mut wrong = Vec::new();
+    for (input, axioms) in [("terms.ofn", "axioms.tsv"), ("properties.ofn", "property-axioms.tsv")] {
+        for line in std::fs::read_to_string(fixtures.join(axioms)).unwrap().lines() {
+            let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            for reasoner in reasoners.split(' ') {
+                let file = format!("{name}.{reasoner}.md");
+                let out = tmp(&format!("explained-{file}"));
+                let run = explained(input, axiom, reasoner, &out);
+                assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+                let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
+                let written = std::fs::read_to_string(&out).unwrap();
+                if written != robot {
+                    wrong.push(format!("{file}: {axiom}: {written}"));
+                }
+            }
         }
     }
-    // An axiom about properties is refused by its kind, and one that names one class twice
-    // by its text.
-    for (axiom, said) in [
-        ("part Domain: cell", "only an axiom between two classes is explained"),
-        ("cell EquivalentTo cell", "cell EquivalentTo cell names one class"),
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // An axiom that says of no class that it has no member is refused by its kind, one that
+    // names one class twice by its text, and one that whelk cannot be asked about by whelk.
+    for (input, axiom, reasoner, said) in [
+        ("properties.ofn", "part EquivalentTo: within", "hermit", "no axiom of the kind EquivalentObjectProperties"),
+        ("properties.ofn", "Symmetric part", "hermit", "no axiom of the kind SymmetricObjectProperty"),
+        ("properties.ofn", "child InverseOf: knows", "whelk", "whelk reads no expression that would contradict"),
+        ("terms.ofn", "cell EquivalentTo cell", "hermit", "cell EquivalentTo cell names one class"),
     ] {
-        let run = explained(axiom, "hermit", &tmp("explained-refused.md"));
+        let run = explained(input, axiom, reasoner, &tmp("explained-refused.md"));
         assert!(!run.status.success(), "{axiom}");
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(stderr.contains(said), "{axiom}: {stderr}");
     }
+    // A command that refuses its axiom writes no file.
+    let out = tmp("explained-refused.ofn");
+    let mut refused = bin();
+    refused.args(["explain", "-r", "hermit", "--axiom", "part EquivalentTo: within", "-i"]);
+    let run = refused.arg(fixtures.join("properties.ofn")).arg("-o").arg(&out).output().unwrap();
+    assert!(!run.status.success());
+    assert!(!out.exists(), "{}", out.display());
 }
 
 /// A union has the classes above it that every member of it is below, a member that is an
@@ -11418,6 +11597,8 @@ fn whelk_follows_the_expressions_among_the_members_of_a_union() {
 /// fewer superclasses the one a class is stated to be below, or `owl:Thing` where an
 /// axiom names it, and with more the first in the order of its hash trie, `owl:Thing` or
 /// not. Of a class's few subclasses it is the first of the concepts it goes through.
+/// It goes through the axioms of an ontology of a few in the order of the hash table it
+/// gathers them in, and through those of a larger one in the order of a hash trie.
 /// ROBOT 1.9.11 wrote `whelk-small-sets/robot`
 /// (`scripts/gen_whelk_small_sets_fixture.sh`).
 #[test]
@@ -11445,6 +11626,14 @@ fn whelk_names_the_class_of_a_clique_that_it_came_to_first() {
     }
     let reduced = written(&["reduce", "--named-classes-only", "true"], "subclasses.ofn");
     assert_eq!(reduced, robot("subclasses.ofn"), "subclasses");
+    for name in
+        ["three-axioms", "three-other-axioms", "with-an-inverse", "with-a-functional-property", "with-a-range"]
+    {
+        let input = format!("{name}.ofn");
+        assert_eq!(written(&["reason"], &input), robot(&input), "{name}");
+        let reduced = written(&["reduce", "--named-classes-only", "true"], &input);
+        assert_eq!(reduced, robot(&format!("{name}.reduced.ofn")), "{name}, reduced");
+    }
 }
 
 /// Under whelk a class's direct superclass is the member of an equivalence clique
@@ -15088,30 +15277,30 @@ PREFIX o: <http://other.org/>
     }
 }
 
-/// Which terms of two sides of a query join. A side that is looked up in the graph finds
-/// the literals of a number's value and a language tag in any letters, and has the term it
-/// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
-/// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
-/// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
-#[test]
-fn query_joins_terms_by_value_only_where_it_looks_one_up() {
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-joins");
+/// Asks `document` each query of `queries.txt` in a folder of `tests/fixtures`, after what
+/// `prefixes.sparql` declares, `on_disk` with `--tdb true`, and holds the answers to the ones `answers.out` records: the
+/// header and the rows, in their order or, where the script that records them says so
+/// (`sorted`), in the order of their text.
+fn assert_queries_answered(folder: &str, document: &str, on_disk: bool, sorted: bool) {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
     let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
     let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
     assert_eq!(answers.len(), queries.lines().count());
     let ask = |at: usize, query: &str| -> Option<String> {
-        let (asked, written) = (tmp(&format!("join-{at}.rq")), tmp(&format!("join-{at}.tsv")));
+        let (asked, written) = (tmp(&format!("{folder}-{at}.rq")), tmp(&format!("{folder}-{at}.tsv")));
         std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
         let mut om = bin();
-        om.args(["query", "-i"]).arg(fixtures.join("values.ttl")).arg("--query").args([&asked, &written]);
+        om.args(["query", "-i"]).arg(fixtures.join(document)).arg("--query").args([&asked, &written]);
+        if on_disk {
+            om.args(["--tdb", "true", "--tdb-directory"]).arg(tmp(&format!("{folder}-{at}.tdb")));
+        }
         let out = om.output().unwrap();
         assert!(out.status.success(), "{query}\n{}", String::from_utf8_lossy(&out.stderr));
         let given = std::fs::read_to_string(&written).unwrap();
-        // The solutions in the order of their text, below their header.
         let mut lines: Vec<&str> = given.lines().collect();
-        if let Some(solutions) = lines.get_mut(1..) {
-            solutions.sort_unstable();
+        if let Some(rows) = lines.get_mut(1..).filter(|_| sorted) {
+            rows.sort_unstable();
         }
         let given: String = lines.iter().map(|line| format!("{line}\n")).collect();
         (given != answers[at]).then(|| format!("{}: {query}\n--- recorded\n{}--- given\n{given}", at + 1, answers[at]))
@@ -15126,6 +15315,58 @@ fn query_joins_terms_by_value_only_where_it_looks_one_up() {
         parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} differ\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Which terms of two sides of a query join. A side that is looked up in the graph finds
+/// the literals of a number's value and a language tag in any letters, and has the term it
+/// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
+/// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
+/// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
+#[test]
+fn query_joins_terms_by_value_only_where_it_looks_one_up() {
+    assert_queries_answered("query-joins", "values.ttl", false, true);
+}
+
+/// A part of a query after an `OPTIONAL` is looked up by a variable of it in the rows
+/// that bind the variable, and without it in the others, so the rows of the two kinds come
+/// in different orders. A `REDUCED` drops a row like the one before it and no other, of a
+/// query and of a subquery. A plain subquery after a pattern is looked up as a pattern is,
+/// by a number's value, and one with a `LIMIT` is compared, by the number as it is
+/// written. Aggregates of nothing are a row. scripts/gen_query_answers_fixture.sh records the rows.
+#[test]
+fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neighbours() {
+    assert_queries_answered("query-parts", "classes.ttl", false, false);
+}
+
+/// Texts of no language, texts in several, and numbers beside texts compare in a circle:
+/// `"b"@de` before `"a"@en`, that before `"a b"`, and that before `"b"@de`. The rows of an
+/// `ORDER BY` over them are sorted from the order the graph finds them in, those a
+/// `DISTINCT` or a `REDUCED` drops dropped before, and a `LIMIT` picks its own out as they
+/// are found. A `MIN` and a `MAX` take them in that order too.
+/// scripts/gen_query_answers_fixture.sh records the rows.
+#[test]
+fn values_that_compare_in_a_circle_are_sorted_from_the_order_they_are_found_in() {
+    assert_queries_answered("query-sorts", "labels.ttl", false, false);
+}
+
+/// `--tdb true` asks the document as it stands, and not the ontology in it: what it uses
+/// and does not declare has no type, and an integer, a decimal, a date and a boolean are
+/// written by their value. The rows are in the order of the numbers its nodes have in the
+/// three indexes of a dataset, a block of patterns is put in order before the filters on
+/// it, and there is no graph to name. A graph a query makes has the document's prefixes.
+/// scripts/gen_query_answers_fixture.sh records the answers.
+#[test]
+fn a_query_on_disk_reads_the_document_in_the_order_of_its_indexes() {
+    assert_queries_answered("query-dataset", "document.owl", true, false);
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-dataset");
+    let made = tmp("dataset-construct.ttl");
+    let mut om = bin();
+    om.args(["query", "--tdb", "true", "-i"]).arg(fixtures.join("document.owl"));
+    om.arg("--tdb-directory").arg(tmp("dataset-construct.tdb"));
+    let out = om.arg("--query").arg(fixtures.join("construct.sparql")).arg(&made).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let want = std::fs::read_to_string(fixtures.join("construct.robot.ttl")).unwrap();
+    assert_eq!(std::fs::read_to_string(&made).unwrap(), want);
 }
 
 /// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
@@ -15299,7 +15540,8 @@ fn query_writes_a_graph_with_the_prefixes_the_query_declares() {
 /// A language tag is written with the letters the query has. Two spellings of one tag
 /// are two terms: two rows, two groups, two to `DISTINCT` and to `MINUS`. An operator
 /// takes them for one language, and so does a triple pattern, which finds a text of the
-/// ontology, whose tags are in lower case, by any spelling. The `.robot.*` files are
+/// ontology by any spelling. The ontology's tags are in lower case, but for one that an
+/// `rdf:PlainLiteral` gives in its text (`plain-literals.ofn`). The `.robot.*` files are
 /// ROBOT 1.9.11's, the same three times over.
 #[test]
 fn query_writes_a_language_tag_as_the_query_spells_it() {
@@ -15309,13 +15551,14 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         .filter_map(|entry| entry.unwrap().file_name().to_str().filter(|n| n.contains(".robot.")).map(str::to_owned))
         .collect();
     answers.sort();
-    assert_eq!(answers.len(), 14);
+    assert_eq!(answers.len(), 17);
     for answer in answers {
         let (name, format) = answer.split_once(".robot.").unwrap();
+        let input = if name.starts_with("of-plain-literals") { "plain-literals.ofn" } else { "languages.ofn" };
         let out = tmp(&format!("languages-{name}.{format}"));
         let run = bin()
             .args(["query", "-i"])
-            .arg(fixtures.join("languages.ofn"))
+            .arg(fixtures.join(input))
             .arg("--query")
             .arg(fixtures.join(format!("{name}.sparql")))
             .arg(&out)
@@ -15325,6 +15568,43 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         let robot = std::fs::read_to_string(fixtures.join(&answer)).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
     }
+}
+
+/// An unnamed node that a document names from several general axioms, or from one and an
+/// entity's, is one node of the graph a query runs over, and so are the atoms of a list
+/// that two rules have. It stays one while a command leaves the axioms that hold it as
+/// they are; an axiom that is rewritten has a node of its own, and one that has an
+/// expression twice has a node for each place. The answers are ROBOT 1.9.11's
+/// (`scripts/gen_shared_nodes_queried_fixture.sh`).
+#[test]
+fn a_query_finds_a_node_that_several_axioms_hold_once() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes-queried");
+    let commands = std::fs::read_to_string(fixtures.join("commands.tsv")).unwrap();
+    let mut wrong = Vec::new();
+    for document in ["general-axioms", "rules"] {
+        for line in commands.lines() {
+            let (case, commands) = line.split_once('\t').unwrap();
+            for query in ["nodes", "order"] {
+                let answer = format!("{document}.{case}.{query}.csv");
+                let out = tmp(&format!("shared-queried-{answer}"));
+                let run = bin()
+                    .current_dir(&fixtures)
+                    .args(commands.replace("INPUT", &format!("{document}.ttl")).split(' '))
+                    .args(["--query", &format!("{query}.sparql")])
+                    .arg(&out)
+                    .output()
+                    .unwrap();
+                assert!(run.status.success(), "{answer}: {}", String::from_utf8_lossy(&run.stderr));
+                let robot = std::fs::read_to_string(fixtures.join("robot").join(&answer)).unwrap();
+                if std::fs::read_to_string(&out).unwrap() == robot {
+                    let _ = std::fs::remove_file(&out);
+                } else {
+                    wrong.push(format!("compare {answer} and {}", out.display()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A graph is written with the same bytes on every run in each format, whatever
@@ -20265,7 +20545,7 @@ fn a_ruleset_creates_every_kind_of_axiom() {
     let rules = tmp("plugin-axioms-argument.rules");
     std::fs::write(&rules, format!("{prefixes}predicate==* -> create_axiom(\"EX:1 SubClassOf: EX:2\", \"EX:3\");\n")).unwrap();
     let said = inject(&rules);
-    assert!(!said.status.success() && String::from_utf8_lossy(&said.stderr).contains("unsupported SSSOM/T action"));
+    assert!(!said.status.success() && String::from_utf8_lossy(&said.stderr).contains("Invalid call for function create_axiom"));
 }
 
 /// `subset --query` names an entity by its label, in quotes of either kind or in none,

@@ -18,6 +18,7 @@ use horned_owl::model::{AnnotatedComponent, Build, Component, MutableOntology, O
 use rustc_hash::FxHashSet;
 
 use super::prefix_names::StandIns;
+use super::stated_order::StatedOrder;
 use crate::identity::Stated;
 use crate::model::Onto;
 use crate::strings;
@@ -33,25 +34,30 @@ fn run_beside(prefixes: usize) -> usize {
     RUN.max(8 * prefixes)
 }
 
+/// The ontology of a document, the order it states some of its axioms in, and the prefixes
+/// it declares.
+type Document = (Onto, StatedOrder, PrefixMapping);
+
 /// The ontology the document `text` states and the prefixes it declares, those of
 /// `prelude`, declarations of prefixes too, ahead of its own.
-pub(super) fn read(prelude: &str, text: &str) -> Result<(Onto, PrefixMapping)> {
+pub(super) fn read(prelude: &str, text: &str) -> Result<Document> {
     let Some((text, names)) = renamed(text) else { return read_named(prelude, text) };
     match read_named(prelude, &text) {
-        Ok((ont, prefixes)) => Ok((ont, names.declared(&prefixes))),
+        Ok((ont, order, prefixes)) => Ok((ont, order, names.declared(&prefixes))),
         Err(e) => Err(anyhow::anyhow!(names.said(&e.to_string()))),
     }
 }
 
 /// [`read`], of a document whose prefixes have names the parser takes.
-fn read_named(prelude: &str, text: &str) -> Result<(Onto, PrefixMapping)> {
+fn read_named(prelude: &str, text: &str) -> Result<Document> {
     if text.len() > RUN {
         if let Some(read) = Parts::of(text.trim(), run_beside).and_then(|parts| in_parts(prelude, &parts)) {
             return Ok(read);
         }
     }
     let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[prelude, text])?;
-    Ok((ont.into_ontology(), prefixes))
+    let (ont, order) = ont.into_parts();
+    Ok((ont, order, prefixes))
 }
 
 /// Parse the document that `pieces` make up.
@@ -67,7 +73,7 @@ where
 
 /// The ontology of a document parsed in `parts`, or `None` where one of them does not
 /// parse.
-fn in_parts(prelude: &str, parts: &Parts) -> Option<(Onto, PrefixMapping)> {
+fn in_parts(prelude: &str, parts: &Parts) -> Option<Document> {
     // One table of IRIs, so that an IRI many axioms name is held once.
     let build = Build::new();
     let mut taken = Taken::default();
@@ -86,7 +92,8 @@ fn in_parts(prelude: &str, parts: &Parts) -> Option<(Onto, PrefixMapping)> {
     for ac in annotations {
         taken.stated.insert(ac);
     }
-    Some((taken.stated.into_ontology(), prefixes))
+    let (ont, order) = taken.stated.into_parts();
+    Some((ont, order, prefixes))
 }
 
 /// `text` with what stands for each name it declares a prefix by that the parser does not
@@ -389,16 +396,17 @@ impl<'t> Scan<'t> {
 mod tests {
     use super::*;
 
-    /// The axioms of the ontology, and the prefixes, in an order.
-    fn listed((ont, prefixes): (Onto, PrefixMapping)) -> (Vec<String>, Vec<(String, String)>) {
+    /// The axioms of the ontology, in an order, the order of its twins, and the prefixes.
+    fn listed((ont, twins, prefixes): Document) -> (Vec<String>, StatedOrder, Vec<(String, String)>) {
         let mut axioms: Vec<String> = ont.iter().map(|ac| format!("{ac:?}")).collect();
         axioms.sort();
-        (axioms, prefixes.mappings().map(|(name, ns)| (name.clone(), ns.clone())).collect())
+        (axioms, twins, prefixes.mappings().map(|(name, ns)| (name.clone(), ns.clone())).collect())
     }
 
-    fn whole(text: &str) -> Result<(Onto, PrefixMapping)> {
+    fn whole(text: &str) -> Result<Document> {
         let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[text])?;
-        Ok((ont.into_ontology(), prefixes))
+        let (ont, order) = ont.into_parts();
+        Ok((ont, order, prefixes))
     }
 
     /// Every document of the fixtures, read an axiom at a time, states what it states read

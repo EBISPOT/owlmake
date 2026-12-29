@@ -1,0 +1,30 @@
+format-version: 1.2
+ontology: ex
+subsetdef: slim "a slim"
+
+[Term]
+id: EX:0000001
+name: organ
+def: "A part with a function." [ref:1]
+synonym: "viscus" EXACT [ref:2]
+
+[Term]
+id: EX:0000002
+name: paired organ
+is_a: EX:0000001 ! organ
+
+[Term]
+id: EX:0000003
+name: kidney
+subset: slim
+is_a: EX:0000002 {comment="said"} ! paired organ
+relationship: part_of EX:0000005 ! body
+
+[Term]
+id: EX:0000005
+name: body
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050

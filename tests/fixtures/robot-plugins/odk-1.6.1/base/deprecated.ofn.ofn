@@ -1,0 +1,145 @@
+Prefix(:=<http://purl.obolibrary.org/obo/dp.owl#>)
+Prefix(dp:=<http://example.org/dp#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/dp.owl>
+
+Declaration(Class(dp:one))
+Declaration(Class(dp:two_b))
+Declaration(Class(obo:DP_0000001))
+Declaration(Class(obo:DP_0000002))
+Declaration(Class(obo:DP_0000004))
+Declaration(Class(obo:DP_0000005))
+Declaration(Class(obo:DP_0000006))
+Declaration(Class(obo:DP_0000007))
+Declaration(Class(obo:DP_1000001))
+Declaration(Class(obo:DP_1000002))
+Declaration(ObjectProperty(obo:DP_new_relation))
+Declaration(ObjectProperty(obo:DP_old_relation))
+Declaration(DataProperty(obo:DP_old_data))
+Declaration(NamedIndividual(obo:DP_old_thing))
+Declaration(NamedIndividual(obo:DP_thing))
+Declaration(AnnotationProperty(obo:DP_old_note))
+Declaration(Datatype(obo:DP_old_type))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: obo:DP_old_note (obo:DP_old_note)
+
+AnnotationAssertion(owl:deprecated obo:DP_old_note "true"^^xsd:boolean)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:DP_new_relation (obo:DP_new_relation)
+
+SubObjectPropertyOf(obo:DP_new_relation obo:DP_old_relation)
+ObjectPropertyDomain(obo:DP_new_relation obo:DP_0000001)
+
+# Object Property: obo:DP_old_relation (obo:DP_old_relation)
+
+AnnotationAssertion(owl:deprecated obo:DP_old_relation "true"^^xsd:boolean)
+TransitiveObjectProperty(obo:DP_old_relation)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: obo:DP_old_data (obo:DP_old_data)
+
+AnnotationAssertion(owl:deprecated obo:DP_old_data "true"^^xsd:boolean)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: obo:DP_old_type (obo:DP_old_type)
+
+AnnotationAssertion(owl:deprecated obo:DP_old_type "true"^^xsd:boolean)
+
+
+############################
+#   Classes
+############################
+
+# Class: dp:one (dp:one)
+
+EquivalentClasses(dp:one ObjectSomeValuesFrom(ObjectInverseOf(obo:DP_new_relation) dp:two_b))
+
+# Class: obo:DP_0000001 (obo:DP_0000001)
+
+AnnotationAssertion(owl:deprecated obo:DP_0000001 "true"^^xsd:boolean)
+SubClassOf(obo:DP_0000001 obo:DP_0000002)
+
+# Class: obo:DP_0000002 (obo:DP_0000002)
+
+AnnotationAssertion(owl:deprecated obo:DP_0000002 "false"^^xsd:boolean)
+SubClassOf(obo:DP_0000002 obo:DP_0000001)
+SubClassOf(obo:DP_0000002 obo:DP_0000004)
+SubClassOf(obo:DP_0000002 obo:DP_0000005)
+SubClassOf(Annotation(rdfs:comment "said") Annotation(rdfs:seeAlso obo:DP_0000006) obo:DP_0000002 obo:DP_0000006)
+
+# Class: obo:DP_0000004 (four)
+
+AnnotationAssertion(rdfs:label obo:DP_0000004 "four"@en)
+AnnotationAssertion(owl:deprecated obo:DP_0000004 "true")
+
+# Class: obo:DP_0000005 (cinq)
+
+AnnotationAssertion(rdfs:label obo:DP_0000005 "cinq"@fr)
+AnnotationAssertion(rdfs:label obo:DP_0000005 "five"@en)
+AnnotationAssertion(rdfs:label obo:DP_0000005 "fuenf"@de)
+AnnotationAssertion(owl:deprecated obo:DP_0000005 "true"^^xsd:boolean)
+
+# Class: obo:DP_0000006 (obo:DP_0000006)
+
+EquivalentClasses(obo:DP_0000006 obo:DP_0000007 ObjectMaxCardinality(1 obo:DP_new_relation obo:DP_0000006))
+SubClassOf(obo:DP_0000006 obo:DP_0000007)
+SubClassOf(obo:DP_0000006 DataSomeValuesFrom(obo:DP_old_data obo:DP_old_type))
+
+# Class: obo:DP_1000001 (obo:DP_1000001)
+
+AnnotationAssertion(rdfs:seeAlso obo:DP_1000001 "http://purl.obolibrary.org/obo/DP_0000001"^^xsd:anyURI)
+SubClassOf(obo:DP_1000001 ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000006))
+SubClassOf(obo:DP_1000001 ObjectHasValue(obo:DP_new_relation obo:DP_old_thing))
+SubClassOf(obo:DP_1000001 DataSomeValuesFrom(obo:DP_old_data xsd:string))
+
+# Class: obo:DP_1000002 (obo:DP_1000002)
+
+AnnotationAssertion(obo:DP_old_note obo:DP_1000002 "said"^^obo:DP_old_type)
+SubClassOf(Annotation(obo:DP_old_note "said") obo:DP_1000002 owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: obo:DP_old_thing (obo:DP_old_thing)
+
+AnnotationAssertion(owl:deprecated obo:DP_old_thing "true"^^xsd:boolean)
+
+# Individual: obo:DP_thing (obo:DP_thing)
+
+ClassAssertion(obo:DP_0000001 obo:DP_thing)
+ObjectPropertyAssertion(obo:DP_new_relation obo:DP_thing obo:DP_old_thing)
+NegativeObjectPropertyAssertion(obo:DP_old_relation obo:DP_thing obo:DP_old_thing)
+
+
+SubClassOf(ObjectSomeValuesFrom(obo:DP_new_relation dp:one) dp:two_b)
+SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000001) ObjectUnionOf(dp:two_b obo:DP_0000004))
+DisjointClasses(obo:DP_0000005 obo:DP_1000002 ObjectComplementOf(obo:DP_0000004))
+DifferentIndividuals(obo:DP_old_thing obo:DP_thing)
+SubObjectPropertyOf(ObjectPropertyChain(obo:DP_new_relation obo:DP_old_relation) obo:DP_new_relation)
+HasKey(obo:DP_0000006 (obo:DP_new_relation) ())
+)

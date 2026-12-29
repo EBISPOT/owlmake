@@ -566,6 +566,9 @@ pub(crate) struct Rule {
     pub node: Term,
     pub head: Vec<Atom>,
     pub body: Vec<Atom>,
+    /// The lists of its head and of its body, each where a rule may have it that another
+    /// rule has too.
+    pub lists: [Option<Term>; 2],
 }
 
 /// An atom of a rule. A class, a data range and an object property are the node the
@@ -3426,11 +3429,10 @@ impl Order {
             }
         }
         let (head, body) = (self.v.swrl_head, self.v.swrl_body);
-        let [head, body] = [head, body].map(|side| {
-            let list = self.rule_part(r, side);
-            list.map(|list| self.atoms(list)).unwrap_or_default()
-        });
-        self.rules.push(Rule { node: r, head, body });
+        let lists = [head, body].map(|side| self.rule_part(r, side));
+        let [head, body] = lists.map(|list| list.map(|list| self.atoms(list)).unwrap_or_default());
+        let lists = lists.map(|list| list.filter(|list| self.is_shared(*list)));
+        self.rules.push(Rule { node: r, head, body, lists });
     }
 
     /// The node the statement `s p` of a rule has, which is read as a part of the rule.

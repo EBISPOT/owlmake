@@ -3507,8 +3507,7 @@ fn import_rule_prerequisites(
 /// makes by its own engines and serves from its own bytes is made, a phony name
 /// needs no file, and one the run takes as given (`--assume-new`) counts as there.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
-    image::is_left_out(need)
-        || repo.there(&repo.dir.join(need))
+    repo.there(&repo.dir.join(need))
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
         || image::is_served(need)
@@ -3739,11 +3738,6 @@ fn make_by_a_rule(
     let mut on_the_way = OnTheWay::to(&a.needs);
     on_the_way.look(repo);
     let mut make_each = |to_build: Vec<Looked>, seen: &mut std::collections::HashSet<String>, failures: &mut Vec<(String, anyhow::Error)>| {
-        // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a plugin
-        // directory. owlmake implements every one of those commands itself (`kgcl:mint`,
-        // `uberon:*`, …) and loads no JARs, so the target and its `*.jar` copies are left.
-        let is_a_plugin = |looked: &Looked| image::is_left_out(looked.need);
-        let to_build: Vec<Looked> = to_build.into_iter().filter(|looked| !is_a_plugin(looked)).collect();
         if repo.jobs > 1 && to_build.len() > 1 {
             let graph = schedule::Graph {
                 names: to_build.iter().map(|looked| looked.need.to_string()).collect(),
@@ -5536,7 +5530,7 @@ fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     fn read_one(repo: &Repo, step: &Step) -> Step {
         // The steps a step holds are each read, and refused, by themselves.
         let (alone, held) = match step {
-            Step::MayFail(steps) => return Step::MayFail(read(repo, steps)),
+            Step::MayFail(steps) => return Step::MayFail(steps.with(read(repo, steps))),
             Step::OrElse { steps, command, requires } => {
                 let alone = Step::OrElse { steps: Vec::new(), command: command.clone(), requires: requires.clone() };
                 (alone, (read(repo, steps), Vec::new()))
@@ -5934,7 +5928,7 @@ fn model_read_by(steps: &[Step]) -> bool {
                     return true;
                 }
             }
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => {
                 if model_read_by(steps) {
                     return true;
                 }
@@ -7484,7 +7478,7 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
     // ontology and it names the target, the target is its own write; a closing
     // write in its place would make the target from the model as it was before
     // the command, when the command fails.
-    if let Some(Step::MayFail(cmd) | Step::OrElse { steps: cmd, .. }) = steps.iter().rev().find(|s| works_on_model(s)) {
+    if let Some(Step::MayFail(crate::plan::step::Tolerated { steps: cmd, .. }) | Step::OrElse { steps: cmd, .. }) = steps.iter().rev().find(|s| works_on_model(s)) {
         if command_writes(cmd, target) {
             return true;
         }
@@ -7577,7 +7571,7 @@ pub(crate) fn works_on_model(step: &Step) -> bool {
     match step {
         Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
         Step::OwlmakeCli { name, .. } => takes_an_ontology(name),
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_model),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().any(works_on_model),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_model),
         _ => false,
     }
@@ -7626,10 +7620,17 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
                     out.extend(pairs.map(|w| w[2].clone()));
                 }
                 for w in args.windows(2) {
-                    if matches!(
-                        w[0].as_str(),
-                        "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
-                    ) {
+                    let written = match name.as_str() {
+                        "kgcl:extract" => matches!(w[0].as_str(), "--kgcl-file" | "--yaml-file"),
+                        "kgcl:apply" => w[0] == "--reject-file",
+                        _ => false,
+                    };
+                    if written
+                        || matches!(
+                            w[0].as_str(),
+                            "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
+                        )
+                    {
                         out.push(w[1].clone());
                     }
                 }
@@ -8068,8 +8069,12 @@ fn run_read_steps(
     }
     // Whether the model is written over the target at the end (see below), where
     // the steps leave it to that write.
-    let no_model_op = !a.steps.is_empty()
-        && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
+    let hands_one_on = |s: &Step| match s {
+        Step::Op(_) | Step::Partial { .. } => true,
+        Step::OwlmakeCli { name, args, .. } => takes_an_ontology(name) && !is_terminal_command(name, args),
+        _ => false,
+    };
+    let no_model_op = !a.steps.is_empty() && !a.steps.iter().any(hands_one_on);
     let model_written = !no_model_op && !a.side_effect_only;
     // A *source* op (e.g. `babelon convert`) reads a non-OWL input (`$<` is a
     // TSV) and produces the model itself — so skip the OWL load and start empty.
@@ -8567,9 +8572,6 @@ fn build_prerequisite(
     // nor has a rule fails the target BEFORE its recipe runs, so a doomed
     // recipe's redirect and staging files are never created.
     for pre in &p.needs {
-        if image::is_left_out(pre) {
-            continue;
-        }
         if repo.there(&repo.dir.join(pre))
             || repo.target(pre).is_some()
             || repo.plan.is_phony(pre)
@@ -9102,7 +9104,7 @@ fn opens_with_a_template(steps: &[Step]) -> bool {
         match step {
             Step::Op(Op::Template { merge, .. }) | Step::Partial { op: Op::Template { merge, .. }, .. } => return !merge,
             Step::Boundary { .. } => return false,
-            Step::MayFail(list) | Step::OrElse { steps: list, .. } if works_on_model(step) => return opens_with_a_template(list),
+            Step::MayFail(crate::plan::step::Tolerated { steps: list, .. }) | Step::OrElse { steps: list, .. } if works_on_model(step) => return opens_with_a_template(list),
             Step::Op(Op::Prefixes { .. }) => {}
             step if works_on_model(step) => return false,
             _ => {}
@@ -9968,19 +9970,15 @@ fn run_op(
                     resolve_import(iri, &repo.dir, catalog).map(Some)
                 })?;
             }
+            // Under `--tdb` the queries are of the document the pipeline read, and not of
+            // the ontology it hands over.
+            let document = pipeline_input.filter(|_| *tdb).map(Path::to_path_buf);
             // Updates (transform the model), SELECTs (write result tables) and
             // the queries that name no output in one pass; owlmake's query engine
             // handles them all.
             if !updates.is_empty() || !selects.is_empty() || !queries.is_empty() {
-                // Under `--tdb`, row order is each term's first appearance in the
-                // INPUT DOCUMENT, so the query step needs the file the pipeline
-                // read — not to load from (the model is already threaded in) but
-                // to scan. Left `None`, that ordering would hold for a bare
-                // `om query -i mondo-base.owl` and not on the build path, where
-                // `reports/mondo_base_current_release-report.tsv` would come out as
-                // the same 36,080 rows permuted.
                 let qargs = cmd::query::Args {
-                    input: if *tdb { pipeline_input.map(|p| p.to_path_buf()) } else { None },
+                    input: document.clone(),
                     query: vec![],
                     query_string: None,
                     construct: vec![],
@@ -10010,7 +10008,7 @@ fn run_op(
             // CONSTRUCTs (write an RDF graph each); model is unchanged.
             for (f, o) in constructs {
                 let qargs = cmd::query::Args {
-                    input: None,
+                    input: document.clone(),
                     query: vec![],
                     query_string: None,
                     construct: vec![rp(f)],
@@ -10022,7 +10020,7 @@ fn run_op(
                     output_dir: None,
                     format: format.clone().unwrap_or_else(|| "ttl".into()),
                     use_graphs: Some((*use_graphs).into()),
-                    tdb: None,
+                    tdb: Some((*tdb).into()),
                     keep_tdb_mappings: None,
                     tdb_directory: None,
                     create_tdb: None,
@@ -10868,6 +10866,7 @@ mod capture_tests {
             prints_nothing: false,
             message: None,
             under: Default::default(),
+            given: Vec::new(),
         }
     }
 
@@ -10955,6 +10954,7 @@ mod aggregate_tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -11065,6 +11065,7 @@ mod sequence_tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),

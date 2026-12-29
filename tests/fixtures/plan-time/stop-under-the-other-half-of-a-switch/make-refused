@@ -1,0 +1,2 @@
+MIR=false :: exit 2 :: Makefile:5: *** the mirrors are always made here.  Stop.
+MIR=false ; GO=true :: exit 2 :: Makefile:5: *** the mirrors are always made here.  Stop.

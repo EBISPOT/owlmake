@@ -457,8 +457,7 @@ struct ApplyPatches {
 impl ApplyPatches {
     /// Apply each patch by a command of its own, in the order of their names, so
     /// that one that cannot be applied leaves the ontology as it was and is told
-    /// from those that were: it stays in the folder, and the others go. A folder
-    /// with a kind of patch owlmake does not apply is refused before any is.
+    /// from those that were: it stays in the folder, and the others go.
     fn run(&self) -> Result<()> {
         let entries = std::fs::read_dir(&self.patches).with_context(|| format!("reading {}", self.patches.display()))?;
         let mut patches: Vec<PathBuf> = Vec::new();
@@ -470,9 +469,6 @@ impl ApplyPatches {
             }
         }
         patches.sort();
-        if let Some(kgcl) = patches.iter().find(|p| p.extension().is_some_and(|e| e == "kgcl")) {
-            bail!("{}: owlmake does not apply KGCL patches, and has applied none in {}", kgcl.display(), self.patches.display());
-        }
         let mut applied = 0;
         for patch in &patches {
             match crate::build::recipe::run_owlmake_args(&self.command(patch), Path::new("."), &Default::default()) {
@@ -501,14 +497,22 @@ impl ApplyPatches {
         }
         let (ontology, patch_path) = (path(&self.ontology), path(patch));
         let read = ["--input", &ontology, "--collapse-import-closure", "false"];
-        if patch.extension().is_some_and(|e| e == "obo") {
-            say(&["merge"]);
-            say(&read);
-            say(&["--input", &patch_path]);
-        } else {
-            say(&["template"]);
-            say(&read);
-            say(&["--template", &patch_path, "--merge-before"]);
+        match patch.extension().and_then(|e| e.to_str()) {
+            Some("obo") => {
+                say(&["merge"]);
+                say(&read);
+                say(&["--input", &patch_path]);
+            }
+            // One that states a change that cannot be made is not applied at all.
+            Some("kgcl") => {
+                say(&["kgcl:apply", "--input", &ontology, "--kgcl-file", &patch_path]);
+                say(&["--fail-on-reject", "--no-partial-apply"]);
+            }
+            _ => {
+                say(&["template"]);
+                say(&read);
+                say(&["--template", &patch_path, "--merge-before"]);
+            }
         }
         say(&["convert", "--format", &self.format, "--output", &ontology]);
         if self.format == "obo" {

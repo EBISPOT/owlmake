@@ -29,6 +29,7 @@ use horned_owl::model::{
 use crate::io::owlfunc::{cmp_ce, cmp_component, cmp_individual};
 use crate::io::rdf_graph::{Graph, Kind, Node, Reader, Recording, Statement};
 use crate::io::shared_key;
+use crate::io::stated_order::StatedOrder;
 use crate::model::Model;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
@@ -210,19 +211,23 @@ fn axiom_index(c: &Component<RcStr>) -> i32 {
 /// `SubClassOf` built from one of these operands gets a whole fresh subtree.
 /// Only the axiom's own class expressions are walked, never its annotations.
 pub(crate) fn has_shared_structure(c: &Component<RcStr>) -> bool {
-    let mut seen: HashMap<String, u32> = HashMap::new();
-    fn walk(ce: &CE<RcStr>, seen: &mut HashMap<String, u32>) {
+    fn anonymous<'a>(ce: &'a CE<RcStr>, found: &mut Vec<&'a CE<RcStr>>) {
         if !matches!(ce, CE::Class(_)) {
-            *seen.entry(ce_sig(ce)).or_insert(0) += 1;
+            found.push(ce);
         }
         for sub in sub_expressions(ce) {
-            walk(sub, seen);
+            anonymous(sub, found);
         }
     }
+    let mut found = Vec::new();
     for ce in component_class_expressions(c) {
-        walk(ce, &mut seen);
+        anonymous(ce, &mut found);
     }
-    seen.values().any(|n| *n > 1)
+    if found.len() < 16 {
+        return found.iter().enumerate().any(|(at, ce)| found[..at].contains(ce));
+    }
+    let mut seen = rustc_hash::FxHashSet::default();
+    !found.into_iter().all(|ce| seen.insert(ce))
 }
 
 /// The group of every recorded node of an axiom, by signature hash: each
@@ -427,6 +432,14 @@ pub struct Genids {
     span_shared: std::collections::HashMap<String, u64>,
     /// `owner\u{1}key` -> group for nodes the source shared across classes.
     cross_shared: std::collections::HashMap<String, u64>,
+    /// Whether `cross_shared` has nodes that axioms hold
+    /// ([`shared_key::is_held_by_an_axiom`]), and a node keeps its number from one graph to
+    /// the next.
+    held_by_axioms: bool,
+    /// The axiom being translated, as the holder of such a node.
+    holder: Option<String>,
+    /// group -> the node of the atom that several rules have.
+    atom_nodes: std::collections::HashMap<u64, u64>,
     /// Group of the re-link currently being translated, if any.
     span_pending: Option<u64>,
     /// Cross-owner group whose member is currently being translated, if any.
@@ -1095,7 +1108,24 @@ impl Genids {
         if self.cross_shared.is_empty() {
             return None;
         }
-        self.cross_shared.get(&shared_key::inside(&self.cur_owner, &shared_key::of(ce)?)).copied()
+        let inside = self.cross_shared.get(&shared_key::inside(&self.cur_owner, &shared_key::of(ce)?));
+        inside.copied().or_else(|| self.group_of_the_axiom(ce))
+    }
+
+    /// The axiom `c` as the holder of nodes it has in common with others. One that has one
+    /// structure twice has none ([`has_shared_structure`]).
+    fn as_holder(&self, c: &Component<RcStr>) -> Option<String> {
+        if !self.held_by_axioms || has_shared_structure(c) {
+            return None;
+        }
+        shared_key::axiom(c)
+    }
+
+    /// The group of `ce`, which the axiom being translated holds, where a general axiom
+    /// holds its node too.
+    fn group_of_the_axiom(&self, ce: &CE<RcStr>) -> Option<u64> {
+        let holder = self.holder.as_ref()?;
+        self.cross_shared.get(&shared_key::held_by(holder, &shared_key::of(ce)?)).copied()
     }
 
     /// Reach the shared expression `ce`, numbered `id`, once more: a graph that did
@@ -1358,7 +1388,7 @@ impl Genids {
         // many classes now carry it. Take the id silently — it is not recorded as
         // "shared", because each entity references it once and so still renders it
         // inline.
-        if let Some(g) = self.span_pending.take() {
+        if let Some(g) = self.span_pending.take().or_else(|| self.group_of_the_axiom(ce)) {
             if let Some(&id) = self.span_intern.get(&(g, ce_sig(ce))) {
                 if self.trace.as_deref() == Some(self.cur_owner.as_str()) {
                     eprintln!("  [trace {}] REUSE-span genid{id}", self.cur_owner);
@@ -1950,6 +1980,8 @@ fn walk_in(
         stated_in: Default::default(),
         doc_shared_intern: Default::default(),
         span_shared: model.span_shared.clone(),
+        held_by_axioms: !nodes_of_one_graph
+            && model.cross_shared.keys().any(|k| shared_key::is_held_by_an_axiom(k)),
         cross_shared: model.cross_shared.clone(),
         shared_occurrences: model.shared_occurrences.clone(),
         order: model.natural_order(),
@@ -1976,7 +2008,7 @@ fn walk_in(
         // axiom order; then the annotation assertions about it.
         let mut own: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
         let mut about: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
-        for ac in model.ont.iter() {
+        for ac in StatedOrder::axioms(model) {
             let anon = |i: &Individual<RcStr>| match i {
                 Individual::Anonymous(a) => Some(a.0.as_ref().to_string()),
                 Individual::Named(_) => None,
@@ -2029,7 +2061,7 @@ fn walk_in(
     // section whether or not it is declared and whether or not it is built-in.
     let mut bodied_entities: rustc_hash::FxHashSet<String> = Default::default();
 
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         // Record declared entities for the section lists.
         match &ac.component {
             Component::DeclareAnnotationProperty(d) => ann_props.push(d.0 .0.as_ref().to_string()),
@@ -2317,7 +2349,7 @@ fn walk_in(
         // more than two, or of two of which it is the second, is passed
         // over.
         let mut naming: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
-        for ac in model.ont.iter() {
+        for ac in StatedOrder::axioms(model) {
             // The annotations of the ontology are of no axiom. An individual that only
             // they name besides has its graph where each graph numbers its own nodes.
             if nodes_of_one_graph && matches!(ac.component, Component::OntologyAnnotation(_)) {
@@ -2494,6 +2526,7 @@ fn walk_in(
                 let id = g.fresh();
                 g.rule_ids.push(id);
                 g.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
+                g.holder = g.as_holder(&ac.component);
                 g.translate_node_annotations(id, &ac.ann);
                 for v in r.body.iter().chain(&r.head).flat_map(atom_variables) {
                     if !variables.contains(&v) {
@@ -2846,6 +2879,7 @@ impl Genids {
         // other arm must start clean.
         self.span_pending = None;
         self.cross_pending = None;
+        self.holder = self.as_holder(&ac.component);
         self.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
         match &ac.component {
             Component::SubClassOf(ax) => {
@@ -3768,8 +3802,18 @@ impl Genids {
         let mut list = CellsAndMembers::default();
         for i in (0..atoms.len()).rev() {
             list.cells.insert(0, self.fresh());
-            let atom = self.fresh();
-            self.translate_atom_parts(&atoms[i], &Node::Blank(atom));
+            let group = self.holder.as_ref().and_then(|rule| {
+                self.cross_shared.get(&shared_key::held_by(rule, &shared_key::of_atom(&atoms[i]))).copied()
+            });
+            let atom = match group.and_then(|group| self.atom_nodes.get(&group)) {
+                Some(&atom) => atom,
+                None => {
+                    let atom = self.fresh();
+                    self.translate_atom_parts(&atoms[i], &Node::Blank(atom));
+                    self.atom_nodes.extend(group.map(|group| (group, atom)));
+                    atom
+                }
+            };
             list.members.insert(0, Node::Blank(atom));
         }
         self.state_list(&list.cells, &list.members, "http://www.w3.org/2003/11/swrl#AtomList")

@@ -53,6 +53,16 @@ by_robot diamond-root.ofn owx ofn
 by_robot rule-atoms.ofn owl ttl
 by_robot shared-pairs.ofn owl ttl
 by_robot shared-samenesses.ofn owl ttl
+by_robot nodes-of-either-side.ttl owl ttl
+# Axioms that differ only in the annotations of their annotations. With up to three axioms
+# of a kind ROBOT writes them as the document states them; with more, in an order that
+# changes from run to run. In RDF/XML, Turtle and Manchester syntax it writes the first alone.
+for twins in twins-named twins-anonymous twins-general; do
+  by_robot $twins.ofn ofn owx owl ttl omn
+done
+robot rename -i twins-named.ofn --mapping http://example.org/t#A1 http://example.org/t#Z1 -o robot/twins-named.renamed.ofn
+by_robot annotated-declarations.ofn omn
+by_robot annotations-of-one-text.ofn ofn owx owl ttl
 by_owltools prefixes-alone.ofn ofn
 by_owltools annotated-chains.ofn owl ttl
 by_owltools annotated-annotations.ofn owl ttl

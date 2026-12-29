@@ -46,7 +46,11 @@ pub(crate) struct Recipe<'a, 'b> {
 /// Whether the steps of `a` leave the write of its target, which `names_target`
 /// says of a path, to the end of the recipe.
 pub(crate) fn writes_at_the_end(a: &ArtefactPlan, steps: &[Step], names_target: &dyn Fn(&str) -> bool) -> bool {
-    let hands_on = |s: &Step| matches!(s, Step::Op(op) if !matches!(op, Op::Prefixes { .. } | Op::Write { .. }));
+    let hands_on = |s: &Step| match s {
+        Step::Op(op) => !matches!(op, Op::Prefixes { .. } | Op::Write { .. }),
+        Step::OwlmakeCli { name, .. } => crate::odk::robot_cli::is_of_a_plugin(name),
+        _ => false,
+    };
     !a.side_effect_only
         && steps.iter().any(hands_on)
         && closing_write_follows(steps, names_target)
@@ -304,7 +308,9 @@ impl<'a> Lines<'a, '_> {
                 }
                 let command = self.command(name, &[], args);
                 // A report, or a table: its options say where it goes.
-                (command.output, command.keeps) = (Some(String::new()), true);
+                if !crate::odk::robot_cli::is_of_a_plugin(name) {
+                    (command.output, command.keeps) = (Some(String::new()), true);
+                }
             }
             Step::File(op) => self.line(file_operation(op), step),
             Step::Jq(args) => self.line(joined("jq", args), step),
@@ -315,7 +321,7 @@ impl<'a> Lines<'a, '_> {
             Step::Shell { command, .. } => self.line(command.clone(), step),
             Step::MayFail(steps) => {
                 let list = self.list(steps, " && ");
-                self.line(format!("{list} || true"), step);
+                self.line(if steps.marked { list } else { format!("{list} || true") }, step);
             }
             Step::OrElse { steps, command, .. } => {
                 let list = self.list(steps, " && ");

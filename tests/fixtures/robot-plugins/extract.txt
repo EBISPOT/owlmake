@@ -1,0 +1,20 @@
+-i pending.ofn
+-i pending.ofn -K extracted.kgcl
+-i pending.ofn --kgcl-file extracted.kgcl --apply
+-i pending.ofn --apply
+-i pending.ofn --apply -r HermiT
+-i pending.ofn -Y extracted.yaml
+-i pending.ofn --yaml-file extracted.yaml --kgcl-file extracted.kgcl
+-i pending.ofn --older-than 0 -K extracted.kgcl
+-i pending.ofn --older-than 2100 -K extracted.kgcl
+-i pending.ofn --older-than 100000 -K extracted.kgcl
+-i pending.ofn --older-than many -K extracted.kgcl
+-i pending-edges.ofn
+-i pending-edges.ofn --apply
+-i pending-edges.ofn -K extracted.kgcl
+-i pending-edges.ofn -Y extracted.yaml
+-i terms.ofn -K extracted.kgcl
+-i terms.ofn --apply -Y extracted.yaml
+-i pending.ofn --prefix 'YY: http://purl.obolibrary.org/obo/EX_' -K extracted.kgcl -Y extracted.yaml
+-i pending-texts.ofn -Y extracted.yaml
+-i pending-texts.ofn -K extracted.kgcl

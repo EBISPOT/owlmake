@@ -1,1 +1,1 @@
-MODE=fast :: MODE
+MODE=a b :: MODE

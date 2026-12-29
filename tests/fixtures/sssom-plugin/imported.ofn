@@ -1,0 +1,10 @@
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://x.org/imported.ofn>
+Declaration(Class(ex:1))
+Declaration(Class(ex:2))
+AnnotationAssertion(rdfs:label ex:1 "one of the import")
+AnnotationAssertion(rdfs:label ex:2 "two of the import")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one of the import")
+)

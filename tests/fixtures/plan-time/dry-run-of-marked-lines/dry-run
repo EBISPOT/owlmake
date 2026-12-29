@@ -8,3 +8,7 @@ echo may fail too world
 echo by a variable world
 echo said by world
 if [ -n "world" ]; then echo world >> kept.txt; fi
+cp out.txt copy.txt
+test -f absent.txt && echo world is there
+cp out.txt other.txt || true
+cd . && make tidy

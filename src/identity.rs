@@ -23,6 +23,7 @@ use horned_owl::model::{
 use horned_owl::visitor::immutable::{Visit, Walk};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::io::stated_order::{StatedOrder, Twins};
 use crate::model::Onto;
 use crate::strings;
 
@@ -172,11 +173,13 @@ impl Held {
 pub(crate) struct Stated {
     ont: Onto,
     held: Held,
+    twins: Twins,
 }
 
 impl Stated {
-    pub(crate) fn into_ontology(self) -> Onto {
-        self.ont
+    /// The ontology, and the order of its axioms that no other has.
+    pub(crate) fn into_parts(self) -> (Onto, StatedOrder) {
+        (self.ont, self.twins.order())
     }
 }
 
@@ -199,7 +202,10 @@ impl Ontology<RcStr> for Stated {
 
 impl MutableOntology<RcStr> for Stated {
     fn insert<AA: Into<Axiom>>(&mut self, ac: AA) -> bool {
-        self.held.insert(&mut self.ont, strings::one_of_each(ac.into()))
+        let ac = strings::one_of_each(ac.into());
+        let Stated { ont, held, twins } = self;
+        twins.note(&ac, |ac| held.find(ac, |ac| ont.i().contains(ac)).is_some());
+        held.insert(ont, ac)
     }
 
     fn take(&mut self, ac: &Axiom) -> Option<Axiom> {

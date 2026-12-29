@@ -35,7 +35,9 @@ pub struct Args {
     pub input: Option<PathBuf>,
     /// The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf
     /// <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes
-    /// or class expressions whose entities are each named by a label, the short
+    /// or class expressions; `<PROPERTY> SubPropertyOf <PROPERTY>`, `InverseOf`,
+    /// `Domain` or `Range`; `Transitive <PROPERTY>` and its like; or
+    /// `<INDIVIDUAL> Type <CLASS>`. Each entity is named by a label, the short
     /// form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail
     /// has no explanation.
     #[arg(short = 'a', long)]
@@ -105,18 +107,20 @@ const PROBE: &str = "urn:owlmake:explain:probe";
 /// [`run`] classifies all of it before the search starts.
 const WHOLE_FIRST: &str = "what whelk refuses in part of the ontology it refuses in all of it, which explain classified first";
 
+/// Why the axiom explained says of some class expression that it has no member:
+/// [`explain_axiom::read`] refuses any other.
+const READ_FIRST: &str = "an axiom to explain is one `explain_axiom::read` takes";
+
 pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-    if args.output.is_some() {
-        // No closure that outlives its imports is saved with it: the document declares
-        // what it names and does not declare itself.
-        let mut given = alone(&model).unwrap_or_else(|| model.clone());
-        crate::cmd::maybe_save(&mut given, args.output.as_deref(), args.format.as_deref())?;
-    }
+    // What `--output` saves, once everything asked for is explained. No closure that
+    // outlives its imports is saved with it: the document declares what it names and does
+    // not declare itself.
+    let mut given = args.output.is_some().then(|| alone(&model).unwrap_or_else(|| model.clone()));
 
     // `--reasoner` is validated up front, exactly as `reason` validates it: a
     // misspelt backend is an error, never a quiet fall-back to the EL engine
@@ -366,6 +370,9 @@ pub fn step(
             print!("{report}");
         }
     }
+    if let Some(given) = &mut given {
+        crate::cmd::maybe_save(given, args.output.as_deref(), args.format.as_deref())?;
+    }
     // The model handed to the next command in a chain is the ontology OF the
     // justifications — the union of their axioms, empty when nothing needed
     // explaining — not the ontology that was examined. A chain ending
@@ -517,7 +524,7 @@ impl Backend {
             return self.is_subsumed(model, sub, sup);
         }
         let probe = ClassExpression::Class(model.build.class(PROBE));
-        let ce = explain_axiom::counterexamples(axiom);
+        let ce = explain_axiom::counterexamples(axiom).expect(READ_FIRST);
         let mut probed = model.clone();
         probed.ont.insert(match self {
             // whelk finds a union without members where each part of it has none,
@@ -558,6 +565,10 @@ impl Backend {
                 });
             }
             Backend::Dl(_) => {
+                // The axiom follows from its module or not at all, and what the reasoner
+                // refuses elsewhere in the ontology it is not asked about.
+                let module = extract::extract(model, &names(axiom).collect(), Method::Star);
+                let model = &module;
                 let reasoner = kind.dl_reasoner(model);
                 consistent(reasoner.try_consistent().map_err(anyhow::Error::msg)?)?;
                 match explain_axiom::named(axiom) {
@@ -565,7 +576,15 @@ impl Backend {
                     None => self.entails(model, axiom),
                 }
             }
-            Backend::Whelk => self.entails(model, axiom),
+            Backend::Whelk => {
+                if explain_axiom::named(axiom).is_none() {
+                    let ce = explain_axiom::counterexamples(axiom).expect(READ_FIRST);
+                    if !crate::reason::whelk::reads(&ce) {
+                        bail!("--axiom: whelk reads no expression that would contradict {}", explain_axiom::described(axiom));
+                    }
+                }
+                self.entails(model, axiom)
+            }
         };
         status!(
             "explain: entailment decided by {} (--reasoner {name}): {} = {entailed}; \
@@ -763,7 +782,7 @@ fn explain_one(
         Goal::Inconsistency(..) => model,
     };
 
-    let search = Search::new(module, backend, axiom);
+    let search = Search::new(module, backend, axiom, stated);
     let justifications = {
         let _hb = crate::progress::Heartbeat::start(format!("explain: justifying {described}"));
         // One justification is the one black-box search finds, and an
@@ -869,6 +888,9 @@ struct Search<'a> {
     axiom: &'a Component<RcStr>,
     /// The logical axioms a justification may be built from.
     candidates: Vec<AnnotatedComponent<RcStr>>,
+    /// The one of them that is the axiom itself, which entails it whatever the
+    /// reasoner reads.
+    stated: Option<usize>,
     /// `candidates[i]`'s signature, precomputed: the expansion walks it, and
     /// every trial ontology collects declarations from it.
     sigs: Vec<Vec<String>>,
@@ -886,7 +908,12 @@ struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
-    fn new(module: &Model, backend: Backend, axiom: &'a Component<RcStr>) -> Search<'a> {
+    fn new(
+        module: &Model,
+        backend: Backend,
+        axiom: &'a Component<RcStr>,
+        stated: Option<&AnnotatedComponent<RcStr>>,
+    ) -> Search<'a> {
         let mut candidates = Vec::new();
         let mut declarations = std::collections::HashMap::new();
         for ac in module.ont.iter() {
@@ -919,6 +946,7 @@ impl<'a> Search<'a> {
         Search {
             backend,
             axiom,
+            stated: stated.and_then(|stated| candidates.iter().position(|ac| ac == stated)),
             candidates,
             sigs,
             declarations,
@@ -933,6 +961,9 @@ impl<'a> Search<'a> {
     fn entails(&self, idx: &[usize]) -> bool {
         self.tests.set(self.tests.get() + 1);
         self.widest.set(self.widest.get().max(idx.len()));
+        if self.stated.is_some_and(|stated| idx.contains(&stated)) {
+            return true;
+        }
         let mut ont = SetOntology::new();
         let mut entities: HashSet<&str> = HashSet::new();
         for &i in idx {

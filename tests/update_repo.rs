@@ -126,14 +126,15 @@ fn update_repo_keeps_what_is_there() {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::write(root.join(file), "the repository's own\n").unwrap();
     }
-    assert!(om(&root, &["update-repo"]).status.success());
+    assert!(om(&root, &["make", "update_repo"]).status.success());
     for file in mine {
         assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), "the repository's own\n", "{file}");
     }
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A repository whose build is a generated Makefile is ODK's to update.
+/// A repository whose build is a Makefile has no options in a file of owlmake's to be
+/// brought into step with, and is told so.
 #[test]
 fn update_repo_is_for_a_standard_file() {
     let root = scratch("not_standard");
@@ -142,7 +143,7 @@ fn update_repo_is_for_a_standard_file() {
     std::fs::write(ont.join("foo-odk.yaml"), "id: foo\n").unwrap();
     std::fs::write(ont.join("Makefile"), "foo.owl: foo-edit.owl\n\trobot merge -i $< -o $@\n").unwrap();
     std::fs::write(ont.join("foo-edit.owl"), "Ontology(<http://example.org/foo.owl>)\n").unwrap();
-    let out = om(&root, &["make", "update_repo"]);
+    let out = om(&root, &["update-repo"]);
     let said = String::from_utf8_lossy(&out.stderr).to_string();
     assert!(!out.status.success() && said.contains("not built from one"), "{said}");
     assert!(!ont.join("../sparql").exists(), "and nothing was written");

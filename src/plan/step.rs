@@ -162,13 +162,11 @@ pub enum Op {
         /// without it ECTO's `custom_reports` yields 24 rows where the closure
         /// yields 19,677.
         use_graphs: bool,
-        /// `-t,--tdb`: the query is evaluated in memory either way, so this decides
-        /// only the ROW ORDER of a `SELECT` with no `ORDER BY` — set, the rows come
-        /// back in each term's order of first appearance in the input document;
-        /// unset, in the in-memory store's own order. It permutes all 36,080 rows
-        /// of MONDO's `reports/mondo_base_current_release-report.tsv`, and that
-        /// ordering propagates into the release artefact
-        /// `reports/mondo_release_diff_changed_terms.tsv`.
+        /// `-t,--tdb`: the queries are asked of the input document as a dataset on disk
+        /// holds it (`crate::sparql`'s `dataset`), and not of the ontology in it. The rows
+        /// of a `SELECT` with no `ORDER BY` are in the order of that dataset's indexes, as
+        /// the 36,080 of MONDO's `reports/mondo_base_current_release-report.tsv` are,
+        /// which `reports/mondo_release_diff_changed_terms.tsv` is made of.
         tdb: bool,
     },
     /// `repair`: merge the annotations of axioms that are otherwise the same,
@@ -675,6 +673,11 @@ pub struct Capture {
     /// in a run under every one of them, and in no other. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub under: std::collections::BTreeMap<String, String>,
+    /// The cases of the parameters it runs under, each a choice of cases a run has all of
+    /// (`[[{parameter: VERBOSE, value: '1'}]]`): it runs where one of them is the run's, and
+    /// in every run where there is none here. Of a plan's own captures alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<Vec<crate::plan::Given>>,
 }
 
 /// What a build says as it starts (`$(info …)`). The text may refer to what the captures
@@ -903,6 +906,25 @@ impl Capture {
         Ok(printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "))
     }
 
+    /// One that prints `message` and runs nothing.
+    pub fn printing(message: Message) -> Capture {
+        Capture {
+            command: String::new(),
+            words: Vec::new(),
+            on_demand: false,
+            requires: Vec::new(),
+            as_assignment: None,
+            expanded: false,
+            strip: false,
+            word: false,
+            single_quoted: false,
+            prints_nothing: false,
+            message: Some(message),
+            under: Default::default(),
+            given: Vec::new(),
+        }
+    }
+
     /// The choice the capture is, where it is one.
     pub fn choice(&self) -> Option<&Choice> {
         match &self.words[..] {
@@ -1126,7 +1148,10 @@ pub enum Step {
     /// present; anything else — `git`, `wget`, a project script — has to be in the
     /// environment, and saying so in the plan is the difference between a build
     /// that fails with "command not found" and one you can preflight.
-    Shell { command: String, requires: Vec<String> },
+    ///
+    /// `not_started_in_dry_run` is said of a line that starts a make, as
+    /// [`Step::OwlmakeCli`] says it: `cd sub && make all`, and not `cd sub && $(MAKE) all`.
+    Shell { command: String, requires: Vec<String>, not_started_in_dry_run: bool },
     /// A list of commands, and the command that runs ONLY IF one of them fails:
     /// the shell's `LIST || command`.
     ///
@@ -1170,7 +1195,7 @@ pub enum Step {
     /// effects are exactly what the recipe is prepared to do without. It writes
     /// what it names itself, its target included, so a file it did not reach is
     /// not written.
-    MayFail(Vec<Step>),
+    MayFail(Tolerated),
     /// A shell `if … then … [else …] fi` construct decomposed into structured
     /// form: a `condition` (the shell test, e.g. `[ -s foo.tsv ]`) and the nested
     /// step lists run when it succeeds / fails. Sub-steps may themselves be
@@ -1183,6 +1208,42 @@ pub enum Step {
         then_steps: Vec<Step>,
         else_steps: Vec<Step>,
     },
+}
+
+/// The steps of a command that may fail ([`Step::MayFail`]).
+#[derive(Debug, Clone, Default)]
+pub struct Tolerated {
+    pub steps: Vec<Step>,
+    /// The recipe marks the whole line so (`-cmd`), and writes nothing after the command that
+    /// lets it fail: a run that says what it would do says the command alone.
+    pub marked: bool,
+}
+
+impl Tolerated {
+    /// `steps` in place of its own, marked as it is.
+    pub fn with(&self, steps: Vec<Step>) -> Tolerated {
+        Tolerated { steps, marked: self.marked }
+    }
+}
+
+impl From<Vec<Step>> for Tolerated {
+    fn from(steps: Vec<Step>) -> Tolerated {
+        Tolerated { steps, marked: false }
+    }
+}
+
+impl std::ops::Deref for Tolerated {
+    type Target = Vec<Step>;
+
+    fn deref(&self) -> &Vec<Step> {
+        &self.steps
+    }
+}
+
+impl std::ops::DerefMut for Tolerated {
+    fn deref_mut(&mut self) -> &mut Vec<Step> {
+        &mut self.steps
+    }
 }
 
 impl Step {
@@ -1209,7 +1270,10 @@ impl Step {
     pub(crate) fn not_started_in_a_dry_run(&mut self) {
         match self {
             Step::OwlmakeCli { name, not_started_in_dry_run, .. } => *not_started_in_dry_run = name == "make",
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(Step::not_started_in_a_dry_run),
+            Step::Shell { command, not_started_in_dry_run, .. } => {
+                *not_started_in_dry_run = !crate::odk::robot::makes_in(command).is_empty();
+            }
+            Step::MayFail(Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(Step::not_started_in_a_dry_run),
             Step::Branch { then_steps, else_steps, .. } => {
                 then_steps.iter_mut().chain(else_steps).for_each(Step::not_started_in_a_dry_run);
             }
@@ -1223,7 +1287,7 @@ impl Step {
     pub fn opens(&self, is_file: &dyn Fn(&str) -> bool) -> bool {
         match self {
             Step::Boundary { input: Some(input), .. } => is_file(input),
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| s.opens(is_file)),
+            Step::MayFail(Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().any(|s| s.opens(is_file)),
             Step::Branch { then_steps, else_steps, .. } => {
                 then_steps.iter().chain(else_steps).any(|s| s.opens(is_file))
             }
@@ -1263,7 +1327,7 @@ impl Step {
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
             Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } => vec![],
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
+            Step::MayFail(Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
 
             // A branch is covered exactly when both of its bodies are.
             Step::Branch { then_steps, else_steps, .. } => then_steps
@@ -1283,7 +1347,7 @@ impl Step {
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
+            Step::MayFail(Tolerated { steps, .. }) | Step::OrElse { steps, .. } => {
                 steps.iter().flat_map(|s| s.unrunnable_gaps()).collect()
             }
             Step::Branch { then_steps, else_steps, .. } => then_steps
@@ -1329,10 +1393,10 @@ impl Step {
                 }
                 d
             }
-            Step::Shell { command, requires } if requires.is_empty() => {
+            Step::Shell { command, requires, .. } if requires.is_empty() => {
                 format!("sh: {}", first_word(command))
             }
-            Step::Shell { command, requires } => {
+            Step::Shell { command, requires, .. } => {
                 format!("sh: {} (needs {})", first_word(command), requires.join(", "))
             }
             Step::MayFail(cmd) => format!(

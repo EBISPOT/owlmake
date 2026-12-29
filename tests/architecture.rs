@@ -253,7 +253,7 @@ fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_t
     assert!(
         body("    pub fn plan(&self").contains("self.plan_for(")
             && body("    pub fn plan_for(\n").contains("resolve(&self.symbolic_plan(")
-            && body("    pub fn plan_from(\n").contains("resolve(&rules.0,"),
+            && body("    pub fn plan_from(\n").contains("resolve(&rules.plan,"),
         "`OdkRepo::plan`, `OdkRepo::plan_for` and `OdkRepo::plan_from` resolve the plan the rules give"
     );
     let resolve = body("\nfn resolve(");
@@ -460,6 +460,50 @@ fn every_http_request_is_sent_in_one_place() {
         "an HTTP request is made outside `io::net::send`, where no proxy is looked for:\n  {}",
         clients.join("\n  ")
     );
+}
+
+/// **One reader.** `sssom transform` and the `sssom:` commands run rules of one language
+/// (SSSOM/T), which `sssom::typed::rules` reads and runs: what a command adds to it is what
+/// its rules make of a mapping (`Making`) and an ontology for them to ask (`Ontology`). A
+/// second reader would take a rule another way, or refuse one the first takes, and what is
+/// mended in one would stay broken in the other. A reader has to know the functions of the
+/// language by their names, so each name of one that no other language here has is written
+/// in one file.
+#[test]
+fn the_rules_of_mapping_sets_are_read_in_one_place() {
+    const HOMES: [(&str, &[&str]); 3] = [
+        ("sssom/typed/rules.rs", &["set_var", "infer_cardinality", "is_duplicate", "has_extension", "fill_justification"]),
+        ("sssom/typed/format.rs", &["list_item", "flatten"]),
+        ("sssom/axioms.rs", &["create_axiom", "annots", "annots_uris"]),
+    ];
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut met = std::collections::BTreeSet::new();
+    let mut elsewhere = Vec::new();
+    for file in &files {
+        let rel = file.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let text = std::fs::read_to_string(file).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for (home, names) in HOMES {
+                for name in names.iter().filter(|name| code.contains(&format!("\"{name}\""))) {
+                    if rel == home {
+                        met.insert(*name);
+                    } else {
+                        elsewhere.push(format!("{rel}:{}: {}", n + 1, code.trim()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        elsewhere.is_empty(),
+        "a function of the rules of mapping sets is known by name outside the one reader of them:\n  {}",
+        elsewhere.join("\n  ")
+    );
+    let gone: Vec<_> = HOMES.iter().flat_map(|(_, names)| *names).filter(|name| !met.contains(*name)).collect();
+    assert!(gone.is_empty(), "this test looks for functions the reader does not have: {gone:?}");
 }
 
 /// **Run inputs.** A variable of the environment read by a name that is not
@@ -908,15 +952,16 @@ fn ingest_reads_of_the_tree_are_counted() {
     ];
     const COUNTED: [(&str, usize); 7] = [
         // Where the repository, its configuration and its plan file are; the
-        // configuration; whether a generated file stands beside the repository's own rules;
-        // a seeded ontology's IRI.
-        ("odk.rs", 22),
+        // configuration; a seeded ontology's IRI.
+        ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
         // The Makefile.
         ("odk/makefile.rs", 1),
-        // The files it includes, and whether one named under `$(wildcard …)` is there.
-        ("odk/makefile/included.rs", 2),
+        // The files it includes, and whether one named under `$(wildcard …)` is there. And
+        // whether a file is there that a pattern rule would make one of those from: the
+        // configuration is refused then, and says the same otherwise.
+        ("odk/makefile/included.rs", 3),
         ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first, and
         // each component to tell a placeholder.

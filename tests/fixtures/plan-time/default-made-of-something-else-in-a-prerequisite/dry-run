@@ -1,2 +1,2 @@
 exit 0
-cp base.src out.txt
+cp other.src out.txt

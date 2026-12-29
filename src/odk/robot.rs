@@ -92,11 +92,6 @@ fn only_prints(toks: &[String]) -> bool {
             let forced = |t: &String| t == "--force" || (of("dfiIrRv")(t) && t.contains('f'));
             args.clone().all(|t| t == "--force" || of("dfiIrRv")(t)) && args.any(forced)
         }
-        // A version banner: `odk-info` prints tool versions and has no build
-        // effect. owlmake serves the command word itself, which keeps a repo
-        // that spells it inside another command from being refused.
-        "odk-info" => true,
-        "odk-helper" => args.next().is_some_and(|t| t == "info"),
         _ => false,
     }
 }
@@ -217,7 +212,7 @@ pub(crate) fn shell_step(command: String) -> Step {
         return refused;
     }
     let requires = unvouched_tools_nested(&command);
-    Step::Shell { command, requires }
+    Step::Shell { command, requires, not_started_in_dry_run: false }
 }
 
 /// The refusal of a command line in which a `curl` or `wget` has options
@@ -325,7 +320,7 @@ fn unvouched_tools(line: &str) -> Vec<String> {
 /// runs them.
 pub(super) fn require_backtick_tools(step: &mut Step) {
     match step {
-        Step::Shell { command, requires } | Step::OrElse { command, requires, .. } => {
+        Step::Shell { command, requires, .. } | Step::OrElse { command, requires, .. } => {
             let mut inside = false;
             for part in command.split('`') {
                 if inside {
@@ -344,7 +339,7 @@ pub(super) fn require_backtick_tools(step: &mut Step) {
         _ => {}
     }
     match step {
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(require_backtick_tools),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(require_backtick_tools),
         Step::Branch { then_steps, else_steps, .. } => {
             then_steps.iter_mut().chain(else_steps).for_each(require_backtick_tools);
         }
@@ -553,7 +548,13 @@ pub(crate) fn recipe_prefix(line: &str) -> (&str, bool) {
 /// may fail where the recipe marks it with a `-`.
 pub(crate) fn parse_recipe_line(line: &str, robot_prefix: &str) -> Vec<Step> {
     match recipe_prefix(line) {
-        (command, true) => parse_commands(command, robot_prefix, Place::ToleratedLine),
+        (command, true) => {
+            let mut steps = parse_commands(command, robot_prefix, Place::ToleratedLine);
+            if let [Step::MayFail(line)] = steps.as_mut_slice() {
+                line.marked = is_let_fail_by_its_mark_alone(command);
+            }
+            steps
+        }
         (_, false) => parse_command(line, robot_prefix),
     }
 }
@@ -562,7 +563,18 @@ pub(crate) fn parse_recipe_line(line: &str, robot_prefix: &str) -> Vec<Step> {
 pub(crate) fn whole_line(line: &str) -> Step {
     let (command, may_fail) = recipe_prefix(line);
     let step = shell_step(command.trim_end().to_string());
-    if may_fail { Step::MayFail(vec![step]) } else { step }
+    if !may_fail {
+        return step;
+    }
+    let mut line = crate::plan::step::Tolerated::from(vec![step]);
+    line.marked = is_let_fail_by_its_mark_alone(command);
+    Step::MayFail(line)
+}
+
+/// Whether `command`, a line that its recipe marks with a `-`, says nothing itself of what
+/// runs where it fails: a run that prints it then prints all there is of it.
+fn is_let_fail_by_its_mark_alone(command: &str) -> bool {
+    !command.contains("||")
 }
 
 /// Whether the steps [`parse_recipe_line`] reads `line` as go on past a command of it
@@ -613,13 +625,13 @@ fn parse_commands(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     for step in steps {
         match step {
             Step::MayFail(_) => {
-                out.extend((!list.is_empty()).then(|| Step::MayFail(std::mem::take(&mut list))));
+                out.extend((!list.is_empty()).then(|| Step::MayFail(std::mem::take(&mut list).into())));
                 out.push(step);
             }
             step => list.push(step),
         }
     }
-    out.extend((!list.is_empty()).then(|| Step::MayFail(list)));
+    out.extend((!list.is_empty()).then(|| Step::MayFail(list.into())));
     out
 }
 
@@ -682,7 +694,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     }
 
     if place != Place::Branch && is_said_by_the_program(whole) {
-        return vec![Step::Shell { command: format!("env {whole}"), requires: Vec::new() }];
+        return vec![Step::Shell { command: format!("env {whole}"), requires: Vec::new(), not_started_in_dry_run: false }];
     }
 
     let mut steps = Vec::new();
@@ -787,7 +799,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
                     }
                 }
                 command.extend(parsed);
-                steps.push(Step::MayFail(command));
+                steps.push(Step::MayFail(command.into()));
             } else {
                 let mut line = String::new();
                 for (part, sep) in &seq[list..=idx] {
@@ -1004,7 +1016,7 @@ fn going_on_past_each(mut lists: Vec<Vec<Step>>) -> Vec<Step> {
         if matches!(may_fail.as_slice(), [Step::MayFail(_)]) || may_fail.iter().all(only_says) {
             out.extend(may_fail);
         } else {
-            out.push(Step::MayFail(may_fail));
+            out.push(Step::MayFail(may_fail.into()));
         }
     }
     out.extend(last);
@@ -1020,7 +1032,7 @@ pub(crate) fn answering_step(command: &str) -> Step {
         .and_then(|line| FileOp::of_command(&line.words, &line.redirections));
     match op {
         Some(op) => Step::File(op),
-        None => Step::Shell { command: command.to_string(), requires: Vec::new() },
+        None => Step::Shell { command: command.to_string(), requires: Vec::new(), not_started_in_dry_run: false },
     }
 }
 
@@ -1525,8 +1537,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             let names_input = given("--input") || given("--input-iri");
             // A `query` of a folder's dataset opens what the folder holds.
             let of_a_folder = name == "query" && given("--tdb-directory") && !given("--update");
+            // A `kgcl:apply` that makes a new ontology opens none.
+            let creates = name == "kgcl:apply" && given("--create");
             if first_command && !names_input && super::robot_cli::needs_an_ontology(&name, &options) {
-                if !given("--inputs") && !of_a_folder {
+                if !given("--inputs") && !of_a_folder && !creates {
                     let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
                     steps.push(Step::Refused {
                         message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
@@ -1726,7 +1740,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // command line is given its `--output` and writes it, a report or a
         // table that is no ontology; every other command's `-o` is a process
         // boundary (see below).
-        let models_own_output = matches!(step, Step::Op(Op::Convert { .. }) | Step::OwlmakeCli { .. });
+        let models_own_output = matches!(step, Step::Op(Op::Convert { .. }) | Step::OwlmakeCli { .. })
+            && !super::robot_cli::is_of_a_plugin(&name);
         // An option the command is given that neither its step nor the chain
         // reads is something the plan cannot do: it refuses the step by name.
         for ((option, values), read) in opts.iter().zip(&read) {
@@ -1904,6 +1919,17 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         drop_axiom_annotations: all2("--drop-axiom-annotations", "-d"),
         ontology_iri: (name == "filter").then(|| val2("--ontology-iri", "-O")).flatten(),
     };
+
+    // These run from their own command lines and hand on the ontology they make, so an
+    // `--output` is one more write of it where the command stands.
+    if super::robot_cli::is_of_a_plugin(name) {
+        let mut args = argv();
+        while let Some(at) = args.iter().position(|arg| arg == "--output") {
+            args.drain(at..(at + 2).min(args.len()));
+        }
+        let step = Step::OwlmakeCli { name: name.to_string(), args, environment: Vec::new(), not_started_in_dry_run: false };
+        return (step, read.into_inner());
+    }
 
     // `odk:` is a plugin namespace a recipe can spell; owlmake serves those
     // commands itself, so strip the prefix and treat e.g. `odk:normalize` as
@@ -2265,7 +2291,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // that is on `--tdb`, then `--keep-tdb-mappings` on disk (`--tdb` or
             // a `--tdb-directory`) or `--use-graphs` in memory. A switch it does
             // not read is left alone, whatever it says. `tdb` records any
-            // on-disk dataset, which decides an unordered `SELECT`'s row order
+            // on-disk dataset, which is of the document as it stands
             // (see `Op::Query::tdb`).
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             let ignored = |keys: &[&str]| {
@@ -2569,6 +2595,12 @@ pub(crate) fn shares_shell_state(line: &str) -> bool {
                 || scan.defines_function
                 || scan.assigns
                 || scan.commands.iter().any(|c| STATEFUL_BUILTINS.contains(&c.as_str())))
+}
+
+/// The makes a line that a shell runs starts, as the line gives them.
+pub(crate) fn makes_in(line: &str) -> Vec<String> {
+    let makes = programs_of(line).into_iter().filter(|(program, _)| is_make(program));
+    makes.map(|(_, args)| args.join(" ")).collect()
 }
 
 /// The programs a command line runs, each by the word that names it, with the words
@@ -3037,7 +3069,7 @@ pub(crate) fn keep_what_they_say(steps: &[Step], robot_prefix: &str) -> bool {
         Step::Branch { then_steps, else_steps, .. } => {
             keep_what_they_say(then_steps, robot_prefix) || keep_what_they_say(else_steps, robot_prefix)
         }
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => keep_what_they_say(steps, robot_prefix),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => keep_what_they_say(steps, robot_prefix),
         _ => false,
     })
 }
@@ -3679,7 +3711,7 @@ mod tests {
             "../bin/ontology-release-runner x.owl --outdir oort --ignore-selected-equivalent-pairs X:1 X:2 // --force",
         ] {
             let steps = parse_command(line, "robot");
-            assert!(matches!(&steps[..], [Step::Shell { command, requires }] if command == line && requires.is_empty()), "{steps:?}");
+            assert!(matches!(&steps[..], [Step::Shell { command, requires, .. }] if command == line && requires.is_empty()), "{steps:?}");
         }
     }
 
@@ -3817,7 +3849,7 @@ mod tests {
                 .flat_map(|s| match s {
                     Step::Boundary { input, .. } => vec![input.as_deref().unwrap_or("nothing")],
                     Step::Branch { then_steps, else_steps, .. } => [opened(then_steps), opened(else_steps)].concat(),
-                    Step::MayFail(steps) | Step::OrElse { steps, .. } => opened(steps),
+                    Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => opened(steps),
                     _ => vec![],
                 })
                 .collect()
@@ -3902,7 +3934,7 @@ mod tests {
         ] {
             let steps = parse_command(line, "robot");
             assert!(
-                matches!(&steps[..], [Step::Shell { command, requires }] if command == line && requires.is_empty()),
+                matches!(&steps[..], [Step::Shell { command, requires, .. }] if command == line && requires.is_empty()),
                 "{line}: {steps:?}"
             );
         }
@@ -4874,7 +4906,7 @@ mod shell_state_tests {
     fn ingest_keeps_a_shared_line_whole() {
         let line = "cd src/patterns && make test";
         match parse_command(line, "robot").as_slice() {
-            [Step::Shell { command, requires }] => {
+            [Step::Shell { command, requires, .. }] => {
                 assert_eq!(command, line);
                 assert!(requires.is_empty(), "{requires:?}");
             }
@@ -5004,7 +5036,7 @@ mod compound_command_tests {
         let the_loop = "for file in q/*.sparql ; do echo \"### \" $(basename ${file}) >> doc.md ; cat ${file} >> doc.md ; done";
         let line = format!("echo \"# QC\" > doc.md && {the_loop} && echo \"end\" >> doc.md");
         match parse_command(&line, "robot").as_slice() {
-            [Step::File(FileOp::Print { .. }), Step::Shell { command, requires }, Step::File(FileOp::Print { .. })] => {
+            [Step::File(FileOp::Print { .. }), Step::Shell { command, requires, .. }, Step::File(FileOp::Print { .. })] => {
                 assert_eq!(command, the_loop);
                 assert!(requires.is_empty(), "{requires:?}");
             }
@@ -5248,7 +5280,7 @@ mod redirection_tests {
     fn an_echo_is_said_by_the_shell_or_by_the_program_make_starts() {
         let said = |line: &str| match parse_recipe_line(line, "robot").as_slice() {
             [Step::File(FileOp::Print { message, newline, .. })] => format!("{message}{}", if *newline { "" } else { "|" }),
-            [step @ Step::Shell { command, requires }] => {
+            [step @ Step::Shell { command, requires, .. }] => {
                 assert!(requires.is_empty() && (command.contains('>') || only_says(step)), "{line}: {requires:?}");
                 format!("$ {command}")
             }
@@ -5307,7 +5339,7 @@ mod redirection_tests {
         ] {
             let step = one_step(line);
             assert!(
-                matches!(&step, Step::Shell { command, requires } if command == line && requires.is_empty()),
+                matches!(&step, Step::Shell { command, requires, .. } if command == line && requires.is_empty()),
                 "{line}: {step:?}"
             );
         }
@@ -5350,7 +5382,7 @@ mod redirection_tests {
         ] {
             let step = one_step(line);
             assert!(
-                matches!(&step, Step::Shell { command, requires } if command == line && requires.is_empty()),
+                matches!(&step, Step::Shell { command, requires, .. } if command == line && requires.is_empty()),
                 "{line}: {step:?}"
             );
             assert!(keep_what_they_say(&[step], "robot"), "{line}");

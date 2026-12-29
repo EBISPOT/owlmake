@@ -766,7 +766,15 @@ pub struct Model {
     /// entities (see `io::shared_key::sharing`), the key being the node's
     /// expression's (`io::shared_key`), marked where the entity holds the node
     /// inside another expression (`io::shared_key::inside`).
+    ///
+    /// Where the source shared a node with a general axiom, or an atom between rules, the
+    /// owner is the axiom itself (`io::shared_key::axiom`), and there is an entry for each
+    /// that holds it. The entry names all that the axiom says, so a command has nothing to
+    /// keep in step: one that leaves the axiom as it is leaves it the node, and one that
+    /// takes it out or rewrites it leaves an entry that no axiom answers to.
     pub cross_shared: std::collections::HashMap<String, u64>,
+    /// The order the document states axioms in that no other order tells apart.
+    pub stated_order: crate::io::stated_order::StatedOrder,
     /// Per axiom (`genid::axiom_identity`), the class expressions in it that
     /// are ONE object with the other recorded occurrences of the same group:
     /// `(signature hash, group)`, the hash being `io::anon_sig_hash` of
@@ -1027,6 +1035,7 @@ impl Model {
             context: Default::default(),
             span_shared: std::collections::HashMap::new(),
             cross_shared: std::collections::HashMap::new(),
+            stated_order: Default::default(),
             shared_occurrences: std::collections::HashMap::new(),
             format_prefixes_cleared: false,
             format_is_new: false,
@@ -1047,6 +1056,7 @@ impl Model {
     pub fn of_axioms(ont: Onto, source: &Model) -> Self {
         let mut model = Model::from_parts(ont, clone_prefixes(&source.prefixes));
         model.plain_literals_typed = source.plain_literals_typed;
+        model.stated_order = source.stated_order.clone();
         model
     }
 
@@ -1095,6 +1105,7 @@ impl Model {
             context: Default::default(),
             span_shared: std::collections::HashMap::new(),
             cross_shared: std::collections::HashMap::new(),
+            stated_order: Default::default(),
             shared_occurrences: std::collections::HashMap::new(),
             format_prefixes_cleared: false,
             format_is_new: false,
@@ -1149,6 +1160,7 @@ impl Model {
         self.context = other.context.clone();
         self.span_shared = other.span_shared.clone();
         self.cross_shared = other.cross_shared.clone();
+        self.stated_order = other.stated_order.clone();
         self.shared_occurrences = other.shared_occurrences.clone();
         self.format_prefixes_cleared = other.format_prefixes_cleared;
         self.format_is_new = other.format_is_new;

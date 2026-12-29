@@ -170,19 +170,62 @@ fn builtin_rules_resolve_to_what_odk_1_7_generates() {
     built_in_rules_are_what_was_generated(&["odk-1.7"], "oracle-1.7");
 }
 
-/// Planning a generated Makefile says nothing of the targets it keeps for
-/// managing itself: no plan holds them, so a default goal that names one names
-/// nothing the build makes.
+/// Planning a generated Makefile says nothing of the targets that install plugins:
+/// no plan holds them, so a default goal that names one names nothing the build makes.
 #[test]
-fn planning_a_generated_makefile_says_nothing_of_its_self_management_targets() {
+fn planning_a_generated_makefile_says_nothing_of_its_plugins() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/minimal");
     let root = repository_for(&fixture, "quiet");
     let (out, said) = om_in(&root, &["make", "--plan-only"]);
     assert!(out.status.success(), "{said}");
-    for name in ["odkversion", "config_check", "all_robot_plugins"] {
-        assert!(!said.contains(&format!("`{name}`")), "planning mentions `{name}`:\n{said}");
-    }
+    assert!(!said.contains("`all_robot_plugins`"), "planning mentions them:\n{said}");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The targets a build says something of itself under, from the file alone, against GNU
+/// Make with the generated Makefile: `help` has the text of each configuration to the byte,
+/// and `config_check` the answer for a configuration nothing has changed. `odkversion` opens
+/// with the same line, and goes on with the version of owlmake, which each tool is.
+/// `update_repo` is what `om update-repo` does.
+#[test]
+fn a_build_says_of_itself_what_its_generated_makefile_says() {
+    let fixtures = [
+        ("odk-1.6.1", "minimal"),
+        ("odk-1.6.1", "dosdp-default"),
+        ("odk-1.6.1", "publish-curl"),
+        ("odk-1.7", "every-variable"),
+        ("odk-1.7", "publish-curl"),
+    ];
+    let failed = spread::over(&fixtures, |(release, name)| {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release).join(name);
+        let root = repository_for(&fixture, "says-of-itself");
+        let ont = root.join("src/ontology");
+        let of_make = |target: &str| gnu_make(&ont, &["-s", target]).0;
+        let [help, check, version] = ["help", "config_check", "odkversion"].map(of_make);
+        let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+        assert!(out.status.success(), "{release} {name}: {said}");
+        remove_build_files(&root);
+
+        let mut wrong = Vec::new();
+        let mut says = |target: &str, is_right: &dyn Fn(&str) -> bool| {
+            let (out, said) = om_in(&root, &["make", target]);
+            if !out.status.success() || !is_right(&String::from_utf8_lossy(&out.stdout)) {
+                wrong.push(format!("{release} {name}, {target}: {said}"));
+            }
+        };
+        says("help", &|printed| printed == help && help.contains("Core commands:"));
+        says("config_check", &|printed| printed == check && check.contains("Repository is up-to-date."));
+        let tools = format!("owlmake {}", env!("CARGO_PKG_VERSION"));
+        says("odkversion", &|printed| printed.strip_prefix(&version).is_some_and(|rest| rest.starts_with(&tools)));
+        let (out, _) = om_in(&root, &["make", "-n", "update_repo"]);
+        if String::from_utf8_lossy(&out.stdout) != "om update-repo\n" {
+            wrong.push(format!("{release} {name}, update_repo: {}", String::from_utf8_lossy(&out.stdout)));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        (!wrong.is_empty()).then(|| wrong.join("\n"))
+    });
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// The plan of a fixture after what its files HOLD has changed is the plan
@@ -545,12 +588,68 @@ fn a_build_has_what_its_rules_read_out_of_the_image() {
     }
 }
 
-/// A mirror is made by an engine of owlmake's and not by the steps of a target, so one
-/// made from a file of a folder a run may name is made from that of the default folder.
-/// The plan says that it was written under it, and names no other folder in place of it: a
-/// run that names one is refused, and one that names none is built.
+/// What a repository's own rules print beside the standard build (`$(info …)`) is printed
+/// by a build from its file alone as GNU Make prints it: under each value of a variable a
+/// conditional tests, and of a switch.
 #[test]
-fn a_mirror_made_from_a_folder_a_run_may_name_is_held_to_the_default() {
+fn a_build_prints_the_messages_of_a_repositorys_own_rules() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7/own-messages");
+    let root = repository_for(&fixture, "own-messages");
+    let ont = root.join("src/ontology");
+    let runs: [&[&str]; 4] = [&[], &["VERBOSE=1"], &["VERBOSE=2", "IMP=false"], &["IMP=false", "VERBOSE=1"]];
+    let of_make: Vec<String> = runs.iter().map(|given| gnu_make(&ont, &[&["-s", "config_check"], *given].concat()).0).collect();
+    let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+    assert!(out.status.success(), "{said}");
+    remove_build_files(&root);
+    for (given, printed) in runs.iter().zip(of_make) {
+        assert!(printed.starts_with("own words\n"), "{printed}");
+        let (out, said) = om_in(&root, &[&["make", "config_check"], *given].concat());
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout) == printed, "{given:?}: {said}\n{printed}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A jar a repository has a rule of its own for is a file of its build like any other, in
+/// the folder of the ontology command's plugins too: from the file alone it is made where
+/// something needs it. One the standard build installs in that folder is a plugin, which no
+/// build of owlmake's loads or waits for, and a jar nothing makes fails what needs it.
+#[test]
+fn a_jar_a_repository_has_a_rule_for_is_a_target_of_its_build() {
+    for release in ["odk-1.6.1", "odk-1.7"] {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release).join("own-jars");
+        let root = repository_for(&fixture, "own-jars");
+        let ont = root.join("src/ontology");
+        std::fs::create_dir_all(ont.join("tools")).unwrap();
+        std::fs::write(ont.join("tools/x.txt"), "x\n").unwrap();
+        std::fs::write(ont.join("tools/ro.owl"), "Ontology(<http://example.org/ro.owl>)\n").unwrap();
+        let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+        assert!(out.status.success(), "{release}: {said}");
+        remove_build_files(&root);
+
+        let (out, said) = om_in(&root, &["make", "jars.txt"]);
+        assert!(out.status.success(), "{release}: {said}");
+        assert_eq!(std::fs::read_to_string(ont.join("jars.txt")).unwrap(), "x\nown\n", "{release}");
+        assert!(ont.join("tmp/plugins/own.jar").exists() && !ont.join("tmp/plugins/odk.jar").exists(), "{release}");
+        // A mirror waits for no plugin either.
+        let (out, said) = om_in(&root, &["make", "mirror/ro.owl"]);
+        assert!(out.status.success() && ont.join("mirror/ro.owl").exists(), "{release}: {said}");
+
+        for (target, why) in [
+            ("wanting.txt", "no rule to make target `gone.jar`, needed by `wanting.txt`"),
+            ("tmp/plugins/odk.jar", "owlmake installs no ROBOT plugin"),
+        ] {
+            let (out, said) = om_in(&root, &["make", target]);
+            assert!(!out.status.success() && said.contains(why), "{release}, {target}: {said}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// A mirror is made by an engine of owlmake's and not by the steps of a target. One made
+/// from a file of a folder a run may name is made from that of the folder the run names, as
+/// what a target makes is.
+#[test]
+fn a_mirror_made_from_a_folder_a_run_may_name_is_made_from_that_of_the_run() {
     let root = repository_for(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7/helper"), "held-folder");
     let ont = root.join("src/ontology");
     let own = std::fs::read_dir(&ont).unwrap().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with(".Makefile"));
@@ -559,12 +658,16 @@ fn a_mirror_made_from_a_folder_a_run_may_name_is_held_to_the_default() {
     let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
     assert!(out.status.success(), "{said}");
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    assert!(file.contains("/tools/resources/ro.owl") && !file.contains("{param:ODK_RESOURCES_DIR}"), "{file}");
+    assert!(file.contains("{param:ODK_RESOURCES_DIR}/ro.owl") && !file.contains("/tools/resources/ro.owl"), "{file}");
     remove_build_files(&root);
-    let (out, said) = om_in(&root, &["make", "-n", "tmp/obo.epm.json"]);
-    assert!(out.status.success(), "{said}");
-    let (out, said) = om_in(&root, &["make", "-n", "tmp/obo.epm.json", "ODK_RESOURCES_DIR=/odk/resources"]);
-    assert!(!out.status.success() && said.contains("the plan was written with `ODK_RESOURCES_DIR` as `/tools/resources`"), "{said}");
+    let folder = root.join("resources");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("ro.owl"), "").unwrap();
+    let (out, said) = om_in(&root, &["make", "-n", "mirror/ro.owl", &format!("ODK_RESOURCES_DIR={}", folder.display())]);
+    let says = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success() && says.contains(&format!("{}/ro.owl", folder.display())), "{says}{said}");
+    let (out, said) = om_in(&root, &["make", "-n", "mirror/ro.owl"]);
+    assert!(!out.status.success() && said.contains("no rule to make target `/tools/resources/ro.owl`"), "{said}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1596,7 +1699,10 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
     let (mut skip, mut continued) = (false, false);
     let mut close = |rule: &mut Option<(String, bool, bool, bool, bool)>| {
         if let Some((name, pattern, needs, recipe, phony)) = rule.take() {
-            if recipe || !(pattern || (phony && !needs)) {
+            // A `%` beside names (`out.txt %.log: a.txt`) is part of a file's name, and no
+            // plan states a file of such a name.
+            let is_a_files = !pattern && name.contains('%');
+            if !is_a_files && (recipe || !(pattern || (phony && !needs))) {
                 // A pattern rule for several targets is listed under all of them.
                 out.extend(name.split(' ').map(|name| name.replace('%', "{stem}")));
             }
@@ -1646,11 +1752,12 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
 }
 
 /// Why no plan holds `target`, which a Makefile has a rule for, where there is
-/// a reason: a target a generated Makefile manages itself with.
+/// a reason: a plugin, or what installs them.
 fn left_out_of_plans(target: &str) -> Option<&'static str> {
     match target {
-        "odkversion" | "config_check" | "help" | "update_repo" | "all_robot_plugins"
-        | "custom_robot_plugins" | "extra_robot_plugins" => Some("manages the generated Makefile"),
+        "all_robot_plugins" | "custom_robot_plugins" | "extra_robot_plugins" => {
+            Some("installs plugins of a program no build runs")
+        }
         _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
         _ => None,
     }

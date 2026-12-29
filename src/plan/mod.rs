@@ -131,6 +131,10 @@ pub struct ArtefactPlan {
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
     pub terminal: bool,
+    /// Of the pattern target for any name at all (`{stem}`): the patterns whose names are of
+    /// a kind the build knows, which it makes none of (`{stem}.sh`), though no pattern target
+    /// is for them.
+    pub not_for: Vec<String>,
     /// The others the recipe that makes it makes with it, where its steps read which of them
     /// it is. Of a pattern target those are the targets of one rule (`%.g %.h: %.a`), each
     /// with `{stem}` where the names differ; of any other, those of a rule that makes
@@ -509,6 +513,13 @@ pub struct TransientCase {
     /// [`Plan::precious`], and those of these that are not.
     pub precious: Vec<String>,
     pub not_precious: Vec<String>,
+}
+
+impl TransientCase {
+    /// Whether the run differs from any other in a file or a target.
+    pub fn says_something(&self) -> bool {
+        [&self.targets, &self.kept, &self.precious, &self.not_precious].into_iter().any(|names| !names.is_empty())
+    }
 }
 
 /// Have `transient`, the files a build does not keep, be those a run does not keep that
@@ -895,6 +906,7 @@ pub struct Branch {
     pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
+    pub not_for: Vec<String>,
     pub made_with: Vec<String>,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     /// What this branch of a pattern target computes from the text of the name.
@@ -920,6 +932,7 @@ impl Branch {
             by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
+            not_for: plan.not_for.clone(),
             made_with: plan.made_with.clone(),
             own_variables: plan.own_variables.clone(),
             stem_values: plan.stem_values.clone(),
@@ -1071,6 +1084,7 @@ impl ArtefactPlan {
         self.intermediate = branch.intermediate;
         self.always = branch.always;
         self.terminal = branch.terminal;
+        self.not_for = branch.not_for;
         self.made_with = branch.made_with;
         self.own_variables = branch.own_variables;
         self.stem_values = branch.stem_values;
@@ -1725,9 +1739,23 @@ impl Parameter {
         (self.computed || self.replaced_by_command_line) && !self.fixed
     }
 
-    /// The case `value` is of, which `named` says where the run gives, where it does.
-    pub fn case(&self, value: &str, named: Option<Named>) -> Case {
+    /// Whether a text it is told by is made of the release version or of the day
+    /// (`v{version}`), and so is another one in a run of another version.
+    pub fn is_told_by_the_release(&self) -> bool {
+        self.cases.iter().chain(&self.stripped_cases).any(|text| text.contains(VERSION_REF) || text.contains(VERSION_TODAY))
+    }
+
+    /// The case `value` is of, which `named` says where the run gives, where it does. A text it
+    /// is told by is what `bound` gives for it, the release version and the day being the
+    /// run's, and its case goes by the text as the plan has it.
+    pub fn case(&self, value: &str, named: Option<Named>, bound: &dyn Fn(&str) -> String) -> Case {
         let replaced = self.replaced_by_command_line && named == Some(Named::OnTheCommandLine);
+        let of_the_release = |text: &&String| text.contains(VERSION_REF) || text.contains(VERSION_TODAY);
+        let is_exact = |text: &&String| bound(text) == value;
+        let is_stripped = |text: &&String| without_blanks(&bound(text)) == without_blanks(value);
+        let told = self.cases.iter().filter(of_the_release).find(is_exact);
+        let told = told.or_else(|| self.stripped_cases.iter().filter(of_the_release).find(is_stripped));
+        let value = told.map_or(value, String::as_str);
         let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), added_to: false };
         match compared.case(value) {
             _ if self.computed && named.is_none() => Case::Unnamed,

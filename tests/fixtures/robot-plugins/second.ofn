@@ -1,0 +1,9 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/ex/second.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/SE_0000001>))
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/SE_0000001> "second root")
+)

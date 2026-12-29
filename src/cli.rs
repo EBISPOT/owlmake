@@ -218,6 +218,24 @@ pub enum Command {
     CreateSpeciesSubset(cmd::create_species_subset::Args),
     /// Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`).
     ExtractOrcids(cmd::extract_orcids::Args),
+    /// Make the changes a KGCL patch states.
+    #[command(name = "kgcl:apply")]
+    KgclApply(cmd::kgcl_apply::Args),
+    /// Take out of an ontology the changes that are pending in it.
+    #[command(name = "kgcl:extract")]
+    KgclExtract(cmd::kgcl_extract::Args),
+    /// Keep the changes of a KGCL patch in an ontology as pending ones.
+    #[command(name = "kgcl:store")]
+    KgclStore(cmd::kgcl_store::Args),
+    /// Check an ontology for references to what is deprecated.
+    #[command(name = "odk:check")]
+    OdkCheck(cmd::odk_check::Args),
+    /// Add, remove or replace what an ontology imports.
+    #[command(name = "odk:import")]
+    OdkImport(cmd::odk_import::Args),
+    /// Obsolete an entity and put another in its place in every axiom.
+    #[command(name = "odk:obsolete-replace")]
+    OdkObsoleteReplace(cmd::odk_obsolete_replace::Args),
     /// Generate OWL from a DOSDP pattern + TSV data table.
     Dosdp(cmd::dosdp::Args),
     /// Run the bundled jq engine over JSON/YAML/… input.
@@ -677,8 +695,7 @@ fn answer_robot(args: &[String]) -> Option<i32> {
     let rest = args.get(at..).unwrap_or_default();
     let known = |word: &String| {
         let (names, _) = introspect();
-        let bare = word.split_once(':').filter(|(plugin, _)| COMMAND_PLUGINS.contains(plugin));
-        names.contains_key(bare.map_or(word.as_str(), |(_, bare)| bare)) || is_sssom_command(word)
+        names.contains_key(own_name(word, &names)) || is_sssom_command(word)
     };
     let unknown = |word: &String| {
         println!("`{word}` is no ontology command (`om robot help` lists them)");
@@ -714,8 +731,17 @@ fn answer_robot(args: &[String]) -> Option<i32> {
 }
 
 /// The plugins whose commands owlmake has under their bare names: `odk:subset`
-/// is `subset`.
+/// is `subset`. One whose bare name says something else, or not enough, has its whole name
+/// alone: `odk:import` is no `import`.
 const COMMAND_PLUGINS: [&str; 4] = ["odk", "uberon", "kgcl", "upheno"];
+
+/// The name owlmake has a command under that a line may write with its plugin's.
+fn own_name<'a>(word: &'a str, names: &HashMap<String, ()>) -> &'a str {
+    match word.split_once(':') {
+        Some((plugin, bare)) if COMMAND_PLUGINS.contains(&plugin) && !names.contains_key(word) => bare,
+        _ => word,
+    }
+}
 
 /// Entry point: split `argv` (without the program name) into chained commands and
 /// execute them, threading one `Model`.
@@ -733,13 +759,9 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // separately.)
     let normalized: Vec<String> = argv
         .iter()
-        .map(|tok| {
-            tok.split_once(':')
-                .filter(|(p, bare)| {
-                    COMMAND_PLUGINS.contains(p) && names.contains_key(*bare)
-                })
-                .map(|(_, bare)| bare.to_string())
-                .unwrap_or_else(|| tok.clone())
+        .map(|tok| match own_name(tok, &names) {
+            name if names.contains_key(name) => name.to_string(),
+            _ => tok.clone(),
         })
         .collect();
     let argv: &[String] = &normalized;
@@ -833,7 +855,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
             }
             let produced = match sub.as_str() {
                 "rename" => crate::sssom::owl::rename(pre, &argv[k + 1..end])?,
-                _ => crate::sssom::owl::inject(pre, &argv[k + 1..end])?,
+                _ => crate::sssom::owl::inject(pre, &argv[k + 1..end], true)?,
             };
             return run_clap_chain(&argv[end..], &names, &flags, Some(produced), &leading)
                 .map(|_| ());
@@ -910,7 +932,7 @@ fn run_clap_chain(
         // `--help`/`--version` inside a segment: let clap print to the right
         // stream and exit with the right code (0 for help/version), exactly as a
         // normal clap CLI would, instead of surfacing them as errors.
-        let cli = match Cli::try_parse_from(std::iter::once("owlmake".to_string()).chain(seg)) {
+        let cli = match parsed(seg, &flags[&seg_name]) {
             Ok(cli) => cli,
             Err(e) => answer_unparsed(&seg_name, e),
         };
@@ -918,6 +940,54 @@ fn run_clap_chain(
         state = dispatch(state, cli.command).map_err(|e| if builds { BuildFailed(e).into() } else { e })?;
     }
     Ok(state)
+}
+
+/// `seg`, a command and its arguments, read.
+///
+/// An option's value may begin with a hyphen, as in `--annotation rdfs:comment '- a
+/// note'` and `--prefix '-n: http://example.org/n/'`: what follows an option of a fixed
+/// number of values is its values, unless one of them gives an option of the command.
+fn parsed(seg: Vec<String>, cmd_flags: &CommandFlags) -> std::result::Result<Cli, clap::Error> {
+    use clap::FromArgMatches;
+    let hyphened = options_with_hyphened_values(&seg, cmd_flags);
+    let name = seg[0].clone();
+    let words = std::iter::once("owlmake".to_string()).chain(seg);
+    if hyphened.is_empty() {
+        return Cli::try_parse_from(words);
+    }
+    let mut root = Cli::command();
+    if let Some(sub) = root.find_subcommand_mut(&name) {
+        let named: Vec<clap::Id> =
+            sub.get_arguments().enumerate().filter(|(i, _)| hyphened.contains(i)).map(|(_, a)| a.get_id().clone()).collect();
+        *sub = std::mem::take(sub)
+            .mut_args(|arg| if named.contains(arg.get_id()) { arg.allow_hyphen_values(true) } else { arg });
+    }
+    let matches = root.try_get_matches_from_mut(words)?;
+    Cli::from_arg_matches(&matches).map_err(|e| e.format(&mut root))
+}
+
+/// The options `seg` gives a value that begins with a hyphen, by their place among the
+/// command's ([`parsed`]).
+fn options_with_hyphened_values(seg: &[String], cmd_flags: &CommandFlags) -> HashSet<usize> {
+    let gives_an_option = |tok: &str| {
+        let name = tok.split_once('=').map_or(tok, |(name, _)| name);
+        if name.starts_with("--") {
+            return cmd_flags.keys().any(|flag| flag.starts_with(name));
+        }
+        let short: String = tok.chars().take(2).collect();
+        tok.parse::<f64>().is_err() && cmd_flags.contains_key(&short)
+    };
+    let mut options = HashSet::new();
+    let mut i = 1;
+    while i < seg.len() {
+        let taken = if is_flag(&seg[i]) { values_after(&seg[i..], cmd_flags, |_| false) } else { 0 };
+        let values = &seg[i + 1..i + 1 + taken];
+        if values.iter().any(|v| is_flag(v)) && !values.iter().any(|v| is_flag(v) && gives_an_option(v)) {
+            options.extend(cmd_flags.get(&seg[i]).map(|f| f.option));
+        }
+        i += 1 + taken;
+    }
+    options
 }
 
 /// End the process with what clap has to say of the arguments of `command`: help
@@ -1473,6 +1543,12 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         Command::MergeSpecies(a) => cmd::merge_species::step(state, &a)?,
         Command::CreateSpeciesSubset(a) => cmd::create_species_subset::step(state, &a)?,
         Command::ExtractOrcids(a) => cmd::extract_orcids::step(state, &a)?,
+        Command::KgclApply(a) => cmd::kgcl_apply::step(state, &a)?,
+        Command::KgclExtract(a) => cmd::kgcl_extract::step(state, &a)?,
+        Command::KgclStore(a) => cmd::kgcl_store::step(state, &a)?,
+        Command::OdkCheck(a) => cmd::odk_check::step(state, &a)?,
+        Command::OdkImport(a) => cmd::odk_import::step(state, &a)?,
+        Command::OdkObsoleteReplace(a) => cmd::odk_obsolete_replace::step(state, &a)?,
         Command::Dosdp(a) => cmd::dosdp::step(state, &a)?,
         // `jq` is intercepted in `main` before the chain harness ever runs, so
         // this arm is never reached; it exists only to satisfy the match.

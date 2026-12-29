@@ -1,0 +1,10 @@
+exit 0
+mkdir -p other
+echo "a made of $(cat src.txt)" > other/a.txt
+cat other/a.txt k.txt > out.txt
+mkdir -p other
+echo "b made by a pattern of $(cat src.txt)" > other/b.txt
+echo "a.txt b.txt other/ other a.txt .txt other/a other/a.owl a.txt b.txt" > parts.txt
+cat other/a.txt > a.cp
+echo "b $(cat other/b.txt)" > b.stat
+cat k.txt other/a.txt > ordered.txt

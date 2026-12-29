@@ -121,6 +121,7 @@ pub mod turtle;
 pub(crate) mod graph_jsonld;
 pub(crate) mod graph_rdfxml;
 mod headings;
+pub mod stated_order;
 pub mod jena_ttl;
 
 /// A serialization format for OWL ontologies.
@@ -1903,7 +1904,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         read.lent.iter().copied().chain(undeclared).filter(|k| several.lends(*k)).collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
-    let sharing = shared_key::sharing(&read.statements);
+    let mut sharing = shared_key::sharing(&read.statements);
     read.statements.lend(&lent);
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
@@ -1933,7 +1934,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         name_no_node(&mut ont);
     }
     several.restate(&b, &mut ont);
-    name_atoms(&mut ont, &read.atoms);
+    name_atoms(&mut ont, &read.atoms, &read.one_atom, &mut sharing);
     for assertion in read.assertions {
         use horned_owl::model::MutableOntology;
         ont.insert(assertion);
@@ -2102,16 +2103,36 @@ fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String
 }
 
 /// Have the rules of `ont` hold the atoms, of `atoms`, that theirs stand for
-/// ([`rdfxml::atom_stood_for`]).
-fn name_atoms(ont: &mut Onto, atoms: &[horned_owl::model::Atom<horned_owl::model::RcStr>]) {
+/// ([`rdfxml::atom_stood_for`]), and `sharing` the ones that rules have in common
+/// (`one_atom`, [`rdfxml::Read::one_atom`]).
+fn name_atoms(
+    ont: &mut Onto,
+    atoms: &[horned_owl::model::Atom<horned_owl::model::RcStr>],
+    one_atom: &rustc_hash::FxHashMap<usize, u64>,
+    sharing: &mut shared_key::Sharing,
+) {
     use horned_owl::model::{Component, MutableOntology};
-    let read: Vec<_> = ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
-    for stand_in in read {
+    let rules: Vec<_> = ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
+    let first = sharing.across.values().copied().max().unwrap_or(shared_key::GROUPS) + 1;
+    for stand_in in rules {
         ont.remove(&stand_in);
         let mut named = stand_in;
+        let mut shared = Vec::new();
         if let Component::Rule(rule) = &mut named.component {
             for side in [&mut rule.body, &mut rule.head] {
-                *side = side.iter().filter_map(|atom| rdfxml::atom_stood_for(atom, atoms)).collect();
+                let mut own = Vec::with_capacity(side.len());
+                for stand_in in side.iter() {
+                    let Some(atom) = rdfxml::atom_stood_for(stand_in, atoms) else { continue };
+                    let one = rdfxml::place_stood_for(stand_in).and_then(|at| one_atom.get(&at));
+                    shared.extend(one.map(|one| (shared_key::of_atom(&atom), first + one)));
+                    own.push(atom);
+                }
+                *side = own;
+            }
+        }
+        if let Some(rule) = shared_key::axiom(&named.component).filter(|_| !shared.is_empty()) {
+            for (atom, group) in shared {
+                sharing.across.insert(shared_key::held_by(&rule, &atom), group);
             }
         }
         ont.insert(named);
@@ -2313,7 +2334,7 @@ fn load_functional(text: String) -> Result<Model> {
             (reminted.unwrap_or(text), names_nodes)
         }
     };
-    let (mut ont, prefixes) = ofn_read::read(&prelude, &text)?;
+    let (mut ont, stated_order, prefixes) = ofn_read::read(&prelude, &text)?;
     // Everything the text says is read.
     drop(text);
     if names_nodes {
@@ -2323,6 +2344,7 @@ fn load_functional(text: String) -> Result<Model> {
         crate::strings::taken_over(&mut ont);
     }
     let mut model = Model::from_parts(ont, prefixes);
+    model.stated_order = stated_order;
     model.banner_labels = banner_labels;
     model.plain_literals_typed = strings_typed;
     if imports_unread {
@@ -2435,12 +2457,13 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let (ont, _): (Stated, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("OWL/XML parse error: {e}"))?;
-            let ont = ont.into_ontology();
+            let (ont, stated_order) = ont.into_parts();
             let mut prefixes = PrefixMapping::default();
             for (name, ns) in &declared {
                 let _ = prefixes.add_prefix(name, ns);
             }
             let mut model = Model::from_parts(ont, prefixes);
+            model.stated_order = stated_order;
             // The document's `Prefix` elements are its format prefixes, which a
             // write in another format carries over.
             model.rdf_prefixes = declared;
@@ -2682,6 +2705,40 @@ fn canonical_ce(
         }
         other => other.clone(),
     }
+}
+
+/// `members`, each once: two that differ only in the order of a set's members are one,
+/// and the first of them stays.
+fn each_once<T: PartialEq>(members: Vec<T>, canonical: impl Fn(&T) -> T) -> Vec<T> {
+    let mut seen: Vec<T> = Vec::with_capacity(members.len());
+    let mut once = Vec::with_capacity(members.len());
+    for member in members {
+        let form = canonical(&member);
+        if !seen.contains(&form) {
+            seen.push(form);
+            once.push(member);
+        }
+    }
+    once
+}
+
+/// What a set of classes read from Manchester syntax makes: the class itself where they
+/// are all one, as in `B and B`, and `nary` of them otherwise.
+pub(crate) fn of_the_set(
+    classes: Vec<horned_owl::model::ClassExpression<horned_owl::model::RcStr>>,
+    nary: fn(Vec<horned_owl::model::ClassExpression<horned_owl::model::RcStr>>) -> horned_owl::model::ClassExpression<horned_owl::model::RcStr>,
+) -> horned_owl::model::ClassExpression<horned_owl::model::RcStr> {
+    let mut once = each_once(classes, canonical_ce);
+    if once.len() == 1 { once.remove(0) } else { nary(once) }
+}
+
+/// [`of_the_set`], of data ranges.
+pub(crate) fn of_the_ranges(
+    ranges: Vec<horned_owl::model::DataRange<horned_owl::model::RcStr>>,
+    nary: fn(Vec<horned_owl::model::DataRange<horned_owl::model::RcStr>>) -> horned_owl::model::DataRange<horned_owl::model::RcStr>,
+) -> horned_owl::model::DataRange<horned_owl::model::RcStr> {
+    let mut once = each_once(ranges, canonical_dr);
+    if once.len() == 1 { once.remove(0) } else { nary(once) }
 }
 
 /// A rule's atom with the set-valued operands of what it is about in canonical order.
@@ -3109,7 +3166,7 @@ fn write_to_with<W: Write>(
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.
             // Set per WRITE, from the model, the same way `owlrdf` does it.
             horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
-            owlfunc::write_document(to, ont, &prefixes, labels_opt, Some(order.as_slice()), Some(&undeclared), &leading)?;
+            owlfunc::write_document(to, ont, &model.stated_order, &prefixes, labels_opt, Some(order.as_slice()), Some(&undeclared), &leading)?;
             if respelled {
                 let mut document = String::from_utf8(document)?;
                 if let Some((_, spelling)) = spelled {
@@ -3139,21 +3196,60 @@ fn write_to_with<W: Write>(
     Ok(())
 }
 
-/// `ont` with the member of each axiom about a set of one stated twice; `None` where
-/// it has no such axiom. A document leaves such an axiom out, such as the equivalence
-/// of classes that have all become one, and the ontology has it: a file one command
-/// of a build hands another states it so, and it is read as the axiom it was.
+/// `ont` with the member of each set of one stated twice, whether an axiom is about the
+/// set or an expression holds it; `None` where it has no such set. A document leaves such
+/// an axiom out, such as the equivalence of classes that have all become one, and has the
+/// member for such an expression, such as a union of one class. The ontology has both: a
+/// file one command of a build hands another states them so, and it is read as what it was.
 fn lone_members_twice(ont: &crate::model::Onto) -> Option<crate::model::Onto> {
-    use horned_owl::model::{self as m, Component as C, MutableOntology};
-    fn twice<T: Clone, A>(members: &[T], axiom: fn(Vec<T>) -> A) -> Option<A> {
+    use horned_owl::model::{self as m, ClassExpression as CE, Component as C, DataRange as DR, MutableOntology, RcStr};
+    use horned_owl::visitor::{immutable, mutable};
+
+    fn twice<T: Clone, A>(members: &[T], axiom: impl FnOnce(Vec<T>) -> A) -> Option<A> {
         let [lone] = members else { return None };
         Some(axiom(vec![lone.clone(), lone.clone()]))
     }
+    fn lone_class(e: &CE<RcStr>) -> bool {
+        matches!(e, CE::ObjectIntersectionOf(members) | CE::ObjectUnionOf(members) if members.len() == 1)
+    }
+    fn lone_range(e: &DR<RcStr>) -> bool {
+        matches!(e, DR::DataIntersectionOf(members) | DR::DataUnionOf(members) if members.len() == 1)
+    }
+
+    /// Whether a walk came to an expression with a set of one.
+    struct Holds(bool);
+    impl immutable::Visit<RcStr> for Holds {
+        fn visit_class_expression(&mut self, e: &CE<RcStr>) {
+            self.0 |= lone_class(e);
+        }
+        fn visit_data_range(&mut self, e: &DR<RcStr>) {
+            self.0 |= lone_range(e);
+        }
+    }
+    struct Twice;
+    impl mutable::VisitMut<RcStr> for Twice {
+        fn visit_class_expression(&mut self, e: &mut CE<RcStr>) {
+            if lone_class(e) {
+                if let CE::ObjectIntersectionOf(members) | CE::ObjectUnionOf(members) = e {
+                    members.push(members[0].clone());
+                }
+            }
+        }
+        fn visit_data_range(&mut self, e: &mut DR<RcStr>) {
+            if lone_range(e) {
+                if let DR::DataIntersectionOf(members) | DR::DataUnionOf(members) = e {
+                    members.push(members[0].clone());
+                }
+            }
+        }
+    }
+
     let mut out = None;
     for ac in ont.iter() {
-        let component = match &ac.component {
+        let mut component = match &ac.component {
             C::EquivalentClasses(ax) => twice(&ax.0, m::EquivalentClasses).map(C::from),
             C::DisjointClasses(ax) => twice(&ax.0, m::DisjointClasses).map(C::from),
+            C::DisjointUnion(ax) => twice(&ax.1, |members| m::DisjointUnion(ax.0.clone(), members)).map(C::from),
             C::EquivalentObjectProperties(ax) => twice(&ax.0, m::EquivalentObjectProperties).map(C::from),
             C::DisjointObjectProperties(ax) => twice(&ax.0, m::DisjointObjectProperties).map(C::from),
             C::EquivalentDataProperties(ax) => twice(&ax.0, m::EquivalentDataProperties).map(C::from),
@@ -3162,10 +3258,15 @@ fn lone_members_twice(ont: &crate::model::Onto) -> Option<crate::model::Onto> {
             C::DifferentIndividuals(ax) => twice(&ax.0, m::DifferentIndividuals).map(C::from),
             _ => None,
         };
+        let mut walk = immutable::Walk::new(Holds(false));
+        walk.component(&ac.component);
+        if walk.into_visit().0 {
+            mutable::WalkMut::new(Twice).component(component.get_or_insert_with(|| ac.component.clone()));
+        }
         if let Some(component) = component {
             let out = out.get_or_insert_with(|| ont.clone());
             out.remove(ac);
-            out.insert(horned_owl::model::AnnotatedComponent { component, ann: ac.ann.clone() });
+            out.insert(m::AnnotatedComponent { component, ann: ac.ann.clone() });
         }
     }
     out

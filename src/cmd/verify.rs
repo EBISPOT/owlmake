@@ -73,7 +73,7 @@ pub fn step(
         if form != crate::sparql::QueryForm::Select {
             bail!("Attempt to have ResultSet from a {} query: {}", format!("{form:?}").to_uppercase(), qpath.display());
         }
-        let mut table = crate::cmd::query::ordered_table(&q, &sparql, None)
+        let mut table = crate::cmd::query::ordered_table(&q, &sparql)
             .with_context(|| format!("running query {}", qpath.display()))?;
         crate::cmd::query::renumber_blank_nodes(&mut table);
         // The rule name is the query path exactly as it appeared on the command

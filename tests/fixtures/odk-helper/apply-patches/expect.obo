@@ -3,20 +3,26 @@ ontology: ex
 
 [Term]
 id: EX:0000001
-name: one
+name: uno
 
 [Term]
 id: EX:0000002
 name: two
-is_a: EX:0000001 ! one
+is_a: EX:0000001 ! uno
 
 [Term]
 id: EX:0000003
 name: three
-is_a: EX:0000001 ! one
+is_a: EX:0000001 ! uno
 
 [Term]
 id: EX:0000004
 name: four
-is_a: EX:0000001 ! one
+synonym: "quattro" EXACT []
+is_a: EX:0000001 ! uno
+
+[Term]
+id: EX:0000005
+name: five
+is_a: EX:0000004 ! four
 

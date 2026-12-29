@@ -42,13 +42,13 @@
 //! [`Patterns`] holds what they met until the results are consumed.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use oxigraph::model::vocab::xsd;
 use oxigraph::model::{Literal, NamedNode, Term, Variable};
 use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
+use rustc_hash::FxHashMap;
 use spargebra::algebra::{AggregateExpression, Expression, Function, GraphPattern, OrderExpression};
 use spargebra::{GraphUpdateOperation, Query, Update};
 
@@ -361,17 +361,22 @@ fn compile(kind: Kind, pattern: &Literal, flags: Option<&Literal>, fixed: bool) 
 /// faults met.
 #[derive(Default)]
 pub(super) struct Patterns {
-    /// Each pattern compiled, keyed by the function and its pattern and flags
-    /// arguments; the fault where they do not compile.
-    compiled: Mutex<HashMap<Key, Result<Arc<java::Regex>, Arc<Fault>>>>,
+    /// What each pattern argument is compiled as, under each function and flags it has
+    /// been met with.
+    compiled: Mutex<FxHashMap<Literal, Vec<Compiled>>>,
     /// The first fault that fails the evaluation.
     failure: Mutex<Option<String>>,
     /// The first fault a `FILTER` dropped its row for.
     dropped: Mutex<Option<String>>,
 }
 
-/// Whether a call is `REGEX`, and its pattern and flags.
-type Key = (bool, Literal, Option<Literal>);
+/// A pattern under one function and one flags argument.
+struct Compiled {
+    kind: Kind,
+    flags: Option<Literal>,
+    /// The fault where they do not compile.
+    regex: Result<Arc<java::Regex>, Arc<Fault>>,
+}
 
 impl Patterns {
     /// `evaluator` with the functions `REGEX` and `REPLACE` become registered
@@ -447,11 +452,15 @@ impl Patterns {
     }
 
     fn compile(&self, site: Site, pattern: &Literal, flags: Option<&Literal>) -> Result<Arc<java::Regex>, Arc<Fault>> {
-        let key = (site.kind == Kind::Regex, pattern.clone(), flags.cloned());
-        lock(&self.compiled)
-            .entry(key)
-            .or_insert_with(|| compile(site.kind, pattern, flags, false).map(Arc::new).map_err(Arc::new))
-            .clone()
+        let mut compiled = lock(&self.compiled);
+        let met = |c: &&Compiled| c.kind == site.kind && c.flags.as_ref() == flags;
+        if let Some(found) = compiled.get(pattern).and_then(|under| under.iter().find(met)) {
+            return found.regex.clone();
+        }
+        let regex = compile(site.kind, pattern, flags, false).map(Arc::new).map_err(Arc::new);
+        let under = compiled.entry(pattern.clone()).or_default();
+        under.push(Compiled { kind: site.kind, flags: flags.cloned(), regex: regex.clone() });
+        regex
     }
 }
 

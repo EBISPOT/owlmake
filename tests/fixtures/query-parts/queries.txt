@@ -1,0 +1,20 @@
+SELECT ?s ?l ?m { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } ?m rdfs:label ?l }
+SELECT ?s ?l ?m { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } { SELECT ?l ?m { ?m rdfs:label ?l } } }
+SELECT ?s ?l ?m { ?s a owl:Class OPTIONAL { ?s :note ?l } OPTIONAL { ?m rdfs:label ?l } }
+SELECT ?s ?u ?m { ?s a owl:Class OPTIONAL { ?s :see ?u } { SELECT ?u ?m { ?m :see ?u } } }
+SELECT ?s ?u ?q { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } ?u rdfs:label ?q }
+SELECT ?s ?u ?w { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } ?u ^rdfs:subClassOf ?w }
+SELECT ?s ?l ?u ?m { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s :see ?u } ?m rdfs:label ?l }
+SELECT ?s ?l ?m { ?s a owl:Class OPTIONAL { ?s :note ?l } { ?m rdfs:label ?l } UNION { ?m :note ?l } }
+SELECT DISTINCT ?m ?l { ?s a owl:Class OPTIONAL { ?s :note ?l } ?m rdfs:label ?l }
+SELECT REDUCED ?l { ?s rdfs:label ?l }
+SELECT REDUCED ?s { ?s a owl:Class ; rdfs:label ?l }
+SELECT REDUCED ?l { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } }
+SELECT REDUCED ?l { ?s rdfs:label ?l } OFFSET 2
+SELECT REDUCED ?l { ?s rdfs:label ?l } LIMIT 3
+SELECT REDUCED ?s { ?s a owl:Class ; rdfs:label ?l } ORDER BY ?l
+SELECT ?s { { SELECT REDUCED ?s { ?s a owl:Class ; rdfs:label ?l } } }
+SELECT ?s ?n { { SELECT REDUCED ?s { ?s a owl:Class ; rdfs:label ?l } } ?s :note ?n }
+SELECT ?s ?v ?t { ?s :size ?v { SELECT ?t ?v { ?t :size ?v } } }
+SELECT ?s ?v ?t { ?s :size ?v { SELECT ?t ?v { ?t :size ?v } ORDER BY ?t LIMIT 3 } }
+SELECT (GROUP_CONCAT(?l) AS ?all) (COUNT(?l) AS ?n) (SAMPLE(?l) AS ?one) (MIN(?l) AS ?least) { ?s :nope ?l }
