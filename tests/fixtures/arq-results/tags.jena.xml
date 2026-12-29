@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+  <head>
+    <variable name="l"/>
+    <variable name="same"/>
+    <variable name="made"/>
+    <variable name="odd"/>
+  </head>
+  <results>
+    <result>
+      <binding name="l">
+        <literal>en-GB</literal>
+      </binding>
+      <binding name="same">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#boolean">true</literal>
+      </binding>
+      <binding name="made">
+        <literal xml:lang="en-US">x</literal>
+      </binding>
+      <binding name="odd">
+        <literal xml:lang="en_US">x</literal>
+      </binding>
+    </result>
+  </results>
+</sparql>

@@ -215,7 +215,7 @@ pub struct TargetArgs {
 pub struct RefreshArgs {
     #[arg(short = 'C', long = "directory", visible_alias = "repo", value_name = "DIR", default_value = ".")]
     pub repo: PathBuf,
-    /// Skip imports flagged `is_large_import` (`refresh-imports-excluding-large`).
+    /// Leave the mirrors of imports marked `is_large` as they are (`refresh-imports-excluding-large`).
     #[arg(long)]
     pub exclude_large: bool,
     /// `VAR=value` assignments, as `om make` takes them (`MIR=false`).
@@ -255,9 +255,6 @@ enum Kind {
     /// selection ([`splice`]): run once those are made, and not where one of
     /// them failed. `after` is what the target needs, as it was spliced.
     Steps { after: Vec<String> },
-    /// `refresh-imports` and `refresh-imports-excluding-large` — rebuild the
-    /// import modules natively, from mirrors fetched again.
-    RefreshImports { exclude_large: bool },
     /// `all_imports` — rebuild every individual import module.
     AllImports,
     /// `update_repo` — bring the repository's files into step with its options.
@@ -460,15 +457,11 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         "all" | "prepare_release" | "prepare_release_fast" if !plan.id.is_empty() || !plan.artefacts.is_empty() => {
             Kind::Release
         }
-        // The names that refresh and build the imports are targets of a build
-        // that defines them.
-        //
-        // `no-mirror-refresh-imports` is not among them. Its recipe is a build of
-        // `all_imports` under `MIR=false`, with the files it treats as new or with
-        // `-B`, and that is what the target does: it runs as its recipe says, as
-        // `no-mirror-refresh-<id>` does for one module.
-        "refresh_imports" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: false },
-        "refresh_imports_excluding_large" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: true },
+        // The name that builds the imports is a target of a build that defines it.
+        // The ones that refresh them are recipes like any other: a make of
+        // `all_imports` under the switches the recipe gives, with what it names ahead
+        // of it (`refresh-imports`) or the files it treats as new
+        // (`no-mirror-refresh-imports`).
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
         "update_repo" if !plan_target(plan, target) => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
@@ -1128,9 +1121,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let run_one = |t: &str, kind: &Kind, repo: &OdkRepo, plan: &Plan| -> Result<()> {
         match kind {
             Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
-            Kind::RefreshImports { exclude_large } => {
-                build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
-            }
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
             Kind::UpdateRepo if dry_run => {
                 println!("om update-repo");

@@ -9,7 +9,8 @@
 //! properties is theirs. An axiom that cannot be one of that kind is left as it
 //! is: a literal as the value of an object property, an IRI as that of a data
 //! property, a property under one of another kind, a property that annotates an
-//! axiom or the ontology.
+//! axiom or the ontology. The first two are most likely mistakes, and the log has an
+//! error for each.
 //!
 //! A property that is several kinds by one RDF document is each of them, and which of
 //! them a statement uses it as depends on the statement ([`Several`]).
@@ -81,13 +82,32 @@ pub(crate) fn correct(model: &mut Model, declared: &Declared) -> bool {
         })
         .cloned()
         .collect();
+    let mut mistaken = Vec::new();
     for ac in &using {
         if let Some(component) = of_its_kind(model, &ac.component, declared) {
             model.ont.remove(ac);
             model.ont.insert(AnnotatedComponent { component, ann: ac.ann.clone() });
+        } else {
+            mistaken.extend(misuse(ac, declared));
         }
     }
+    mistaken.sort();
+    for message in &mistaken {
+        crate::cmd::reason::log_error("org.semanticweb.owlapi.util.OWLAnnotationPropertyTransformer", message);
+    }
     !using.is_empty()
+}
+
+/// What is wrong with `ac`, where it gives a property of `declared` a value that a
+/// property of its kind cannot have.
+fn misuse(ac: &AnnotatedComponent<RcStr>, declared: &Declared) -> Option<String> {
+    let Component::AnnotationAssertion(x) = &ac.component else { return None };
+    let property = x.ann.ap.0.as_ref();
+    let wrong = match declared.get(property)? {
+        Kind::ObjectProperty => "is an object property, and has a literal for a value",
+        _ => "is a data property, and has a value that is not a literal",
+    };
+    Some(format!("<{property}> {wrong}; kept as an annotation: {}", crate::io::owlfunc::render_component_line(ac)))
 }
 
 /// The axiom that `component` is where its property is of the kind `declared`

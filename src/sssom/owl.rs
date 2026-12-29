@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use horned_owl::model::{
     AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationProperty, AnnotationSubject,
-    AnnotationValue, ClassExpression as CE, Component, EquivalentClasses, Literal, MutableOntology,
+    AnnotationValue, ClassExpression as CE, Component, Literal, MutableOntology,
     SubClassOf,
 };
 
@@ -619,23 +619,6 @@ fn report_dropped_duplicates(identities: &[(i32, String, String)]) {
     }
 }
 
-/// SSSOM-Java's `standard_map`: the annotation property each mapping-metadata
-/// slot is written with when a rule's `/annots="…"` names it, and whether the
-/// slot's value is an IRI rather than a literal. UBERON's
-/// `mappings-to-xrefs.rules` names five slots; its mapping sets populate two, so
-/// ROBOT emits exactly 879 `sssom:mapping_justification` and 190
-/// `pav:authoredBy` axiom annotations.
-const STANDARD_ANNOT_MAP: &[(&str, &str, bool)] = &[
-    ("mapping_justification", "https://w3id.org/sssom/mapping_justification", true),
-    ("author_id", "http://purl.org/pav/authoredBy", true),
-    ("creator_id", "http://purl.org/dc/terms/creator", true),
-    ("reviewer_id", "https://w3id.org/sssom/reviewer_id", true),
-    ("mapping_provider", "https://w3id.org/sssom/mapping_provider", false),
-    ("mapping_tool", "https://w3id.org/sssom/mapping_tool", false),
-    ("comment", "http://www.w3.org/2000/01/rdf-schema#comment", false),
-    ("see_also", "http://www.w3.org/2000/01/rdf-schema#seeAlso", false),
-];
-
 /// A mapping set's built-in prefixes: the vocabularies every SSSOM file may
 /// abbreviate without declaring them in its curie map. An IRI in one is written
 /// as a CURIE — `--map-prefix-to-predicate 'AEO http://…/skos/core#exactMatch'`
@@ -746,12 +729,18 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
     };
 
     // Load and concatenate the mapping sets.
+    let direct = opts.has("direct");
     let mut ms = MappingSet::new();
     for f in opts.many("sssom") {
-        let part = sio::read_path(Path::new(f), None, None)
+        let mut part = sio::read_path(Path::new(f), None, None)
             .with_context(|| format!("reading mapping set {f}"))?;
         for (p, b) in &part.curie_map {
             ms.curie_map.entry(p.clone()).or_insert_with(|| b.clone());
+        }
+        // What a set says of all its mappings, each of them says to the rules. An
+        // export states it of the set, and passes it on itself.
+        if !direct {
+            part.propagate();
         }
         for (k, v) in part.metadata {
             ms.metadata.entry(k).or_insert(v);
@@ -759,7 +748,6 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
         ms.mappings.extend(part.mappings);
     }
 
-    let direct = opts.has("direct");
     if direct {
         as_read_for_export(&mut ms);
     }
@@ -784,7 +772,7 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
 
     // Run the ruleset (the engine borrows the model; drop it before reusing `model`).
     let mut out = {
-        let engine = Engine::new(&model, &prefixes);
+        let engine = Engine::new(&model, &prefixes, Names::new(&model, &ms, &ruleset, &prefixes));
         engine.run(&ms, &ruleset, &exclude)?
     };
     if direct {
@@ -846,7 +834,8 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
             .one("version")
             .map(str::to_string)
             .unwrap_or_else(crate::plan::today);
-        write_dispatched(&prefixes, &mut out, &table, &dir, &version)?;
+        let names = Names::new(&model, &ms, &ruleset, &prefixes);
+        write_dispatched(&names, &mut out, &table, &dir, &version)?;
         return Ok(model);
     }
     // The generated axioms go INTO the ontology in flight: what comes out is the
@@ -957,6 +946,15 @@ fn slot_property(slot: &str) -> String {
             None => curie,
         },
         None => curie,
+    }
+}
+
+/// The values a mapping's cell holds: one, or for a multivalued slot those between its `|`s.
+fn slot_values(slot: &str, cell: &str) -> Vec<String> {
+    if super::MULTIVALUED_SLOTS.contains(&slot) {
+        cell.split('|').map(|v| v.trim().to_string()).collect()
+    } else {
+        vec![cell.to_string()]
     }
 }
 
@@ -1082,12 +1080,7 @@ fn direct_axioms(
                     continue;
                 }
                 let Some(cell) = field(slot) else { continue };
-                let values: Vec<String> = if super::MULTIVALUED_SLOTS.contains(slot) {
-                    cell.split('|').map(|v| v.trim().to_string()).collect()
-                } else {
-                    vec![cell.clone()]
-                };
-                axiom.ann.extend(slot_annotations(slot, &values, prefixes));
+                axiom.ann.extend(slot_annotations(slot, &slot_values(slot, cell), prefixes));
             }
         }
         out.push(axiom);
@@ -1149,19 +1142,23 @@ enum Action {
     Stop,
     Invert,
     SetVar { name: String, value: String },
-    /// `annotate(entity, prop, value)`, optionally with SSSOM/T keyword
-    /// arguments: `/annots="slot,slot,…"` names mapping-metadata slots to attach
-    /// to the GENERATED axiom as axiom annotations, and `/annots_uris="…"` says
-    /// their values are IRIs rather than literals.
-    Annotate {
-        entity: String,
-        prop: String,
-        value: String,
-        annots: Vec<String>,
-        annots_uris: bool,
-    },
-    CreateAxiom { text: String },
+    /// `annotate(entity, prop, value)`: the entity annotated.
+    Annotate { entity: String, prop: String, value: String, annots: Annots },
+    /// `create_axiom("…")`: an axiom in the Manchester syntax.
+    CreateAxiom { text: String, annots: Annots },
     Block(Vec<Rule>),
+}
+
+/// What of a mapping annotates the axiom a rule makes of it.
+#[derive(Debug, Clone, Default)]
+struct Annots {
+    /// The slots `/annots="slot,…"` names: `metadata` for all but the three a mapping
+    /// is made of, `mapping` for those three, `all` for every one, and a name after a
+    /// `-` for one that is left out.
+    slots: Vec<&'static str>,
+    /// Whether each is annotated by the property of its own name in SSSOM's namespace,
+    /// `/annots_uris="direct"`, and not by the one the standard gives it.
+    by_name: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1179,6 +1176,8 @@ struct Ruleset {
     /// any rule runs, in the order the ruleset sets them. They are DEFAULTS: a
     /// rule that fires may set the same name to something else.
     defaults: Vec<(String, String)>,
+    /// The entities a `declare(…)` names, each with the kind it gives them.
+    declared: Vec<(String, String)>,
 }
 
 // ───────────────────────── SSSOM/T ruleset parser ───────────────────────────
@@ -1204,19 +1203,20 @@ fn parse_ruleset_inner(text: &str, in_body: bool) -> Result<Ruleset> {
     // `…/formats/oboInOwlhasDbXref` instead of `…/formats/oboInOwl#hasDbXref`.
     let mut cleaned = String::with_capacity(text.len());
     for line in text.lines() {
-        let (mut in_iri, mut in_str) = (false, false);
-        let mut cut = line.len();
-        for (i, c) in line.char_indices() {
+        let mut in_iri = false;
+        let mut cut = 0;
+        while let Some(&c) = line.as_bytes().get(cut) {
             match c {
-                '"' if !in_iri => in_str = !in_str,
-                '<' if !in_str => in_iri = true,
-                '>' if !in_str => in_iri = false,
-                '#' if !in_iri && !in_str => {
-                    cut = i;
-                    break;
+                b'"' | b'\'' if !in_iri => {
+                    cut = past_string(line.as_bytes(), cut);
+                    continue;
                 }
+                b'<' => in_iri = true,
+                b'>' => in_iri = false,
+                b'#' if !in_iri => break,
                 _ => {}
             }
+            cut += 1;
         }
         cleaned.push_str(&line[..cut]);
         cleaned.push('\n');
@@ -1254,11 +1254,9 @@ fn parse_ruleset_inner(text: &str, in_body: bool) -> Result<Ruleset> {
         let mut brace: Option<(usize, usize)> = None;
         while i < bytes.len() {
             match bytes[i] {
-                b'"' => {
-                    i += 1;
-                    while i < bytes.len() && bytes[i] != b'"' {
-                        i += 1;
-                    }
+                b'"' | b'\'' => {
+                    i = past_string(bytes, i);
+                    continue;
                 }
                 // `%{slot}` is a SUBSTITUTION PLACEHOLDER, not a `{…}` block.
                 // Quoted placeholders were already safe (the `"` arm above skips
@@ -1280,6 +1278,10 @@ fn parse_ruleset_inner(text: &str, in_body: bool) -> Result<Ruleset> {
                     i += 1;
                     while i < bytes.len() && depth > 0 {
                         match bytes[i] {
+                            b'"' | b'\'' => {
+                                i = past_string(bytes, i);
+                                continue;
+                            }
                             b'{' => depth += 1,
                             b'}' => depth -= 1,
                             _ => {}
@@ -1325,9 +1327,18 @@ fn parse_statement(
         }
         return Ok(());
     }
-    // Header-level `declare(...)`: entity declarations are implicit in owlmake's
-    // output, so there is nothing to record.
-    if stmt.starts_with("declare(") {
+    // Header-level `declare(entity, …, /type="…")`: entities the axioms of the
+    // ruleset may name although the ontology does not declare them.
+    if let Some(args) = call_args(stmt, "declare").filter(|_| !in_body) {
+        let (entities, options): (Vec<_>, Vec<_>) =
+            split_top_commas(&args).into_iter().partition(|a| !a.trim_start().starts_with('/'));
+        let kind = option_of(&options, "type").unwrap_or("class".to_string());
+        if !["class", "object_property", "data_property", "individual", "datatype", "annotation_property"]
+            .contains(&kind.as_str())
+        {
+            anyhow::bail!("`{stmt}`: `{kind}` is no type of entity");
+        }
+        rs.declared.extend(entities.iter().map(|e| (kind.clone(), e.trim().to_string())));
         return Ok(());
     }
     // Header-level `set_var(name, value)` — no filter, so it applies to EVERY
@@ -1454,39 +1465,21 @@ fn parse_action(s: &str) -> Result<Action> {
     }
     if let Some(args) = call_args(s, "annotate") {
         let a = split_top_commas(&args);
-        // Three POSITIONAL arguments; anything further is a `/keyword="value"`.
-        // Requiring exactly three sent UBERON's five-argument call to the
-        // unknown-action branch below, which silently generated nothing — the
-        // rule that produces all 879 annotated xrefs in `components/mappings.owl`.
-        if a.len() >= 3 {
-            let mut annots = Vec::new();
-            let mut annots_uris = false;
-            for kw in &a[3..] {
-                let kw = kw.trim();
-                let Some(rest) = kw.strip_prefix('/') else { continue };
-                let Some((k, v)) = rest.split_once('=') else { continue };
-                match k.trim() {
-                    "annots" => annots.extend(
-                        unquote(v.trim())
-                            .split(',')
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty()),
-                    ),
-                    "annots_uris" => annots_uris = !unquote(v.trim()).is_empty(),
-                    _ => {}
-                }
-            }
+        // Three positional arguments; anything further is a `/keyword="value"`.
+        if a.len() >= 3 && are_options(&a[3..]) {
             return Ok(Action::Annotate {
                 entity: a[0].trim().to_string(),
                 prop: a[1].trim().to_string(),
-                value: unquote(a[2].trim()),
-                annots,
-                annots_uris,
+                value: unquote(&a[2]),
+                annots: annots(&a[3..]),
             });
         }
     }
     if let Some(args) = call_args(s, "create_axiom") {
-        return Ok(Action::CreateAxiom { text: unquote(args.trim()) });
+        let a = split_top_commas(&args);
+        if are_options(&a[1..]) {
+            return Ok(Action::CreateAxiom { text: unquote(&a[0]), annots: annots(&a[1..]) });
+        }
     }
     // An action the engine cannot map is an ERROR, not a rule that quietly does
     // nothing. Skipping it "without failing the whole build" is how UBERON's
@@ -1510,37 +1503,98 @@ fn call_args(s: &str, name: &str) -> Option<String> {
     Some(rest.to_string())
 }
 
+/// Whether each of `args` is an option, written `/name="value"`.
+fn are_options(args: &[String]) -> bool {
+    args.iter().all(|a| a.trim_start().starts_with('/'))
+}
+
+/// The value the arguments `args` give the option `name`, written `/name="value"`.
+fn option_of(args: &[String], name: &str) -> Option<String> {
+    args.iter().find_map(|a| {
+        let (option, value) = a.trim().strip_prefix('/')?.split_once('=')?;
+        (option.trim() == name).then(|| unquote(value))
+    })
+}
+
+/// What the options of a function that makes an axiom say annotates it.
+fn annots(options: &[String]) -> Annots {
+    let list = option_of(options, "annots").unwrap_or_default();
+    let mapping = ["subject_id", "predicate_id", "object_id"];
+    let named = |name: &str| -> Vec<&'static str> {
+        let every = super::SLOT_ORDER.iter().copied();
+        match name.to_ascii_lowercase().as_str() {
+            "all" => every.collect(),
+            "mapping" => mapping.to_vec(),
+            "metadata" => every.filter(|slot| !mapping.contains(slot)).collect(),
+            _ => every.filter(|slot| *slot == name).collect(),
+        }
+    };
+    let (mut slots, mut left_out) = (Vec::new(), Vec::new());
+    for name in list.split(',').map(str::trim) {
+        match name.strip_prefix('-') {
+            Some(name) => left_out.extend(named(name)),
+            None => slots.extend(named(name)),
+        }
+    }
+    slots.retain(|slot| !left_out.contains(slot));
+    Annots { slots, by_name: option_of(options, "annots_uris").as_deref() == Some("direct") }
+}
+
+/// Where the quoted text that begins at `start` ends: the index after the quote that
+/// closes it. A quote after a backslash is a character of the text.
+fn past_string(text: &[u8], start: usize) -> usize {
+    let mut i = start + 1;
+    while i < text.len() {
+        match text[i] {
+            b'\\' => i += 1,
+            c if c == text[start] => return i + 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    text.len()
+}
+
+/// The text an argument stands for: what is in its quotes, where a backslash before a
+/// quote or a backslash stands for that character, or an argument in none as it is.
 fn unquote(s: &str) -> String {
     let s = s.trim();
-    s.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(s).to_string()
+    let quoted = |quote: char| s.strip_prefix(quote).and_then(|x| x.strip_suffix(quote));
+    let Some(inner) = quoted('"').or_else(|| quoted('\'')) else { return s.to_string() };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(&d @ ('"' | '\'' | '\\')) if c == '\\' => {
+                out.push(d);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 fn split_top_commas(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut depth = 0i32;
-    let mut in_str = false;
-    let mut cur = String::new();
-    for c in s.chars() {
-        match c {
-            '"' => {
-                in_str = !in_str;
-                cur.push(c);
+    let bytes = s.as_bytes();
+    let (mut out, mut depth, mut start, mut i) = (Vec::new(), 0i32, 0, 0);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' | b'\'' => {
+                i = past_string(bytes, i);
+                continue;
             }
-            '(' | '{' if !in_str => {
-                depth += 1;
-                cur.push(c);
+            b'(' | b'{' => depth += 1,
+            b')' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                out.push(s[start..i].to_string());
+                start = i + 1;
             }
-            ')' | '}' if !in_str => {
-                depth -= 1;
-                cur.push(c);
-            }
-            ',' if depth == 0 && !in_str => {
-                out.push(std::mem::take(&mut cur));
-            }
-            _ => cur.push(c),
+            _ => {}
         }
+        i += 1;
     }
-    out.push(cur);
+    out.push(s[start..].to_string());
     out
 }
 
@@ -1744,23 +1798,21 @@ struct Engine<'a> {
     labels: HashMap<String, String>,
     declared: HashSet<String>,
     ancestors: HashMap<String, HashSet<String>>,
+    names: Names<'a>,
     build: horned_owl::model::Build<Str>,
 }
 
 impl<'a> Engine<'a> {
-    fn new(model: &Model, prefixes: &'a BTreeMap<String, String>) -> Self {
+    fn new(model: &Model, prefixes: &'a BTreeMap<String, String>, names: Names<'a>) -> Self {
         let (labels, _) = labels_and_obsoletes(model);
-        let mut declared = HashSet::new();
-        for e in crate::cmd::select::entities(model).classes {
-            declared.insert(e);
-        }
+        let declared = crate::cmd::select::entities(model).classes;
         // Subsumption closure for is_a(): descendant → {ancestors}.
         let reasoner = crate::reason::el::Reasoner::classify(model);
         let mut ancestors: HashMap<String, HashSet<String>> = HashMap::new();
         for (sub, sup) in reasoner.all_subsumptions() {
             ancestors.entry(sub).or_default().insert(sup);
         }
-        Engine { prefixes, labels, declared, ancestors, build: horned_owl::model::Build::new() }
+        Engine { prefixes, labels, declared, ancestors, names, build: horned_owl::model::Build::new() }
     }
 
     /// Run the ruleset over every mapping, returning generated axioms grouped by
@@ -1775,7 +1827,8 @@ impl<'a> Engine<'a> {
         for m in &ms.mappings {
             let mut ctx = Ctx::from_mapping(m);
             for (name, value) in &ruleset.defaults {
-                ctx.vars.insert(name.clone(), value.clone());
+                let value = self.argument(value, &ctx);
+                ctx.vars.insert(name.clone(), value);
             }
             self.run_rules(&ruleset.rules, &mut ctx, exclude, &mut out)?;
         }
@@ -1818,20 +1871,18 @@ impl<'a> Engine<'a> {
                 }
                 Action::Invert => ctx.invert(),
                 Action::SetVar { name, value } => {
-                    let v = self.subst(value, ctx, false);
+                    let v = self.argument(value, ctx);
                     ctx.vars.insert(name.clone(), v);
                 }
-                Action::Annotate { entity, prop, value, annots, annots_uris } => {
-                    if let Some(ax) =
-                        self.make_annotation(entity, prop, value, annots, *annots_uris, ctx)
-                    {
-                        push_tagged(out, &rule.tags, ax);
-                    }
+                Action::Annotate { entity, prop, value, annots } => {
+                    let mut ax = self.make_annotation(entity, prop, value, ctx);
+                    ax.ann = self.annotations(annots, ctx);
+                    push_tagged(out, &rule.tags, ax);
                 }
-                Action::CreateAxiom { text } => {
-                    if let Some(ax) = self.make_axiom(text, ctx)? {
-                        push_tagged(out, &rule.tags, ax);
-                    }
+                Action::CreateAxiom { text, annots } => {
+                    let axiom = manchester_axiom(&self.build, &self.names, &self.subst(text, ctx, true))?;
+                    let ann = self.annotations(annots, ctx);
+                    push_tagged(out, &rule.tags, AnnotatedComponent { component: axiom, ann });
                 }
                 Action::Block(sub) => {
                     self.run_rules(sub, ctx, exclude, out)?;
@@ -1876,16 +1927,28 @@ impl<'a> Engine<'a> {
         expand(self.prefixes, s)
     }
 
-    /// Substitute `%{slot}`, `%{slot|short}`, and `%slot` in `tmpl`. When
-    /// `bracket_iri` is set, id slots become `<IRI>` (for Manchester parsing);
-    /// otherwise they become the bare IRI. `|short` forces the CURIE form.
-    fn subst(&self, tmpl: &str, ctx: &Ctx, bracket_iri: bool) -> String {
+    /// What an argument stands for: the text in its quotes, with its placeholders
+    /// filled, or the IRI of the entity one in no quotes names.
+    fn argument(&self, arg: &str, ctx: &Ctx) -> String {
+        let arg = arg.trim();
+        match arg.starts_with(['"', '\'']) {
+            true => self.subst(&unquote(arg), ctx, false),
+            false if arg.starts_with('%') => self.subst(arg, ctx, false),
+            false => self.resolve_iri(arg),
+        }
+    }
+
+    /// Substitute `%{slot}`, `%{slot|short}`, and `%slot` in `tmpl`: an id slot by
+    /// its IRI, or its CURIE under `|short`. When `bracketed` is set, what a `%slot`
+    /// becomes stands in angle brackets, as an axiom writes an IRI.
+    fn subst(&self, tmpl: &str, ctx: &Ctx, bracketed: bool) -> String {
         let mut out = String::with_capacity(tmpl.len());
         let b = tmpl.as_bytes();
         let mut i = 0;
         while i < b.len() {
             if b[i] == b'%' && i + 1 < b.len() {
-                let (name, short, next) = if b[i + 1] == b'{' {
+                let braced = b[i + 1] == b'{';
+                let (name, short, next) = if braced {
                     let end = tmpl[i + 2..].find('}').map(|e| i + 2 + e).unwrap_or(b.len());
                     let inner = &tmpl[i + 2..end];
                     let (nm, sh) = match inner.split_once('|') {
@@ -1901,7 +1964,12 @@ impl<'a> Engine<'a> {
                     }
                     (tmpl[start..j].to_string(), false, j)
                 };
-                out.push_str(&self.resolve_var(&name, ctx, short, bracket_iri));
+                let value = self.resolve_var(&name, ctx, short);
+                if bracketed && !braced {
+                    out.push_str(&format!("<{value}>"));
+                } else {
+                    out.push_str(&value);
+                }
                 i = next;
             } else {
                 // Everything up to the next `%` is text, copied as it is.
@@ -1913,7 +1981,7 @@ impl<'a> Engine<'a> {
         out
     }
 
-    fn resolve_var(&self, name: &str, ctx: &Ctx, short: bool, bracket_iri: bool) -> String {
+    fn resolve_var(&self, name: &str, ctx: &Ctx, short: bool) -> String {
         // A CONDITIONAL `set_var` — one carrying a filter — is decided HERE, against
         // the mapping as it stands when the variable is read, not as it stood where
         // the rule was written. The last condition that holds wins, so a later rule
@@ -1927,7 +1995,7 @@ impl<'a> Engine<'a> {
         // bridge `part_of` where it should have `occurs_in`.
         for (n, filter, value) in ctx.conditional_vars.iter().rev() {
             if n == name && self.eval(filter, ctx) {
-                return self.subst(value, ctx, false);
+                return self.argument(value, ctx);
             }
         }
         // Variables set via an unconditional set_var take precedence over slots.
@@ -1953,56 +2021,14 @@ impl<'a> Engine<'a> {
         if short {
             return compress(self.prefixes, &expand(self.prefixes, &raw));
         }
-        let iri = expand(self.prefixes, &raw);
-        if bracket_iri {
-            format!("<{iri}>")
-        } else {
-            iri
-        }
+        expand(self.prefixes, &raw)
     }
 
-    fn make_annotation(
-        &self,
-        entity: &str,
-        prop: &str,
-        value: &str,
-        annots: &[String],
-        annots_uris: bool,
-        ctx: &Ctx,
-    ) -> Option<AnnotatedComponent<Str>> {
-        let subj_iri = self.resolve_iri(&self.subst(entity, ctx, false));
-        let prop_iri = self.resolve_iri(prop);
+    fn make_annotation(&self, entity: &str, prop: &str, value: &str, ctx: &Ctx) -> AnnotatedComponent<Str> {
+        let subj_iri = self.argument(entity, ctx);
+        let prop_iri = self.argument(prop, ctx);
         let val = self.subst(value, ctx, false);
-        // `/annots="slot,…"`: each named slot the mapping actually carries becomes
-        // an annotation ON the generated axiom. A slot may be multi-valued —
-        // SSSOM writes lists `|`-separated — and each value gets its own
-        // annotation, which is why 879 axioms carry 190 `pav:authoredBy`.
-        let mut anns: Vec<Annotation<Str>> = Vec::new();
-        for slot in annots {
-            let Some((_, ap_iri, is_uri)) =
-                STANDARD_ANNOT_MAP.iter().find(|(s, _, _)| s == slot)
-            else {
-                continue;
-            };
-            let Some(raw) = ctx.meta.get(slot.as_str()) else { continue };
-            for one in raw.split('|').map(str::trim).filter(|s| !s.is_empty()) {
-                let av = if annots_uris && *is_uri {
-                    // Resolve against the EFFECTIVE prefix map (the mapping set's
-                    // `curie_map` plus the ruleset's declarations), not the small
-                    // predicate table: `author_id` is `ORCID:0000-…`, which only
-                    // the mapping set's own `ORCID: https://orcid.org/` expands.
-                    AnnotationValue::IRI(self.build.iri(self.resolve_iri(one).as_str()))
-                } else {
-                    AnnotationValue::Literal(Literal::Simple { literal: one.to_string() })
-                };
-                anns.push(Annotation {
-                    ann: Default::default(),
-                    ap: AnnotationProperty(self.build.iri(*ap_iri)),
-                    av,
-                });
-            }
-        }
-        let mut ac: AnnotatedComponent<Str> = Component::AnnotationAssertion(AnnotationAssertion {
+        Component::AnnotationAssertion(AnnotationAssertion {
             subject: AnnotationSubject::IRI(self.build.iri(subj_iri.as_str())),
             ann: Annotation {
                 ann: Default::default(),
@@ -2010,64 +2036,118 @@ impl<'a> Engine<'a> {
                 av: AnnotationValue::Literal(Literal::Simple { literal: val }),
             },
         })
-        .into();
-        ac.ann = anns.into_iter().collect();
-        Some(ac)
+        .into()
     }
 
-    /// Parse a `LHS (SubClassOf:|EquivalentTo:) RHS` SSSOM/T axiom template.
-    fn make_axiom(&self, text: &str, ctx: &Ctx) -> Result<Option<AnnotatedComponent<Str>>> {
-        let s = self.subst(text, ctx, true);
-        manchester_axiom(&self.build, self.prefixes, &s)
+    /// The annotations `annots` says the axiom made of a mapping has.
+    fn annotations(&self, annots: &Annots, ctx: &Ctx) -> std::collections::BTreeSet<Annotation<Str>> {
+        let mut out = std::collections::BTreeSet::new();
+        for slot in &annots.slots {
+            let cell = ctx.slot(slot);
+            // The prefixes are the ones in effect, not only a vocabulary's: an
+            // `author_id` is `ORCID:0000-…`, whose prefix the mapping set binds.
+            for mut ann in slot_annotations(slot, &slot_values(slot, &cell), self.prefixes) {
+                if annots.by_name {
+                    ann.ap = self.build.annotation_property(format!("https://w3id.org/sssom/{slot}"));
+                }
+                out.insert(ann);
+            }
+        }
+        out
     }
 }
 
-/// Parse a `LHS (SubClassOf:|EquivalentTo:) RHS` Manchester axiom, resolving
-/// CURIEs/IRIs via `prefixes` (with the OBO fallback). Returns `None` if `s` is
-/// not such an axiom.
-fn manchester_axiom(
-    build: &horned_owl::model::Build<Str>,
-    prefixes: &BTreeMap<String, String>,
-    s: &str,
-) -> Result<Option<AnnotatedComponent<Str>>> {
-    let resolver = move |tok: &str| -> Option<String> {
-        let t = tok.trim();
-        let inner = t.strip_prefix('<').and_then(|x| x.strip_suffix('>')).unwrap_or(t);
-        if inner.starts_with("http://") || inner.starts_with("https://") || inner.starts_with("urn:") {
-            return Some(inner.to_string());
+/// The entities the axioms of a ruleset may name: those the ontology and what it
+/// imports declare, those the ruleset declares, and the two sides of each mapping. A
+/// name is a CURIE, or an IRI in angle brackets or in none.
+struct Names<'a> {
+    prefixes: &'a BTreeMap<String, String>,
+    known: crate::cmd::select::Entities,
+}
+
+impl<'a> Names<'a> {
+    fn new(model: &Model, ms: &MappingSet, ruleset: &Ruleset, prefixes: &'a BTreeMap<String, String>) -> Self {
+        let mut names = Names { prefixes, known: crate::cmd::select::entities(model) };
+        for entity in model.imports_closure.iter().flat_map(|closure| &closure.declared) {
+            if let Some((kind, iri)) = entity.split_once('\0') {
+                names.add(kind, iri.to_string());
+            }
         }
-        let e = expand(prefixes, inner);
-        if e != inner {
-            Some(e)
+        for (kind, entity) in &ruleset.declared {
+            names.add(kind, names.iri(entity));
+        }
+        for m in &ms.mappings {
+            for side in ["subject", "object"] {
+                let kind = m.get(&format!("{side}_type")).map_or("", String::as_str);
+                if let Some(id) = m.get(&format!("{side}_id")) {
+                    names.add(kind, names.iri(id));
+                }
+            }
+        }
+        names
+    }
+
+    /// Add an entity of the kind `kind` names: as an imports closure, a `declare(…)`
+    /// or a mapping's `subject_type` says it. One of no kind is a class.
+    fn add(&mut self, kind: &str, iri: String) {
+        let known = &mut self.known;
+        let names = match kind {
+            "op" | "object_property" | "owl object property" => &mut known.object_properties,
+            "dp" | "data_property" | "owl data property" => &mut known.data_properties,
+            "ap" | "annotation_property" | "owl annotation property" => &mut known.annotation_properties,
+            "ni" | "individual" | "owl named individual" => &mut known.individuals,
+            "dt" | "datatype" | "rdfs datatype" => &mut known.datatypes,
+            "rdfs literal" | "rdf property" | "composed entity expression" => return,
+            _ => &mut known.classes,
+        };
+        names.insert(iri);
+    }
+
+    fn iri(&self, name: &str) -> String {
+        match name.strip_prefix('<').and_then(|n| n.strip_suffix('>')) {
+            Some(iri) => iri.to_string(),
+            None => expand(self.prefixes, name),
+        }
+    }
+
+    fn of(&self, known: &HashSet<String>, name: &str) -> Option<String> {
+        Some(self.iri(name)).filter(|iri| known.contains(iri))
+    }
+}
+
+impl crate::io::manchester_parse::Lookup for Names<'_> {
+    fn class(&self, name: &str, _create: bool) -> Option<String> {
+        const BUILTIN: [&str; 2] = ["http://www.w3.org/2002/07/owl#Thing", "http://www.w3.org/2002/07/owl#Nothing"];
+        self.of(&self.known.classes, name).or_else(|| Some(self.iri(name)).filter(|iri| BUILTIN.contains(&iri.as_str())))
+    }
+    fn object_property(&self, name: &str) -> Option<String> {
+        self.of(&self.known.object_properties, name)
+    }
+    fn data_property(&self, name: &str) -> Option<String> {
+        self.of(&self.known.data_properties, name)
+    }
+    fn datatype(&self, name: &str) -> Option<String> {
+        let builtin = |iri: &String| {
+            iri.starts_with("http://www.w3.org/2001/XMLSchema#") || iri == "http://www.w3.org/2000/01/rdf-schema#Literal"
+        };
+        self.of(&self.known.datatypes, name).or_else(|| Some(self.iri(name)).filter(builtin))
+    }
+    fn individual(&self, name: &str) -> Option<String> {
+        self.of(&self.known.individuals, name)
+    }
+}
+
+/// The axiom `text` is in the Manchester syntax, of the entities `names` knows.
+fn manchester_axiom(build: &horned_owl::model::Build<Str>, names: &Names, text: &str) -> Result<Component<Str>> {
+    crate::io::manchester_parse::parse_axiom(build, text, names).map_err(|e| {
+        let may_name = if e.starts_with("could not resolve") {
+            ": an axiom names what the ontology declares, what the ruleset does with declare(), and the subject \
+             and object of a mapping"
         } else {
-            None
-        }
-    };
-    let (lhs, rhs, equiv) = if let Some((l, r)) = s.split_once("EquivalentTo:") {
-        (l, r, true)
-    } else if let Some((l, r)) = s.split_once("SubClassOf:") {
-        (l, r, false)
-    } else {
-        return Ok(None);
-    };
-    let lc = crate::io::manchester_parse::parse_class_expression(build, lhs.trim(), &resolver)
-        .map_err(|e| anyhow::anyhow!("axiom LHS `{}`: {e}", lhs.trim()))?;
-    let rc = crate::io::manchester_parse::parse_class_expression(build, rhs.trim(), &resolver)
-        .map_err(|e| anyhow::anyhow!("axiom RHS `{}`: {e}", rhs.trim()))?;
-    let comp = if equiv {
-        // An equivalence has no direction: it is written in the frame of its
-        // FIRST operand, and which operand that is comes from the axiom, not from
-        // which side of `EquivalentTo:` the rule happened to write. Sorted, the
-        // clause lands on the smaller IRI — `GO:0005623 EquivalentTo: CL:0000000`
-        // belongs in the `CL:0000000` frame, and a rule that spells the same pair
-        // the other way round produces the same file.
-        let mut ops = vec![lc, rc];
-        ops.sort_by(crate::io::owlfunc::cmp_ce);
-        Component::EquivalentClasses(EquivalentClasses(ops))
-    } else {
-        Component::SubClassOf(SubClassOf { sub: lc, sup: rc })
-    };
-    Ok(Some(comp.into()))
+            ""
+        };
+        anyhow::anyhow!("axiom `{text}`: {e}{may_name}")
+    })
 }
 
 fn push_tagged(
@@ -2224,13 +2304,12 @@ fn glob_match(glob: &str, val: &str) -> bool {
 /// a bridge beside the table that lists it, not beside whatever directory the
 /// build happens to be standing in.
 fn write_dispatched(
-    prefixes: &BTreeMap<String, String>,
+    names: &Names,
     out: &mut BTreeMap<String, Vec<AnnotatedComponent<Str>>>,
     table: &DispatchTable,
     dir: &Path,
     version: &str,
 ) -> Result<()> {
-    let _ = prefixes;
     let build = horned_owl::model::Build::new();
     for (tag, axs) in out.iter_mut() {
         if tag.is_empty() {
@@ -2250,9 +2329,7 @@ fn write_dispatched(
         // `add-axiom: <Manchester>` entries (e.g. the taxon-constraint axiom that
         // makes a species bridge sound).
         for spec in &entry.add_axioms {
-            if let Some(ax) = manchester_axiom(&build, prefixes, spec)? {
-                m.ont.insert(ax);
-            }
+            m.ont.insert(manchester_axiom(&build, names, spec)?);
         }
         // The dc-* directives are the bridge's own ontology annotations, under
         // `http://purl.org/dc/terms/`. They are the bridge's title, description and

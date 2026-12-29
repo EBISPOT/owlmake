@@ -725,14 +725,11 @@ pub const STANDARD_SWITCHES: [&str; 5] = ["MIR", "IMP", "PAT", "COMP", "IMP_LARG
 /// from more than the guards alone.)
 ///
 /// A name in this table is not a promise that the group EXISTS. A switch earns a
-/// group by gating a rule, and `IMP_LARGE` is the case where none is earned:
-/// UBERON assigns it and passes it to sub-makes, but no conditional consults it
-/// and no recipe expands it, so there is nothing in that repository for a group
-/// to cover and none is recorded. `IMP_LARGE=false` there reaches recipe
-/// environments and changes nothing owlmake does — which is what it changes for
-/// the reference build too, whose meaning lives in the NAME of
-/// `refresh-imports-excluding-large` and reaches owlmake that way. A repository
-/// that does gate rules on it gets a `large-imports` group like any other switch.
+/// group by gating a rule. The standard build has `IMP_LARGE` around the rules of an
+/// import marked `is_large`, the one that fetches its mirror among them, so a repository
+/// that marks none has no `large-imports` group: UBERON assigns the switch and passes it
+/// to the makes its recipes start, no conditional consults it, and `IMP_LARGE=false`
+/// changes nothing there.
 pub fn switch_group_name(flag: &str) -> String {
     match flag {
         "MIR" => "mirrors".to_string(),

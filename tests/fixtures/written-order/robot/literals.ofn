@@ -1,0 +1,38 @@
+Prefix(:=<http://example.org/literals#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/literals>
+
+Declaration(Class(ex:A))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyRange(ex:d DataOneOf("0"@en "b"@en "u"^^xsd:anyURI "1.5"^^xsd:decimal "1"^^xsd:integer "a" "c" "zz"))
+
+# Data Property: ex:e (ex:e)
+
+DataPropertyRange(ex:e DatatypeRestriction(xsd:string xsd:pattern "b"@en xsd:pattern "1"^^xsd:integer xsd:pattern "a"))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(ex:A DataSomeValuesFrom(ex:d DataOneOf("a"@en "2"^^xsd:integer "b")))
+
+
+)

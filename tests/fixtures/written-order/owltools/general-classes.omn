@@ -1,0 +1,89 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+
+
+
+Ontology: <http://example.org/general-classes>
+
+
+AnnotationProperty: rdfs:comment
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:integer
+
+    
+ObjectProperty: <http://example.org/p>
+
+    
+ObjectProperty: <http://example.org/q>
+
+    
+ObjectProperty: <http://example.org/r>
+
+    
+DataProperty: <http://example.org/d>
+
+    
+Class: <http://example.org/A>
+
+    
+Class: <http://example.org/B>
+
+    
+Class: <http://example.org/C>
+
+    
+Class: <http://example.org/D>
+
+    
+Class: <http://example.org/E>
+
+    
+Class: <http://example.org/F>
+
+    
+Individual: <http://example.org/i0>
+
+    
+Individual: <http://example.org/i1>
+
+    
+Individual: <http://example.org/i2>
+
+    
+EquivalentClasses: 
+    
+        Annotations: rdfs:comment "c2"
+    <http://example.org/A>,<http://example.org/C>
+     and (<http://example.org/A>
+     and <http://example.org/B>)
+     and (<http://example.org/d> some xsd:integer),{<http://example.org/i0>}
+
+EquivalentClasses: 
+    <http://example.org/A>,<http://example.org/r> some 
+        (<http://example.org/E>),<http://example.org/p> only 
+        (<http://example.org/A> or <http://example.org/F>)
+
+EquivalentClasses: 
+    <http://example.org/A> or (<http://example.org/A>
+     and <http://example.org/B>
+     and <http://example.org/D>), inverse (<http://example.org/p>) some 
+        (<http://example.org/A> or <http://example.org/E>),<http://example.org/r> only 
+        (<http://example.org/A> or <http://example.org/E>)
+
+EquivalentClasses: 
+    <http://example.org/A> or (<http://example.org/p> only <http://example.org/E>), inverse (<http://example.org/p>) only 
+        (<http://example.org/A> or <http://example.org/D>),<http://example.org/p> min 2 (<http://example.org/r> min 0 <http://example.org/B>)
+
+EquivalentClasses: 
+    not (<http://example.org/F>),not (<http://example.org/d> some xsd:integer),<http://example.org/p> only ( inverse (<http://example.org/p>) value <http://example.org/i0>)
+
+EquivalentClasses: 
+     inverse (<http://example.org/p>) some ( inverse (<http://example.org/p>) only <http://example.org/E>),<http://example.org/p> only (<http://example.org/q> only <http://example.org/E>),<http://example.org/r> only (<http://example.org/r> only <http://example.org/C>)
+

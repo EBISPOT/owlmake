@@ -2949,6 +2949,12 @@ impl Order {
                         self.related.push(Related { disjoint: true, properties, object, data: !object });
                     }
                     self.translate_list(list, if object { Item::ObjectProperty } else { Item::DataProperty });
+                } else {
+                    // One that lists classes that are disjoint has given its list to that.
+                    let what = self.called(s);
+                    self.refused.get_or_insert_with(|| {
+                        format!("Don't know which properties are disjoint: the owl:AllDisjointProperties {what} has no owl:members for them")
+                    });
                 }
             }
             AxiomKind::NegativePropertyAssertion => {

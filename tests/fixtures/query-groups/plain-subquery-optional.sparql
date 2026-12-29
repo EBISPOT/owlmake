@@ -1,0 +1,3 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?c ?m ?n WHERE { ?c rdfs:subClassOf ?m OPTIONAL { ?c :count ?n { SELECT ?c WHERE { ?c :category ?k } } } }

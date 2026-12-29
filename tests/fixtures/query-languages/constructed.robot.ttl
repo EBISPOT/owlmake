@@ -1,0 +1,8 @@
+@prefix :      <http://example.org/> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C      :says   "x"@zh-Hans , "colour"@en-gb , "colour"@en-GB , "a private tag"@x-a-tag-that-is-long .
+
+:B      :says   "a name that is longer than sixteen letters"@en-gb , "x"@zh-Hans , "colour"@en-gb , "colour"@en-GB , "couleur"@fr .
+
+:A      :says   "color"@en-us , "x"@zh-Hans , "colour"@en-GB , "colour"@en-gb .

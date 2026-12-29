@@ -642,13 +642,64 @@ impl EncodedTerm {
         written.as_ref() == literal
     }
 
+    /// Whether this is a string with a language tag.
+    pub fn is_language_tagged(&self) -> bool {
+        matches!(
+            self,
+            Self::SmallSmallLangStringLiteral { .. }
+                | Self::SmallBigLangStringLiteral { .. }
+                | Self::BigSmallLangStringLiteral { .. }
+                | Self::BigBigLangStringLiteral { .. }
+        )
+    }
+
     /// The one encoding every literal of this term's value has here, whatever its
-    /// spelling and datatype: a whole `xsd:decimal` is the integer, and a zoned
-    /// date-time is in UTC. A number too large to be held as its value is the
-    /// literal [`spareval::plain_number`] writes of it. `None` for a term that is no
-    /// number, boolean, date, time or duration.
+    /// spelling and datatype: a whole `xsd:decimal` is the integer, a zoned date-time
+    /// is in UTC, and a language tag is in lower case. A number too large to be held as
+    /// its value is the literal [`spareval::plain_number`] writes of it. `None` for a
+    /// term that is no number, boolean, date, time, duration or text with a language.
     pub fn value(&self, lookup: &impl StrLookup) -> Result<Option<Self>, StorageError> {
+        let small_tag = |language: &SmallString| {
+            if language.bytes().any(|c| c.is_ascii_uppercase()) {
+                SmallString::try_from(language.to_ascii_lowercase().as_str()).unwrap_or(*language)
+            } else {
+                *language
+            }
+        };
+        let big_tag = |language_id: &StrHash| {
+            let language = lookup.get_str(language_id)?;
+            Ok::<_, StorageError>(
+                language.map_or(*language_id, |l| StrHash::new(&l.to_ascii_lowercase())),
+            )
+        };
         let native = match self {
+            Self::SmallSmallLangStringLiteral { value, language } => {
+                return Ok(Some(Self::SmallSmallLangStringLiteral {
+                    value: *value,
+                    language: small_tag(language),
+                }));
+            }
+            Self::BigSmallLangStringLiteral { value_id, language } => {
+                return Ok(Some(Self::BigSmallLangStringLiteral {
+                    value_id: *value_id,
+                    language: small_tag(language),
+                }));
+            }
+            Self::SmallBigLangStringLiteral { value, language_id } => {
+                return Ok(Some(Self::SmallBigLangStringLiteral {
+                    value: *value,
+                    language_id: big_tag(language_id)?,
+                }));
+            }
+            Self::BigBigLangStringLiteral {
+                value_id,
+                language_id,
+            } => {
+                return Ok(Some(Self::BigBigLangStringLiteral {
+                    value_id: *value_id,
+                    language_id: big_tag(language_id)?,
+                }));
+            }
             Self::SmallTypedLiteral { .. } | Self::BigTypedLiteral { .. } => {
                 let Term::Literal(literal) = lookup.decode_term(self)? else {
                     return Ok(None);
