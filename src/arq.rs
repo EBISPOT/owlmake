@@ -9,24 +9,25 @@
 //! Refreshing an import that is built this way means evaluating a CONSTRUCT over
 //! a downloaded N-Triples mirror, so `om make` has to do it itself.
 //!
-//! Scope is what those recipes use: `--data` (repeatable), `--query`, and the
-//! CONSTRUCT/SELECT/ASK result forms. A CONSTRUCT is written as Turtle by
-//! default; a recipe that redirects it into a `.owl` mirror still loads, because
-//! the ontology loader sniffs a `.owl` file's leading bytes rather than trusting
-//! the extension.
+//! Scope is what those recipes use: `--data` (repeatable), `--query`, `--results`, and
+//! the CONSTRUCT/SELECT/ASK result forms. A graph is written as Turtle whatever
+//! `--results` names; a recipe that redirects it into a `.owl` mirror still loads,
+//! because the ontology loader sniffs a `.owl` file's leading bytes rather than
+//! trusting the extension.
 //!
-//! The exact Turtle layout is not load-bearing: the output is merged into
-//! `mirror/merged.owl` and then BOT-extracted, so it is re-parsed as RDF and its
-//! blank nodes are renumbered regardless. Semantic equivalence is what has to
-//! hold.
+//! The same query over the same files gives the same bytes: a blank node is numbered
+//! by where the data first has it, and written under a number of its own, `_:b0`,
+//! `_:b1`, …, in the order the answer mentions them.
 
 use std::io::Write;
 
 use anyhow::{anyhow, bail, Result};
-use oxigraph::io::{RdfFormat, RdfParser};
-use oxigraph::model::GraphNameRef;
+use oxigraph::io::{RdfFormat, RdfParser, RdfSerializer};
+use oxigraph::model::{BlankNode, Literal, NamedOrBlankNode, Quad, Term, Triple};
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
+
+use crate::sparql::QueryTable;
 
 /// Entry point for `owlmake arq …`. Like the other bundled CLIs it takes the
 /// arguments after the command word and returns a process exit code: 0 on
@@ -106,14 +107,8 @@ fn run(args: &[String]) -> Result<()> {
         (None, None) => bail!("no query given (--query FILE or -e TEXT)"),
     };
 
-    let store = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
-    for d in &data {
-        let fmt = format_for(d)?;
-        let f = std::fs::File::open(d).map_err(|e| anyhow!("opening --data {d}: {e}"))?;
-        store
-            .load_from_reader(RdfParser::from_format(fmt), std::io::BufReader::new(f))
-            .map_err(|e| anyhow!("loading {d}: {e}"))?;
-    }
+    let results = Results::named(results_format.as_deref().unwrap_or("text"))?;
+    let store = load(&data)?;
 
     let out = std::io::stdout();
     let mut w = out.lock();
@@ -122,52 +117,315 @@ fn run(args: &[String]) -> Result<()> {
         w.flush()?;
         return Ok(());
     }
-    crate::sparql::PreparedQuery::parse(&sparql)?.evaluate(&store, |results| {
-        match results {
-            // A CONSTRUCT/DESCRIBE is serialised as Turtle by default. Round-trip the
-            // constructed graph through a scratch store so oxigraph's Turtle writer can
-            // emit it with prefixes, ready for the merge step that reads it back.
-            QueryResults::Graph(triples) => {
-                let tmp = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
-                for t in triples {
-                    let t = t.map_err(|e| anyhow!("constructed triple: {e}"))?;
-                    tmp.insert(t.as_ref().in_graph(GraphNameRef::DefaultGraph))
-                        .map_err(|e| anyhow!("collecting constructed triple: {e}"))?;
-                }
-                let mut buf = Vec::new();
-                tmp.dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::Turtle, &mut buf)
-                    .map_err(|e| anyhow!("serialising Turtle: {e}"))?;
-                w.write_all(&buf)?;
-            }
-            QueryResults::Boolean(b) => {
-                // As a table, an ASK's answer is the one cell of a column.
-                if results_format.as_deref().is_some_and(|f| f.eq_ignore_ascii_case("tsv")) {
-                    writeln!(w, "?_askResult")?;
-                }
-                writeln!(w, "{b}")?;
-            }
-            QueryResults::Solutions(solutions) => {
-                // Tab-separated, the shape recipes consume when they pipe a SELECT:
-                // the variables, whether or not there is a row, then a cell for each
-                // in every row, empty where the row leaves it unbound.
-                let names: Vec<String> =
-                    solutions.variables().iter().map(|v| format!("?{}", v.as_str())).collect();
-                writeln!(w, "{}", names.join("\t"))?;
-                for s in solutions {
-                    let s = s.map_err(|e| anyhow!("solution: {e}"))?;
-                    let vals: Vec<String> = s
-                        .values()
-                        .iter()
-                        .map(|term| term.as_ref().map(crate::sparql::term_to_tsv).unwrap_or_default())
-                        .collect();
-                    writeln!(w, "{}", vals.join("\t"))?;
-                }
-            }
+    let answer = prepared(&sparql)?.evaluate(&store, |answer| match answer {
+        QueryResults::Graph(triples) => {
+            graph(triples.map(|triple| triple.map_err(|e| anyhow!("constructed triple: {e}"))))
         }
-        Ok(())
+        QueryResults::Boolean(holds) => results.ask(holds).map(String::into_bytes),
+        QueryResults::Solutions(solutions) => {
+            let columns: Vec<String> = solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
+            let mut rows = Vec::new();
+            for solution in solutions {
+                let row = solution.map_err(|e| anyhow!("solution: {e}"))?;
+                rows.push(row.values().iter().map(|term| term.clone().map(with_usual_tag)).collect());
+            }
+            let mut table = crate::sparql::table_of(columns, rows);
+            crate::cmd::query::renumber_blank_nodes(&mut table);
+            results.table(&table, &crate::sparql::query_prefixes(&sparql)).map(String::into_bytes)
+        }
     })?;
+    w.write_all(&answer)?;
     w.flush()?;
     Ok(())
+}
+
+fn prepared(sparql: &str) -> Result<crate::sparql::PreparedQuery> {
+    crate::sparql::PreparedQuery::parse_with_tags(sparql, usual_tag)
+}
+
+/// The store the files are read into. A blank node is named by its number among all
+/// the files have, in the order they have them.
+fn load(files: &[String]) -> Result<Store> {
+    let store = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
+    let mut numbered = 0u64;
+    for file in files {
+        let format = format_for(file)?;
+        let reader = std::fs::File::open(file).map_err(|e| anyhow!("opening --data {file}: {e}"))?;
+        let mut parser = RdfParser::from_format(format).for_reader(std::io::BufReader::new(reader));
+        let mut names: std::collections::HashMap<BlankNode, BlankNode> = Default::default();
+        let mut name = |node: BlankNode| {
+            let known = names.entry(node).or_insert_with(|| {
+                numbered += 1;
+                BlankNode::new_unchecked(format!("genid{numbered}"))
+            });
+            known.clone()
+        };
+        let mut wrong = None;
+        let quads = std::iter::from_fn(|| match parser.next()? {
+            Ok(quad) => Some(Quad {
+                subject: match quad.subject {
+                    NamedOrBlankNode::BlankNode(b) => name(b).into(),
+                    named => named,
+                },
+                object: match quad.object {
+                    Term::BlankNode(b) => name(b).into(),
+                    other => with_usual_tag(other),
+                },
+                ..quad
+            }),
+            Err(e) => {
+                wrong = Some(e);
+                None
+            }
+        });
+        store.extend(quads).map_err(|e| anyhow!("loading {file}: {e}"))?;
+        if let Some(e) = wrong {
+            bail!("loading {file}: {e}");
+        }
+    }
+    Ok(store)
+}
+
+/// `term` with its language tag, where it has one, as it is usually written.
+fn with_usual_tag(term: Term) -> Term {
+    match &term {
+        Term::Literal(l) => match l.language() {
+            Some(tag) => Literal::new_language_tagged_literal_unchecked(l.value(), usual_tag(tag)).into(),
+            None => term,
+        },
+        _ => term,
+    }
+}
+
+/// A language tag as it is usually written: a region in capitals, a script with its
+/// first letter in one, and all else, and all that follows a subtag of one letter, in
+/// lower case. A text that is no tag stays as it is.
+fn usual_tag(tag: &str) -> String {
+    let is_subtag = |s: &str| (1..=8).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric());
+    if !tag.split('-').all(is_subtag) {
+        return tag.to_string();
+    }
+    let mut plain = true;
+    let subtags = tag.split('-').enumerate().map(|(at, subtag)| {
+        let mut written = subtag.to_ascii_lowercase();
+        match written.len() {
+            2 if at > 0 && plain => written.make_ascii_uppercase(),
+            4 if at > 0 && plain => written[..1].make_ascii_uppercase(),
+            1 => plain = false,
+            _ => {}
+        }
+        written
+    });
+    subtags.collect::<Vec<_>>().join("-")
+}
+
+/// A graph as Turtle, its triples in the order they are made, each once.
+fn graph(triples: impl Iterator<Item = Result<Triple>>) -> Result<Vec<u8>> {
+    let mut names: std::collections::HashMap<BlankNode, BlankNode> = Default::default();
+    let mut name = |node: BlankNode| {
+        let next = names.len();
+        names.entry(node).or_insert_with(|| BlankNode::new_unchecked(format!("b{next}"))).clone()
+    };
+    let mut made: std::collections::HashSet<Triple> = Default::default();
+    let mut written = RdfSerializer::from_format(RdfFormat::Turtle).for_writer(Vec::new());
+    for triple in triples {
+        let mut triple = triple?;
+        if let NamedOrBlankNode::BlankNode(b) = triple.subject {
+            triple.subject = name(b).into();
+        }
+        triple.object = match triple.object {
+            Term::BlankNode(b) => name(b).into(),
+            other => with_usual_tag(other),
+        };
+        if made.insert(triple.clone()) {
+            written.serialize_triple(&triple).map_err(|e| anyhow!("serialising Turtle: {e}"))?;
+        }
+    }
+    written.finish().map_err(|e| anyhow!("serialising Turtle: {e}"))
+}
+
+/// What `--results` names: how a table of solutions, or an `ASK`'s answer, is written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Results {
+    Text,
+    Csv,
+    Tsv,
+    Json,
+    Xml,
+    /// How many solutions there are.
+    Count,
+    /// Nothing.
+    None,
+    /// A graph or a stream that holds the table, which owlmake does not write.
+    Unwritten(&'static str),
+}
+
+impl Results {
+    fn named(name: &str) -> Result<Results> {
+        const UNWRITTEN: [&str; 14] = [
+            "rdf", "ttl", "turtle", "nt", "ntriples", "n-triples", "rdfxml", "jsonld", "json-ld", "srt", "srp", "sse",
+            "tuples", "thrift",
+        ];
+        let lower = name.to_ascii_lowercase();
+        Ok(match lower.as_str() {
+            "text" => Results::Text,
+            "csv" => Results::Csv,
+            "tsv" => Results::Tsv,
+            "json" | "srj" => Results::Json,
+            "xml" | "srx" => Results::Xml,
+            "count" => Results::Count,
+            "none" => Results::None,
+            _ => match UNWRITTEN.into_iter().find(|known| *known == lower) {
+                Some(known) => Results::Unwritten(known),
+                None => bail!("Unrecognized output format: {name}"),
+            },
+        })
+    }
+
+    fn table(self, table: &QueryTable, prefixes: &[(String, String)]) -> Result<String> {
+        Ok(match self {
+            Results::Text => text_table(table, prefixes),
+            Results::Csv => table.render(true),
+            Results::Tsv => table.render(false),
+            Results::Json => json_table(table),
+            Results::Xml => crate::cmd::query::render_results_xml(table, |c| (c < ' ').then(|| format!("&#x{:04X};", c as u32))),
+            Results::Count => format!("{}\n", table.rows.len()),
+            Results::None => String::new(),
+            Results::Unwritten(name) => bail!(
+                "--results {name}: a table of solutions is written as text, csv, tsv, json or xml, and not as {name}"
+            ),
+        })
+    }
+
+    fn ask(self, holds: bool) -> Result<String> {
+        Ok(match self {
+            Results::Text => if holds { "yes\n" } else { "no\n" }.to_string(),
+            Results::Csv => format!("_askResult\r\n{holds}\r\n"),
+            Results::Tsv => format!("?_askResult\n{holds}\n"),
+            Results::Json => format!("{{ \n  \"head\" : {{ }} ,\n  \"boolean\" : {holds}\n}}\n"),
+            Results::Xml => format!(
+                "<?xml version=\"1.0\"?>\n<sparql xmlns=\"http://www.w3.org/2005/sparql-results#\">\n  <head>\n  \
+                 </head>\n  <boolean>{holds}</boolean>\n</sparql>\n"
+            ),
+            Results::None => String::new(),
+            Results::Count => bail!("--results count: an ASK has no solutions to count"),
+            Results::Unwritten(name) => {
+                bail!("--results {name}: an ASK's answer is written as text, csv, tsv, json or xml, and not as {name}")
+            }
+        })
+    }
+}
+
+/// A table drawn with a column for each variable, as wide as its widest value. An IRI
+/// is written with a prefix of the query's where one fits.
+fn text_table(table: &QueryTable, prefixes: &[(String, String)]) -> String {
+    let short = |iri: &str| short_name(iri, prefixes).unwrap_or_else(|| format!("<{iri}>"));
+    let cell = |cell: &String| {
+        if let Some(iri) = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>')) {
+            return short(iri);
+        }
+        // A quotation mark in the text of a literal has a backslash ahead of it.
+        match cell.rfind("\"^^<").filter(|_| cell.starts_with('"') && cell.ends_with('>')) {
+            Some(at) => format!("{}^^{}", &cell[..=at], short(&cell[at + 4..cell.len() - 1])),
+            None => cell.clone(),
+        }
+    };
+    let width = |s: &String| s.encode_utf16().count();
+    let rows: Vec<Vec<String>> = table.tsv_rows.iter().map(|row| row.iter().map(cell).collect()).collect();
+    let widths: Vec<usize> = (0..table.columns.len())
+        .map(|at| rows.iter().map(|row| width(&row[at])).chain([width(&table.columns[at])]).max().unwrap_or(0))
+        .collect();
+    let line = |row: &[String]| {
+        let cells = row.iter().zip(&widths).map(|(cell, wide)| format!("{cell}{}", " ".repeat(wide - width(cell))));
+        format!("| {} |\n", cells.collect::<Vec<_>>().join(" | "))
+    };
+    let wide = widths.iter().sum::<usize>() + 3 * widths.len().saturating_sub(1) + 4;
+    let rule = |mark: &str| format!("{}\n", mark.repeat(wide));
+    let mut out = String::new();
+    if table.columns.is_empty() {
+        out.push_str("==== No variables ====\n");
+    }
+    out.push_str(&(rule("-") + &line(&table.columns) + &rule("=")));
+    rows.iter().for_each(|row| out.push_str(&line(row)));
+    out + &rule("-")
+}
+
+/// `iri` with a prefix for its beginning: the first that fits, in the order a map of
+/// them has, or else the one of the namespace an XML name would leave. `None` where
+/// neither leaves a name that can stand after a prefix.
+fn short_name(iri: &str, prefixes: &[(String, String)]) -> Option<String> {
+    use crate::io::jena_ttl::{is_pn_chars, is_pn_chars_u};
+    use crate::sparql::jena_order as jo;
+    let can_stand = |name: &str| {
+        let last = name.chars().count().saturating_sub(1);
+        name.chars().enumerate().all(|(at, c)| match at {
+            0 => is_pn_chars_u(c) || c.is_ascii_digit() || c == '%',
+            _ => is_pn_chars(c) || matches!(c, ':' | '%') || c == '.' && at < last,
+        })
+    };
+    let named = |prefix: &str, name: &str| {
+        (!prefix.starts_with('_') && can_stand(prefix) && can_stand(name)).then(|| format!("{prefix}:{name}"))
+    };
+    let hashes: Vec<i32> = prefixes.iter().map(|(prefix, _)| jo::java_string_hash(prefix)).collect();
+    let mut in_order = jo::shared_map_order(&hashes).into_iter().map(|at| &prefixes[at]);
+    let first = in_order.find_map(|(prefix, namespace)| Some((prefix, iri.strip_prefix(namespace.as_str())?)));
+    first.and_then(|(prefix, name)| named(prefix, name)).or_else(|| {
+        let (namespace, name) = iri.split_at(crate::io::graph_rdfxml::split(iri));
+        let (prefix, _) = prefixes.iter().rfind(|(_, own)| !name.is_empty() && own == namespace)?;
+        named(prefix, name)
+    })
+}
+
+/// A table as SPARQL Query Results JSON.
+fn json_table(table: &QueryTable) -> String {
+    let quoted = |s: &str| {
+        let mut out = String::from("\"");
+        for c in s.chars() {
+            match c {
+                // `</` would end a script the JSON is put in.
+                '/' if out.ends_with('<') => out.push_str("\\/"),
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                '\u{8}' => out.push_str("\\b"),
+                '\u{c}' => out.push_str("\\f"),
+                '\0'..=' ' | '\u{7f}'..='\u{9f}' | '\u{2000}'..='\u{20ff}' if c != ' ' => {
+                    out.push_str(&format!("\\u{:04X}", c as u32));
+                }
+                c => out.push(c),
+            }
+        }
+        out + "\""
+    };
+    let value = |cell: &str| {
+        if let Some(iri) = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>')) {
+            return format!("\"type\": \"uri\" , \"value\": {}", quoted(iri));
+        }
+        if let Some(label) = cell.strip_prefix("_:") {
+            return format!("\"type\": \"bnode\" , \"value\": {}", quoted(label));
+        }
+        let (text, language, datatype) = crate::cmd::query::literal_parts(cell);
+        let kind = match language {
+            Some(language) => format!("\"xml:lang\": {} , ", quoted(&language)),
+            None if datatype == "http://www.w3.org/2001/XMLSchema#string" => String::new(),
+            None => format!("\"datatype\": {} , ", quoted(&datatype)),
+        };
+        format!("\"type\": \"literal\" , {kind}\"value\": {}", quoted(&text))
+    };
+    let variables: Vec<String> = table.columns.iter().map(|c| quoted(c)).collect();
+    let rows = table.tsv_rows.iter().map(|row| {
+        let bound = table.columns.iter().zip(row).filter(|(_, cell)| !cell.is_empty());
+        let bindings: Vec<String> =
+            bound.map(|(c, cell)| format!("\n        {}: {{ {} }}", quoted(c), value(cell))).collect();
+        format!("{{ {}\n      }}", bindings.join(" ,"))
+    });
+    format!(
+        "{{ \"head\": {{\n    \"vars\": [ {} ]\n  }} ,\n  \"results\": {{\n    \"bindings\": [\n      {}\n    ]\n  }}\n}}\n",
+        variables.join(" , "),
+        rows.collect::<Vec<_>>().join(" ,\n      ")
+    )
 }
 
 
@@ -357,7 +615,6 @@ fn values_list(sparql: &str) -> Option<(String, Vec<String>)> {
 /// caller keeps the plain serializer.
 fn jena_construct(store: &Store, sparql: &str) -> Result<Option<Vec<u8>>> {
     use crate::io::jena_ttl::{write_pretty, Dialect, JNode, JenaGraph};
-    use oxigraph::model::Term;
     const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
     let upper = sparql.to_ascii_uppercase();
     let Some(kw) = upper.find("CONSTRUCT") else { return Ok(None) };
@@ -398,7 +655,7 @@ fn jena_construct(store: &Store, sparql: &str) -> Result<Option<Vec<u8>>> {
     }
     // The same solutions, as a SELECT.
     let select = format!("{}SELECT *{}", &sparql[..kw], &sparql[close + 1..]);
-    let solved = crate::sparql::PreparedQuery::parse(&select)?.evaluate(store, |results| {
+    let solved = prepared(&select)?.evaluate(store, |results| {
         let QueryResults::Solutions(solutions) = results else { return Ok(None) };
         let vars: Vec<String> =
             solutions.variables().iter().map(|v| v.as_str().to_string()).collect();

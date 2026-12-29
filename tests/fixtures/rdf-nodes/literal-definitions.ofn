@@ -55,7 +55,7 @@ DatatypeDefinition(ex:Nested DataUnionOf(xsd:integer DataOneOf("a" "b")))
 
 # Datatype: ex:Typed (ex:Typed)
 
-DatatypeDefinition(ex:Typed DataOneOf("a" "b"@en "1"^^xsd:integer))
+DatatypeDefinition(ex:Typed DataOneOf("b"@en "1"^^xsd:integer "a"))
 
 # Datatype: ex:Untyped (ex:Untyped)
 

@@ -1,0 +1,24 @@
+{
+  "@id" : "foaf:a",
+  "p" : "UBERON:c",
+  "@context" : {
+    "p" : {
+      "@id" : "http://CL.org/p",
+      "@type" : "@id"
+    },
+    "owl" : "http://owl.org/",
+    "swrl" : "http://swrl.org/",
+    "GO" : "http://GO.org/",
+    "skos" : "http://skos.org/",
+    "CL" : "http://CL.org/",
+    "cito" : "http://cito.org/",
+    "ex" : "http://ex.org/",
+    "sh" : "http://sh.org/",
+    "IAO" : "http://IAO.org/",
+    "UBERON" : "http://UBERON.org/",
+    "dcterms" : "http://dcterms.org/",
+    "sssom" : "http://sssom.org/",
+    "foaf" : "http://foaf.org/",
+    "dc" : "http://dc.org/"
+  }
+}

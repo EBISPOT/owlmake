@@ -1,0 +1,20 @@
+{ "head": {
+    "vars": [ "s" , "o" ]
+  } ,
+  "results": {
+    "bindings": [
+      { 
+        "s": { "type": "uri" , "value": "http://x.org/c" } ,
+        "o": { "type": "bnode" , "value": "b0" }
+      } ,
+      { 
+        "s": { "type": "uri" , "value": "http://x.org/c" } ,
+        "o": { "type": "bnode" , "value": "b1" }
+      } ,
+      { 
+        "s": { "type": "uri" , "value": "http://x.org/c" } ,
+        "o": { "type": "uri" , "value": "http://x.org/a" }
+      }
+    ]
+  }
+}

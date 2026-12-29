@@ -1,0 +1,14 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:t="http://x.org/more-tasks#"
+    xmlns:select="http://select.org/construct/"
+    xmlns:unused="http://ask.org/describe#"
+    xmlns:a-b.c="http://base.org/dir/relative/"
+    xmlns="http://d.org/">
+  <rdf:Description rdf:about="http://x.org/more-tasks#a">
+    <select:q rdf:resource="http://base.org/dir/rel"/>
+    <select:q rdf:resource="http://base.org/dir/relative/e"/>
+    <select:q rdf:resource="http://d.org/b"/>
+    <t:p>PREFIX z: &lt;http://z.org/&gt; }</t:p>
+  </rdf:Description>
+</rdf:RDF>

@@ -128,6 +128,8 @@ enum OwltoolsAct {
     /// `--export-parents [-p LIST] [-o FILE]`: a table of every class's direct
     /// inferred parents over each listed property.
     ExportParents { props: Vec<String>, output: Option<String> },
+    /// `--ontology-to-markdown [-l LEVEL] DIR`: a page for each entity.
+    Markdown { dir: String, level: i32 },
     /// An ontology named after an operation: it joins the support ontologies there.
     Support,
     /// `-o|--output [-f FORMAT [--no-check]] FILE`: write the ontology as it stands
@@ -388,6 +390,17 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 }
                 acts.push(OwltoolsAct::KeepAnnotations(kept));
             }
+            "--ontology-to-markdown" => {
+                let mut level = 2;
+                while args.get(i + 1).is_some_and(|a| a == "-l" || a == "--level") {
+                    let value = args.get(i + 2).context("owltools: `-l` needs a level")?;
+                    level = value.parse().map_err(|_| anyhow::anyhow!("owltools: `{value}` is no level"))?;
+                    i += 2;
+                }
+                i += 1;
+                let dir = args.get(i).context("owltools: --ontology-to-markdown needs a directory")?.clone();
+                acts.push(OwltoolsAct::Markdown { dir, level });
+            }
             "--set-ontology-id" => {
                 let mut version = None;
                 if args.get(i + 1).is_some_and(|a| a == "-v" || a == "--version-iri") {
@@ -542,6 +555,10 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             }
             OwltoolsAct::ExtractProperties { props, subproperties, shorthand } => {
                 extract_properties(&model, &props, subproperties, shorthand)?
+            }
+            OwltoolsAct::Markdown { dir, level } => {
+                crate::cmd::owltools_markdown::write(&model, std::path::Path::new(&dir), level)?;
+                model
             }
             OwltoolsAct::RemoveTbox => remove_tbox(model),
             OwltoolsAct::KeepAnnotations(kept) => keep_annotations(model, &kept),
