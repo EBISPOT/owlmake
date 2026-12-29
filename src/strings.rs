@@ -274,12 +274,10 @@ pub(crate) fn state(model: &mut Model) {
     for ac in std::mem::take(&mut model.ont) {
         model.ont.insert(typed(&ac).into_owned());
     }
+    model.imported_components.restate(|ac| typed(ac).into_owned());
     let apart = model.imports_apart.as_mut().map(|apart| &mut apart.components);
-    for lent in [&mut model.imported_components, &mut model.also_imported].into_iter().chain(apart) {
+    for lent in std::iter::once(&mut model.also_imported).chain(apart) {
         *lent = lent.drain().map(|ac| typed(&ac).into_owned()).collect();
-    }
-    if let Some(closure) = &mut model.imports_closure {
-        closure.rules = closure.rules.drain().map(|(ac, lender)| (typed(&ac).into_owned(), lender)).collect();
     }
 }
 

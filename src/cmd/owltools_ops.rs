@@ -288,6 +288,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     preserve,
                     reasoner: crate::cmd::reason::ReasonerKind::Elk,
                     drop_xrefs,
+                    imports_annotate: true,
                 };
                 acts.push(OwltoolsAct::MergeEquivalenceSets(merge));
                 i = j;
