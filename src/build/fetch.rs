@@ -256,9 +256,10 @@ fn is_dynamic(word: &str) -> bool {
 /// Whether a word's value is known only when the line runs: the shell gives
 /// it, a file of the repository does (`{file:PATH}`), or the run does — a
 /// parameter's value, or what a command prints — in whose place a line read
-/// while a plan is written holds a mark ([`crate::plan::step::HELD_OPEN`]).
+/// while a plan is written holds a mark ([`crate::plan::step::HELD_OPEN`],
+/// [`crate::plan::step::MARKED`]).
 fn is_late(word: &str) -> bool {
-    is_dynamic(word) || word.contains("{file:") || word.contains(crate::plan::step::HELD_OPEN)
+    is_dynamic(word) || word.contains("{file:") || word.contains([crate::plan::step::HELD_OPEN, crate::plan::step::MARKED])
 }
 
 impl FetchLine {
@@ -905,6 +906,15 @@ fn is_http(url: &str) -> bool {
 /// names one file.
 fn is_fetched(url: &str) -> bool {
     is_http(url) || FtpUrl::parse(url).is_ok()
+}
+
+/// Whether a fetch step that states `server_time` dates its file by the server of the
+/// `url` it is given when it runs.
+///
+/// A step whose address a run gives states what its line does over HTTP. Over FTP wget,
+/// the tool that waits to be asked who it is, takes no date of the server.
+pub(super) fn takes_the_servers_date(url: &str, netrc: Netrc, server_time: bool) -> bool {
+    server_time && !(netrc == Netrc::WhenAsked && is_ftp(url))
 }
 
 /// The login a fetch gives a server its URL gives none.

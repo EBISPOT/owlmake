@@ -1,0 +1,3 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?p (GROUP_CONCAT(DISTINCT ?k; separator="|") AS ?all) (GROUP_CONCAT(DISTINCT ?m; separator="|") AS ?more) WHERE { ?c rdfs:subClassOf+ ?p OPTIONAL { ?c :count ?n } OPTIONAL { ?c :category ?m } { SELECT ?c ?k WHERE { ?x rdfs:subClassOf ?c ; :category ?k } ORDER BY ?c ?k } FILTER(isIRI(?p)) } GROUP BY ?p

@@ -1,0 +1,4 @@
+exit 0
+mkdir -p tmp
+robot template --merge-before --input edit.ofn --template data/b.tsv --output tmp/new.ofn && mv tmp/new.ofn edit.ofn
+echo "merged data/b.tsv of data/b.tsv" >> merged.txt

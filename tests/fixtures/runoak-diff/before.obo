@@ -1,0 +1,85 @@
+format-version: 1.2
+data-version: 2026-01-01
+ontology: t
+subsetdef: slim "A slim"
+
+! A comment between stanzas.
+[Term]
+id: T:0000001
+name: root
+namespace: plants
+def: "The root of everything." [T:curator]
+
+[Term]
+id: T:0000002
+name: renamed term
+namespace: plants
+def: "A definition that is long enough for a line of the report to be broken, more than once, before it has come to its end, which is here." [PMID:1, PMID:2] {source="x"}
+comment: A comment.
+subset: slim
+subset: gold {since="2020"}
+synonym: "goes" EXACT []
+synonym: "changes scope" EXACT [PMID:3]
+synonym: "changes its source" RELATED [PMID:4]
+synonym: "it's quoted" NARROW layperson [PMID:5]
+xref: X:1
+xref: X:2 {source="T:1"} ! two
+is_a: T:0000001 ! root
+relationship: part_of T:0000001 ! root
+relationship: BFO:0000051 T:0000003 ! gone
+
+[Term]
+id: T:0000003
+name: gone
+namespace: animals
+def: "It goes with all it says." []
+synonym: "gone too" EXACT []
+xref: X:3
+is_a: T:0000001 ! root
+relationship: old_link T:0000001 ! root
+
+[Term]
+id: T:0000004
+name: to be replaced
+namespace: animals
+is_a: T:0000001 ! root
+
+[Term]
+id: T:0000005
+name: to be obsoleted
+def: "Loses its definition." []
+is_a: T:0000001 ! root
+
+[Term]
+id: T:0000006
+name: obsolete but back
+is_obsolete: true
+
+[Term]
+id: T:0000007
+def: "Only its source changes." [PMID:6]
+
+[Term]
+id: T:0000008
+name: loses its name
+
+[Term]
+id: T:0000009
+name: unchanged
+namespace: plants
+property_value: P:1 "a value" xsd:string
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050
+is_transitive: true
+
+[Typedef]
+id: old_link
+name: old link
+xref: T:old
+
+[Typedef]
+id: BFO:0000051
+name: has part

@@ -1357,8 +1357,7 @@ const READ_FOR_THE_PLAN: [&str; 18] = [
 /// stands, which leaves `make` good for nothing else.
 pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTreeSet<String>> {
     use std::collections::{BTreeMap, BTreeSet};
-    /// What no recipe writes, around the name of a variable.
-    const MARK: char = '\u{f8fe}';
+    use crate::plan::step::MARKED as MARK;
     /// The names marked in `text`, one for each place it names one.
     fn marked(text: &str) -> impl Iterator<Item = &str> {
         text.split(MARK).skip(1).step_by(2)
@@ -1425,10 +1424,12 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     let robot_prefix = ontology_command(make);
     let make = &*make;
     let (mut tested, mut handed, mut stated) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    // The recipe of a target made of the names a run gives is given them.
+    // The recipe of a target made of the names a run gives is given them, where nothing
+    // else of the configuration reads the variable, nor the planner itself.
     let not_taken = lists_not_taken(make);
     for (target, list) in make.lists_left() {
-        match not_taken.contains(target) {
+        let is_read = !named.contains_key(list) || READ_FOR_THE_PLAN.contains(&list.as_str());
+        match is_read || not_taken.contains(target) {
             true => stated.insert(list.clone()),
             false => handed.insert(list.clone()),
         };
@@ -1539,9 +1540,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
 /// The targets of `make` whose prerequisites are a list left for a run to fill
 /// ([`MakeModel::list_left_to_a_run`]) and whose recipe a plan cannot give the names.
 ///
-/// It can where each line states the names as it does those of any pattern. A function
+/// It can where each line states the names as it does those of any pattern, an ontology
+/// command among them (`template --template $<`). A function
 /// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it;
-/// nor does an ontology command, whose options owlmake reads itself; nor a target that
+/// nor does a target that
 /// needs more than the names, since a run may give one of the others among them, which
 /// is one prerequisite. So `$+`, which has a name given twice twice, is no way to ask for
 /// them.
@@ -1563,7 +1565,6 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
         let mut captures = super::makefile::Captures::default();
         rule.recipe.iter().all(|line| {
             let as_a_value = make.line_words(line, &asked, target);
-            let words = make.line_words(line, &autos.apart(), target);
             let (parked, read) = make.recipe_line(
                 line,
                 &autos,
@@ -1575,9 +1576,7 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
                 true => vec![robot::whole_line(&parked.line)],
                 false => read,
             };
-            let names_them = crate::plan::listing::marks(&words).iter().any(|mark| mark.each.parameter().is_some());
-            !(names_them && runs_ontology_tools(&words, &robot_prefix))
-                && !as_a_value.contains(GIVEN_TWICE)
+            !as_a_value.contains(GIVEN_TWICE)
                 && !make.holds_to_its_default(list)
                 && make.carry(target, &steps, &parked, &mut captures).is_ok()
         })
@@ -1638,15 +1637,22 @@ fn shape(steps: &[Step]) -> Vec<String> {
 
 /// Whether a shell running the command line `op` was read from does what
 /// owlmake's own step does: a removal, a directory made, a touch, files put
-/// together, a message. A plan hands a run's value to such a line by keeping
-/// it for its shell. owlmake copies, moves, sorts and fetches in ways of its
-/// own — a release it publishes under a second name, a sort by bytes, its
-/// own client — which a shell's command would not.
+/// together, a message, a download, which the shell of a step makes with owlmake's
+/// own client. A plan hands a run's value to such a line by keeping
+/// it for its shell, but for the address of a download, which the step can hold a
+/// reference in. owlmake copies, moves and sorts in ways of its
+/// own — a release it publishes under a second name, a sort by bytes —
+/// which a shell's command would not.
 fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {
     use crate::build::recipe::FileOp;
     matches!(
         op,
-        FileOp::Remove { .. } | FileOp::Mkdir { .. } | FileOp::Touch { .. } | FileOp::Concat { .. } | FileOp::Print { .. }
+        FileOp::Remove { .. }
+            | FileOp::Mkdir { .. }
+            | FileOp::Touch { .. }
+            | FileOp::Concat { .. }
+            | FileOp::Print { .. }
+            | FileOp::Fetch { .. }
     )
 }
 
