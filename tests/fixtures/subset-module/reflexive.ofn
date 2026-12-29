@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/reflexive.owl>
+Declaration(Class(:finger))
+Declaration(Class(:hand))
+Declaration(Class(:counted))
+Declaration(Class(:inverse-filler))
+Declaration(Class(:unused))
+Declaration(ObjectProperty(:part_of))
+ReflexiveObjectProperty(:part_of)
+SubClassOf(:finger ObjectSomeValuesFrom(:part_of :hand))
+SubClassOf(:hand ObjectMinCardinality(2 :part_of :counted))
+SubClassOf(:hand ObjectSomeValuesFrom(ObjectInverseOf(:part_of) :inverse-filler))
+)

@@ -1,0 +1,14 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: foo
+name: a frame of its own
+
+[Term]
+id: X:1
+foo: bar
+
+[Term]
+id: X:2
+is_a: foo

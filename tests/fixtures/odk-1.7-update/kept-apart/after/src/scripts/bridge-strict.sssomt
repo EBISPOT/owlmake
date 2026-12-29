@@ -1,0 +1,11 @@
+prefix APT: <http://purl.obolibrary.org/obo/APT_>
+
+# Make sure APT entities are on the subject side
+object==APT:* -> invert();
+
+# Ignore any mapping to something else than APT
+!subject==APT:* -> stop();
+
+predicate==skos:exactMatch -> create_axiom("%subject_id EquivalentTo: %object_id");
+predicate==skos:broadMatch -> create_axiom("%subject_id SubClassOf: %object_id");
+predicate==skos:narrowMatch -> create_axiom("%object_id SubClassOf: %subject_id");

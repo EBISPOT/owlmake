@@ -1,0 +1,11 @@
+prefix @ID_UPPER@: <@URIBASE@/@ID_UPPER@_>
+
+# Make sure @ID_UPPER@ entities are on the subject side
+object==@ID_UPPER@:* -> invert();
+
+# Ignore any mapping to something else than @ID_UPPER@
+!subject==@ID_UPPER@:* -> stop();
+
+predicate==skos:exactMatch -> create_axiom("%subject_id EquivalentTo: %object_id");
+predicate==skos:broadMatch -> create_axiom("%subject_id SubClassOf: %object_id");
+predicate==skos:narrowMatch -> create_axiom("%object_id SubClassOf: %subject_id");

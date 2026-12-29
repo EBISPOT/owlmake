@@ -805,6 +805,11 @@ impl<'a> Parser<'a> {
                     match expr {
                         Expr::Literal { val, .. } => {
                             debug_assert_eq!(val.chars().count(), 1);
+                            // An escaped colon is a colon wherever it stands: unescaped,
+                            // the ones of `[\:upper\:]` would name a POSIX class.
+                            if val == ":" {
+                                class.push('\\');
+                            }
                             escape_into(&val, &mut class);
                         }
                         Expr::Delegate { inner, .. } => {

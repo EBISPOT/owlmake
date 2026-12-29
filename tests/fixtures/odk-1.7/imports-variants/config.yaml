@@ -1,0 +1,20 @@
+id: vrt
+title: "Variants, people and individuals"
+import_group:
+  products:
+    - id: ro
+      use_variant: base
+      make_base: true
+    - id: hp
+      slme_individuals: exclude
+    - id: orcidio
+      mirror_from: http://example.org/people.owl
+    - id: people
+      module_type: orcidio
+    - id: obi
+      is_large: true
+      mirror_type: custom
+    - id: go
+      module_type: minimal
+      mirror_type: base
+      base_iris: ["http://purl.obolibrary.org/obo/GO_", "http://example.org/GO_"]

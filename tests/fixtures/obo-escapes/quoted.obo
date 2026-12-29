@@ -1,0 +1,21 @@
+format-version: 1.2
+ontology: x
+subsetdef: X:s "a\Wset"
+synonymtypedef: X:t "a\Wtype"
+remark: un\Wquoted
+
+[Term]
+id: X:1
+name: unquoted\Wname
+def: "a\Wb\tc\nd\qe\"f\\W" [A:1 "of\Wan xref"]
+comment: un\Wquoted
+synonym: "syn\Wonym" EXACT [] {X:q="qual\Wifier"}
+xref: A:2 "a\Wdescription"
+property_value: X:p "quoted\Wvalue" xsd:string
+property_value: "X:p" "X:v"
+is_a: X:2 {source="a\Wsource"}
+
+[Typedef]
+id: X:3
+name: relation
+expand_expression_to: "?X\Wsome ?Y" []

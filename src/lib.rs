@@ -138,6 +138,7 @@ pub(crate) mod locality;
 pub mod metrics;
 pub mod model;
 pub mod odk;
+pub(crate) mod opened;
 // The ontology annotations an ontology holds of those it is given.
 pub mod owlapi_annotations;
 // OWLAPI-compatible content hashes and set iteration order. Pure std +

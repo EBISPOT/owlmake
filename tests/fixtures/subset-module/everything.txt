@@ -1,0 +1,5 @@
+http://example.org/entity
+http://example.org/finger
+http://example.org/hand
+http://example.org/unused
+http://example.org/part_of

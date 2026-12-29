@@ -493,7 +493,8 @@ public class GenJavaRegex {
             "[\\x{41}-\\x{5A}]", "[\\1]", "[\\k]", "[\\b]", "[\\h]", "[\\v]", "[\\H]", "[\\V]", "[\\R]",
             "[\\s\\S]", "[\\d\\w]", "[\\D]", "[\\W]", "[a-z-0]", "[$-a]", "(?x)[a - z]", "(?x)[ a ]",
             "(?x)[a#]\n]", "[a", "[", "[]", "[^]", "[\\]", "[a-z\\]", "[\\uD83D\\uDE00]", "[\\uD800]",
-            "[\\x{D800}]", "[\\x{110000}]", "[\\N{LATIN SMALL LETTER A}]",
+            "[\\x{D800}]", "[\\x{110000}]", "[\\N{LATIN SMALL LETTER A}]", "[:upper:]", "[[:upper:]]",
+            "[^[:upper:]]", "[[:^upper:]]", "[[:punct:]a]", "[0[:alpha:]&&[a-z]]",
         };
         for (String c : classes) {
             for (String flags : new String[] {"", "(?i)", "(?iu)", "(?U)"}) p(flags + c);
@@ -550,6 +551,7 @@ public class GenJavaRegex {
             {"(", "a"}, {")", "a"}, {"(?", "a"}, {"(?<", "a"}, {"(?<1a>a)", "a"}, {"(?<a>a)(?<a>b)", "ab"},
             {"(?q)a", "a"}, {"(?i-i)a", "A"}, {"(?i:a)a", "AA"}, {"(?i:a)a", "Aa"}, {"((?i)a)a", "AA"},
             {"((?i)a)a", "Aa"}, {"a**", "aa"}, {"a*?+", "aa"}, {"a?+a", "a"}, {"*a", "a"}, {"a{1}{2}", "aa"},
+            {"[[:upper:]]", "u"}, {"[[:upper:]]", "U"}, {"[[:upper:]]+", "a:upper"},
         };
         for (String[] t : matches) m(t[0], t[1]);
 

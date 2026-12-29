@@ -27,8 +27,6 @@ use crate::cmd::select;
 use crate::model::{BannerDoc, DocLabel, DocLabels, Model};
 use crate::owlapi_hash::{hashset_order, iri_hash, java_hashset_capacity, java_string_hash};
 
-const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
-
 #[derive(ClapArgs)]
 pub struct Args {
     #[arg(short, long)]
@@ -600,27 +598,16 @@ pub(crate) fn labels_of<'a>(
 ) -> HashMap<String, usize> {
     let mut labels: HashMap<String, usize> = map.values().map(|new| (new.clone(), 0)).collect();
     for ac in components {
-        if let Some(count) = label_subject(ac).and_then(|subject| labels.get_mut(subject)) {
+        if let Some(count) = crate::io::entities::label_subject(ac).and_then(|subject| labels.get_mut(subject)) {
             *count += 1;
         }
     }
     labels
 }
 
-/// The entity `ac` gives a label.
-fn label_subject(ac: &AnnotatedComponent<RcStr>) -> Option<&str> {
-    match &ac.component {
-        Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == RDFS_LABEL => match &aa.subject {
-            AnnotationSubject::IRI(subject) => Some(subject.as_ref()),
-            AnnotationSubject::AnonymousIndividual(_) => None,
-        },
-        _ => None,
-    }
-}
-
 /// Rename the entities `map` maps in what `model` holds of the ontologies it imports beside
-/// their axioms: the labels they give, the entities they name and the rules they lend, which
-/// decide how the ontology is written.
+/// their axioms: the labels they give and the entities they name, which decide how the
+/// ontology is written.
 ///
 /// Which of several labels an ontology names an entity by depends on what the entity is
 /// called. Where the imports have come to give an entity more than one, as `labels` counts
@@ -687,11 +674,6 @@ pub(crate) fn rename_what_imports_say(
             })
             .collect();
     }
-    for (rule, of) in std::mem::take(&mut closure.rules) {
-        let mut alone = Model::of_axioms([rule].into_iter().collect(), model);
-        rename_entities_at_once(&mut alone, map, |_| false);
-        closure.rules.extend(alone.ont.iter().cloned().map(|rule| (rule, of.clone())));
-    }
     model.imports_closure = Some(closure);
 }
 
@@ -732,7 +714,8 @@ pub fn rename_model(mut model: Model, map: &HashMap<String, String>) -> Result<M
 /// had already. `renamed` are the IRIs renamed, whose classes keep no axiom as it
 /// was.
 ///
-/// A label a rename gives an entity is one of [`Model::labels_renamed`].
+/// A label a rename gives an entity is one the ontology has come to have
+/// ([`Model::labels_since`]).
 ///
 /// A class shares a node within itself while two axioms that were not rewritten
 /// hold it. With other classes it shares the node its section writes, which is
@@ -743,7 +726,8 @@ fn separate_rewritten(
     renamed: &HashMap<String, String>,
     rewritten: &HashSet<AnnotatedComponent<RcStr>>,
 ) {
-    model.labels_renamed.extend(rewritten.iter().filter(|ac| label_subject(ac).is_some()).cloned());
+    model.is_given_axioms(None);
+    model.has_come_to_have(rewritten.iter());
     let none = model.owl_shared_owners.is_empty() && model.shared_anon.is_empty() && model.cross_shared.is_empty();
     if renamed.is_empty() || none {
         return;

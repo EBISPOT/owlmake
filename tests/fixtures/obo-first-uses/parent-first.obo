@@ -1,0 +1,12 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+foo: bar
+
+[Term]
+id: X:2
+name: two
+is_a: foo
