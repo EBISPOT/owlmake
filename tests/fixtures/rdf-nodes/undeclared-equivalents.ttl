@@ -1,0 +1,22 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+ex:undeclared-equivalents a owl:Ontology .
+
+# Nothing says that these are classes.
+ex:a1 owl:equivalentClass ex:a2 .
+[] a owl:Axiom ;
+  owl:annotatedSource ex:b1 ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget ex:b2 ;
+  rdfs:comment "b" .
+ex:c1 a owl:ObjectProperty ; owl:equivalentClass ex:c2 .
+ex:d1 a owl:NamedIndividual ; owl:equivalentClass ex:d2 .
+
+# Nor what one of each two properties is.
+ex:e1 a owl:ObjectProperty ; owl:equivalentProperty ex:e2 .
+ex:f2 a owl:DatatypeProperty .
+ex:f1 owl:propertyDisjointWith ex:f2 .
+
+# Nothing says what kind of property these are, and one is equivalent to itself.
+ex:g1 owl:equivalentProperty ex:g2 .
+ex:h1 owl:equivalentClass ex:h1 .

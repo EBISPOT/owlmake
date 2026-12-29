@@ -1,0 +1,62 @@
+Prefix(:=<http://example.org/names#>)
+Prefix(é:=<http://example.org/letter/>)
+Prefix(%n:=<http://example.org/percent/>)
+Prefix(-n:=<http://example.org/hyphen/>)
+Prefix(_n:=<http://example.org/underscore/>)
+Prefix(n.:=<http://example.org/dot/>)
+Prefix(n_:=<http://example.org/ends-in-underscore/>)
+Prefix(a#b:=<http://example.org/hash/>)
+Prefix(a+b:=<http://example.org/plus/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/names>
+
+Declaration(Class(n.:A))
+Declaration(Class(n_:A))
+Declaration(Class(a#b:A))
+Declaration(Class(-n:A))
+Declaration(Class(é:A))
+Declaration(Class(a+b:A))
+Declaration(Class(<http://example.org/plus/A#2>))
+Declaration(Class(_n:A))
+Declaration(ObjectProperty(%n:p))
+Declaration(NamedIndividual(n_:B))
+Declaration(AnnotationProperty(_n:p))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: a#b:A (a#b:A)
+
+SubClassOf(a#b:A ObjectSomeValuesFrom(%n:p <http://example.org/plus/A#2>))
+
+# Class: -n:A (-n:A)
+
+SubClassOf(-n:A a+b:A)
+
+# Class: _n:A (_n:A)
+
+AnnotationAssertion(_n:p _n:A "_n:A is \"a+b:A\"")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: n_:B (n_:B)
+
+ClassAssertion(é:A n_:B)
+SameIndividual(n_:B _:genid2147483648)
+
+
+ClassAssertion(n_:A _:genid2147483648)
+AnnotationAssertion(rdfs:seeAlso <a+b:A> n_:A)
+)

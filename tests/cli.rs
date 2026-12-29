@@ -7223,6 +7223,42 @@ fn a_datatype_defined_by_its_literals_keeps_them() {
     assert_fixture_writes("rdf-nodes", &[("convert", "literal-definitions.ttl", "literal-definitions.ofn")]);
 }
 
+/// That a name is equivalent to a datatype defines a datatype, and that one is equivalent
+/// to a class makes it a class, whatever the document declares it, or if it does not.
+#[test]
+fn what_is_equivalent_is_of_the_kind_the_other_is() {
+    assert_rdf_nodes_as_robot("equivalent-kinds.ttl");
+}
+
+/// Two names of which nothing says that they are classes are classes where they are said to
+/// be equivalent, and a property is of the kind of the one it is equivalent to or disjoint
+/// with. The statement is read, so it is none of those that are named as left out: two
+/// properties of no known kind, and what is said to be equivalent to itself. `--strict`
+/// reads none of them.
+#[test]
+fn equivalents_that_nothing_declares_are_read_and_not_named_as_left_out() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rdf-nodes");
+    let out = tmp("undeclared-equivalents.ofn");
+    let convert = |options: &[&str]| {
+        let _ = std::fs::remove_file(&out);
+        let input = dir.join("undeclared-equivalents.ttl");
+        let run = bin().arg("convert").args(options).arg("-i").arg(input).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
+        (run.status.success(), said)
+    };
+    let (read, said) = convert(&[]);
+    assert!(read, "{said}");
+    let expected = std::fs::read_to_string(dir.join("undeclared-equivalents.ofn")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), expected);
+    assert!(said.contains("contains 2 triple(s) that could not be parsed"), "{said}");
+    for left in ["ex/g1> <owl#equivalentProperty> <ex/g2>", "ex/h1> <owl#equivalentClass> <ex/h1>"] {
+        let left = left.replace("ex/", "http://example.org/").replace("owl#", "http://www.w3.org/2002/07/owl#");
+        assert!(said.contains(&left), "{left}: {said}");
+    }
+    let (read, said) = convert(&["--strict"]);
+    assert!(!read && !out.exists(), "{said}");
+}
+
 /// The members of an `owl:AllDisjointProperties` list that holds the inverse of a property
 /// are object properties, data properties too: only an object property has an inverse.
 #[test]
@@ -7338,6 +7374,49 @@ fn assert_written_as(fixtures: &str, tool: &str, input: &str, formats: &[&str]) 
 fn equivalences_that_state_a_pair_in_common_keep_their_other_members() {
     assert_written_in_order("robot", "shared-pairs.ofn", &["owl", "ttl"]);
     assert_written_in_order("owltools", "shared-pairs.ofn", &["owl", "ttl"]);
+}
+
+/// An individual's edges to those it is the same as are in the order in which its graph
+/// states them, and one that two samenesses state is stated once, its object named or
+/// anonymous. A graph that reaches the anonymous member of another individual's sameness
+/// states that one, and the block of the other then has neither the sameness nor a type.
+/// The edges of classes and of properties that are equivalent are in that order too.
+#[test]
+fn samenesses_that_state_a_pair_in_common_state_it_once() {
+    assert_written_in_order("robot", "shared-samenesses.ofn", &["owl", "ttl"]);
+}
+
+/// A prefix has any name in functional syntax that is a word there and begins with no
+/// digit, as `_n:`, `n.:`, `-n:`, `a+b:` and `a#b:`, and only what begins with `_:` names
+/// an anonymous individual: `n_:A` is an abbreviated IRI. In Manchester syntax one may
+/// begin with a digit too. As ROBOT 1.9.11 converts the documents of `prefix-names`. What
+/// `--add-prefix` writes is read back, and what is wrong with a document is said in its
+/// own words.
+#[test]
+fn a_prefix_has_any_name_that_is_a_word() {
+    assert_written_as("prefix-names", "robot", "names.ofn", &["ofn", "ttl"]);
+    assert_written_as("prefix-names", "robot", "frames.omn", &["ofn", "omn"]);
+    let input = tmp("prefix-named.ofn");
+    let document = "Ontology(<http://example.org/o>\nDeclaration(Class(<http://example.org/n/A>))\n)\n";
+    std::fs::write(&input, document).unwrap();
+    for (name, format) in ["_n", "n.", "a+b"].into_iter().flat_map(|name| [(name, "ofn"), (name, "omn")]) {
+        let (named, again) = (tmp(&format!("prefix-named-1.{format}")), tmp(&format!("prefix-named-2.{format}")));
+        let prefix = format!("{name}: http://example.org/n/");
+        let run = bin().args(["--add-prefix", &prefix, "convert", "-i"]).arg(&input).arg("-o").arg(&named).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&named).unwrap();
+        assert!(written.contains(&format!("{name}:A")), "{name}: {written}");
+        let run = bin().args(["convert", "-i"]).arg(&named).arg("-o").arg(&again).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&again).unwrap(), written, "{name}");
+        let _ = (std::fs::remove_file(named), std::fs::remove_file(again));
+    }
+    std::fs::write(&input, "Prefix(a+b:=<http://example.org/n/>)\nOntology(\nDeclaration(Class(a+b:A) a+b:B)\n)\n").unwrap();
+    let run = bin().args(["convert", "-i"]).arg(&input).arg("-o").arg(tmp("prefix-named.owl")).output().unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success() && said.contains("--> 3:19"), "{said}");
+    assert!(said.contains("3 | Declaration(Class(a+b:A) a+b:B)"), "{said}");
+    let _ = std::fs::remove_file(input);
 }
 
 /// A rule read from functional syntax has its atoms in the order it states them, and

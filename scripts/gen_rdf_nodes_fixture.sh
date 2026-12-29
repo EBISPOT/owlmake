@@ -12,8 +12,9 @@
 # two classes that have equal lists. shared-annotation-nodes.owl is what OWLTools writes of
 # axioms whose annotations are annotated alike. Needs docker, for the ROBOT 1.9.11 of the ODK image.
 #
-# tests/cli.rs holds owlmake to them. literal-definitions.ttl is not among them: ROBOT
-# drops the literals, and literal-definitions.ofn is what owlmake reads.
+# tests/cli.rs holds owlmake to them. Two are not among them: ROBOT drops the literals of
+# literal-definitions.ttl and the statements of undeclared-equivalents.ttl, and the .ofn
+# beside each is what owlmake reads.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,7 +25,7 @@ set -euo pipefail
 export ROBOT_JAVA_ARGS=-Xmx1G
 mkdir -p robot
 for input in named-blocks.ttl named-blocks-xml.owl named-lists.ttl shared-lists.ttl equal-lists.ttl \
-             named-definitions.ttl lists-with-an-inverse.ttl copied-inverses.ttl \
+             named-definitions.ttl equivalent-kinds.ttl lists-with-an-inverse.ttl copied-inverses.ttl \
              blocks-without-parts.ttl shared-annotation-nodes.owl written-alike.ofn; do
   for format in ofn owl ttl; do
     out="robot/${input%.*}.$format"

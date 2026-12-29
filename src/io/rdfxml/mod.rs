@@ -140,6 +140,10 @@ const ONTOLOGY_STAND_IN: &str = "urn:owlmake:names-an-ontology:";
 /// datatype's where it is a class, starts with, before the other's.
 const CLASS_STAND_IN: &str = "urn:owlmake:names-a-class:";
 
+/// What an IRI that stands for that of a datatype which is defined by another, or by a
+/// data range, starts with, before the datatype's.
+const DATATYPE_STAND_IN: &str = "urn:owlmake:names-a-datatype:";
+
 /// What an IRI that stands for a data property's where it is an object property starts
 /// with, before the other's.
 const OBJECT_PROPERTY_STAND_IN: &str = "urn:owlmake:names-an-object-property:";
@@ -148,7 +152,7 @@ const OBJECT_PROPERTY_STAND_IN: &str = "urn:owlmake:names-an-object-property:";
 /// [`Read::entities_apart`], or where [`Triples::declare_properties_last`] named a
 /// class.
 pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
-    [ONTOLOGY_STAND_IN, CLASS_STAND_IN, OBJECT_PROPERTY_STAND_IN]
+    [ONTOLOGY_STAND_IN, CLASS_STAND_IN, DATATYPE_STAND_IN, OBJECT_PROPERTY_STAND_IN]
         .iter()
         .find_map(|stand_in| iri.strip_prefix(stand_in))
 }
@@ -733,20 +737,38 @@ impl Statements {
         self.statements.extend(untyped.into_iter().map(|node| (node, rdf_type, Object::Node(datatype))));
     }
 
-    /// Have the datatype of each statement of `equivalent`, which is read as a class
-    /// equivalent to another, go by a name of its own there ([`stood_for_iri`]), and in
-    /// the axiom nodes that annotate the statement: an `owl:equivalentClass` of a
-    /// datatype defines the datatype. Whether there is any.
-    fn name_equivalent_apart(&mut self, equivalent: &FxHashSet<(Term, Term)>) -> bool {
+    /// Have the subject of each `owl:equivalentClass` statement that is read as an axiom
+    /// of a `kind`, a class or a datatype, go by a name of its own there
+    /// ([`stood_for_iri`]), and in the axiom nodes that annotate the statement, where the
+    /// document declares it another kind: the reader takes the kind of the axiom from
+    /// that. A datatype goes by one where nothing declares it too. Returns these names.
+    fn name_equivalent_apart(&mut self, equivalent: &FxHashSet<(Term, Term)>, kind: Kind) -> Vec<Term> {
         if equivalent.is_empty() {
-            return false;
+            return Vec::new();
         }
+        let rdf_type = self.order.term(RDF_TYPE);
+        let of: FxHashSet<Term> = equivalent.iter().map(|(s, _)| *s).collect();
+        let mut declared: FxHashMap<Term, KindSet> = FxHashMap::default();
+        for (s, _, o) in self.statements.iter().filter(|(s, p, _)| *p == rdf_type && of.contains(s)) {
+            let kind = DECLARED.iter().find(|(name, _)| o.node().is_some_and(|o| self.order.name(o) == *name));
+            if let Some((_, kind)) = kind {
+                declared.entry(*s).or_default().add(*kind);
+            }
+        }
+        let mut only = KindSet::default();
+        only.add(kind);
+        let read = |s: &Term| declared.get(s).map_or(kind == Kind::Class, |declared| *declared == only);
+        let equivalent: FxHashSet<(Term, Term)> = equivalent.iter().filter(|(s, _)| !read(s)).copied().collect();
+        if equivalent.is_empty() {
+            return Vec::new();
+        }
+        let stand_in = if kind == Kind::Class { CLASS_STAND_IN } else { DATATYPE_STAND_IN };
         let equivalent_class = self.order.term(OWL_EQUIVALENT_CLASS);
         let property = self.order.term(OWL_ANNOTATED_PROPERTY);
         let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
         let names: FxHashMap<Term, Term> = equivalent
             .iter()
-            .map(|(s, _)| (*s, self.order.term(&format!("{CLASS_STAND_IN}{}", self.order.name(*s)))))
+            .map(|(s, _)| (*s, self.order.term(&format!("{stand_in}{}", self.order.name(*s)))))
             .collect();
         let of_equivalents: FxHashSet<Term> = self
             .statements
@@ -770,7 +792,7 @@ impl Statements {
                 *o = names[o];
             }
         }
-        true
+        names.into_values().collect()
     }
 
     /// State each of `definitions` that the reader would take nothing from, since the
@@ -1077,6 +1099,7 @@ impl Statements {
             names.made_entities.clear();
             names.annotated.clear();
             names.equivalent_as_classes.clear();
+            names.equivalent_as_datatypes.clear();
         } else {
             self.type_expressions(&mut names);
         }
@@ -1167,7 +1190,10 @@ impl Statements {
         self.state_facets(&mut names, &facets);
         self.state_annotated(&names.annotated_expressions);
         self.annotate_inverses();
-        let mut entities_apart = self.name_equivalent_apart(&names.equivalent_as_classes);
+        let mut entities_apart = !self.name_equivalent_apart(&names.equivalent_as_classes, Kind::Class).is_empty();
+        let mut defined = self.name_equivalent_apart(&names.equivalent_as_datatypes, Kind::Datatype);
+        defined.sort_unstable();
+        entities_apart |= !defined.is_empty();
         entities_apart |= self.state_definitions(&names.named_definitions);
         entities_apart |= self.name_object_members(&names.object_members);
         self.name_cells_apart(&names.named_cells);
@@ -1208,6 +1234,7 @@ impl Statements {
         // What the reader made is known by its kind alone.
         let datatypes = made.iter().filter(|(_, kind, _)| *kind == Kind::Datatype);
         lent.extend(datatypes.map(|(_, kind, node)| (*kind, entity_of[node])));
+        lent.extend(defined.into_iter().map(|name| (Kind::Datatype, name)));
         let annotated = self.order.term(OWL_ANNOTATED_PROPERTY);
         let mut properties: FxHashSet<Term> = self.statements.iter().map(|(_, p, _)| *p).collect();
         properties.extend(self.statements.iter().filter(|(_, p, _)| *p == annotated).filter_map(|(_, _, o)| match o {
