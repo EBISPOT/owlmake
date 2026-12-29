@@ -1,0 +1,26 @@
+# `make -n` runs a line that starts a make, all of it. A dry run of owlmake's runs no
+# line a shell runs, such as `cd deep && make …`, and says on standard error that what
+# its make would do is not printed.
+make -f sub.mk part.txt WHO=me
+echo part of me in sub.mk names.mk at 1 > part.txt
+make -f sub.mk own.txt
+echo own of me > own.txt
+make side.txt
+echo side of me > side.txt
+cat part.txt in.txt > out.txt
+if [ -f in.txt ]; then make -f tools/more.mk tools.txt; fi
+(cat in.txt; echo tools) > tools.txt
+cd deep && make -f ../shared.mk c.txt FOR=all
+make -C deep -f ../shared.mk d.txt FOR=deep/c.txt
+echo d made by deep/c.txt > d.txt
+make -f sub.mk
+cat data/a.src > made-a.txt
+cat data/b.src > made-b.txt
+cat data/c.src > made-c.txt
+echo part of nobody in sub.mk names.mk at 1 > part.txt
+make -f sub.mk own.txt
+echo own of nobody > own.txt
+make side.txt
+echo side of main > side.txt
+echo made-a.txt made-b.txt made-c.txt part.txt > every.txt
+echo main > who.txt

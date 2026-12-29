@@ -953,7 +953,7 @@ fn ingest_reads_of_the_tree_are_counted() {
     const COUNTED: [(&str, usize); 8] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; a seeded ontology's IRI.
-        ("odk.rs", 21),
+        ("odk.rs", 20),
         // Which directory a build runs in, and whether one a recipe starts a make in has a
         // configuration of its own.
         ("odk/elsewhere.rs", 3),

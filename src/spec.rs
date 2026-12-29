@@ -55,6 +55,16 @@ impl PlanFormat {
         }
     }
 
+    /// The name of the plan file of a build that a make names by `build_file`
+    /// ([`OwlmakeSpec::build_file`]), where it does: `sub.mk.owlmake.yaml`, for
+    /// `make -f sub.mk`.
+    pub fn file_name_for(self, build_file: Option<&Path>) -> String {
+        match build_file.and_then(Path::file_name) {
+            Some(named) => format!("{}.{}", named.to_string_lossy(), self.file_name()),
+            None => self.file_name().to_string(),
+        }
+    }
+
     /// The format a plan file's name implies (JSON only for a `.json` suffix).
     pub fn of_path(path: &Path) -> PlanFormat {
         match path.extension().and_then(|e| e.to_str()) {
@@ -64,14 +74,34 @@ impl PlanFormat {
     }
 }
 
-/// The plan file in `dir`, whichever spelling it uses.
+/// Whether `file` has the name of a plan file, of a build that a make names
+/// ([`PlanFormat::file_name_for`]) or of a directory's own.
+pub(crate) fn is_a_plan_file(file: &Path) -> bool {
+    is_of_a_named_build(file) || file.file_name().is_some_and(|name| name == PLAN_FILE || name == PLAN_FILE_JSON)
+}
+
+/// Whether `file` has the name of the plan file of a build that a make names
+/// ([`PlanFormat::file_name_for`]).
+fn is_of_a_named_build(file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let named = |own: &str| name.strip_suffix(own).and_then(|name| name.strip_suffix('.')).is_some_and(|name| !name.is_empty());
+    [PLAN_FILE, PLAN_FILE_JSON].into_iter().any(named)
+}
+
+/// The plan file of the build that runs in `dir`, whichever spelling it uses.
+pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
+    find_for(dir, None)
+}
+
+/// The plan file in `dir` of the build that a make names by `build_file`, or of the one a make
+/// there builds that names none.
 ///
-/// A repo may commit both; that is only meaningful if they describe the SAME
+/// A repo may commit both spellings; that is only meaningful if they describe the SAME
 /// build, so when both are present they are compared and a mismatch is an error
 /// rather than a silent choice between two different plans.
-pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
-    let yaml = dir.join(PLAN_FILE);
-    let json = dir.join(PLAN_FILE_JSON);
+pub fn find_for(dir: &Path, build_file: Option<&Path>) -> Result<Option<PathBuf>> {
+    let yaml = dir.join(PlanFormat::Yaml.file_name_for(build_file));
+    let json = dir.join(PlanFormat::Json.file_name_for(build_file));
     match (yaml.is_file(), json.is_file()) {
         (false, false) => Ok(None),
         (true, false) => Ok(Some(yaml)),
@@ -150,6 +180,16 @@ pub struct OwlmakeSpec {
     /// accepted by every version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_owlmake_version: Option<String>,
+    /// The file by which a make names the build this plan is of, from the directory both
+    /// are in: `sub.mk`, for a recipe that runs `$(MAKE) -f sub.mk part.txt`. The plan file
+    /// has that file's name before its own, `sub.mk.owlmake.yaml`, and the build runs in the
+    /// directory it stands in.
+    ///
+    /// Absent in the plan of the build that a make there runs when it names no file. A
+    /// `Makefile` is named in a directory whose `owlmake.yaml` is of the build in its
+    /// `src/ontology`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_file: Option<String>,
     /// Whether owlmake's built-in rules — the standard build — underlie this
     /// file. They do unless the file says otherwise: the rules for the options
     /// resolve to every target, path and switch the file does not state itself.
@@ -2489,6 +2529,7 @@ impl OwlmakeSpec {
             // who want editor validation can add a `$schema` pointing at a shared
             // copy; the loader validates against the built-in schema regardless.
             schema: None,
+            build_file: None,
             use_builtin_rules: false,
             standard_build: None,
             default_targets: Some(plan.default_targets.clone()),
@@ -5335,17 +5376,17 @@ pub fn schema_pretty() -> String {
 // on load. The translation is symmetric and total: `save` rebases every path from
 // the ontology dir to the plan's directory, `load` rebases them back.
 
-/// The build's working directory relative to a plan at `plan_path` — `src/ontology`
+/// The directory of a plan at `plan_path`, and the one its build runs in: `src/ontology`
 /// where the repo has one, the plan's own directory otherwise (nothing to
-/// translate).
-fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
+/// translate). The build of a plan that a make names by a file runs where that plan stands.
+pub(crate) fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
     let file_dir = plan_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .to_path_buf();
     let nested = file_dir.join("src/ontology");
-    let exec = if nested.is_dir() { nested } else { file_dir.clone() };
+    let exec = if !is_of_a_named_build(plan_path) && nested.is_dir() { nested } else { file_dir.clone() };
     (file_dir, exec)
 }
 
@@ -5354,10 +5395,11 @@ pub(crate) fn build_dir_of(dir: &Path) -> PathBuf {
     exec_dir(&dir.join(PLAN_FILE)).1
 }
 
-/// The plan file of the repository at `root` as a path of the directory its build runs in.
-pub(crate) fn plan_file_of(root: &Path) -> String {
-    let (file_dir, exec) = exec_dir(&root.join(PLAN_FILE));
-    relative_to(&file_dir.join(PLAN_FILE), &exec).to_string_lossy().into_owned()
+/// The plan file, in `root`, of the build that a make names by `build_file`, or of the one
+/// that a make runs when it names none, as a path of the directory that build runs in.
+pub(crate) fn plan_file_of(root: &Path, build_file: Option<&Path>) -> String {
+    let path = root.join(PlanFormat::Yaml.file_name_for(build_file));
+    relative_to(&path, &exec_dir(&path).1).to_string_lossy().into_owned()
 }
 
 /// Resolve `.`/`..` lexically (no filesystem, no symlink semantics), so a path
@@ -5381,7 +5423,7 @@ pub(crate) fn normalize(p: &Path) -> PathBuf {
 }
 
 /// `path` expressed relative to `base`, using `..` to climb where needed.
-fn relative_to(path: &Path, base: &Path) -> PathBuf {
+pub(crate) fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let (p, b) = (normalize(path), normalize(base));
     let mut pc: Vec<_> = p.components().collect();
     let mut bc: Vec<_> = b.components().collect();
@@ -5743,7 +5785,7 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         // same words, and a process a step starts reads in the directory the build runs in.
         if matches!(
             key.as_str(),
-            "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
+            "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops" | "build_file"
         ) {
             continue;
         }
@@ -7785,6 +7827,10 @@ mod format_floor_tests {
     fn plan_schema_is_pinned() {
         // Updated deliberately, in the same commit as any schema change.
         //
+        // `build_file` says which build a plan file named after another file is of
+        // (`sub.mk.owlmake.yaml`). No older build looks for a plan file of such a name, and
+        // one that is given it refuses the key, so PLAN_FORMAT_MIN_VERSION stays put.
+        //
         // `emulate_odk_version` arrives beside `emulate_robot_version`, both
         // `#[serde(default)]`, so a plan written before it still loads: neither
         // is present, and the current tool generation is read, which is what the
@@ -8555,7 +8601,7 @@ mod format_floor_tests {
         //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d170fc6b3b4f450a";
+        const PLAN_SCHEMA_DIGEST: &str = "a170c1a4500a1dd7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

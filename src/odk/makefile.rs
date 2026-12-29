@@ -1258,9 +1258,14 @@ impl<'a> Under<'a> {
     }
 }
 
+/// The directory of the file at `path`.
+fn dir_of(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new(""))
+}
+
 impl MakeModel {
     pub fn parse_file(path: &Path) -> Result<MakeModel> {
-        Self::parse_file_with(path, &[])
+        Self::parse_file_with(path, dir_of(path), &[])
     }
 
     /// [`parse_file`] with COMMAND-LINE variable assignments seeded before
@@ -1277,8 +1282,11 @@ impl MakeModel {
     /// switches ask for none.
     ///
     /// [`parse_file`]: MakeModel::parse_file
-    pub fn parse_file_with(path: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
-        Self::parse_impl(path, overrides, Under::default())
+    ///
+    /// The build runs in `dir`, and that is where it looks for the files the one at `path`
+    /// includes.
+    pub fn parse_file_with(path: &Path, dir: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
+        Self::parse_impl(path, dir, overrides, Under::default())
     }
 
     /// Parse with some workflow flags bound to values other than `true`.
@@ -1288,8 +1296,8 @@ impl MakeModel {
     /// the same target — uPheno's `tmp/all_pattern_terms.txt` — is invisible to
     /// that parse, so ingest reads it here and records the consequence in the
     /// plan rather than leaving execution to guess it.
-    pub fn parse_file_with_flags(path: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
-        Self::parse_impl(path, overrides, under)
+    pub fn parse_file_with_flags(path: &Path, dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
+        Self::parse_impl(path, dir, overrides, under)
     }
 
     /// The workflow switches, by their variables: what owlmake builds with an engine
@@ -1750,16 +1758,16 @@ impl MakeModel {
         m
     }
 
-    fn parse_impl(path: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
-        let mut m = Self::with_flags(path.parent().unwrap_or(Path::new("")), overrides, under);
-        m.overlay_file(path)?;
+    fn parse_impl(path: &Path, dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
+        let mut m = Self::with_flags(dir, overrides, under);
+        m.read_file(path, path.strip_prefix(dir).unwrap_or(path))?;
         Ok(m)
     }
 
     /// The configuration in the file at `path` without the file `own` it includes, which
     /// is read by itself.
     pub(super) fn parse_without(path: &Path, own: &str, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
-        let mut m = Self::with_flags(path.parent().unwrap_or(Path::new("")), overrides, under);
+        let mut m = Self::with_flags(dir_of(path), overrides, under);
         m.read_apart = Some(own.to_string());
         m.overlay_file(path)?;
         Ok(m)
@@ -1772,8 +1780,13 @@ impl MakeModel {
     }
 
     pub fn overlay_file(&mut self, path: &Path) -> Result<()> {
+        self.read_file(path, path.file_name().map_or(path, Path::new))
+    }
+
+    /// Read the file at `path`, which the build calls `name`.
+    fn read_file(&mut self, path: &Path, name: &Path) -> Result<()> {
         let text = std::fs::read_to_string(path)?;
-        self.reading.extend(path.file_name().map(|name| name.to_string_lossy().into_owned()));
+        self.reading.push(name.to_string_lossy().into_owned());
         self.build_files.extend(self.reading.last().cloned());
         self.ingest(&text)?;
         self.reading.pop();
@@ -11255,6 +11268,8 @@ impl MakeModel {
             let by_command_line = assigned || of_its_recipes || (is_given_one && !read_above);
             parameter.command_line_only = by_command_line && !parameter.overrides;
             parameter.no_pattern = self.read_before_a_stem.borrow().contains(name);
+            // One made of the names of the files the configuration is read from gives them.
+            parameter.default = build_files::as_plain_names(&parameter.default);
         }
         // A command line gives a variable one value, where a line reads it above the last
         // that assigns it too (`W := $(V)` between `V = 0` and `V = 2`).

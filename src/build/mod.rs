@@ -3281,7 +3281,7 @@ fn import_rule_prerequisites(
 /// the plan's own file: a run that writes nothing may hold a plan that is in none.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
     repo.there(&repo.dir.join(need))
-        || Path::new(need).file_name().is_some_and(|name| name == crate::spec::PLAN_FILE)
+        || crate::spec::is_a_plan_file(Path::new(need))
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
         || image::is_served(need)
