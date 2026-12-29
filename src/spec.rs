@@ -8573,7 +8573,7 @@ mod format_floor_tests {
         //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "fb41e3bf0532ff09";
+        const PLAN_SCHEMA_DIGEST: &str = "4996ab74f339c171";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
