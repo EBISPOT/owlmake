@@ -265,11 +265,6 @@ pub fn absent_prerequisites(
         if is_product(n) {
             continue;
         }
-        // Plugin-JAR targets are deliberately not planned: owlmake implements
-        // those plugin commands natively, so there are no JARs to fetch.
-        if crate::build::image::is_left_out(n) {
-            continue;
-        }
         // A `.PHONY` prerequisite names no file: it declares "this rule is always
         // out of date". UBERON forces a re-fetch of its three mapping sets by
         // giving each one a phony `.FORCE` prerequisite, so reading `.FORCE` as a

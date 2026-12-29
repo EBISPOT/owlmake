@@ -92,11 +92,6 @@ fn only_prints(toks: &[String]) -> bool {
             let forced = |t: &String| t == "--force" || (of("dfiIrRv")(t) && t.contains('f'));
             args.clone().all(|t| t == "--force" || of("dfiIrRv")(t)) && args.any(forced)
         }
-        // A version banner: `odk-info` prints tool versions and has no build
-        // effect. owlmake serves the command word itself, which keeps a repo
-        // that spells it inside another command from being refused.
-        "odk-info" => true,
-        "odk-helper" => args.next().is_some_and(|t| t == "info"),
         _ => false,
     }
 }

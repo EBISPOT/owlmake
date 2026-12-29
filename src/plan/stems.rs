@@ -1117,8 +1117,8 @@ impl PatternMade {
         }
         let mut wanting = Vec::new();
         for need in &self.made[target].1 {
-            // The reference image's plugins and data files are owlmake's own.
-            let served = crate::build::image::is_left_out(need) || crate::build::image::is_served(need);
+            // The data files of the image are owlmake's own.
+            let served = crate::build::image::is_served(need);
             if served || self.provided.contains(need) || self.named.contains(need) || exists(need) {
                 continue;
             }

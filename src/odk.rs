@@ -176,7 +176,7 @@ pub struct OdkRepo {
     /// rule for each is read from that file in place of the built-in one,
     /// before the rules the repository wrote in its `<id>.Makefile`. Empty
     /// for any other repository. See [`OdkRepo::plan_file`].
-    changed_in_generated: FromGenerated,
+    changed_in_generated: Vec<String>,
     /// The variables bound before the rules were built — the ones a plan file
     /// states, and the edit file it names — kept so the same configuration can
     /// be resolved again under another value of a switch (see
@@ -198,7 +198,11 @@ pub struct OdkRepo {
 
 /// What the rules of a repository give ([`OdkRepo::worked_out`]): its plan, with the names
 /// of the files its patterns name still to be read.
-pub struct WorkedOut(crate::plan::Plan);
+pub struct WorkedOut {
+    plan: crate::plan::Plan,
+    /// What there is to say of the lines of the configuration that the plan leaves out.
+    pub left_out: Vec<String>,
+}
 
 /// The standard build a repository's file leans on ([`OdkRepo::plan_file`]).
 struct Underlying {
@@ -366,14 +370,13 @@ fn configuration_under(
         None => makefile::MakeModel::with_flags(dir, seeded, under),
     };
     match own {
-        OwnRules::File(FromGenerated { changed, about_the_file }) => {
+        OwnRules::File(changed) => {
             // The rules the repository changed in its generated build file, as
             // that file states them under this resolution's switches. Where it
             // has no rule for a target here, the target has none either.
             let own = standard.map(|config| format!("{}.Makefile", config.id)).unwrap_or_default();
-            let generated = || makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under);
             if !changed.is_empty() {
-                let generated = generated()?;
+                let generated = makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under)?;
                 for target in changed {
                     match generated.rules.get(target) {
                         Some(rule) => make.rules.insert(target.clone(), rule.clone()),
@@ -387,20 +390,12 @@ fn configuration_under(
                 if own_rules.exists() {
                     make.overlay_file(&own_rules)?;
                 }
-                if make.has_its_own_about_the_file() && dir.join("Makefile").exists() {
-                    // No switch says anything of it, so one reading serves them all.
-                    if about_the_file.get().is_none() {
-                        let _ = about_the_file.set(generated()?.about_the_file());
-                    }
-                    about_the_file.get().into_iter().for_each(|generated| make.complete_from(generated));
-                }
             }
         }
         // A resolved target has no recipe to read — the planner takes its steps as
         // recorded — but the graph still has to know the target and what it needs.
         OwnRules::Stated(spec) => {
             make.phony.extend(spec.phony.iter().cloned());
-            spec.targets.iter().for_each(|t| make.states_its_own(&t.target));
             // The repository's own switches take the values it gives them, as its
             // own assignments did; what the run bound still wins.
             for (name, value) in &spec.gating_flags {
@@ -546,23 +541,13 @@ fn configuration_under(
     Ok(make)
 }
 
-/// What the build file generated for a repository gives the build beside the built-in rules.
-#[derive(Clone, Default)]
-struct FromGenerated {
-    /// The targets whose rules the repository changed in it, or added to it.
-    changed: Vec<String>,
-    /// What it says about itself, read once where the repository has a rule of its own for
-    /// one of the targets it says that by.
-    about_the_file: std::sync::Arc<std::sync::OnceLock<makefile::managed::AboutTheFile>>,
-}
-
 /// Where the rules a repository wrote itself come from.
 #[derive(Clone, Copy)]
 enum OwnRules<'a> {
     /// Its `<id>.Makefile`, after the rules of the targets named here, which
     /// it changed in the build file generated for its configuration or added
     /// to it.
-    File(&'a FromGenerated),
+    File(&'a [String]),
     /// What its `owlmake.yaml` states: its targets and phony names, the values
     /// of its own switches, and which of its targets are intermediates.
     Stated(&'a OwlmakeSpec),
@@ -594,7 +579,6 @@ impl OdkRepo {
     /// rule for each of `changed` read from the repository's generated build
     /// file ([`OdkRepo::changed_in_generated`]).
     fn load_builtin(path: &Path, changed: Vec<String>) -> Result<OdkRepo> {
-        let changed = FromGenerated { changed, about_the_file: Default::default() };
         let dir = resolve_ontology_dir(path)?;
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
@@ -1088,7 +1072,7 @@ impl OdkRepo {
                 if own.builtin.as_ref().is_some_and(|config| config.reasoner != reasoner) {
                     spec.options.insert("reasoner".into(), reasoner.into());
                 }
-                rules.0
+                rules.plan
             }
             None => self.symbolic_plan(&[])?,
         };
@@ -1580,7 +1564,8 @@ impl OdkRepo {
     /// The rules of this repository worked out once, for more than one plan of the
     /// whole of it ([`OdkRepo::plan_from`]).
     pub fn worked_out(&self) -> Result<WorkedOut> {
-        Ok(WorkedOut(self.symbolic_plan(&[])?))
+        let (plan, left_out) = self.symbolic(&[])?;
+        Ok(WorkedOut { plan, left_out })
     }
 
     /// [`OdkRepo::plan_for`] such a run, from `rules`, this repository's.
@@ -1589,19 +1574,26 @@ impl OdkRepo {
         rules: &WorkedOut,
         given: &dyn Fn(&str, &crate::plan::Parameter) -> String,
     ) -> Result<crate::plan::Plan> {
-        resolve(&rules.0, &self.dir, &self.root, given)
+        resolve(&rules.plan, &self.dir, &self.root, given)
     }
 
     /// The plan with a stand-in name wherever a name of a listed pattern would
     /// be ([`crate::plan::listing`]): what a plan file is written from, and
     /// what [`OdkRepo::plan`] reads the tree for.
     pub(crate) fn symbolic_plan(&self, only: &[String]) -> Result<crate::plan::Plan> {
-        let mut plan = match planner::build(&self.to_plan(), only) {
+        Ok(self.symbolic(only)?.0)
+    }
+
+    /// [`OdkRepo::symbolic_plan`], with what there is to say of the lines of the configuration
+    /// that it leaves out.
+    fn symbolic(&self, only: &[String]) -> Result<(crate::plan::Plan, Vec<String>)> {
+        let mut read = self.to_plan();
+        let mut plan = match planner::build(&read, only) {
             // Another half of a conditional may use the names a run fills a list with
             // as no plan can state.
             Err(refused) if !self.make.lists_left().is_empty() => {
-                let without = self.to_plan().leaving_no_list().context("internal: the configuration was not read again")?;
-                planner::build(&without, only).map_err(|_| refused)?
+                read = self.to_plan().leaving_no_list().context("internal: the configuration was not read again")?;
+                planner::build(&read, only).map_err(|_| refused)?
             }
             built => built?,
         };
@@ -1647,7 +1639,7 @@ impl OdkRepo {
                 }
             }
         }
-        Ok(plan)
+        Ok((plan, read.make.left_out()))
     }
 }
 

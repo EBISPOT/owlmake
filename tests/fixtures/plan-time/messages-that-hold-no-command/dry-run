@@ -1,0 +1,12 @@
+exit 0
+plain text, with a comma
+two  blanks  
+for me, v is 3, unset is <>
+files: f.a, and again f.a
+hello from a variable
+one
+two on a line
+it is not set
+slow
+read from: Makefile
+cat f.a > out.txt

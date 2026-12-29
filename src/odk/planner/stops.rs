@@ -281,6 +281,8 @@ fn leave_out(plan: &mut Plan, flag: &str, on: bool) {
     plan.exported_cases.retain(|case| !is_of_one(&case.of));
     plan.transient_target_cases.retain(|case| !is_of_one(&case.of));
     plan.switch_variables.retain(|case| !is_of_one(&case.of));
+    let is_under = |under: &std::collections::BTreeMap<String, String>| under.get(flag).is_some_and(|value| crate::plan::is_on(value) == on);
+    plan.captures.retain(|(_, capture)| !is_under(&capture.under));
     let has_a_rule = |a: &crate::plan::ArtefactPlan| !(a.missing_rule && a.branches.is_empty());
     plan.prerequisites.retain(has_a_rule);
     plan.pattern_targets.retain(has_a_rule);
