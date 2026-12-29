@@ -1605,11 +1605,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // beside a file are for a line that names the first and an input that is a file.
         // Such a line runs as it is written.
         of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
-        // So does a line that names no catalog and has a command open files of several
-        // folders, each of which has its own.
+        // A command that names no catalog and opens files of several folders finds the
+        // imports of each by the one beside that file.
         let files = opts.iter().filter(|(k, _)| matches!(k.as_str(), "--input" | "-i" | "--inputs")).filter_map(|(_, v)| v.first());
         let beside: std::collections::BTreeSet<Option<String>> = files.map(|file| catalog_beside(file)).collect();
-        of_a_process |= ahead.is_none() && own.is_none() && beside.len() > 1;
+        let beside_each = ahead.is_none() && own.is_none() && beside.len() > 1;
         let own_document = opened_by(own.clone(), opens.clone().or_else(|| named(["--inputs", "--inputs"])).as_deref());
         if first_command {
             chain_catalog = own_document.clone();
@@ -1624,6 +1624,9 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             if !first_command && own_document != chain_catalog {
                 let plans_own = || plans_own.clone().unwrap_or_else(|| super::planner::CONVENTIONAL_CATALOG.to_string());
                 *catalog = Some(own_document.clone().unwrap_or_else(plans_own));
+            }
+            if beside_each {
+                *catalog = Some(crate::plan::CATALOG_BESIDE_EACH.to_string());
             }
             catalog_is_read = true;
         }

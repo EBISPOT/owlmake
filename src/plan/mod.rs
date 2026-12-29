@@ -23,6 +23,14 @@ use std::fmt;
 pub use listing::Each;
 pub use shell::RecipeShell;
 pub use step::{Op, Step};
+
+/// The catalog an ontology command reads beside a document it opens, where it is told of
+/// none.
+pub const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+
+/// What a `merge` or an `unmerge` states for its catalog where each file it opens finds
+/// its imports by the one in the folder of that file, and by none where that has none.
+pub const CATALOG_BESIDE_EACH: &str = "{folder}/catalog-v001.xml";
 use step as robot;
 
 /// Whether a recipe's steps leave nothing at `target`: there is at least one

@@ -5921,7 +5921,7 @@ const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 /// Named whether or not the tree holds it, so a catalog added after the plan
 /// was written is read by the next build; a build that finds none there
 /// resolves imports as it does with no catalog.
-pub(super) const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+pub(super) use crate::plan::CONVENTIONAL_CATALOG;
 
 /// The query the ODK runs over the COMMITTED `definitions.owl` to seed the
 /// import when patterns are not regenerated (`PAT=false`).

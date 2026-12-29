@@ -127,6 +127,12 @@ impl<'a> Line<'a> {
                     }
                     launcher = bare;
                 }
+                // A command that opens each file by the catalog beside it is told of none.
+                for c in &mut commands {
+                    while let Some(at) = c.words.windows(2).position(|w| w[0] == "--catalog" && w[1] == super::CATALOG_BESIDE_EACH) {
+                        c.words.drain(at..at + 2);
+                    }
+                }
                 let launcher = launcher.as_str();
                 let program = match &catalog {
                     Some(file) => opening_by(launcher, file),

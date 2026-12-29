@@ -961,9 +961,15 @@ fn mirror_made_of_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 /// puts in place ([`fetch_pin`]).
 fn mirror_rule_makes_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     match rule_pin(repo, imp) {
-        Some(_) => imp.mirror_tests_imports && (repo.mirrors_pinned || repo.imports_pinned),
+        Some(_) => recipe_tests_the_switch_that_is_off(repo, imp),
         None => fetch_pin(repo, imp).is_some(),
     }
+}
+
+/// Whether this run has a switch off that the recipe of the mirror of `imp` tests itself
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`]): its rule stands, and does nothing.
+fn recipe_tests_the_switch_that_is_off(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    imp.mirror_tests_imports && (repo.mirrors_pinned || repo.imports_pinned)
 }
 
 /// Whether this run keeps the mirror of `imp` because it pins the imports
@@ -5888,6 +5894,23 @@ impl OpenedBy {
         let _through = crate::io::imports::read_through(planned_places(&catalog));
         OpenedBy { catalog, _through }
     }
+
+    /// The catalog a step names, for the document it opens at `file`: the file it names, or
+    /// the one beside the document ([`crate::plan::CATALOG_BESIDE_EACH`]), which a folder
+    /// may well be without.
+    fn for_file(repo: &Repo, named: &str, file: Option<&Path>) -> OpenedBy {
+        if named != crate::plan::CATALOG_BESIDE_EACH {
+            return OpenedBy::catalog(repo, named);
+        }
+        let folder = file.and_then(Path::parent).filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(&repo.dir);
+        let path = folder.join(crate::plan::CONVENTIONAL_CATALOG);
+        let catalog = match repo.is_file(&path) {
+            true => read_catalog(folder, &path),
+            false => BTreeMap::new(),
+        };
+        let _through = crate::io::imports::read_through(planned_places(&catalog));
+        OpenedBy { catalog, _through }
+    }
 }
 
 /// The imports closure of the ontology a pipeline works on, read when a step or
@@ -6316,8 +6339,10 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     };
     // Where the mirror's rule is in play, the files it is made from come first,
     // as the prerequisites of any target do: the mirror is then dated against,
-    // and built from, inputs that are themselves up to date.
-    if held.is_some() && pin.is_none() {
+    // and built from, inputs that are themselves up to date. A rule whose recipe
+    // tests the switches is in play under either value of them: with one off the
+    // recipe does nothing, and what the rule needs is made all the same.
+    if held.is_some() && (pin.is_none() || recipe_tests_the_switch_that_is_off(repo, imp)) {
         update_mirror_inputs(repo, imp)?;
     }
     // A mirror the run takes as new is newer than what it is made from, and is left
@@ -8891,7 +8916,8 @@ fn run_op(
         } => {
             // What the merge opens itself is read by the catalog it names, from where
             // the model's own imports have been read by the pipeline's.
-            let by_its_own = || own_catalog.as_deref().map(|file| OpenedBy::catalog(repo, file));
+            let by_its_own =
+                |(path, _): &(Option<PathBuf>, &String)| own_catalog.as_deref().map(|named| OpenedBy::for_file(repo, named, path.as_deref()));
             let opts = crate::cmd::merge::MergeOptions::of(
                 *include_annotations,
                 *collapse_import_closure != Some(false),
@@ -8938,6 +8964,7 @@ fn run_op(
             // resolves `$<` through `resolve_input` (which may hand back a file of
             // the output directory) and this op through `step_input`, so the
             // two spellings of one file need not match.
+            let mut opened_first: Option<OpenedBy> = None;
             let opened = match model.read_from.take() {
                 // With no ontology to merge into, the first input is the one the
                 // others are merged into.
@@ -8945,7 +8972,8 @@ fn run_op(
                     let Some(first) = sources.first() else {
                         bail!("MISSING INPUT ERROR at least one --input is required")
                     };
-                    model = read(first, catalog)?;
+                    opened_first = by_its_own(first);
+                    model = read(first, opened_first.as_ref().map_or(catalog, |by| &by.catalog))?;
                     Some(0)
                 }
                 Some(crate::model::ReadFrom::File(from)) => from.canonicalize().ok().and_then(|from| {
@@ -8959,6 +8987,7 @@ fn run_op(
             if let Some(opened) = opened {
                 sources.remove(opened);
             }
+            let catalog = opened_first.as_ref().map_or(catalog, |by| &by.catalog);
             // The files `doc` imports, at every depth, each with the IRI that names it.
             let closure_of = |doc: &crate::model::Model, catalog: &BTreeMap<String, PathBuf>| {
                 import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
@@ -9008,9 +9037,9 @@ fn run_op(
                 let named = |m: &crate::model::Model| (m.syntax, model_ontology_id(m).0.is_none());
                 model.opened.read_imports(imports.iter().map(named));
                 crate::cmd::merge::merge_imports(&mut model, &mut held, imports);
-                let own = by_its_own();
-                let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
+                    let own = by_its_own(source);
+                    let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                     let other = read(source, catalog)?;
                     let files = closure_of(&other, catalog)?;
                     let mut closure = vec![other];
@@ -9046,9 +9075,9 @@ fn run_op(
                 }
                 let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
-                let own = by_its_own();
-                let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
+                    let own = by_its_own(source);
+                    let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                     let doc = read(source, catalog)?;
                     let imports = read_closure(&doc, catalog)?;
                     rest.push(crate::cmd::merge::Input::new(doc, imports, true));
@@ -9063,19 +9092,24 @@ fn run_op(
             merged.mark_root_changed();
             merged
         }
-        Op::Unmerge { catalog: Some(own), second_input, matching } => {
-            let by = OpenedBy::catalog(repo, own);
-            let op = Op::Unmerge { second_input: second_input.clone(), matching: matching.clone(), catalog: None };
+        Op::Unmerge { catalog: Some(own), second_input: Some(input), matching: None } => {
+            let file = step_input(repo, input, "unmerge input")?;
+            let by = OpenedBy::for_file(repo, own, file.as_deref());
+            let op = Op::Unmerge { second_input: Some(input.clone()), matching: None, catalog: None };
             run_op(repo, &op, model, &by.catalog, work, closure, pipeline_input)?
         }
-        Op::Unmerge { matching: Some(pattern), .. } => {
+        Op::Unmerge { matching: Some(pattern), catalog: own, .. } => {
             // The files a pattern names are the ones there are now.
             let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
             if model.unopened {
                 let Some(first) = files.next() else { bail!("MISSING INPUT ERROR at least one --input is required") };
                 model = crate::io::load(&first)?;
             }
-            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, crate::io::load(&file)?))?
+            files.try_fold(model, |model, file| {
+                let by = own.as_deref().map(|named| OpenedBy::for_file(repo, named, Some(&file)));
+                let catalog = by.as_ref().map_or(catalog, |by| &by.catalog);
+                unmerge_model(repo, catalog, model, crate::io::load(&file)?)
+            })?
         }
         Op::Unmerge { second_input, matching: None, .. } => {
             match second_input.as_deref() {

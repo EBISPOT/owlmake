@@ -1,0 +1,9 @@
+Makefile
+a.rq
+a.rq.template
+a.txt
+b.txt
+edit.txt
+mirror/a.owl
+mirror/b.owl
+out.txt
