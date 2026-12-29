@@ -175,7 +175,7 @@ pub struct OdkRepo {
     /// rule for each is read from that file in place of the built-in one,
     /// before the rules the repository wrote in its `<id>.Makefile`. Empty
     /// for any other repository. See [`OdkRepo::plan_file`].
-    pub changed_in_generated: Vec<String>,
+    changed_in_generated: FromGenerated,
     /// The variables bound before the rules were built — the ones a plan file
     /// states, and the edit file it names — kept so the same configuration can
     /// be resolved again under another value of a switch (see
@@ -273,6 +273,7 @@ fn parse_configuration_under(
     make.join_pattern_rules();
     make.state_additions(under.first);
     make.bind_release_version();
+    make.hold_what_defaults_say();
     Ok(make)
 }
 
@@ -346,13 +347,14 @@ fn configuration_under(
         None => makefile::MakeModel::with_flags(dir, seeded, under),
     };
     match own {
-        OwnRules::File(changed) => {
+        OwnRules::File(FromGenerated { changed, about_the_file }) => {
             // The rules the repository changed in its generated build file, as
             // that file states them under this resolution's switches. Where it
             // has no rule for a target here, the target has none either.
+            let own = standard.map(|config| format!("{}.Makefile", config.id)).unwrap_or_default();
+            let generated = || makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under);
             if !changed.is_empty() {
-                let own = standard.map(|config| format!("{}.Makefile", config.id)).unwrap_or_default();
-                let generated = makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under)?;
+                let generated = generated()?;
                 for target in changed {
                     match generated.rules.get(target) {
                         Some(rule) => make.rules.insert(target.clone(), rule.clone()),
@@ -360,11 +362,18 @@ fn configuration_under(
                     };
                 }
             }
-            if let Some(config) = standard {
-                let own_rules = dir.join(format!("{}.Makefile", config.id));
+            if standard.is_some() {
+                let own_rules = dir.join(&own);
                 make.defined_again.clear();
                 if own_rules.exists() {
                     make.overlay_file(&own_rules)?;
+                }
+                if make.has_its_own_about_the_file() && dir.join("Makefile").exists() {
+                    // No switch says anything of it, so one reading serves them all.
+                    if about_the_file.get().is_none() {
+                        let _ = about_the_file.set(generated()?.about_the_file());
+                    }
+                    about_the_file.get().into_iter().for_each(|generated| make.complete_from(generated));
                 }
             }
         }
@@ -372,6 +381,7 @@ fn configuration_under(
         // recorded — but the graph still has to know the target and what it needs.
         OwnRules::Stated(spec) => {
             make.phony.extend(spec.phony.iter().cloned());
+            spec.targets.iter().for_each(|t| make.states_its_own(&t.target));
             // The repository's own switches take the values it gives them, as its
             // own assignments did; what the run bound still wins.
             for (name, value) in &spec.gating_flags {
@@ -506,7 +516,18 @@ fn configuration_under(
     make.join_pattern_rules();
     make.state_additions(under.first);
     make.bind_release_version();
+    make.hold_what_defaults_say();
     Ok(make)
+}
+
+/// What the build file generated for a repository gives the build beside the built-in rules.
+#[derive(Clone, Default)]
+struct FromGenerated {
+    /// The targets whose rules the repository changed in it, or added to it.
+    changed: Vec<String>,
+    /// What it says about itself, read once where the repository has a rule of its own for
+    /// one of the targets it says that by.
+    about_the_file: std::sync::Arc<std::sync::OnceLock<makefile::managed::AboutTheFile>>,
 }
 
 /// Where the rules a repository wrote itself come from.
@@ -515,7 +536,7 @@ enum OwnRules<'a> {
     /// Its `<id>.Makefile`, after the rules of the targets named here, which
     /// it changed in the build file generated for its configuration or added
     /// to it.
-    File(&'a [String]),
+    File(&'a FromGenerated),
     /// What its `owlmake.yaml` states: its targets and phony names, the values
     /// of its own switches, and which of its targets are intermediates.
     Stated(&'a OwlmakeSpec),
@@ -547,6 +568,7 @@ impl OdkRepo {
     /// rule for each of `changed` read from the repository's generated build
     /// file ([`OdkRepo::changed_in_generated`]).
     fn load_builtin(path: &Path, changed: Vec<String>) -> Result<OdkRepo> {
+        let changed = FromGenerated { changed, about_the_file: Default::default() };
         let dir = resolve_ontology_dir(path)?;
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
@@ -659,7 +681,7 @@ impl OdkRepo {
                     one_half: false,
                     spec: None,
                     builtin: None,
-                    changed_in_generated: Vec::new(),
+                    changed_in_generated: Default::default(),
                 });
             }
             // No edit file either: a non-ODK repo that just ships its ontology as
@@ -700,7 +722,7 @@ impl OdkRepo {
                     one_half: false,
                     spec: None,
                     builtin: None,
-                    changed_in_generated: Vec::new(),
+                    changed_in_generated: Default::default(),
                 });
             }
             bail!(
@@ -770,7 +792,7 @@ impl OdkRepo {
             one_half: false,
             spec: None,
             builtin: None,
-            changed_in_generated: Vec::new(),
+            changed_in_generated: Default::default(),
         };
         // A switch left to the run is one of the engines' where the build has any.
         if repo.make.tests_a_switch_of_the_run() && planner::makes_with_an_engine(&repo) {
@@ -883,7 +905,7 @@ impl OdkRepo {
             one_half: false,
             spec: Some(spec),
             builtin: config,
-            changed_in_generated: Vec::new(),
+            changed_in_generated: Default::default(),
         })
     }
 
@@ -1607,16 +1629,20 @@ fn resolve(
     let mut as_a_file_states_it = document.clone();
     listing::state(&mut as_a_file_states_it)?;
     refuse_patterns_outside(&as_a_file_states_it, dir, root)?;
-    listing::give(&mut document, Some(dir), &|name| {
-        let parameter = symbolic.parameters.get(name).with_context(|| {
-            format!("the plan takes the names `{name}` gives, and declares no parameter of that name")
+    let name_every_path = |document: &mut serde_json::Value| -> Result<()> {
+        listing::give(document, Some(dir), &|name| {
+            let parameter = symbolic.parameters.get(name).with_context(|| {
+                format!("the plan takes the names `{name}` gives, and declares no parameter of that name")
+            })?;
+            Ok(given(name, parameter))
         })?;
-        Ok(given(name, parameter))
-    })?;
-    listing::expand(&mut document, Some(dir))?;
-    listing::holds_none(&document)?;
+        listing::expand(document, Some(dir))?;
+        listing::holds_none(document)
+    };
+    name_every_path(&mut document)?;
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
     let mut plan = spec.into_plan(dir);
+    keep_what_a_pattern_names(symbolic, &mut plan, &name_every_path)?;
     for targets in [&mut plan.artefacts, &mut plan.prerequisites] {
         one_of_each(targets);
         planner::by_name(targets);
@@ -1631,6 +1657,55 @@ fn one_of_each(targets: &mut Vec<crate::plan::ArtefactPlan>) {
     targets.retain(|target| {
         serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(target)).map_or(true, |text| said.insert(text))
     });
+}
+
+/// Have `plan`, what `symbolic` comes to, keep each file that `symbolic` states by its own
+/// name and by a pattern (`.SECONDARY: $(wildcard *.x)`, or such names among prerequisites)
+/// where it keeps the file by either. `name_every_path` puts names in the place of patterns.
+fn keep_what_a_pattern_names(
+    symbolic: &crate::plan::Plan,
+    plan: &mut crate::plan::Plan,
+    name_every_path: &dyn Fn(&mut serde_json::Value) -> Result<()>,
+) -> Result<()> {
+    use crate::plan::listing::{holds_stand_in, of_any_reading};
+    let stated = || symbolic.artefacts.iter().chain(&symbolic.prerequisites);
+    let removed: std::collections::HashSet<String> = symbolic.transient_targets.iter().map(|t| of_any_reading(t)).collect();
+    // Each file stated by its own name, and whether it is on the way to a target for no
+    // line naming it. One removed that is not is one a line says is (`.INTERMEDIATE: f.x`).
+    let by_name: std::collections::HashMap<&str, bool> =
+        stated().filter(|a| !holds_stand_in(&a.target)).map(|a| (a.target.as_str(), a.intermediate)).collect();
+    let by_a_pattern: Vec<&crate::plan::ArtefactPlan> = stated().filter(|a| holds_stand_in(&a.target)).collect();
+    if by_a_pattern.is_empty() || by_name.is_empty() || removed.is_empty() {
+        return Ok(());
+    }
+    let mut names: serde_json::Value =
+        by_a_pattern.iter().enumerate().map(|(of, a)| serde_json::json!({ "name": a.target, "of": of })).collect();
+    name_every_path(&mut names)?;
+    for named in names.as_array().into_iter().flatten() {
+        let (Some(name), Some(of)) = (named["name"].as_str(), named["of"].as_u64()) else { continue };
+        let by_pattern = by_a_pattern[of as usize];
+        let Some(on_the_way) = by_name.get(name) else { continue };
+        if !removed.contains(name) {
+            plan.transient_targets.retain(|target| target != name);
+            continue;
+        }
+        // Where a line says it is on the way, naming it among prerequisites does not keep it.
+        let is_kept = !removed.contains(&of_any_reading(&by_pattern.target))
+            && (*on_the_way || by_pattern.intermediate || symbolic.precious.contains(&of_any_reading(&by_pattern.target)));
+        if !is_kept {
+            continue;
+        }
+        plan.transient_targets.retain(|target| target != name);
+        // Whether it is one that a target is left as it is without is for the line that
+        // names it to say, where that line stands under every value of the switches.
+        let is_switched = symbolic.refresh_groups.iter().any(|group| group.targets.contains(&by_pattern.target))
+            || by_pattern.branches.iter().any(|branch| branch.intermediate != by_pattern.intermediate);
+        if !is_switched {
+            let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites);
+            targets.filter(|a| a.target == name).for_each(|a| a.intermediate = by_pattern.intermediate);
+        }
+    }
+    Ok(())
 }
 
 /// Refuse a pattern that reads outside the repository: the plan would be made

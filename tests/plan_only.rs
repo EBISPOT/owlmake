@@ -6381,7 +6381,7 @@ fn what_a_pattern_target_is_made_with_is_a_pattern_target() {
     write(&file, &text.replace(said, "made_with: [f.h]"));
     let out = om(&["x"]);
     let told = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(!out.status.success() && told.contains("target `{stem}.g` has `f.h` for one of the pattern targets"), "{told}");
+    assert!(!out.status.success() && told.contains("target `{stem}.g` is a pattern target and has `f.h`, a target of one name"), "{told}");
     write(&file, &text);
     let out = om(&["x"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
