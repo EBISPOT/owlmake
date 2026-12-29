@@ -1,0 +1,18 @@
+exit 0
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+cat upstream.ofn > tmp/mirror-d.owl
+echo fetched d >> runs.txt
+cp tmp/mirror-d.owl mirror/d.owl
+echo made mirror/d.owl >> runs.txt
+cat mirror/d.owl > imports/d_import.owl
+echo made imports/d_import.owl >> runs.txt
+cat mirror/s.owl > imports/s_import.owl
+echo made imports/s_import.owl >> runs.txt
+make mirror/c.owl mirror/s.owl
+make -B mirror/c.owl
+echo "no mirror is made for c" && exit 1
+echo "# made again" >> runs.txt
+make -B mirror/s.owl
+sh get.sh s
+cat imports/c_import.owl imports/d_import.owl imports/s_import.owl runs.txt > out.txt

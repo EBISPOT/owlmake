@@ -1,0 +1,7 @@
+exit 0
+echo "one run for f" >> runs.txt
+sleep 0.2
+echo g > f.g; echo h > f.h; echo k > f.k
+echo one > f.one
+echo "one run for two" >> runs.txt
+cat f.g f.h f.k f.one runs.txt > out.txt

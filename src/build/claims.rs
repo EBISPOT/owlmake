@@ -74,6 +74,48 @@ pub struct Claims {
     /// Each file on the way to another that was not there when the run looked at it, and that
     /// it has not come to yet ([`OnTheWay`]).
     not_there: Mutex<HashSet<String>>,
+    /// What became of each target that one run of a recipe makes with others, once that is
+    /// run for one of them.
+    at_once: Mutex<HashMap<String, AtOnce>>,
+    ran: Condvar,
+}
+
+/// What became of a target that one run of a recipe makes with others.
+#[derive(Clone, PartialEq)]
+enum AtOnce {
+    /// The recipe runs for one of them.
+    Running,
+    /// It has run, and gone to its end or not.
+    Ran(ForAnother),
+}
+
+/// What came of the one run of a recipe that makes several targets: an error names the
+/// target it ran for, where it did not go to its end.
+pub(crate) type ForAnother = Result<(), String>;
+
+/// A run of a recipe that makes several targets, which settles them all once it is dropped.
+pub(crate) struct RunForAll<'c> {
+    claims: &'c Claims,
+    /// The one it runs for first.
+    targets: Vec<String>,
+    succeeded: bool,
+}
+
+impl RunForAll<'_> {
+    /// Record that the recipe went to its end.
+    pub(crate) fn succeed(&mut self) {
+        self.succeeded = true;
+    }
+}
+
+impl Drop for RunForAll<'_> {
+    fn drop(&mut self) {
+        let mut at_once = self.claims.at_once.lock().unwrap();
+        let ran = if self.succeeded { Ok(()) } else { Err(self.targets[0].clone()) };
+        at_once.extend(self.targets.iter().map(|target| (target.clone(), AtOnce::Ran(ran.clone()))));
+        drop(at_once);
+        self.claims.ran.notify_all();
+    }
 }
 
 /// What a recipe of the run gave a variable
@@ -90,6 +132,32 @@ pub(crate) struct Given {
 }
 
 impl Claims {
+    /// What came of the recipe that makes `target` with others, where it has run for one of
+    /// them; `None` where it has not. One that is running is waited for.
+    pub(crate) fn ran_for_another(&self, target: &str) -> Option<ForAnother> {
+        let running = |at_once: &mut HashMap<String, AtOnce>| at_once.get(target) == Some(&AtOnce::Running);
+        let at_once = self.ran.wait_while(self.at_once.lock().unwrap(), running).unwrap();
+        match at_once.get(target) {
+            Some(AtOnce::Ran(ran)) => Some(ran.clone()),
+            _ => None,
+        }
+    }
+
+    /// Begin the one run of a recipe that makes all of `targets`, for the first of them.
+    /// Where it has run already, what came of it; one that is running is waited for.
+    pub(crate) fn run_for_all(&self, targets: Vec<String>) -> Result<RunForAll<'_>, ForAnother> {
+        let running = |at_once: &mut HashMap<String, AtOnce>| targets.iter().any(|t| at_once.get(t) == Some(&AtOnce::Running));
+        let mut at_once = self.ran.wait_while(self.at_once.lock().unwrap(), running).unwrap();
+        for target in &targets {
+            if let Some(AtOnce::Ran(ran)) = at_once.get(target) {
+                return Err(ran.clone());
+            }
+        }
+        at_once.extend(targets.iter().map(|target| (target.clone(), AtOnce::Running)));
+        drop(at_once);
+        Ok(RunForAll { claims: self, targets, succeeded: false })
+    }
+
     /// Record that `target` was made at `made`, before any of its several rules is run.
     pub(crate) fn begin_its_rules(&self, target: &str, made: Option<SystemTime>) {
         self.before_its_rules.lock().unwrap().insert(target.to_string(), made);
@@ -118,7 +186,7 @@ impl Claims {
     }
 
     /// Whether the file of `target`, one the build does not keep, was there when the turn
-    /// of the target came, or of the one whose steps write it.
+    /// of the target came, or of another that one run of a recipe makes with it.
     pub(crate) fn found(&self, target: &str) -> bool {
         self.state.lock().unwrap().found.iter().any(|(name, there)| *there && same_path(name, target))
     }
@@ -356,11 +424,12 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
         let Some(holder) = state.holder(key, &dir_rel) else {
             state.held.push((key.to_string(), me));
             for name in not_kept(repo, key) {
-                let there = || match repo.claims.before_its_rules(name) {
+                let there = || match repo.claims.before_its_rules(&name) {
                     Some(made) => made.is_some(),
-                    None => repo.there(&repo.dir.join(name)),
+                    None => repo.there(&repo.dir.join(&name)),
                 };
-                state.found.entry(name.to_string()).or_insert_with(there);
+                let there = there();
+                state.found.entry(name).or_insert(there);
             }
             return Claimed::Held(Claim { repo, key: key.to_string(), succeeded: false });
         };
@@ -373,17 +442,15 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
     }
 }
 
-/// Those the build does not keep of `target` and the targets its steps write beside it.
-fn not_kept<'a>(repo: &'a Repo, target: &'a str) -> Vec<&'a str> {
+/// Those the build does not keep of `target` and the targets one run of its recipe makes
+/// with it.
+fn not_kept(repo: &Repo, target: &str) -> Vec<String> {
     let transient = &repo.plan.transient_targets;
     if transient.is_empty() {
         return Vec::new();
     }
-    let beside = repo.plan.prerequisites.iter().filter(|a| a.made_by.as_deref() == Some(target));
-    std::iter::once(target)
-        .chain(beside.map(|a| a.target.as_str()))
-        .filter(|name| transient.iter().any(|t| same_path(t, name)))
-        .collect()
+    let with_it = repo.made_at_once_with(target).unwrap_or_default();
+    std::iter::once(target.to_string()).chain(with_it).filter(|name| transient.iter().any(|t| same_path(t, name))).collect()
 }
 
 /// `key`, where it is being built by a builder that waits for this one.

@@ -1,0 +1,6 @@
+exit 0
+echo "a.one [own][$V]" > a.one
+echo "b.two [own][$V]" > b.two
+echo "c.three [own][$V]" > c.three
+echo "d.one [pattern][$V]" > d.one
+cat a.one b.two c.three d.one > out.txt

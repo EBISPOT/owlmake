@@ -6,7 +6,7 @@
 #
 # It writes robot/<case> in tests/fixtures/diff-in-a-chain: a Markdown report for each
 # command over edit.ofn, which imports part.ofn, and a plain one for each over an ontology
-# with no IRI. Needs docker, for the ROBOT 1.9.11 of the ODK image.
+# with no IRI, unnamed.ofn, and importing.ofn, which imports part.ofn too. Needs docker, for the ROBOT 1.9.11 of the ODK image.
 #
 # tests/recipe.rs holds owlmake to them, as commands and as a build's steps.
 set -euo pipefail
@@ -52,4 +52,16 @@ plain unnamed-update query -i unnamed.ofn --update update.ru
 plain unnamed-template template --template terms.tsv
 plain unnamed-template-input template -i unnamed.ofn --template terms.tsv
 robot merge -i edit.ofn diff --right unnamed.ofn -o robot/unnamed-right.txt
+# One without an IRI that imports part.ofn: its import is counted among what was read, and
+# so are the ontologies a command makes for itself or reads.
+of() { local case=$1 input=$2; shift 2; plain "$case" "${@/INPUT/$input}" filter --term http://example.org/A; }
+of importing-filter importing.ofn filter -i INPUT --term http://example.org/A
+of importing-reason importing.ofn reason -i INPUT
+of importing-reduce importing.ofn reduce -i INPUT
+of importing-reduce-named importing.ofn reduce -i INPUT --named-classes-only true
+of importing-unmerge importing.ofn unmerge -i INPUT -i right.ofn -i unnamed.ofn
+of importing-merge importing.ofn merge -i INPUT -i edit.ofn
+of importing-update importing.ofn query -i INPUT --update update.ru
+plain importing-template template -i importing.ofn --template terms.tsv
+plain importing-merge-before template -i importing.ofn --merge-before --template terms.tsv
 IN_IMAGE

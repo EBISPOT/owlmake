@@ -42,17 +42,27 @@ pub struct Args {
     /// File(s) listing macro properties to NOT expand.
     #[arg(short = 'N', long = "no-expand-term-file", value_name = "FILE")]
     pub no_expand_term_file: Vec<PathBuf>,
-    /// If true, output ontology will only contain the expansions.
-    /// `<bool>`.
-    #[arg(short = 'c', long, num_args = 1, default_missing_value = "true")]
+    /// If true, output ontology will only contain the expansions (`true` in
+    /// any case; any other value is false).
+    #[arg(short = 'c', long, num_args = 1, default_missing_value = "true", value_parser = parse_on)]
     pub create_new_ontology: Option<bool>,
     /// If true, annotate each expansion axiom with `dct:source <expansion
-    /// property>`. `<bool>`.
-    #[arg(short = 'a', long, num_args = 1, default_missing_value = "true")]
+    /// property>` (`true` in any case; any other value is false).
+    #[arg(short = 'a', long, num_args = 1, default_missing_value = "true", value_parser = parse_on)]
     pub annotate_expansion_axioms: Option<bool>,
 
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
+}
+
+/// Whether a switch's value turns it on: `true` in any case, and nothing else.
+pub(crate) fn is_on(value: &str) -> bool {
+    value.eq_ignore_ascii_case("true")
+}
+
+/// [`is_on`] as an argument parser: such a switch takes any value.
+fn parse_on(value: &str) -> Result<bool, std::convert::Infallible> {
+    Ok(is_on(value))
 }
 
 pub fn run(args: Args) -> anyhow::Result<()> {

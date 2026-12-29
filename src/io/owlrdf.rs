@@ -2239,27 +2239,15 @@ fn write_root_blocks<W: Write>(
     Ok(())
 }
 
-/// What `bodies`, each of some statements about one subject, state together: an edge to a
-/// named thing once, those edges first and in the order of the IRIs.
+/// What `bodies`, each of some statements about one subject, state together, in order: an
+/// edge to a thing that has a name, an IRI or a node's, once.
 fn stated_once(bodies: &[&str]) -> String {
     if let [body] = bodies {
         return body.to_string();
     }
-    let mut edges: Vec<&str> = Vec::new();
-    let mut others = String::new();
-    for statement in bodies.iter().flat_map(|body| statements(body)) {
-        if !statement.contains(" rdf:resource=\"") || statement.lines().count() > 1 {
-            others.push_str(statement);
-        } else if !edges.contains(&statement) {
-            edges.push(statement);
-        }
-    }
-    let predicate = |edge: &str| edge.split_once(" rdf:resource=").map(|(predicate, _)| predicate.to_string());
-    if edges.iter().all(|edge| predicate(edge) == predicate(edges[0])) {
-        let object = |edge: &str| between(edge, " rdf:resource=\"", "\"").map(|iri| iri.to_string()).unwrap_or_default();
-        edges.sort_by(|a, b| iri_key(&object(a)).cmp(&iri_key(&object(b))));
-    }
-    edges.concat() + &others
+    let mut stated = HashSet::new();
+    let statements = bodies.iter().flat_map(|body| statements(body));
+    statements.filter(|statement| statement.lines().count() > 1 || stated.insert(*statement)).collect()
 }
 
 fn write_entity<W: Write>(w: &mut W, graph: &str, elem: &str, iri: &str, body: &str, after: &str) -> Result<()> {
@@ -4775,7 +4763,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // The object is `None` for an ANONYMOUS individual, written inline as an empty
     // `<rdf:Description/>`; a named one sorts ahead of it, because a named
     // individual ranks before an anonymous one and that rank is compared first.
-    let mut ind_identity: BTreeMap<String, Vec<(&'static str, Option<String>)>> = BTreeMap::new();
+    let mut ind_identity: BTreeMap<String, Vec<(usize, &'static str, Option<String>)>> = BTreeMap::new();
     /// Property assertions on a named individual: `(property, value, literal)`.
     /// The third field is `None` for an object assertion — whose value is an IRI
     /// and renders as `rdf:resource` — and for a data assertion carries the
@@ -4936,10 +4924,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // Anonymous individuals are written from the model.
     let anon_model = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
     let individual_roots = individual_roots(model, &genid_pass);
-    // The statements of root blocks that an axiom about an anonymous
-    // individual makes, by the position the numbering pass reached the axiom
-    // at: a block holds its statements in the order its graph makes them.
-    let reached_at: HashMap<u64, usize> = genid_pass.anon_order.iter().enumerate().map(|(i, k)| (*k, i)).collect();
+    // The statements of root blocks that an axiom about individuals makes, by the
+    // position the numbering pass reached the axiom at: a block holds its statements
+    // in the order its graph makes them.
+    let reached_at = &genid_pass.places;
     let mut reached_roots: Vec<(usize, u64, String, String, String)> = Vec::new();
     if anon_model {
         // The placeholders the statements are built with need the nodes first.
@@ -5254,9 +5242,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             }
                         }
                         let identity = crate::io::genid::axiom_identity(ac);
+                        let at = reached_at.get(&identity).copied().unwrap_or(usize::MAX);
                         match genid_pass.anon_home.get(&identity).filter(|g| *g != subject) {
                             Some(home) if individual_roots.contains(&(home.clone(), subject.clone())) => {
-                                let at = reached_at.get(&identity).copied().unwrap_or(usize::MAX);
                                 let body = members[1].as_ref().map(|o| identity_edge("owl:differentFrom", o));
                                 reached_roots.push((at, identity, home.clone(), subject.clone(), body.unwrap_or_default()));
                             }
@@ -5264,7 +5252,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             _ => ind_identity
                                 .entry(subject.clone())
                                 .or_default()
-                                .push(("owl:differentFrom", members[1].clone())),
+                                .push((at, "owl:differentFrom", members[1].clone())),
                         }
                     }
                     (2, _) => left_out.push(ac),
@@ -5316,7 +5304,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         let Some(m) = named(m) else { continue };
                         let next = members.get(i + 1).cloned().flatten();
                         if m == home || (!entity_graph && !annotated(ac)) {
-                            ind_identity.entry(m).or_default().push(("owl:sameAs", next));
+                            ind_identity.entry(m).or_default().push((at, "owl:sameAs", next));
                         } else if entity_graph {
                             let body = next.map(|n| identity_edge("owl:sameAs", &n)).unwrap_or_default();
                             reached_roots.push((at, identity, home.clone(), m, body));
@@ -5342,10 +5330,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     // blocks that follow it.
                     if let Some(subject) = members.first().and_then(|m| m.clone()) {
                         if let Some(pair) = members.windows(2).next() {
-                            ind_identity
-                                .entry(subject.clone())
-                                .or_default()
-                                .push(("owl:sameAs", pair[1].clone()));
+                            let at = reached_at.get(&crate::io::genid::axiom_identity(ac));
+                            ind_identity.entry(subject.clone()).or_default().push((
+                                at.copied().unwrap_or(usize::MAX),
+                                "owl:sameAs",
+                                pair[1].clone(),
+                            ));
                         }
                         for (i, m) in members.iter().enumerate().skip(1) {
                             let Some(m) = m else { continue };
@@ -6224,8 +6214,13 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if chain_ids.insert(&ac.component, Vec::new()).is_some() {
                     chain.place_reifs(&host, 1, &prefixes, &mut chain_roots);
                 } else {
-                    ind_identity.entry(host.clone()).or_default().push(("owl:sameAs", Some(named[1].clone())));
-                    chain.place(&host, 1, &prefixes, &mut root_blocks, &mut chain_roots, &mut chain_defs);
+                    let identity = crate::io::genid::axiom_identity(ac);
+                    let at = reached_at.get(&identity).copied().unwrap_or(usize::MAX);
+                    ind_identity.entry(host.clone()).or_default().push((at, "owl:sameAs", Some(named[1].clone())));
+                    let mut members = RootBlocks::new();
+                    chain.place(&host, 1, &prefixes, &mut members, &mut chain_roots, &mut chain_defs);
+                    let members = members.into_values().flatten();
+                    reached_roots.extend(members.map(|((_, member), body)| (at, identity, host.clone(), member, body)));
                 }
             }
             Component::EquivalentDataProperties(e) => {
@@ -6407,13 +6402,30 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let also_typed = |kind: Option<Kind>, iri: &str| -> Vec<(String, usize)> {
         also_typed.get(&(kind.map(type_iri), iri)).into_iter().flatten().map(|(t, at)| (t.to_string(), *at)).collect()
     };
+    // The individuals whose own graph has no type of theirs: every axiom of it names an
+    // anonymous individual and is in the graph that reached that one first, which types
+    // them there.
+    let stated_elsewhere: HashSet<String> = {
+        let (mut here, mut elsewhere) = (HashSet::new(), HashSet::new());
+        for ac in model.ont.iter().filter(|_| anon_model) {
+            if crate::io::genid::owner_kind(&ac.component) != Some(crate::io::rdf_graph::Kind::NamedIndividual) {
+                continue;
+            }
+            let Some(iri) = crate::io::genid::owner_iri(&ac.component) else { continue };
+            let home = genid_pass.anon_home.get(&crate::io::genid::axiom_identity(ac));
+            if home.is_some_and(|home| *home != iri) { &mut elsewhere } else { &mut here }.insert(iri);
+        }
+        elsewhere.retain(|iri| !here.contains(iri));
+        elsewhere
+    };
     // The types an entity's block states: its kind where the ontology declares it or
     // has to state its type itself, then the other kinds it types it as. An entity that
     // is built in, or that an ontology it imports has, has no type of its own there:
     // EFO's edit file holds axioms about classes of CHEBI, GO and MONDO that its
     // imports declare, and RO's the axioms of properties that its components do.
     let own_type = |kind: Kind, iri: &str| {
-        let stated = declared_entities.contains(&(kind, iri.to_string())) || states_type(kind, iri);
+        let stated = declared_entities.contains(&(kind, iri.to_string()))
+            || states_type(kind, iri) && !(kind == Kind::NamedIndividual && stated_elsewhere.contains(iri));
         stated.then(|| type_iri(kind).to_string())
     };
     let entity_block = |kind: Kind, iri: &str, body: &str| {
@@ -7426,16 +7438,16 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             if let Some(edges) = ind_identity.get(iri) {
                 let mut edges = edges.clone();
                 // `owl:sameAs` ranks ahead of `owl:differentFrom` among a
-                // subject's statements.
-                let rank = |p: &str| u8::from(p != "owl:sameAs");
-                edges.sort_by(|a, b| {
-                    rank(a.0).cmp(&rank(b.0)).then_with(|| identity_key(&a.1).cmp(&identity_key(&b.1)))
+                // subject's statements, and those of one predicate are in the
+                // order the graph makes them.
+                edges.sort_by(|(a, p, x), (b, q, y)| {
+                    let place = |p: &str, at: usize| (p != "owl:sameAs", at);
+                    place(p, *a).cmp(&place(q, *b)).then_with(|| identity_key(x).cmp(&identity_key(y)))
                 });
-                // Two axioms stating one edge of named members state it once;
-                // each unnamed member is a node of its own.
+                // Two axioms that state one edge state it once.
                 let mut stated = HashSet::new();
-                edges.retain(|(p, o)| o.is_none() || stated.insert((*p, o.clone())));
-                for (pred, obj) in edges {
+                edges.retain(|(_, p, o)| o.is_none() || stated.insert((*p, o.clone())));
+                for (_, pred, obj) in edges {
                     match obj {
                         Some(o) if o.starts_with(ANON_SLOT) => {
                             body.push_str(&anon_slot(pred, &o[ANON_SLOT.len_utf8()..], "        "))

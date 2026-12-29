@@ -1,0 +1,23 @@
+Prefix(:=<http://example.org/default/>)
+Prefix(_n:=<http://example.org/underscore/>)
+Prefix(n.:=<http://example.org/dot/>)
+Prefix(-n:=<http://example.org/hyphen/>)
+Prefix(a+b:=<http://example.org/plus/>)
+Prefix(a#b:=<http://example.org/hash/>)
+Prefix( %n: = <http://example.org/percent/> )
+Prefix(n_:=<http://example.org/ends-in-underscore/>)
+Prefix(é:=<http://example.org/letter/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+# A comment names no prefix, _n:A and a+b:A, and its "quote opens no string.
+Ontology(<http://example.org/names>
+Declaration(Class(_n:A))
+Declaration(Class(n.:A)) # _n:B
+SubClassOf(-n:A a+b:A)
+SubClassOf(a#b:A ObjectSomeValuesFrom(%n:p a+b:A#2))
+AnnotationAssertion(_n:p _n:A "_n:A is \"a+b:A\"")
+AnnotationAssertion(rdfs:seeAlso <a+b:A> n_:A)
+ClassAssertion(n_:A _:A)
+SameIndividual(_:A n_:B)
+ClassAssertion(é:A n_:B)
+)

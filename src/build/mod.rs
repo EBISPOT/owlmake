@@ -96,6 +96,8 @@ pub struct Repo<'a> {
     /// a pin means for a file that is absent.
     pub mirrors_pinned: bool,
     pub imports_pinned: bool,
+    /// The run keeps the mirrors by the name of the group ([`ExecOpts::mirrors_kept`]).
+    pub mirrors_kept: bool,
     /// The run keeps the imports by the name of the group ([`ExecOpts::imports_kept`]).
     pub imports_kept: bool,
     /// The switch of the imports is off in this run ([`ExecOpts::imports_off`]).
@@ -202,6 +204,7 @@ impl<'a> Repo<'a> {
                 .collect(),
             mirrors_pinned: opts.mirrors_pinned,
             imports_pinned: opts.imports_pinned,
+            mirrors_kept: opts.mirrors_kept,
             imports_kept: opts.imports_kept,
             imports_off: opts.imports_off,
             regenerate_patterns: opts.patterns_mode == PatternsMode::Regenerate,
@@ -245,7 +248,7 @@ impl<'a> Repo<'a> {
             return Ok(made);
         }
         let kept: Vec<String> = self.kept_groups.iter().map(|g| g.name.clone()).collect();
-        let ruleless = ruleless(self.plan, self.mirrors_pinned, self.imports_pinned, self.imports_kept, &kept);
+        let ruleless = ruleless(self.plan, self.mirrors_pinned, self.mirrors_kept, self.imports_pinned, self.imports_kept, &kept);
         let made = crate::plan::stems::PatternMade::of(self.plan, ruleless, &self.asked_for)?;
         Ok(self.pattern_made.get_or_init(|| made))
     }
@@ -285,13 +288,24 @@ impl<'a> Repo<'a> {
         made
     }
 
-    /// The other targets the recipe of `target` makes: those of the pattern rule that makes
-    /// it, and those the plan says its steps write ([`ArtefactPlan::made_by`]).
+    /// The other targets that one run of the recipe of `target` makes: those of the pattern
+    /// rule that makes it, and those the plan says are made with it
+    /// ([`ArtefactPlan::made_by`], [`ArtefactPlan::made_with`]).
     fn made_at_once_with(&self, target: &str) -> Result<Vec<String>> {
         let mut with_it = self.pattern_made()?.made_with(target, &self.plan.pattern_targets);
+        let of = self.target(target);
+        let maker = of.map_or(target, |a| a.made_by.as_deref().unwrap_or(target));
+        with_it.extend(of.into_iter().flat_map(|a| &a.made_with).cloned());
         let planned = self.plan.artefacts.iter().chain(&self.plan.prerequisites);
-        with_it.extend(planned.filter(|a| a.made_by.as_deref() == Some(target)).map(|a| a.target.clone()));
+        let by_its_steps = planned.filter(|a| a.target == maker || a.made_by.as_deref() == Some(maker));
+        with_it.extend(by_its_steps.filter(|a| a.target != target).map(|a| a.target.clone()));
         Ok(with_it)
+    }
+
+    /// The target of the plan that states the steps `a` is made by: itself, or the one the
+    /// plan says makes it ([`ArtefactPlan::made_by`]).
+    fn stating_the_steps_of<'p>(&'p self, a: &'p ArtefactPlan) -> &'p ArtefactPlan {
+        a.made_by.as_deref().and_then(|maker| self.target(maker)).unwrap_or(a)
     }
 
     /// Record that `target` is being made at `file`, with the files the plan says are made
@@ -372,34 +386,16 @@ impl<'a> Repo<'a> {
             && self.published_paths(target).any(|p| is_same_entry(&p, to))
     }
 
-    /// The files the plan says `target`'s steps write beside its own
-    /// ([`ArtefactPlan::made_by`]), each where it is or would be.
-    fn made_with(&self, target: &str) -> Vec<PathBuf> {
-        self.plan
-            .prerequisites
-            .iter()
-            .chain(self.plan.artefacts.iter())
-            .filter(|a| a.made_by.as_deref() == Some(target))
-            .map(|a| self.target_file(&a.target).unwrap_or_else(|| self.dir.join(&a.target)))
-            .collect()
-    }
-
-    /// When `target` was last made: the time of its own file, or of the oldest
-    /// of the files its steps write where they write several. `None` while any
-    /// of them is missing. A target that is a directory was made at the
-    /// directory's own time, which a file added to it or taken out moves and a
-    /// change to a file in it does not. One whose several rules are being run was
-    /// made before any of them was ([`make_by_each_rule`]).
+    /// When `target` was last made: the time of its own file, whatever others its recipe
+    /// makes with it. A target that is a directory was made at the directory's own time,
+    /// which a file added to it or taken out moves and a change to a file in it does not. One
+    /// whose several rules are being run was made before any of them was
+    /// ([`make_by_each_rule`]).
     fn made_at(&self, target: &str) -> Option<std::time::SystemTime> {
-        if let Some(made) = self.claims.before_its_rules(target) {
-            return made;
+        match self.claims.before_its_rules(target) {
+            Some(made) => made,
+            None => self.modified(&self.target_file(target)?),
         }
-        let own = self.target_file(target)?;
-        let mut oldest = self.modified(&own)?;
-        for file in self.made_with(target) {
-            oldest = oldest.min(self.modified(&file)?);
-        }
-        Some(oldest)
     }
 
     /// Whether `a` needs a target that is no file once it is made: a phony one,
@@ -722,6 +718,15 @@ fn is_mirror_target(repo: &Repo, target: &str) -> bool {
         .any(|g| g.targets.iter().any(|t| t == target))
 }
 
+/// Whether a run that pins the mirrors pins `target`, one of them
+/// ([`is_mirror_target`]). It does where the switch decides if there is a rule for it. A
+/// mirror whose rule stands whatever the switch is
+/// ([`crate::plan::ImportPlan::mirror_outside_its_switch`]) is made by that rule under
+/// `MIR=false`. `--keep mirrors` pins it all the same, as `--rebuild mirrors` reaches it.
+fn decided_by_mir(repo: &Repo, target: &str) -> bool {
+    repo.mirrors_kept || !mirror_import_for(repo, target).is_some_and(|imp| imp.mirror_outside_its_switch)
+}
+
 /// Whether the recipe of `target` runs however new its file is: under `-B`, and for
 /// a target of a group this run was asked to rebuild. That asks for the recipes of
 /// the group to run and not for them to be considered, so a file that is there is no
@@ -760,9 +765,9 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
     // it is absent or out of date.
     if !repo.refresh_mirrors
         && is_mirror_target(repo, target)
-        && (repo.mirrors_pinned || repo.target(target).is_none())
+        && ((repo.mirrors_pinned && decided_by_mir(repo, target)) || repo.target(target).is_none())
     {
-        return Some(Pin::of(repo.plan, "mirrors", repo.mirrors_pinned));
+        return Some(Pin::of(repo.plan, "mirrors", repo.mirrors_pinned && decided_by_mir(repo, target)));
     }
     // Kept by default, the imports are the modules and what else is made from a
     // mirror: an ordinary build fetches no mirror to cut them from again. Any
@@ -818,15 +823,17 @@ fn kept_by(repo: &Repo, target: &str, a: &ArtefactPlan) -> Option<Pin> {
 /// told to keep. The rules that make them stand under the switch the run turned
 /// off, so each is a file of the repository or nothing at all, and what a pattern
 /// target makes from one that is not there has no rule either. The mirrors and the
-/// import modules owlmake makes by its own engines are members of their groups, a module
-/// the plan states a rule for only where the switch decides that rule or the run keeps
-/// the group by its name (`imports_kept`). A mirror whose recipe tests the switches itself
-/// has a rule under every value of them ([`crate::plan::ImportPlan::mirror_tests_imports`]).
+/// import modules owlmake makes by its own engines are members of their groups, a mirror
+/// or a module the plan states a rule for only where the switch decides that rule or the
+/// run keeps the group by its name (`mirrors_kept`, `imports_kept`). A mirror whose recipe
+/// tests the switches itself has a rule under every value of them
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`]).
 /// A `mirror-<id>` that a switch other than `MIR` takes the rule of is phony all the same:
 /// what is made from it is made, of the mirror there is.
 pub fn ruleless(
     plan: &Plan,
     mirrors_pinned: bool,
+    mirrors_kept: bool,
     imports_pinned: bool,
     imports_kept: bool,
     kept_groups: &[String],
@@ -836,12 +843,16 @@ pub fn ruleless(
         "imports" => imports_pinned,
         _ => kept_groups.iter().any(|g| g == name),
     };
+    // The files of the mirrors a run that turns `MIR` off makes all the same.
+    let has_its_rule = |imp: &&crate::plan::ImportPlan| imp.mirror_outside_its_switch && !mirrors_kept;
+    let made: Vec<String> = plan.imports.iter().filter(has_its_rule).map(|imp| mirror_file(plan, imp)).collect();
     let groups = plan.refresh_groups.iter().filter(|g| kept(&g.name));
     let fetches_a_mirror = |t: &&String| plan.imports.iter().any(|i| **t == mirror_name(&i.id));
+    let is_out = |g: &crate::plan::RefreshGroup, t: &&String| !fetches_a_mirror(t) && !(g.name == "mirrors" && made.contains(t));
     let mut out: std::collections::HashSet<String> =
-        groups.flat_map(|g| g.targets.iter().filter(|t| !fetches_a_mirror(t)).cloned()).collect();
+        groups.flat_map(|g| g.targets.iter().filter(|t| is_out(g, t)).cloned()).collect();
     if mirrors_pinned {
-        out.extend(plan.imports.iter().map(|i| format!("mirror-{}", i.id)));
+        out.extend(plan.imports.iter().filter(|imp| !has_its_rule(imp)).map(|imp| mirror_name(&imp.id)));
     }
     if imports_pinned {
         let has_a_rule = |name: &String| plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == *name);
@@ -978,13 +989,15 @@ fn mirror_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
     rule_pin(repo, imp).or_else(|| fetch_pin(repo, imp))
 }
 
-/// The pin of the mirror of `imp` itself: the run turned the mirrors off, or the imports
-/// ([`pinned_by_the_imports`]), or a switch the mirror's own rule stands under.
+/// The pin of the mirror of `imp` itself: the run turned the mirrors off
+/// ([`decided_by_mir`]), or the imports ([`pinned_by_the_imports`]), or a switch the
+/// mirror's own rule stands under.
 fn rule_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
-    match (repo.mirrors_pinned, pinned_by_the_imports(repo, imp)) {
+    let mirror = mirror_file(repo.plan, imp);
+    match (repo.mirrors_pinned && decided_by_mir(repo, &mirror), pinned_by_the_imports(repo, imp)) {
         (true, _) => Some(Pin::of(repo.plan, "mirrors", true)),
         (false, true) => Some(Pin::of(repo.plan, "imports", true)),
-        (false, false) => kept_with_its_group(repo, &mirror_file(repo.plan, imp)),
+        (false, false) => kept_with_its_group(repo, &mirror),
     }
 }
 
@@ -1126,12 +1139,10 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         return false;
     }
     // A mirror carries no rule of the plan: its import says what it is made from.
-    let inputs: Vec<String>;
     let made_from: Vec<&str> = match (repo.target(need), mirror_import_for(repo, need)) {
         (Some(rule), _) if repo.is_intermediate(rule) => rule.dating_needs().collect(),
         (None, Some(imp)) if mirror_goes(repo, imp) && !mirror_pinned(repo, imp) && !mirror_always_made(repo, imp) => {
-            inputs = imp.mirror_inputs.iter().map(|input| mirror_input_path(input)).collect();
-            inputs.iter().map(String::as_str).collect()
+            imp.mirror_inputs.iter().map(String::as_str).collect()
         }
         _ => return false,
     };
@@ -1289,8 +1300,19 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
     repo.plan
         .imports
         .iter()
-        .filter(|i| !i.has_no_mirror_rule())
         .find(|i| parts(&format!("{dir}/{}.owl", i.id)) == want)
+        .filter(|i| !has_no_mirror_rule(repo, i))
+}
+
+/// Whether nothing in this run makes the mirror of `imp`, which is then a file like any
+/// other, there or not: the plan has no rule for it
+/// ([`crate::plan::ImportPlan::has_no_mirror_rule`]), or has pattern rules alone and what
+/// they make it from cannot be had ([`crate::plan::ImportPlan::mirror_by_pattern`]). That is
+/// asked when the mirror's turn comes: a recipe before it may have written the file.
+fn has_no_mirror_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    let is_a_mirror = |input: &str| repo.plan.imports.iter().any(|i| names_one_file(repo, &mirror_file(repo.plan, i), input));
+    let mut named = imp.mirror_inputs.iter().chain(&imp.mirror_order_only);
+    imp.has_no_mirror_rule() || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(input) && !can_be_had(repo, input)))
 }
 
 /// Whether `target` is the one module every import is in, the plan states a rule for it,
@@ -1300,7 +1322,7 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
 fn merged_import_follows_its_rule(repo: &Repo, target: &str) -> bool {
     repo.plan.merged_import.as_deref().is_some_and(|merged| names_one_file(repo, merged, target))
         && repo.target(target).is_some()
-        && repo.plan.imports.iter().all(|imp| !imp.mirror_steps.is_empty() || imp.has_no_mirror_rule())
+        && repo.plan.imports.iter().all(|imp| !imp.mirror_steps.is_empty() || has_no_mirror_rule(repo, imp))
 }
 
 /// Whether `a` is made from a mirror the build makes by a rule of its own: the
@@ -1372,6 +1394,10 @@ pub struct ExecOpts {
     /// committed (EFO gitignores `imports/mondo_import.owl` and its mirror) has
     /// no content to pin, and every fresh clone must build it once.
     pub mirrors_pinned: bool,
+    /// The run keeps the mirrors by the name of their group (`--keep mirrors`): every one,
+    /// one whose rule the switch does not decide among them. `MIR=false` keeps what stands
+    /// under the switch and no other ([`decided_by_mir`]).
+    pub mirrors_kept: bool,
     /// The plan's OTHER refresh groups that this run keeps, by name — everything
     /// beyond `mirrors`/`imports`/`patterns`, whose own fields above carry them.
     /// A kept group's targets are not in play: their rules exist only under the
@@ -2048,8 +2074,9 @@ impl<'r> Release<'r> {
             }
             return stands();
         }
-        // What each of several rules needs is made between them.
-        if a.rules().is_some() {
+        // What each of several rules needs is made between them, and a recipe that makes
+        // several targets runs for one of them.
+        if a.rules().is_some() || !repo.made_at_once_with(&a.target)?.is_empty() {
             run_target_recipe_inner(repo, &a.target, &mut Default::default())?;
             return stands();
         }
@@ -2077,9 +2104,9 @@ impl<'r> Release<'r> {
         };
         // The target is as old as it was when its turn came, whatever a prerequisite wrote
         // under its name on the way.
-        let before: Vec<_> = match repo.claims.before_its_rules(&a.target) {
-            Some(made) => vec![made],
-            None => std::iter::once(&out).chain(&repo.made_with(&a.target)).map(|made| repo.modified(made)).collect(),
+        let before = match repo.claims.before_its_rules(&a.target) {
+            Some(made) => made,
+            None => repo.modified(&out),
         };
         let mut on_the_way = OnTheWay::to(&a.needs);
         each_need(repo, &a.needs, |need| {
@@ -2103,12 +2130,6 @@ impl<'r> Release<'r> {
         if let Some(bad) = a.needs.iter().find(|n| repo.failed.lock().unwrap().contains(*n)) {
             bail!("not remade because of errors: prerequisite `{bad}` failed in this run");
         }
-        // A file another target's steps write was made when that target was,
-        // and it is among this one's prerequisites.
-        if a.made_by.is_some() {
-            held.succeed();
-            return stands();
-        }
         // The staleness rule: a target that already exists and is NEWER than
         // every one of its prerequisites is up to date, and its recipe is not run.
         //
@@ -2128,7 +2149,7 @@ impl<'r> Release<'r> {
             && !a.always
             && !repo.plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
-            && before.iter().all(|made| is_up_to_date(repo, *made, &a.needs, &a.order_only))
+            && is_up_to_date(repo, before, &a.needs, &a.order_only)
         {
             status!("make: `{}` is up to date", a.target);
             repo.claims.leave(&a.target);
@@ -2255,8 +2276,9 @@ impl<'r> Release<'r> {
     /// release is.
     fn file(&self, target: &str) -> Result<()> {
         let repo = self.repo;
-        // What each of several rules needs is made between them.
-        if self.by_target.get(target).is_some_and(|p| p.rules().is_some()) {
+        // What each of several rules needs is made between them, and a recipe that makes
+        // several targets runs for one of them.
+        if self.by_target.get(target).is_some_and(|p| p.rules().is_some()) || !repo.made_at_once_with(target)?.is_empty() {
             return run_target_recipe_inner(repo, target, &mut Default::default());
         }
         // A target whose recipe already ran — or was already judged up to date — earlier
@@ -2330,11 +2352,6 @@ impl<'r> Release<'r> {
             needed_by(by, self.prerequisite(need, target))
         })?;
         refuse_without_its_prerequisites(repo, p)?;
-        // A file another target's steps write is made when that target is, and it
-        // was just brought up to date.
-        if p.made_by.is_some() {
-            return Ok(());
-        }
         if !made_again_anyway(repo, target)
             && !p.always
             && !repo.is_always_made(target)
@@ -3018,13 +3035,13 @@ fn mirror_file(plan: &Plan, imp: &crate::plan::ImportPlan) -> String {
 }
 
 /// The mirror the module of `imp` is cut from, where it is not there and nothing
-/// in this run makes it: no rule does ([`crate::plan::ImportPlan::has_no_mirror_rule`]),
+/// in this run makes it: no rule does ([`has_no_mirror_rule`]),
 /// or the run has turned the mirror's rule off ([`rule_pin`]). Where only the fetch is off
 /// ([`fetch_pin`]), the mirror has its rule still, and a build that comes to it fails for
 /// want of the mirror.
 fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String> {
     let mirror = mirror_file(repo.plan, imp);
-    let unmade = imp.has_no_mirror_rule() || rule_pin(repo, imp).is_some();
+    let unmade = has_no_mirror_rule(repo, imp) || rule_pin(repo, imp).is_some();
     (unmade && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
 }
 
@@ -3104,7 +3121,7 @@ fn visit_import_module(
     let refresh = repo.refresh_imports && pin.is_none();
     let follows_its_rule = !refresh
         && pin.is_none()
-        && (!imp.mirror_steps.is_empty() || imp.has_no_mirror_rule());
+        && (!imp.mirror_steps.is_empty() || has_no_mirror_rule(repo, imp));
     // A module the run takes as new is newer than what it is made from, and is left
     // as it is, there or not. What its rule makes it from is brought up to date, as
     // it is for any file. A missing mirror that is an intermediate is left unmade
@@ -3359,9 +3376,13 @@ fn visit_target_recipe(
         );
     }
 
-    // A target the build has no rule for is looked at no further.
+    // A target the build has no rule for is looked at no further, nor is one that the recipe
+    // of another has made in this run.
     if !repo.has_rule(target)? {
         return Ok(());
+    }
+    if let Some(ran) = repo.claims.ran_for_another(target) {
+        return made_with_another(target, ran);
     }
 
     // A file made from a mirror this run does not make stands, before anything
@@ -3630,11 +3651,23 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan, made: Option<std::time::S
             .any(|pre| !a.order_only.contains(pre) && newer_than(repo, pre, made))
 }
 
+/// What comes of `target` where the one run of the recipe that makes it with others `ran` for
+/// another of them. The target is made then, whether or not the recipe wrote its file.
+fn made_with_another(target: &str, ran: claims::ForAnother) -> Result<()> {
+    ran.map_err(|by| {
+        anyhow::anyhow!("one run of a recipe makes `{target}` with `{by}`, and it failed for `{by}` earlier in this run")
+    })
+}
+
 /// What a target's rule does once its prerequisites are made: leave a file
 /// target that is up to date, refuse a step owlmake cannot perform, and
 /// otherwise run its steps. `out_of_date` says that the target is to be made
 /// again whatever its file and theirs say of each other.
 fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool) -> Result<()> {
+    let with_it = repo.made_at_once_with(target)?;
+    if let Some(ran) = (!with_it.is_empty()).then(|| repo.claims.ran_for_another(target)).flatten() {
+        return made_with_another(target, ran);
+    }
     // The up-to-date rule, on the step-replay path. The artefact loop uses
     // `is_up_to_date` and the prerequisite walk uses `prereq_is_newer`; without the
     // same check here a replayed target runs its recipe unconditionally, and a
@@ -3644,11 +3677,20 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // A phony target is always out of date; any other is skipped when it exists
     // and is newer than every prerequisite that is itself a file.
     // `-B`/`--always-make` overrides that ([`remade`]).
-    if a.has_a_recipe() && !out_of_date && !remade(repo, target, a, repo.made_at(target)) {
+    let has_a_recipe = a.has_a_recipe() || a.made_by.is_some();
+    if has_a_recipe && !out_of_date && !remade(repo, target, a, repo.made_at(target)) {
         status!("make: `{target}` is up to date");
         repo.claims.leave(target);
         return Ok(());
     }
+    let mut for_all = None;
+    if !with_it.is_empty() {
+        match repo.claims.run_for_all(std::iter::once(target.to_string()).chain(with_it).collect()) {
+            Ok(run) => for_all = Some(run),
+            Err(ran) => return made_with_another(target, ran),
+        }
+    }
+    let a = repo.stating_the_steps_of(a);
 
     // A step owlmake cannot perform is known before anything runs: say so with
     // the gaps the plan has. (The release path refuses the same way, via
@@ -3675,9 +3717,10 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
         }
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.dir)?;
-        let out = repo.dir.join(target);
+        let out = repo.dir.join(&a.target);
         run_artefact(repo, a, &catalog, &work, &repo.dir, &out)
             .with_context(|| format!("running target `{target}`"))?;
+        for_all.iter_mut().for_each(claims::RunForAll::succeed);
     } else if a.needs.is_empty() {
         // A plan may legitimately name an empty target, but it must SAY so: a
         // silent success here is indistinguishable from a check that ran.
@@ -4552,7 +4595,7 @@ pub fn sweep_transients(
 /// another: a target that needs it, where only patterns give the name of the file, and
 /// where the build configuration spells that name out, a target that needs it and that the
 /// build does not keep either. `built` are the targets the run is done with. One it left
-/// as it was is not made, nor is one written by the steps of such a target.
+/// as it was is not made.
 fn used_on_the_way(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
@@ -4565,7 +4608,7 @@ fn used_on_the_way(
         .filter(|a| a.needs.iter().any(|need| same_path(need, file)))
         .filter(|a| built.iter().any(|name| same_path(name, &a.target)))
         .filter(|a| only_patterns_name_it || plan.transient_targets.iter().any(|t| same_path(t, &a.target)))
-        .any(|a| !repo.claims.has_left(&a.target) && !a.made_by.as_deref().is_some_and(|by| repo.claims.has_left(by)))
+        .any(|a| !repo.claims.has_left(&a.target))
 }
 
 /// Whether a step runs outside the in-memory op pipeline — the command-line
@@ -5416,10 +5459,7 @@ fn run_cli_robot_step(
     let is_threaded = |tok: &str| match &threaded {
         _ if unopened => false,
         None => true,
-        Some(t) => {
-            let rel = tok.strip_prefix("src/ontology/").unwrap_or(tok);
-            repo.dir.join(rel).canonicalize().ok().as_ref() == Some(t)
-        }
+        Some(t) => repo.dir.join(tok).canonicalize().ok().as_ref() == Some(t),
     };
     while i < args.len() {
         if args[i] == "-i" || args[i] == "--input" {
@@ -6274,13 +6314,15 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     // `mirror/obi.owl: tmp/obi_mireot_terms.txt` is such a rule, and a build that finds
     // the mirror up to date leaves it. `--rebuild mirrors` asks for each to be made.
     let by_its_age = made_by_a_plain_rule(repo, imp) && !repo.rebuilds("mirrors");
+    // One whose rule `MIR=false` leaves in play is made under it as it is otherwise.
+    let refresh = refresh || (!decided_by_mir(repo, &mirror) && mirror_always_made(repo, imp));
     let refresh = pin.is_none() && ((refresh && !by_its_age) || anyway);
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
     // A mirror nothing in the build makes is a file the repository holds, read as
     // it stands. A run that refreshes its mirrors has no rule to refresh this one
     // by.
-    if imp.has_no_mirror_rule()
+    if has_no_mirror_rule(repo, imp)
         && repo.target(&format!("mirror/{}.owl", imp.id)).is_none()
         && repo.target(&format!("mirror-{}", imp.id)).is_none()
     {
@@ -6460,19 +6502,6 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
     Ok(())
 }
 
-/// A mirror input as a path from the ontology directory, which is where target
-/// names and files both live. `mirror_inputs` may be spelled from the
-/// repository root: `src/sparql/x` is `../sparql/x` from here.
-fn mirror_input_path(input: &str) -> String {
-    match input.strip_prefix("src/ontology/") {
-        Some(r) => r.to_string(),
-        None => match input.strip_prefix("src/") {
-            Some(r) => format!("../{r}"),
-            None => input.to_string(),
-        },
-    }
-}
-
 /// The first of the files a mirror's rule is made from that is newer than the
 /// mirror at `dest`, for a mirror the plan records a rule for. A mirror with no
 /// steps of its own is made by no rule of the build, so nothing dates it.
@@ -6481,7 +6510,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
         return None;
     }
     let made = repo.modified(dest)?;
-    imp.mirror_inputs.iter().map(|i| mirror_input_path(i)).find(|rel| newer_than(repo, rel, made))
+    imp.mirror_inputs.iter().find(|input| newer_than(repo, input, made)).cloned()
 }
 
 /// Whether the mirror is made again whenever a run looks at it: one the run rebuilds
@@ -6490,15 +6519,18 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 fn mirror_always_made(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     made_again_anyway(repo, &mirror_file(repo.plan, imp))
         || stages_its_mirror(repo, imp)
-        || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(&mirror_input_path(input)))
+        || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(input))
 }
 
 /// Whether the mirror of `imp` is made by a rule like any file's: its steps write the
-/// mirror itself, and nothing has it made by every run. Steps that name no such write
-/// are taken for ones that fetch, so that a run never keeps a mirror it was to refresh.
+/// mirror itself, or the plan says that they do
+/// ([`crate::plan::ImportPlan::mirror_by_its_age`]), and nothing has it made by every run.
+/// Other steps are taken for ones that fetch, so that a run never keeps a mirror it was
+/// to refresh.
 fn made_by_a_plain_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let mirror = mirror_file(repo.plan, imp);
-    mirror_writes(&imp.mirror_steps).iter().any(|p| names_one_file(repo, p, &mirror)) && !mirror_always_made(repo, imp)
+    let names_it = || mirror_writes(&imp.mirror_steps).iter().any(|p| names_one_file(repo, p, &mirror));
+    (imp.mirror_by_its_age || names_it()) && !mirror_always_made(repo, imp)
 }
 
 /// Whether the mirror of `imp` is an intermediate, as [`Repo::is_intermediate`] says of a
@@ -6547,22 +6579,21 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
         Ok(None)
     })?;
     for input in imp.mirror_inputs.iter().chain(&imp.mirror_order_only) {
-        let rel = mirror_input_path(input);
-        if !can_be_had(repo, &rel) {
+        if !can_be_had(repo, input) {
             // Needed by the rule that fetches the mirror, where it stages it, or by
             // the mirror's own.
             let by = match stages_its_mirror(repo, imp) {
                 true => format!("mirror-{}", imp.id),
                 false => mirror_file(repo.plan, imp),
             };
-            return Err(no_rule(&rel, &by));
+            return Err(no_rule(input, &by));
         }
-        if repo.target(&rel).is_some() {
+        if repo.target(input).is_some() {
             let mut seen = std::collections::HashSet::new();
-            run_target_recipe_inner(repo, &rel, &mut seen)
-                .with_context(|| format!("import `{}`: building mirror input {rel}", imp.id))?;
-        } else if held.contains(&rel) {
-            crate::spec::read_as_text(&repo.dir, &rel)
+            run_target_recipe_inner(repo, input, &mut seen)
+                .with_context(|| format!("import `{}`: building mirror input {input}", imp.id))?;
+        } else if held.contains(input) {
+            crate::spec::read_as_text(&repo.dir, input)
                 .with_context(|| format!("import `{}`: what its mirror is made from", imp.id))?;
         }
     }
@@ -6679,7 +6710,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
 
 /// The files a mirror's steps name as ones they write, whether or not a run
 /// reaches the step that does.
-fn mirror_writes(steps: &[Step]) -> Vec<String> {
+pub fn mirror_writes(steps: &[Step]) -> Vec<String> {
     let mut out = step_built_paths(steps);
     out.extend(crate::plan::gaps::recipe_outputs(steps));
     for step in Step::flattened(steps) {
@@ -7699,7 +7730,7 @@ fn run_read_steps(
             Some(p) if read_by_the_commands(repo, &a.steps, Some(&a.target), writes_model_after, p) => {
                 crate::model::Model::unopened()
             }
-            Some(p) if input_is_ontology && for_a_template => names_for_a_template(repo, catalog, || crate::io::load(p)),
+            Some(p) if input_is_ontology && for_a_template => names_for_a_template(repo, catalog, || open_file(p)),
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
             _ => crate::model::Model::unopened(),
         };
@@ -7723,9 +7754,6 @@ fn run_read_steps(
             model.banner_labels = crate::cmd::fold_banner_docs(&model.banner_docs, &root);
             crate::io::set_anon_counter(mark);
         }
-        // A file a step writes in functional syntax on the way is bannered from
-        // the same documents.
-        prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
         // Named the way `Op::Merge` will name it, so `merge -i $<` recognises the
         // file the model already holds however either side spelled the token.
         let threaded_from = input_path
@@ -7738,6 +7766,9 @@ fn run_read_steps(
         if let Some(read_from) = model.read_from.clone() {
             model.opened_from(read_from);
         }
+        // A file a step writes in functional syntax on the way is bannered from
+        // the same documents.
+        prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
         let mut model = run_steps(
             repo,
             &a.steps,
@@ -7782,7 +7813,7 @@ fn run_read_steps(
         // step in memory — no temp-file re-parsing between steps.
         let input = resolve_input(repo, a.input.as_deref(), out_dir, work, &a.target)?;
         let mut m = match for_a_template {
-            true => names_for_a_template(repo, catalog, || crate::io::load(&input)),
+            true => names_for_a_template(repo, catalog, || open_file(&input)),
             false if read_by_the_commands(repo, &a.steps, Some(&a.target), model_written, &input) => {
                 crate::model::Model::unopened()
             }
@@ -7816,14 +7847,14 @@ fn run_read_steps(
             m.banner_labels = crate::cmd::fold_banner_docs(&m.banner_docs, &root);
             crate::io::set_anon_counter(mark);
         }
-        // A file a step writes in functional syntax on the way is bannered from
-        // the same documents.
-        prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         threaded_from = a.input.as_deref().and_then(|t| repo.target_file(t)).or(Some(input));
         m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         if let Some(read_from) = m.read_from.clone() {
             m.opened_from(read_from);
         }
+        // A file a step writes in functional syntax on the way is bannered from
+        // the same documents.
+        prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         m
     };
 
@@ -8946,8 +8977,8 @@ fn run_op(
                 sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
             }
             let read = |(path, inp): &(Option<PathBuf>, &String), catalog: &BTreeMap<String, PathBuf>| match path {
-                Some(p) => crate::io::load(p),
-                None => crate::cmd::load_iri_via_catalog(inp, None, catalog),
+                Some(p) => open_file(p),
+                None => open_iri(inp, catalog),
             };
             // One input may BE this model: the pipeline read it to open the
             // command, and no command has worked on it since. `merge -i $<` is one
@@ -8993,17 +9024,24 @@ fn run_op(
                 // Inputs may import one ontology between them. Reading it again
                 // adds nothing but its anonymous individuals, so one without any is
                 // read once.
-                let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+                let named = |m: &crate::model::Model| (m.syntax, model_ontology_id(m).0.is_none());
+                let mut settled: BTreeMap<PathBuf, (Option<crate::io::Format>, bool)> = BTreeMap::new();
+                // The ontology each file is read for counts it among its imports,
+                // read once or not.
                 let mut read_closure = |mut opened_with: Option<&mut crate::model::Model>,
+                                        opened: &mut crate::model::Opened,
                                         files: Vec<(String, PathBuf)>,
                                         changed: &crate::model::ImportsChanged|
                  -> Result<Vec<crate::model::Model>> {
                     let mut closure = Vec::new();
+                    let mut read = Vec::new();
                     for (iri, f) in files {
-                        if settled.contains(&f) {
+                        if let Some(before) = settled.get(&f) {
+                            read.push(*before);
                             continue;
                         }
                         let mut import = crate::io::load_import(&f)?;
+                        read.push(named(&import));
                         let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
                         changed.give(&source, &mut import);
                         // An import of the model is opened with it, and is one more the
@@ -9012,10 +9050,11 @@ fn run_op(
                             model.banner_docs.push(crate::cmd::banner_doc_of_import(&import, &source.iri));
                         }
                         if import.ont.iter().all(|ac| crate::io::genid::referenced_anonymous(ac).is_empty()) {
-                            settled.insert(f);
+                            settled.insert(f, named(&import));
                         }
                         closure.push(import);
                     }
+                    opened.read_imports(read.into_iter());
                     Ok(closure)
                 };
                 let mut held = Held::of(model.ont.iter());
@@ -9023,19 +9062,21 @@ fn run_op(
                 // What the steps before did to the model's imports is of those
                 // alone: another input is read with its imports as they are written.
                 let changed = std::mem::take(&mut model.imports_changed);
-                let imports = read_closure(Some(&mut model), files, &changed)?;
-                let named = |m: &crate::model::Model| (m.syntax, model_ontology_id(m).0.is_none());
-                model.opened.read_imports(imports.iter().map(named));
+                let mut opened = std::mem::take(&mut model.opened);
+                let imports = read_closure(Some(&mut model), &mut opened, files, &changed)?;
                 crate::cmd::merge::merge_imports(&mut model, &mut held, imports);
                 let own = by_its_own();
                 let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
-                    let other = read(source, catalog)?;
+                    let mut other = read(source, catalog)?;
                     let files = closure_of(&other, catalog)?;
+                    let imports = read_closure(None, &mut other.opened, files, &Default::default())?;
+                    opened.others_are_named(other.opened.named);
                     let mut closure = vec![other];
-                    closure.extend(read_closure(None, files, &Default::default())?);
+                    closure.extend(imports);
                     crate::cmd::merge::merge_closure(&mut model, &mut held, closure);
                 }
+                model.opened = opened;
                 drop_imports(model)
             } else {
                 // Every input is read with its own imports closure, and the
@@ -9058,20 +9099,26 @@ fn run_op(
                     true => Vec::new(),
                     false => read_closure(&model, catalog)?,
                 };
+                let named = |imports: &[(crate::model::ImportSource, crate::model::Model)]| -> Vec<_> {
+                    imports.iter().map(|(_, m)| (m.syntax, model_ontology_id(m).0.is_none())).collect()
+                };
+                model.opened.read_imports(named(&imports).into_iter());
                 // Nothing is attributed to the ontologies of a closure that outlives the
                 // model's imports: they are merged in as the axioms they lend.
                 if model.outlives_imports() && opts.collapse_import_closure {
                     lend_closure(repo, &mut model, catalog)?;
                 }
-                let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
                 let own = by_its_own();
                 let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
-                    let doc = read(source, catalog)?;
+                    let mut doc = read(source, catalog)?;
                     let imports = read_closure(&doc, catalog)?;
+                    doc.opened.read_imports(named(&imports).into_iter());
+                    model.opened.others_are_named(doc.opened.named);
                     rest.push(crate::cmd::merge::Input::new(doc, imports, true));
                 }
+                let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 crate::cmd::merge::merge_inputs(target, rest, &opts)?.0
             };
             if opts.collapse_import_closure {
@@ -9092,9 +9139,9 @@ fn run_op(
             let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
             if model.unopened {
                 let Some(first) = files.next() else { bail!("MISSING INPUT ERROR at least one --input is required") };
-                model = crate::io::load(&first)?;
+                model = open_file(&first)?;
             }
-            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, crate::io::load(&file)?))?
+            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, open_file(&file)?))?
         }
         Op::Unmerge { second_input, matching: None, .. } => {
             match second_input.as_deref() {
@@ -9102,8 +9149,7 @@ fn run_op(
                 // `-I/--input-iri`: the ontology to subtract is fetched, not
                 // opened — CL removes the taxon disjointness axioms this way.
                 Some(si) if si.starts_with("http://") || si.starts_with("https://") => {
-                    let other = crate::cmd::load_iri_via_catalog(si, None, catalog)?;
-                    unmerge_model(repo, catalog, model, other)?
+                    unmerge_model(repo, catalog, model, open_iri(si, catalog)?)?
                 }
                 Some(si) => {
                     // An input that cannot be resolved is a HARD error, as for
@@ -9112,8 +9158,7 @@ fn run_op(
                     let Some(p) = step_input(repo, si, "unmerge input")? else {
                         bail!("unmerge input `{si}` does not exist");
                     };
-                    let other = crate::io::load(&p)?;
-                    unmerge_model(repo, catalog, model, other)?
+                    unmerge_model(repo, catalog, model, open_file(&p)?)?
                 }
             }
         }
@@ -9474,7 +9519,14 @@ fn run_op(
             };
             cmd::collapse::step(Some(model), &cargs)?.unwrap_or_else(crate::model::Model::new)
         }
-        Op::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files } => {
+        Op::Expand {
+            expand_terms,
+            expand_term_files,
+            no_expand_terms,
+            no_expand_term_files,
+            create_new_ontology,
+            annotate_expansion_axioms,
+        } => {
             let rp = |s: &String| repo.dir.join(s).to_string_lossy().into_owned();
             let eargs = cmd::expand::Args {
                 input: None,
@@ -9484,8 +9536,8 @@ fn run_op(
                 expand_term_file: expand_term_files.iter().map(|f| rp(f).into()).collect(),
                 no_expand_term: no_expand_terms.clone(),
                 no_expand_term_file: no_expand_term_files.iter().map(|f| rp(f).into()).collect(),
-                create_new_ontology: None,
-                annotate_expansion_axioms: None,
+                create_new_ontology: *create_new_ontology,
+                annotate_expansion_axioms: *annotate_expansion_axioms,
                 common: Default::default(),
             };
             let mut model = model;
@@ -9844,6 +9896,18 @@ fn names_by_labels(steps: &[Step]) -> bool {
     })
 }
 
+/// Does a step of this recipe compare the ontology it is handed with another?
+fn compares(steps: &[Step]) -> bool {
+    Step::flattened(steps).any(|step| match step {
+        Step::Branch { then_steps, else_steps, .. } => compares(then_steps) || compares(else_steps),
+        Step::OwlmakeCli { name, args, .. } => {
+            let named = |side: &str| args.iter().any(|arg| *arg == format!("--{side}") || *arg == format!("--{side}-iri"));
+            name == "diff" && !(named("left") && named("right"))
+        }
+        _ => false,
+    })
+}
+
 /// Give a model the documents its banners draw on — itself and its import
 /// closure — when the recipe writes functional syntax, at its target or on the
 /// way, or names entities by their labels, and it does not have them yet.
@@ -9860,6 +9924,25 @@ fn prime_banner_docs(
         model.banner_docs = closure_banner_docs(model, &repo.dir, catalog)?;
         crate::io::set_anon_counter(mark);
     }
+    count_imports(repo, model, catalog, steps)
+}
+
+/// Count the documents of a model's import closure among those that were read, where a
+/// step of the recipe compares it: a report calls an ontology without an IRI by how many
+/// were read before it.
+fn count_imports(
+    repo: &Repo,
+    model: &mut crate::model::Model,
+    catalog: &BTreeMap<String, PathBuf>,
+    steps: &[Step],
+) -> Result<()> {
+    if model.opened == Default::default() || model.opened.imports_named || !compares(steps) {
+        return Ok(());
+    }
+    let mark = crate::io::anon_counter();
+    let docs = closure_banner_docs(model, &repo.dir, catalog)?;
+    crate::io::set_anon_counter(mark);
+    model.opened.read_imports(docs.iter().filter(|d| !d.root).map(|d| (d.syntax, d.iri.is_none())));
     Ok(())
 }
 
@@ -9886,6 +9969,8 @@ impl BannerDocs {
         target: Option<&str>,
         steps: &[Step],
     ) -> Result<()> {
+        // What an update wrote is read back with the imports it names.
+        count_imports(repo, model, catalog, steps)?;
         if !model.banner_docs.is_empty() {
             return Ok(());
         }
@@ -9961,10 +10046,7 @@ fn import_closure_of_model(
 /// Where the build reads the ontology an `owl:imports` IRI names, at any depth
 /// of a closure.
 ///
-/// The plan's catalog map is the answer. `default_local` — a bare basename
-/// probe of the sibling directory — is a filesystem convention that matches
-/// neither the catalog nor the `/obo/` PURL rule, i.e. a third resolution policy
-/// discovered at build time. A catalog entry whose file is missing fails.
+/// The plan's catalog map is the answer. A catalog entry whose file is missing fails.
 ///
 /// Not in the catalog, the next move is the IRI itself: the file a `file:` IRI
 /// names, else the IRI fetched. A fetch is not hypothetical: `mirror/mfomd.owl`
@@ -10011,9 +10093,11 @@ fn unmerge_model(
     repo: &Repo,
     catalog: &BTreeMap<String, PathBuf>,
     model: crate::model::Model,
-    other: crate::model::Model,
+    mut other: crate::model::Model,
 ) -> Result<crate::model::Model> {
     let closure = load_closure(repo, &other, catalog)?;
+    other.imports_closure = closure.as_ref().and_then(|closure| closure.imports_closure.clone());
+    other.imports_are_read();
     let mut to_remove = crate::cmd::unmerge::Subtrahends::default();
     to_remove.add(other, closure);
     Ok(crate::cmd::unmerge::subtract(model, &to_remove).0)
@@ -10468,15 +10552,6 @@ fn import_closure(
         }
     }
     Ok(out)
-}
-
-#[allow(dead_code)]
-fn default_local(iri: &str, dir: &Path) -> Option<PathBuf> {
-    // e.g. http://purl.obolibrary.org/obo/oba/imports/merged_import.owl
-    //   →  imports/merged_import.owl  under the ontology dir.
-    iri.rsplit_once("/obo/").and_then(|(_, tail)| {
-        tail.split_once('/').map(|(_, rel)| dir.join(rel))
-    })
 }
 
 #[cfg(test)]

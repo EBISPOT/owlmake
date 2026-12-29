@@ -110,6 +110,7 @@ pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
 pub mod owx;
+mod prefix_names;
 mod rdf_frames;
 pub mod rdf_graph;
 pub(crate) mod rdfxml;
@@ -1157,11 +1158,8 @@ fn sniff(bytes: &[u8]) -> Option<Format> {
         return Some(Format::Turtle);
     }
     if trimmed.starts_with("<?xml") || trimmed.starts_with("<rdf:") || trimmed.starts_with('<') {
-        // Could be RDF/XML or OWL/XML; distinguish by the root element.
-        if trimmed.contains("<Ontology") && !trimmed.contains("rdf:RDF") {
-            return Some(Format::OwlXml);
-        }
-        return Some(Format::RdfXml);
+        // An RDF/XML document may call `owl:Ontology` plain `Ontology` too, inside its root.
+        return Some(if root_element(trimmed) == Some("Ontology") { Format::OwlXml } else { Format::RdfXml });
     }
     if trimmed.starts_with("Prefix(") || trimmed.starts_with("Ontology(") {
         return Some(Format::Functional);
@@ -1185,6 +1183,20 @@ fn sniff(bytes: &[u8]) -> Option<Format> {
         return Some(Format::Turtle);
     }
     None
+}
+
+/// The name of the first element of the XML document `text` starts, past its declaration,
+/// comments and document type.
+fn root_element(text: &str) -> Option<&str> {
+    let mut rest = text;
+    loop {
+        rest = &rest[rest.find('<')? + 1..];
+        if let Some(comment) = rest.strip_prefix("!--") {
+            rest = &comment[comment.find("-->")?..];
+        } else if !rest.starts_with(['!', '?']) {
+            return rest.split(|c: char| c.is_whitespace() || c == '>' || c == '/').next();
+        }
+    }
 }
 
 /// `text` from its first line that is neither blank nor a `#` comment, the
@@ -1521,10 +1533,13 @@ pub(crate) fn set_made_entities(n: u64) {
 }
 
 /// The byte spans of the `_:label` node ids a functional-syntax document states,
-/// in document order, skipping the three places a `_:` is not one: inside an
-/// `<IRI>`, inside a string literal, and after a `#` to end of line.
+/// in document order: the words of the document that begin so, but for the name
+/// of a prefix, which ends in a colon. An `<IRI>` and a string literal hold none,
+/// and nor does a comment, which goes from a `#` to the end of its line. The `#`
+/// of an abbreviated IRI begins none.
 fn anon_label_spans(text: &str) -> Vec<(usize, usize)> {
     let b = text.as_bytes();
+    let ends = |c: &u8| b"=\"()<>@^ \t\n\r".contains(c);
     let mut out: Vec<(usize, usize)> = Vec::new();
     let mut i = 0usize;
     while i < b.len() {
@@ -1547,24 +1562,19 @@ fn anon_label_spans(text: &str) -> Vec<(usize, usize)> {
                     i += 1;
                 }
             }
-            b'_' if i + 1 < b.len() && b[i + 1] == b':' => {
-                let s = i;
-                let mut e = s + 2;
-                while e < b.len()
-                    && (b[e].is_ascii_alphanumeric() || b[e] == b'_' || b[e] == b'-' || b[e] == b'.')
-                {
-                    e += 1;
+            c if ends(&c) => i += 1,
+            _ => {
+                let end = b[i..].iter().position(ends).map_or(b.len(), |end| i + end);
+                let word = &b[i..end];
+                let names_a_node = word.starts_with(b"_:") && !word[2..].ends_with(b":");
+                let abbreviated = |hash: usize| !names_a_node && word[..hash].contains(&b':');
+                let hash = word.iter().position(|c| *c == b'#').filter(|hash| !abbreviated(*hash));
+                let end = hash.map_or(end, |hash| i + hash);
+                if names_a_node && end > i + 2 {
+                    out.push((i, end));
                 }
-                // A trailing `.` is sentence punctuation, not part of an NCName.
-                while e > s + 2 && b[e - 1] == b'.' {
-                    e -= 1;
-                }
-                if e > s + 2 {
-                    out.push((s, e));
-                }
-                i = e.max(s + 2);
+                i = end;
             }
-            _ => i += 1,
         }
     }
     out
@@ -1938,11 +1948,69 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         );
     }
     version_iri_statement(&mut ont);
+    if !run_options().strict {
+        let states_none = states_no_axiom_of(&ont);
+        UNREAD.with(|u| u.borrow_mut().retain(states_none));
+    }
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
     model.one_target = one_target;
     model.owl_shared_owners = sharing.owners;
     model.cross_shared = sharing.across;
     Ok(model)
+}
+
+/// Whether a statement states nothing that `ont` holds. That two names are equivalent, or
+/// that two properties are disjoint, is read where the document does not say that both are
+/// of one kind: of classes, or of properties of the kind it says one is.
+fn states_no_axiom_of(ont: &Onto) -> impl FnMut(&rdfxml::Unread) -> bool {
+    use horned_owl::model::{ClassExpression as CE, Component, ObjectPropertyExpression as OPE};
+    type Pair = (&'static str, String, String);
+    const RELATIONS: [&str; 3] = [
+        "http://www.w3.org/2002/07/owl#equivalentClass",
+        "http://www.w3.org/2002/07/owl#equivalentProperty",
+        "http://www.w3.org/2002/07/owl#propertyDisjointWith",
+    ];
+    let [classes, equivalent, disjoint] = RELATIONS;
+    let pair = |relation: &'static str, a: &str, b: &str| -> Pair {
+        (relation, a.min(b).to_string(), a.max(b).to_string())
+    };
+    let asked = move |u: &rdfxml::Unread| {
+        let relation = RELATIONS.into_iter().find(|relation| *relation == u.predicate && !u.literal)?;
+        Some(pair(relation, &u.subject, &u.object))
+    };
+    let left: std::collections::HashSet<Pair> = UNREAD.with(|u| u.borrow().iter().filter_map(asked).collect());
+    let mut stated: std::collections::HashSet<Pair> = Default::default();
+    for ac in ont.iter().filter(|_| !left.is_empty()) {
+        let object_properties = |of: &[OPE<horned_owl::model::RcStr>]| -> Vec<String> {
+            let named = of.iter().filter_map(|p| match p {
+                OPE::ObjectProperty(p) => Some(p.0.to_string()),
+                OPE::InverseObjectProperty(_) => None,
+            });
+            named.collect()
+        };
+        let data_properties = |of: &[horned_owl::model::DataProperty<horned_owl::model::RcStr>]| -> Vec<String> {
+            of.iter().map(|p| p.0.to_string()).collect()
+        };
+        let (relation, names) = match &ac.component {
+            Component::EquivalentClasses(of) => {
+                let named = of.0.iter().filter_map(|ce| match ce {
+                    CE::Class(class) => Some(class.0.to_string()),
+                    _ => None,
+                });
+                (classes, named.collect())
+            }
+            Component::EquivalentObjectProperties(of) => (equivalent, object_properties(&of.0)),
+            Component::EquivalentDataProperties(of) => (equivalent, data_properties(&of.0)),
+            Component::DisjointObjectProperties(of) => (disjoint, object_properties(&of.0)),
+            Component::DisjointDataProperties(of) => (disjoint, data_properties(&of.0)),
+            _ => continue,
+        };
+        for (at, a) in names.iter().enumerate() {
+            let of_a = names[at + 1..].iter().filter(|b| *b != a).map(|b| pair(relation, a, b));
+            stated.extend(of_a.filter(|pair| left.contains(pair)));
+        }
+    }
+    move |u| !asked(u).is_some_and(|pair| stated.contains(&pair))
 }
 
 /// The statements a strict reading makes no axiom of: a class under a restriction
@@ -3110,7 +3178,7 @@ fn lone_members_twice(ont: &crate::model::Onto) -> Option<crate::model::Onto> {
 fn document_ofn_prefixes(text: &str) -> Vec<(String, String)> {
     static DECLARATION: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let declaration = DECLARATION.get_or_init(|| {
-        regex::Regex::new(r"Prefix\s*\(\s*([^\s:=()<>]*):\s*=\s*<([^>]*)>\s*\)").expect("prefix declaration")
+        regex::Regex::new(r#"Prefix\s*\(\s*([^\s="()<>@^]*):\s*=\s*<([^>]*)>\s*\)"#).expect("prefix declaration")
     });
     let mut out = Vec::new();
     for line in text.lines() {
@@ -3186,7 +3254,8 @@ fn functional_imports(text: &str) -> Vec<String> {
 
 /// `Prefix(...)` declarations for the standard namespaces (`rdf`, `rdfs`, `xsd`,
 /// `owl`) not already bound in `text`, so a functional-syntax document that uses
-/// them without declaring them still parses.
+/// them without declaring them still parses. They stand on one line, ahead of the
+/// document's first, so that each line has the number it has there.
 fn standard_prefix_prelude(text: &str) -> String {
     const STD: [(&str, &str); 4] = [
         ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
@@ -3198,7 +3267,7 @@ fn standard_prefix_prelude(text: &str) -> String {
     for (p, ns) in STD {
         // Already declared if its namespace IRI appears in any Prefix(...) line.
         if !text.contains(&format!("<{ns}>")) {
-            out.push_str(&format!("Prefix({p}:=<{ns}>)\n"));
+            out.push_str(&format!("Prefix({p}:=<{ns}>) "));
         }
     }
     out
@@ -3431,7 +3500,7 @@ pub(crate) fn default_namespace(model: &Model, iri: &str) -> String {
 /// document carries it.
 ///
 /// The block is keyed on the prefix name INCLUDING its colon and ordered by length
-/// first, then lexicographically. owl/rdfs/rdf/xsd/xml are seeded and the
+/// first, then lexicographically, both in UTF-16 code units. owl/rdfs/rdf/xsd/xml are seeded and the
 /// document's own prefixes are copied over the top, so a document that rebinds
 /// `xml:` wins and one that binds none of the five still declares all five.
 ///
@@ -3440,9 +3509,10 @@ pub(crate) fn default_namespace(model: &Model, iri: &str) -> String {
 /// is a Turtle graph a CONSTRUCT produced, and its block ends
 /// `Prefix(oboInOwl:=…)` then `Prefix(gwas_trait:=…)`.
 pub(crate) fn ofn_prefix_block(document: &PrefixMapping, default_ns: Option<&str>) -> PrefixMapping {
-    let mut by_name: BTreeMap<(usize, String), String> = BTreeMap::new();
+    let mut by_name: BTreeMap<(usize, Vec<u16>), (String, String)> = BTreeMap::new();
     let mut put = |name: &str, ns: &str| {
-        by_name.insert((name.len() + 1, format!("{name}:")), ns.to_string());
+        let key: Vec<u16> = name.encode_utf16().chain([u16::from(b':')]).collect();
+        by_name.insert((key.len(), key), (name.to_string(), ns.to_string()));
     };
     for (p, ns) in [
         ("owl", "http://www.w3.org/2002/07/owl#"),
@@ -3460,8 +3530,7 @@ pub(crate) fn ofn_prefix_block(document: &PrefixMapping, default_ns: Option<&str
         put("", ns);
     }
     let mut out = PrefixMapping::default();
-    for ((_, name), ns) in &by_name {
-        let name: &str = name.trim_end_matches(':');
+    for (name, ns) in by_name.values() {
         let _ = out.add_prefix(name, ns.as_str());
     }
     out
