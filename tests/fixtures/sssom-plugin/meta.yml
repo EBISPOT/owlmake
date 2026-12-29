@@ -1,0 +1,7 @@
+mapping_set_id: http://x.org/meta
+mapping_set_title: Meta title
+license: http://x.org/metal
+creator_id:
+  - orcid:0000-1
+curie_map:
+  orcid: https://orcid.org/

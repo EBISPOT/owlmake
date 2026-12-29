@@ -1109,22 +1109,12 @@ pub mod jena_order {
     }
 
     /// The order a map or a set gives its keys back in, from their hashes in the
-    /// order they were added: a table of sixteen buckets that doubles past three
-    /// quarters full, each key in the bucket its spread hash selects, the buckets
-    /// in ascending order and each one in the order it was filled.
-    pub fn map_order(hashes: &[i32]) -> Vec<usize> {
-        let mut capacity = 16usize;
-        while hashes.len() > capacity * 3 / 4 {
-            capacity *= 2;
-        }
-        let bucket = |h: i32| (h ^ ((h as u32) >> 16) as i32) as usize & (capacity - 1);
-        let mut order: Vec<usize> = (0..hashes.len()).collect();
-        order.sort_by_key(|&i| bucket(hashes[i]));
-        order
-    }
+    /// order they were added.
+    pub use crate::hash_table::read_back as map_order;
 
-    /// [`map_order`] of a map that many threads may write to. It doubles once three
-    /// quarters full, and a bucket that is divided then has the keys ahead of its last
+    /// [`map_order`] of a map that many threads may write to: sixteen buckets, each key in
+    /// the one its spread hash selects, and the buckets in ascending order. It doubles once
+    /// three quarters full, and a bucket that is divided then has the keys ahead of its last
     /// run of one half put in front of that run one by one, which turns them round.
     pub fn shared_map_order(hashes: &[i32]) -> Vec<usize> {
         let spread = |i: usize| (hashes[i] ^ ((hashes[i] as u32) >> 16) as i32) as usize & 0x7fff_ffff;
@@ -1319,16 +1309,6 @@ pub mod jena_order {
             }
         }
         keys.into_iter().flatten().collect()
-    }
-
-    /// The table `n` distinct keys end up in, for a map that starts out sized for
-    /// eight and doubles whenever three quarters of its slots are spoken for.
-    pub fn group_table_capacity(n: usize) -> usize {
-        let mut cap = 16usize;
-        while n > cap * 3 / 4 {
-            cap *= 2;
-        }
-        cap
     }
 
     /// The slot a key of hash `h` occupies in a table of `capacity` slots: the

@@ -1,0 +1,17 @@
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#  UB: http://purl.obolibrary.org/obo/UBERON_
+#  FMA: http://purl.org/sig/ont/fma/fma
+#mapping_set_id: http://x.org/set
+#license: http://x.org/l
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification
+EX:1	one	skos:exactMatch	XA:1		semapv:ManualMappingCuration
+EX:2	two	skos:broadMatch	XA:2	xa two	semapv:ManualMappingCuration
+EX:2	two	skos:exactMatch	XA:1		semapv:LexicalMatching
+XA:5	five	skos:exactMatch	EX:3		semapv:LexicalMatching
+EX:9	nine	skos:narrowMatch	EX:4		semapv:LexicalMatching
+UB:1		skos:exactMatch	FMA:77		semapv:LexicalMatching
+UB:2		semapv:crossSpeciesExactMatch	XA:7		semapv:LexicalMatching
+EX:4		skos:exactMatch	XA:8		semapv:LexicalMatching
+EX:4		skos:exactMatch	XA:9		semapv:LexicalMatching

@@ -1,0 +1,4 @@
+exit 0
+robot convert -i b.ofn -f ofn -o named.ofn
+robot convert -i b.ofn -f ofn -o made.out
+echo tick >> ticks.txt

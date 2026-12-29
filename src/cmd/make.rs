@@ -463,7 +463,7 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         // of it (`refresh-imports`) or the files it treats as new
         // (`no-mirror-refresh-imports`).
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
-        "update_repo" => Kind::UpdateRepo,
+        "update_repo" if !plan_target(plan, target) => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
         "seed" | "seed_via_docker" => {
@@ -843,6 +843,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         // A run asked for nothing is asked for what the plan names.
         let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
+        crate::plan::together::settle(&mut plan, &asked_for, &repo.dir);
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
@@ -2158,6 +2159,14 @@ fn run_parameters(
             Some(Named::InTheEnvironment) => "the environment",
             None => "the plan",
         };
+        if let (true, Some(held)) = (parameter.held_in_environment && from != "the command line", parameter_in_environment(name)) {
+            bail!(
+                "`{name}={held}`, from the environment, asks for a build this plan does not describe: a line of the \
+                 build configuration gives `{name}` to targets as a default, so what a recipe finds of a value there \
+                 depends on what was made before it.{}",
+                if parameter.fixed { String::new() } else { format!(" `{name}={held}` on the command line is taken.") }
+            );
+        }
         if let Some(by) = by {
             given.insert(name.clone(), by);
         }

@@ -1,0 +1,4 @@
+exit 0
+for me: 1 line
+slow 
+cat f.a log.txt > out.txt

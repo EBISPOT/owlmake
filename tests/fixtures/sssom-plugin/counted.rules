@@ -1,0 +1,9 @@
+prefix EX: <http://x.org/EX_>
+prefix XA: <http://x.org/XA_>
+prefix UBERON: <http://purl.obolibrary.org/obo/UBERON_>
+prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>
+!exists(%{subject_id}) -> stop();
+predicate==skos:exactMatch cardinality==1:1 -> annotate(%{subject_id}, oboInOwl:one, "%{object_id|short}");
+cardinality==*:1 -> annotate(%{subject_id}, oboInOwl:many, "%{object_id|short} %{mapping_cardinality}");
+subject==UBERON:* -> stop();
+cardinality==1:n -> annotate(%{subject_id}, oboInOwl:n, "%{object_id|short}");

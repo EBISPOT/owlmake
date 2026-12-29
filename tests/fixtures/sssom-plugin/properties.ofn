@@ -1,0 +1,12 @@
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://x.org/o.owl>
+Declaration(Class(ex:1))
+Declaration(Class(ex:2))
+Declaration(ObjectProperty(ex:op))
+Declaration(ObjectProperty(ex:op2))
+Declaration(DataProperty(ex:dp))
+Declaration(DataProperty(ex:dp2))
+Declaration(AnnotationProperty(ex:ap))
+Declaration(AnnotationProperty(ex:ap2))
+)
