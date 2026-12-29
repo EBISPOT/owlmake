@@ -16,6 +16,7 @@ pub mod shell;
 pub mod stem_values;
 pub mod stems;
 pub mod step;
+pub mod text;
 
 use std::fmt;
 
@@ -292,6 +293,9 @@ pub struct Compared {
     /// It is told from no text at all where a line adds to it (`FLAGS += -v`), since a blank
     /// follows what there is and nothing else. That changes what is said and no rule.
     pub added_to: bool,
+    /// A conditional compares it together with another value (`ifeq ($(A)$(B),11)`), each with
+    /// the part of the text that is left to it.
+    pub beside_others: bool,
 }
 
 impl Compared {
@@ -308,6 +312,7 @@ impl Compared {
         self.stripped.extend(other.stripped.iter().cloned());
         self.exact.extend(other.exact.iter().cloned());
         self.added_to |= other.added_to;
+        self.beside_others |= other.beside_others;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1681,7 +1686,7 @@ impl Parameter {
         let told = self.cases.iter().filter(of_the_release).find(is_exact);
         let told = told.or_else(|| self.stripped_cases.iter().filter(of_the_release).find(is_stripped));
         let value = told.map_or(value, String::as_str);
-        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), added_to: false };
+        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), ..Default::default() };
         match compared.case(value) {
             _ if self.computed && named.is_none() => Case::Unnamed,
             Case::Is(text) if replaced => Case::Replaced(Some(text)),
@@ -2086,7 +2091,7 @@ impl SwitchWords {
     }
 
     pub fn compared(&self) -> Compared {
-        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone(), added_to: false }
+        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone(), ..Default::default() }
     }
 
     /// The texts the switch is compared with, either way.
@@ -3165,7 +3170,7 @@ mod tests {
     fn a_value_is_of_the_case_its_conditionals_tell() {
         let compared = |exact: &[&str], stripped: &[&str]| {
             let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
-            Compared { exact: of(exact), stripped: of(stripped), added_to: false }
+            Compared { exact: of(exact), stripped: of(stripped), ..Default::default() }
         };
         let is = |text: &str| Case::Is(text.to_string());
         let exact = compared(&["fast", ""], &[]);

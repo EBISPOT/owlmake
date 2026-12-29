@@ -2949,10 +2949,23 @@ pub fn bind_version(
     if let Some(e) = unread {
         return Err(e);
     }
+    // Nothing is left to put in place in a name, so one that reads as a reference and is
+    // text is that text. A command and what the plan exports are given what commands print,
+    // and so are steps, and each is read as text once it has that.
+    for (_, field) in value.as_object_mut().into_iter().flatten().filter(|(key, _)| !GIVEN_WHAT_COMMANDS_PRINT.contains(&key.as_str())) {
+        each_text_outside_steps(field, &mut |text| {
+            if let std::borrow::Cow::Owned(read) = crate::plan::text::read(text) {
+                *text = read;
+            }
+        });
+    }
     let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
     Ok(bound.into_plan(dir))
 }
+
+/// The fields of a plan, its steps besides, that refer to what a command prints.
+const GIVEN_WHAT_COMMANDS_PRINT: [&str; 3] = ["captures", "exported", "exported_cases"];
 
 /// Put `given`, which holds a blank, in place of `reference` in `value`, a plan as its file
 /// states it, where it is what `given` is there: in a command line a shell reads, in a

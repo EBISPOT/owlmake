@@ -4953,6 +4953,7 @@ impl Running<'_> {
         let (name, capture) = &self.captures[nth];
         if let Some(message) = &capture.message {
             let text = self.bound(message.text(), nth, printed)?;
+            let text = crate::plan::text::read(&text);
             match message {
                 crate::plan::step::Message::Info(_) => println!("{text}"),
                 crate::plan::step::Message::Warning(_) => status!("warning: {text}"),
@@ -4967,7 +4968,7 @@ impl Running<'_> {
             }
             None => {
                 let command = self.bound(&capture.command, nth, printed)?;
-                (self.run)(name, capture, &command)?
+                (self.run)(name, capture, &crate::plan::text::read(&command))?
             }
         };
         let text = capture.given(text)?;
@@ -5149,7 +5150,7 @@ impl Repo<'_> {
             let value = crate::plan::step::bind_captures(&versioned(exported.value()), &|n| {
                 printed.iter().chain(named.iter()).find(|(k, _)| k == n).map(|(_, v)| v.clone())
             });
-            out.push((name.clone(), Some(value)));
+            out.push((name.clone(), Some(crate::plan::text::read(&value).into_owned())));
         }
         Ok(out)
     }
@@ -5291,7 +5292,8 @@ fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>
 }
 
 /// The steps of a recipe as they run, once each file whose contents they refer to
-/// ([`crate::plan::file_ref`]) is read: `None` when they refer to none.
+/// ([`crate::plan::file_ref`]) is read and each text that only reads as a reference
+/// ([`crate::plan::text`]) is as the recipe writes it: `None` when they have neither.
 ///
 /// The files are read here, as the recipe is about to run and what its target
 /// needs is made. A step that refers to one that is not there, or that holds no
@@ -5299,13 +5301,17 @@ fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>
 /// the file, and with it a command the recipe lets fail or a target nothing else
 /// waits for.
 fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
-    let mut refers = false;
+    let (mut refers, mut is_stated) = (false, false);
     crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
         refers |= !crate::plan::file_refs(text).is_empty();
+        is_stated |= matches!(crate::plan::text::read(text), std::borrow::Cow::Owned(_));
         Ok(None)
     })?;
+    let as_text = |steps: &[Step]| {
+        crate::spec::rewrite_step_strings(steps, &mut |_, _, text| Ok(Some(crate::plan::text::read(text).into_owned())))
+    };
     if !refers {
-        return Ok(None);
+        return is_stated.then(|| as_text(steps)).transpose();
     }
     fn read(repo: &Repo, steps: &[Step]) -> Vec<Step> {
         steps.iter().map(|step| read_one(repo, step)).collect()
@@ -5356,7 +5362,8 @@ fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
             Ok(None) => step.clone(),
         }
     }
-    Ok(Some(read(repo, steps)))
+    let with_files = read(repo, steps);
+    Ok(Some(if is_stated { as_text(&with_files)? } else { with_files }))
 }
 
 /// Why `text`, which stands in the word `word`, is no single word that is taken as

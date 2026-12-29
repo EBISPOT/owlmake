@@ -197,7 +197,7 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
 
 /// The most resolutions of one configuration a plan is written from: the
 /// combinations of the cases of the parameters its conditionals test.
-const MOST_CASE_COMBINATIONS: usize = 32;
+pub(super) const MOST_CASE_COMBINATIONS: usize = 32;
 
 /// The most resolutions of one configuration a plan is written from where defaults it
 /// makes of something else are among its parameters
@@ -331,7 +331,13 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             (0..names.len()).partition(|p| tested[names[*p]].by_no_conditional());
         let hold = |which: &[usize]| which.iter().for_each(|p| make.fix_parameter(names[*p]));
         let Some(mut wanted) = choices_among(&cases, &compared) else {
-            hold(&compared);
+            // Of those a conditional compares together, one held leaves fewer cases to the
+            // others, and there may then be few enough.
+            let together = compared.iter().copied().filter(|p| tested[names[*p]].beside_others);
+            match together.max_by_key(|p| cases[*p].len()) {
+                Some(most) => hold(&[most]),
+                None => hold(&compared),
+            }
             continue;
         };
         let with_one_named: Vec<Vec<usize>> = wanted
@@ -3912,7 +3918,7 @@ fn names_read_in_the_shell(steps: &[Step]) -> std::collections::BTreeSet<String>
     let named = |text: &str| -> Vec<String> {
         text.split('$')
             .skip(1)
-            .map(|after| after.strip_prefix('{').unwrap_or(after))
+            .map(|after| after.strip_prefix("{!").or(after.strip_prefix('{')).unwrap_or(after))
             .map(|after| after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>())
             .filter(|name| crate::plan::is_shell_name(name))
             .collect()

@@ -198,6 +198,11 @@ changed the build is never accepted and ignored. `tests/plan_time.rs` holds
 every fixture to this against GNU Make: planned under one caller's values,
 built from the plan alone under another's.
 
+Text of a recipe may read as a reference of the plan's: `$${version}` is a variable of the
+recipe's shell, and `jq '{version}'` a program. The plan states it with a `!` after the brace
+(`${!version}`), which is no reference, and the run leaves the `!` out (`plan::text`). What a run
+gives a parameter is text as well, whatever it reads as.
+
 A command line gives a value by every operator make reads there: `NAME:=value`, `NAME+=value`,
 which adds to what stands before it on the line or in the environment, and `NAME?=value`,
 which leaves both as they are. A name is whatever make reads as one (`a,b`, `.a`, `1`). What is
@@ -385,7 +390,9 @@ else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text. Where a co
 compares a parameter with a text made of either (`ifeq ($(MODE),v$(VERSION))`), it is the
 parameter that is told apart, by that text for the version of the run (`cases: ['v{version}']`).
 One with text beside it (`ifeq (x$(MODE),xfast)`) is told by what the other text has in its
-place.
+place. Several that a conditional compares together (`ifeq ($(A)$(B),11)`) are each told by the
+part of the text that may be theirs, where there are few enough ways to part it. Else one of
+them is held to its default.
 
 A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
 version and the day may be given with a blank in them, which a line a shell reads has as it is,
