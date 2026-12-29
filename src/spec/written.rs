@@ -1,5 +1,8 @@
 //! How a plan file writes a recipe.
 //!
+//! A step that is a command line a shell runs, and says nothing else, is the line:
+//! `- cut -f1 a.tsv > a.txt`.
+//!
 //! Where the steps of a target are those of several lines of its recipe, each line is
 //! a list of its own: what stands in a list of steps is either steps or lines of them,
 //! and never both.
@@ -22,6 +25,7 @@ const NEXT_LINE: &str = "next-line";
 /// Write the recipes of `document` as a plan file has them.
 pub fn state(document: &mut Value) {
     let stated = each_list_of_steps(document, &mut |steps| {
+        steps.iter_mut().for_each(|step| each_step(step, &mut as_a_line));
         let ends_a_line = |step: &Value| step.get("op").is_some_and(|op| op == NEXT_LINE);
         if steps.iter().any(ends_a_line) {
             *steps = steps.split(ends_a_line).map(|line| Value::Array(line.to_vec())).collect();
@@ -36,6 +40,7 @@ pub fn read(document: &mut Value) -> Result<()> {
     each_list_of_steps(document, &mut |steps| {
         let lines = steps.iter().filter(|step| step.is_array()).count();
         if lines == 0 {
+            steps.iter_mut().for_each(|step| each_step(step, &mut as_a_step));
             return Ok(());
         }
         if lines < steps.len() {
@@ -52,8 +57,33 @@ pub fn read(document: &mut Value) -> Result<()> {
                 steps.extend(line);
             }
         }
+        steps.iter_mut().for_each(|step| each_step(step, &mut as_a_step));
         Ok(())
     })
+}
+
+/// Hand `to` a step, or the steps made for each file of a pattern.
+fn each_step(step: &mut Value, to: &mut dyn FnMut(&mut Value)) {
+    match step.get("each").is_some().then(|| step.get_mut("as")).flatten() {
+        Some(Value::Array(made)) => made.iter_mut().for_each(to),
+        Some(made) => to(made),
+        None => to(step),
+    }
+}
+
+/// A command line a shell runs, in place of the step that says no more than it.
+fn as_a_line(step: &mut Value) {
+    let says_more = step.as_object().is_none_or(|step| step.len() != 2 || step.get("op").is_none_or(|op| op != "shell"));
+    if let Some(line) = step.get("command").filter(|line| line.is_string() && !says_more) {
+        *step = line.clone();
+    }
+}
+
+/// The step a command line stands for.
+fn as_a_step(step: &mut Value) {
+    if let Value::String(line) = step {
+        *step = json!({ "op": "shell", "command": line });
+    }
 }
 
 /// Hand `to` every list of steps of `document`, those a step holds first.
@@ -116,6 +146,28 @@ mod tests {
         );
         let words = json!([{ "op": "capture", "commands": [{ "words": [{ "if": "a", "then": [["b"], "c"] }] }] }]);
         assert_eq!(stated(of(words.clone())), of(words));
+    }
+
+    #[test]
+    fn a_step_that_is_a_command_line_is_the_line() {
+        let of = |steps: Value| json!({ "targets": [{ "target": "a", "steps": steps }] });
+        let shell = |command: &str| json!({ "op": "shell", "command": command });
+        let needs_one = json!({ "op": "shell", "command": "yq . a", "requires": ["yq"] });
+        let end = json!({ "op": "next-line" });
+        assert_eq!(
+            stated(of(json!([shell("cut -f1 a > b"), needs_one, { "op": "relax" }]))),
+            of(json!(["cut -f1 a > b", needs_one, { "op": "relax" }]))
+        );
+        assert_eq!(stated(of(json!([shell("a"), end, shell("b")]))), of(json!([["a"], ["b"]])));
+        // One for each file of a pattern.
+        let each = |made: Value| json!({ "each": "q/*.txt", "as": made });
+        assert_eq!(
+            stated(of(json!([each(shell("wc {each:path}")), each(json!([shell("a"), { "op": "relax" }]))]))),
+            of(json!([each(json!("wc {each:path}")), each(json!(["a", { "op": "relax" }]))]))
+        );
+        // A message is no command line.
+        let print = json!([{ "op": "print", "message": "made" }]);
+        assert_eq!(stated(of(print.clone())), of(print));
     }
 
     #[test]

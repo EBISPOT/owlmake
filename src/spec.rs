@@ -5157,7 +5157,8 @@ impl AnnotationSpec {
 /// ([`crate::plan::names`]): an element of any list may be `each:` the names
 /// with `as:` the element made for one.
 ///
-/// The steps of a recipe of several lines are a list for each ([`written`]).
+/// The steps of a recipe of several lines are a list for each, and a step that is no more
+/// than a command line a shell runs is that line ([`written`]).
 pub fn schema_value() -> serde_json::Value {
     let root = schemars::schema_for!(OwlmakeSpec);
     let mut schema = serde_json::to_value(root).expect("owlmake schema serializes");
@@ -5249,10 +5250,16 @@ pub fn schema_value() -> serde_json::Value {
         "items": { "anyOf": [
             { "$ref": "#/definitions/StepSpec" },
             { "$ref": format!("#/definitions/{EACH_OF}") },
-            { "$ref": format!("#/definitions/{EACH_NAME}") }
+            { "$ref": format!("#/definitions/{EACH_NAME}") },
+            { "$ref": format!("#/definitions/{COMMAND}") }
         ] }
     });
     definitions.insert(LINE.to_string(), line);
+    let command = serde_json::json!({
+        "description": "A command line a shell runs: the step `{op: shell, command: …}` that says nothing else.",
+        "type": "string"
+    });
+    definitions.insert(COMMAND.to_string(), command);
     schema
 }
 
@@ -5264,10 +5271,13 @@ const FIRST_OF: &str = "FirstOf";
 const EACH_NAME: &str = "EachName";
 /// The schema's name for a line of a recipe.
 const LINE: &str = "Line";
+/// The schema's name for a step that is a command line.
+const COMMAND: &str = "CommandLine";
 
 /// Let every list of `schema` hold an [`EACH_OF`] or an [`EACH_NAME`] among its
-/// elements, every list of steps a [`LINE`] and every text be a [`FIRST_OF`]. What a
-/// recipe lists as it runs states its patterns in words of its own, and is left as it is.
+/// elements, every list of steps a [`LINE`] and a [`COMMAND`], and every text be a
+/// [`FIRST_OF`]. What a recipe lists as it runs states its patterns in words of its own,
+/// and is left as it is.
 fn states_each(schema: &mut serde_json::Value) {
     use serde_json::{json, Value};
     let Some(node) = schema.as_object_mut() else { return };
@@ -5307,6 +5317,7 @@ fn states_each(schema: &mut serde_json::Value) {
             ];
             if is_step {
                 forms.push(json!({ "$ref": format!("#/definitions/{LINE}") }));
+                forms.push(json!({ "$ref": format!("#/definitions/{COMMAND}") }));
             }
             *items = json!({ "anyOf": forms });
         }
@@ -6743,7 +6754,9 @@ mod tests {
              \x20 steps:\n\
              \x20 - [{{op: copy-file, src: [b.txt], dst: c.txt}}]\n\
              \x20 - - {{op: copy-file, src: [c.txt], dst: d.txt}}\n\
-             \x20   - {{op: touch, paths: [a.txt]}}\n"
+             \x20   - {{op: touch, paths: [a.txt]}}\n\
+             \x20 - [\"cut -f1 src/ontology/d.txt | sort > e.txt\"]\n\
+             \x20 - [{{op: shell, command: \"yq . e.txt > a.txt\", requires: [yq]}}]\n"
         );
         std::fs::write(&path, &text).unwrap();
         let spec = load(&path).unwrap();
@@ -6756,6 +6769,11 @@ mod tests {
                 { "op": "next-line" },
                 copy("c.txt", "d.txt"),
                 { "op": "touch", "paths": ["a.txt"] },
+                { "op": "next-line" },
+                // A command line is as a shell has it, whatever a word of it looks like.
+                { "op": "shell", "command": "cut -f1 src/ontology/d.txt | sort > e.txt" },
+                { "op": "next-line" },
+                { "op": "shell", "command": "yq . e.txt > a.txt", "requires": ["yq"] },
             ] }])
         );
         save(&spec, &path).unwrap();
@@ -8399,6 +8417,9 @@ mod format_floor_tests {
         // a step in each place and refuses the file, and this one refuses the step that
         // says where a line ends (`next-line`), so the floor stays.
         //
+        // A step that is no more than a command line a shell runs is that line. An older
+        // build takes a map there and refuses the file, so the floor stays.
+        //
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone, and which file a module of the
         // unsatisfiable classes is written to. An older build takes a text there and
@@ -8629,7 +8650,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "220739de4d33b92f";
+        const PLAN_SCHEMA_DIGEST: &str = "61c9f984c9e6e36a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

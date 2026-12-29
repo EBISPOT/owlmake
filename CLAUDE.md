@@ -544,7 +544,8 @@ name stands (`plan::names`). That is how the file is written, not something a
 build resolves: reading the file gives one target for each name before anything
 else reads it, and the plan holds every one. What fits on a line of 120 columns
 is written on one, a list in brackets and a map in braces; each target and each
-of several steps opens a line of its own (`spec::yaml`).
+of several steps opens a line of its own (`spec::yaml`). A step that is a command line
+a shell runs, and says nothing else, is written as the line (`- cut -f1 a.tsv > a.txt`).
 
 Every path of the file is from the directory the build runs in (`src/ontology`),
 as the commands the file holds name it: a target is `imports/ro_import.owl` in

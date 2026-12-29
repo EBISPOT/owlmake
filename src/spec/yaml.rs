@@ -2,8 +2,8 @@
 //!
 //! What fits on a line of [`WIDTH`] columns is written on one, a list in brackets
 //! (`needs: [a.owl, b.owl]`) and a map in braces (`- {op: touch, paths: [a]}`), with
-//! what each holds. A list of several maps has a line for each of them, and so have the
-//! entries of the file: a target opens a line of its own, whether it is one line
+//! what each holds. A list of several maps has a line for each of them, and so have a
+//! list of several steps, a command line among them, and the entries of the file: a target opens a line of its own, whether it is one line
 //! (`- {target: all, needs: [a.owl]}`) or a line for each of its fields.
 //!
 //! A list of plain values that passes the width is written in brackets across as many
@@ -30,7 +30,7 @@ pub fn to_string(value: &Value) -> Result<String> {
     }
     let mut lines = Vec::new();
     let laid_out =
-        lay_out(value, At { indent: 0, column: 0, depth: 0, entry: true, element: false }, &opens, &mut lines);
+        lay_out(value, At { indent: 0, column: 0, depth: 0, entry: true, element: false, steps: false }, &opens, &mut lines);
     let block = serde_yaml::to_string(&laid_out)?;
     let mut text = String::with_capacity(block.len());
     let mut rest = block.as_str();
@@ -71,6 +71,8 @@ struct At {
     /// Whether the value is an element of a list: a map of one field that is
     /// one takes a line either way, and is written as the rest are.
     element: bool,
+    /// Whether the value is a list of steps, or one of the lines of a recipe.
+    steps: bool,
 }
 
 /// `value` with a mark for every value written on one line, which `lines`
@@ -92,7 +94,8 @@ fn lay_out(value: &Value, at: At, opens: &str, lines: &mut Vec<String>) -> Value
                         let column = at.indent + key.chars().count() + 2;
                         let indent = if inner.is_array() { at.indent } else { at.indent + 2 };
                         let entry = at.depth == 0 || (states_an_entry && key == "as");
-                        let within = At { indent, column, depth: at.depth + 1, entry, element: false };
+                        let steps = is_steps(key);
+                        let within = At { indent, column, depth: at.depth + 1, entry, element: false, steps };
                         (key.clone(), lay_out(inner, within, opens, lines))
                     })
                     .collect(),
@@ -108,6 +111,7 @@ fn lay_out(value: &Value, at: At, opens: &str, lines: &mut Vec<String>) -> Value
                         depth: at.depth + 1,
                         entry: at.depth == 1,
                         element: true,
+                        steps: at.steps && item.is_array(),
                     };
                     lay_out(item, within, opens, lines)
                 })
@@ -126,9 +130,9 @@ fn on_one_line(value: &Value, at: At) -> Option<String> {
             let line = format!("[{}]", words.join(", "));
             // The maps of a top-level list are the entries of the file.
             let is_entries = at.depth == 1 && !items.iter().all(is_plain);
-            if fits(&line) && !is_entries && !opens_lines(items) {
+            if fits(&line) && !is_entries && !opens_lines(items, at.steps) {
                 line
-            } else if items.iter().all(is_plain) {
+            } else if items.iter().all(is_plain) && !at.steps {
                 across_lines(&words, "[]", at)
             } else {
                 return None;
@@ -162,15 +166,21 @@ fn is_plain(value: &Value) -> bool {
     !value.is_array() && !value.is_object()
 }
 
-/// Whether each element of a list opens a line of its own: one of several maps or lists.
-fn opens_lines(items: &[Value]) -> bool {
-    items.iter().filter(|item| !is_plain(item)).count() > 1
+/// Whether the field `key` holds steps.
+fn is_steps(key: &str) -> bool {
+    super::written::OF_STEPS.contains(&key)
+}
+
+/// Whether each element of a list opens a line of its own: one of several maps or lists,
+/// and one of several steps.
+fn opens_lines(items: &[Value], steps: bool) -> bool {
+    items.iter().filter(|item| steps || !is_plain(item)).count() > 1
 }
 
 /// `value` as a part of a line, with everything in it, where it may be one.
 fn within_a_line(value: &Value) -> Option<String> {
     match value {
-        Value::Array(items) if opens_lines(items) => None,
+        Value::Array(items) if opens_lines(items, false) => None,
         Value::Array(items) => {
             let words: Option<Vec<String>> = items.iter().map(within_a_line).collect();
             Some(format!("[{}]", words?.join(", ")))
@@ -182,7 +192,11 @@ fn within_a_line(value: &Value) -> Option<String> {
 
 /// The fields of a map as the parts of a line.
 fn fields(map: &serde_json::Map<String, Value>) -> Option<Vec<String>> {
-    map.iter().map(|(key, inner)| Some(format!("{}: {}", text(key)?, within_a_line(inner)?))).collect()
+    let field = |(key, inner): (&String, &Value)| match inner {
+        Value::Array(items) if opens_lines(items, is_steps(key)) => None,
+        _ => Some(format!("{}: {}", text(key)?, within_a_line(inner)?)),
+    };
+    map.iter().map(field).collect()
 }
 
 /// The fields of a map as the words of a value written across lines: a list of plain
@@ -371,6 +385,48 @@ mod tests {
              \x20   version_iri: LONG\n\
              \x20   remove: true\n"
                 .replace("LONG", &format!("{iri}/{iri}/{iri}"))
+        );
+    }
+
+    #[test]
+    fn a_command_line_has_a_line_of_its_own_among_several_steps() {
+        let long = format!("grep -c x {} > n.txt", vec!["mirror/ontology.txt"; 6].join(" "));
+        let plan = json!({
+            "targets": [
+                { "target": "a.txt", "steps": ["sort b.txt > a.txt"] },
+                { "target": "b.txt", "steps": ["cut -f1 c.tsv > b.tmp", "sort -u b.tmp > b.txt"] },
+                { "target": "c.txt", "steps": [["touch c.txt"], ["echo \"it's\" > d.txt", { "op": "relax" }]] },
+                { "target": "n.txt", "steps": [long] },
+                { "target": "p.txt", "steps": [{
+                    "op": "branch", "if": { "condition": "file_exists", "filename": "a" }, "then": ["ls a", "ls b"]
+                }] }
+            ]
+        });
+        let written = to_string(&plan).unwrap();
+        assert_eq!(
+            written,
+            "targets:\n\
+             - {target: a.txt, steps: [\"sort b.txt > a.txt\"]}\n\
+             - target: b.txt\n\
+             \x20 steps:\n\
+             \x20 - cut -f1 c.tsv > b.tmp\n\
+             \x20 - sort -u b.tmp > b.txt\n\
+             - target: c.txt\n\
+             \x20 steps:\n\
+             \x20 - [\"touch c.txt\"]\n\
+             \x20 - - echo \"it's\" > d.txt\n\
+             \x20   - op: relax\n\
+             - target: n.txt\n\
+             \x20 steps:\n\
+             \x20 - LONG\n\
+             - target: p.txt\n\
+             \x20 steps:\n\
+             \x20 - op: branch\n\
+             \x20   if: {condition: file_exists, filename: a}\n\
+             \x20   then:\n\
+             \x20   - ls a\n\
+             \x20   - ls b\n"
+                .replace("LONG", &long)
         );
     }
 
