@@ -11093,6 +11093,39 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
 }
 
+/// Of classes that are equivalent, whelk names the one it came to first: with four or
+/// fewer superclasses the one a class is stated to be below, or `owl:Thing` where an
+/// axiom names it, and with more the first in the order of its hash trie, `owl:Thing` or
+/// not. Of a class's few subclasses it is the first of the concepts it goes through.
+/// ROBOT 1.9.11 wrote `whelk-small-sets/robot`
+/// (`scripts/gen_whelk_small_sets_fixture.sh`).
+#[test]
+fn whelk_names_the_class_of_a_clique_that_it_came_to_first() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/whelk-small-sets");
+    let written = |command: &[&str], input: &str| {
+        let out = tmp(&format!("whelk-small-sets-{input}"));
+        let run = bin()
+            .args(command)
+            .args(["--reasoner", "whelk", "--input"])
+            .arg(fixtures.join(input))
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{command:?} {input}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let robot = |name: &str| std::fs::read_to_string(fixtures.join("robot").join(name)).unwrap();
+    for name in ["cliques", "thing", "thing-among-many"] {
+        let input = format!("{name}.ofn");
+        assert_eq!(written(&["reason"], &input), robot(&input), "{name}");
+        let indirect = written(&["reason", "--include-indirect", "true"], &input);
+        assert_eq!(indirect, robot(&format!("{name}.indirect.ofn")), "{name} --include-indirect");
+    }
+    let reduced = written(&["reduce", "--named-classes-only", "true"], "subclasses.ofn");
+    assert_eq!(reduced, robot("subclasses.ofn"), "subclasses");
+}
+
 /// Under whelk a class's direct superclass is the member of an equivalence clique
 /// its walk over the class's subsumers reaches first, and a data restriction holds
 /// its own place in that walk: `:G27`, below `d some xsd:integer`, is below `:F28`

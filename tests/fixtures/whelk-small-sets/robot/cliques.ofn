@@ -1,0 +1,128 @@
+Prefix(:=<http://ex.org/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/o.owl>
+
+Declaration(Class(<http://ex.org/Ky>))
+Declaration(Class(<http://ex.org/Kz>))
+Declaration(Class(<http://ex.org/Lw>))
+Declaration(Class(<http://ex.org/Lx>))
+Declaration(Class(<http://ex.org/Mv>))
+Declaration(Class(<http://ex.org/Mx>))
+Declaration(Class(<http://ex.org/My>))
+Declaration(Class(<http://ex.org/Nu>))
+Declaration(Class(<http://ex.org/Nw>))
+Declaration(Class(<http://ex.org/Pu>))
+Declaration(Class(<http://ex.org/Pv>))
+Declaration(Class(<http://ex.org/Pw>))
+Declaration(Class(<http://ex.org/Px>))
+Declaration(Class(<http://ex.org/Qu>))
+Declaration(Class(<http://ex.org/Qz>))
+Declaration(Class(<http://ex.org/Rx>))
+Declaration(Class(<http://ex.org/Ry>))
+Declaration(Class(<http://ex.org/Rz>))
+Declaration(Class(<http://ex.org/Sw>))
+Declaration(Class(<http://ex.org/Sy>))
+Declaration(Class(<http://ex.org/Sz>))
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/Ky> (<http://ex.org/Ky>)
+
+EquivalentClasses(<http://ex.org/Ky> <http://ex.org/Ry>)
+SubClassOf(<http://ex.org/Ky> owl:Thing)
+
+# Class: <http://ex.org/Kz> (<http://ex.org/Kz>)
+
+EquivalentClasses(<http://ex.org/Kz> <http://ex.org/Rz>)
+SubClassOf(<http://ex.org/Kz> owl:Thing)
+
+# Class: <http://ex.org/Lw> (<http://ex.org/Lw>)
+
+EquivalentClasses(<http://ex.org/Lw> <http://ex.org/Nu>)
+SubClassOf(<http://ex.org/Lw> owl:Thing)
+
+# Class: <http://ex.org/Lx> (<http://ex.org/Lx>)
+
+EquivalentClasses(<http://ex.org/Lx> <http://ex.org/Pv>)
+SubClassOf(<http://ex.org/Lx> owl:Thing)
+
+# Class: <http://ex.org/Mv> (<http://ex.org/Mv>)
+
+EquivalentClasses(<http://ex.org/Mv> <http://ex.org/Pw>)
+SubClassOf(<http://ex.org/Mv> owl:Thing)
+
+# Class: <http://ex.org/Mx> (<http://ex.org/Mx>)
+
+EquivalentClasses(<http://ex.org/Mx> <http://ex.org/Pu>)
+SubClassOf(<http://ex.org/Mx> owl:Thing)
+
+# Class: <http://ex.org/My> (<http://ex.org/My>)
+
+EquivalentClasses(<http://ex.org/My> <http://ex.org/Sz>)
+SubClassOf(<http://ex.org/My> owl:Thing)
+
+# Class: <http://ex.org/Nu> (<http://ex.org/Nu>)
+
+SubClassOf(<http://ex.org/Nu> owl:Thing)
+
+# Class: <http://ex.org/Nw> (<http://ex.org/Nw>)
+
+SubClassOf(<http://ex.org/Nw> <http://ex.org/Lx>)
+
+# Class: <http://ex.org/Pu> (<http://ex.org/Pu>)
+
+SubClassOf(<http://ex.org/Pu> owl:Thing)
+
+# Class: <http://ex.org/Pv> (<http://ex.org/Pv>)
+
+SubClassOf(<http://ex.org/Pv> owl:Thing)
+
+# Class: <http://ex.org/Pw> (<http://ex.org/Pw>)
+
+SubClassOf(<http://ex.org/Pw> owl:Thing)
+
+# Class: <http://ex.org/Px> (<http://ex.org/Px>)
+
+SubClassOf(<http://ex.org/Px> <http://ex.org/Ry>)
+
+# Class: <http://ex.org/Qu> (<http://ex.org/Qu>)
+
+SubClassOf(<http://ex.org/Qu> <http://ex.org/Mx>)
+
+# Class: <http://ex.org/Qz> (<http://ex.org/Qz>)
+
+SubClassOf(<http://ex.org/Qz> <http://ex.org/Nu>)
+
+# Class: <http://ex.org/Rx> (<http://ex.org/Rx>)
+
+SubClassOf(<http://ex.org/Rx> <http://ex.org/My>)
+
+# Class: <http://ex.org/Ry> (<http://ex.org/Ry>)
+
+SubClassOf(<http://ex.org/Ry> owl:Thing)
+
+# Class: <http://ex.org/Rz> (<http://ex.org/Rz>)
+
+SubClassOf(<http://ex.org/Rz> owl:Thing)
+
+# Class: <http://ex.org/Sw> (<http://ex.org/Sw>)
+
+SubClassOf(<http://ex.org/Sw> <http://ex.org/Kz>)
+
+# Class: <http://ex.org/Sy> (<http://ex.org/Sy>)
+
+SubClassOf(<http://ex.org/Sy> <http://ex.org/Mv>)
+
+# Class: <http://ex.org/Sz> (<http://ex.org/Sz>)
+
+SubClassOf(<http://ex.org/Sz> owl:Thing)
+
+
+)

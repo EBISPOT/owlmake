@@ -16,7 +16,7 @@
 //! [`super::el::Reasoner`] applies to its own S-sets.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use horned_owl::model::{
@@ -31,6 +31,10 @@ use crate::model::Model;
 use crate::reason::whelk_order;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+
+/// The most members a set of the reasoner's has while it keeps them in the order
+/// they came to it; one with more is a hash trie.
+const SMALL_SET: usize = 4;
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 /// The namespace of the probe concepts [`WhelkClassification::unsatisfiable_properties`]
@@ -569,8 +573,12 @@ pub struct WhelkClassification {
     in_clique: HashSet<String>,
     /// Concept hashes, shared across the classes whose order gets reconstructed.
     hashes: RefCell<HashMap<ConceptId, i32>>,
-    /// The axioms `sub ⊑ sup` the reasoner was told.
-    told: Vec<(ConceptId, ConceptId)>,
+    /// The axioms `sub ⊑ sup` the reasoner was told: each `sub` with its `sup`s.
+    told: HashMap<ConceptId, Vec<ConceptId>>,
+    /// [`Self::told_order`], once it has been asked for.
+    told_order: OnceCell<HashMap<ConceptId, Vec<ConceptId>>>,
+    /// [`Self::concept_ranks`], once they have been asked for.
+    concept_ranks: OnceCell<HashMap<ConceptId, usize>>,
     /// Whether an axiom the reasoner reads names `owl:Thing`: in a class
     /// expression, the filler of a restriction it reads as a class included;
     /// as a range or a reflexive property; or through what it applies to every
@@ -601,7 +609,10 @@ impl WhelkClassification {
                 translated.interner.concept_signature(ci.subclass).contains(&top)
                     || translated.interner.concept_signature(ci.superclass).contains(&top)
             });
-        let told = translated.concept_inclusions.iter().map(|ci| (ci.subclass, ci.superclass)).collect();
+        let mut told: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
+        for ci in &translated.concept_inclusions {
+            told.entry(ci.subclass).or_default().push(ci.superclass);
+        }
         let closed = super::whelk_individuals::close(model, saturate(&translated))?;
         let (state, property_values) = (closed.state, closed.property_values);
         let top_named = told_top || closed.names_top;
@@ -629,7 +640,18 @@ impl WhelkClassification {
         }
 
         let hashes = RefCell::new(restriction_hashes(model, &state));
-        Ok(WhelkClassification { subs, classes, state, in_clique, hashes, told, top_named, property_values })
+        Ok(WhelkClassification {
+            subs,
+            classes,
+            state,
+            in_clique,
+            hashes,
+            told,
+            told_order: OnceCell::new(),
+            concept_ranks: OnceCell::new(),
+            top_named,
+            property_values,
+        })
     }
 
     /// The property values of the named individuals, `(subject, property,
@@ -644,6 +666,53 @@ impl WhelkClassification {
     /// `owl:Thing` itself, when the reasoner does not hold it.
     pub fn holds_thing(&self) -> bool {
         self.top_named
+    }
+
+    /// The order the reasoner visits the subsumers of `concept` in, `ids`, which
+    /// has `owl:Thing` among them. Five or more are held in a hash trie, and
+    /// visited in its order. Four or fewer are visited in the order they were
+    /// found in: `owl:Thing`, where an axiom names it, and last where none does;
+    /// the ones the concept is stated to be below, in the order the reasoner
+    /// holds those axioms in; and then what follows from them.
+    fn subsumer_order(&self, concept: ConceptId, ids: &[ConceptId]) -> Vec<ConceptId> {
+        let interner = &self.state.interner;
+        let mut order = whelk_order::visit_order(interner, ids, &mut self.hashes.borrow_mut());
+        if ids.len() > SMALL_SET {
+            return order;
+        }
+        let top = interner.top();
+        let stated = self.told.get(&concept).map_or(&[][..], Vec::as_slice);
+        let held = if stated.len() < 2 { stated } else { &self.told_order()[&concept] };
+        order.sort_by_key(|id| match held.iter().position(|h| h == id) {
+            _ if *id == top => if self.top_named { 0 } else { usize::MAX },
+            Some(at) => 1 + at,
+            None => 1 + held.len(),
+        });
+        order
+    }
+
+    /// What each concept was told to be below, in the order the reasoner holds
+    /// those axioms in.
+    fn told_order(&self) -> &HashMap<ConceptId, Vec<ConceptId>> {
+        self.told_order.get_or_init(|| {
+            let told: Vec<(ConceptId, ConceptId)> =
+                self.told.iter().flat_map(|(&sub, sups)| sups.iter().map(move |&sup| (sub, sup))).collect();
+            let mut held: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
+            for (sub, sup) in whelk_order::told_order(&self.state.interner, &told, &mut self.hashes.borrow_mut()) {
+                held.entry(sub).or_default().push(sup);
+            }
+            held
+        })
+    }
+
+    /// Where each concept stands among those the reasoner starts from, which it
+    /// goes through one after another.
+    fn concept_ranks(&self) -> &HashMap<ConceptId, usize> {
+        self.concept_ranks.get_or_init(|| {
+            let ids: Vec<ConceptId> = self.state.closure_subs_by_subclass.keys().copied().collect();
+            let order = whelk_order::visit_order(&self.state.interner, &ids, &mut self.hashes.borrow_mut());
+            order.into_iter().enumerate().map(|(at, id)| (id, at)).collect()
+        })
     }
 
     /// Where each named subsumer of `c` falls in the order the reasoner visits
@@ -666,11 +735,7 @@ impl WhelkClassification {
         if !ids.contains(&top) {
             ids.push(top);
         }
-        let mut hashes = self.hashes.borrow_mut();
-        for (i, cid) in whelk_order::visit_order(interner, &ids, &mut hashes)
-            .into_iter()
-            .enumerate()
-        {
+        for (i, cid) in self.subsumer_order(id, &ids).into_iter().enumerate() {
             if let ConceptData::AtomicConcept(name) = interner.concept_data(cid) {
                 if !is_atom(name) {
                     rank.insert(name.clone(), i);
@@ -728,9 +793,9 @@ impl WhelkClassification {
     /// nothing else is kept.
     ///
     /// Five or more subclasses are visited in a hash trie's order. Four or
-    /// fewer are visited in the order they were added in, `owl:Nothing` first;
-    /// the order the rest were added in is not recorded here, and the trie's
-    /// stands in for it.
+    /// fewer are visited in the order they were found in, `owl:Nothing` first:
+    /// the reasoner goes through the concepts one after another
+    /// ([`Self::concept_ranks`]), and finds what each is below.
     pub fn direct_subclasses(&self, c: &str) -> Vec<String> {
         let interner = &self.state.interner;
         let bottom = interner.bottom();
@@ -746,14 +811,12 @@ impl WhelkClassification {
         if !ids.contains(&bottom) {
             ids.push(bottom);
         }
-        let order = {
-            let mut hashes = self.hashes.borrow_mut();
-            if ids.len() <= 4 {
-                let rest: Vec<ConceptId> = ids.iter().copied().filter(|&id| id != bottom).collect();
-                std::iter::once(bottom).chain(whelk_order::visit_order(interner, &rest, &mut hashes)).collect()
-            } else {
-                whelk_order::visit_order(interner, &ids, &mut hashes)
-            }
+        let order = if ids.len() <= SMALL_SET {
+            let ranks = self.concept_ranks();
+            ids.sort_by_key(|id| (*id != bottom, ranks.get(id).copied().unwrap_or(usize::MAX)));
+            ids
+        } else {
+            whelk_order::visit_order(interner, &ids, &mut self.hashes.borrow_mut())
         };
         // Whether `a ⊑ b` in the closure.
         let below = |a: ConceptId, b: ConceptId| {
@@ -986,9 +1049,6 @@ impl WhelkClassification {
     pub fn equivalents(&self, classes: &[&str]) -> Vec<Vec<String>> {
         let interner = &self.state.interner;
         let id = |c: &str| interner.find_concept(&ConceptData::AtomicConcept(c.to_string()));
-        let mut hashes = self.hashes.borrow_mut();
-        // The superclasses each class is told, in the order the reasoner takes them.
-        let mut told: Option<HashMap<ConceptId, Vec<ConceptId>>> = None;
         let mut out = Vec::new();
         for &c in classes {
             let mut equivalents: Vec<String> =
@@ -996,19 +1056,12 @@ impl WhelkClassification {
             equivalents.sort();
             let subsumers = id(c).and_then(|id| self.state.closure_subs_by_subclass.get(&id));
             let count = subsumers.map_or(0, |s| s.len() + usize::from(!s.contains(&interner.top())));
-            if count > 4 {
+            if count > SMALL_SET {
                 let items: Vec<(String, i32)> =
                     equivalents.into_iter().map(|d| (d.clone(), crate::owlapi_hash::class_hash(&d))).collect();
                 equivalents = crate::hash_trie::order(&items);
             } else if equivalents.len() == 2 {
-                let told = told.get_or_insert_with(|| {
-                    let mut told: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
-                    for (sub, sup) in whelk_order::told_order(interner, &self.told, &mut hashes) {
-                        told.entry(sub).or_default().push(sup);
-                    }
-                    told
-                });
-                let supers = id(c).and_then(|c| told.get(&c)).into_iter().flatten();
+                let supers = id(c).and_then(|c| self.told_order().get(&c)).into_iter().flatten();
                 let first = supers.copied().find(|&sup| equivalents.iter().any(|d| id(d) == Some(sup)));
                 if first.is_some() && first == id(&equivalents[1]) {
                     equivalents.swap(0, 1);
@@ -1025,7 +1078,9 @@ impl WhelkClassification {
     /// Where two of a class's superclasses are equivalent to each other, one of
     /// them stands for the clique and the rest are dropped: the representative
     /// is the one the reasoner reaches first when it folds over the class's
-    /// subsumers, i.e. the earliest in [`whelk_order::visit_order`].
+    /// subsumers, i.e. the earliest in [`whelk_order::visit_order`]. `owl:Thing`
+    /// stands for its own clique in the same way, and its edge is left out: a
+    /// class with no edge here is directly below `owl:Thing`.
     pub fn direct_subsumptions(&self) -> Vec<(String, String)> {
         let satisfiable = |c: &str| !self.sub_of(c, OWL_NOTHING);
         let equiv = |a: &str, b: &str| a != b && self.sub_of(a, b) && self.sub_of(b, a);
@@ -1045,16 +1100,14 @@ impl WhelkClassification {
             let supers: Vec<&str> = sups
                 .iter()
                 .map(String::as_str)
-                .filter(|&d| {
-                    d != c && d != OWL_THING && d != OWL_NOTHING && satisfiable(d) && !equiv(c, d)
-                })
+                .filter(|&d| d != c && d != OWL_NOTHING && satisfiable(d) && !equiv(c, d))
                 .collect();
             // A clique among the supers collapses to whichever member the
             // subsumer walk reaches first, so the order is only needed when two
             // of the supers are equivalent to something.
             let rank = (supers.iter().filter(|d| self.in_clique.contains(**d)).count() > 1)
                 .then(|| self.visit_rank(c));
-            for &d in &supers {
+            for &d in supers.iter().filter(|&&d| d != OWL_THING) {
                 if let Some(rank) = &rank {
                     let at = |x: &str| rank.get(x).copied().unwrap_or(usize::MAX);
                     if supers.iter().any(|&e| equiv(d, e) && at(e) < at(d)) {

@@ -1,0 +1,87 @@
+Prefix(:=<http://ex.org/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/o.owl>
+
+Declaration(Class(<http://ex.org/A0>))
+Declaration(Class(<http://ex.org/A1>))
+Declaration(Class(<http://ex.org/A2>))
+Declaration(Class(<http://ex.org/A3>))
+Declaration(Class(<http://ex.org/A4>))
+Declaration(Class(<http://ex.org/A5>))
+Declaration(Class(<http://ex.org/A6>))
+Declaration(Class(<http://ex.org/A7>))
+Declaration(ObjectProperty(<http://ex.org/e0>))
+Declaration(ObjectProperty(<http://ex.org/e1>))
+Declaration(ObjectProperty(<http://ex.org/e2>))
+Declaration(ObjectProperty(<http://ex.org/e3>))
+Declaration(NamedIndividual(<http://ex.org/i0>))
+Declaration(NamedIndividual(<http://ex.org/i1>))
+Declaration(NamedIndividual(<http://ex.org/i2>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://ex.org/e0> (<http://ex.org/e0>)
+
+SubObjectPropertyOf(<http://ex.org/e0> <http://ex.org/e0>)
+TransitiveObjectProperty(<http://ex.org/e0>)
+ObjectPropertyDomain(<http://ex.org/e0> <http://ex.org/A6>)
+
+# Object Property: <http://ex.org/e1> (<http://ex.org/e1>)
+
+EquivalentObjectProperties(<http://ex.org/e1> <http://ex.org/e3>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/A0> (<http://ex.org/A0>)
+
+EquivalentClasses(<http://ex.org/A0> owl:Thing)
+EquivalentClasses(<http://ex.org/A0> ObjectSomeValuesFrom(<http://ex.org/e3> <http://ex.org/A1>))
+SubClassOf(<http://ex.org/A0> ObjectIntersectionOf(<http://ex.org/A2> <http://ex.org/A5> ObjectSomeValuesFrom(<http://ex.org/e1> <http://ex.org/A7>)))
+
+# Class: <http://ex.org/A1> (<http://ex.org/A1>)
+
+SubClassOf(<http://ex.org/A1> <http://ex.org/A0>)
+
+# Class: <http://ex.org/A3> (<http://ex.org/A3>)
+
+SubClassOf(<http://ex.org/A3> owl:Thing)
+
+# Class: <http://ex.org/A4> (<http://ex.org/A4>)
+
+SubClassOf(<http://ex.org/A4> <http://ex.org/A7>)
+
+# Class: <http://ex.org/A5> (<http://ex.org/A5>)
+
+EquivalentClasses(<http://ex.org/A5> ObjectSomeValuesFrom(<http://ex.org/e1> <http://ex.org/A7>))
+
+# Class: <http://ex.org/A6> (<http://ex.org/A6>)
+
+SubClassOf(<http://ex.org/A6> <http://ex.org/A0>)
+SubClassOf(<http://ex.org/A6> ObjectHasValue(<http://ex.org/e2> <http://ex.org/i1>))
+
+# Class: <http://ex.org/A7> (<http://ex.org/A7>)
+
+SubClassOf(<http://ex.org/A7> <http://ex.org/A0>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://ex.org/i1> (<http://ex.org/i1>)
+
+ClassAssertion(ObjectHasValue(<http://ex.org/e3> <http://ex.org/i1>) <http://ex.org/i1>)
+
+
+SubClassOf(ObjectIntersectionOf(<http://ex.org/A0> <http://ex.org/A2> <http://ex.org/A5> ObjectSomeValuesFrom(<http://ex.org/e0> <http://ex.org/A6>)) <http://ex.org/A7>)
+)
