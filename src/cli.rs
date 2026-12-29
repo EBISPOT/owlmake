@@ -1259,6 +1259,12 @@ fn segment(
             break;
         }
 
+        // The subcommands of `babelon` are names of commands too: `babelon merge a.tsv b.tsv`.
+        if name == "babelon" && argv.get(i).is_some_and(|tok| matches!(tok.as_str(), "convert" | "merge")) {
+            seg.push(argv[i].clone());
+            i += 1;
+        }
+
         while i < argv.len() {
             let tok = &argv[i];
             if is_flag(tok) {

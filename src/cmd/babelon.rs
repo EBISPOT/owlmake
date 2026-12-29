@@ -21,7 +21,7 @@
 //! other column becomes a `babelon:` annotation. CURIEs are expanded with the
 //! standard OBO prefix map (unknown prefixes → `obo/<PREFIX>_<local>`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -207,9 +207,153 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
         return Ok(None);
     }
-    let mut model = convert_file(input)?;
-    crate::cmd::maybe_save(&mut model, args.output.as_deref(), Some("owl"))?;
+    let model = convert_file(input)?;
+    match args.output.as_deref() {
+        Some(o) if crate::io::is_discard_path(o) => {}
+        Some(o) => write_turtle(input, o)?,
+        None => {}
+    }
     Ok(Some(model))
+}
+
+/// Write the babelon TSV file at `path` to `to` as OWL in Turtle ([`turtle`]).
+pub fn write_turtle(path: &Path, to: &Path) -> Result<()> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading babelon TSV {}", path.display()))?;
+    std::fs::write(to, turtle(&text)).with_context(|| format!("writing {}", to.display()))
+}
+
+/// The babelon TSV `text` as OWL in Turtle: the annotation properties, what each term is
+/// given, and one `owl:Axiom` for each row with what the table says of the translation, in
+/// the order of the table. A row with no translation gives its term nothing, and its
+/// `owl:Axiom` has no target.
+///
+/// The subjects come in the order of how many rows name them, and then of their IRIs. What
+/// is said of one comes with its type first, then its label, and then by IRI.
+pub fn turtle(text: &str) -> String {
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().map(|h| h.split('\t').map(str::trim).collect()).unwrap_or_default();
+    let mut names = Prefixes::default();
+    let mut axioms = String::new();
+    let mut said: BTreeMap<String, BTreeMap<String, BTreeSet<(String, Option<String>)>>> = BTreeMap::new();
+    let mut rows_of: BTreeMap<String, usize> = BTreeMap::new();
+    let mut properties: BTreeSet<String> = BTreeSet::new();
+    let class = names.name("http://www.w3.org/2002/07/owl#Axiom");
+    let [of, about, is] = ["annotatedProperty", "annotatedSource", "annotatedTarget"]
+        .map(|local| names.name(&format!("http://www.w3.org/2002/07/owl#{local}")));
+    for line in lines.filter(|line| !line.trim().is_empty()) {
+        let cells: Vec<&str> = line.split('\t').collect();
+        let cell = |name: &str| {
+            let at = header.iter().position(|h| *h == name)?;
+            cells.get(at).copied().filter(|cell| !cell.is_empty())
+        };
+        let (Some(subject), Some(predicate)) = (cell(SUBJECT_COL), cell(PREDICATE_COL)) else { continue };
+        names.of_the_curie(subject);
+        names.of_the_curie(predicate);
+        let (subject, predicate) = (expand_curie(subject), expand_curie(predicate));
+        *rows_of.entry(subject.clone()).or_default() += 1;
+        *rows_of.entry(predicate.clone()).or_default() += 1;
+        if predicate == IAO_DEFINITION || predicate == HAS_EXACT_SYNONYM {
+            properties.insert(predicate.clone());
+        }
+        let mut statements = vec![format!("{of} {}", names.name(&predicate)), format!("{about} {}", names.name(&subject))];
+        if let Some(value) = cell(VALUE_COL) {
+            let value = (value.to_string(), cell(LANG_COL).map(str::to_string));
+            statements.push(format!("{is} {}", literal(&value)));
+            said.entry(subject).or_default().entry(predicate).or_default().insert(value);
+        }
+        let mut columns: Vec<(&str, &str)> = header.iter().copied().zip(cells.iter().copied()).collect();
+        columns.retain(|(name, cell)| !cell.is_empty() && !matches!(*name, SUBJECT_COL | PREDICATE_COL | VALUE_COL));
+        columns.sort();
+        for (name, cell) in columns {
+            let property = format!("{BABELON_NS}{name}");
+            let value = match cell.trim().parse::<f64>() {
+                Ok(number) if name == CONFIDENCE_COL && number.is_finite() => {
+                    names.name(XSD_DOUBLE);
+                    in_turtle(number)
+                }
+                _ => literal(&(cell.to_string(), None)),
+            };
+            statements.push(format!("{} {value}", names.name(&property)));
+            properties.insert(property);
+        }
+        axioms.push_str(&format!("\n[] a {class} ;\n    {} .\n", statements.join(" ;\n    ")));
+    }
+    let ontology = names.name("http://www.w3.org/2002/07/owl#Ontology");
+    let declared = names.name("http://www.w3.org/2002/07/owl#AnnotationProperty");
+    let mut subjects: Vec<&String> = properties.iter().chain(said.keys().filter(|term| !properties.contains(*term))).collect();
+    subjects.sort_by_key(|subject| (rows_of.get(*subject).copied().unwrap_or_default(), *subject));
+    let mut blocks = String::new();
+    for subject in subjects {
+        let mut statements: Vec<String> = Vec::new();
+        if properties.contains(subject) {
+            statements.push(format!("a {declared}"));
+        }
+        let none = BTreeMap::new();
+        let of_term = said.get(subject).unwrap_or(&none);
+        let label = expand_curie("rdfs:label");
+        let labels = of_term.get_key_value(&label);
+        for (predicate, values) in labels.into_iter().chain(of_term.iter().filter(|(predicate, _)| **predicate != label)) {
+            let values: Vec<String> = values.iter().map(literal).collect();
+            statements.push(format!("{} {}", names.name(predicate), values.join(",\n        ")));
+        }
+        blocks.push_str(&format!("\n{} {} .\n", names.name(subject), statements.join(" ;\n    ")));
+    }
+    let prefixes: String = names.used.iter().map(|(prefix, of)| format!("@prefix {prefix}: <{of}> .\n")).collect();
+    format!("{prefixes}{blocks}\n[] a {ontology} .\n{axioms}\n\n")
+}
+
+/// The prefixes a Turtle document declares: those of the names it has.
+#[derive(Default)]
+struct Prefixes {
+    known: BTreeMap<String, String>,
+    used: BTreeMap<String, String>,
+}
+
+impl Prefixes {
+    /// Know the prefix that `curie`, a name of the table, is written with.
+    fn of_the_curie(&mut self, curie: &str) {
+        let binding = curie_binding(curie).or_else(|| {
+            let (prefix, _) = curie.split_once(':').filter(|(_, local)| !local.starts_with("//"))?;
+            Some((prefix.to_string(), expand_curie(&format!("{prefix}:"))))
+        });
+        self.known.extend(binding);
+    }
+
+    /// `iri` as the document names it.
+    fn name(&mut self, iri: &str) -> String {
+        const ALWAYS: [(&str, &str); 4] = [
+            ("babelon", BABELON_NS),
+            ("owl", "http://www.w3.org/2002/07/owl#"),
+            ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
+            ("xsd", "http://www.w3.org/2001/XMLSchema#"),
+        ];
+        let known = self.known.iter().map(|(prefix, of)| (&**prefix, &**of)).chain(ALWAYS);
+        let longest = known.filter(|(_, of)| iri.starts_with(of)).max_by_key(|(_, of)| of.len());
+        let is_a_local_name = |local: &str| !local.is_empty() && local.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'));
+        match longest.filter(|(_, of)| is_a_local_name(&iri[of.len()..])) {
+            Some((prefix, of)) => {
+                let name = format!("{prefix}:{}", &iri[of.len()..]);
+                let (prefix, of) = (prefix.to_string(), of.to_string());
+                self.used.insert(prefix, of);
+                name
+            }
+            None => format!("<{iri}>"),
+        }
+    }
+}
+
+/// A text, in the language it is in if it says one, as Turtle writes it.
+fn literal((text, language): &(String, Option<String>)) -> String {
+    let text = text.replace('\\', "\\\\").replace('"', "\\\"").replace('\r', "\\r");
+    language.as_ref().map_or(format!("\"{text}\""), |language| format!("\"{text}\"@{language}"))
+}
+
+/// `number` as Turtle writes an `xsd:double` (`9.5e-01`).
+fn in_turtle(number: f64) -> String {
+    let written = format!("{number:e}");
+    let (digits, power) = written.split_once('e').unwrap_or((&written, "0"));
+    let (sign, power) = power.strip_prefix('-').map_or(('+', power), |power| ('-', power));
+    format!("{digits}e{sign}{power:0>2}")
 }
 
 /// The Babelon JSON profile: `{"translations": [ … ]}`.
@@ -488,6 +632,21 @@ en\tcs\tHP:0000002\tIAO:0000115\tDefinition.\tDefinice.\tOFFICIAL";
         assert_eq!(expand_curie("IAO:0000115"), "http://purl.obolibrary.org/obo/IAO_0000115");
         assert_eq!(expand_curie("rdfs:label"), "http://www.w3.org/2000/01/rdf-schema#label");
         assert_eq!(expand_curie("http://x/y"), "http://x/y");
+    }
+
+    /// Everything ahead of the rows' `owl:Axiom`s is as recorded, and each of them is, in an
+    /// order of its own (`scripts/gen_babelon_turtle_fixture.sh`).
+    #[test]
+    fn a_table_is_written_in_turtle() {
+        let of = |text: &str| {
+            let (terms, axioms) = text.split_once("\n[]").map(|(terms, axioms)| (terms.to_string(), format!("\n[]{axioms}"))).unwrap();
+            let mut axioms: Vec<String> = axioms.trim_end().split("\n\n").map(|axiom| axiom.trim().to_string()).collect();
+            axioms.sort();
+            (terms, axioms, text.len() - text.trim_end().len())
+        };
+        let recorded = include_str!("../../tests/fixtures/babelon-turtle/expect.owl");
+        let written = turtle(include_str!("../../tests/fixtures/babelon-turtle/table.babelon.tsv"));
+        assert_eq!(of(&written), of(recorded));
     }
 
     #[test]

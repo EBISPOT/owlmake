@@ -9539,7 +9539,7 @@ fn run_op(
                 std::fs::write(&dst, cmd::babelon::babelon_json(&table))?;
                 return Ok(model);
             }
-            let mut m = cmd::babelon::convert_file(&path)?;
+            let m = cmd::babelon::convert_file(&path)?;
             // Write the recipe's own `-o` as well as threading the model: babelon
             // runs as a process of its own in a recipe, so a following `merge -i`
             // reads that file rather than continuing a pipeline.
@@ -9548,9 +9548,7 @@ fn run_op(
                 if let Some(d) = dst.parent() {
                     std::fs::create_dir_all(d).ok();
                 }
-                // The recipe's `--output-format owl` is RDF/XML, which is what the
-                // `.tmp` extension would not tell us on its own.
-                crate::io::save_as(&mut m, &dst, crate::io::Format::RdfXml)?;
+                cmd::babelon::write_turtle(&path, &dst)?;
             }
             m
         }
