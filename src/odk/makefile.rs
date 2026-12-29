@@ -10929,8 +10929,9 @@ impl MakeModel {
         let named = self.rules.get(".PRECIOUS").into_iter().flat_map(|rule| &rule.prereqs);
         let mut out: Vec<String> = Vec::new();
         for text in named.map(|text| self.expand(text)) {
-            let plain = |name: &&str| !holds_command(name) && !crate::plan::listing::holds_stand_in(name);
-            out.extend(text.split_whitespace().filter(plain).map(|name| crate::plan::plain_name(name).to_string()));
+            // Whichever reading of a pattern it is of, a name made from it is the same one.
+            let name = |name: &str| crate::plan::listing::of_any_reading(&crate::plan::plain_name(name));
+            out.extend(text.split_whitespace().filter(|name| !holds_command(name)).map(name));
         }
         out
     }

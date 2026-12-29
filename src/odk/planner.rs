@@ -1859,7 +1859,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // among them — is in an order that follows from the targets alone.
     let default_targets = default_targets(repo, make, &artefacts, &prerequisites, &files);
     let goal = Goal { targets: &default_targets, files: &files, id: &id };
-    let (joint, together) = attach_joint_branches(
+    let (joint, of_files, together) = attach_joint_branches(
         repo,
         make,
         &robot_prefix,
@@ -1933,7 +1933,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let captures = lines_alone::run_as_a_build_starts(make, &under_other_values);
     let switch_variables = switch_variables(make, &under_other_values);
     let made = paths_made(make, &imports, artefacts.iter().chain(&prerequisites).chain(&pattern_targets));
-    let transient_target_cases = transient_cases(make, &under_other_values, &made);
+    let transient_target_cases = transient_cases(make, under_other_values.iter().chain(&of_files), &made);
     // The targets whose rule stands under a switch in its other half, with the
     // switch.
     let undescribed: Vec<String> = under_other_values
@@ -4539,7 +4539,8 @@ fn attach_branches(
 /// the first the value the plan is written under, so the configuration is read under
 /// the two of those as well.
 ///
-/// Returns each of these resolutions, with the targets the plan has no rule for but
+/// Returns each of these resolutions, those that say something else of nothing but which
+/// files a build keeps ([`transient_cases`]), and the targets the plan has no rule for but
 /// under several values together.
 #[allow(clippy::too_many_arguments)]
 fn attach_joint_branches(
@@ -4553,10 +4554,10 @@ fn attach_joint_branches(
     pattern_targets: &mut Vec<Patterned>,
     imports: &[ImportPlan],
     merged_import: Option<&str>,
-) -> (Vec<OtherHalf>, Vec<OnlyThere>) {
+) -> (Vec<OtherHalf>, Vec<OtherHalf>, Vec<OnlyThere>) {
     // A switch the plan does not describe the other value of is none a run gives.
     let halves: Vec<&OtherHalf> = halves.iter().filter(|half| half.described || !half.turns_one_on()).collect();
-    let (mut joint, mut only_there): (Vec<OtherHalf>, Vec<OnlyThere>) = Default::default();
+    let (mut joint, mut of_files, mut only_there): (Vec<OtherHalf>, Vec<OtherHalf>, Vec<OnlyThere>) = Default::default();
     // The switches with another value under another one, each held to the value the
     // plan is written under, and the pairs of the two.
     let changed_by = |half: &OtherHalf, flag: &String| {
@@ -4656,7 +4657,9 @@ fn attach_joint_branches(
             // Nor is what a build runs as it starts what one of them alone says.
             let runs_meet = of.iter().copied().chain([&half]).any(|one| lines_alone::differ(make, &one.repo.make));
             let files_meet = said_of_files(&half.repo.make) != said_of_files(make);
-            if !goals_meet && !exports_meet && !runs_meet && !files_meet && !meeting.anywhere(make, &named) {
+            if !goals_meet && !exports_meet && !runs_meet && !meeting.anywhere(make, &named) {
+                drop(meeting);
+                of_files.extend(files_meet.then_some(half));
                 continue;
             }
             let patterns_meet = held
@@ -4742,10 +4745,12 @@ fn attach_joint_branches(
             }
             // One in which every target, the goal and every variable is as the cases of
             // fewer switches say has nothing to be stated.
-            let states_more = found || goals_meet || exports_meet || runs_meet || files_meet || !meeting.variables.is_empty();
-            if states_more || half.repo.make.default_goal() != make.default_goal() {
-                drop(meeting);
-                joint.push(half);
+            let states_more = found || goals_meet || exports_meet || runs_meet || !meeting.variables.is_empty();
+            let states_more = states_more || half.repo.make.default_goal() != make.default_goal();
+            drop(meeting);
+            match states_more {
+                true => joint.push(half),
+                false => of_files.extend(files_meet.then_some(half)),
             }
         }
         // Each set with one more switch that meets one of it.
@@ -4764,7 +4769,7 @@ fn attach_joint_branches(
         tested.extend(tested_together);
         sets = larger.into_iter().collect();
     }
-    (joint, only_there)
+    (joint, of_files, only_there)
 }
 
 /// Whether a conditional the reading `there` of the configuration comes to tests a switch
@@ -5406,8 +5411,11 @@ impl OtherHalf {
 
     /// Whether this half leaves the file `path` behind ([`LeftBehind`]).
     fn leaves(&self, path: &str) -> bool {
-        let make = &self.repo.make;
-        self.left_behind.get_or_init(|| LeftBehind::of(make)).keeps(make, path)
+        self.left().keeps(&self.repo.make, path)
+    }
+
+    fn left(&self) -> &LeftBehind {
+        self.left_behind.get_or_init(|| LeftBehind::of(&self.repo.make))
     }
 }
 
@@ -7723,8 +7731,8 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
 /// name `path`. A `%` among them stands for nothing: it is part of the name of one file.
 fn is_named_by(make: &MakeModel, special: &str, path: &str) -> bool {
     use crate::plan::listing::of_any_reading;
-    let path = of_any_reading(path);
     make.rules.get(special).is_some_and(|r| {
+        let path = of_any_reading(path);
         r.prereqs.iter().any(|p| make.names_in(p).iter().any(|name| crate::build::same_path(&of_any_reading(name), &path)))
     })
 }
@@ -7775,6 +7783,9 @@ impl LeftBehind {
         let mut out = LeftBehind::default();
         let special = [".PRECIOUS", super::makefile::KEPT].into_iter().filter_map(|special| make.rules.get(special));
         out.precious.extend(special.flat_map(|r| &r.prereqs).flat_map(|p| make.names_in(p)).map(plain));
+        // A pattern is kept for being the target of a pattern rule, as it is written there.
+        let of_a_rule = |pattern: &String| make.pattern_rules.iter().any(|rule| rule.targets.contains(pattern));
+        out.precious.retain(|name| !crate::plan::is_pattern(name) || of_a_rule(name));
         let mut read: std::collections::HashSet<&String> = Default::default();
         for (target, rule) in &make.rules {
             out.named.insert(plain(target.clone()));
@@ -7824,7 +7835,7 @@ fn precious_targets(
 ) -> Vec<String> {
     let readings: Vec<&MakeModel> = std::iter::once(make).chain(halves.iter().map(|half| &half.repo.make)).collect();
     let made = |name: &String| {
-        artefacts.iter().chain(prerequisites).any(|a| a.target == *name)
+        artefacts.iter().chain(prerequisites).any(|a| crate::plan::listing::of_any_reading(&a.target) == *name)
             || imports.iter().any(|imp| imp.output == *name || format!("{}/{}.owl", mirror_dir(make), imp.id) == *name)
     };
     let of_a_rule = |pattern: &String| {
@@ -7885,25 +7896,26 @@ fn said_of_files(make: &MakeModel) -> Vec<Option<&Vec<String>>> {
 }
 
 /// Which of the paths `made` a run keeps under other values of the switches, and which it
-/// does not, where one of those lines stands inside a conditional on a switch and it is
-/// otherwise there than as the plan is written.
-fn transient_cases(
+/// does not, where one of those lines, or one that names the path, stands inside a
+/// conditional on a switch and it is otherwise there than as the plan is written.
+fn transient_cases<'a>(
     make: &MakeModel,
-    halves: &[OtherHalf],
+    halves: impl Iterator<Item = &'a OtherHalf>,
     made: &std::collections::BTreeSet<String>,
 ) -> Vec<crate::plan::TransientCase> {
+    // What a run under more values does is said over what one under fewer of them does.
+    let mut halves: Vec<&OtherHalf> = halves.collect();
+    halves.sort_by_key(|half| half.values.len());
     let mut cases: Vec<crate::plan::TransientCase> = Vec::new();
     let mut here: Option<Vec<String>> = None;
+    let left = LeftBehind::of(make);
     for half in halves {
         let alt = &half.repo.make;
         let answers = |case: &crate::plan::TransientCase| case.of.answers(&|flag| half.has_on(flag));
-        if said_of_files(alt) == said_of_files(make) && !cases.iter().any(answers) {
+        if said_of_files(alt) == said_of_files(make) && half.left().named == left.named && !cases.iter().any(answers) {
             continue;
         }
-        let here = here.get_or_insert_with(|| {
-            let left = LeftBehind::of(make);
-            made.iter().filter(|name| !left.keeps(make, name)).cloned().collect()
-        });
+        let here = here.get_or_insert_with(|| made.iter().filter(|name| !left.keeps(make, name)).cloned().collect());
         let mut said = here.clone();
         crate::plan::take_transient_cases(&mut said, &cases, &|flag| half.has_on(flag));
         let differs = |name: &&String| {

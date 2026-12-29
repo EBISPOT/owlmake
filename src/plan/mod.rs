@@ -514,9 +514,11 @@ pub fn take_transient_cases(transient: &mut Vec<String>, cases: &[TransientCase]
     let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
     of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
     for case in of_the_run {
-        transient.retain(|target| !case.kept.contains(target));
         let more = case.targets.iter().filter(|target| !transient.contains(target)).cloned().collect::<Vec<_>>();
         transient.extend(more);
+        // A file may be among the names of a pattern and stated by its own as well, and one
+        // line that keeps it is enough.
+        transient.retain(|target| !case.kept.contains(target));
     }
 }
 
