@@ -2900,8 +2900,8 @@ impl MakeModel {
     /// Whether the two operands of a conditional are the same text, the blanks around
     /// each included.
     ///
-    /// Where one is a parameter and nothing but blanks besides, and the other holds none,
-    /// the answer is the run's to give: the other operand is a text the
+    /// Where one is a parameter and text beside it (`x$(X)`), and the other holds none,
+    /// the answer is the run's to give: the other operand, without that text, is one the
     /// parameter's values are told apart by ([`MakeModel::tested_parameters`]),
     /// and this resolution answers as the case it takes the parameter to be of
     /// — the one named for it, else the one of its default. A parameter read
@@ -2910,25 +2910,31 @@ impl MakeModel {
     fn compared(&self, a: &Operand, b: &Operand) -> bool {
         let expanded = |operand: &Operand| self.expand_inner(&operand.text, &Autos::default(), 0);
         let (ea, eb) = (expanded(a), expanded(b));
-        let (name, all, of, with) = match (sole_parameter(&ea), sole_parameter(&eb)) {
-            (Some(name), None) if !holds_parameter(&eb) => (name, &ea, a, b),
-            (None, Some(name)) if !holds_parameter(&ea) => (name, &eb, b, a),
-            _ => {
-                return match self.by_the_release(a, b) {
-                    Some(ByTheRelease::Always(answer)) => answer,
-                    Some(ByTheRelease::OnlyFor(input, text)) => self.value_of_input(input) == text,
-                    None => self.tested(a) == self.tested(b),
-                }
-            }
+        let otherwise = || match self.by_the_release(a, b) {
+            Some(ByTheRelease::Always(answer)) => answer,
+            Some(ByTheRelease::OnlyFor(input, text)) => self.value_of_input(input) == text,
+            None => self.tested(a) == self.tested(b),
         };
-        let text = self.text_of_the_release(with).unwrap_or_else(|| self.tested(with));
+        let (beside, of, with) = match (beside_a_parameter(&ea), beside_a_parameter(&eb)) {
+            (Some(beside), None) if !holds_parameter(&eb) => (beside, a, b),
+            (None, Some(beside)) if !holds_parameter(&ea) => (beside, b, a),
+            _ => return otherwise(),
+        };
+        let BesideAParameter { name, before, after } = beside;
         if of.stripped {
+            if !before.trim().is_empty() || !after.trim().is_empty() {
+                return otherwise();
+            }
+            let text = self.text_of_the_release(with).unwrap_or_else(|| self.tested(with));
             return self.is_of_the_text(&name, &text, true);
         }
-        // `$(X) ` is the text where the parameter is what comes before the blank.
-        let parameter = all.trim();
-        let (before, after) = all.split_once(parameter).unwrap_or_default();
-        let text = text.strip_prefix(before).and_then(|text| text.strip_suffix(after));
+        let text = match self.text_of_the_release(with) {
+            Some(text) if !shows_beside(&before, &text, &after) => return otherwise(),
+            Some(text) => text,
+            None => self.tested(with),
+        };
+        // `x$(X)` is the text where the parameter is what comes after the `x`.
+        let text = text.strip_prefix(before.as_str()).and_then(|text| text.strip_suffix(after.as_str()));
         text.is_some_and(|text| self.is_of_the_text(&name, text, false))
     }
 
@@ -3002,8 +3008,13 @@ impl MakeModel {
     fn tells_a_parameter_by_the_release(&self, k: &CondKind) -> bool {
         let (CondKind::Eq(a, b) | CondKind::Ne(a, b)) = k else { return false };
         let is_one = |of: &Operand, with: &Operand| {
-            let of = self.expand_inner(&of.text, &Autos::default(), 0);
-            sole_parameter(&of).is_some_and(|name| !Self::is_run_input(&name)) && self.text_of_the_release(with).is_some()
+            let read = beside_a_parameter(&self.expand_inner(&of.text, &Autos::default(), 0));
+            let Some(beside) = read.filter(|beside| !Self::is_run_input(&beside.name)) else { return false };
+            let text = self.text_of_the_release(with);
+            text.is_some_and(|text| match of.stripped {
+                true => beside.before.trim().is_empty() && beside.after.trim().is_empty(),
+                false => shows_beside(&beside.before, &text, &beside.after),
+            })
         };
         is_one(a, b) || is_one(b, a)
     }
@@ -7549,6 +7560,31 @@ fn sole_parameter(text: &str) -> Option<String> {
     }
 }
 
+/// A parameter whose whole value `text` reads once, and the text on each side of it.
+struct BesideAParameter {
+    name: String,
+    before: String,
+    after: String,
+}
+
+/// The parameter `text` reads, where it is one read of the whole of a parameter and text a
+/// line writes out.
+fn beside_a_parameter(text: &str) -> Option<BesideAParameter> {
+    let mut found: Option<BesideAParameter> = None;
+    let mut before = String::new();
+    for piece in pieces(text) {
+        match (piece, &mut found) {
+            (Piece::Text(text), None) => before.push_str(text),
+            (Piece::Text(text), Some(found)) => found.after.push_str(text),
+            (Piece::Held(h), None) if h.kind == HeldKind::Param && h.key != CURDIR && h.command.is_empty() => {
+                found = Some(BesideAParameter { name: h.key, before: std::mem::take(&mut before), after: String::new() });
+            }
+            (Piece::Held(_), _) => return None,
+        }
+    }
+    found
+}
+
 /// Whether `value` is one word where it stands unquoted in the command line of an ontology
 /// command, and no option of it.
 pub(super) fn is_one_word_of_a_command(value: &str) -> bool {
@@ -10555,6 +10591,16 @@ fn parts_of_the_release(text: &str) -> Vec<Result<char, &'static str>> {
         }
     }
     parts
+}
+
+/// Whether `text` is known to begin with `before` and end with `after`, or not to: the release
+/// version or the day, which only a run knows, stands in neither part of it.
+fn shows_beside(before: &str, text: &str, after: &str) -> bool {
+    let parts = parts_of_the_release(text);
+    let known = |beside: &mut dyn Iterator<Item = char>, parts: &mut dyn Iterator<Item = &Result<char, &'static str>>| {
+        beside.zip(parts).find(|(c, part)| **part != Ok(*c)).is_none_or(|(_, part)| part.is_ok())
+    };
+    known(&mut before.chars(), &mut parts.iter()) && known(&mut after.chars().rev(), &mut parts.iter().rev())
 }
 
 /// Whether `text` refers to the release version or the day.

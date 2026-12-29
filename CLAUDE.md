@@ -384,6 +384,8 @@ is `release` for none, and is itself for every one. The plan states the texts un
 else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text. Where a conditional
 compares a parameter with a text made of either (`ifeq ($(MODE),v$(VERSION))`), it is the
 parameter that is told apart, by that text for the version of the run (`cases: ['v{version}']`).
+One with text beside it (`ifeq (x$(MODE),xfast)`) is told by what the other text has in its
+place.
 
 A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
 version and the day may be given with a blank in them, which a line a shell reads has as it is,
