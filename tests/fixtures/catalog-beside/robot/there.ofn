@@ -1,0 +1,29 @@
+Prefix(:=<http://dep.invalid/a.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://dep.invalid/a.owl>
+
+Declaration(Class(<http://dep.invalid/A>))
+Declaration(Class(<http://dep.invalid/D>))
+Declaration(Class(<http://dep.invalid/OfTheFolderOfTheFile>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://dep.invalid/A> (<http://dep.invalid/A>)
+
+SubClassOf(<http://dep.invalid/A> <http://dep.invalid/D>)
+
+# Class: <http://dep.invalid/D> (from OfTheFolderOfTheFile)
+
+AnnotationAssertion(rdfs:label <http://dep.invalid/D> "from OfTheFolderOfTheFile")
+
+
+)

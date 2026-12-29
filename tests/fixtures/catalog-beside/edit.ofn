@@ -1,0 +1,4 @@
+Ontology(<http://dep.invalid/edit.owl>
+Import(<http://dep.invalid/dep.owl>)
+Declaration(Class(<http://dep.invalid/E>))
+)

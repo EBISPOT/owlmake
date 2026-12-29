@@ -1,0 +1,5 @@
+Ontology(<http://dep.invalid/dep.owl>
+Declaration(Class(<http://dep.invalid/D>))
+Declaration(Class(<http://dep.invalid/OfTheOntologyFolder>))
+AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> <http://dep.invalid/D> "from OfTheOntologyFolder")
+)

@@ -7043,3 +7043,48 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         }
     }
 }
+
+/// A command that names no catalog finds the imports of each file it opens by the
+/// `catalog-v001.xml` in the folder of that file, and by none where that folder has none,
+/// though the repository's other lines name the one of its own folder. The files are what
+/// GNU Make and ROBOT 1.9.8 write (`scripts/gen_catalog_beside_fixture.sh`): owlmake writes
+/// the same by hand, in a build with the Makefile, and in one from the plan alone.
+#[test]
+fn a_command_that_names_no_catalog_reads_the_one_beside_each_file() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalog-beside");
+    let read = |file: std::path::PathBuf| std::fs::read_to_string(file).ok();
+    let makefile = read(fixture.join("Makefile")).unwrap();
+    let goals = makefile.lines().find_map(|l| l.strip_prefix("all: ")).unwrap().split(' ');
+    let goals: Vec<&str> = goals.collect();
+    let laid_out = |name: &str| {
+        let dir = workdir(name);
+        for folder in ["", "there", "none"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            for file in std::fs::read_dir(fixture.join(folder)).unwrap().map(|f| f.unwrap().path()) {
+                if file.is_file() {
+                    std::fs::copy(&file, dir.join(folder).join(file.file_name().unwrap())).unwrap();
+                }
+            }
+        }
+        dir
+    };
+    let om = |dir: &std::path::Path, args: &[&str]| {
+        std::process::Command::new(BIN).args(args).current_dir(dir).output().unwrap()
+    };
+    let held = |dir: &std::path::Path, how: &str, said: &str| {
+        for goal in &goals {
+            assert_eq!(read(dir.join(goal)), read(fixture.join("robot").join(goal)), "{goal} {how}:\n{said}");
+        }
+    };
+    let dir = laid_out("catalog_beside");
+    let out = om(&dir, &["make", "-k", "all"]);
+    assert!(!out.status.success(), "`none.ofn` has no catalog to find its import by");
+    held(&dir, "with the Makefile", &String::from_utf8_lossy(&out.stderr));
+
+    let dir = laid_out("catalog_beside_plan");
+    let out = om(&dir, &["make", "--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = om(&dir, &["make", "-k", "all"]);
+    held(&dir, "from the plan alone", &String::from_utf8_lossy(&out.stderr));
+}

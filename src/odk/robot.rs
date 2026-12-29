@@ -1318,6 +1318,17 @@ fn launcher_len(toks: &[String], robot_prefix: &str) -> usize {
     i
 }
 
+/// The catalog in the folder of `file`, which a command that names none opens it by.
+/// `None` for a file of the ontology's own folder, which has the conventional one, and
+/// for an IRI, which has none.
+fn catalog_beside(file: &str) -> Option<String> {
+    if file.contains("://") {
+        return None;
+    }
+    let folder = std::path::Path::new(file.trim_start_matches("./")).parent()?.to_str()?;
+    (!folder.is_empty()).then(|| format!("{folder}/{}", super::planner::CONVENTIONAL_CATALOG))
+}
+
 /// The catalog the words of a launcher name (`robot --catalog FILE`, or
 /// `--catalog=FILE`), the first where they name several.
 pub(crate) fn launcher_catalog(launcher: &[String]) -> Option<String> {
@@ -1466,13 +1477,17 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     }
     // A catalog named before any command is the one every command of the chain
     // opens its documents by, whatever a command names itself. The one `$(ROBOT)`
-    // names is the plan's own, which a step has no need to say; a line that starts
-    // another program and names none has the conventional one.
+    // names is the plan's own, which a step has no need to say; a line that names
+    // none opens a file by the catalog in the folder of that file.
     let ahead = launcher_catalog(&toks[..i]);
     let plans_own = launcher_catalog(&tokenize(robot_prefix));
     let unnamed = plans_own.as_ref().map(|_| super::planner::CONVENTIONAL_CATALOG.to_string());
-    let opened_by = |own: Option<String>| {
-        ahead.clone().or(own).or_else(|| unnamed.clone()).filter(|file| plans_own.as_ref() != Some(file))
+    let opened_by = |own: Option<String>, opens: Option<&str>| {
+        ahead
+            .clone()
+            .or(own)
+            .or_else(|| opens.and_then(catalog_beside).or_else(|| unnamed.clone()))
+            .filter(|file| plans_own.as_ref() != Some(file))
     };
     // The catalog of the document the chain works on, where that is not the plan's.
     let mut chain_catalog: Option<String> = None;
@@ -1528,8 +1543,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 }
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
-                let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
-                steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
+                let value = |key: &str| opts.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.first().cloned());
+                steps.push(Step::Boundary { input: None, catalog: opened_by(value("--catalog"), value("--inputs").as_deref()) });
             }
             // A command that is handed an ontology takes no `--input`, and does not
             // read an `--input-iri`; `merge` and `unmerge` read each as one more.
@@ -1590,7 +1605,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // beside a file are for a line that names the first and an input that is a file.
         // Such a line runs as it is written.
         of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
-        let own_document = opened_by(own.clone());
+        // So does a line that names no catalog and has a command open files of several
+        // folders, each of which has its own.
+        let files = opts.iter().filter(|(k, _)| matches!(k.as_str(), "--input" | "-i" | "--inputs")).filter_map(|(_, v)| v.first());
+        let beside: std::collections::BTreeSet<Option<String>> = files.map(|file| catalog_beside(file)).collect();
+        of_a_process |= ahead.is_none() && own.is_none() && beside.len() > 1;
+        let own_document = opened_by(own.clone(), opens.clone().or_else(|| named(["--inputs", "--inputs"])).as_deref());
         if first_command {
             chain_catalog = own_document.clone();
             if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
@@ -1636,7 +1656,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             // One that names no input finds no ontology's labels: it starts from
             // none, whatever the recipe has at hand.
             if first_command && !given("--input") && !given("--input-iri") {
-                steps.push(Step::Boundary { input: None, catalog: opened_by(None) });
+                steps.push(Step::Boundary { input: None, catalog: opened_by(None, None) });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
             // and goes on with the merge. The command that opens the chain writes

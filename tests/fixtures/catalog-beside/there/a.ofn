@@ -1,0 +1,5 @@
+Ontology(<http://dep.invalid/a.owl>
+Import(<http://dep.invalid/dep.owl>)
+Declaration(Class(<http://dep.invalid/A>))
+SubClassOf(<http://dep.invalid/A> <http://dep.invalid/D>)
+)
