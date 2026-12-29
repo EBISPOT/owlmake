@@ -1787,6 +1787,29 @@ fn bind_refs_opened_by(
     Ok(out)
 }
 
+/// The parameter whose value is the folder `path`, a file the plan names, is in
+/// (`{param:RESOURCES}/terms.txt`), and the rest of the path: the reference opens the path
+/// and there is no other in it. Such a file is outside the repository, and its folder is
+/// the run's to name.
+pub fn in_a_folder(path: &str) -> Option<(&str, &str)> {
+    let (name, rest) = path.strip_prefix(PARAM_REF_OPEN)?.split_once('}')?;
+    (is_parameter_name(name) && rest.starts_with('/') && !rest.contains(PARAM_REF_OPEN)).then_some((name, rest))
+}
+
+/// Whether `folder`, the default of a parameter that opens a path (`{param:NAME}/…`), has
+/// that path outside the repository: a folder named from the root, or nothing, after which
+/// the path is.
+pub fn is_outside(folder: &str) -> bool {
+    folder.is_empty() || (folder.starts_with('/') && is_plain_folder(folder))
+}
+
+/// Whether `path` names one folder in plain text: neither make nor a shell reads any of it
+/// as more than part of a name.
+pub fn is_plain_folder(path: &str) -> bool {
+    let is_text = |c: char| !c.is_whitespace() && !c.is_control() && !"$%:;|#=&<>(){}*?[]~!\\'\"`,".contains(c);
+    !path.is_empty() && path.chars().all(is_text)
+}
+
 /// The variable a build configuration names its ontology command by: the
 /// program its recipe lines open with, and the options every chain of
 /// commands opens with.
