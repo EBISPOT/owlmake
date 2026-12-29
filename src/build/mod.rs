@@ -1126,12 +1126,10 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         return false;
     }
     // A mirror carries no rule of the plan: its import says what it is made from.
-    let inputs: Vec<String>;
     let made_from: Vec<&str> = match (repo.target(need), mirror_import_for(repo, need)) {
         (Some(rule), _) if repo.is_intermediate(rule) => rule.dating_needs().collect(),
         (None, Some(imp)) if mirror_goes(repo, imp) && !mirror_pinned(repo, imp) && !mirror_always_made(repo, imp) => {
-            inputs = imp.mirror_inputs.iter().map(|input| mirror_input_path(input)).collect();
-            inputs.iter().map(String::as_str).collect()
+            imp.mirror_inputs.iter().map(String::as_str).collect()
         }
         _ => return false,
     };
@@ -5416,10 +5414,7 @@ fn run_cli_robot_step(
     let is_threaded = |tok: &str| match &threaded {
         _ if unopened => false,
         None => true,
-        Some(t) => {
-            let rel = tok.strip_prefix("src/ontology/").unwrap_or(tok);
-            repo.dir.join(rel).canonicalize().ok().as_ref() == Some(t)
-        }
+        Some(t) => repo.dir.join(tok).canonicalize().ok().as_ref() == Some(t),
     };
     while i < args.len() {
         if args[i] == "-i" || args[i] == "--input" {
@@ -6460,19 +6455,6 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
     Ok(())
 }
 
-/// A mirror input as a path from the ontology directory, which is where target
-/// names and files both live. `mirror_inputs` may be spelled from the
-/// repository root: `src/sparql/x` is `../sparql/x` from here.
-fn mirror_input_path(input: &str) -> String {
-    match input.strip_prefix("src/ontology/") {
-        Some(r) => r.to_string(),
-        None => match input.strip_prefix("src/") {
-            Some(r) => format!("../{r}"),
-            None => input.to_string(),
-        },
-    }
-}
-
 /// The first of the files a mirror's rule is made from that is newer than the
 /// mirror at `dest`, for a mirror the plan records a rule for. A mirror with no
 /// steps of its own is made by no rule of the build, so nothing dates it.
@@ -6481,7 +6463,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
         return None;
     }
     let made = repo.modified(dest)?;
-    imp.mirror_inputs.iter().map(|i| mirror_input_path(i)).find(|rel| newer_than(repo, rel, made))
+    imp.mirror_inputs.iter().find(|input| newer_than(repo, input, made)).cloned()
 }
 
 /// Whether the mirror is made again whenever a run looks at it: one the run rebuilds
@@ -6490,7 +6472,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 fn mirror_always_made(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     made_again_anyway(repo, &mirror_file(repo.plan, imp))
         || stages_its_mirror(repo, imp)
-        || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(&mirror_input_path(input)))
+        || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(input))
 }
 
 /// Whether the mirror of `imp` is made by a rule like any file's: its steps write the
@@ -6547,22 +6529,21 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
         Ok(None)
     })?;
     for input in imp.mirror_inputs.iter().chain(&imp.mirror_order_only) {
-        let rel = mirror_input_path(input);
-        if !can_be_had(repo, &rel) {
+        if !can_be_had(repo, input) {
             // Needed by the rule that fetches the mirror, where it stages it, or by
             // the mirror's own.
             let by = match stages_its_mirror(repo, imp) {
                 true => format!("mirror-{}", imp.id),
                 false => mirror_file(repo.plan, imp),
             };
-            return Err(no_rule(&rel, &by));
+            return Err(no_rule(input, &by));
         }
-        if repo.target(&rel).is_some() {
+        if repo.target(input).is_some() {
             let mut seen = std::collections::HashSet::new();
-            run_target_recipe_inner(repo, &rel, &mut seen)
-                .with_context(|| format!("import `{}`: building mirror input {rel}", imp.id))?;
-        } else if held.contains(&rel) {
-            crate::spec::read_as_text(&repo.dir, &rel)
+            run_target_recipe_inner(repo, input, &mut seen)
+                .with_context(|| format!("import `{}`: building mirror input {input}", imp.id))?;
+        } else if held.contains(input) {
+            crate::spec::read_as_text(&repo.dir, input)
                 .with_context(|| format!("import `{}`: what its mirror is made from", imp.id))?;
         }
     }
