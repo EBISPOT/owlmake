@@ -4,6 +4,8 @@ MIR = true
 IMP = true
 IMPORTS = a
 
+all: out.txt
+
 %.txt: mirror/%.owl
 	cat $< > $@
 	echo made $@ >> runs.txt

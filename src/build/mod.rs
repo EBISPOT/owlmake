@@ -3387,8 +3387,8 @@ fn visit_target_recipe(
     if !repo.has_rule(target)? {
         return Ok(());
     }
-    if let Some(succeeded) = repo.claims.ran_for_another(target) {
-        return made_with_another(target, succeeded);
+    if let Some(ran) = repo.claims.ran_for_another(target) {
+        return made_with_another(target, ran);
     }
 
     // A file made from a mirror this run does not make stands, before anything
@@ -3657,14 +3657,12 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan, made: Option<std::time::S
             .any(|pre| !a.order_only.contains(pre) && newer_than(repo, pre, made))
 }
 
-/// What comes of `target` where the one run of the recipe that makes it with others was for
-/// another of them, and `succeeded` or not. The target is made then, whether or not the
-/// recipe wrote its file.
-fn made_with_another(target: &str, succeeded: bool) -> Result<()> {
-    match succeeded {
-        true => Ok(()),
-        false => Err(Claimed::failed(target)),
-    }
+/// What comes of `target` where the one run of the recipe that makes it with others `ran` for
+/// another of them. The target is made then, whether or not the recipe wrote its file.
+fn made_with_another(target: &str, ran: claims::ForAnother) -> Result<()> {
+    ran.map_err(|by| {
+        anyhow::anyhow!("one run of a recipe makes `{target}` with `{by}`, and it failed for `{by}` earlier in this run")
+    })
 }
 
 /// What a target's rule does once its prerequisites are made: leave a file
@@ -3673,8 +3671,8 @@ fn made_with_another(target: &str, succeeded: bool) -> Result<()> {
 /// again whatever its file and theirs say of each other.
 fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool) -> Result<()> {
     let with_it = repo.made_at_once_with(target)?;
-    if let Some(succeeded) = (!with_it.is_empty()).then(|| repo.claims.ran_for_another(target)).flatten() {
-        return made_with_another(target, succeeded);
+    if let Some(ran) = (!with_it.is_empty()).then(|| repo.claims.ran_for_another(target)).flatten() {
+        return made_with_another(target, ran);
     }
     // The up-to-date rule, on the step-replay path. The artefact loop uses
     // `is_up_to_date` and the prerequisite walk uses `prereq_is_newer`; without the
@@ -3693,9 +3691,9 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     }
     let mut for_all = None;
     if !with_it.is_empty() {
-        match repo.claims.run_for_all(with_it.into_iter().chain([target.to_string()]).collect()) {
+        match repo.claims.run_for_all(std::iter::once(target.to_string()).chain(with_it).collect()) {
             Ok(run) => for_all = Some(run),
-            Err(succeeded) => return made_with_another(target, succeeded),
+            Err(ran) => return made_with_another(target, ran),
         }
     }
     let a = repo.stating_the_steps_of(a);

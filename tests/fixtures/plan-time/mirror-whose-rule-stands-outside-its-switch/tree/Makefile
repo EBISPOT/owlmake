@@ -4,8 +4,9 @@ MIR = true
 IMP = true
 IMPORTS = c cu
 
-out.txt: imports/c_import.owl imports/cu_import.owl cu.txt
-	cat $^ runs.txt > $@
+out.txt:
+	$(MAKE) MIR=false imports/c_import.owl imports/cu_import.owl cu.txt
+	cat imports/c_import.owl imports/cu_import.owl cu.txt runs.txt > $@
 
 cu.txt: mirror/cu.owl
 	cat $< > $@

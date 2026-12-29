@@ -9138,6 +9138,26 @@ fn a_table_without_its_template_stops_the_definitions_with_no_module_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `make -n` prints the command that makes the modules whether or not each table has its
+/// template yet, since a step ahead of it may write that. It says which is not there.
+#[test]
+fn a_dry_run_goes_on_past_a_table_without_its_template() {
+    let root = scratch("dry_run_without_template");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    write(
+        &root.join("src/patterns/data/default/zz_copy.tsv"),
+        "defined_class\tpart\nCL:1000003\tUBERON:0000955\n",
+    );
+    let out = bin().args(["make", "-n", "../patterns/definitions.owl", "-C"]).arg(&ont).output().unwrap();
+    let (printed, said) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "`make -n` stopped:\n{said}");
+    assert!(printed.contains("dosdp-tools generate"), "the command that makes the modules is not printed:\n{printed}");
+    assert!(said.contains("zz_copy.yaml` is not there"), "the missing template is not named:\n{said}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `pattern_clean` removes `all_pattern_terms.txt` and the pattern modules
 /// with their term files. The lists that name the modules exist only while
 /// patterns are generated, so with patterns kept (`PAT=false`, in any of its

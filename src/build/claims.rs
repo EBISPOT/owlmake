@@ -81,17 +81,22 @@ pub struct Claims {
 }
 
 /// What became of a target that one run of a recipe makes with others.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum AtOnce {
     /// The recipe runs for one of them.
     Running,
     /// It has run, and gone to its end or not.
-    Ran { succeeded: bool },
+    Ran(ForAnother),
 }
+
+/// What came of the one run of a recipe that makes several targets: an error names the
+/// target it ran for, where it did not go to its end.
+pub(crate) type ForAnother = Result<(), String>;
 
 /// A run of a recipe that makes several targets, which settles them all once it is dropped.
 pub(crate) struct RunForAll<'c> {
     claims: &'c Claims,
+    /// The one it runs for first.
     targets: Vec<String>,
     succeeded: bool,
 }
@@ -106,9 +111,8 @@ impl RunForAll<'_> {
 impl Drop for RunForAll<'_> {
     fn drop(&mut self) {
         let mut at_once = self.claims.at_once.lock().unwrap();
-        for target in &self.targets {
-            at_once.insert(target.clone(), AtOnce::Ran { succeeded: self.succeeded });
-        }
+        let ran = if self.succeeded { Ok(()) } else { Err(self.targets[0].clone()) };
+        at_once.extend(self.targets.iter().map(|target| (target.clone(), AtOnce::Ran(ran.clone()))));
         drop(at_once);
         self.claims.ran.notify_all();
     }
@@ -128,25 +132,25 @@ pub(crate) struct Given {
 }
 
 impl Claims {
-    /// Whether the recipe that makes `target` with others has run for one of them, and gone
-    /// to its end; `None` where it has not run. One that is running is waited for.
-    pub(crate) fn ran_for_another(&self, target: &str) -> Option<bool> {
+    /// What came of the recipe that makes `target` with others, where it has run for one of
+    /// them; `None` where it has not. One that is running is waited for.
+    pub(crate) fn ran_for_another(&self, target: &str) -> Option<ForAnother> {
         let running = |at_once: &mut HashMap<String, AtOnce>| at_once.get(target) == Some(&AtOnce::Running);
         let at_once = self.ran.wait_while(self.at_once.lock().unwrap(), running).unwrap();
         match at_once.get(target) {
-            Some(AtOnce::Ran { succeeded }) => Some(*succeeded),
+            Some(AtOnce::Ran(ran)) => Some(ran.clone()),
             _ => None,
         }
     }
 
-    /// Begin the one run of a recipe that makes all of `targets`. Where it has run for one of
-    /// them already, whether it went to its end; one that is running is waited for.
-    pub(crate) fn run_for_all(&self, targets: Vec<String>) -> Result<RunForAll<'_>, bool> {
+    /// Begin the one run of a recipe that makes all of `targets`, for the first of them.
+    /// Where it has run already, what came of it; one that is running is waited for.
+    pub(crate) fn run_for_all(&self, targets: Vec<String>) -> Result<RunForAll<'_>, ForAnother> {
         let running = |at_once: &mut HashMap<String, AtOnce>| targets.iter().any(|t| at_once.get(t) == Some(&AtOnce::Running));
         let mut at_once = self.ran.wait_while(self.at_once.lock().unwrap(), running).unwrap();
         for target in &targets {
-            if let Some(AtOnce::Ran { succeeded }) = at_once.get(target) {
-                return Err(*succeeded);
+            if let Some(AtOnce::Ran(ran)) = at_once.get(target) {
+                return Err(ran.clone());
             }
         }
         at_once.extend(targets.iter().map(|target| (target.clone(), AtOnce::Running)));
