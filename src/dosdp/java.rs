@@ -438,6 +438,20 @@ impl Regex {
             None => text.to_string(),
         })
     }
+
+    /// `text` with each of its matches replaced by `replacement` (see
+    /// [`expand`](Self::expand)).
+    pub(crate) fn replace_all(&self, text: &str, replacement: &str) -> Result<String, String> {
+        let mut out = String::with_capacity(text.len());
+        let mut end = 0;
+        for m in self.find_all(text)? {
+            out.push_str(&text[end..m.start()]);
+            out.push_str(&self.expand(&m, replacement)?);
+            end = m.end();
+        }
+        out.push_str(&text[end..]);
+        Ok(out)
+    }
 }
 
 /// Why a replacement does not expand against a match.

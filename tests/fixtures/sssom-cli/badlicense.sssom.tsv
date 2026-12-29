@@ -1,0 +1,6 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#mapping_set_id: https://example.org/unlicensed
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching

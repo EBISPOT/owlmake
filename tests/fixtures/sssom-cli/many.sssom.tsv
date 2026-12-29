@@ -1,0 +1,15 @@
+#curie_map:
+#  EX: http://example.org/a/
+#  ORCID: https://orcid.org/
+#mapping_set_id: http://example.org/setc
+#creator_id:
+#  - ORCID:1
+#  - ORCID:2
+#license: http://example.org/lic
+#mapping_date: 2020-01-01
+#sssom_version: "1.1"
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+EX:1	one	skos:exactMatch	EX:11	semapv:ManualMappingCuration
+EX:1	one	skos:exactMatch	EX:12	semapv:ManualMappingCuration
+EX:2	two	skos:exactMatch	EX:12	semapv:ManualMappingCuration
+EX:3		skos:exactMatch	EX:13	semapv:ManualMappingCuration

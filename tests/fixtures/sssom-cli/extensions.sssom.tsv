@@ -1,0 +1,13 @@
+#curie_map:
+#  EX: http://example.org/a/
+#mapping_set_id: http://example.org/s
+#license: http://example.org/l
+#mine: "set level"
+#extension_definitions:
+#  - slot_name: fav
+#    property: EX:fav
+#    type_hint: xsd:string
+#  - slot_name: odd
+#    property: EX:odd
+subject_id	predicate_id	object_id	mapping_justification	fav	stray
+EX:1	skos:exactMatch	EX:2	semapv:LexicalMatching	yes	no

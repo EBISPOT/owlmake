@@ -1,0 +1,24 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  XX: http://example.org/x_x
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/ext
+#license: https://example.org/lic
+#mapping_tool: a tool
+#sssom_version: "1.1"
+#extension_definitions:
+#  - slot_name: ext_num
+#    property: http://example.org/num
+#    type_hint: xsd:integer
+#  - slot_name: ext_id
+#    property: X:prop
+#    type_hint: linkml:Uriorcurie
+#  - slot_name: ext_text
+#    property: http://example.org/zz
+#ext_text: "of: the set"
+#undefined_one: 5
+subject_id	predicate_id	object_id	mapping_justification	ext_num	ext_id	ext_text	nobody
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching	42	Y:9	a	q
+X:2	skos:exactMatch	Y:2	semapv:LexicalMatching				
+X:3	skos:exactMatch	Y:3	semapv:LexicalMatching	7			w
