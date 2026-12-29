@@ -485,7 +485,12 @@ fn configuration_under(
                         recipe: Vec::new(),
                         guards,
                         double_colon: t.terminal,
-                        stated: Some(makefile::Stated { at, has_a_rule: !t.missing_rule, only_for: t.only_for.clone() }),
+                        stated: Some(makefile::Stated {
+                            at,
+                            has_a_rule: !t.missing_rule,
+                            only_for: t.only_for.clone(),
+                            not_for: t.not_for.iter().map(pattern).collect(),
+                        }),
                         ..Default::default()
                     };
                     match has_a_place {

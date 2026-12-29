@@ -97,6 +97,7 @@ pub(super) fn state_single_names(
                 target: for_every_name.target.target.clone(),
                 only_for: Some(name.clone()),
                 terminal: for_every_name.target.terminal,
+                not_for: for_every_name.target.not_for.clone(),
                 made_with: for_every_name.target.made_with.clone(),
                 intermediate: false,
                 own_rule: None,

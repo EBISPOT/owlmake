@@ -133,6 +133,10 @@ pub struct ArtefactPlan {
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
     pub terminal: bool,
+    /// Of the pattern target for any name at all (`{stem}`): the patterns whose names are of
+    /// a kind the build knows, which it makes none of (`{stem}.sh`), though no pattern target
+    /// is for them.
+    pub not_for: Vec<String>,
     /// The others the recipe that makes it makes with it, where its steps read which of them
     /// it is. Of a pattern target those are the targets of one rule (`%.g %.h: %.a`), each
     /// with `{stem}` where the names differ; of any other, those of a rule that makes
@@ -880,6 +884,7 @@ pub struct Branch {
     pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
+    pub not_for: Vec<String>,
     pub made_with: Vec<String>,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     /// What this branch of a pattern target computes from the text of the name.
@@ -905,6 +910,7 @@ impl Branch {
             by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
+            not_for: plan.not_for.clone(),
             made_with: plan.made_with.clone(),
             own_variables: plan.own_variables.clone(),
             stem_values: plan.stem_values.clone(),
@@ -1056,6 +1062,7 @@ impl ArtefactPlan {
         self.intermediate = branch.intermediate;
         self.always = branch.always;
         self.terminal = branch.terminal;
+        self.not_for = branch.not_for;
         self.made_with = branch.made_with;
         self.own_variables = branch.own_variables;
         self.stem_values = branch.stem_values;

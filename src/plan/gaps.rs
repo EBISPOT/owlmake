@@ -380,6 +380,7 @@ mod tests {
             branches: vec![],
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),

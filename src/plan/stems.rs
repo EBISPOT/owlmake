@@ -259,7 +259,7 @@ fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     // Which names a pattern target is used for is no fact about one of them. The stem
     // [`MARK`] stands for them all.
     if stem.text != MARK {
-        (made.terminal, made.only_for, made.made_with) = (false, None, Vec::new());
+        (made.terminal, made.only_for, made.made_with, made.not_for) = (false, None, Vec::new(), Vec::new());
     }
     Ok(made)
 }
@@ -728,6 +728,7 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
     if fits.iter().any(|(i, _)| !is_for_any_name(&patterns[*i])) {
         fits.retain(|(i, _)| !is_for_any_name(&patterns[*i]));
     }
+    fits.retain(|(i, _)| !patterns[*i].not_for.iter().any(|kind| Stem::of(kind, STEM, name).is_some()));
     fits.sort_by_key(|(i, stem)| (stem.whole().len(), *i));
     fits
 }

@@ -789,6 +789,11 @@ pub struct ArtefactSpec {
     /// make one of them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    /// Of the pattern target for any name at all (`{stem}`): the names it makes none of,
+    /// each a pattern (`{stem}.sh`). Those are of a kind the build knows by how they end, and
+    /// where no other pattern target is for one it is a file of the repository.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_for: Vec<String>,
     /// The others that its recipe makes with it. Of a pattern target (`{stem}`), where one
     /// rule is for several (`%.g %.h: %.a`): a run that makes one of them on the way to
     /// another target has made them all, and keeps those it does not ask for first. Of any
@@ -934,6 +939,7 @@ impl ArtefactSpec {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -1025,6 +1031,7 @@ impl ArtefactSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            not_for: self.not_for,
             made_with: self.made_with,
             only_for: self.only_for,
             own_variables: self.own_variables,
@@ -1050,6 +1057,7 @@ impl ArtefactSpec {
             by_pattern: a.by_pattern,
             always: a.always,
             terminal: a.terminal,
+            not_for: a.not_for.clone(),
             made_with: a.made_with.clone(),
             only_for: a.only_for.clone(),
             own_variables: a.own_variables.clone(),
@@ -1164,6 +1172,7 @@ impl BranchSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            not_for: self.not_for,
             made_with: self.made_with,
             own_variables: self.own_variables,
             stem_values: self.stem_values,
@@ -1191,6 +1200,7 @@ impl BranchSpec {
             by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
+            not_for: b.not_for.clone(),
             made_with: b.made_with.clone(),
             own_variables: b.own_variables.clone(),
             stem_values: b.stem_values.clone(),
@@ -1249,7 +1259,7 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `made_with`, `own_variables`
+    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`
     /// and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
@@ -1257,6 +1267,8 @@ pub struct BranchSpec {
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_for: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub made_with: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -5855,6 +5867,17 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            let of_a_kind = t.not_for.iter().chain(t.branches.iter().flat_map(|b| &b.not_for));
+            for name in of_a_kind {
+                use crate::plan::stems::{holds_stem, STEM};
+                if t.target != STEM || !holds_stem(name) {
+                    bail!(
+                        "target `{}` is `not_for` `{name}`, which says of the target made for any name at all (`{STEM}`) \
+                         which patterns of names it makes none of",
+                        t.target
+                    );
+                }
+            }
             let with = t.made_with.iter().chain(t.branches.iter().flat_map(|b| &b.made_with));
             for name in with {
                 use crate::plan::stems::{holds_stem, STEM};
@@ -6498,6 +6521,7 @@ mod tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -7091,6 +7115,7 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -7121,6 +7146,7 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -8322,6 +8348,7 @@ mod round_trip_tests {
                 by_pattern: None,
                 always: true,
                 terminal: false,
+                not_for: Vec::new(),
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
@@ -8368,6 +8395,7 @@ mod round_trip_tests {
                 by_pattern: Some(true),
                 always: false,
                 terminal: false,
+                not_for: Vec::new(),
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: Default::default(),

@@ -1864,6 +1864,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     by_pattern: None,
                     always: false,
                     terminal: false,
+                    not_for: Vec::new(),
                     made_with: Vec::new(),
                     only_for: None,
                     own_variables: Default::default(),
@@ -2885,8 +2886,7 @@ fn refused_by_a_pattern(
         let targets = rule.targets.iter().map(|t| crate::plan::percent_replaced(t, crate::plan::stems::MARK));
         targets.into_iter().any(|t| patterned.iter().any(|p| p.refused && p.target.target == t))
     };
-    let unused = |(pattern, _, _): &(&super::makefile::Rule, _, _)| !using.iter().any(|u| std::ptr::eq(*u, *pattern));
-    make.made_by_patterns(name).into_iter().filter(unused).any(|(pattern, rule, stem)| {
+    make.made_by_patterns_beneath(name, using).into_iter().any(|(pattern, rule, stem)| {
         let in_use: Vec<&super::makefile::Rule> = using.iter().copied().chain([pattern]).collect();
         refuses(pattern)
             || expanded_prereqs(repo, rule, Some(&stem), name)
@@ -3226,6 +3226,7 @@ fn plan_rule_read(
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -3562,6 +3563,10 @@ fn plan_rule_read(
         always: rule.runs_always(),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
+        not_for: match target == crate::plan::stems::MARK && !rule.double_colon {
+            true => make.names_of_a_kind(rule).iter().map(|kind| crate::plan::percent_replaced(kind, crate::plan::stems::STEM)).collect(),
+            false => Vec::new(),
+        },
         made_with: if together.is_empty() { made_with(rule, target) } else { together },
         only_for: None,
         own_variables: assigned_here.into_iter().chain(make.own_variables_read()).collect(),
@@ -3819,51 +3824,59 @@ fn given_to_what_it_needs(
         )
     };
     let mut out = HandedOn::default();
-    // Each with what it is handed, and the rule after a first that it is come to by.
-    type Come = (String, Vec<String>, Option<Way>);
+    // Each with what it is handed, the rule after a first that it is come to by, and the
+    // pattern rules on the way to it since the last name the configuration spells out.
+    type Come = (String, Vec<String>, Option<Way>, Vec<usize>);
     let mut met: std::collections::HashSet<Come> = Default::default();
-    let mut queue: Vec<Come> = needs.iter().map(|need| (need.clone(), handed.clone(), None)).collect();
-    while let Some((need, handed, through)) = queue.pop() {
-        if handed.is_empty() || need == target || !met.insert((need.clone(), handed.clone(), through.clone())) {
+    let mut queue: Vec<Come> = needs.iter().map(|need| (need.clone(), handed.clone(), None, Vec::new())).collect();
+    while let Some(come) = queue.pop() {
+        let (need, handed, through, using) = &come;
+        if handed.is_empty() || need == target || met.contains(&come) {
             continue;
         }
         // One with a value of its own hands that on.
-        let its_own = make.own_variables(&need);
+        let its_own = make.own_variables(need);
         let on: Vec<String> = handed.iter().filter(|name| !its_own.contains_key(*name)).cloned().collect();
-        let of_patterns = make.made_by_patterns(&need);
+        let in_use: Vec<&super::makefile::Rule> = using.iter().map(|nth| &make.pattern_rules[*nth]).collect();
         let nth = |by: &super::makefile::Rule| make.pattern_rules.iter().position(|rule| std::ptr::eq(rule, by));
-        let after_the_first = |(at, by): (usize, &super::makefile::Rule)| nth(by).filter(|_| at > 0);
-        let ways: Vec<(&super::makefile::Rule, Option<Stem>, Option<usize>)> = match of_patterns.is_empty() {
-            true => make.rule_for(&need).into_iter().map(|(rule, stem)| (rule, stem, None)).collect(),
-            false => {
-                let each = of_patterns.into_iter().enumerate();
-                each.map(|(at, (by, rule, stem))| (rule, Some(stem), after_the_first((at, by)))).collect()
-            }
-        };
+        // Each rule that may make it, with its place among the pattern rules where it is one,
+        // and whether another comes before it.
+        type By<'a> = (&'a super::makefile::Rule, Option<Stem>, Option<usize>, bool);
+        let mut ways: Vec<By> = Vec::new();
+        for (at, (by, rule, stem)) in make.made_by_patterns_beneath(need, &in_use).into_iter().enumerate() {
+            ways.push((rule, Some(stem), nth(by), at > 0));
+        }
+        if ways.is_empty() {
+            let own = make.rule_for(need).filter(|(_, stem)| stem.is_none());
+            ways.extend(own.map(|(rule, stem)| (rule, stem, None, false)));
+        }
         let one_way = ways.len() == 1;
-        for (rule, stem, after) in ways {
-            let through = through.clone().or_else(|| after.map(|nth| (need.clone(), nth)));
-            let needs = expanded_prereqs(repo, rule, stem.as_ref(), &need);
-            queue.extend(needs.into_iter().map(|need| (need, on.clone(), through.clone())));
+        for (rule, stem, nth, after_another) in ways {
+            let through = through.clone().or_else(|| nth.filter(|_| after_another).map(|nth| (need.clone(), nth)));
+            let using: Vec<usize> = nth.map_or(Vec::new(), |nth| using.iter().copied().chain([nth]).collect());
+            queue.extend(expanded_prereqs(repo, rule, stem.as_ref(), need).into_iter().map(|of_it| {
+                let using = if make.is_named(&of_it) { Vec::new() } else { using.clone() };
+                (of_it, on.clone(), through.clone(), using)
+            }));
             let by = || Some((rule, stem.clone()));
-            let read = match make.read_for(&need).filter(|_| one_way) {
+            let read = match make.read_for(need).filter(|_| one_way) {
                 Some(read) => read,
                 None => {
-                    let _ = plan_rule_read(repo, make, robot_prefix, &need, by());
-                    make.read_for(&need).unwrap_or_default()
+                    let _ = plan_rule_read(repo, make, robot_prefix, need, by());
+                    make.read_for(need).unwrap_or_default()
                 }
             };
-            let mut why = handed.iter().find(|name| read.contains(*name)).map(|name| gives(name, &need, "reads it"));
+            let mut why = handed.iter().find(|name| read.contains(*name)).map(|name| gives(name, need, "reads it"));
             let in_its_environment = |name: &String| make.reads_from_an_environment(name) || in_an_environment(name);
             if why.is_none() && handed.iter().any(in_its_environment) {
-                let steps = plan_rule_read(repo, make, robot_prefix, &need, by()).map(|planned| planned.steps);
+                let steps = plan_rule_read(repo, make, robot_prefix, need, by()).map(|planned| planned.steps);
                 let steps = steps.unwrap_or_default();
                 let read = handed.iter().find(|name| reads_in_its_environment(&steps, name));
-                why = read.map(|name| gives(name, &need, "reads it from its environment"));
+                why = read.map(|name| gives(name, need, "reads it from its environment"));
                 let exported = handed.iter().find(|name| in_an_environment(name));
                 if let (None, Some(name), Some(program)) = (&why, exported, starts_a_program(&steps)) {
                     let reads = format!("starts `{program}`, which may read it from its environment (`export`)");
-                    why = Some(gives(name, &need, &reads));
+                    why = Some(gives(name, need, &reads));
                 }
             }
             match (why, through) {
@@ -3875,6 +3888,7 @@ fn given_to_what_it_needs(
                 }
             }
         }
+        met.insert(come);
     }
     out
 }
@@ -6544,17 +6558,14 @@ fn plan_prerequisites(
             Some((rule, None)) => (rule, None, None),
             // A pattern rule is not used again to make what it needs, so a file a
             // rule reads from another folder (`x-%: cache/x-%`) is no target of
-            // the same rule.
-            Some(_) => {
-                let unused = |(pattern, _, _): &(&super::makefile::Rule, _, _)| !using.iter().any(|u| std::ptr::eq(*u, *pattern));
-                match make.made_by_patterns(target).into_iter().find(unused) {
-                    Some((pattern, rule, stem)) => (rule, Some(stem), Some(pattern)),
-                    None => {
-                        files.insert(target.to_string());
-                        return;
-                    }
+            // the same rule, and one for any name makes nothing a pattern rule needs.
+            Some(_) => match make.made_by_patterns_beneath(target, using).into_iter().next() {
+                Some((pattern, rule, stem)) => (rule, Some(stem), Some(pattern)),
+                None => {
+                    files.insert(target.to_string());
+                    return;
                 }
-            }
+            },
             None => return,
         };
         *budget -= 1;
@@ -6833,6 +6844,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         by_pattern: None,
         always: false,
         terminal: false,
+        not_for: Vec::new(),
         made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
@@ -6871,6 +6883,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         by_pattern: None,
         always: false,
         terminal: false,
+        not_for: Vec::new(),
         made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
@@ -6903,6 +6916,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -7325,14 +7339,25 @@ fn cut_from_its_mirror(repo: &OdkRepo, id: &str, module: &str) -> bool {
     let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
     let phony = format!("mirror-{id}");
     let mut seen = std::collections::HashSet::new();
-    let mut next = vec![module.to_string()];
-    while let Some(target) = next.pop() {
+    // Each name it is made from, with the pattern rules on the way to it.
+    let mut next: Vec<(String, Vec<&super::makefile::Rule>)> = vec![(module.to_string(), Vec::new())];
+    while let Some((target, using)) = next.pop() {
         if crate::build::same_path(&target, &mirror) || target == phony {
             return true;
         }
-        if let Some((rule, stem)) = repo.make.rule_for(&target) {
-            let needs = expanded_prereqs(repo, rule, stem.as_ref(), &target);
-            next.extend(needs.into_iter().filter(|need| seen.insert(need.clone())));
+        let by_a_pattern = repo.make.made_by_patterns_beneath(&target, &using).into_iter().next();
+        let (rule, stem, using) = match by_a_pattern {
+            Some((pattern, rule, stem)) => (rule, Some(stem), using.into_iter().chain([pattern]).collect()),
+            None => match repo.make.rule_for(&target) {
+                Some((rule, None)) => (rule, None, Vec::new()),
+                _ => continue,
+            },
+        };
+        for need in expanded_prereqs(repo, rule, stem.as_ref(), &target) {
+            if seen.insert(need.clone()) {
+                let using = if repo.make.is_named(&need) { Vec::new() } else { using.clone() };
+                next.push((need, using));
+            }
         }
     }
     false

@@ -205,6 +205,37 @@ pub struct Rule {
     pub several: Vec<Rule>,
 }
 
+/// The suffixes that tell a build what kind of file a name is of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Suffixes {
+    /// Those every build knows ([`KNOWN_SUFFIXES`]).
+    #[default]
+    Known,
+    /// Those there are once the lines for `.SUFFIXES` are read.
+    Listed(Vec<String>),
+}
+
+/// The suffixes every build knows.
+const KNOWN_SUFFIXES: &str = ".out .a .ln .o .c .cc .C .cpp .p .f .F .m .r .y .l .ym .yl .s .S .mod .sym .def .h .info \
+                              .dvi .tex .texinfo .texi .txinfo .w .ch .web .sh .elc .el";
+
+impl Suffixes {
+    /// Read a line `.SUFFIXES: ADDED…`: it adds those, and where it names none there are
+    /// none any more.
+    fn take(&mut self, added: &[String]) {
+        if added.is_empty() {
+            *self = Suffixes::Listed(Vec::new());
+            return;
+        }
+        let mut listed = match std::mem::take(self) {
+            Suffixes::Known => KNOWN_SUFFIXES.split(' ').map(str::to_string).collect(),
+            Suffixes::Listed(listed) => listed,
+        };
+        listed.extend(added.iter().cloned());
+        *self = Suffixes::Listed(listed);
+    }
+}
+
 /// The pattern target of a plan file that a rule stands for ([`Rule::stated`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stated {
@@ -214,6 +245,8 @@ pub struct Stated {
     pub has_a_rule: bool,
     /// The one name it is for ([`crate::plan::ArtefactPlan::only_for`]).
     pub only_for: Option<String>,
+    /// The patterns it makes no name of ([`crate::plan::ArtefactPlan::not_for`]).
+    pub not_for: Vec<String>,
 }
 
 impl Rule {
@@ -571,6 +604,8 @@ pub struct MakeModel {
     /// Pattern rules in the order they are tried: as they are defined, one defined
     /// again behind those there are.
     pub pattern_rules: Vec<Rule>,
+    /// The suffixes that tell what kind of file a name is of ([`MakeModel::names_of_a_kind`]).
+    suffixes: Suffixes,
     /// The patterns whose rule took the place of one with the same prerequisites.
     pub(super) defined_again: std::collections::BTreeSet<String>,
     /// The rules another one took the place of, each with the recipe and the conditionals
@@ -2236,6 +2271,9 @@ impl MakeModel {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
         self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
+        if rule.targets.iter().any(|t| t == ".SUFFIXES") {
+            self.suffixes.take(&rule.prereqs);
+        }
         self.read_dollars_in(rule.prereqs.iter().chain(&rule.order_only));
         // Under `.POSIX` a line stops at the first of its commands that fails, unless
         // the configuration says itself what its shell is given.
@@ -2344,11 +2382,9 @@ impl MakeModel {
                             old.guards = rule.guards.clone();
                         }
                         if !rule.recipe.is_empty() {
-                            // `.PHONY`, `.PRECIOUS` and their kind are
-                            // declarations, repeated freely throughout a
-                            // Makefile; only a real target's recipe being
-                            // replaced is worth reporting.
-                            if !old.recipe.is_empty() && !declares_about_targets(t) {
+                            // One of `.PRECIOUS` or its kind is no use to any
+                            // build, and is said of all the same.
+                            if !old.recipe.is_empty() {
                                 self.noted.push(gives_another_recipe(t));
                             }
                             old.recipe = rule.recipe.clone();
@@ -3633,6 +3669,9 @@ impl MakeModel {
         if fits.iter().any(|(rule, pattern, _)| *pattern != "%" && makes(rule)) {
             fits.retain(|(rule, pattern, _)| !for_any_name(rule, pattern));
         }
+        fits.retain(|(rule, pattern, _)| {
+            !for_any_name(rule, pattern) || !self.names_of_a_kind(rule).iter().any(|kind| Stem::of(kind, "%", name).is_some())
+        });
         fits.sort_by_key(|(_, _, stem)| stem.whole().len());
         fits.into_iter().map(|(rule, _, stem)| (rule, stem)).collect()
     }
@@ -3688,6 +3727,46 @@ impl MakeModel {
         })
     }
 
+    /// The patterns whose names say what kind of file they are, and that no `rule` for any
+    /// name at all makes though no pattern rule is for them: each suffix the build knows
+    /// ([`Suffixes`]), what the rules every make has make of its own accord, and each pattern
+    /// a line says no more of (`%.log:`). A plan file states them itself.
+    pub(super) fn names_of_a_kind(&self, rule: &Rule) -> Vec<String> {
+        if let Some(stated) = &rule.stated {
+            return stated.not_for.clone();
+        }
+        let mut kinds: Vec<String> = Vec::new();
+        let without_rules = self.is_without_built_in_rules();
+        match &self.suffixes {
+            Suffixes::Known if without_rules => {}
+            Suffixes::Known => kinds.extend(KNOWN_SUFFIXES.split(' ').map(|suffix| format!("%{suffix}"))),
+            Suffixes::Listed(listed) => kinds.extend(listed.iter().map(|suffix| format!("%{suffix}"))),
+        }
+        if !without_rules {
+            kinds.extend(["%.out", "%.c", "%.tex"].map(str::to_string));
+        }
+        let says_no_more = |rule: &&Rule| rule.recipe.is_empty() && rule.prereqs.is_empty() && rule.stated.is_none();
+        kinds.extend(self.pattern_rules.iter().filter(says_no_more).flat_map(|rule| rule.targets.iter().cloned()));
+        let mut seen = std::collections::HashSet::new();
+        kinds.retain(|kind| kind != ANY_NAME && seen.insert(kind.clone()));
+        kinds
+    }
+
+    /// Whether the configuration has its runs do without the rules every make has
+    /// (`MAKEFLAGS += -r`).
+    fn is_without_built_in_rules(&self) -> bool {
+        let Some(flags) = self.vars.get("MAKEFLAGS").filter(|_| !self.command_line_vars.contains("MAKEFLAGS")) else {
+            return false;
+        };
+        flags.value.split_whitespace().enumerate().any(|(at, word)| match word.strip_prefix("--") {
+            Some(option) => option == "no-builtin-rules",
+            None => {
+                let letters = word.strip_prefix('-').or_else(|| (at == 0).then_some(word)).unwrap_or("");
+                letters.chars().all(|c| c.is_ascii_alphabetic()) && letters.contains('r')
+            }
+        })
+    }
+
     /// The pattern rules for any name at all, which are used for a name no other
     /// pattern fits.
     pub(super) fn rules_for_any_name(&self) -> impl Iterator<Item = &Rule> {
@@ -3719,6 +3798,22 @@ impl MakeModel {
                 .collect();
         }
         self.pattern_rules_for(name).into_iter().map(|(rule, stem)| (rule, rule, stem)).collect()
+    }
+
+    /// [`MakeModel::made_by_patterns`], for a name that something made by the pattern rules
+    /// `using` needs. As in make, none of those is used again on the way to what it needs, and
+    /// a rule for any name at all (`%: %.gen`) makes nothing a pattern rule needs: a chain of
+    /// pattern rules has an end, whatever they are.
+    ///
+    /// A name the configuration spells out ([`MakeModel::is_named`]) is one make looks for
+    /// afresh, with none of them in use.
+    pub(super) fn made_by_patterns_beneath(&self, name: &str, using: &[&Rule]) -> Vec<(&Rule, &Rule, Stem)> {
+        let mut ways = self.made_by_patterns(name);
+        if !using.is_empty() {
+            let for_any_name = |rule: &Rule| self.rules_for_any_name().any(|any| std::ptr::eq(any, rule));
+            ways.retain(|(pattern, _, _)| !using.iter().any(|used| std::ptr::eq(*used, *pattern)) && !for_any_name(pattern));
+        }
+        ways
     }
 
     /// Settle which targets a pattern rule makes though they have a rule of their
