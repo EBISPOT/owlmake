@@ -1,0 +1,6 @@
+1 axioms in left ontology but not in right ontology:
+- OntologyID(Anonymous-13)
+
+2 axioms in right ontology but not in left ontology:
++ Declaration(Class(<http://example.org/A>))
++ OntologyID(OntologyIRI(<http://example.org/right.owl>) VersionIRI(<null>))

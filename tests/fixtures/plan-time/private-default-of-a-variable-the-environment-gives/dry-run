@@ -1,0 +1,7 @@
+exit 0
+echo "own.one [pattern][$V]" > own.one
+echo "other.one [pattern][$V]" > other.one
+echo "own.two [][$W]" > own.two
+echo "other.two [][$W]" > other.two
+echo "none.txt [][$V] [][$W]" > none.txt
+cat own.one other.one own.two other.two none.txt > out.txt

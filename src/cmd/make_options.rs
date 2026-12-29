@@ -24,12 +24,17 @@ impl Reporting {
         self.option(word, &mut std::iter::empty().peekable());
     }
 
-    /// Take what `handed` says and this run does not.
+    /// Take what `handed` says and this run does not. What this run says is over it.
     pub fn take_up(&mut self, handed: Reporting) {
-        for word in handed.0 {
-            if !self.0.contains(&word) {
-                self.0.push(word);
-            }
+        let own = std::mem::replace(&mut self.0, handed.0);
+        own.iter().for_each(|word| self.take(word));
+    }
+
+    /// Name the directory (`-w`), as a make does that another started or that was told
+    /// to work in one (`-C`), but for one that is told to be silent or to name none.
+    pub fn name_the_directory(&mut self) {
+        if !self.0.iter().any(|word| word == "-s" || word == "--no-print-directory") {
+            self.take("-w");
         }
     }
 
@@ -56,9 +61,10 @@ impl Reporting {
         match (name, value) {
             ("--silent" | "--quiet", None) => self.say("-s", Some("-s".into())),
             ("--no-silent", None) => self.say("-s", None),
+            // One told to name no directory names none, whatever else it is told.
             ("--print-directory", None) => {
-                self.say("--no-print-directory", None);
-                self.say("-w", Some("-w".into()));
+                let named = !self.0.iter().any(|word| word == "--no-print-directory");
+                self.say("-w", named.then(|| "-w".into()));
             }
             ("--no-print-directory", None) => {
                 self.say("-w", None);
@@ -222,6 +228,7 @@ mod tests {
             ("--trace", "", "", "--trace"),
             ("--no-print-directory -s", "", "s", "--no-print-directory"),
             ("-w --no-print-directory", "", "", "--no-print-directory"),
+            ("--no-print-directory -w", "", "", "--no-print-directory"),
             ("--trace --no-print-directory --debug=b -Oline -l4", "", "", "-l4 -Oline --debug=b --trace --no-print-directory"),
             ("-l 4 -s", "", "s", "-l4"),
             ("-l b", "b", "", ""),
@@ -255,6 +262,34 @@ mod tests {
             let others_said: Vec<&str> = said.words().map(String::as_str).collect();
             let found = (rest.join(" "), single.into_iter().collect::<String>(), others_said.join(" "));
             assert_eq!(found, (left.to_string(), letters.to_string(), others.to_string()), "{line}");
+        }
+    }
+
+    /// A make another started, or told to work in a directory, names that, unless it was
+    /// told to be silent or to name none. What it is told itself is over what it was handed.
+    /// Recorded from GNU Make 4.3: what `MAKEFLAGS` holds in a recipe of such a make.
+    #[test]
+    fn a_make_another_started_names_its_directory() {
+        for (line, handed, letters, others) in [
+            ("a", "", "w", ""),
+            ("a", "-s", "s", ""),
+            ("a", "--no-print-directory", "", "--no-print-directory"),
+            ("--no-print-directory a", "-w", "", "--no-print-directory"),
+            ("-s a", "-w", "sw", ""),
+            ("-w a", "--no-print-directory", "", "--no-print-directory"),
+        ] {
+            let told = |line: &str| {
+                let mut said = Reporting::default();
+                words(line).iter().filter(|word| word.starts_with('-')).for_each(|word| said.take(word));
+                said
+            };
+            let mut said = told(line);
+            said.take_up(told(handed));
+            said.name_the_directory();
+            let mut single: Vec<char> = said.letters().collect();
+            single.sort_unstable();
+            let others_said: Vec<&str> = said.words().map(String::as_str).collect();
+            assert_eq!((single.into_iter().collect::<String>(), others_said.join(" ")), (letters.into(), others.into()), "{line} under {handed}");
         }
     }
 

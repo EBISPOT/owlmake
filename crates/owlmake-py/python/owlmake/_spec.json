@@ -19184,7 +19184,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The axiom to explain, in Manchester syntax: `<SUBCLASS> SubClassOf <SUPERCLASS>` between two named classes, each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation"
+          "help": "The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions whose entities are each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation"
         },
         {
           "id": "sub",
@@ -20580,13 +20580,10 @@
           "max_values": 1,
           "variadic": false,
           "required": false,
-          "possible_values": [
-            "true",
-            "false"
-          ],
+          "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "If true, output ontology will only contain the expansions. `<bool>`"
+          "help": "If true, output ontology will only contain the expansions (`true` in any case; any other value is false)"
         },
         {
           "id": "annotate_expansion_axioms",
@@ -20604,13 +20601,10 @@
           "max_values": 1,
           "variadic": false,
           "required": false,
-          "possible_values": [
-            "true",
-            "false"
-          ],
+          "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "If true, annotate each expansion axiom with `dct:source <expansion property>`. `<bool>`"
+          "help": "If true, annotate each expansion axiom with `dct:source <expansion property>` (`true` in any case; any other value is false)"
         },
         {
           "id": "input_iri",

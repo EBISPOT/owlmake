@@ -295,14 +295,32 @@ fn is_a_name_alone(plan: &Plan, name: &str) -> bool {
 
 /// Every mirror target, in the two spellings [`mirror_target_id`] accepts. Named
 /// off the `mirrors` refresh group, which is where the plan writes down what the
-/// mirror switch covers.
-fn mirror_targets(plan: &Plan) -> Vec<String> {
+/// mirror switch covers. A mirror that pattern rules alone make, from a file that is not
+/// there and that nothing makes, is none until that file is, as a target of
+/// [`stated_targets`] is not.
+fn mirror_targets(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
     let Some(g) = plan.refresh_groups.iter().find(|g| g.name == "mirrors") else {
         return Vec::new();
     };
+    let exists = |file: &str| repo.dir.join(file).exists();
+    let can_be_had = |need: &String| {
+        exists(need)
+            || plan_target(plan, need)
+            || plan.is_phony(need)
+            || is_pattern_product(plan, need)
+            || mirror_target_id(plan, need).is_some()
+            || build::image::is_served(need)
+            || build::image::is_left_out(need)
+    };
+    let has_a_rule = |id: &str| {
+        let made = |i: &crate::plan::ImportPlan| {
+            !i.mirror_by_pattern || i.mirror_inputs.iter().chain(&i.mirror_order_only).all(can_be_had)
+        };
+        plan.imports.iter().filter(|i| i.id == id).all(made)
+    };
     let mut out = Vec::new();
     for t in &g.targets {
-        if let Some(id) = mirror_target_id(plan, t) {
+        if let Some(id) = mirror_target_id(plan, t).filter(|id| exists(t) || has_a_rule(id)) {
             out.push(t.clone());
             out.extend(Some(format!("mirror-{id}")).filter(|name| mirror_target_id(plan, name).is_some()));
         }
@@ -563,6 +581,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let mut reporting = Reporting::default();
     args.reporting.iter().for_each(|word| reporting.take(word));
     reporting.take_up(handed_down.reporting);
+    if make_vars.level() > 0 || args.repo != Path::new(".") {
+        reporting.name_the_directory();
+    }
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and, by being
@@ -812,6 +833,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         || options.keep.iter().any(|g| g == "imports")
         || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
     let imports_kept = imports.is_none() && options.keeps("imports");
+    let mirrors_kept = options.keeps("mirrors");
     let mirrors_pinned = mir == Some(false)
         || options.keep.iter().any(|g| g == "mirrors")
         || (mirrors_left_off && !refresh_mirrors);
@@ -839,11 +861,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         plan.replace_only_what_the_environment_has(&|name| parameter_in_environment(name).is_some(), &|name| {
             make_vars.all.iter().any(|(named, _)| named == name)
         });
-        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups(&plan));
+        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, mirrors_kept, imports_pinned, imports_kept, &kept_groups(&plan));
         // A run asked for nothing is asked for what the plan names.
         let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
-        crate::plan::together::settle(&mut plan, &asked_for, &repo.dir);
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
@@ -856,14 +877,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let kept_groups = kept_groups(&full_plan);
 
     if args.list_targets || args.list_files {
-        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups);
+        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, mirrors_kept, imports_pinned, imports_kept, &kept_groups);
         let mut names: Vec<String> = stated_targets(&repo, &full_plan, ruleless)?
             .into_iter()
             .filter(|a| !args.list_files || full_plan.writes_target(a))
             .map(|a| a.target.clone())
             .chain(pattern_product_targets(&full_plan))
             .chain(full_plan.merged_import.clone())
-            .chain(mirror_targets(&full_plan))
+            .chain(mirror_targets(&repo, &full_plan))
             // A pattern target is a target for every name of its shape, and so
             // is no one file.
             .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))
@@ -1100,6 +1121,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         imports_kept,
         imports_off: switches.iter().any(|(flag, on)| flag == "IMP" && !on),
         mirrors_pinned,
+        mirrors_kept,
         kept_groups,
         output_dir: output_dir.clone(),
         run_env: make_vars.env.clone(),
@@ -2650,6 +2672,12 @@ impl MakeVars {
                  value out, and `$$` for a `$`."
             )
         })?;
+        if name == "VPATH" && !value.trim().is_empty() {
+            bail!(
+                "`{given}` has make look in other folders too for the files that rules name, and a plan names each file \
+                 where it is: no run can be given it."
+            );
+        }
         apply_make_var(self, name, &value);
         self.written.push(match written.operator {
             ":=" => Assignment { text: value, ..written },

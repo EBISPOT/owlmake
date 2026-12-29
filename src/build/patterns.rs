@@ -491,6 +491,9 @@ fn make_terms(repo: &Repo, pattern: &DosdpPattern) -> Result<bool> {
             return Ok(false);
         }
         if !repo.builds() {
+            if !repo.there(&repo.dir.join(&pattern.template)) {
+                bail!("DOSDP template {} is not there", pattern.template);
+            }
             dry_run::say_terms(repo, pattern, &target);
             return Ok(true);
         }
