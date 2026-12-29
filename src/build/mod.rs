@@ -745,6 +745,9 @@ fn made_again_anyway(repo: &Repo, target: &str) -> bool {
 /// are asked here in one place and the answer names the switch, which is what a
 /// message about a pinned file has to say.
 fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
+    if let Some(pin) = kept_with_its_group(repo, target) {
+        return Some(pin);
+    }
     if mirror_import_for(repo, target).is_some_and(|imp| pinned_by_the_imports(repo, imp)) {
         return Some(Pin::of(repo.plan, "imports", true));
     }
@@ -775,17 +778,19 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
             return Some(Pin::of(repo.plan, "imports", explicit));
         }
     }
-    // A group of a repository's own invention is a plain list of targets, so
-    // membership is the whole test. A member is matched by its path, as an
-    // import is ([`is_import_target`]): two files of one name in two
-    // directories are two targets.
-    repo.kept_groups
-        .iter()
-        .find(|g| g.targets.iter().any(|t| names_one_file(repo, t, target)))
-        // A repo-invented group reaches `kept_groups` through one resolution for
-        // the run, so default and explicit are not distinguished here; treated
-        // as explicit, which keeps the strict answer for its absent files.
-        .map(|g| Pin { flag: g.flag.clone(), group: g.name.clone(), explicit: true })
+    None
+}
+
+/// The pin of a group other than the mirrors and the imports that the run keeps and
+/// `target` is in, by a switch it turned off (`IMP_LARGE=false`) or by the group's name.
+///
+/// Such a group is a plain list of targets, so membership is the whole test. A member is
+/// matched by its path, as an import is ([`is_import_target`]): two files of one name in
+/// two directories are two targets. Default and explicit are not distinguished in what a
+/// run keeps; it is treated as explicit, which keeps the strict answer for absent files.
+fn kept_with_its_group(repo: &Repo, target: &str) -> Option<Pin> {
+    let group = repo.kept_groups.iter().find(|g| g.targets.iter().any(|t| names_one_file(repo, t, target)))?;
+    Some(Pin { flag: group.flag.clone(), group: group.name.clone(), explicit: true })
 }
 
 /// The pin that keeps `target`, which the rule `a` makes, whatever its age.
@@ -874,12 +879,6 @@ impl Pin {
         Pin { flag: flag.unwrap_or_default(), group: group.to_string(), explicit }
     }
 
-    /// Whether this pin of a mirror ([`mirror_pin`]) is of the target that fetches it, and
-    /// not of the mirrors or the imports.
-    fn is_of_the_fetch(&self) -> bool {
-        !matches!(self.group.as_str(), "mirrors" | "imports")
-    }
-
     /// What a run says to have the group rebuilt.
     fn undone_by(&self) -> String {
         match self.flag.as_str() {
@@ -955,10 +954,13 @@ fn mirror_made_of_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 
 /// Whether the mirror of `imp` has its rule in this run and the rule makes nothing: its
 /// recipe tests the switches itself and one of them is off
-/// ([`crate::plan::ImportPlan::mirror_tests_imports`]), or the run keeps the group of the
-/// target that fetches what the rule puts in place (`IMP_LARGE`).
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`]), or nothing fetches what the rule
+/// puts in place ([`fetch_pin`]).
 fn mirror_rule_makes_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
-    mirror_pin(repo, imp).is_some_and(|pin| imp.mirror_tests_imports || pin.is_of_the_fetch())
+    match rule_pin(repo, imp) {
+        Some(_) => imp.mirror_tests_imports && (repo.mirrors_pinned || repo.imports_pinned),
+        None => fetch_pin(repo, imp).is_some(),
+    }
 }
 
 /// Whether this run keeps the mirror of `imp` because it pins the imports
@@ -968,16 +970,26 @@ fn pinned_by_the_imports(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 }
 
 /// What has this run keep the mirror of `imp` as it is, there or not and whatever is newer:
-/// it turned the mirrors off, or the imports ([`pinned_by_the_imports`]), or a group that
-/// the rule fetching this mirror is in (`IMP_LARGE`).
+/// a pin of the mirror itself, or else of the target that fetches it.
 fn mirror_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
-    let fetched_by = mirror_name(&imp.id);
-    let group = match (repo.mirrors_pinned, pinned_by_the_imports(repo, imp)) {
-        (true, _) => "mirrors",
-        (false, true) => "imports",
-        (false, false) => &repo.kept_groups.iter().find(|g| g.targets.contains(&fetched_by))?.name,
-    };
-    Some(Pin::of(repo.plan, group, true))
+    rule_pin(repo, imp).or_else(|| fetch_pin(repo, imp))
+}
+
+/// The pin of the mirror of `imp` itself: the run turned the mirrors off, or the imports
+/// ([`pinned_by_the_imports`]), or a switch the mirror's own rule stands under.
+fn rule_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
+    match (repo.mirrors_pinned, pinned_by_the_imports(repo, imp)) {
+        (true, _) => Some(Pin::of(repo.plan, "mirrors", true)),
+        (false, true) => Some(Pin::of(repo.plan, "imports", true)),
+        (false, false) => kept_with_its_group(repo, &mirror_file(repo.plan, imp)),
+    }
+}
+
+/// The pin of the target that fetches the mirror of `imp` (`mirror-chebi`), where that
+/// stands under a switch and the mirror's own rule does not. The rule stays in play then,
+/// and makes nothing.
+fn fetch_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
+    rule_pin(repo, imp).is_none().then(|| kept_with_its_group(repo, &mirror_name(&imp.id)))?
 }
 
 /// Whether this run keeps the mirror of `imp` as it is ([`mirror_pin`]).
@@ -1542,7 +1554,7 @@ pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, target: &str, id: &str, o
     let fetched_by_name = target == mirror_name(id);
     // The name is phony still, with no rule under the switch that keeps its group, so there
     // is nothing to do.
-    if let Some(pin) = mirror_pin(&r, imp).filter(|pin| fetched_by_name && pin.is_of_the_fetch()) {
+    if let Some(pin) = fetch_pin(&r, imp).filter(|_| fetched_by_name) {
         status!("make: nothing to be done for `{target}` ({pin})");
         return Ok(());
     }
@@ -2995,12 +3007,12 @@ fn mirror_file(plan: &Plan, imp: &crate::plan::ImportPlan) -> String {
 
 /// The mirror the module of `imp` is cut from, where it is not there and nothing
 /// in this run makes it: no rule does ([`crate::plan::ImportPlan::has_no_mirror_rule`]),
-/// or the run has turned those rules off with the mirrors or the imports. Where it keeps a
-/// group that only the fetch is in ([`mirror_pin`]), the mirror has its rule still, and a
-/// build that comes to it fails there.
+/// or the run has turned the mirror's rule off ([`rule_pin`]). Where only the fetch is off
+/// ([`fetch_pin`]), the mirror has its rule still, and a build that comes to it fails for
+/// want of the mirror.
 fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String> {
     let mirror = mirror_file(repo.plan, imp);
-    let unmade = imp.has_no_mirror_rule() || repo.mirrors_pinned || pinned_by_the_imports(repo, imp);
+    let unmade = imp.has_no_mirror_rule() || rule_pin(repo, imp).is_some();
     (unmade && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
 }
 
@@ -3076,9 +3088,10 @@ fn visit_import_module(
     // the mirrors a script put there. A module whose mirror the plan has an
     // address for and no rule stands, and so does one the caller pinned,
     // whatever its age.
-    let pinned = repo.imports_pinned && decided_by_imp(repo, name);
-    let follows_its_rule = !repo.refresh_imports
-        && !pinned
+    let pin = pinned_by(repo, name).filter(|pin| pin.explicit);
+    let refresh = repo.refresh_imports && pin.is_none();
+    let follows_its_rule = !refresh
+        && pin.is_none()
         && (!imp.mirror_steps.is_empty() || imp.has_no_mirror_rule());
     // A module the run takes as new is newer than what it is made from, and is left
     // as it is, there or not. What its rule makes it from is brought up to date, as
@@ -3086,7 +3099,7 @@ fn visit_import_module(
     // ([`crate::plan::ImportPlan::mirror_intermediate`]), unless it is out of date
     // whenever a run looks at it: it is made then, and the module again from it.
     if assumed_new(repo, name) && !made_again_anyway(repo, name) {
-        let looked_at = repo.refresh_imports || follows_its_rule;
+        let looked_at = refresh || follows_its_rule;
         let mirror = repo.dir.join(mirror_file(repo.plan, imp));
         let unmade = mirror_goes(repo, imp) && !mirror_pinned(repo, imp) && !repo.there(&mirror);
         if looked_at {
@@ -3110,7 +3123,7 @@ fn visit_import_module(
     // copy of each module it ships under the repository root, and that is
     // another file ([`Repo::target_file`]).
     let present = repo.there(&repo.dir.join(name)) || repo.there(&repo.dir.join(&imp.output));
-    if present && repo.refresh_imports {
+    if present && refresh {
         if let Some(mirror) = mirror_nothing_makes(repo, &module_made_from(repo, imp, name, Prerequisites::All)) {
             report_standing(name, &mirror);
             held.succeed();
@@ -3131,7 +3144,7 @@ fn visit_import_module(
     // out of date, and the module with it. A run that fetches the mirrors again
     // fetches this one here, and the module is cut again where what came differs
     // from the mirror there was.
-    let looked_at = repo.refresh_imports || follows_its_rule || (!present && !pinned);
+    let looked_at = refresh || follows_its_rule || (!present && pin.is_none());
     if looked_at {
         let has_one = (repo.refresh_mirrors || !imp.mirror_steps.is_empty()) && !mirror_pinned(repo, imp);
         let mirror = match has_one {
@@ -3147,18 +3160,17 @@ fn visit_import_module(
     if present && !(looked_at && (anyway || import_module_is_stale(repo, imp, name))) {
         return Ok(false);
     }
-    if present && !repo.refresh_imports && !anyway {
+    if present && !refresh && !anyway {
         status!("make: `{name}` is kept by default (imports) but older than what it is made from — rebuilding it");
     }
-    if !present && pinned {
-        let pin = Pin::of(repo.plan, "imports", true);
+    if let Some(pin) = pin.filter(|_| !present) {
         bail!(
             "`{name}` is an import module pinned by {pin} but is not present. \
              Under {pin} nothing builds it — re-run with {}",
             pin.undone_by()
         );
     }
-    if !present && !repo.refresh_imports {
+    if !present && !refresh {
         status!("make: `{name}` is kept by default (imports) but absent — building it from its pipeline this once");
     }
     make_module(repo, imp)?;
@@ -3180,7 +3192,7 @@ fn make_module(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
 /// sources are newer, whether or not the module's pipeline reads that list
 /// itself. The module's mirror and any other module are their own pipelines' to
 /// make, a file the module's own pipeline writes is made by that pipeline, once,
-/// and a run that pins the imports makes none of this. An intermediate among them
+/// and a run that pins the module makes none of this. An intermediate among them
 /// that is not there is made only where the module is, which `made_again` says
 /// ([`looked_at_before`]).
 fn import_rule_prerequisites(
@@ -3190,7 +3202,7 @@ fn import_rule_prerequisites(
     seen: &mut std::collections::HashSet<String>,
     made_again: bool,
 ) -> Result<()> {
-    if repo.imports_pinned && decided_by_imp(repo, target) {
+    if pinned_by(repo, target).is_some_and(|pin| pin.explicit) {
         return Ok(());
     }
     let made_from = module_made_from(repo, imp, target, Prerequisites::All);
@@ -6181,7 +6193,7 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
             if mirror_rule_makes_nothing(repo, imp) {
                 if let Some(mut held) = held {
                     let id = &imp.id;
-                    match pin.is_of_the_fetch() {
+                    match fetch_pin(repo, imp).is_some() {
                         true => status!(
                             "mirror: {id} is not there, and nothing fetches it ({pin}): there is nothing to cut its \
                              import from — re-run with {} to download it",
