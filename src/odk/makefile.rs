@@ -7492,7 +7492,7 @@ fn reads_words(name: &str) -> bool {
 
 /// The quote or backtick that stands open at the end of `text`, `open` being the one that
 /// does ahead of it.
-fn quote_open_after(mut open: Option<char>, text: &str) -> Option<char> {
+pub(super) fn quote_open_after(mut open: Option<char>, text: &str) -> Option<char> {
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
         let length = match c {

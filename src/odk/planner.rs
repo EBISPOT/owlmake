@@ -1548,10 +1548,16 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             // A line runs the program its value names, whichever variable
             // names it.
             let ontology = runs_ontology_tools(&valued(&words), &robot_prefix);
-            // The text of an `echo` is in quotes, where a value with quotes of its own
-            // (`V = "x"` in `echo "a $(V)"`) opens and closes them.
+            // A value with quotes of its own (`V = "x"`) opens and closes the ones it stands
+            // in (`echo "a $(V)"`), and the text of a message has none to say so.
+            let in_quotes = |name: &str| {
+                let open_at = |at: usize| super::makefile::quote_open_after(None, &words[..at]);
+                words.match_indices(&mark(name)).any(|(at, _)| matches!(open_at(at), Some('"' | '\'')))
+            };
             let plain = |name: &str, field: &str| {
-                field != "message" || named.get(name).is_none_or(|value| crate::spec::stands_in_quotes(value))
+                field != "message"
+                    || named.get(name).is_none_or(|value| crate::spec::stands_in_quotes(value))
+                    || !in_quotes(name)
             };
             landings(
                 &steps,
@@ -6233,7 +6239,7 @@ fn module_needs(
                 crate::plan::listing::marks(tok).iter().any(|mark| mark.each.pattern.starts_with(&templates))
             };
             let template = tok.starts_with(&templates) && !every_template();
-            if table || template || needs.iter().any(|n| n == tok) {
+            if table || template || needs.iter().any(|n| crate::plan::listing::same_prerequisite(n, tok)) {
                 continue;
             }
             needs.push(tok.to_string());

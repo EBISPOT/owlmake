@@ -1,1 +1,2 @@
 KIND=other
+PREFIXES="PREFIX b:  <http://b>"
