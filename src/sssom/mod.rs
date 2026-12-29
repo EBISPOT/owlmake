@@ -21,12 +21,15 @@ pub mod cli;
 pub mod conformance;
 pub mod converter;
 pub mod dosql;
+mod filter;
 pub mod header;
 pub mod io;
 pub mod owl;
+mod prefixes;
 pub mod release;
 pub mod sssom_cli;
 pub mod table;
+mod text;
 pub mod transform;
 
 pub use cli::main;
@@ -423,7 +426,7 @@ impl MappingSet {
             }
         };
         let no_term = |v: Option<&String>| -> bool {
-            v.map(|s| s == conformance::NO_TERM_FOUND || s.ends_with("#NoTermFound")).unwrap_or(false)
+            v.is_some_and(|s| s == conformance::NO_TERM_FOUND || s.ends_with("#NoTermFound") || s.ends_with("/NoTermFound"))
         };
         // `cardinality_scope` (1.1, propagatable, multivalued) lists slots whose
         // equal values define a scope; counts are computed within each scope.

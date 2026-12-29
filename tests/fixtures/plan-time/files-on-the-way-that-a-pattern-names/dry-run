@@ -1,0 +1,7 @@
+exit 0
+cp one.w one.x
+cp one.x one.y
+cp one.y one.v
+cp one.v one.z
+cp one.z out.txt
+rm one.v

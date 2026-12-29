@@ -898,6 +898,46 @@ fn a_recipe_that_cannot_be_read_out_fails_its_own_target() {
     }
 }
 
+/// A recipe that opens the files the configuration is read from (`$(MAKEFILE_LIST)`) fails
+/// its own target, by name and whatever file has the target's name, and one that prints
+/// their names is built. From the Makefile and from the plan alone.
+#[test]
+fn a_recipe_that_opens_the_makefile_fails_its_own_target() {
+    let makefile = "SELF := $(firstword $(MAKEFILE_LIST))\n\
+                    out.txt:\n\techo '$(MAKEFILE_LIST) $(SELF).bak' > $@\n\
+                    direct:\n\tgrep -c txt $(MAKEFILE_LIST) > $@\n\
+                    held:\n\tgrep -c txt $(SELF) > $@\n\
+                    sorted:\n\tcat $(sort $(MAKEFILE_LIST)) > $@\n\
+                    each:\n\t$(foreach file,$(MAKEFILE_LIST),wc -l < $(file) >> $@;)\n\
+                    printed:\n\techo $(shell wc -l < $(SELF)) > $@\n\
+                    quoted:\n\techo `wc -l < $(SELF)` > $@\n\
+                    there:\n\tcp $(SELF) $@\n\
+                    %.stem:\n\tcp $(SELF) $@\n";
+    let dir = workdir("opens-the-makefile");
+    std::fs::write(dir.join("there"), "there\n").unwrap();
+    let (ok, said) = make_from_makefile(&dir, makefile, &["--plan-only", "--regenerate"]);
+    assert!(ok, "{said}");
+    for alone in [false, true] {
+        if alone {
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        let built = |goal: &str| {
+            let out = std::process::Command::new(BIN).args(["make", goal]).current_dir(&dir).output().unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        let (ok, said) = built("out.txt");
+        assert!(ok, "alone: {alone}\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), "Makefile Makefile.bak\n", "alone: {alone}");
+        std::fs::remove_file(dir.join("out.txt")).unwrap();
+        for goal in ["direct", "held", "sorted", "each", "printed", "quoted", "there", "a.stem"] {
+            let (ok, said) = built(goal);
+            assert!(!ok && said.contains("(`$(MAKEFILE_LIST)`)"), "`{goal}`, alone: {alone}\n{said}");
+            assert_eq!(dir.join(goal).exists(), goal == "there", "`{goal}`, alone: {alone}\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A recipe that copies or moves a file onto itself fails its target and leaves
 /// the file as it was; with several sources, every other source is still copied
 /// or moved. An `rsync` onto itself finds the file up to date and goes on. As

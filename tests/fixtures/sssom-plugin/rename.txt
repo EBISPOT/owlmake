@@ -1,0 +1,14 @@
+-s replaced.sssom.tsv
+-s replaced.sssom.tsv -p skos:exactMatch
+-s replaced.sssom.tsv --predicate ANY
+-s replaced.sssom.tsv --predicate http://www.w3.org/2004/02/skos/core#exactMatch
+-s replaced-3.sssom.tsv -l
+-s replaced-3.sssom.tsv
+-s replaced-4.sssom.tsv -l
+-s replaced-5.sssom.tsv -l
+-s replaced-5.sssom.tsv
+-s replaced.sssom.tsv -l
+-s replaced.sssom.tsv -p skos:exactMatch -p IAO:0100001 -l
+-s replaced.sssom.tsv --predicate all -l
+-s replaced.sssom.tsv -s replaced-2.sssom.tsv -l
+-s replaced-2.sssom.tsv -s replaced.sssom.tsv -l
