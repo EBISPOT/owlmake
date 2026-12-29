@@ -176,21 +176,38 @@ changed the build is never accepted and ignored. `tests/plan_time.rs` holds
 every fixture to this against GNU Make: planned under one caller's values,
 built from the plan alone under another's.
 
+A command line gives a value by every operator make reads there: `NAME:=value`, `NAME+=value`,
+which adds to what stands before it on the line or in the environment, and `NAME?=value`,
+which leaves both as they are. A name may hold a `,` or a `%` and may open with a dot. What is
+refused says why: a value a command prints (`NAME!=command`), one that refers to another
+variable (`NAME=$(OTHER)`), and a name no plan holds, as `1`, `a;b` or one of make's own
+(`.RECIPEPREFIX`).
+
 A variable only recipes read is carried instead, where the plan can hand a
 run's value to it. The build configuration assigns it plain text and nothing
 but a recipe reads it, and either its value would decide the test of a recipe's
 `if` while the plan is written — MONDO's `if [ $(GITHUB_ACTION) = false ]` — or
-every reading of it is text a shell runs, or a step a shell runs as owlmake's
-own step would (`rm -f $(CLEANFILES)`). Ingest then writes no value into a
+every reading of it is text a shell runs, a step a shell runs as owlmake's
+own step would (`rm -f $(CLEANFILES)`), or the one word of an option that says how
+an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`): a level, a
+format, a limit, and no file. Ingest then writes no value into a
 step: the branch stays in the plan, and the variable is a parameter whose
 default is the assigned value and that only a command line gives another
 (`command_line_only`), since make lets no environment replace an assignment.
 Every other reading of it follows a parameter's rules. Unless a recipe tests
-it, a variable read in an ontology command, whose options owlmake reads
-itself; as the program a step runs; by a copy, move, sort or fetch, which
+it, a variable read anywhere else in an ontology command, whose options owlmake
+reads itself; as the program a step runs; by a copy, move, sort or fetch, which
 owlmake does its own way; or under a function, stays a variable the plan is
 written under, and so does any variable that a rule's name, a prerequisite, a
-conditional or an immediate assignment takes the value of.
+conditional or an immediate assignment takes the value of, or that a line calls
+(`$(call NAME,…)`).
+
+Its value may be made of other variables: ODK's
+`CLEANFILES = $(MAIN_FILES) $(SRCMERGED)` and `GHVERSION = v$(VERSION)`. The default
+then refers to those of them a run gives a value (`default: 'v{version}'`,
+`default: '{param:KEPT} b.txt'`), so a run that names one of them changes it, and holds
+the text of the others. One whose value holds what a command prints, the names of files,
+the target or a switch stays a variable the plan is written under.
 
 A variable the configuration marks `export` is in the environment of every
 process a step starts, as the run's assignments are, and names the proxy a
@@ -198,6 +215,10 @@ download goes through. The plan states each with its value (`exported`): one mad
 of other variables refers to them as a step does, and one made of what a command
 prints has the command run when a target's recipe is about to, once for each
 target. A run that assigns the variable gives its own value.
+
+A command whose output the build takes, a `$(shell …)` or a `!=`, is no step's. It
+runs in the environment the run was started with, as in the make of the ODK image
+(GNU Make 4.3): nothing the command line assigns and nothing exported is in it.
 
 A value made of the target being built (`export AT = $@`), and one a line gives a
 single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
@@ -258,6 +279,11 @@ well. A switch nothing depends on, `IMP` in a repository
 that imports nothing, is no switch of the plan, and a run may name it with any
 value.
 
+A switch turned off takes away the rules that stand under it and no others. With
+`IMP=false` a module or a file cut from a mirror whose rule stands outside the switch
+is made by that rule, and one whose recipe tests it (`if [ $(IMP) = true ]`) has that
+recipe run. `--keep imports` names the group, and keeps every module.
+
 A value selects the half make takes for it, which is told by the text it is compared
 with and not by what it sounds like: `QUICK=yes` is off under `ifeq ($(QUICK),true)`,
 and `KEEP=no` is on under `ifneq ($(KEEP),false)`. The plan states the texts under
@@ -280,6 +306,19 @@ both have or is refused by name.
 
 `NAME += VALUE` where nothing has assigned `NAME` adds to what the environment gives
 it, so such a variable is both as well.
+
+The release version and the day decide which rules exist as such a variable does, and the
+plan is written under the ones the configuration gives. Where a conditional compares either
+alone with a text, a run may give any value that the text tells as it tells the
+configuration's: under `ifdef VERSION` that is every one but an empty one. The plan states
+the texts under `switch_words` as it does a switch's, and `defined` where the version is
+made of something else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text.
+
+A line of the configuration may stop a build itself: `$(error …)` inside `ifndef WHO`, or
+`$(if $(WHO),,$(error WHO is unset))`. Which runs it stops is a case of the parameters it
+asks about. The plan is then the build of a run it does not stop, and `stops` states each
+case it does stop with the text it says. A build one stops for every value of its parameters
+is refused when the plan is written, and so is one that a switch stops beside a parameter.
 
 One the configuration marks `override` has the assigned value whatever a run gives it,
 below the line that does; a run may name it with any value, and no process a step starts
@@ -307,7 +346,10 @@ written in the configuration, so it is declared parameter space like a switch's
 other value: ingest resolves the configuration under each set of values its
 recipes give (with what the make running the recipe was given), the plan lists
 each set (`recipe_assignments`), and a target that comes out differently carries
-the set as a branch. The make the step starts builds under that set. A value made
+the set as a branch. The make the step starts builds under that set. So it is for a
+variable a conditional tests (`$(MAKE) sub.txt F=b` with `ifeq ($(F),b)`), and where that
+conditional gives a parameter its value, the parameter says what its default is under the
+set (`defaults_given`). A value made
 of the files a pattern names (`$(MAKE) check FILES="$^"`) is stated as the
 pattern (`each:`), and its names are read when the plan is resolved, as any
 listing's are. A value no recipe gives is still refused by name.

@@ -1,0 +1,6 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	missing_label	http://x.org/A	rdfs:label	
+ERROR	missing_ontology_description	http://x.org/in.owl	dc:description	
+ERROR	missing_ontology_license	http://x.org/in.owl	dc:license	
+ERROR	missing_ontology_title	http://x.org/in.owl	dc:title	
+WARN	missing_definition	http://x.org/A	IAO:0000115	

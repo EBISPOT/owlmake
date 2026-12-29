@@ -1,0 +1,2 @@
+exit 0
+echo "ann here a task" > out.txt

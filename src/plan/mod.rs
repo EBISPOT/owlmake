@@ -483,6 +483,16 @@ pub struct GoalCase {
     pub targets: Vec<String>,
 }
 
+/// A run that the build configuration stops itself (`$(error X is unset)` below `ifndef X`):
+/// no target of it is built.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StopCase {
+    /// The cases of the parameters of such a run.
+    pub of: BranchOf,
+    /// What it stops with. It may refer to what the run gives (`{param:NAME}`).
+    pub text: String,
+}
+
 impl ExportCase {
     /// How `there` differs from `here`, for a run that `of` selects; `None` where it
     /// does not.
@@ -1062,6 +1072,16 @@ pub struct ImportPlan {
     /// again only where what the mirror is made from is newer than the module, as what a
     /// phony target makes always is.
     pub mirror_intermediate: bool,
+    /// The recipe that makes the mirror tests the switch of the imports beside its own
+    /// (`if [ $(MIR) = true ] && [ $(IMP) = true ]; then curl …`). With either off the
+    /// recipe runs and does nothing: the mirror stands, there or not. The mirror is of the
+    /// `imports` group as well then ([`RefreshGroup`]).
+    pub mirror_tests_imports: bool,
+    /// The switches of this run select another recipe for the target of the module than
+    /// `steps` are written from ([`crate::spec::bind_switches`]): one that does nothing
+    /// (`if [ $(IMP) = true ]` under `IMP=false`), or what another half of the
+    /// configuration says. The module is made by that recipe. No plan states this.
+    pub by_its_rule: bool,
 }
 
 impl ImportPlan {
@@ -1433,6 +1453,11 @@ pub struct Parameter {
     /// another is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
+    /// It is `VERSION` or `TODAY`, and the build asks whether it is defined (`ifdef VERSION`),
+    /// which what gives it its value says, whatever that comes to. A run may name any value
+    /// but an empty one, under which it is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defined: bool,
     /// A step takes the value where a shell would read it inside one unquoted
     /// word: a value holding a blank or a character a shell reads as more than
     /// text fails the step.
@@ -1475,9 +1500,67 @@ pub struct Parameter {
     /// variable the configuration assigns is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assigned_given: Vec<Vec<Given>>,
+    /// What the default is instead under values a recipe of the build gives other
+    /// variables ([`Plan::recipe_assignments`]), where the configuration gives this one its
+    /// value by those: inside a conditional that tests one of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub defaults_given: Vec<DefaultGiven>,
+}
+
+/// The default of a parameter under one entry of [`Plan::recipe_assignments`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DefaultGiven {
+    /// The entry.
+    pub assigned: std::collections::BTreeMap<String, String>,
+    /// The default a run of that entry has, and no other.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default: String,
+    /// What the parameter says of itself by that name, in such a run
+    /// ([`Parameter::command_line_only`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command_line_only: bool,
 }
 
 impl Parameter {
+    /// How this parameter differs from `other`, the same one in the build of a run that gives
+    /// other variables the values `assigned`: in what a run that names no value for it has,
+    /// or not at all (`None`). `Err` where it differs in more.
+    #[allow(clippy::result_unit_err)]
+    pub fn default_given(
+        &self,
+        other: &Parameter,
+        assigned: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Option<DefaultGiven>, ()> {
+        let with_other = Parameter {
+            default: other.default.clone(),
+            command_line_only: other.command_line_only,
+            defaults_given: other.defaults_given.clone(),
+            ..self.clone()
+        };
+        if with_other != *other {
+            return Err(());
+        }
+        let is_the_same = self.default == other.default && self.command_line_only == other.command_line_only;
+        if is_the_same {
+            return Ok(None);
+        }
+        // Part of the plan decided under a default, or by a case of it, is decided once.
+        if self.fixed || self.computed || self.switch || self.overrides || !(self.cases.is_empty() && self.stripped_cases.is_empty()) {
+            return Err(());
+        }
+        let (default, command_line_only) = (other.default.clone(), other.command_line_only);
+        Ok(Some(DefaultGiven { assigned: assigned.clone(), default, command_line_only }))
+    }
+
+    /// Take the default it has in a run that gives other variables the values `assigned`.
+    pub fn take_default_given(&mut self, assigned: &std::collections::BTreeMap<String, String>) {
+        let given = std::mem::take(&mut self.defaults_given);
+        if let Some(given) = given.into_iter().find(|given| given.assigned == *assigned) {
+            (self.default, self.command_line_only) = (given.default, given.command_line_only);
+        }
+    }
+
     /// `value`, which the environment of a run gives, with what the build configuration adds
     /// to it ([`added`](Parameter::added)): after a blank, where it is any.
     pub fn with_what_is_added(&self, value: String) -> String {
@@ -1718,16 +1801,76 @@ pub fn same_value(stated: &str, given: &str) -> bool {
 /// The variable whose value is the target a build given none makes.
 pub const DEFAULT_GOAL: &str = ".DEFAULT_GOAL";
 
+/// The variables make gives a meaning of its own whose names open with a dot.
+const DOTTED: [&str; 10] = [
+    DEFAULT_GOAL, shell::FLAGS_NAME, ".EXTRA_PREREQS", ".FEATURES", ".INCLUDE_DIRS", ".LIBPATTERNS", ".LOADED",
+    ".RECIPEPREFIX", ".SHELLSTATUS", ".VARIABLES",
+];
+
 /// Whether `name` can be a parameter: a name a command line can assign, and the environment
-/// can give a value. It opens with a letter, a digit or `_`, and holds these and `.`, `/`, `-`,
-/// `+`, `@` and `~` (`a/b`). A number is the name of an argument of a `$(call …)`, and a `+` at
-/// the end is part of an operator (`NAME+=VALUE`).
+/// can give a value. It opens with a letter, a digit, `_` or `.`, and holds these and `/`,
+/// `-`, `+`, `@`, `~`, `,` and `%` (`a/b`).
 pub fn is_parameter_name(name: &str) -> bool {
-    let is_plain = |c: char| c.is_alphanumeric() || c == '_';
-    name.starts_with(is_plain)
-        && !name.ends_with('+')
-        && !name.chars().all(|c| c.is_ascii_digit())
-        && name.chars().all(|c| is_plain(c) || "./-+@~".contains(c))
+    why_no_parameter(name).is_none()
+}
+
+/// Why no run gives the variable `name` a value, where that is so.
+pub fn why_no_parameter(name: &str) -> Option<String> {
+    let is_plain = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    let is_held = |c: char| is_plain(c) || "/-+@~,%".contains(c);
+    if name.is_empty() {
+        return Some("it names no variable".to_string());
+    }
+    if name.chars().all(|c| c.is_ascii_digit()) {
+        return Some(format!("`$({name})` is an argument of the text a `$(call …)` gives, and no variable of a build"));
+    }
+    if DOTTED.contains(&name) {
+        return Some(format!("`{name}` is a variable of make's own, which this build has none for"));
+    }
+    let held = name.chars().find(|c| !is_held(*c)).or_else(|| name.chars().next().filter(|c| !is_plain(*c)));
+    // A `+` at the end is read as part of an operator (`NAME+=VALUE`).
+    let held = held.or_else(|| name.ends_with('+').then_some('+'));
+    held.map(|c| format!("the name `{name}` has a `{c}` where the name of a variable of a plan has none"))
+}
+
+/// What a word of a command line gives a variable: `NAME=VALUE`, and `NAME:=VALUE`,
+/// `NAME::=VALUE`, `NAME+=VALUE`, `NAME?=VALUE` and `NAME!=COMMAND`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assignment {
+    pub name: String,
+    /// `=`, `:=` for `::=` too, `+=`, `?=` or `!=`.
+    pub operator: &'static str,
+    /// The value as the word writes it, without the blanks before it.
+    pub text: String,
+}
+
+impl Assignment {
+    /// What `word` assigns, where it assigns anything. Blanks may stand around the name and
+    /// after the operator. One with a `:`, a `#` or a blank in the name, or a reference to a
+    /// variable, is the name of a target.
+    pub fn read(word: &str) -> Option<Assignment> {
+        const OPERATORS: [(&str, &str); 6] = [("::=", ":="), (":=", ":="), ("+=", "+="), ("?=", "?="), ("!=", "!="), ("=", "=")];
+        let is_blank = |c: char| c.is_ascii_whitespace();
+        let word = word.trim_start_matches(is_blank);
+        let opens = |rest: &str| OPERATORS.into_iter().find(|(written, _)| rest.starts_with(written));
+        for (at, c) in word.char_indices() {
+            let rest = word[at..].trim_start_matches(is_blank);
+            if let Some((written, operator)) = opens(rest) {
+                let text = rest[written.len()..].trim_start_matches(is_blank).to_string();
+                return Some(Assignment { name: word[..at].to_string(), operator, text });
+            }
+            if is_blank(c) || matches!(c, ':' | '#' | '$') {
+                return None;
+            }
+        }
+        None
+    }
+}
+
+impl std::fmt::Display for Assignment {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}{}{}", self.name, self.operator, self.text)
+    }
 }
 
 /// Whether a shell can read the variable `name` from its environment: a letter or `_`, and
@@ -1975,6 +2118,9 @@ pub struct Plan {
     /// a run of that value or of exactly those cases builds its targets in
     /// place of `default_targets`.
     pub default_target_cases: Vec<GoalCase>,
+    /// The runs the build configuration stops itself, whatever they build. The plan of one
+    /// run holds what that one stops with, or nothing.
+    pub stops: Vec<StopCase>,
     /// The edit ontology, relative to the ontology directory. The plan names it
     /// or there is none: execution never probes `<id>-edit.{obo,owl,ofn,ttl}` in
     /// extension order, because that is a filename CONVENTION and a convention is
@@ -2059,7 +2205,9 @@ pub struct Plan {
     /// could not tell an unhonourable switch from a typo.
     pub gating_flags: std::collections::BTreeMap<String, String>,
     /// How the build tells the values of a switch of `gating_flags` apart, where it is
-    /// not by comparing it with `true` alone.
+    /// not by comparing it with `true` alone. Those of `VERSION` and `TODAY` are stated where
+    /// the texts the build compares them with are all that decides which rules exist: a run
+    /// may name any value of the same case as the one stated.
     pub switch_words: std::collections::BTreeMap<String, SwitchWords>,
     /// The variables the build configuration assigns and the build reads,
     /// each with the value this plan is written under.
@@ -2203,6 +2351,15 @@ impl Plan {
     /// Whether the value `value` turns the switch `flag` on.
     pub fn turned_on(&self, flag: &str, value: &str) -> bool {
         self.words_of(flag).turned_on_by(value)
+    }
+
+    /// The variables a conditional tests that are no switch of the plan, each with the value
+    /// it was resolved under: which rules there are is decided under that one, and under
+    /// those a recipe of the build gives it ([`Plan::recipe_assignments`]).
+    pub fn tested_as_no_switch(&self) -> impl Iterator<Item = (&str, &str)> {
+        let switches = self.switches();
+        let is_none = move |name: &str| !switches.contains(name) && !matches!(name, "VERSION" | "TODAY");
+        self.gating_flags.iter().map(|(name, value)| (name.as_str(), value.as_str())).filter(move |(name, _)| is_none(name))
     }
 
     /// Whether the plan is written with the switch `flag` on; `None` where the

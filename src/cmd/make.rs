@@ -16,7 +16,7 @@ use clap::Args as ClapArgs;
 use crate::model::Model;
 use crate::build::{self, ExecOpts, ImportsMode, PatternsMode};
 use crate::odk::{OdkRepo, OwlmakeSpec};
-use crate::plan::{Named, Plan, RunOption, MAKELEVEL};
+use crate::plan::{Assignment, Named, Plan, RunOption, MAKELEVEL};
 use crate::spec;
 use super::make_options::Reporting;
 
@@ -518,13 +518,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // flags, and what its options said of the rebuild switches.
     let handed_down = handed_down();
     let mut options = GroupOptions::of(args)?;
-    let given: Vec<String> = handed_down
-        .assignments
-        .iter()
-        .map(|(name, value)| format!("{name}={value}"))
-        .chain(args.targets.iter().cloned())
-        .collect();
-    let (targets, mut make_vars) = partition_make_args(&given);
+    let given: Vec<String> =
+        handed_down.assignments.iter().map(Assignment::to_string).chain(args.targets.iter().cloned()).collect();
+    let (targets, mut make_vars) = partition_make_args(&given)?;
     let mut targets: Vec<String> = targets.iter().map(|t| crate::plan::plain_name(t).to_string()).collect();
     if targets.is_empty() && args.artefacts.is_empty() {
         targets.extend(make_vars.goal()?);
@@ -551,6 +547,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
+    // A run that the build itself stops builds nothing, whatever it names. One that only
+    // lists or prints is told.
+    if let Some(stop) = full_plan.stops.first() {
+        match args.plan_only || args.list_targets || args.list_files {
+            true => status!("make: a build given no more than this stops: {}", stop.text),
+            false => bail!("{}", stop.text),
+        }
+    }
     // The options of the run: its own, those of the make that started it, and those
     // the build gives every run.
     let of_every_run = |option: RunOption| full_plan.run_options.contains(&option);
@@ -599,7 +603,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         // version and the day are stated with one where a conditional tells the two apart.
         let is_input = matches!(name.as_str(), "VERSION" | "TODAY");
         let but_for_a_blank = planned.ends_with([' ', '\t']) && value.trim_end() == planned.trim_end();
-        if value == planned || (but_for_a_blank && !is_input) {
+        // One the build tells from the stated value by none of its conditionals has its rules.
+        let is_alike = is_input && full_plan.switch_words.get(name).is_some_and(|words| words.alike(planned, value));
+        if value == planned || is_alike || (but_for_a_blank && !is_input) {
             continue;
         }
         bail!(
@@ -645,7 +651,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    let of_this_make = told_to_recipes(makeflags(flags, &reporting, &options, &make_vars.all), &make_vars.all, make_vars.level());
+    let of_this_make =
+        told_to_recipes(makeflags(flags, &reporting, &options, &make_vars.written), &make_vars.written, make_vars.level());
     make_vars.env.extend(of_this_make);
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
@@ -811,6 +818,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let imports_pinned = matches!(imports, Some(ImportsMode::Cached))
         || options.keep.iter().any(|g| g == "imports")
         || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
+    let imports_kept = imports.is_none() && options.keeps("imports");
     let mirrors_pinned = mir == Some(false)
         || options.keep.iter().any(|g| g == "mirrors")
         || (mirrors_left_off && !refresh_mirrors);
@@ -838,7 +846,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         plan.replace_only_what_the_environment_has(&|name| parameter_in_environment(name).is_some(), &|name| {
             make_vars.all.iter().any(|(named, _)| named == name)
         });
-        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
+        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups(&plan));
         // A run asked for nothing is asked for what the plan names.
         let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
@@ -854,7 +862,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let kept_groups = kept_groups(&full_plan);
 
     if args.list_targets || args.list_files {
-        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, imports_pinned, &kept_groups);
+        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups);
         let mut names: Vec<String> = stated_targets(&repo, &full_plan, ruleless)?
             .into_iter()
             .filter(|a| !args.list_files || full_plan.writes_target(a))
@@ -942,9 +950,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // A goal that is neither a target nor a file fails when its turn comes: what
     // is named before it is built, as is what comes after it under `-k`. One
     // owlmake does not run is refused before anything is. There is nothing to be
-    // done for a phony name with no rule, as for a file.
+    // done for a phony name with no rule, as for a file, there or not, that the run takes
+    // as new (`-W FILE`).
+    let taken_as_new = |t: &str| assume_new.iter().any(|file| file == t.trim_start_matches("./"));
     let is_file = |t: &String| {
-        files_are_goals && targets.contains(t) && (repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t))
+        files_are_goals
+            && targets.contains(t)
+            && (repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t) || taken_as_new(t))
     };
     let kinds: Vec<(String, Kind)> = selection
         .iter()
@@ -1091,6 +1103,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         patterns_mode,
         refresh_mirrors,
         imports_pinned,
+        imports_kept,
         imports_off: switches.iter().any(|(flag, on)| flag == "IMP" && !on),
         mirrors_pinned,
         kept_groups,
@@ -1136,7 +1149,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if there(t) || is_a_name_alone(&full_plan, t) => {
+            Kind::Source if there(t) || is_a_name_alone(&full_plan, t) || taken_as_new(t) => {
                 if !defaulted {
                     status!("make: nothing to be done for `{t}`");
                 }
@@ -1305,7 +1318,7 @@ fn make_target(
     common: &crate::cmd::CommonArgs,
     configure: impl FnOnce(&mut Args),
 ) -> Result<()> {
-    let (targets, _) = partition_make_args(assignments);
+    let (targets, _) = partition_make_args(assignments)?;
     if let Some(t) = targets.first() {
         bail!(
             "`{t}` is not a `VAR=value` assignment, and this command builds `{target}` only: \
@@ -1520,6 +1533,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
+    // Where a run gives what a recipe of the build does, a default is the one it has then.
+    let differing = differing_assignments(&plan, &run.all);
+    plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
+    make_defaults(&mut plan, &run.all)?;
     let (values, named) = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
@@ -1544,6 +1561,26 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // The values a recipe gives may be made of the version, which is now the
     // run's.
     bind_assigned(plan, &given)
+}
+
+/// Make each default of `plan` that refers to other parameters (`{param:MAIN_FILES} tmp.owl`)
+/// of the values those have in a run whose assignments are `assigned`.
+fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
+    type Parameters = std::collections::BTreeMap<String, crate::plan::Parameter>;
+    fn made(name: &str, parameters: &Parameters, assigned: &[(String, String)], within: usize) -> Result<String> {
+        let Some(parameter) = parameters.get(name).filter(|_| within <= parameters.len()) else {
+            bail!("the default of a parameter refers to `{name}`, which the plan declares no parameter of that has a value of its own");
+        };
+        match run_value(name, parameter, assigned) {
+            (value, Some(_)) => Ok(value),
+            (default, None) => crate::plan::bind_params(&default, &|of| made(of, parameters, assigned, within + 1)),
+        }
+    }
+    let declared = plan.parameters.clone();
+    for parameter in plan.parameters.values_mut() {
+        parameter.default = crate::plan::bind_params(&parameter.default, &|of| made(of, &declared, assigned, 1))?;
+    }
+    Ok(())
 }
 
 /// The value `run` gives the variable `name` of `plan`: on its command line, or in its
@@ -1900,7 +1937,14 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if plan.selects_the_other_half(name, value) {
             continue;
         }
-        let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
+        // One a conditional tests, where a recipe of the build gives it another value.
+        let of_a_conditional = || {
+            let given = plan.recipe_assignments.iter().any(|entry| entry.contains_key(name));
+            let tested = plan.tested_as_no_switch().find(|(tested, _)| given && *tested == name);
+            tested.map(|(_, value)| Some(value.to_string()))
+        };
+        let planned = plan.assigned.get(name).cloned().or_else(of_a_parameter).or_else(of_a_conditional);
+        let Some(planned) = planned else { continue };
         // Of a variable the configuration also assigns, the plan says so of a command line's
         // value by itself, or not at all.
         let of_a_command_line = |p: &crate::plan::Parameter| p.replaced_by_command_line || !plan.assigned.contains_key(name);
@@ -2017,7 +2061,7 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     let written = plan
         .assigned
         .get(name)
-        .and_then(|value| value.as_deref())
+        .map_or_else(|| plan.gating_flags.get(name).map(String::as_str), |value| value.as_deref())
         .map_or("a value it works out as it runs".to_string(), value_of);
     let others = given_by_recipes(name);
     let besides = match (others.is_empty(), others.contains(&value.to_string())) {
@@ -2125,6 +2169,12 @@ fn run_parameters(
         if parameter.fixed && differs && !settled_there && !stated {
             return Err(decided_under_another(name, &value, from, parameter));
         }
+        if parameter.defined && value.is_empty() && from != "the plan" {
+            bail!(
+                "`{name}=`, from {from}, asks for a build this plan does not describe: which rules exist depends on \
+                 whether `{name}` is defined, and the plan is written for a run in which it is."
+            );
+        }
         values.push((name.clone(), value));
     }
     // A variable the configuration assigns under the cases of this run is no
@@ -2174,9 +2224,10 @@ fn variables_named_like(variable: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// What the environment of this run holds for the parameter `name` the plan
-/// declares. The one place a build reads a variable of its environment by a
-/// name it was given, and the name is always a parameter of the plan.
+/// What the environment of this run holds for the variable `name`. The one place a
+/// build reads a variable of its environment by a name it was given, and the name is
+/// always a parameter of the plan, or one the command line adds a value to or gives one
+/// only where the environment has none (`NAME+=VALUE`, `NAME?=VALUE`).
 fn parameter_in_environment(name: &str) -> Option<String> {
     let value = std::env::var(name).ok()?;
     Some(if name == MAKELEVEL { level_of(&value).to_string() } else { value })
@@ -2255,7 +2306,7 @@ struct Flags {
 struct HandedDown {
     /// The assignments of its command line, which are this run's too unless
     /// its own command line names the variable.
-    assignments: Vec<(String, String)>,
+    assignments: Vec<Assignment>,
     flags: Flags,
     /// What its options say of the rebuild switches, which holds here for
     /// each switch this run's own command line says nothing of.
@@ -2276,8 +2327,8 @@ fn handed_down() -> HandedDown {
 /// What `flags`, a value of `MAKEFLAGS`, hands down.
 ///
 /// Its words are split at blanks; a backslash keeps the character after it,
-/// and `$$` is one `$`. A word `NAME=value` is an assignment wherever it
-/// stands. Before the word `--` the others are flags: the first word as it
+/// and `$$` is one `$`. A word that gives a variable a value ([`Assignment::read`]) does so
+/// wherever it stands. Before the word `--` the others are flags: the first word as it
 /// stands and a later one after its dash are single letters, and a word that
 /// opens with two dashes is a flag by its name: `--rebuild=`, `--keep=` and
 /// `--imports=` are this command's own. A flag this command has none for is
@@ -2316,8 +2367,8 @@ fn read_makeflags(flags: &str) -> HandedDown {
     let groups = |names: &str| -> Vec<String> { names.split(',').map(str::to_string).collect() };
     let mut flags_ended = false;
     for (i, word) in words.iter().enumerate() {
-        if let Some((name, value)) = word.split_once('=').filter(|(name, _)| is_assignable(name)) {
-            out.assignments.push((name.to_string(), value.to_string()));
+        if let Some(assignment) = Assignment::read(word).filter(|given| !given.name.starts_with('-')) {
+            out.assignments.push(assignment);
             continue;
         }
         if flags_ended {
@@ -2396,8 +2447,7 @@ pub(crate) fn options_of_makeflags(flags: &str) -> (Vec<RunOption>, Vec<String>)
         (RunOption::KeepGoing, flags.keep_going),
     ];
     let options = given.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect();
-    let assigned = assignments.into_iter().map(|(name, value)| format!("{name}={value}"));
-    (options, assigned.chain(without).collect())
+    (options, assignments.iter().map(Assignment::to_string).chain(without).collect())
 }
 
 /// The `MAKEFLAGS` of a run with these flags, told to report so, with `options` and
@@ -2409,7 +2459,7 @@ pub(crate) fn options_of_makeflags(flags: &str) -> (Vec<RunOption>, Vec<String>)
 /// is the one the run takes. In a value a blank and a backslash follow a
 /// backslash and a `$` is doubled, which [`read_makeflags`] reads back as
 /// the value.
-fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assignments: &[(String, String)]) -> String {
+fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assignments: &[Assignment]) -> String {
     let quoted = |value: &str| -> String {
         let mut out = String::with_capacity(value.len());
         for c in value.chars() {
@@ -2441,18 +2491,18 @@ fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assign
     if let Some(mode) = &options.imports {
         flags.push_str(&format!(" --imports={}", quoted(mode)));
     }
-    let mut taken: Vec<(&str, &str)> = Vec::new();
-    for (name, value) in assignments {
-        match taken.iter_mut().find(|(taken, _)| taken == name) {
-            Some(held) => held.1 = value,
-            None => taken.push((name, value)),
+    let mut taken: Vec<&Assignment> = Vec::new();
+    for given in assignments {
+        match taken.iter_mut().find(|taken| taken.name == given.name) {
+            Some(held) => *held = given,
+            None => taken.push(given),
         }
     }
     taken.reverse();
     if taken.is_empty() {
         return flags;
     }
-    let assignments: Vec<String> = taken.iter().map(|(name, value)| format!("{name}={}", quoted(value))).collect();
+    let assignments: Vec<String> = taken.iter().map(|given| format!("{}{}{}", given.name, given.operator, quoted(&given.text))).collect();
     format!("{flags} -- {}", assignments.join(" "))
 }
 
@@ -2465,8 +2515,8 @@ fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assign
 /// - `MAKEOVERRIDES`, only where the run has assignments: the reference make keeps
 ///   there, which stands for all of them, unless the run assigns it;
 /// - `MAKELEVEL`, how many makes the process is under, whatever the run assigns.
-fn told_to_recipes(makeflags: String, assignments: &[(String, String)], level: u32) -> Vec<(String, String)> {
-    let assigns = |name: &str| assignments.iter().any(|(assigned, _)| assigned == name);
+fn told_to_recipes(makeflags: String, assignments: &[Assignment], level: u32) -> Vec<(String, String)> {
+    let assigns = |name: &str| assignments.iter().any(|given| given.name == name);
     let flags = match makeflags.split_once(" -- ") {
         Some((flags, _)) => flags,
         None => &makeflags,
@@ -2515,10 +2565,14 @@ struct MakeVars {
     /// spawns, as a command-line assignment is for a recipe: a script the build
     /// runs, and a build a step starts, read the run's value there.
     env: Vec<(String, String)>,
-    /// EVERY assignment, verbatim, in the order given. Each is resolved against
-    /// the plan: a switch it declares, a parameter it declares, or a name it
+    /// EVERY assignment, with the value it gives, in the order given. Each is resolved
+    /// against the plan: a switch it declares, a parameter it declares, or a name it
     /// declares nothing under, which is refused.
     all: Vec<(String, String)>,
+    /// What the makes the recipes start are handed down of them ([`makeflags`]): the text of
+    /// each as the command line writes it, and the value of one an operator gives there and
+    /// then (`NAME:=VALUE`).
+    written: Vec<Assignment>,
     /// The groups the options of the run name, each with whether they rebuild
     /// it: `--rebuild` and `--keep`, and those of the make that started this one
     /// after them.
@@ -2526,6 +2580,52 @@ struct MakeVars {
 }
 
 impl MakeVars {
+    /// Take `given`, a word of the command line, after the words before it. `NAME+=VALUE`
+    /// adds to what those give the variable, or to what the environment does, and
+    /// `NAME?=VALUE` says nothing of one that either gives a value.
+    fn take(&mut self, given: Assignment) -> Result<()> {
+        let Assignment { name, operator, text } = &given;
+        let is_known = name == crate::plan::shell::FLAGS_NAME || name == crate::plan::DEFAULT_GOAL;
+        if let Some(why) = crate::plan::why_no_parameter(name).filter(|_| !is_known) {
+            bail!("`{given}` gives a variable a value that no run can: {why}.");
+        }
+        let before = self.written.iter().rev().find(|before| before.name == *name).cloned();
+        let of_the_environment = || {
+            let text = parameter_in_environment(name)?;
+            Some(Assignment { name: name.clone(), operator: "=", text })
+        };
+        let written = match *operator {
+            "!=" => bail!("`{given}` gives `{name}` what a command prints, and reading a command line runs none: give it the text."),
+            "?=" if before.is_some() => return Ok(()),
+            "?=" => match of_the_environment() {
+                // The makes the recipes start are handed it down as a command line gives it.
+                Some(there) => {
+                    self.written.push(there);
+                    return Ok(());
+                }
+                None => Assignment { operator: "=", ..given.clone() },
+            },
+            "+=" => match before.or_else(of_the_environment) {
+                Some(there) if there.text.is_empty() => Assignment { text: text.clone(), ..there },
+                Some(there) => Assignment { text: format!("{} {text}", there.text), ..there },
+                None => Assignment { operator: "=", ..given.clone() },
+            },
+            _ => given.clone(),
+        };
+        let value = text_given(&written.text).map_err(|reference| {
+            anyhow::anyhow!(
+                "`{given}` gives `{name}` what `{reference}` holds, and a run gives a variable text alone: write the \
+                 value out, and `$$` for a `$`."
+            )
+        })?;
+        apply_make_var(self, name, &value);
+        self.written.push(match written.operator {
+            ":=" => Assignment { text: value, ..written },
+            _ => written,
+        });
+        Ok(())
+    }
+
     /// The value this run gives the switch `flag` of `plan`, with where it does: the one
     /// its command line assigns, else, where the plan leaves the switch to the run
     /// ([`crate::plan::Parameter::switch`]) and no option names its group, the one its
@@ -2595,33 +2695,42 @@ impl MakeVars {
     }
 }
 
-/// Whether a command line can assign the variable `name`: one of the names a parameter may
-/// have, the one that holds the options of the shell the recipes run in, or the one that
-/// names what a run asked for nothing builds.
-fn is_assignable(name: &str) -> bool {
-    crate::plan::is_parameter_name(name) || name == crate::plan::shell::FLAGS_NAME || name == crate::plan::DEFAULT_GOAL
-}
-
-/// Split `VAR=value` tokens out of the positional arguments, returning the real
-/// build targets and the parsed variable assignments. A token is an assignment
-/// when it is `NAME=…` with `NAME` one a run can assign ([`is_assignable`]);
-/// everything else is a target. Only the first `=`
-/// separates name from value, so `ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G` binds
-/// `ROBOT_ENV` to `ROBOT_JAVA_ARGS=-Xmx6G`.
-fn partition_make_args(raw: &[String]) -> (Vec<String>, MakeVars) {
+/// Split the words that give a variable a value ([`Assignment::read`]) out of the
+/// positional arguments, returning the real build targets and the parsed variable
+/// assignments. Only the first `=` separates name from value, so
+/// `ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G` binds `ROBOT_ENV` to `ROBOT_JAVA_ARGS=-Xmx6G`. One
+/// that gives a value no run of a plan can take is refused, and says why.
+fn partition_make_args(raw: &[String]) -> Result<(Vec<String>, MakeVars)> {
     let mut targets = Vec::new();
     let mut vars = MakeVars::default();
-    for tok in raw {
-        if let Some(eq) = tok.find('=') {
-            let name = &tok[..eq];
-            if is_assignable(name) {
-                apply_make_var(&mut vars, name, &tok[eq + 1..]);
-                continue;
-            }
+    for word in raw {
+        match Assignment::read(word) {
+            Some(given) => vars.take(given)?,
+            None => targets.push(word.clone()),
         }
-        targets.push(tok.clone());
     }
-    (targets, vars)
+    Ok((targets, vars))
+}
+
+/// The value the text a command line gives a variable comes to: `$$` in it is one `$`. The
+/// first reference to a variable it holds in the place of one.
+fn text_given(text: &str) -> Result<String, String> {
+    let mut value = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('$') {
+        value.push_str(before);
+        let Some(more) = after.strip_prefix('$') else {
+            let end = match after.chars().next() {
+                Some(open @ ('(' | '{')) => after.find(if open == '(' { ')' } else { '}' }).map_or(after.len(), |at| at + 1),
+                next => next.map_or(0, char::len_utf8),
+            };
+            return Err(format!("${}", &after[..end]));
+        };
+        value.push('$');
+        rest = more;
+    }
+    value.push_str(rest);
+    Ok(value)
 }
 
 fn apply_make_var(vars: &mut MakeVars, name: &str, value: &str) {
@@ -3016,7 +3125,12 @@ mod tests {
     use super::*;
 
     fn split(args: &[&str]) -> (Vec<String>, MakeVars) {
-        partition_make_args(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        partition_make_args(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
+    }
+
+    /// What a command line that gives each variable the text beside it assigns.
+    fn written(given: &[(&str, &str)]) -> Vec<Assignment> {
+        given.iter().filter_map(|(name, text)| Assignment::read(&format!("{name}={text}"))).collect()
     }
 
     /// `MAKEFLAGS` is read as GNU Make 4.4.1 writes it, and written the same
@@ -3024,9 +3138,7 @@ mod tests {
     /// given first, a blank after a backslash and a `$` doubled.
     #[test]
     fn makeflags_are_read_and_written_as_make_writes_them() {
-        let pairs = |given: &[(&str, &str)]| -> Vec<(String, String)> {
-            given.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()
-        };
+        let pairs = written;
         let flags = |letters: &str| Flags {
             always_make: letters.contains('B'),
             keep_going: letters.contains('k'),
@@ -3125,7 +3237,7 @@ mod tests {
     #[test]
     fn a_recipe_is_told_which_make_runs_it() {
         let told = |flags: &str, given: &[(&str, &str)], level: u32| -> Vec<String> {
-            let given: Vec<(String, String)> = given.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
+            let given = written(given);
             let told = told_to_recipes(flags.to_string(), &given, level);
             told.into_iter().map(|(name, value)| format!("{name}={value}")).collect()
         };
@@ -3154,7 +3266,7 @@ mod tests {
             keep: names(keep),
             imports: imports.map(str::to_string),
         };
-        let given = vec![("X".to_string(), "1".to_string())];
+        let given = written(&[("X", "1")]);
         let keep_going = Flags { keep_going: true, ..Flags::default() };
         let flags = makeflags(keep_going, &Reporting::default(), &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
         assert_eq!(flags, "k --rebuild=mirrors --keep=patterns,bridges --imports=cached -- X=1");
@@ -3236,17 +3348,37 @@ mod tests {
     }
 
     /// A word with a `=` in it assigns a variable, whose name need be none a shell can read.
-    /// One whose name no plan can refer to is a target, which nothing builds, and so is one
-    /// that holds another operator of make's.
+    /// One whose name has a `:`, a `#` or a blank in it is a target, and one that gives a
+    /// value no run can is refused.
     #[test]
     fn a_word_that_assigns_a_variable_is_no_target() {
-        let (targets, vars) = split(&["cl.owl", "1file=x", "a/b=2", "c.d-e=f=g", "r+s=t"]);
+        let assigned = |vars: &MakeVars| -> Vec<String> { vars.all.iter().map(|(name, value)| format!("{name} {value}")).collect() };
+        let given = ["cl.owl", "1file=x", "a/b=2", "c.d-e=f=g", "r+s=t", ".a=2", "a,b=2", "a%b:=2", " x = y z ", "n=a$$b"];
+        let (targets, vars) = split(&given);
         assert_eq!(targets, vec!["cl.owl"]);
-        let assigned: Vec<String> = vars.all.iter().map(|(name, value)| format!("{name} {value}")).collect();
-        assert_eq!(assigned, ["1file x", "a/b 2", "c.d-e f=g", "r+s t"]);
-        let others = ["=x", "1=x", ".a=2", "a,b=2", "a+=2", "a:=2", "a?=2", "tmp/x"];
+        let all = ["1file x", "a/b 2", "c.d-e f=g", "r+s t", ".a 2", "a,b 2", "a%b 2", "x y z ", "n a$b"];
+        assert_eq!(assigned(&vars), all);
+        // Each operator, after what the words before it say of the variable.
+        let (_, vars) = split(&["q:=1", "q+=2", "q?=3", "q::=4", "p+=5", "p+= 6", "o?=7", "o?=8", "e=", "e+=9"]);
+        assert_eq!(assigned(&vars), ["q 1", "q 1 2", "q 4", "p 5", "p 5 6", "o 7", "e ", "e 9"]);
+        let written: Vec<String> = vars.written.iter().map(|given| given.to_string()).collect();
+        assert_eq!(written, ["q:=1", "q:=1 2", "q:=4", "p=5", "p=5 6", "o=7", "e=", "e=9"]);
+        let others = ["a:b=2", "a#b=2", "a b=2", "$(a)=2", "tmp/x"];
         let (targets, vars) = split(&others);
         assert_eq!(targets, others);
         assert!(vars.all.is_empty() && vars.env.is_empty());
+        for (word, said) in [
+            ("=x", "names no variable"),
+            ("1=x", "`$(1)` is an argument"),
+            ("a;b=2", "has a `;`"),
+            ("@a=2", "has a `@`"),
+            (".RECIPEPREFIX=>", "a variable of make's own"),
+            ("a!=date", "what a command prints"),
+            ("a=x$(b)y", "what `$(b)` holds"),
+            ("a=x$by", "what `$b` holds"),
+        ] {
+            let refused = partition_make_args(&[word.to_string()]).err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(refused.contains(word) && refused.contains(said), "{word}: {refused}");
+        }
     }
 }

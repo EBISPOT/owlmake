@@ -1,0 +1,22 @@
+exit 0
+make IMP=false x.owl
+cat a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > cut.txt
+echo made cut.txt >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat x-edit.ofn cut.txt imports/a_import.owl > x.owl
+echo made x.owl >> runs.txt
+echo "# a file the switch covers" >> runs.txt
+make IMP=false y.owl
+echo "# the switch on" >> runs.txt
+make y.owl
+cat a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > cut-too.txt
+echo made cut-too.txt >> runs.txt
+cat x-edit.ofn cut-too.txt > y.owl
+echo made y.owl >> runs.txt
+ls imports mirror > out.txt
+cat runs.txt x.owl >> out.txt

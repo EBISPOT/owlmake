@@ -1,0 +1,5 @@
+exit 0
+echo "release 2027-01-01." > out.txt
+make sub.txt VERSION=3
+echo "release 3." > sub.txt
+cat sub.txt >> out.txt
