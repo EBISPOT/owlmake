@@ -47,7 +47,7 @@ pub struct Args {
     #[arg(short = 'A', long = "annotation-properties-file", value_name = "FILE")]
     pub annotation_properties_file: Option<PathBuf>,
 
-    /// Read and not used: the ontology keeps its IRI.
+    /// The IRI that `diff` says the ontology was loaded from. The ontology keeps its own.
     #[arg(short = 'O', long = "output-iri", value_name = "IRI")]
     pub output_iri: Option<String>,
 
@@ -70,6 +70,8 @@ pub struct RepairOptions {
     /// The annotation properties, as given, whose assertions on a deprecated
     /// entity move to its replacement.
     pub annotation_properties: Vec<String>,
+    /// The IRI the ontology is said to be loaded from after this, where it is not its own.
+    pub output_iri: Option<String>,
 }
 
 impl RepairOptions {
@@ -82,6 +84,7 @@ impl RepairOptions {
             invalid_references: invalid_references.unwrap_or(false) || !merge,
             merge_axiom_annotations: merge,
             annotation_properties: Vec::new(),
+            output_iri: None,
         }
     }
 }
@@ -91,6 +94,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
     args.common.apply(&mut model)?;
     let mut opts = RepairOptions::from_switches(args.invalid_references, args.merge_axiom_annotations);
     opts.annotation_properties = args.annotation_property.clone();
+    opts.output_iri = args.output_iri.clone();
     if let Some(path) = &args.annotation_properties_file {
         opts.annotation_properties.extend(read_annotation_properties(path)?);
     }
@@ -123,8 +127,8 @@ pub fn repair_with(mut model: Model, opts: &RepairOptions) -> Model {
         migrate_deprecated(&mut model, &opts.annotation_properties);
     }
     crate::cmd::end_outliving_closure(&mut model);
-    // The ontology is said to be at its own IRI from here on.
-    if let Some(iri) = crate::build::model_ontology_id(&model).0 {
+    // The ontology is said to be loaded from its own IRI after this, unless from another.
+    if let Some(iri) = opts.output_iri.clone().or_else(|| crate::build::model_ontology_id(&model).0) {
         model.opened.from = Some(crate::model::ReadFrom::Iri(iri));
     }
     model

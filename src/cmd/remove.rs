@@ -120,6 +120,8 @@ pub struct TermOptions {
     /// `remove` takes every axiom. Off, a caller removing a list of its own
     /// removes nothing when the list is empty.
     pub whole_ontology_without_terms: bool,
+    /// The IRI of the ontology a `filter` makes, in place of the one it was made from.
+    pub ontology_iri: Option<String>,
 }
 
 impl Args {
@@ -136,6 +138,7 @@ impl Args {
             allow_punning: self.allow_punning.clone(),
             preserve_structure: self.preserve_structure.clone(),
             whole_ontology_without_terms: true,
+            ontology_iri: None,
         }
     }
 }

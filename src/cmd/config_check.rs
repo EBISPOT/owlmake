@@ -184,7 +184,8 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     h.hex()
 }
 
-fn hash_reader(r: &mut impl Read) -> Result<String> {
+/// [`sha256_hex`] of what `r` gives.
+pub(crate) fn hash_reader(r: &mut impl Read) -> Result<String> {
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {

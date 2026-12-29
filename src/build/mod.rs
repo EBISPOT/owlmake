@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd;
 use crate::identity::Held;
+use crate::io::spool::Spool;
 
 mod claims;
 mod dry_run;
@@ -1715,7 +1716,7 @@ pub fn set_emulation(emulation: Option<Emulation>) {
     let own_conventions = !emulation.is_some_and(|e| e.is_stated());
     crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(true));
     crate::cmd::query::set_update_keeps_prefixes(post_1_9_9.unwrap_or(true));
-    crate::cmd::diff::set_lists_by_type(robot.is_some_and(|v| v < ROBOT_1_9_8));
+    crate::cmd::diff::set_early(robot.is_some_and(|v| v < ROBOT_1_9_8));
     crate::sssom::release::Release::stated(emulation.and_then(|e| e.odk), robot).set();
     crate::report::set_obo_context(robot);
     crate::io::obo::set_instance_frames(own_conventions);
@@ -6449,8 +6450,9 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
         status!("mirror: downloading {} ← {}", imp.id, imp.source);
     }
     // A download to a file: the mirror holds the bytes as the server sent them.
-    let bytes = crate::io::http_get(&imp.source, crate::io::Coding::AsSent)?;
-    std::fs::write(dest, &bytes)?;
+    let mut fetched = Spool::new(&repo.dir);
+    crate::io::http_get_into(&imp.source, crate::io::Coding::AsSent, &mut fetched)?;
+    fetched.copy_to(&mut std::fs::File::create(dest)?)?;
     Ok(())
 }
 
@@ -8449,6 +8451,7 @@ fn closure_for_rendering(
     } else if let Some(cl) = load_closure(repo, model, catalog)? {
         model.imports_closure = cl.imports_closure.clone();
     }
+    model.imports_are_read();
     Ok(())
 }
 
@@ -9242,7 +9245,13 @@ fn run_op(
                 },
             )?
         }
-        Op::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file } => {
+        Op::Repair {
+            invalid_references,
+            merge_axiom_annotations,
+            annotation_properties,
+            annotation_properties_file,
+            output_iri,
+        } => {
             let mut properties = annotation_properties.clone();
             for file in resolve_term_files(repo, annotation_properties_file.as_slice(), work)? {
                 properties.extend(cmd::repair::read_annotation_properties(&file)?);
@@ -9251,6 +9260,7 @@ fn run_op(
                 invalid_references: *invalid_references,
                 merge_axiom_annotations: *merge_axiom_annotations,
                 annotation_properties: properties,
+                output_iri: output_iri.clone(),
             };
             let repair = |m| Ok(cmd::repair::repair_with(m, &options));
             match closure {
@@ -9302,7 +9312,7 @@ fn run_op(
             method, terms, term_files, copy_ontology_annotations, individuals,
             branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
             upper_terms, upper_term_files, intermediates, force, exclude_imports, annotate_with_source,
-            sources,
+            sources, output_iri,
         } => {
             // A MIREOT climbs the input's imports closure, and every other method
             // takes the module from the closure as a whole.
@@ -9333,7 +9343,7 @@ fn run_op(
                 intermediates: intermediates.clone().unwrap_or_else(|| "all".into()),
                 sources: sources.as_ref().map(rp),
                 force: Some(*force),
-                output_iri: None,
+                output_iri: output_iri.clone(),
                 common: Default::default(),
             };
             cmd::extract::step(Some(model), &eargs)?.unwrap_or_else(crate::model::Model::new)
@@ -10192,6 +10202,7 @@ fn selection_options(repo: &Repo, spec: &SelectionSpec, work: &Path) -> Result<c
         allow_punning: spec.allow_punning.clone(),
         preserve_structure: spec.preserve_structure.clone(),
         whole_ontology_without_terms: true,
+        ontology_iri: spec.ontology_iri.clone(),
     })
 }
 

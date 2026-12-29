@@ -20,6 +20,7 @@
 //! nothing fails no pipeline.
 
 use super::fetch::{is_assignment, FetchLine, Tool};
+use crate::io::spool::Spool;
 use anyhow::Result;
 use std::io::Write as _;
 use std::ops::Range;
@@ -47,17 +48,15 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("__held-fetch takes a curl or wget command line");
         return 2;
     };
-    let held = || -> Result<Vec<u8>> {
-        let mut answer = format!("{FETCHED}\n").into_bytes();
+    let written = || -> Result<()> {
+        let mut answer = Spool::new(Path::new("."));
+        answer.write_all(format!("{FETCHED}\n").as_bytes())?;
         FetchLine::read_to_run(tool, args)?.run(Path::new("."), &mut answer)?;
-        Ok(answer)
-    };
-    let written = held().and_then(|answer| {
         let mut out = std::io::stdout().lock();
-        out.write_all(&answer)?;
+        answer.copy_to(&mut out)?;
         Ok(out.flush()?)
-    });
-    match written {
+    };
+    match written() {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{}: {e:#}", tool.name());
