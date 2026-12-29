@@ -1,0 +1,10 @@
+- id: CHANGE:001
+  type: NodeRename
+  about_node: EX:0000003
+  old_value: kidney
+  new_value: nephros
+  change_date: 2026-01-02T03:04:05Z
+- id: CHANGE:002
+  type: NodeObsoletion
+  about_node: EX:0000003
+  change_date: 2026-01-02T03:04:05Z

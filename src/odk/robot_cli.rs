@@ -181,14 +181,21 @@ fn unquote(value: &str) -> String {
 
 /// The options of ROBOT command `name` (in any case), with the common ones
 /// before its own and owlmake's ([`EXTRA`]) after them; none for a command
-/// ROBOT does not have.
+/// ROBOT does not have, but for those of its plugins in [`PLUGINS`].
 pub(crate) fn command(name: &str) -> Option<Options> {
     let name = name.trim().to_lowercase();
     let extra = EXTRA.iter().filter(|(n, _)| *n == name).flat_map(|(_, defs)| defs.iter());
     COMMANDS
         .iter()
+        .chain(PLUGINS)
         .find(|(n, _)| *n == name)
         .map(|(_, own)| Options::new(COMMON.iter().chain(own.iter()).chain(extra)))
+}
+
+/// Whether `name` is one of the commands of plugins in [`PLUGINS`]. Each is handed an
+/// ontology, runs from its own command line and hands on what it makes of it.
+pub(crate) fn is_of_a_plugin(name: &str) -> bool {
+    PLUGINS.iter().any(|(n, _)| *n == name)
 }
 
 /// Whether ROBOT command `name`, whose options are `options`, works on an
@@ -444,6 +451,91 @@ const EXTRA: &[(&str, &[OptionDef])] = &[(
     // The object properties the `PropertyAssertion` generator asserts.
     &[OptionDef { short: None, long: Some("properties"), arity: Arity::Values(1) }],
 )];
+
+/// The commands of the plugins `odk` and `kgcl` that go by their whole names, each with its own
+/// options.
+const PLUGINS: &[(&str, &[OptionDef])] = &[
+    (
+        "kgcl:apply",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("c"), long: Some("create"), arity: Arity::Flag },
+            OptionDef { short: Some("k"), long: Some("kgcl"), arity: Arity::Values(1) },
+            OptionDef { short: Some("K"), long: Some("kgcl-file"), arity: Arity::Values(1) },
+            OptionDef { short: Some("Y"), long: Some("kgcl-yaml"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("no-partial-apply"), arity: Arity::Flag },
+            OptionDef { short: Some("R"), long: Some("reject-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("no-reject-file"), arity: Arity::Flag },
+            OptionDef { short: Some("r"), long: Some("reasoner"), arity: Arity::Values(1) },
+            OptionDef { short: Some("l"), long: Some("default-new-language"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("fail-on-reject"), arity: Arity::Flag },
+            OptionDef { short: None, long: Some("deprecation-profile"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-min"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-max"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-width"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-temp-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-range-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("auto-id-range-name"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "kgcl:extract",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("K"), long: Some("kgcl-file"), arity: Arity::Values(1) },
+            OptionDef { short: Some("Y"), long: Some("yaml-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("apply"), arity: Arity::Flag },
+            OptionDef { short: None, long: Some("older-than"), arity: Arity::Values(1) },
+            OptionDef { short: Some("r"), long: Some("reasoner"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "kgcl:store",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("k"), long: Some("kgcl"), arity: Arity::Values(1) },
+            OptionDef { short: Some("K"), long: Some("kgcl-file"), arity: Arity::Values(1) },
+            OptionDef { short: Some("Y"), long: Some("kgcl-yaml"), arity: Arity::Values(1) },
+            OptionDef { short: Some("r"), long: Some("reasoner"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "odk:check",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("I"), long: Some("input-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: Some("c"), long: Some("checks"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("base-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("x"), long: Some("fail"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "odk:import",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("I"), long: Some("input-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("add"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("remove"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("exclusive"), arity: Arity::Values(1) },
+        ],
+    ),
+    (
+        "odk:obsolete-replace",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("I"), long: Some("input-iri"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("obsolete"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("replacement"), arity: Arity::Values(1) },
+        ],
+    ),
+];
 
 /// Each command's own options, in the order it adds them after the common ones.
 const COMMANDS: &[(&str, &[OptionDef])] = &[

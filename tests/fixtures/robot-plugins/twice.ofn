@@ -1,0 +1,20 @@
+Prefix(EX:=<http://purl.obolibrary.org/obo/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/twice.owl>
+
+Declaration(Class(EX:0000001))
+AnnotationAssertion(rdfs:label EX:0000001 "one")
+AnnotationAssertion(Annotation(rdfs:comment "said") rdfs:label EX:0000001 "one")
+AnnotationAssertion(obo:IAO_0000115 EX:0000001 "first")
+AnnotationAssertion(obo:IAO_0000115 EX:0000001 "second")
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 EX:0000001 "third")
+AnnotationAssertion(oboInOwl:hasExactSynonym EX:0000001 "a")
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") oboInOwl:hasExactSynonym EX:0000001 "a")
+AnnotationAssertion(oboInOwl:hasExactSynonym EX:0000001 "a"^^xsd:token)
+AnnotationAssertion(oboInOwl:hasBroadSynonym EX:0000001 "a")
+)

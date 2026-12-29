@@ -135,11 +135,13 @@ pub mod arq;
 pub mod build;
 /// The bundled `jq` engine.
 pub mod jq;
+pub(crate) mod kgcl;
 /// The build plan: what owlmake executes.
 pub mod plan;
 /// `owlmake.yaml`/`owlmake.json` — the on-disk plan, the build's contract.
 pub mod spec;
 pub mod table;
+pub(crate) mod changes;
 pub mod cmd;
 /// The prefixes a command reads the CURIEs it is given with.
 pub mod context;

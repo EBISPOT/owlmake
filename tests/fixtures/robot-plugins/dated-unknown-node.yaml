@@ -1,0 +1,9 @@
+- id: CHANGE:001
+  type: NewSynonym
+  about_node: EX:0000099
+  new_value: ren
+  change_date: 2026-01-02T03:04:05Z
+- id: CHANGE:002
+  type: NodeObsoletion
+  about_node: EX:0000099
+  change_date: 2026-01-02T03:04:05Z

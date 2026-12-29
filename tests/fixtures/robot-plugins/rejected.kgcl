@@ -1,0 +1,32 @@
+rename EX:0000003 from 'kidney' to 'nephros'
+rename EX:0000003 from 'liver'@en to 'hepar'^^xsd:token
+create exact synonym "it's \"so\""@en for EX:0000099
+create synonym 'x' for <http://example.org/unknown>
+create narrow synonym 'x' for EX:0000099
+remove synonym 'nothing' for EX:0000001
+change synonym from 'nothing' to 'something' for EX:0000001
+add label 'nothing' to EX:0000099
+add definition 'nothing' to EX:0000099
+remove definition for EX:0000003
+change definition of EX:0000003 to 'nothing'
+change definition of EX:0000001 from 'nothing' to 'something'
+obsolete EX:0000099
+obsolete EX:0000099 with replacement EX:0000001
+obsolete EX:0000099 with alternative EX:0000001, EX:0000002
+create class EX:0000001 'organ'
+create relation BFO:0000050 'part of'
+create instance EX:specimen 'specimen'
+create annotation property EX:slim 'slim'
+create edge EX:0000099 rdfs:subClassOf EX:0000001
+create edge EX:0000001 EX:unknown EX:0000002
+delete edge EX:0000001 rdfs:subClassOf EX:0000002
+delete edge EX:0000099 rdfs:subClassOf EX:0000098
+change relationship between EX:0000003 and EX:0000002 from BFO:0000050 to EX:adjacent_to
+change annotation of EX:0000001 with rdfs:comment from 'nothing' to 'something'
+move EX:0000003 from EX:0000099 to EX:0000098
+move EX:0000003 from EX:0000006 to EX:0000001
+deepen EX:0000008 from EX:0000001 to EX:0000005
+shallow EX:0000003 from EX:0000002 to EX:0000005
+add EX:0000099 to subset EX:slim
+remove EX:0000003 from subset EX:slim
+remove EX:0000099 from subset <http://example.org/subset>

@@ -110,6 +110,67 @@ pub fn typed_signature(comp: &Component<RcStr>) -> Vec<(u8, String)> {
     walk.into_visit().entities
 }
 
+/// The entities an axiom is about: those whose description it is part of. None for a general
+/// class axiom, and no answer for what describes no entity: an annotation, a declaration, a
+/// rule, a key, an axiom about a chain of properties.
+pub fn described(component: &Component<RcStr>) -> Option<BTreeSet<(u8, String)>> {
+    use horned_owl::model::{
+        ClassExpression as CE, Component as C, Individual, ObjectPropertyExpression as OPE,
+        SubObjectPropertyExpression as SubOPE,
+    };
+    let class = |ce: &CE<RcStr>| match ce {
+        CE::Class(c) => Some((kind::CLASS, c.0.to_string())),
+        _ => None,
+    };
+    let property = |ope: &OPE<RcStr>| match ope {
+        OPE::ObjectProperty(p) => Some((kind::OBJECT_PROPERTY, p.0.to_string())),
+        OPE::InverseObjectProperty(_) => None,
+    };
+    let data = |p: &DataProperty<RcStr>| Some((kind::DATA_PROPERTY, p.0.to_string()));
+    let individual = |i: &Individual<RcStr>| match i {
+        Individual::Named(i) => Some((kind::NAMED_INDIVIDUAL, i.0.to_string())),
+        Individual::Anonymous(_) => None,
+    };
+    let of_a_class = |found: BTreeSet<(u8, String)>| Some(found);
+    let of_another = |found: BTreeSet<(u8, String)>| (!found.is_empty()).then_some(found);
+    match component {
+        C::SubClassOf(ax) => of_a_class(class(&ax.sub).into_iter().collect()),
+        C::EquivalentClasses(ax) => of_a_class(ax.0.iter().filter_map(class).collect()),
+        C::DisjointClasses(ax) => of_a_class(ax.0.iter().filter_map(class).collect()),
+        C::DisjointUnion(ax) => of_a_class([(kind::CLASS, ax.0 .0.to_string())].into()),
+        C::SubObjectPropertyOf(ax) => match &ax.sub {
+            SubOPE::ObjectPropertyExpression(sub) => of_another(property(sub).into_iter().collect()),
+            SubOPE::ObjectPropertyChain(_) => None,
+        },
+        C::EquivalentObjectProperties(ax) => of_another(ax.0.iter().filter_map(property).collect()),
+        C::DisjointObjectProperties(ax) => of_another(ax.0.iter().filter_map(property).collect()),
+        C::InverseObjectProperties(ax) => of_another([&ax.0, &ax.1].into_iter().filter_map(property).collect()),
+        C::ObjectPropertyDomain(ax) => of_another(property(&ax.ope).into_iter().collect()),
+        C::ObjectPropertyRange(ax) => of_another(property(&ax.ope).into_iter().collect()),
+        C::FunctionalObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::InverseFunctionalObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::ReflexiveObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::IrreflexiveObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::SymmetricObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::AsymmetricObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::TransitiveObjectProperty(ax) => of_another(property(&ax.0).into_iter().collect()),
+        C::SubDataPropertyOf(ax) => of_another(data(&ax.sub).into_iter().collect()),
+        C::EquivalentDataProperties(ax) => of_another(ax.0.iter().filter_map(data).collect()),
+        C::DisjointDataProperties(ax) => of_another(ax.0.iter().filter_map(data).collect()),
+        C::DataPropertyDomain(ax) => of_another(data(&ax.dp).into_iter().collect()),
+        C::DataPropertyRange(ax) => of_another(data(&ax.dp).into_iter().collect()),
+        C::FunctionalDataProperty(ax) => of_another(data(&ax.0).into_iter().collect()),
+        C::SameIndividual(ax) => of_another(ax.0.iter().filter_map(individual).collect()),
+        C::DifferentIndividuals(ax) => of_another(ax.0.iter().filter_map(individual).collect()),
+        C::ClassAssertion(ax) => of_another(individual(&ax.i).into_iter().collect()),
+        C::ObjectPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        C::NegativeObjectPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        C::DataPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        C::NegativeDataPropertyAssertion(ax) => of_another(individual(&ax.from).into_iter().collect()),
+        _ => None,
+    }
+}
+
 /// Every entity IRI a class expression mentions. When a SubClassOf's subclass is
 /// ANONYMOUS there is no single subject, so its whole signature stands in for
 /// one, and the axiom is internal if any of those is in the base namespace — a
