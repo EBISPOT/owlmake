@@ -230,41 +230,28 @@ fn loaded_from(side: &Side) -> String {
     }
 }
 
-/// The IRI of the document at `path` or `iri`. For a file it is that of the path as it
-/// was given ([`crate::io::file_iri`]), which is the spelling committed diff reports
-/// carry (`` `file:/work/src/ontology/../../cl.owl` ``); a side loaded from an IRI
-/// reports that IRI unchanged.
+/// The IRI of the document at `path` or `iri`. For a file it is its path as it was
+/// given, made absolute ([`crate::io::file_iri`]): CL's `--right ../../cl-base.obo` is
+/// `file:/work/src/ontology/../../cl-base.obo`. A side loaded from an IRI reports that
+/// IRI unchanged.
 fn document_iri(path: Option<&std::path::Path>, iri: Option<&str>) -> String {
-    match (path, iri) {
-        (Some(p), _) => {
-            let iri = crate::io::file_iri(p).unwrap_or_else(|| format!("file:{}", p.display()));
-            let root = std::fs::canonicalize(p).ok().and_then(|abs| odk_root(&abs)).and_then(|root| crate::io::file_iri(&root));
-            match root.and_then(|root| iri.strip_prefix(&format!("{root}/")).map(str::to_string)) {
-                Some(within) => format!("file:/work/{within}"),
-                None => iri,
-            }
-        }
-        (None, Some(i)) => i.to_string(),
-        (None, None) => String::new(),
-    }
+    let Some(path) = path else { return iri.unwrap_or_default().to_string() };
+    let of_the_file = crate::io::file_iri(path).unwrap_or_else(|| format!("file:{}", path.display()));
+    let in_the_repository = || {
+        let root = crate::io::file_iri(&odk_repository_of(path)?)?;
+        of_the_file.strip_prefix(&root).filter(|rest| rest.starts_with('/')).map(|rest| format!("file:/work{rest}"))
+    };
+    in_the_repository().unwrap_or(of_the_file)
 }
 
-/// The root of the repository that holds the document `abs`, where its plan emulates an
-/// ODK release: inside the ODK container it is mounted at `/work`.
-fn odk_root(abs: &std::path::Path) -> Option<std::path::PathBuf> {
-    let mut dir = abs.parent()?;
-    loop {
-        let plan = dir.join("owlmake.yaml");
-        if plan.is_file() {
-            let text = std::fs::read_to_string(&plan).ok()?;
-            let emulates = text.lines().any(|l| l.starts_with("emulate_odk_version:"));
-            if !emulates {
-                return None;
-            }
-            return Some(dir.to_path_buf());
-        }
-        dir = dir.parent()?;
-    }
+/// The root of the repository the file at `path` is in, where its plan emulates an ODK
+/// release. A report names what is in it by the path it has inside the ODK container,
+/// where the repository is mounted at `/work`.
+fn odk_repository_of(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let file = std::fs::canonicalize(path).ok()?;
+    let root = file.ancestors().skip(1).find(|dir| dir.join("owlmake.yaml").is_file())?;
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).ok()?;
+    plan.lines().any(|l| l.starts_with("emulate_odk_version:")).then(|| root.to_path_buf())
 }
 
 /// The labels of the ontologies both sides read, as the report consults them:

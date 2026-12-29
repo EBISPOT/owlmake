@@ -1517,8 +1517,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             // the rule's prerequisites and the line before it are not its input.
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             let names_input = given("--input") || given("--input-iri");
+            // A `query` of a folder's dataset opens what the folder holds.
+            let of_a_folder = name == "query" && given("--tdb-directory") && !given("--update");
             if first_command && !names_input && super::robot_cli::needs_an_ontology(&name, &options) {
-                if !given("--inputs") {
+                if !given("--inputs") && !of_a_folder {
                     let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
                     steps.push(Step::Refused {
                         message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
@@ -2082,15 +2084,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // `odk:subset -i $< -r whelk -a true --query "BFO:0000050 some UBERON:…"
         // --query UBERON:… -o $@` — and recording only `--subset` left them with
         // an empty selector, so each built from nothing and reported success.
-        // Note `-a` is `--ancestors`, not `--fill-gaps`.
         "subset" => Step::Op(Op::Subset {
-            subset: val("--subset").unwrap_or_default(),
+            subset: val2("--subset", "-s").unwrap_or_default(),
             queries: all2("--query", "-q"),
             terms: all2("--term", "-t"),
             term_files: all2("--term-file", "-T"),
             reasoner: val2("--reasoner", "-r"),
             ancestors: val2("--ancestors", "-a").map(|s| s == "true"),
-            fill_gaps: boolv("--fill-gaps"),
+            fill_gaps: val2("--fill-gaps", "-f").map(|s| s == "true"),
         }),
         // `-I/--input-iri` is an input like any other, so it belongs in the same
         // list — the plan then NAMES the IRI the build reads. Dropping it left
@@ -2223,7 +2224,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 check: switch("--check", true, true),
             }),
         },
-        "query" => {
+        "query" => 'query: {
             let pairs = |keys: &[&str]| -> Vec<(String, String)> {
                 take(keys)
                     .into_iter()
@@ -2261,13 +2262,29 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             let ignored = |keys: &[&str]| {
                 take(keys);
             };
-            let (use_graphs, tdb) = if given("--update") {
-                ignored(&["--create-tdb", "--tdb", "--keep-tdb-mappings", "--use-graphs"]);
-                (false, switch("--temporary-file", true, false) == Some(true))
-            } else if switch("--create-tdb", true, false) == Some(true) {
-                ignored(&["--tdb", "--keep-tdb-mappings", "--use-graphs", "--temporary-file"]);
-                (false, true)
-            } else if switch("--tdb", true, false) == Some(true) || given("--tdb-directory") {
+            if given("--update") {
+                // No query is run beside an update, whose ontology is all that is made.
+                ignored(&["--create-tdb", "--tdb", "--tdb-directory", "--keep-tdb-mappings", "--use-graphs"]);
+                ignored(&["--query", "-q", "--select", "-s", "--construct", "-c"]);
+                let tdb = switch("--temporary-file", true, false) == Some(true);
+                break 'query Step::Op(Op::Query {
+                    updates: all2("--update", "-u"),
+                    selects: Vec::new(),
+                    constructs: Vec::new(),
+                    queries: Vec::new(),
+                    output_dir: None,
+                    format: None,
+                    use_graphs: false,
+                    tdb,
+                });
+            }
+            let creates = switch("--create-tdb", true, false) == Some(true);
+            if refusal.borrow().is_none() && (creates || given("--tdb-directory")) {
+                // The folder of a dataset is the command's own to make, to read and to
+                // remove.
+                break 'query Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() };
+            }
+            let (use_graphs, tdb) = if switch("--tdb", true, false) == Some(true) {
                 switch("--keep-tdb-mappings", false, false);
                 ignored(&["--use-graphs", "--temporary-file"]);
                 (false, true)

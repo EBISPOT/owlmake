@@ -2862,6 +2862,12 @@ fn own_rule_beside(repo: &OdkRepo, make: &MakeModel, target: &ArtefactPlan) -> O
     (!crate::plan::stems::is_refused(target) || !target.needs.is_empty()).then_some(own)
 }
 
+/// Whether the repository's file states `target` whole, and so says itself what each
+/// value of a switch makes it.
+fn states(repo: &OdkRepo, target: &str) -> bool {
+    repo.own_targets().iter().any(|t| t.target == target && !t.extends)
+}
+
 /// Whether a pattern rule of `make` is what makes `target`, alone or beside a rule
 /// of the target's own that has no recipe.
 fn made_by_a_pattern(make: &MakeModel, target: &str) -> bool {
@@ -4341,6 +4347,29 @@ fn refresh_groups(
     })
     .collect();
     join_switch_groups(make, artefacts, prerequisites, guarded_there, &mut groups);
+    // What an import is made by may stand under a switch of its own inside those of the
+    // imports, as one marked `is_large` has it under `IMP_LARGE`: the target that fetches
+    // its mirror (`mirror-chebi`), or the rule of the mirror itself and that of the module.
+    // While the switch is off the file there is stands.
+    for import in imports {
+        let mirror = [format!("mirror-{}", import.id), format!("{mirrordir}/{}.owl", import.id)];
+        let mirror = mirror.into_iter().filter(|_| !import.has_no_mirror_rule());
+        for name in mirror.chain([import.output.clone()]) {
+            let Some((rule, _)) = make.rule_for(&name) else { continue };
+            for flag in rule.guards.iter().filter(|s| !IMPORT_SWITCHES.contains(&s.as_str())) {
+                match groups.iter_mut().find(|g| g.flag == *flag) {
+                    Some(group) if group.targets.contains(&name) => {}
+                    Some(group) => group.targets.push(name.clone()),
+                    None => groups.push(RefreshGroup {
+                        name: crate::plan::switch_group_name(flag),
+                        targets: vec![name.clone()],
+                        default: if make.has_on(flag) { Freshness::Rebuild } else { Freshness::Keep },
+                        flag: flag.clone(),
+                    }),
+                }
+            }
+        }
+    }
     // The pattern engine's own switch, where the recipes of the pattern
     // products test it and no conditional does: it covers what the engine makes.
     if let (Some(value), Some(dir)) = (engine_switches.get("PAT"), pattern_pipeline_dir(make)) {
@@ -4633,7 +4662,10 @@ fn attach_joint_branches(
                 let refuses = |a: &ArtefactPlan| matches!(a.steps.as_slice(), [Step::Refused { .. }]);
                 let agrees = match &there {
                     Some(there) => {
-                        !kept(a) && !says.missing_rule && (built_alike(there, &says) || (refuses(there) && refuses(&says)))
+                        // Of a pattern target the run says what it is to others.
+                        let of_many = a.target.contains(crate::plan::stems::MARK);
+                        let as_it_says = built_alike(there, &says) && (of_many || there.intermediate == says.intermediate);
+                        !kept(a) && !says.missing_rule && (as_it_says || (refuses(there) && refuses(&says)))
                     }
                     None => kept(a) || says.missing_rule,
                 };
@@ -4646,11 +4678,8 @@ fn attach_joint_branches(
                 })
             };
             let mut found = false;
-            // A target the repository's file states says itself what each value
-            // makes it.
-            let stated = |target: &str| repo.own_targets().iter().any(|t| t.target == target && !t.extends);
             for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-                if stated(&a.target) || !(held || meeting.in_target(make, &a.target)) {
+                if states(repo, &a.target) || !(held || meeting.in_target(make, &a.target)) {
                     continue;
                 }
                 let there = match half.makes(make, robot_prefix, a) {
@@ -4916,13 +4945,22 @@ impl<'a> Meeting<'a> {
             || targets.into_iter().any(|target| self.in_target(make, target))
     }
 
-    /// Whether they meet in how `target` is made.
+    /// Whether they meet in how `target` is made, or in whether it is a file on the way
+    /// to others ([`is_intermediate`]).
     fn in_target(&self, make: &MakeModel, target: &str) -> bool {
         fn rule<'m>(make: &'m MakeModel, target: &str) -> Option<&'m super::makefile::Rule> {
             make.rule_for(target).map(|(rule, _)| rule)
         }
         if self.alone.iter().filter(|(_, reach)| reach.has_a_part_in(target)).count() > 1 {
             return true;
+        }
+        if made_by_a_pattern(make, target) {
+            let named = make.mentioned_explicitly(target);
+            let mut alone = self.alone.iter().map(|(half, _)| half.repo.make.mentioned_explicitly(target));
+            let there = if alone.any(|there| there != named) { !named } else { named };
+            if self.together.mentioned_explicitly(target) != there {
+                return true;
+            }
         }
         let here = rule(make, target);
         let there = self.alone.iter().map(|(half, _)| rule(&half.repo.make, target)).find(|there| *there != here);
@@ -5178,8 +5216,51 @@ impl OtherHalf {
         make.own_variables(target) != own || own.values().any(|variable| variable.reads_one_of(&self.changed, &commands))
     }
 
-    /// How this half makes `a`, a target the plan is written with from `make`.
+    /// How this half makes `a`, a target the plan is written with from `make`. One it
+    /// builds as the plan does and has on the way to others where the plan does not, or
+    /// the other way round, is another target here: under `MIR=false` ODK's
+    /// `tmp/stamp-component-x.owl` is a name pattern rules alone give, and no reason to
+    /// make `components/x.owl` while it is missing.
     fn makes(&self, make: &MakeModel, robot_prefix: &str, a: &ArtefactPlan) -> There {
+        let alt = &self.repo.make;
+        let there = self.builds(make, robot_prefix, a);
+        // Of a pattern target it is the run's to say, as the run may ask for the name, and
+        // a target the repository's file states says itself what it is under each value.
+        let said = a.missing_rule || a.target.contains(crate::plan::stems::MARK) || states(&self.repo, &a.target);
+        let on_the_way = |target: &str| made_by_a_pattern(alt, target) && !alt.phony.contains(target) && !self.names(target);
+        let intermediate = || is_secondary(alt, &a.target) || on_the_way(&a.target);
+        match there {
+            There::AsHere if !said && intermediate() != a.intermediate => {
+                There::Made(ArtefactPlan { intermediate: !a.intermediate, branches: Vec::new(), ..a.clone() })
+            }
+            there => there,
+        }
+    }
+
+    /// Whether a rule of this half that is no pattern rule names `target`, as what it makes
+    /// or as what it needs. A target the repository's file states has a rule in every half,
+    /// and that rule names nothing in one where a pattern target makes the target.
+    fn names(&self, target: &str) -> bool {
+        use crate::plan::stems::{made_as_stated, spelled_target};
+        let by_a_pattern = |ruled: &String| {
+            let stated = self.repo.own_targets().iter().find(|t| t.target == *ruled && !t.extends);
+            stated.is_some_and(|stated| {
+                let here = self.as_the_plan_says(&stated.clone().into_plan());
+                let told_by_its_steps = || {
+                    let patterns: Vec<ArtefactPlan> =
+                        self.patterns().iter().filter_map(|p| spelled_target(&p.target).ok()).collect();
+                    made_as_stated(&patterns, &here).is_ok_and(|by| by.is_some())
+                };
+                here.by_pattern.unwrap_or_else(told_by_its_steps)
+            })
+        };
+        let rules = &self.repo.make.rules;
+        let needs = |rule: &super::makefile::Rule| rule.prereqs.iter().chain(&rule.order_only).any(|need| need == target);
+        rules.contains_key(target) || rules.iter().any(|(ruled, rule)| needs(rule) && !by_a_pattern(ruled))
+    }
+
+    /// How this half builds `a`, whatever it is to the targets made from it.
+    fn builds(&self, make: &MakeModel, robot_prefix: &str, a: &ArtefactPlan) -> There {
         let alt = &self.repo.make;
         // `plan_rule` is the same seam ingest used for the branch that was
         // taken, so a branch's steps are built exactly as the recorded ones
@@ -6293,7 +6374,7 @@ fn plan_prerequisites(
         let prereqs = expanded_prereqs(repo, rule, stem.as_ref(), target);
         // The file of a repository states every target of its own, those pattern
         // rules make among them.
-        let stated = stem.is_none() && repo.own_targets().iter().any(|t| t.target == target && !t.extends);
+        let stated = stem.is_none() && states(repo, target);
         // The pattern rules in use while what `target` needs is planned: those on
         // the way to it, or the ones that may have made it what its file states. The
         // file states each target that a rule for any name makes.

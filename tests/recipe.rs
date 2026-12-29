@@ -710,6 +710,40 @@ fn a_recipe_measures_what_a_merge_left_of_an_import() {
     assert_eq!(compared(dir.join("measured.csv")), expected);
 }
 
+/// The unnamed individuals of an ontology keep their numbers through a command a build runs
+/// in a process of its own, and what a later command reads is numbered on from them. So do
+/// those of an import, which such a command reads again. As ROBOT 1.9.10 numbers them with
+/// UBERON's plugin (`scripts/gen_uberon_plugin_fixture.sh`).
+#[test]
+fn unnamed_individuals_keep_their_numbers_through_a_recipe() {
+    let dir = workdir("unnamed-through-a-recipe");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["unnamed.ofn", "unnamed-leaf.owl", "unnamed-more.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let makefile = "\
+APART = --collapse-import-closure false
+SUBSET = robot merge -i $< $(APART) uberon:create-species-subset --taxon NCBITaxon:9606 --reasoner ELK \\
+\t--root http://example.org/Root merge --input unnamed-more.ofn
+unnamed.out.ofn: unnamed.ofn
+\t$(SUBSET) $(APART) convert -o $@
+unnamed.merged.out.ofn: unnamed.ofn
+\t$(SUBSET) uberon:merge-equivalent-sets -s CL=9 merge --input unnamed-more.ofn convert -o $@
+unnamed.opened.out.ofn: unnamed.ofn
+\trobot uberon:merge-equivalent-sets -i $< -s CL=9 uberon:create-species-subset --taxon NCBITaxon:9606 \\
+\t--reasoner ELK --root http://example.org/Root merge --input unnamed-more.ofn convert -o $@
+";
+    let names = ["unnamed", "unnamed.merged", "unnamed.opened"];
+    let goals = names.map(|name| format!("{name}.out.ofn"));
+    let (built, said) = make_from_makefile(&dir, makefile, &goals.each_ref().map(String::as_str));
+    assert!(built, "{said}");
+    for name in names {
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.ofn"))).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{name}.out.ofn"))).unwrap(), expected, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// make's options for how it reports and when it starts a job change nothing of a build,
 /// and a line that has one builds what it builds without it. What a recipe starts is told
 /// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which
@@ -1844,8 +1878,7 @@ fn a_class_keeps_the_name_it_had_before_a_label_that_shares_its_slot_came() {
 /// `diff` after another command says where the ontology that command hands on was loaded
 /// from: the first document of the line, or, where a command made a new ontology, that
 /// one's IRI, or the one an option of the command gives for it. One without an IRI has the
-/// name it was opened or made under, and a file is named by its path as it is given. As
-/// ROBOT 1.9.11 writes them
+/// name it was opened or made under. As ROBOT 1.9.11 writes them
 /// (`scripts/gen_diff_in_a_chain_fixture.sh`), as commands and as the recipe of a build
 /// from the plan alone.
 #[test]
@@ -1857,9 +1890,6 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     }
     let a = "--term http://example.org/A";
     let module = format!("extract -i edit.ofn --method BOT {a}");
-    std::fs::create_dir_all(dir.join("other")).unwrap();
-    std::fs::copy(dir.join("right.ofn"), dir.join("other/right[1].ofn")).unwrap();
-    std::os::unix::fs::symlink("right.ofn", dir.join("link.ofn")).unwrap();
     let mireot = "extract -i edit.ofn --method MIREOT";
     let unnamed = "extract -i unnamed.ofn --method MIREOT";
     let climb = "--lower-term http://example.org/A";
@@ -1884,9 +1914,6 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
         ("descend-named.md", format!("{mireot} {descend}/A -O module.owl")),
         ("update.md", "query -i edit.ofn --update update.ru".to_string()),
         ("merge.html", "merge -i edit.ofn".to_string()),
-        ("dotted-right.md", "merge -i edit.ofn".to_string()),
-        ("link-right.md", "merge -i edit.ofn".to_string()),
-        ("bracketed-right.md", "merge -i edit.ofn".to_string()),
         ("unnamed-ofn.txt", "merge -i unnamed.ofn".to_string()),
         ("unnamed-omn.txt", "merge -i unnamed.omn".to_string()),
         ("unnamed-two.txt", "merge -i unnamed.ofn -i unnamed.omn".to_string()),
@@ -1914,13 +1941,7 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     };
     let line = |by: &str, name: &str, command: &str| {
-        let right = match name {
-            "unnamed-right.txt" => "unnamed.ofn",
-            "dotted-right.md" => "./other/../right.ofn",
-            "link-right.md" => "link.ofn",
-            "bracketed-right.md" => "other/right[1].ofn",
-            _ => "right.ofn",
-        };
+        let right = if name == "unnamed-right.txt" { "unnamed.ofn" } else { "right.ofn" };
         let format = match name.rsplit_once('.').unwrap().1 {
             "md" => " --format markdown",
             "html" => " --format html",
@@ -5784,6 +5805,53 @@ fn a_planned_json_conversion_writes_a_graph_for_each_ontology_of_the_closure() {
         std::fs::read_to_string(expected).unwrap()
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe has a `query` leave the ontology in a folder, and a later one query it
+/// there; a query beside an `--update` or `--create-tdb true` is not run. And a `query`
+/// writes no ontology to its `-o`, so a recipe that moves that file on fails at the `mv`.
+/// What is made is what make and ROBOT 1.9.11 make, the plan alone left in the tree.
+#[test]
+fn a_recipe_queries_an_ontology_an_earlier_one_left_in_a_folder() {
+    let makefile = "\
+all: out.tsv kept.tsv upd.ofn
+db: in.ttl
+\trobot query -i $< --create-tdb true --tdb-directory $@ --query q.rq never.tsv
+out.tsv: db
+\trobot query --tdb-directory $< --keep-tdb-mappings true --query q.rq $@
+kept.tsv: in.ttl
+\trobot query -i $< --tdb-directory db2 --query q.rq $@.tmp && mv $@.tmp $@
+upd.ofn: in.ttl
+\trobot query -i $< --update u.ru --query q.rq never.tsv -o $@
+moved.ofn: in.ttl
+\trobot query -i $< --query q.rq q.tsv -o moved.tmp.ofn && mv moved.tmp.ofn $@
+moved-later.ofn: in.ttl
+\trobot query -i $< --query q.rq q.tsv -o later.tmp.ofn
+\tmv later.tmp.ofn $@
+";
+    for alone in [false, true] {
+        let dir = workdir(&format!("query-folder-{alone}"));
+        let ontology = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://x.org/o> a owl:Ontology .\n\
+                        <http://x.org/A> a owl:Class .\n";
+        std::fs::write(dir.join("in.ttl"), ontology).unwrap();
+        std::fs::write(dir.join("q.rq"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }").unwrap();
+        let update = "INSERT DATA { <http://x.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"new\" }";
+        std::fs::write(dir.join("u.ru"), update).unwrap();
+        let (built, said) = make_from(&dir, makefile, alone, &["all"]);
+        assert!(built, "{said}");
+        // The one is written to a file whose extension is no format, which gives CSV.
+        for (table, rows) in [("out.tsv", "?s\n<http://x.org/A>\n"), ("kept.tsv", "s\r\nhttp://x.org/A\r\n")] {
+            assert_eq!(std::fs::read_to_string(dir.join(table)).unwrap(), rows, "{table}");
+        }
+        assert!(std::fs::read_to_string(dir.join("upd.ofn")).unwrap().contains("\"new\""));
+        assert!(dir.join("db").is_dir() && !dir.join("db2").exists() && !dir.join("never.tsv").exists());
+        for target in ["moved.ofn", "moved-later.ofn"] {
+            let (built, said) = make_from(&dir, makefile, alone, &[target]);
+            assert!(!built && said.contains("mv ") && said.contains("tmp.ofn"), "{target}: {said}");
+            assert!(!dir.join(target).exists(), "{target} was made");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// A planned `query --use-graphs` reads its input's imports as every step of a

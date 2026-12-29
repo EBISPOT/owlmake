@@ -1,0 +1,13 @@
+%subject_id
+%subject_id SubClassOf: EX:99
+%subject_id SubClassOf: organ
+%subject_id SubClassOf: 'EX:2'
+%subject_id SubClassOf: EX:nothing some EX:2
+%subject_id SubClassOf: EX:2 EX:3
+%subject_id SubClassOf: EX:a*b
+%subject_id SubClassOf:%object_id
+<%subject_id> SubClassOf: <%object_id>
+%subject_id HasKey: EX:part_of
+EX:part_of Characteristics: Transitive
+EX:bob Types: EX:2
+Class: %subject_id SubClassOf: %object_id

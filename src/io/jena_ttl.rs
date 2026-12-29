@@ -93,8 +93,9 @@ impl JenaGraph {
     }
 }
 
-/// The prefix declarations in the order the writer's own prefix map yields
-/// them, which is that of [`jo::map_order`].
+/// The prefix declarations in the order the writer's own prefix map yields them. They
+/// come to it by way of the query's map and the graph's ([`jo::shared_map_order`]), and
+/// it hands them back in the order of [`jo::map_order`].
 pub(crate) fn prefix_map_order(pairs: &[(String, String)]) -> Vec<(String, String)> {
     use jo::java_string_hash;
     // Re-declaring a prefix keeps its position and takes the last namespace.
@@ -105,8 +106,11 @@ pub(crate) fn prefix_map_order(pairs: &[(String, String)]) -> Vec<(String, Strin
             keys.push(k.clone());
         }
     }
-    let hashes: Vec<i32> = keys.iter().map(|k| java_string_hash(k)).collect();
-    jo::map_order(&hashes).into_iter().map(|i| (keys[i].clone(), vals[&keys[i]].clone())).collect()
+    for order in [jo::shared_map_order, jo::shared_map_order, jo::map_order] {
+        let hashes: Vec<i32> = keys.iter().map(|k| java_string_hash(k)).collect();
+        keys = order(&hashes).into_iter().map(|i| std::mem::take(&mut keys[i])).collect();
+    }
+    keys.into_iter().map(|k| (k.clone(), vals[&k].clone())).collect()
 }
 
 /// Character classes of a prefixed name.
@@ -118,10 +122,10 @@ fn is_pn_chars_base(c: char) -> bool {
         | '\u{2070}'..='\u{218F}' | '\u{2C00}'..='\u{2FEF}' | '\u{3001}'..='\u{D7FF}'
         | '\u{F900}'..='\u{FDCF}' | '\u{FDF0}'..='\u{FFFD}' | '\u{10000}'..='\u{EFFFF}')
 }
-fn is_pn_chars_u(c: char) -> bool {
+pub(crate) fn is_pn_chars_u(c: char) -> bool {
     is_pn_chars_base(c) || c == '_'
 }
-fn is_pn_chars(c: char) -> bool {
+pub(crate) fn is_pn_chars(c: char) -> bool {
     is_pn_chars_u(c)
         || c == '-'
         || c.is_ascii_digit()

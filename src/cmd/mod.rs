@@ -307,10 +307,10 @@ pub(crate) fn read_outliving_closure(model: &mut Model) -> Result<()> {
     }
     let mut held = crate::identity::Held::of(model.ont.iter());
     for source in sources {
-        let imported = match &source.path {
-            Some(path) => io::load_import(path)?,
-            None => io::load_import_iri(&source.iri)?,
-        };
+        let imported = io::numbered_aside(|| match &source.path {
+            Some(path) => io::load_import(path),
+            None => io::load_import_iri(&source.iri),
+        })?;
         lend_import(model, &mut held, source, &imported);
     }
     finish_lending(model);
@@ -1290,82 +1290,54 @@ pub(crate) fn read_graph_of(model: &Model, turtle: Vec<u8>) -> Result<Model> {
     }
 }
 
-/// An on-disk dataset [`materialize_tdb`] wrote, and exactly which of its paths
-/// belong to owlmake. Cleanup removes those and nothing else, so a directory the
-/// caller pointed at keeps whatever else it held.
-pub(crate) struct Tdb {
-    dir: std::path::PathBuf,
-    /// The directory did not exist and was created here, so cleanup removes the
-    /// whole of it. False for a directory the caller already had.
-    owns_dir: bool,
+/// The folder of an on-disk dataset where none is named.
+pub(crate) const TDB_DIRECTORY: &str = ".tdb";
+
+/// The names of the one file a dataset consists of: the document it was made from, in
+/// RDF/XML or in Turtle. No other program writes a file of these names, so one that is
+/// there is owlmake's to read and to delete.
+const TDB_DATASETS: [(&str, Format); 2] =
+    [("owlmake-dataset.owl", Format::RdfXml), ("owlmake-dataset.ttl", Format::Turtle)];
+
+/// The dataset in the folder `dir`, a document to be read as an ontology is.
+pub(crate) fn open_tdb(dir: &Path) -> Option<std::path::PathBuf> {
+    TDB_DATASETS.iter().map(|(name, _)| dir.join(name)).find(|dataset| dataset.is_file())
 }
 
-/// The single file a materialized dataset consists of.
-const TDB_DATASET: &str = "dataset.rdf";
-
-/// Materialize an in-memory model to an on-disk dataset for the `--tdb` family of
-/// flags. owlmake evaluates SPARQL/QC in memory, but these flags still create a
-/// real on-disk store. `temp` picks a temp-dir default (`--temporary-file`).
-///
-/// A `dataset.rdf` that is already there is NOT overwritten. The dataset is
-/// owlmake's to delete when the run ends, so writing over one it did not create
-/// would destroy a file on a path the caller chose and then remove the
-/// replacement too — `--keep-tdb-mappings` would preserve only the replacement.
-/// Refusing names the collision instead.
-pub(crate) fn materialize_tdb(
-    model: &Model,
-    dir: Option<&Path>,
-    temp: bool,
-) -> Result<Option<Tdb>> {
-    let dir = match dir {
-        Some(d) => d.to_path_buf(),
-        // Unique per run, not merely per process: a PID is reused, and a stale
-        // directory left by a killed run would then be adopted (and deleted) by an
-        // unrelated one.
-        None if temp => std::env::temp_dir().join(format!(
-            "owlmake-tdb-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        )),
-        None => std::path::PathBuf::from(".tdb"),
+/// Make a dataset of `model` in the folder `dir`. The document it was read from, where
+/// that is RDF, is the dataset as it stands: the order it states things in decides the
+/// order of a query's rows.
+pub(crate) fn create_tdb(model: &Model, document: Option<&Path>, dir: &Path) -> Result<()> {
+    let as_it_stands = document.and_then(|path| {
+        let bytes = crate::io::read_ontology_bytes(path).ok()?;
+        let format = crate::io::document_format(path, &bytes).ok()?;
+        TDB_DATASETS.iter().find(|(_, kind)| *kind == format).map(|(name, _)| (*name, bytes))
+    });
+    let (name, bytes) = match as_it_stands {
+        Some(document) => document,
+        None => {
+            let mut rdf = Vec::new();
+            crate::io::write_to_ref(model, &mut rdf, Format::RdfXml)?;
+            (TDB_DATASETS[0].0, rdf)
+        }
     };
-    let owns_dir = !dir.exists();
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("creating TDB directory {}", dir.display()))?;
-    let dataset = dir.join(TDB_DATASET);
-    if !owns_dir && dataset.exists() {
-        bail!(
-            "{} already exists: owlmake deletes the dataset it materializes, so it \
-             will not write over one it did not create — point --tdb-directory at an \
-             empty or new directory",
-            dataset.display()
-        );
+    std::fs::create_dir_all(dir).with_context(|| format!("creating TDB directory {}", dir.display()))?;
+    // The folder holds one dataset.
+    for (other, _) in TDB_DATASETS {
+        let _ = std::fs::remove_file(dir.join(other));
     }
-    let mut rdf = Vec::new();
-    crate::io::write_to_ref(model, &mut rdf, Format::RdfXml)?;
-    std::fs::write(&dataset, &rdf)
-        .with_context(|| format!("writing TDB dataset in {}", dir.display()))?;
+    std::fs::write(dir.join(name), bytes).with_context(|| format!("writing TDB dataset in {}", dir.display()))?;
     if crate::progress::verbosity() >= 1 {
-        status!("materialized on-disk TDB dataset at {}", dir.display());
+        status!("made an on-disk dataset in {}", dir.display());
     }
-    Ok(Some(Tdb { dir, owns_dir }))
+    Ok(())
 }
 
-/// Remove a dataset created by [`materialize_tdb`], unless `keep` is set.
-///
-/// Only owlmake's own paths go: the dataset file always, and the directory only
-/// when this run created it.
-pub(crate) fn cleanup_tdb(tdb: Option<Tdb>, keep: bool) {
-    let Some(Tdb { dir, owns_dir }) = tdb else { return };
-    if keep {
-        return;
-    }
-    let _ = std::fs::remove_file(dir.join(TDB_DATASET));
-    if owns_dir {
-        let _ = std::fs::remove_dir_all(&dir);
+/// Remove the dataset in the folder `dir`, and the folder where it then holds nothing.
+pub(crate) fn remove_tdb(dir: &Path) {
+    if let Some(dataset) = open_tdb(dir) {
+        let _ = std::fs::remove_file(dataset);
+        let _ = std::fs::remove_dir(dir);
     }
 }
 
@@ -1543,6 +1515,7 @@ pub mod mirror;
 pub mod make;
 pub mod make_options;
 pub mod oort;
+mod owltools_markdown;
 pub mod owltools_ops;
 pub mod query;
 pub mod reason;

@@ -1,0 +1,14 @@
+{ "head": {
+    "vars": [ "l" , "same" , "made" , "odd" ]
+  } ,
+  "results": {
+    "bindings": [
+      { 
+        "l": { "type": "literal" , "value": "en-GB" } ,
+        "same": { "type": "literal" , "datatype": "http://www.w3.org/2001/XMLSchema#boolean" , "value": "true" } ,
+        "made": { "type": "literal" , "xml:lang": "en-US" , "value": "x" } ,
+        "odd": { "type": "literal" , "xml:lang": "en_US" , "value": "x" }
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+Ontology(<http://example.org/unnamed-more.ofn>
+AnnotationAssertion(rdfs:label _:more "more")
+AnnotationAssertion(rdfs:seeAlso ex:Root _:more)
+)

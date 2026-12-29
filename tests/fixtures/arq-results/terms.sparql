@@ -1,0 +1,7 @@
+PREFIX x: <http://x.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?name ?long_column WHERE { VALUES (?name ?long_column) {
+  (x:a "two\nlines\tand \"quotes\" \\ back") (<http://y.org/q> "") ("x,y" UNDEF) (UNDEF "it's") (UNDEF UNDEF)
+  (5 -05) (+5.50 "5"^^xsd:decimal) (1e3 true) ("7"^^xsd:int "2020-01-01"^^xsd:date) ("abc"^^xsd:integer "z"^^x:dt)
+  ("<&>é😀" "\r\u0001\f\b") ("plain"@en-gb "tag"@ZH-hans-cn) ("x"@en-ca-x-ca "x"@de-ch-1901) ("^^<not a type>" "1^^<x>"@en) ("</b> a/b" "\u0085\u007f 1\u20132")
+} }

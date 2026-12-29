@@ -1,0 +1,9 @@
+# PREFIX old: <http://old.org/>
+BASE <http://base.org/dir/>
+PREFIX t: <http://x.org/tasks#> # PREFIX c: <http://c.org/>
+prefix : <http://d.org/>PREFIX a-b.c:<relative/>
+PREFIX select: <http://select.org/construct/>
+PREFIX unused: <http://ask.org/describe#>
+PREFIX t: <http://x.org/more-t\u0061sks#>
+CONSTRUCT # { ?no }
+{ t:a t:p "PREFIX z: <http://z.org/> }" ; select:q :b , a-b.c:e , <rel> } WHERE { }
