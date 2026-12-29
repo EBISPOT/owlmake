@@ -372,7 +372,7 @@ fn say_mirror_folder(repo: &Repo, imp: &ImportPlan) {
     say(&format!("mkdir -p {}", command::word(&plain(Path::new(&repo.named(folder))).to_string_lossy())));
 }
 
-/// The `remove` of the classes an import never brings in, where the build names any.
+/// The `remove` of the classes the merged import never brings in, where the build names any.
 fn excluded(plan: &Plan) -> Option<Step> {
     let selects: Vec<String> =
         plan.exclude_iri_patterns.iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
@@ -383,8 +383,7 @@ fn excluded(plan: &Plan) -> Option<Step> {
 pub(super) fn say_import_module(repo: &Repo, imp: &ImportPlan, mirror: &Path) -> Result<()> {
     let captured = steps_with_captures(repo, &imp.output, &imp.steps, &mut Default::default())?;
     let bound = steps_with_files(repo, captured.as_deref().unwrap_or(&imp.steps))?.or(captured);
-    let steps: Vec<Step> =
-        excluded(repo.plan).into_iter().chain(bound.unwrap_or_else(|| imp.steps.clone())).collect();
+    let steps: Vec<Step> = bound.unwrap_or_else(|| imp.steps.clone());
     say_all(&Recipe {
         target: &imp.output,
         input: Some(&repo.named(mirror)),

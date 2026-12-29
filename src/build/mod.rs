@@ -1846,6 +1846,15 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         }
     }
 
+    // --- Patterns (DOSDP → definitions.owl) --------------------------------
+    // With patterns generated (`PAT=true`, the default) the definitions are brought up
+    // to date with the templates and the tables, so a bare build has a curator's edits
+    // to them. `--patterns cached` (`PAT=false`) takes the committed file. They come
+    // before the imports, whose seed is made from the merged edit file they are part of.
+    // A release artefact that nothing on its way needs them for, a mapping set asked for
+    // by name, is made without them.
+    patterns::ensure_definitions(repo, plan).with_context(|| "building the pattern definitions")?;
+
     // The modules something this release builds is made from by name
     // ([`named_by`]), in the order the plan lists them, each made where a target that
     // needs it is ([`Release::module`]). A module only the edit file declares is no
@@ -1856,23 +1865,13 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     let names = |module: &str| named.iter().any(|need| names_one_file(repo, need, module));
     let stated = plan.imports.iter().any(|i| !i.steps.is_empty());
     let merged = plan.merged_import.as_deref().filter(|merged| names(merged));
-
-    // --- Patterns (DOSDP → definitions.owl) --------------------------------
-    // With patterns generated (`PAT=true`, the default) the definitions are brought up
-    // to date with the templates and the tables, so a bare build has a curator's edits
-    // to them. `--patterns cached` (`PAT=false`) takes the committed file. They come
-    // before the imports, whose seed is made from the merged edit file they are part of.
-    // A run whose targets are made from neither has no use of them: a mapping set is
-    // downloaded with no pattern read.
-    let seeds_modules = merged.is_some() || plan.merged_import.is_none() && !stated;
-    let seeds_modules = seeds_modules && matches!(opts.imports_mode, ImportsMode::Fresh);
-    if seeds_modules || plan.dosdp.as_ref().is_some_and(|dosdp| names(&dosdp.output)) {
-        patterns::ensure_definitions(repo).with_context(|| "building the pattern definitions")?;
-    }
-
     let modules = match opts.imports_mode {
         _ if plan.merged_import.is_some() => Vec::new(),
         ImportsMode::Fresh if !stated => {
+            // Their seed is made from the merged edit file, which the pattern definitions
+            // are part of. Everything else has them made where it needs them
+            // ([`patterns::ensure_product`]).
+            patterns::ensure_definitions_read_unnamed(repo).with_context(|| "building the pattern definitions")?;
             prepare_imports(repo, plan, opts)?;
             Vec::new()
         }
@@ -3266,9 +3265,11 @@ fn import_rule_prerequisites(
 
 /// Whether `need`, a prerequisite, is there or something makes it. What owlmake
 /// makes by its own engines and serves from its own bytes is made, a phony name
-/// needs no file, and one the run takes as given (`--assume-new`) counts as there.
+/// needs no file, and one the run takes as given (`--assume-new`) counts as there. So does
+/// the plan's own file: a run that writes nothing may hold a plan that is in none.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
     repo.there(&repo.dir.join(need))
+        || Path::new(need).file_name().is_some_and(|name| name == crate::spec::PLAN_FILE)
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
         || image::is_served(need)
@@ -4402,15 +4403,18 @@ fn cut_one_import(
     if made_by_its_rule(repo, imp, &imp.output) {
         return run_target_recipe_inner(repo, &imp.output, &mut Default::default());
     }
-    crate::io::imports::through(planned_places(catalog), || {
+    crate::io::imports::through(planned_places(repo, catalog), || {
         as_the_recipe_of(None, || build_import_module_steps(repo, plan, imp, catalog, work))
     })
 }
 
 /// Where the documents a step reads find their imports: in the plan's catalog, or
-/// the one its invocation names.
-fn planned_places(catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
-    crate::io::imports::Places { catalog: catalog.clone(), ..Default::default() }
+/// the one its invocation names, and on the network, in the file the run keeps of
+/// each it fetches from there ([`fetch_import_iri`]).
+fn planned_places(repo: &Repo, catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
+    let dir = repo.dir.clone();
+    let kept = move |iri: &str| fetch_import_iri(iri, &dir).ok();
+    crate::io::imports::Places { catalog: catalog.clone(), web: crate::io::imports::Web::Kept(Box::new(kept)) }
 }
 
 fn build_import_module_steps(
@@ -4454,13 +4458,12 @@ fn build_import_module_steps(
         return dry_run::say_import_module(repo, imp, &src_path);
     }
 
-    repo.making(&imp.output, &out, || cut_import_module(repo, plan, imp, catalog, work, &src_path, &out))
+    repo.making(&imp.output, &out, || cut_import_module(repo, imp, catalog, work, &src_path, &out))
 }
 
 /// Cut the module of `imp` from its mirror at `src_path`, and write it at `out`.
 fn cut_import_module(
     repo: &Repo,
-    plan: &Plan,
     imp: &crate::plan::ImportPlan,
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
@@ -4477,9 +4480,9 @@ fn cut_import_module(
     // is, which refuses an `extract` without terms.
     let steps: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
 
-    // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
-    // `<…/GOCHE_*>`). The module's steps read the source without them.
-    let mut model = drop_excluded(crate::io::load(src_path)?, plan)?;
+    // What the module is made of is what its steps make of the source. The plan's
+    // `exclude_iri_patterns` are what the MERGED import leaves out.
+    let mut model = crate::io::load(src_path)?;
     let read_from = crate::model::ReadFrom::File(src_path.to_path_buf());
     model.opened_from(read_from.clone());
     model.read_from = Some(read_from);
@@ -5931,7 +5934,7 @@ impl OpenedBy {
             status!("catalog {file} is not a file: imports are read without a catalog");
         }
         let catalog = read_catalog(path.parent().unwrap_or(&repo.dir), &path);
-        let _through = crate::io::imports::read_through(planned_places(&catalog));
+        let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
         OpenedBy { catalog, _through }
     }
 }
@@ -6853,7 +6856,7 @@ fn merge_model_into(model: &mut crate::model::Model, held: &mut Held, other: &cr
 }
 
 /// Apply the plan's `exclude_iri_patterns` — the `remove --select "<…/GOCHE_*>"`
-/// chain the import recipe runs, one `remove` per pattern, with the command's own
+/// chain the recipe of the merged import runs, one `remove` per pattern, with the command's own
 /// defaults (`--trim true --preserve-structure true`).
 ///
 /// This is `remove`, not a prefix filter over every IRI a component mentions, and
@@ -7430,7 +7433,7 @@ fn run_artefact(
     // The plan's catalog is where every document these steps read finds its
     // imports, when it names them as much as when they are read.
     repo.making(&a.target, out, || {
-        crate::io::imports::through(planned_places(catalog), || {
+        crate::io::imports::through(planned_places(repo, catalog), || {
             as_the_recipe_of(Some(a), || run_artefact_steps(repo, a, catalog, work, out_dir, out))
         })
     })

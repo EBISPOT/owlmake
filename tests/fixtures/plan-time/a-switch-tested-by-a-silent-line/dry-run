@@ -1,0 +1,3 @@
+exit 0
+if [ false = true ]; then robot convert -i a.ofn -o large.owl && \
+	robot convert -i large.owl -o large.obo && echo large > out.txt; else echo small > out.txt; fi

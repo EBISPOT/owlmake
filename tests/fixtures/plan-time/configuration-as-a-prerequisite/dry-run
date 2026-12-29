@@ -1,0 +1,6 @@
+exit 0
+cat src.txt > out.txt
+echo settled > log.txt
+echo "made of 2 files" > list.txt
+echo settled > copy.txt
+cp copy.txt copy.log

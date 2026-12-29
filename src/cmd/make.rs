@@ -8,6 +8,7 @@
 //! wrappers over the same routing, so `owlmake refresh-imports` and
 //! `owlmake make refresh-imports` behave identically.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -392,16 +393,17 @@ fn is_artefact(plan: &Plan, target: &str) -> bool {
     artefact_named(plan, target).is_some()
 }
 
-/// The release artefact `target` names ([`is_artefact`]), as the plan names it.
+/// The release artefact `target` names ([`is_artefact`]), as the plan names it. A target of
+/// the plan is what its whole name says: in a build with one called `json`, that is no short
+/// name of `<id>.json`.
 fn artefact_named<'a>(plan: &'a Plan, target: &str) -> Option<&'a str> {
-    let id = &plan.id;
-    let mut forms = vec![target.to_string()];
+    let artefact = |name: &str| plan.artefacts.iter().map(|a| a.target.as_str()).find(|a| *a == name);
     // A build with no ontology id has no products named after one.
-    if !id.is_empty() {
-        forms.push(format!("{id}-{target}.owl"));
-        forms.push(format!("{id}.{target}"));
-    }
-    plan.artefacts.iter().map(|a| a.target.as_str()).find(|a| forms.iter().any(|f| f == a))
+    let id = Some(&plan.id).filter(|id| !id.is_empty() && plan_entry(plan, target).is_none());
+    artefact(target).or_else(|| {
+        let id = id?;
+        artefact(&format!("{id}-{target}.owl")).or_else(|| artefact(&format!("{id}.{target}")))
+    })
 }
 
 /// The one target the plan defines that the goal `t` names, as the plan names it: that
@@ -551,6 +553,15 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
     let run = make_vars.all.clone();
     let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
+    let is_started_by_a_make = make_vars.level() > 0;
+    if let Some(of) = is_started_by_a_make.then(|| crate::odk::elsewhere::builds_another_directory(&args.repo)).transpose()?.flatten() {
+        bail!(
+            "a make a recipe starts builds what its own directory says, and no plan states a build of {}: a run there \
+             is that of {}",
+            std::path::absolute(&args.repo)?.display(),
+            of.display()
+        );
+    }
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
@@ -1016,7 +1027,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&artefacts, &given)?, &make_vars)?)?
+            as_this_run_builds(plan_of_artefacts(&repo, &artefacts, &given, &make_vars)?)?
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -1273,7 +1284,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&batch, &given)?, &make_vars)?)?;
+            let mut plan = as_this_run_builds(plan_of_artefacts(&repo, &batch, &given, &make_vars)?)?;
             crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
@@ -1629,6 +1640,34 @@ fn release_of_the_run(
     Ok(vec![(VERSION_REF, value(0)), (VERSION_TODAY, value(1))])
 }
 
+/// The plan of the release artefacts `names` and what they are made from, for this run. The
+/// names are the run's, and a plan states one that holds the version, or the day, with a
+/// reference (`x_{version}.csv`): such a one is asked for as the plan states it.
+fn plan_of_artefacts(
+    repo: &OdkRepo,
+    names: &[String],
+    given: &dyn Fn(&str, &crate::plan::Parameter) -> String,
+    run: &MakeVars,
+) -> Result<Plan> {
+    let of_the_run = |names: &[String]| bind_run_inputs(repo, repo.plan_for(names, given)?, run);
+    let plan = of_the_run(names)?;
+    if names.iter().all(|name| is_artefact(&plan, name)) {
+        return Ok(plan);
+    }
+    // Each name the plan states is given to it as a parameter, to be read back as this run has it.
+    const READ_BACK: &str = "the release artefact";
+    let mut stated = repo.plan_for(&[], given)?;
+    let targets: Vec<String> = stated.artefacts.iter().map(|a| a.target.clone()).collect();
+    for (n, target) in targets.iter().enumerate() {
+        let parameter = crate::plan::Parameter { default: target.clone(), ..Default::default() };
+        stated.parameters.insert(format!("{READ_BACK} {n}"), parameter);
+    }
+    let bound = bind_run_inputs(repo, stated, run)?;
+    let in_this_run = |n: usize| bound.parameters[&format!("{READ_BACK} {n}")].default.as_str();
+    let as_stated = |name: &String| (0..targets.len()).find(|n| in_this_run(*n) == name).map(|n| targets[n].clone());
+    of_the_run(&names.iter().map(|name| as_stated(name).unwrap_or_else(|| name.clone())).collect::<Vec<_>>())
+}
+
 /// Make each default of `plan` that refers to other parameters (`{param:MAIN_FILES} tmp.owl`)
 /// of the values those have in a run whose assignments are `assigned`.
 fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
@@ -1766,6 +1805,17 @@ fn bind_run_version(
 /// [`check_plan_file`] for why that has to be louder than a rewrite. A file
 /// that passes is the build, as the file `--regenerate` writes is.
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
+    regen_plan_of(repo, format, write, &mut BTreeSet::new())
+}
+
+/// [`regen_plan`], where the plan files of the builds that run in the directories `written`
+/// are written already.
+fn regen_plan_of(
+    repo: &OdkRepo,
+    format: spec::PlanFormat,
+    write: PlanWrite,
+    written: &mut BTreeSet<PathBuf>,
+) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
     let rules = repo.worked_out()?;
     rules.left_out.iter().for_each(|line| status!("{line}"));
@@ -1802,6 +1852,17 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         status!("make: regenerated {} alongside it", other.display());
     }
     status!("make: (run `owlmake schema` for the JSON Schema to validate it against)");
+    // A build that a recipe starts in another directory has a plan file of its own there.
+    // One no plan can state is refused where the recipe starts it.
+    written.insert(spec::normalize(&std::path::absolute(&repo.dir)?));
+    for dir in repo.builds_started(&full) {
+        if !written.contains(&dir) {
+            let its = OdkRepo::load(&dir).and_then(|its| regen_plan_of(&its, format, write, written));
+            if let Err(e) = its {
+                status!("make: warning: a recipe starts a make in {}, and no plan file states its build: {e:#}", dir.display());
+            }
+        }
+    }
     Ok(Kept::File(plan_path))
 }
 

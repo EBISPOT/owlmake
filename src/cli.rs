@@ -186,6 +186,9 @@ pub enum Command {
     /// build reads (`update_repo`).
     #[command(visible_alias = "update_repo")]
     UpdateRepo(cmd::make::RepoArgs),
+    /// Say which ROBOT plugins' commands owlmake runs itself, and fail for a plugin it does
+    /// not know (`all_robot_plugins`).
+    Plugins(cmd::plugins::Args),
     /// Scaffold a starter `owlmake.json` for a new ontology.
     Seed(cmd::seed::Args),
     /// Print the JSON Schema for `owlmake.json` (for editor/CI validation).
@@ -214,6 +217,8 @@ pub enum Command {
     MakeSubsetByProperties(cmd::owltools_ops::MakeSubsetByPropsArgs),
     /// Fold species-specific classes into a composite ontology (`uberon:merge-species`).
     MergeSpecies(cmd::merge_species::Args),
+    /// Report what a change to logical definitions does to the inferred hierarchy (`uberon:inference-diff`).
+    InferenceDiff(cmd::inference_diff::Args),
     /// Compute a taxon-specific subset, tagging/removing classes (`uberon:create-species-subset`).
     CreateSpeciesSubset(cmd::create_species_subset::Args),
     /// Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`).
@@ -695,7 +700,7 @@ fn answer_robot(args: &[String]) -> Option<i32> {
     let rest = args.get(at..).unwrap_or_default();
     let known = |word: &String| {
         let (names, _) = introspect();
-        names.contains_key(own_name(word, &names)) || is_sssom_command(word)
+        names.contains_key(crate::cmd::plugins::own_name(word, &names)) || is_sssom_command(word)
     };
     let unknown = |word: &String| {
         println!("`{word}` is no ontology command (`om robot help` lists them)");
@@ -730,19 +735,6 @@ fn answer_robot(args: &[String]) -> Option<i32> {
     Some(0)
 }
 
-/// The plugins whose commands owlmake has under their bare names: `odk:subset`
-/// is `subset`. One whose bare name says something else, or not enough, has its whole name
-/// alone: `odk:import` is no `import`.
-const COMMAND_PLUGINS: [&str; 4] = ["odk", "uberon", "kgcl", "upheno"];
-
-/// The name owlmake has a command under that a line may write with its plugin's.
-fn own_name<'a>(word: &'a str, names: &HashMap<String, ()>) -> &'a str {
-    match word.split_once(':') {
-        Some((plugin, bare)) if COMMAND_PLUGINS.contains(&plugin) && !names.contains_key(word) => bare,
-        _ => word,
-    }
-}
-
 /// Entry point: split `argv` (without the program name) into chained commands and
 /// execute them, threading one `Model`.
 pub fn run_chain(argv: &[String]) -> Result<()> {
@@ -751,15 +743,15 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // Plugin-style commands arrive written `prefix:command` (`odk:subset`,
     // `uberon:create-species-subset`, `kgcl:mint`, `upheno:extract-upheno-relations`);
     // owlmake exposes them un-prefixed (the bare command). Rewrite such a command
-    // token to its bare form when the bare name is a real subcommand, so a chained
+    // token to its bare form when it is one owlmake has, so a chained
     // recipe line like `uberon:create-species-subset … reason … convert …`
-    // segments correctly. The "must be a known command" guard keeps values such as
+    // segments correctly. The "one owlmake has" guard keeps values such as
     // `--prefix 'uberon: …'` or `--subset-name uberon:human_subset` untouched.
     // (`sssom:` keeps its prefix — it routes to the bundled SSSOM engine, handled
     // separately.)
     let normalized: Vec<String> = argv
         .iter()
-        .map(|tok| match own_name(tok, &names) {
+        .map(|tok| match crate::cmd::plugins::own_name(tok, &names) {
             name if names.contains_key(name) => name.to_string(),
             _ => tok.clone(),
         })
@@ -1478,6 +1470,7 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         Command::Babelon(a) => cmd::babelon::step(state, &a)?,
         Command::RewriteDef(a) => cmd::rewrite_def::step(state, &a)?,
         Command::Diff(a) => cmd::diff::step(state, &a)?,
+        Command::InferenceDiff(a) => cmd::inference_diff::step(state, &a)?,
         Command::Annotate(a) => cmd::annotate::step(state, &a)?,
         Command::Filter(a) => cmd::filter::step(state, &a)?,
         Command::Remove(a) => cmd::remove::step(state, &a)?,
@@ -1527,6 +1520,10 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         }
         Command::UpdateRepo(a) => {
             cmd::make::update_repo(&a)?;
+            None
+        }
+        Command::Plugins(a) => {
+            cmd::plugins::run(&a)?;
             None
         }
         Command::Seed(a) => cmd::seed::step(state, &a)?,

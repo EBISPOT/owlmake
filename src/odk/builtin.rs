@@ -148,7 +148,7 @@ const OPTIONS: &[&str] = &[
     "release_materialize_object_properties", "release_property_assertions", "export_formats",
     "namespaces",
     "use_edit_file_imports", "dosdp_options", "obo_format_options",
-    "relax_options", "reduce_options", "catalog_file", "uribase", "uribase_suffix",
+    "relax_options", "reduce_options", "robot_plugins", "catalog_file", "uribase", "uribase_suffix",
     "contact", "creators", "contributors", "report", "ensure_valid_rdfxml",
     "extra_rdfxml_checks", "import_group", "components", "documentation",
     "subset_group", "pattern_pipelines_group", "sssom_mappingset_group",
@@ -169,7 +169,6 @@ pub const TOOL_ONLY: &[(&str, &str)] = &[
     ("owltools_memory", "a Java heap size; owlmake runs no JVM"),
     ("robot_version", "which ROBOT to install; owlmake's commands are its own"),
     ("robot_settings", "ROBOT's settings; owlmake's commands are its own"),
-    ("robot_plugins", "ROBOT plugins to install; owlmake loads none"),
     ("config_hash", "a digest of the configuration, for the generated file to check"),
     ("run_as_root", "how the build container runs; owlmake runs in none"),
     ("use_env_file_docker", "how the build container runs; owlmake runs in none"),
@@ -197,10 +196,11 @@ const ODK_1_6_RENAMED: &[(&str, &str)] =
     &[("robot_relax_options", "relax_options"), ("robot_reduce_options", "reduce_options")];
 
 /// An ODK configuration's options as owlmake names them, as the ODK release of
-/// `build` reads the configuration: the tool-only options left out (each noted
-/// when `note` is set), those the release has not left out too, and the
-/// tool-named ones renamed.
+/// `build` reads the configuration: an option with no value left out, the tool-only
+/// options left out (each noted when `note` is set), those the release has not left
+/// out too, and the tool-named ones renamed.
 pub fn from_odk_options(mut value: serde_json::Value, build: StandardBuild, note: bool) -> serde_json::Value {
+    without_nulls(&mut value);
     if build >= StandardBuild::Odk1_7 {
         as_odk_1_7_reads(&mut value);
     }
@@ -211,6 +211,7 @@ pub fn from_odk_options(mut value: serde_json::Value, build: StandardBuild, note
             }
         }
     }
+    name_plugins(&mut value);
     let of_1_6 = if build == StandardBuild::Odk1_6 { ODK_1_6_RENAMED } else { &[] };
     rename_odk_keys(&mut value, &[ODK_RENAMED, of_1_6].concat());
     for (path, _) in take_options_of_another_build(&mut value, build) {
@@ -219,6 +220,19 @@ pub fn from_odk_options(mut value: serde_json::Value, build: StandardBuild, note
         }
     }
     value
+}
+
+/// The plugins a configuration names, by their names alone: owlmake fetches none, so where
+/// one is had from decides nothing.
+fn name_plugins(options: &mut serde_json::Value) {
+    let Some(options) = options.as_object_mut() else { return };
+    let Some(stated) = options.remove("robot_plugins") else { return };
+    let list = stated.get("plugins").unwrap_or(&stated);
+    let names: Vec<serde_json::Value> =
+        list.as_array().into_iter().flatten().filter_map(|plugin| plugin.get("name").cloned()).collect();
+    if !names.is_empty() {
+        options.insert("robot_plugins".into(), names.into());
+    }
 }
 
 /// The options of the `standard` build, spelled as the planner reads them: each
@@ -242,22 +256,24 @@ pub fn as_planned(mut options: serde_json::Value, standard: StandardBuild) -> se
     options
 }
 
-/// Settle a configuration as ODK 1.7 does before it reads one: an option with no
-/// value is none, the options of the ontology command stand together under
-/// `robot`, and each option under the name an earlier release had for it is the
-/// one it is now. The older name wins where both are there.
-fn as_odk_1_7_reads(value: &mut serde_json::Value) {
-    fn without_nulls(value: &mut serde_json::Value) {
-        match value {
-            serde_json::Value::Object(map) => {
-                map.retain(|_, v| !v.is_null());
-                map.values_mut().for_each(without_nulls);
-            }
-            serde_json::Value::Array(items) => items.iter_mut().for_each(without_nulls),
-            _ => {}
+/// Leave out each option of `value` that is given no value (`products:` with nothing under
+/// it): it is as one the configuration does not state.
+fn without_nulls(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.retain(|_, v| !v.is_null());
+            map.values_mut().for_each(without_nulls);
         }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(without_nulls),
+        _ => {}
     }
-    without_nulls(value);
+}
+
+/// Settle a configuration as ODK 1.7 does before it reads one: the options of the
+/// ontology command stand together under `robot`, and each option under the name an
+/// earlier release had for it is the one it is now. The older name wins where both are
+/// there.
+fn as_odk_1_7_reads(value: &mut serde_json::Value) {
     let Some(options) = value.as_object_mut() else { return };
     // Those `robot` holds are options of their own here.
     if let Some(serde_json::Value::Object(robot)) = options.remove("robot") {
@@ -433,6 +449,10 @@ pub struct Config {
     pub use_edit_file_imports: bool,
     #[serde(default)]
     pub obo_format_options: String,
+    /// The plugins of the ontology command the repository names, each by the name its
+    /// commands open with.
+    #[serde(default)]
+    pub robot_plugins: Vec<String>,
     #[serde(default = "default_relax_options")]
     pub relax_options: String,
     #[serde(default = "default_reduce_options")]
@@ -1732,6 +1752,7 @@ pub fn model(
     let command = if since_1_7 { Build::phony } else { Build::rule };
     command(&mut b, "test_fast", "", "", &["$(MAKE_FAST) test"], &[]);
     about::versions(&mut b, config);
+    about::plugins(&mut b, config);
     b.rule(
         &format!(
             "$(TMPDIR) $(REPORTDIR) $(MIRRORDIR) $(IMPORTDIR) $(COMPONENTSDIR) $(SUBSETDIR){}",

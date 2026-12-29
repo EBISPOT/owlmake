@@ -25,6 +25,7 @@ pub mod builtin;
 // Rewrites a repository's files on disk, and reads its XML catalog to do it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod update;
+pub mod elsewhere;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
 mod lines;
@@ -293,6 +294,7 @@ fn parse_configuration_under(
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_plugins();
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
@@ -535,6 +537,7 @@ fn configuration_under(
     }
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_plugins();
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
@@ -596,7 +599,7 @@ impl OdkRepo {
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
         }
-        let root = repo_root(&dir);
+        let root = project_root(&dir);
         Ok(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -675,7 +678,7 @@ impl OdkRepo {
                         use_dosdps: false,
                     },
                 };
-                let root = repo_root(&dir);
+                let root = project_root(&dir);
                 return Ok(OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
@@ -717,7 +720,7 @@ impl OdkRepo {
                     components: None,
                     use_dosdps: false,
                 };
-                let root = repo_root(&dir);
+                let root = project_root(&dir);
                 return Ok(OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
@@ -791,7 +794,7 @@ impl OdkRepo {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
         }
 
-        let root = repo_root(&dir);
+        let root = project_root(&dir);
         let mut repo = OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -953,7 +956,7 @@ impl OdkRepo {
             .unwrap_or(Path::new("."))
             .to_path_buf();
         let dir = {
-            let nested = root.join("src/ontology");
+            let nested = root.join(ONTOLOGY_DIR);
             if nested.is_dir() { nested } else { root.clone() }
         };
         Self::from_file(parsed, root, dir)
@@ -1663,7 +1666,9 @@ fn resolve(
     let mut document = serde_json::to_value(OwlmakeSpec::from_plan(symbolic))?;
     let mut as_a_file_states_it = document.clone();
     listing::state(&mut as_a_file_states_it)?;
-    refuse_patterns_outside(&as_a_file_states_it, dir, root)?;
+    // What holds the project is the repository's too: a build in a folder of it may take
+    // the files beside that folder.
+    refuse_patterns_outside(&as_a_file_states_it, dir, checkout_root(root))?;
     let name_every_path = |document: &mut serde_json::Value| -> Result<()> {
         listing::give(document, Some(dir), &|name| {
             let parameter = symbolic.parameters.get(name).with_context(|| {
@@ -1933,30 +1938,28 @@ fn synthesize_yaml_from_make(make: &makefile::MakeModel) -> OdkYaml {
     }
 }
 
-/// Locate the repository root that hosts `owlmake.json`: the nearest ancestor of
-/// the `src/ontology` directory containing a `.git`, else the grandparent when
-/// the dir is the conventional `…/src/ontology`, else the dir itself.
-fn repo_root(dir: &Path) -> PathBuf {
-    // Resolve to an absolute path first so we can climb the *real* filesystem
-    // tree even when `dir` is relative — e.g. `.` when run from inside
-    // `src/ontology`, whose `ancestors()` would otherwise stop at `.` and never
-    // see the repo root above it. This is what lets `owlmake` invoked from the
-    // ontology directory put `owlmake.json` at the repo root.
+/// The directory of the project whose build runs in `dir`, which is where its plan file
+/// stands: the parent of `src` where `dir` is an ODK layout's `src/ontology`, else `dir`
+/// itself. [`OdkRepo::from_plan_file`] goes from the file to `dir` by the same two cases, so a
+/// build from the file alone runs where the build it states does. What holds the project says
+/// nothing about it: a repository may keep one in a folder of its own.
+fn project_root(dir: &Path) -> PathBuf {
+    // An absolute path first: `.`, from inside `src/ontology`, says neither.
     let abs = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    for anc in abs.ancestors() {
-        if anc.join(".git").exists() {
-            return anc.to_path_buf();
-        }
+    match abs.ends_with(ONTOLOGY_DIR) {
+        true => abs.ancestors().nth(2).map(Path::to_path_buf).unwrap_or(abs),
+        false => abs,
     }
-    // No `.git` (e.g. a tarball checkout): fall back to the standard ODK layout,
-    // taking the repo root as the parent of `src/ontology`.
-    if abs.ends_with("src/ontology") {
-        if let Some(p) = abs.parent().and_then(Path::parent) {
-            return p.to_path_buf();
-        }
-    }
-    abs
 }
+
+/// The top of the checkout the project in `root` is kept in, where its workflows are: the
+/// nearest directory above it that holds a `.git`, else `root`.
+pub(crate) fn checkout_root(root: &Path) -> &Path {
+    root.ancestors().find(|above| above.join(".git").exists()).unwrap_or(root)
+}
+
+/// Where a build runs in a project laid out as the ODK lays one out.
+const ONTOLOGY_DIR: &str = "src/ontology";
 
 /// Whether `file` is the build configuration of a build that runs in the directory it
 /// is named from. A command line may name it (`make -f FILE`), which says nothing: it is

@@ -1258,7 +1258,7 @@ pub(crate) fn load_before_imports(
     load: impl FnOnce() -> Result<Model>,
 ) -> Result<Model> {
     match import_catalog(catalog, input) {
-        Ok(catalog) => io::imports::through(io::imports::Places { catalog, web: true }, load),
+        Ok(catalog) => io::imports::through(io::imports::Places { catalog, web: io::imports::Web::Fetched }, load),
         Err(_) => load(),
     }
 }
@@ -1472,6 +1472,7 @@ pub mod odk_helper;
 pub mod odk_import;
 pub mod odk_obsolete_replace;
 pub mod pattern_tester;
+pub mod plugins;
 pub mod config_check;
 pub mod convert;
 pub mod diff;
@@ -1504,6 +1505,7 @@ pub mod kgx;
 pub mod lexmatch;
 pub mod filter;
 pub mod import_module;
+pub mod inference_diff;
 pub mod information_content;
 pub mod materialize;
 pub mod measure;

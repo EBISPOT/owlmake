@@ -1451,7 +1451,16 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     /// can be handed to the step there, and add to `tests` the test of each
     /// `if` a shell reads. In a line that runs an ontology command only the
     /// test of an `if` can be handed a value.
-    fn landings(steps: &[Step], ontology: bool, landed: &mut dyn FnMut(&str, bool), tests: &mut Vec<String>) {
+    ///
+    /// `plain` says whether the value the configuration gives a variable is the text a step
+    /// that owlmake carries out itself takes it for where it stands.
+    fn landings(
+        steps: &[Step],
+        ontology: bool,
+        plain: &dyn Fn(&str, &str) -> bool,
+        landed: &mut dyn FnMut(&str, bool),
+        tests: &mut Vec<String>,
+    ) {
         for step in steps {
             match step {
                 Step::Branch { condition, then_steps, else_steps } => {
@@ -1460,19 +1469,24 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                     }
                     let test = Step::Branch { condition: condition.clone(), then_steps: vec![], else_steps: vec![] };
                     strings(&test, &|position, _| position == crate::spec::StepText::ShellLine, landed);
-                    landings(then_steps, ontology, landed, tests);
-                    landings(else_steps, ontology, landed, tests);
+                    landings(then_steps, ontology, plain, landed, tests);
+                    landings(else_steps, ontology, plain, landed, tests);
                 }
-                Step::MayFail(cmd) => landings(cmd, ontology, landed, tests),
+                Step::MayFail(cmd) => landings(cmd, ontology, plain, landed, tests),
                 Step::OrElse { steps, command, requires } => {
-                    landings(steps, ontology, landed, tests);
+                    landings(steps, ontology, plain, landed, tests);
                     let answer = Step::OrElse { steps: vec![], command: command.clone(), requires: requires.clone() };
                     strings(&answer, &|_, field| !ontology && field != "requires", landed);
                 }
                 Step::Shell { .. } | Step::Inert(_) if !ontology => {
                     strings(step, &|_, field| field != "requires", landed);
                 }
-                Step::File(op) if !ontology && as_its_shell_runs_it(op) => strings(step, &|_, _| true, landed),
+                Step::File(op) if !ontology && as_its_shell_runs_it(op) => {
+                    let _ = crate::spec::rewrite_step_strings(std::slice::from_ref(step), &mut |_, field, text| {
+                        marked(text).for_each(|name| landed(name, plain(name, field)));
+                        Ok(None)
+                    });
+                }
                 _ => strings(step, &|_, _| false, landed),
             }
         }
@@ -1549,9 +1563,21 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             // A line runs the program its value names, whichever variable
             // names it.
             let ontology = runs_ontology_tools(&valued(&words), &robot_prefix);
+            // A value with quotes of its own (`V = "x"`) opens and closes the ones it stands
+            // in (`echo "a $(V)"`), and the text of a message has none to say so.
+            let in_quotes = |name: &str| {
+                let open_at = |at: usize| super::makefile::quote_open_after(None, &words[..at]);
+                words.match_indices(&mark(name)).any(|(at, _)| matches!(open_at(at), Some('"' | '\'')))
+            };
+            let plain = |name: &str, field: &str| {
+                field != "message"
+                    || named.get(name).is_none_or(|value| crate::spec::stands_in_quotes(value))
+                    || !in_quotes(name)
+            };
             landings(
                 &steps,
                 ontology,
+                &plain,
                 &mut |name, can| {
                     if let Some(left) = unplaced.get_mut(name) {
                         *left = left.saturating_sub(1);
@@ -2409,6 +2435,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     read_own_catalog(&mut plan);
     drop_inert_targets(&mut plan, make);
+    wait_for_the_plan_file(&mut plan, make, repo);
     drop_unspelled_robot_launcher(&mut plan);
     // A switch that nothing of the plan depends on decides nothing: the build is
     // the same under either value, whichever of them a run gives it. `IMP` is
@@ -2681,16 +2708,16 @@ fn native_patterns(
     out
 }
 
-/// Drop every mention of the targets a generated build configuration carries
-/// for managing ITSELF ([`MakeModel::is_left_out`]): the reader keeps
-/// no rule of theirs, and a rule of the build may still name one. A repository's
-/// own rule may wait on `all_robot_plugins`, and that wait means nothing here
-/// however the standard rules were obtained.
+/// Drop every wait for plugins of the ontology command ([`MakeModel::is_left_out`]):
+/// owlmake loads none, and a step that runs a command it does not have is refused by the
+/// command's name. A plugin is no target of the build either. Those that provide plugins
+/// are, and wait for one another as their rules say.
 fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
     let keep = |t: &String| !make.is_left_out(t);
-    plan.prerequisites.retain(|a| keep(&a.target));
-    plan.artefacts.retain(|a| keep(&a.target));
-    plan.pattern_targets.retain(|a| keep(&a.target));
+    let is_a_target = |t: &String| !make.is_a_plugin(t);
+    plan.prerequisites.retain(|a| is_a_target(&a.target));
+    plan.artefacts.retain(|a| is_a_target(&a.target));
+    plan.pattern_targets.retain(|a| is_a_target(&a.target));
     let of_rules = |steps: &mut Vec<Step>| {
         for step in steps {
             if let Step::Rule { needs, order_only, input, .. } = step {
@@ -2702,7 +2729,8 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
             }
         }
     };
-    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
+    let every = plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut());
+    for a in every.filter(|a| !MakeModel::provides_plugins(&a.target)) {
         a.needs.retain(keep);
         a.order_only.retain(keep);
         of_rules(&mut a.steps);
@@ -2721,11 +2749,49 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
     }
     plan.default_targets.retain(keep);
     plan.default_target_cases.iter_mut().for_each(|g| g.targets.retain(keep));
-    plan.phony.retain(keep);
+    plan.phony.retain(is_a_target);
     plan.transient_targets.retain(keep);
     plan.native_targets.retain(keep);
     for g in &mut plan.refresh_groups {
         g.targets.retain(keep);
+    }
+}
+
+/// State the plan's own file where a rule needs a file of the build configuration
+/// (`x.txt: Makefile`), so that a target made again when the build changes is made again
+/// when the plan does. The plan is the configuration once it is written, and the files it
+/// was written from may be gone. What a step reads of such a file is not touched, and a
+/// file the build makes is that target's.
+fn wait_for_the_plan_file(plan: &mut Plan, make: &super::makefile::MakeModel, repo: &OdkRepo) {
+    let place = |name: &str| crate::spec::normalize(&repo.dir.join(name));
+    let made: std::collections::HashSet<&str> = plan.prerequisites.iter().map(|a| a.target.as_str()).collect();
+    let configuration: std::collections::HashSet<std::path::PathBuf> = make
+        .files_read()
+        .iter()
+        .filter(|name| !made.contains(name.as_str()))
+        .map(|name| place(name))
+        .chain(repo.config_file_name().map(|name| place(&name)))
+        .collect();
+    let plan_file = crate::spec::plan_file_of(&repo.root);
+    let restate = |name: &mut String| {
+        if configuration.contains(&place(name)) {
+            name.clone_from(&plan_file);
+        }
+    };
+    let restate_all = |names: &mut Vec<String>| {
+        names.iter_mut().for_each(restate);
+        let mut seen = std::collections::HashSet::new();
+        names.retain(|name| *name != plan_file || seen.insert(name.clone()));
+    };
+    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
+        restate_all(&mut a.needs);
+        restate_all(&mut a.order_only);
+        a.input.iter_mut().for_each(restate);
+        for b in &mut a.branches {
+            restate_all(&mut b.needs);
+            restate_all(&mut b.order_only);
+            b.input.iter_mut().for_each(restate);
+        }
     }
 }
 
@@ -4400,13 +4466,19 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// A repo that says none of these has neither, and its outputs follow owlmake's own
 /// conventions. So has one that launches a program of its own (`java -jar ../robot.jar`) and
 /// does not say which release it is: an image named beside it does not provide that program.
+///
+/// The build of another directory, which a recipe starts, runs where the repository's own
+/// does and follows what that one does ([`OdkRepo::releases_of_its_repository`]).
 fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
+    if let Some(releases) = repo.releases_of_its_repository() {
+        return releases;
+    }
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     // Whether it has the variable is all that is asked: what a repository adds to it may be
     // for a command to say when the recipe runs.
     if make.default_of_assigned("ANNOTATE_ONTOLOGY_VERSION").trim().is_empty() {
-        if let Some(installed) = ci_robot_version(&repo.root) {
+        if let Some(installed) = ci_robot_version(super::checkout_root(&repo.root)) {
             return (None, Some(installed));
         }
         if !matches!(var("ROBOT").split_whitespace().next(), None | Some("robot")) {
@@ -4418,7 +4490,7 @@ fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Opti
     let odk = match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        _ => super::generated_by(&repo.dir).or_else(|| odk_image_version(&repo.root, &repo.dir)),
+        _ => super::generated_by(&repo.dir).or_else(|| odk_image_version(super::checkout_root(&repo.root), &repo.dir)),
     };
     (odk, odk.map(odk_robot_version))
 }
@@ -6215,9 +6287,10 @@ fn dosdp_pipelines(
 }
 
 /// What the rule that writes a pattern module lists besides the tables of its
-/// data directory and the templates: the plan names those already, a table and
+/// data directory and their templates: the plan names those already, a table and
 /// a template to each module. What is left is what else a module is made from —
-/// in the standard build, the preprocessed edit file.
+/// in the standard build, the preprocessed edit file, and in that of ODK 1.7 every
+/// template there is, whether or not a table fills it in.
 fn module_needs(
     make: &super::makefile::MakeModel,
     rule: &super::makefile::Rule,
@@ -6229,7 +6302,11 @@ fn module_needs(
     for pre in &rule.prereqs {
         for tok in make.expand(pre).split_whitespace() {
             let table = tok.starts_with(data_dir) && tok.ends_with(".tsv");
-            if table || tok.starts_with(&templates) || needs.iter().any(|n| n == tok) {
+            let every_template = || {
+                crate::plan::listing::marks(tok).iter().any(|mark| mark.each.pattern.starts_with(&templates))
+            };
+            let template = tok.starts_with(&templates) && !every_template();
+            if table || template || needs.iter().any(|n| crate::plan::listing::same_prerequisite(n, tok)) {
                 continue;
             }
             needs.push(tok.to_string());
@@ -8715,7 +8792,7 @@ pub(super) fn expanded_prereqs_opt(
     match crate::plan::listing::prerequisites(&named, target) {
         Ok(named) => named,
         // A target no plan keeps has its prerequisites stated by none.
-        Err(_) if repo.make.is_left_out(target) => named,
+        Err(_) if repo.make.is_a_plugin(target) => named,
         Err(e) => {
             repo.make.refuse(e.to_string());
             named

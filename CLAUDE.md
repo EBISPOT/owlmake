@@ -412,6 +412,16 @@ therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKEOVERRIDES` and
 An option the configuration gives every run itself (`MAKEFLAGS += -k`) is
 declared (`run_options`), and one owlmake has not is refused by name.
 
+A make a recipe starts in another directory (`cd diffs && make all`, `$(MAKE) -C
+diffs all`) builds what that directory says. Where it has a Makefile of its own it is
+a build of its own, with a plan file of its own beside it (`diffs/owlmake.yaml`):
+`--regenerate` writes that one with the plan of the build that starts it, so neither
+needs its Makefile. The plan file at the root of a repository is that of its ontology
+directory alone. A directory with neither a Makefile nor a plan file refuses such a
+make, which is what make does, where a person may name a target of the repository
+from any folder of it. So is one refused at the root of a repository that has a
+Makefile there besides the one in `src/ontology`: no plan file states that build.
+
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
 is two. A target's steps are those of all its lines, so the plan says where a line
@@ -468,6 +478,10 @@ reason to refuse a build.
 `$(MAKEFILE_LIST)` is the files read so far, by name. A recipe may print the names or
 take their folder. One that opens a file of them fails its own target by name, since a
 build from the plan alone has none.
+
+A rule may wait for one of those files, or for the ODK yaml (`x.txt: Makefile`), to be
+carried out again when the build changes. The plan states its own file there
+(`needs: [owlmake.yaml]`), since the plan is the configuration once it is written.
 
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files
@@ -703,10 +717,13 @@ A recipe may read a file of the ODK's image where the image has it, and no machi
 builds with owlmake has that folder (`build::image`). The extended prefix map and the
 profile of the standard report are owlmake's own bytes, whichever release's folder the
 recipe names: the map is that of the release the build writes as. A plugin of ROBOT's is
-none: owlmake has the commands of ODK's plugins and loads no plugin, so a build that asks
-for the file of one, or for `all_robot_plugins`, is refused by its name. A rule that only
-waits for one is built without it. A jar the repository wrote a rule for is no plugin
-but a target of its build, in the folder of the plugins too.
+none: owlmake loads no plugin, and runs the commands of ODK's plugins, and of the others
+`om plugins` lists, itself. So `all_robot_plugins`, which a workflow runs ahead of a plugin's
+command, writes no jar: it says which plugins those are, the ones the repository names
+(`robot_plugins`) or keeps in its `plugins` folder among them, and it fails for one owlmake
+does not know. A build that asks for the file of a plugin is refused by its name, and a
+rule that only waits for plugins is built without them. A jar the repository wrote a rule
+for is no plugin but a target of its build, in the folder of the plugins too.
 
 Two scripts of a repository's are owlmake's too: the OBO stanza filter and the ID
 range check. A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path

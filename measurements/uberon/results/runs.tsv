@@ -1,0 +1,67 @@
+case	side	exit	seconds	peak_gb	binary	line
+base	odk	0	125	2.1		make BRI=false MIR=false PAT=false IMP=false COMP=true uberon-base.owl
+base	om	0	20	1.0	8cc9f8d41806	om make BRI=false MIR=false PAT=false IMP=false COMP=true uberon-base.owl
+qc	odk	0	1369	4.2		mkdir -p tmp reports mirror && make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GH_ACTION=true BRI=true MIR=false IMP=false test > TESTLOG.log
+qc	om	0	313	2.5	8cc9f8d41806	mkdir -p tmp reports mirror && om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GH_ACTION=true BRI=true MIR=false IMP=false test > TESTLOG.log
+subsets	odk	0	640	9.4		mkdir -p tmp reports mirror && make BRI=false MIR=false PAT=false IMP=false subsets/human-view.owl subsets/mouse-view.owl > TESTLOG.log
+subsets	om	0	116	1.9	8cc9f8d41806	mkdir -p tmp reports mirror && om make BRI=false MIR=false PAT=false IMP=false subsets/human-view.owl subsets/mouse-view.owl > TESTLOG.log
+allocate	odk	0	15	1.2		make allocate-definitive-ids
+allocate	om	0	7	0.3	8cc9f8d41806	om make allocate-definitive-ids
+plugins	odk	0	2	0.0		make all_robot_plugins
+plugins	om	0	2	0.0	8cc9f8d41806	om make all_robot_plugins
+release	odk	0	8343	12.5		make uberon DEPLOY_GH=false
+release	om	0	1567	3.5	8cc9f8d41806	om make uberon DEPLOY_GH=false
+refresh	odk	0	1540	4.1		mkdir -p tmp reports mirror && make refresh-imports
+refresh	om	0	273	3.6	8cc9f8d41806	mkdir -p tmp reports mirror && om make refresh-imports
+local	odk	2	425	1.5		mkdir -p tmp reports mirror && make MIR=true IMP=true all_local_imports
+local	om	2	96	0.8	8cc9f8d41806	mkdir -p tmp reports mirror && om make MIR=true IMP=true all_local_imports
+cur_edit	odk	0	356	3.4		mkdir -p tmp reports mirror && make BRI=false MIR=false PAT=false IMP=false COMP=true uberon-base.owl uberon-base.obo
+cur_edit	om	0	28	1.0	8cc9f8d41806	mkdir -p tmp reports mirror && om make BRI=false MIR=false PAT=false IMP=false COMP=true uberon-base.owl uberon-base.obo
+cur_bad	odk	2	381	3.0		mkdir -p tmp reports mirror && make IMP=false MIR=false PAT=false -k test_obsolete obocheck test_owlaxioms test_obo_serialisation roundtrip_obo reports/uberon-edit.obo-obo-report.tsv
+cur_bad	om	2	39	1.1	8cc9f8d41806	mkdir -p tmp reports mirror && om make IMP=false MIR=false PAT=false -k test_obsolete obocheck test_owlaxioms test_obo_serialisation roundtrip_obo reports/uberon-edit.obo-obo-report.tsv
+cur_imp	odk	0	569	6.2		mkdir -p tmp reports mirror && make refresh-merged
+cur_imp	om	0	272	3.6	8cc9f8d41806	mkdir -p tmp reports mirror && om make refresh-merged
+cur_map	odk	0	81	2.1		mkdir -p tmp reports mirror && make MIR=false IMP=false PAT=false BRI=true tmp/bridges
+cur_map	om	0	14	0.8	8cc9f8d41806	mkdir -p tmp reports mirror && om make MIR=false IMP=false PAT=false BRI=true tmp/bridges
+cur_taxa	odk	0	79	1.7		mkdir -p tmp reports mirror && make MIR=false IMP=false PAT=false tmp/tax-merges.tsv tmp/bridges
+cur_taxa	om	0	16	0.9	8cc9f8d41806	mkdir -p tmp reports mirror && om make MIR=false IMP=false PAT=false tmp/tax-merges.tsv tmp/bridges
+cur_tmpl	odk	0	77	2.5		mkdir -p tmp reports mirror && make IMP=false MIR=false PAT=false components/hra_skeleton.owl reports/uberon-edit-measured.csv
+cur_tmpl	om	0	22	0.8	8cc9f8d41806	mkdir -p tmp reports mirror && om make IMP=false MIR=false PAT=false components/hra_skeleton.owl reports/uberon-edit-measured.csv
+cur_pat2	odk	0	240	2.9		mkdir -p tmp reports mirror && make IMP=false MIR=false BRI=false ../patterns/definitions.owl uberon-base.owl
+cur_pat2	om	0	26	0.8	8cc9f8d41806	mkdir -p tmp reports mirror && om make IMP=false MIR=false BRI=false ../patterns/definitions.owl uberon-base.owl
+cur_pat	odk	2	315	2.2		mkdir -p tmp reports mirror && make IMP=false MIR=false BRI=false ../patterns/definitions.owl uberon-base.owl
+cur_pat	om	2	19	1.0	8cc9f8d41806	mkdir -p tmp reports mirror && om make IMP=false MIR=false BRI=false ../patterns/definitions.owl uberon-base.owl
+sw_comp	odk	2	164	1.8		mkdir -p tmp reports mirror && make COMP=false IMP=false MIR=false PAT=true uberon-base.owl
+sw_comp	om	2	16	1.0	8cc9f8d41806	mkdir -p tmp reports mirror && om make COMP=false IMP=false MIR=false PAT=true uberon-base.owl
+sw_comp2	odk	0	165	2.5		mkdir -p tmp reports mirror && make COMP=false IMP=false MIR=false PAT=false BRI=true tmp/bridges ../mappings/uberon.sssom.tsv tmp/uberon-edit.owl
+sw_comp2	om	0	24	1.0	8cc9f8d41806	mkdir -p tmp reports mirror && om make COMP=false IMP=false MIR=false PAT=false BRI=true tmp/bridges ../mappings/uberon.sssom.tsv tmp/uberon-edit.owl
+sw_bri	odk	0	786	3.4		mkdir -p tmp reports mirror && make BRI=false MIR=true IMP=false PAT=false components/mappings.owl uberon-base.obo
+sw_bri	om	0	34	0.9	8cc9f8d41806	mkdir -p tmp reports mirror && om make BRI=false MIR=true IMP=false PAT=false components/mappings.owl uberon-base.obo
+sw_pat	odk	2	169	1.9		mkdir -p tmp reports mirror && make PAT=true MIR=false IMP=false BRI=false COMP=false uberon-base.json
+sw_pat	om	2	15	0.6	8cc9f8d41806	mkdir -p tmp reports mirror && om make PAT=true MIR=false IMP=false BRI=false COMP=false uberon-base.json
+own_text	odk	2	582	6.3		make -k IMP=false MIR=false PAT=false uberon-names.txt uberon-basic-names.txt uberon-xf.obo uberon-noext.obo reports/uberon-orphans reports/uberon-basic-cycles reports/uberon-basic-xp-check reports/uberon-obscheck.txt reports/uberon-basic.obo-gocheck reports/uberon-basic.obo-iconv reports/uberon.obo-OWL-check uberon.json.gz reports/uberon-orcids.csv reports/uberon-edit-orcids.csv reports/uberon-object-properties.csv reports/uberon-class-count-by-prefix.csv reports/life-cycle-xrefs.txt tmp/uberon-taxon-constraints.obo tmp/uberon-taxon-constraints.owl select_uberon_two_constraints
+own_text	om	2	172	1.7	8cc9f8d41806	om make -k IMP=false MIR=false PAT=false uberon-names.txt uberon-basic-names.txt uberon-xf.obo uberon-noext.obo reports/uberon-orphans reports/uberon-basic-cycles reports/uberon-basic-xp-check reports/uberon-obscheck.txt reports/uberon-basic.obo-gocheck reports/uberon-basic.obo-iconv reports/uberon.obo-OWL-check uberon.json.gz reports/uberon-orcids.csv reports/uberon-edit-orcids.csv reports/uberon-object-properties.csv reports/uberon-class-count-by-prefix.csv reports/life-cycle-xrefs.txt tmp/uberon-taxon-constraints.obo tmp/uberon-taxon-constraints.owl select_uberon_two_constraints
+own_parents	odk	2	1721	6.4		make -k IMP=false MIR=false PAT=false reports/uberon-part-of-parents.tsv reports/uberon-has-part-parents.tsv reports/uberon-dev-parents.tsv reports/uberon-tax-parents.tsv reports/uberon-stage-parents.tsv reports/uberon-function-parents.tsv reports/stages reports/parts
+own_parents	om	2	237	1.8	8cc9f8d41806	om make -k IMP=false MIR=false PAT=false reports/uberon-part-of-parents.tsv reports/uberon-has-part-parents.tsv reports/uberon-dev-parents.tsv reports/uberon-tax-parents.tsv reports/uberon-stage-parents.tsv reports/uberon-function-parents.tsv reports/stages reports/parts
+own_views	odk	0	830	6.3		make -k IMP=false MIR=false PAT=false uberon-partview.owl uberon-exprview.owl templates markdown
+own_views	om	2	115	1.6	8cc9f8d41806	om make -k IMP=false MIR=false PAT=false uberon-partview.owl uberon-exprview.owl templates markdown
+own_edit	odk	0	730	3.3		make IMP=false MIR=false PAT=false normalise_robot && make IMP=false MIR=false PAT=false remove_uberon_two_constraints && make IMP=false MIR=false PAT=false normalize && make IMP=false MIR=false PAT=false recreate-components
+own_edit	om	0	49	1.0	8cc9f8d41806	om make IMP=false MIR=false PAT=false normalise_robot && om make IMP=false MIR=false PAT=false remove_uberon_two_constraints && om make IMP=false MIR=false PAT=false normalize && om make IMP=false MIR=false PAT=false recreate-components
+own_diff	odk	2	237	2.8		make -k IMP=false MIR=false PAT=false reports/robot_main_diff.md reports/robot_release_diff.md cl_mondo_merged.owl docs/releases.md
+own_diff	om	2	21	0.8	8cc9f8d41806	om make -k IMP=false MIR=false PAT=false reports/robot_main_diff.md reports/robot_release_diff.md cl_mondo_merged.owl docs/releases.md
+own_qc	odk	2	1633	12.5		make -k IMP=false MIR=false PAT=false uberon-qc
+own_qc	om	2	1592	3.5	8cc9f8d41806	om make -k IMP=false MIR=false PAT=false uberon-qc
+own_clean	odk	0	2	0.0		make IMP=false MIR=false PAT=false clean
+own_clean	om	0	2	0.1	8cc9f8d41806	om make IMP=false MIR=false PAT=false clean
+own_subsets	odk	2	1017	12.4		make -k IMP=false MIR=false PAT=false subsets/musculoskeletal-full.obo subsets/vertebrate-head.obo subsets/life-stages-mammal.owl subsets/immaterial.obo subsets/zebrafish-view.owl subsets/drosophila-view.owl
+own_subsets	om	2	334	1.6	8cc9f8d41806	om make -k IMP=false MIR=false PAT=false subsets/musculoskeletal-full.obo subsets/vertebrate-head.obo subsets/life-stages-mammal.owl subsets/immaterial.obo subsets/zebrafish-view.owl subsets/drosophila-view.owl
+own_composite	odk	2	939	12.5		make -k IMP=false MIR=false PAT=false composite-drosophila.owl composite-worm.obo nh-metazoan.obo
+own_composite	om	2	631	2.6	8cc9f8d41806	om make -k IMP=false MIR=false PAT=false composite-drosophila.owl composite-worm.obo nh-metazoan.obo
+u1	odk	0	74	1.6		mkdir -p tmp reports mirror && make MIR=false IMP=false PAT=false BRI=true tmp/bridges components/mappings.owl tmp/xao-ls-bridged.owl
+u1	om	0	27	0.9	45fe429a4d38	mkdir -p tmp reports mirror && om make MIR=false IMP=false PAT=false BRI=true tmp/bridges components/mappings.owl tmp/xao-ls-bridged.owl
+u2	odk	0	39	1.2		mkdir -p tmp reports mirror && make MIR=true IMP=false PAT=false BRI=true refresh-mappings
+u2	om	0	12	0.7	45fe429a4d38	mkdir -p tmp reports mirror && om make MIR=true IMP=false PAT=false BRI=true refresh-mappings
+c1	odk	0	23	1.6		mkdir -p tmp reports mirror && make MIR=false IMP=false PAT=false ../mappings/cl.sssom.tsv components/mappings.owl
+c1	om	0	8	0.4	45fe429a4d38	mkdir -p tmp reports mirror && om make MIR=false IMP=false PAT=false ../mappings/cl.sssom.tsv components/mappings.owl
+c2	odk	0	33	1.6		mkdir -p tmp reports mirror && make MIR=true IMP=false PAT=false ../mappings/zfa.sssom.tsv ../mappings/fbbt.sssom.tsv
+c2	om	0	12	0.5	45fe429a4d38	mkdir -p tmp reports mirror && om make MIR=true IMP=false PAT=false ../mappings/zfa.sssom.tsv ../mappings/fbbt.sssom.tsv

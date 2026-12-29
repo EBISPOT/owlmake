@@ -1996,6 +1996,53 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
     }
 }
 
+/// `inference-diff` reports what a change to logical definitions does below the classes
+/// they define: which classes an equivalence only one version has names, those an
+/// annotation alone tells apart among them, and what each reasoner no longer infers below
+/// one or newly does. A class is named by the label the ontology itself gives it, one of
+/// its imports by none, and the classes stand as a hash set holds them. The ontology goes
+/// on through the chain. Recorded by `scripts/gen_inference_diff_fixture.sh`.
+#[test]
+fn a_change_of_definitions_is_reported_as_uberons_plugin_reports_it() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inference-diff");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let diff = |head: &str, base: &str, report: &std::path::Path, rest: &[&std::ffi::OsStr]| {
+        let run = bin()
+            .args(["uberon:inference-diff", "--input", head, "--base-file", base])
+            .args(["--catalog", "catalog-v001.xml", "--base-catalog", "catalog-v001.xml", "-d"])
+            .arg(report)
+            .args(rest)
+            .current_dir(&fixtures)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{head} {base} {rest:?}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(report).unwrap()
+    };
+    let cases: [(&str, &str, &str, &[&str]); 11] = [
+        ("all", "head.ofn", "base.ofn", &[]),
+        ("uberon", "head.ofn", "base.ofn", &["--base-iri", "http://purl.obolibrary.org/obo/UBERON_"]),
+        ("curies", "head.ofn", "base.ofn", &["--base-iri", "CL:", "--base-iri", "UBERON:1"]),
+        ("back", "base.ofn", "head.ofn", &[]),
+        ("none", "head.ofn", "head.ofn", &[]),
+        ("whelk", "head.ofn", "base.ofn", &["--reasoner", "whelk"]),
+        ("hermit", "head.ofn", "base.ofn", &["-r", "HermiT"]),
+        ("structural", "head.ofn", "base.ofn", &["-r", "structural"]),
+        ("unsatisfiable", "unsatisfiable.ofn", "satisfiable.ofn", &[]),
+        ("satisfiable", "satisfiable.ofn", "unsatisfiable.ofn", &[]),
+        ("unsatisfiable-hermit", "unsatisfiable.ofn", "satisfiable.ofn", &["-r", "hermit"]),
+    ];
+    for (name, head, base, options) in cases {
+        let options: Vec<&std::ffi::OsStr> = options.iter().map(std::ffi::OsStr::new).collect();
+        let report = diff(head, base, &tmp(&format!("inference-diff-{name}.md")), &options);
+        assert_eq!(report, recorded(&format!("{name}.robot.md")), "{name}");
+    }
+    let (report, out) = (tmp("inference-diff-chained.md"), tmp("inference-diff-chained.ofn"));
+    let then = "annotate --annotation rdfs:comment later -o".split(' ').map(std::ffi::OsStr::new);
+    let then: Vec<&std::ffi::OsStr> = then.chain([out.as_os_str()]).collect();
+    assert_eq!(diff("head.ofn", "base.ofn", &report, &then), recorded("chained.robot.md"));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded("chained.robot.ofn"));
+}
+
 /// The comment over a merged class, and beside its id in OBO, names the label its set
 /// of assertions holds first under its new name. One it had stands before one the
 /// merge gave it, and those an import gives are the import's to order, until a `merge`
@@ -9712,6 +9759,8 @@ fn diff_names_each_document_by_the_path_it_was_given() {
     for (plan, at) in [("", root.to_str().unwrap()), ("emulate_odk_version: 1.6.1\n", "/work")] {
         if !plan.is_empty() {
             std::fs::write(root.join("owlmake.yaml"), plan).unwrap();
+            // That of a build a recipe starts there.
+            std::fs::write(ontology.join("sub dir/owlmake.yaml"), plan).unwrap();
         }
         for (file, named) in cases {
             assert_eq!(named_as(file, "markdown"), format!("- Loaded from: `file:{at}{named}`"), "{file}");

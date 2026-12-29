@@ -8,7 +8,7 @@
 pub use crate::plan::step::*;
 use crate::build::recipe::FileOp;
 use crate::cmd::Switch;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const SUBCOMMANDS: &[&str] = &[
     "merge", "reason", "relax", "reduce", "materialize", "remove", "filter", "annotate", "convert",
@@ -2596,6 +2596,47 @@ pub(crate) fn makes_in(line: &str) -> Vec<String> {
     makes.map(|(_, args)| args.join(" ")).collect()
 }
 
+/// The directory a make's own words have it run in, where they name one: `sub`, for
+/// `make -C sub all`.
+pub(crate) fn folder_named(words: &[String]) -> Option<PathBuf> {
+    let mut words = words.iter();
+    let mut at: Option<PathBuf> = None;
+    while let Some(word) = words.next() {
+        let named = match word.strip_prefix("--directory=").or_else(|| word.strip_prefix("-C")) {
+            Some("") => words.next().map(String::as_str),
+            None if word == "--directory" => words.next().map(String::as_str),
+            named => named,
+        };
+        let Some(named) = named else { continue };
+        at = Some(at.unwrap_or_default().join(named_folder(named)?));
+    }
+    at
+}
+
+/// `word`, which names a directory, where it is its name and nothing the shell or a run
+/// has yet to put in.
+fn named_folder(word: &str) -> Option<&str> {
+    let word = word.trim_end_matches(')');
+    (!word.is_empty() && word != "-" && !word.contains(['$', '`', '{', '*', '?', '~'])).then_some(word)
+}
+
+/// The directories, each from the one a shell runs `line` in, that the makes it starts run
+/// in, where the line names another: `sub`, for `cd sub && make all`.
+pub(crate) fn folders_of_makes(line: &str) -> Vec<PathBuf> {
+    let mut at = Some(PathBuf::new());
+    let mut out = Vec::new();
+    for (program, words) in programs_of(line) {
+        if program == "cd" {
+            let to = words.iter().find(|word| !word.starts_with('-') || *word == "-");
+            at = to.and_then(|to| Some(at.take()?.join(named_folder(to)?)));
+        } else if is_make(&program) {
+            let named = folder_named(&words).unwrap_or_default();
+            out.extend(at.as_ref().map(|at| at.join(named)).filter(|folder| !folder.as_os_str().is_empty()));
+        }
+    }
+    out
+}
+
 /// The programs a command line runs, each by the word that names it, with the words
 /// it is given: past the reserved words and the assignments ahead of it, and not
 /// those of a substitution, which stands in a word.
@@ -5176,7 +5217,7 @@ mod requires_tests {
         assert_eq!(refused("wget -r -np http://x/dir/"), ("wget".to_string(), vec!["-r".to_string(), "-np".to_string()]));
         assert_eq!(
             refused("curl -T x.owl http://x/upload | tee log.txt"),
-            ("curl".to_string(), vec!["-T".to_string(), "x.owl".to_string()])
+            ("curl".to_string(), vec!["-T".to_string()])
         );
         assert_eq!(
             refused("wget ftp://ftp.example.org/pub/ -O index.html"),
