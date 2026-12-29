@@ -20597,3 +20597,23 @@ fn babelon_is_given_its_own_subcommands() {
     let merged = run(&["merge", table, table], &tmp("babelon.tsv"));
     assert!(merged.starts_with("source_language\t") && merged.contains("\tKrankheit\t"), "{merged}");
 }
+
+/// An `owl:Axiom` node that annotates its statement with nothing says no more than the
+/// statement, so beside one that annotates it there is no axiom without annotations. An
+/// update that takes the one annotation of a node away leaves such a node.
+#[test]
+fn a_node_with_no_annotation_is_no_axiom_beside_an_annotated_one() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bare-axiom-nodes");
+    let runs: [(&[&str], &str); 3] = [
+        (&["convert", "-i", "nodes.ttl"], "nodes.ttl.ofn"),
+        (&["convert", "-i", "nodes.owl"], "nodes.owl.ofn"),
+        (&["query", "-i", "edit.obo", "--update", "unflag.ru"], "unflagged.obo"),
+    ];
+    for (args, recorded) in runs {
+        let to = tmp(recorded);
+        let out = bin().args(args).arg("-o").arg(&to).current_dir(&fixture).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(&to), read(&fixture.join(recorded)), "{recorded}");
+    }
+}
