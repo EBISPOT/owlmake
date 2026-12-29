@@ -263,6 +263,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             fields.remove("exported");
             fields.remove("shell");
             fields.remove("transient_targets");
+            fields.remove("captures");
+            fields.insert("captures".to_string(), serde_json::to_value(lines_alone::of_assignments(plan, make))?);
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
             fields.insert("pattern targets".to_string(), serde_json::to_value(patterns)?);
         }
@@ -426,6 +428,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 crate::plan::ExportCase::between(of, plan.surroundings(), plan_of(i).surroundings())
             })
             .collect();
+        // And the lines alone that a run reads.
+        let starts: Vec<(Vec<crate::plan::Given>, &[(String, crate::plan::step::Capture)])> = (0..combinations)
+            .filter(|i| of_these(*i, &told_apart.start))
+            .map(|i| (crate::plan::Given::of(&of_cases(i, &told_apart.start)), readings[i].captures.as_slice()))
+            .collect();
+        let captures = lines_alone::by_case(&starts);
         if !exports.is_empty() && plan.exported_cases.iter().any(|e| e.of.switches().is_some()) {
             held.extend(export_depends.iter().copied());
         }
@@ -491,6 +499,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         plan.default_target_cases.extend(goals);
         deciding.extend(stop_depends.iter().map(|p| names[*p].clone()));
         plan.stops = stops;
+        deciding.extend(told_apart.start.iter().map(|p| names[*p].clone()));
+        plan.captures = captures;
         readings.iter().for_each(|reading| remove_also(plan, &reading.transient));
         for (target, of_target) in branches {
             for b in &of_target {
@@ -673,6 +683,8 @@ struct Reading {
     shell: crate::plan::RecipeShell,
     /// The files the build removes when it is done with them.
     transient: Vec<String>,
+    /// What it runs and says as it starts.
+    captures: Vec<(String, crate::plan::step::Capture)>,
     /// Each target as the plan file would write it, and what it writes of its switches.
     targets: std::collections::BTreeMap<Told, (String, String)>,
 }
@@ -694,13 +706,19 @@ impl Reading {
         let targets = Reading::targets(plan).map(|(name, a)| Ok((name, written(a)?))).collect::<Result<_>>()?;
         let (goal, exported) = (plan.default_targets.clone(), plan.exported.clone());
         let (shell, transient) = (plan.shell.clone(), plan.transient_targets.clone());
-        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, goal, exported, shell, transient, targets })
+        let captures = plan.captures.clone();
+        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, goal, exported, shell, transient, captures, targets })
     }
 
     /// Whether a plan says the same of the build as of the one of `other`.
     fn builds_as(&self, other: &Reading) -> bool {
         let of_all = |reading: &Reading| (reading.goal.clone(), reading.exported.clone(), reading.shell.clone(), reading.transient.clone());
-        self.rest == other.rest && self.targets == other.targets && of_all(self) == of_all(other)
+        self.rest == other.rest && self.targets == other.targets && of_all(self) == of_all(other) && self.starts_as(other)
+    }
+
+    /// Whether the build runs and says as it starts what it does in `other`.
+    fn starts_as(&self, other: &Reading) -> bool {
+        lines_alone::told(&self.captures) == lines_alone::told(&other.captures)
     }
 
     /// Whether the build removes the files it does in `other` ([`remove_alike`]).
@@ -728,6 +746,8 @@ struct ToldApart {
     rest: Vec<usize>,
     goal: Vec<usize>,
     exported: Vec<usize>,
+    /// What it runs and says as it starts.
+    start: Vec<usize>,
     targets: Vec<(Told, Vec<usize>)>,
     /// The variables assigned under some cases and left to the run under others.
     assigned: Vec<(String, Vec<usize>)>,
@@ -760,6 +780,7 @@ impl ToldApart {
             rest: depends(&|a, b| a.rest == b.rest && a.removes_as(b)),
             goal: depends(&|a, b| a.goal == b.goal),
             exported: depends(&|a, b| (&a.exported, &a.shell) == (&b.exported, &b.shell)),
+            start: depends(&|a, b| a.starts_as(b)),
             targets: among(readings.iter().flat_map(|r| r.targets.keys()).collect(), &depends, &|target, a, b| {
                 a.targets.get(target) == b.targets.get(target)
             }),
@@ -772,7 +793,8 @@ impl ToldApart {
     /// The parameters each thing that a plan states by case depends on.
     fn all(&self) -> impl Iterator<Item = &[usize]> {
         let targets = self.targets.iter().map(|(_, depends)| depends.as_slice());
-        targets.chain(self.assigned.iter().map(|(_, depends)| depends.as_slice())).chain([self.goal.as_slice(), self.exported.as_slice()])
+        let assigned = self.assigned.iter().map(|(_, depends)| depends.as_slice());
+        targets.chain(assigned).chain([self.goal.as_slice(), self.exported.as_slice(), self.start.as_slice()])
     }
 }
 
@@ -2394,7 +2416,10 @@ fn name_the_build_files(stated: &mut serde_json::Value) -> Result<()> {
             _ => {}
         }
     }
-    let captures = stated.get("captures").map(ToString::to_string).unwrap_or_default();
+    // A message prints the names.
+    let runs = |capture: &&serde_json::Value| capture.get("message").is_none();
+    let captures = stated.get("captures").and_then(serde_json::Value::as_array);
+    let captures: String = captures.into_iter().flatten().filter(runs).map(ToString::to_string).collect();
     anyhow::ensure!(
         !names_one(&captures),
         "a command the build configuration has run as it is read opens the files it is read from \

@@ -139,7 +139,12 @@ impl MakeModel {
             return String::new();
         }
         let before = (self.stops_with.take(), self.stopped.take());
+        let said = || self.messages.borrow().as_ref().map_or(0, Vec::len);
+        let said_before = said();
         let (then, other) = (then(), other());
+        if said() > said_before {
+            self.refuse(format!("which message `{call}` prints is known only when the build runs"));
+        }
         let (recipe_stops, line_stops) = (self.stops_with.replace(before.0), self.stopped.replace(before.1));
         if line_stops.is_some() {
             self.refuse(format!("whether `{call}` stops the build with its `$(error …)`, which is known only when the build runs"));
@@ -297,6 +302,7 @@ impl MakeModel {
             prints_nothing: false,
             message: None,
             under: Default::default(),
+            given: Vec::new(),
         }
     }
 

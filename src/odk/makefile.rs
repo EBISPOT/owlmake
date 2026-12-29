@@ -609,6 +609,10 @@ pub struct MakeModel {
     stops_with: std::cell::RefCell<Option<String>>,
     /// Whether the lines of the configuration are being read.
     reads_its_lines: std::cell::Cell<bool>,
+    /// The messages a line that comes to a rule or to nothing prints (`$(info …)`), each with
+    /// its text expanded, while that line is expanded. Anywhere else a message is a function
+    /// owlmake has not.
+    messages: std::cell::RefCell<Option<Vec<Message>>>,
     /// What a line of it stops the build with (`$(error …)`): the text, with what stands
     /// for each parameter in it ([`MakeModel::stops`]).
     stopped: std::cell::RefCell<Option<String>>,
@@ -862,8 +866,8 @@ pub struct MakeModel {
     /// The variables the value of each reads where it is used, for those asked for
     /// ([`MakeModel::made_of`]).
     makings: std::cell::RefCell<std::collections::HashMap<String, std::collections::HashSet<String>>>,
-    /// What it says of the targets a configuration keeps for managing itself.
-    managing: managed::Managing,
+    /// The file being read is one a generator wrote ([`managed`]).
+    reads_a_generated_file: bool,
     /// What the lines that give a target a default say of a variable that has a value.
     own_defaults: own_defaults::OwnDefaults,
     /// The parameters the configuration read, by name, with where each landed
@@ -1963,9 +1967,9 @@ impl MakeModel {
                 // The target list is expanded here, as it rarely depends on
                 // automatic variables, and before the recipe is collected: a
                 // conditional among its lines may read the goal this rule names.
-                let kept_for_managing =
-                    !targets_s.is_empty() && targets_s.split_whitespace().all(|target| self.is_for_managing(target));
-                let targets: Vec<String> = match kept_for_managing {
+                let installs_plugins =
+                    !targets_s.is_empty() && targets_s.split_whitespace().all(|target| self.installs_a_plugin(target));
+                let targets: Vec<String> = match installs_plugins {
                     true => Vec::new(),
                     false => self
                         .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
@@ -1989,12 +1993,12 @@ impl MakeModel {
                         break;
                     }
                 }
-                // A rule only for targets the configuration keeps for managing
-                // itself is read no further, so nothing it names is read.
-                if kept_for_managing {
-                    self.set_aside(&targets_s, recipe);
+                // A rule that installs plugins is read no further, so nothing it names
+                // is read.
+                if installs_plugins {
                     continue;
                 }
+                let mut recipe = self.as_a_plan_has_it(&targets_s, recipe);
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
                 let left_to_a_run = match double_colon {
@@ -2017,6 +2021,10 @@ impl MakeModel {
                 });
                 // A colon would be that of a static pattern rule, whose target pattern has a
                 // `%`: no build reads the line as anything else.
+                let targets = match pattern {
+                    Some(_) => targets,
+                    None => self.of_one_kind(targets, &line),
+                };
                 if let Some(word) = Some(&needs).filter(|_| pattern.is_none()).and_then(|needs| word_with_a_colon(needs)) {
                     self.refuse(format!(
                         "`{word}` among what `{targets_s}` needs, in the line `{}`: what stands before a colon there is \
@@ -2050,7 +2058,6 @@ impl MakeModel {
                     double_colon,
                     ..Rule::default()
                 };
-                self.take_for_its_own(&rule);
                 match pattern {
                     Some(pattern) => rule.for_each_target(&pattern, self.expands_again).into_iter().for_each(|rule| self.add_rule(rule)),
                     None => self.add_rule(rule),
@@ -2085,19 +2092,19 @@ impl MakeModel {
             None => (line, None),
         };
         let why = || super::gate::Structural::line_of_a_rule(line);
-        let unknown = self.unknown_functions.borrow().clone();
-        let (head, messages) = without_messages(head);
-        messages.into_iter().for_each(|message| self.say(message));
-        let read = self.read_as(true, || self.expand_inner(&head, &Autos::default(), 0));
-        // One inside another function is said by nothing.
-        let is_a_message = |name: &String| matches!(name.as_str(), "info" | "warning") && !unknown.contains(name);
-        self.unknown_functions.borrow_mut().retain(|name| !is_a_message(name));
+        let refused = self.uncarried.borrow().clone();
+        self.messages.replace(Some(Vec::new()));
+        let read = self.read_as(true, || self.expand_inner(head, &Autos::default(), 0));
+        let messages = self.messages.take().unwrap_or_default();
+        if !messages.is_empty() {
+            self.say(messages, line, &refused);
+        }
         if self.stopped.borrow().is_some() {
             return None;
         }
-        let is_whole = !leaves_a_reference_open(&head);
+        let is_whole = !leaves_a_reference_open(head);
         let said = match may_say_something(&read) {
-            _ if !is_whole => head,
+            _ if !is_whole => head.to_string(),
             true => self.under_the_release(self.settle(&read, &why)),
             false => String::new(),
         };
@@ -2125,6 +2132,25 @@ impl MakeModel {
         }
         // The names stand as they are read, and a recipe is read when it runs.
         Some([&names.replace('$', "$$"), its_own.unwrap_or_default(), recipe.unwrap_or_default()].concat())
+    }
+
+    /// `targets`, those of the rule `line`, as one kind of rule has them: names with a `%`, or
+    /// names without. A line whose first name has one and another has none is no rule. Where
+    /// the first has none, a name with one is that of no file any rule makes.
+    fn of_one_kind(&self, targets: Vec<String>, line: &str) -> Vec<String> {
+        let patterns = targets.iter().filter(|target| is_pattern(target)).count();
+        if patterns == 0 || patterns == targets.len() {
+            return targets;
+        }
+        if is_pattern(&targets[0]) {
+            self.refuse(format!(
+                "the line `{}`, whose targets are a pattern and a name that is none: a rule is for the one or for the other",
+                line.trim()
+            ));
+            return targets;
+        }
+        status!("make: warning: `{}` is a rule for its names without a `%` alone", line.trim());
+        targets.into_iter().filter(|target| !is_pattern(target)).collect()
     }
 
     /// Take the default goal from a rule for `targets`, where nothing names one yet: the
@@ -4412,7 +4438,8 @@ impl MakeModel {
         // Detect a function call on the RAW text — do *not* pre-expand, because
         // `foreach` binds a loop variable that its body references.
         if let Some((name, args)) = inner.split_once(char::is_whitespace) {
-            if is_make_function(name) {
+            let is_a_message = matches!(name, "info" | "warning") && self.messages.borrow().is_some();
+            if is_a_message || is_make_function(name) {
                 return self.eval_function(name, args, open, autos, depth);
             }
             if looks_like_function_call(name) {
@@ -5508,6 +5535,13 @@ impl MakeModel {
             return held;
         }
         let call = format!("{name} {}", args.trim());
+        // Called only while a line that may print is read.
+        if matches!(name, "info" | "warning") {
+            let text = expanded[0].clone();
+            let message = if name == "info" { Message::Info(text) } else { Message::Warning(text) };
+            self.messages.borrow_mut().as_mut().into_iter().for_each(|messages| messages.push(message.clone()));
+            return String::new();
+        }
         if name == "error" {
             return self.stop(&expanded[0], autos);
         }
@@ -6627,42 +6661,6 @@ fn names_a_rule(line: &str, raw: &str) -> bool {
     rule_colon(line).is_some_and(|colon| unquoted_semicolon(raw).is_none_or(|at| colon < at))
 }
 
-/// `text` without each `$(info …)` and `$(warning …)` it calls itself, which print a message
-/// and give nothing, and those messages in their order. One that no bracket closes stays
-/// ([`leaves_a_reference_open`]).
-fn without_messages(text: &str) -> (String, Vec<Message>) {
-    let mut out = String::with_capacity(text.len());
-    let mut messages = Vec::new();
-    let mut at = 0;
-    while let Some(c) = text[at..].chars().next() {
-        let rest = &text[at + c.len_utf8()..];
-        let calls = |name: &str| c == '$' && rest.starts_with(['(', '{']) && rest[1..].starts_with(&format!("{name} "));
-        let is_a_message = calls("info") || calls("warning");
-        let end = if is_a_message { read_balanced(text, at + 1).1 } else { at + c.len_utf8() };
-        if !is_a_message || leaves_a_reference_open(&text[at..end]) {
-            out.push_str(&text[at..end]);
-        } else {
-            let said = read_balanced(text, at + 1).0;
-            let said = said.split_once(' ').map_or("", |(_, said)| said.trim_start_matches([' ', '\t'])).to_string();
-            messages.push(if calls("info") { Message::Info(said) } else { Message::Warning(said) });
-        }
-        at = end;
-    }
-    (out, messages)
-}
-
-/// Whether a command is run to make `text`, which an expansion gave.
-fn has_a_command_run(text: &str) -> bool {
-    pieces(text).into_iter().any(|piece| match piece {
-        Piece::Text(_) => false,
-        Piece::Held(held) => match held.kind {
-            HeldKind::Expanded | HeldKind::Stripped => true,
-            HeldKind::Chosen => functions::texts_of(&held.command).iter().any(|text| has_a_command_run(text)),
-            _ => false,
-        },
-    })
-}
-
 /// Whether `text` opens a reference (`$(NAME`) that no bracket closes.
 fn leaves_a_reference_open(text: &str) -> bool {
     let mut at = 0;
@@ -6737,11 +6735,21 @@ fn static_pattern(needs: &str) -> Option<(String, String)> {
 }
 
 /// The first word of a list of prerequisites with a colon that is no part of its name: one
-/// with no backslash before it, in the text of the word itself and in no reference.
+/// with no backslash before it, in the text of the word itself. The line is read for its
+/// colons before a second expansion reads the references it leaves (`$(NAME:a=b)`), so one
+/// in those counts, and one in a reference of the plan's own (`{param:NAME}`) does not.
 fn word_with_a_colon(needs: &str) -> Option<&str> {
     let plain = |word: &&str| !word.contains([HELD_OPEN, '{']) && !crate::plan::listing::holds_stand_in(word);
     let has_one = |word: &&str| rule_colon(word).is_some() || word.contains(":=");
-    prerequisite_words(needs).into_iter().filter(plain).find(has_one)
+    let expanded_again = |word: &&str| {
+        let mut opens = word.match_indices(['$', ':']).map(|(at, _)| at).filter(|at| !is_escaped(word, *at));
+        let refers = |at: &usize| word[*at..].starts_with("$(") || word[*at..].starts_with("${");
+        opens.find(refers).is_some_and(|_| opens.any(|at| word[at..].starts_with(':')))
+    };
+    let of_the_plan = |word: &&str| word.match_indices('{').any(|(at, _)| !word[..at].ends_with('$'));
+    prerequisite_words(needs)
+        .into_iter()
+        .find(|word| (plain(word) && has_one(word)) || (expanded_again(word) && !word.contains(HELD_OPEN) && !of_the_plan(word)))
 }
 
 /// The pattern every name fits.
@@ -8028,13 +8036,27 @@ impl MakeModel {
         }
     }
 
-    /// Have a build say `message`, which a line of the configuration prints, as it starts,
-    /// where a command is run to make its text. Any other message is no part of a build.
-    fn say(&self, message: Message) {
-        let read = self.expand_inner(message.text(), &Autos::default(), 0);
-        if !has_a_command_run(&read) {
+    /// Have a build say `messages`, those the line `line` of the configuration prints, each
+    /// with its text expanded, as it starts.
+    ///
+    /// A message makes no file, so one that no plan can state (`$(info $(MAKEFLAGS))`) costs
+    /// the build nothing but itself: what was refused of it, beside `refused`, is said while
+    /// the plan is written and refuses none.
+    fn say(&self, messages: Vec<Message>, line: &str, refused: &std::collections::BTreeSet<String>) {
+        messages.iter().for_each(|message| {
+            self.written(message.text(), &mut Captures::default(), Some(""));
+        });
+        let why: Vec<String> = self.uncarried.borrow().difference(refused).cloned().collect();
+        if !why.is_empty() {
+            self.uncarried.borrow_mut().retain(|reason| refused.contains(reason));
+            status!("make: warning: a build from the plan does not print what `{line}` says: {}", why.join("; "));
             return;
         }
+        messages.into_iter().for_each(|message| self.say_one(message));
+    }
+
+    fn say_one(&self, message: Message) {
+        let read = message.text().clone();
         let before = self.named.borrow().len();
         self.named_before.set(before);
         let text = self.name_held(COMMAND_ALONE, &read);
@@ -8076,7 +8098,12 @@ impl MakeModel {
     /// in the order of the lines.
     pub(super) fn captures_made(&self) -> Vec<MadeCapture> {
         let mut out: Vec<MadeCapture> = Vec::new();
-        for NamedCommand { name, at, command, strip, chooses, on_demand, expanded, prints_nothing, alone, message, .. } in self.named.borrow().iter() {
+        let made = self.named.borrow();
+        for NamedCommand { name, at, command, strip, chooses, on_demand, expanded, prints_nothing, alone, message, .. } in made.iter() {
+            if let Some(message) = message {
+                self.message_said(name, at, message.saying(command.clone()), &mut out);
+                continue;
+            }
             let mut capture = match chooses {
                 true => {
                     let h = Held { kind: HeldKind::Chosen, key: name.clone(), command: command.clone() };
@@ -8098,20 +8125,39 @@ impl MakeModel {
                         prints_nothing: false,
                         message: None,
                         under: Default::default(),
+                        given: Vec::new(),
                     }
                 }
             };
             capture.on_demand = *on_demand;
             capture.expanded = *expanded;
             capture.prints_nothing = *prints_nothing;
-            if let Some(message) = message {
-                let text = std::mem::take(&mut capture.command);
-                (capture.message, capture.requires) = (Some(message.saying(text)), Vec::new());
-            }
             capture.word = self.bare_named.borrow().contains(name);
             out.push(MadeCapture { name: name.clone(), at: at.clone(), alone: *alone, capture });
         }
         out
+    }
+
+    /// Add to `out` the capture `name`, which prints `message` where the line `at` stands. The
+    /// files a pattern of the message names are read as the build starts too: each listing is
+    /// a capture of its own ahead of it.
+    fn message_said(&self, name: &str, at: &(Vec<usize>, usize), message: Message, out: &mut Vec<MadeCapture>) {
+        let mut listed = Captures::default();
+        let text = self.written(message.text(), &mut listed, Some(""));
+        let made = |name: String, capture| MadeCapture { name, at: at.clone(), alone: true, capture };
+        let mut names: Vec<String> = Vec::new();
+        for capture in listed.commands {
+            let is_taken = |name: &String| {
+                out.iter().any(|there| there.name == *name) || self.named.borrow().iter().any(|there| there.name == *name)
+            };
+            let numbered = (2..).map(|n| format!("{COMMAND_ALONE}.{n}"));
+            let free = numbered.into_iter().find(|name| !is_taken(name)).unwrap_or_default();
+            out.push(made(free.clone(), capture));
+            names.push(free);
+        }
+        let own = |number: &str| number.parse::<usize>().ok().and_then(|n| names.get(n.checked_sub(1)?));
+        let text = crate::plan::step::bind_captures(&text, &|number| own(number).map(|name| crate::plan::step::capture_ref(name)));
+        out.push(made(name.to_string(), crate::plan::step::Capture::printing(message.saying(text))));
     }
 
     /// `command` as a plan writes it: each command it holds a reference to
@@ -8199,6 +8245,7 @@ impl MakeModel {
                             prints_nothing: false,
                             message: None,
                             under: Default::default(),
+                            given: Vec::new(),
                         }
                     }
                 };
@@ -8258,6 +8305,7 @@ impl MakeModel {
             prints_nothing: false,
             message: None,
             under: Default::default(),
+            given: Vec::new(),
         }
     }
 
@@ -8900,17 +8948,20 @@ mod tests {
         assert_eq!(m.expand("$(HEAPED)"), "OWLTOOLS_MEMORY=20G owltools");
     }
 
-    /// A rule only for targets a generated configuration keeps for managing
-    /// itself is read no further: the model holds no rule of theirs, and
-    /// nothing such a rule names is read.
+    /// A rule that installs plugins is read no further: the model holds no rule of
+    /// theirs, and nothing such a rule names is read. A jar any other rule makes is a
+    /// target. The generator's check of the file it wrote against its configuration is
+    /// what it says where nothing has changed, and a check of the repository's own is
+    /// read as it stands.
     #[test]
-    fn a_rule_for_self_management_targets_is_read_no_further() {
+    fn a_rule_for_plugins_is_read_no_further() {
         let rules = concat!(
             "HASH = abc\n",
-            "PLUGINS = tmp/plugins\n",
-            "config_check:\n\t@if [ x = \"$(HASH)\" ]; then echo ok; fi\n",
-            "all_robot_plugins: $(PLUGINS)/a.jar\n",
-            "$(PLUGINS)/%.jar:\n\t@mkdir -p $(PLUGINS)\n",
+            "ROBOT_PLUGINS_DIRECTORY = tmp/plugins\n",
+            "config_check:\n\t@if [ x = \"$(HASH)\" ]; then echo \"In step.\" ; else echo \"Out.\" ; fi\n",
+            "all_robot_plugins: $(ROBOT_PLUGINS_DIRECTORY)/a.jar\n",
+            "$(ROBOT_PLUGINS_DIRECTORY)/%.jar:\n\t@mkdir -p $(ROBOT_PLUGINS_DIRECTORY)\n",
+            "tools/x.jar:\n\ttouch $@\n",
             "all: config_check a.owl\n",
         );
         for by_the_generator in [true, false] {
@@ -8918,11 +8969,14 @@ mod tests {
             let opens = if by_the_generator { "ODK_VERSION_MAKEFILE = v1.6\n" } else { "" };
             m.ingest(&format!("{opens}{rules}")).unwrap();
             assert!(!m.rules.contains_key("all_robot_plugins"));
-            assert!(m.pattern_rules.is_empty(), "{:?}", m.pattern_rules);
+            assert_eq!(m.pattern_rules.is_empty(), by_the_generator, "{:?}", m.pattern_rules);
+            assert!(m.rules.contains_key("tools/x.jar") && !m.is_left_out("tools/x.jar"));
+            assert_eq!(m.is_left_out("tmp/plugins/a.jar"), by_the_generator);
             assert_eq!(m.rules["all"].prereqs, ["config_check", "a.owl"]);
             let named = |line: &str| m.rules.values().flat_map(|r| r.recipe.iter()).any(|l| l.contains(line));
-            assert!(!m.reads.borrow().contains("PLUGINS"));
-            assert_eq!((m.rules.contains_key("config_check"), named("HASH")), (!by_the_generator, !by_the_generator));
+            assert_eq!(m.reads.borrow().contains("ROBOT_PLUGINS_DIRECTORY"), !by_the_generator);
+            assert_eq!((named("HASH"), named("Out.")), (!by_the_generator, !by_the_generator));
+            assert!(named("@echo \"In step.\"") == by_the_generator && m.rules.contains_key("config_check"));
         }
     }
 
@@ -11094,13 +11148,8 @@ impl MakeModel {
     /// The variables the configuration exports, by name: the ones an `export`
     /// names, or every one with a name a shell can read where it exports them
     /// all, that it gives a value and does not `unexport`.
-    ///
-    /// One only the recipe of a target kept for managing the configuration
-    /// reads (`help: ; @echo "$$data"`) goes with that target, which no plan
-    /// holds.
     pub(super) fn exported_names(&self) -> std::collections::BTreeSet<&str> {
         let all = self.exports_all || self.rules.contains_key(".EXPORT_ALL_VARIABLES");
-        let recipes = || self.rules.values().chain(&self.pattern_rules).flat_map(|rule| &rule.recipe);
         self.vars
             .keys()
             .map(String::as_str)
@@ -11116,10 +11165,6 @@ impl MakeModel {
             // Whatever the configuration says of it, a process has the number of makes
             // it is under.
             .filter(|name| *name != crate::plan::MAKELEVEL)
-            .filter(|name| {
-                !self.managing.read.contains(*name)
-                    || recipes().any(|line| environment_references(line).iter().any(|read| read == name))
-            })
             .collect()
     }
 

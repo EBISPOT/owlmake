@@ -26,8 +26,7 @@ impl There<'_> {
     /// commands of a line alone are called.
     fn has(&self, command: &MadeCapture) -> bool {
         let unnamed = |capture: &Capture| {
-            let own = |name: &str| name.split('.').next() == Some(COMMAND_ALONE);
-            let text = |text: &str| Ok(bind_captures(text, &|name| own(name).then(String::new)));
+            let text = |text: &str| Ok(bind_captures(text, &|name| is_of_a_line(name).then(String::new)));
             capture.rewritten(&text).map(|capture| Capture { word: false, under: BTreeMap::new(), ..capture }).ok()
         };
         let same = |there: &MadeCapture| there.at == command.at && unnamed(&there.capture) == unnamed(&command.capture);
@@ -151,4 +150,70 @@ fn read_there<'a>(make: &MakeModel, half: &'a OtherHalf, all: &[MadeCapture]) ->
         }
     }
     There { half, differs: differs.collect(), made, changed }
+}
+
+/// Whether `name` is what a plan calls the command, or the message, of a line alone.
+fn is_of_a_line(name: &str) -> bool {
+    name.split('.').next() == Some(COMMAND_ALONE)
+}
+
+/// The commands `plan` has run once that no line alone has: the ones an immediate assignment
+/// of `make` made. A variable called as those of the lines are has all of them taken for such.
+pub(super) fn of_assignments<'a>(plan: &'a crate::plan::Plan, make: &MakeModel) -> Vec<&'a (String, Capture)> {
+    let shares_the_name = make.vars.contains_key(COMMAND_ALONE);
+    plan.captures.iter().filter(|(name, _)| shares_the_name || !is_of_a_line(name)).collect()
+}
+
+/// What each of `captures` runs or says, in their order, whatever those of the lines are
+/// called.
+pub(super) fn told(captures: &[(String, Capture)]) -> Vec<String> {
+    let mut told: Vec<String> = Vec::new();
+    for (n, (name, capture)) in captures.iter().enumerate() {
+        let referred = |to: &str| captures[..n].iter().position(|(name, _)| name == to).filter(|_| is_of_a_line(to));
+        let text = |text: &str| Ok(bind_captures(text, &|name| referred(name).map(|at| told[at].clone())));
+        let capture = capture.rewritten(&text).unwrap_or_else(|_| capture.clone());
+        let of_a_variable = (!is_of_a_line(name)).then_some(name);
+        told.push(serde_json::to_string(&(of_a_variable, capture)).unwrap_or_default());
+    }
+    told
+}
+
+/// The captures of a plan whose lines alone are told apart by the cases of parameters. Each
+/// of `starts` is what a build of one choice of cases has, the first being the plan's own.
+/// One that some of them have says under which.
+pub(super) fn by_case(starts: &[(Vec<crate::plan::Given>, &[(String, Capture)])]) -> Vec<(String, Capture)> {
+    struct Line {
+        name: String,
+        capture: Capture,
+        told: String,
+        /// The choices of cases it runs under, by their place among `starts`.
+        of: Vec<usize>,
+    }
+    let mut all: Vec<Line> = Vec::new();
+    for (choice, (_, captures)) in starts.iter().enumerate() {
+        let mut at = 0;
+        // What the plan calls each of them.
+        let mut names: BTreeMap<&str, String> = BTreeMap::new();
+        for ((name, capture), told) in captures.iter().zip(told(captures)) {
+            if let Some(known) = all[at..].iter().position(|line| line.told == told) {
+                at += known;
+                all[at].of.push(choice);
+            } else {
+                let taken = |name: &String| all.iter().any(|line| line.name == *name);
+                let numbered = (2..).map(|n| format!("{COMMAND_ALONE}.{n}"));
+                let free = std::iter::once(name.clone()).chain(std::iter::once(COMMAND_ALONE.to_string())).chain(numbered);
+                let called = free.into_iter().find(|name| !taken(name)).unwrap_or_else(|| name.clone());
+                let text = |text: &str| Ok(bind_captures(text, &|to| names.get(to).map(|name| capture_ref(name))));
+                let capture = capture.rewritten(&text).unwrap_or_else(|_| capture.clone());
+                all.insert(at, Line { name: called, capture, told, of: vec![choice] });
+            }
+            names.insert(name, all[at].name.clone());
+            at += 1;
+        }
+    }
+    let given = |line: &Line| match line.of.len() == starts.len() {
+        true => Vec::new(),
+        false => line.of.iter().map(|choice| starts[*choice].0.clone()).collect(),
+    };
+    all.into_iter().map(|line| (line.name.clone(), Capture { given: given(&line), ..line.capture })).collect()
 }

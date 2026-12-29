@@ -10511,6 +10511,7 @@ mod capture_tests {
             prints_nothing: false,
             message: None,
             under: Default::default(),
+            given: Vec::new(),
         }
     }
 

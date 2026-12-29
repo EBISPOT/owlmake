@@ -170,19 +170,62 @@ fn builtin_rules_resolve_to_what_odk_1_7_generates() {
     built_in_rules_are_what_was_generated(&["odk-1.7"], "oracle-1.7");
 }
 
-/// Planning a generated Makefile says nothing of the targets it keeps for
-/// managing itself: no plan holds them, so a default goal that names one names
-/// nothing the build makes.
+/// Planning a generated Makefile says nothing of the targets that install plugins:
+/// no plan holds them, so a default goal that names one names nothing the build makes.
 #[test]
-fn planning_a_generated_makefile_says_nothing_of_its_self_management_targets() {
+fn planning_a_generated_makefile_says_nothing_of_its_plugins() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/minimal");
     let root = repository_for(&fixture, "quiet");
     let (out, said) = om_in(&root, &["make", "--plan-only"]);
     assert!(out.status.success(), "{said}");
-    for name in ["odkversion", "config_check", "all_robot_plugins"] {
-        assert!(!said.contains(&format!("`{name}`")), "planning mentions `{name}`:\n{said}");
-    }
+    assert!(!said.contains("`all_robot_plugins`"), "planning mentions them:\n{said}");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The targets a build says something of itself under, from the file alone, against GNU
+/// Make with the generated Makefile: `help` has the text of each configuration to the byte,
+/// and `config_check` the answer for a configuration nothing has changed. `odkversion` opens
+/// with the same line, and goes on with the version of owlmake, which each tool is.
+/// `update_repo` is what `om update-repo` does.
+#[test]
+fn a_build_says_of_itself_what_its_generated_makefile_says() {
+    let fixtures = [
+        ("odk-1.6.1", "minimal"),
+        ("odk-1.6.1", "dosdp-default"),
+        ("odk-1.6.1", "publish-curl"),
+        ("odk-1.7", "every-variable"),
+        ("odk-1.7", "publish-curl"),
+    ];
+    let failed = spread::over(&fixtures, |(release, name)| {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release).join(name);
+        let root = repository_for(&fixture, "says-of-itself");
+        let ont = root.join("src/ontology");
+        let of_make = |target: &str| gnu_make(&ont, &["-s", target]).0;
+        let [help, check, version] = ["help", "config_check", "odkversion"].map(of_make);
+        let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+        assert!(out.status.success(), "{release} {name}: {said}");
+        remove_build_files(&root);
+
+        let mut wrong = Vec::new();
+        let mut says = |target: &str, is_right: &dyn Fn(&str) -> bool| {
+            let (out, said) = om_in(&root, &["make", target]);
+            if !out.status.success() || !is_right(&String::from_utf8_lossy(&out.stdout)) {
+                wrong.push(format!("{release} {name}, {target}: {said}"));
+            }
+        };
+        says("help", &|printed| printed == help && help.contains("Core commands:"));
+        says("config_check", &|printed| printed == check && check.contains("Repository is up-to-date."));
+        let tools = format!("owlmake {}", env!("CARGO_PKG_VERSION"));
+        says("odkversion", &|printed| printed.strip_prefix(&version).is_some_and(|rest| rest.starts_with(&tools)));
+        let (out, _) = om_in(&root, &["make", "-n", "update_repo"]);
+        if String::from_utf8_lossy(&out.stdout) != "om update-repo\n" {
+            wrong.push(format!("{release} {name}, update_repo: {}", String::from_utf8_lossy(&out.stdout)));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        (!wrong.is_empty()).then(|| wrong.join("\n"))
+    });
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// The plan of a fixture after what its files HOLD has changed is the plan
@@ -1678,11 +1721,12 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
 }
 
 /// Why no plan holds `target`, which a Makefile has a rule for, where there is
-/// a reason: a target a generated Makefile manages itself with.
+/// a reason: a plugin, or what installs them.
 fn left_out_of_plans(target: &str) -> Option<&'static str> {
     match target {
-        "odkversion" | "config_check" | "help" | "update_repo" | "all_robot_plugins"
-        | "custom_robot_plugins" | "extra_robot_plugins" => Some("manages the generated Makefile"),
+        "all_robot_plugins" | "custom_robot_plugins" | "extra_robot_plugins" => {
+            Some("installs plugins of a program no build runs")
+        }
         _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
         _ => None,
     }
