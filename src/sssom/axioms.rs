@@ -564,12 +564,8 @@ fn annotations(of: Of, at: u8, value: &Value, by_name: bool) -> Vec<Annotation<S
 /// object)`, and so does a predicate that is none of these; an object property between two
 /// classes says `subject ⊑ predicate some object`.
 ///
-/// An `owl:equivalentClass` mapping states the object equivalent to ITSELF, not to
-/// the subject, in the plugin ODK runs (sssom-java 1.10.0). That says nothing, and
-/// no file the plugin writes carries it; what is left is that the object is
-/// declared a class. The one trace this does not reproduce is in the functional
-/// syntax written in the same run, which heads an empty section with the class's
-/// name: a comment and three blank lines.
+/// An `owl:equivalentClass` mapping states the object equivalent to itself, which says
+/// nothing: what is left of it is that the object is declared a class.
 fn direct_axiom(m: &Mapping, ontology: &InFlight, annots: &Annots) -> Option<AnnotatedComponent<Str>> {
     use crate::sig::kind;
     use horned_owl::model::{
@@ -604,7 +600,7 @@ fn direct_axiom(m: &Mapping, ontology: &InFlight, annots: &Annots) -> Option<Ann
         ("owl annotation property", kind::ANNOTATION_PROPERTY),
         ("owl data property", kind::DATA_PROPERTY),
     ];
-        let property = |slot: &str, iri: &str| match field(slot) {
+    let property = |slot: &str, iri: &str| match field(slot) {
         Some(stated) => PROPERTIES.iter().find(|(name, _)| *name == stated).map(|(_, kind)| *kind),
         None => PROPERTIES.iter().find(|(_, kind)| ontology.is(iri, *kind)).map(|(_, kind)| *kind),
     };

@@ -403,9 +403,7 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
 
     // `mapping_cardinality` is what `--drop-duplicates` decides by, so it is
     // computed only when that option is given — and then it stays on the rows it
-    // kept, giving the set a sixth column. UBERON's `uberon-local.sssom.tsv` asks
-    // for the de-duplication and carries it; uPheno's `uberon.sssom.tsv` does not,
-    // and came out with six columns against five.
+    // kept, giving the set a sixth column.
     //
     // Computed BEFORE the de-duplication, so the cardinality describes the
     // mappings the ontology asserts rather than the ones that survive it.
@@ -539,17 +537,10 @@ struct Found {
 /// The mappings the ontology's cross-references are. A cross-reference is one if
 /// `pred_map` has a predicate for its prefix.
 ///
-/// Only CLASSES yield mappings. An `xref:` on a Typedef is a cross-reference of
-/// the relation, not a term mapping, and extracting them added 35 rows to
-/// UBERON's `uberon-local.sssom.tsv` that the reference does not have — every
-/// one of them a self-mapping (`BSPO:0000096 → BSPO:0000096`) from a property
-/// whose stanza xrefs itself, and between them the only reason the file
-/// declared a `BSPO:` prefix at all.
-/// …and only the classes and assertions the INPUT ontology itself carries.
-/// An import is loaded (the catalog resolves it, and the labels come from it)
-/// but its content is not this ontology's cross-references: extracting over
-/// the closure gave CL's local set 14,838 UBERON rows and a curie map naming
-/// prefixes CL never cross-references.
+/// Only classes yield mappings: an `xref:` on a Typedef is a cross-reference of the
+/// relation, not a term mapping. And only the classes and assertions the ontology itself
+/// has do. An import is loaded, and gives entities their labels, but its cross-references
+/// are not this ontology's.
 fn xref_mappings(
     model: &Model,
     prefixes: &Prefixes,
@@ -969,9 +960,7 @@ fn write_dispatched(
         let Some(file) = &entry.file else { continue };
         let mut m = Model::new();
         // A bridge is a NEW ontology, so it inherits no prefix map: it declares
-        // the namespaces its own axioms use and nothing else. Left inheriting,
-        // it wrote `dc`, `oboInOwl` and every other default binding into a file
-        // that mentions two namespaces.
+        // the namespaces its own axioms use and nothing else.
         m.new_document_format();
         m.plain_literals_typed = true;
         for ax in axs {

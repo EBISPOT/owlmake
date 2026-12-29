@@ -1,10 +1,11 @@
 //! A mapping set by what its slots are: a slot has a kind, an entity is an IRI, a number a
 //! number and a list a list.
 //!
-//! `sssom transform` and the `sssom:` commands work on this form. Reading a set ([`read`]) checks each value against the kind
-//! of its slot and expands every CURIE; writing one ([`write`]) shortens the IRIs again, with
-//! the prefixes the set then has. What happens in between compares IRIs, so two sets that
-//! shorten one namespace differently hold the same entities.
+//! `sssom transform` and the `sssom:` commands work on this form. Reading a set ([`read`])
+//! checks each value against the kind of its slot and expands every CURIE; writing one
+//! ([`write`]) shortens the IRIs again, with the prefixes the set then has. What happens in
+//! between compares IRIs, so two sets that shorten one namespace differently hold the same
+//! entities.
 
 pub mod format;
 mod hash;
