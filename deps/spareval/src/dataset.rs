@@ -110,6 +110,17 @@ pub trait QueryableDataset<'a>: Sized + 'a {
                 .is_same_term(&self.externalize_expression_term(b.clone())?))
     }
 
+    /// The one term that stands for every spelling of `term` where solutions are joined:
+    /// the literal whose language tag is in lower case, for a literal that has one.
+    /// `None` for any other term, which joins itself alone.
+    fn term_joined_by(
+        &self,
+        term: &Self::InternalTerm,
+    ) -> Result<Option<Self::InternalTerm>, Self::Error> {
+        let _ = term;
+        Ok(None)
+    }
+
     // Optional methods that can be overridden for better performances
 
     /// Builds an [`ExpressionTerm`] from an internal term

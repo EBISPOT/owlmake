@@ -117,6 +117,14 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
             || a.is_language_tagged() && b.is_language_tagged() && a.value(self)? == b.value(self)?)
     }
 
+    fn term_joined_by(&self, term: &EncodedTerm) -> Result<Option<EncodedTerm>, StorageError> {
+        if term.is_language_tagged() {
+            term.value(self)
+        } else {
+            Ok(None)
+        }
+    }
+
     fn externalize_expression_term(
         &self,
         term: EncodedTerm,

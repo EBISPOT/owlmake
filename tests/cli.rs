@@ -14158,7 +14158,7 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         .filter_map(|entry| entry.unwrap().file_name().to_str().filter(|n| n.contains(".robot.")).map(str::to_owned))
         .collect();
     answers.sort();
-    assert_eq!(answers.len(), 13);
+    assert_eq!(answers.len(), 14);
     for answer in answers {
         let (name, format) = answer.split_once(".robot.").unwrap();
         let out = tmp(&format!("languages-{name}.{format}"));
