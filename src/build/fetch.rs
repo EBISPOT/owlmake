@@ -693,7 +693,7 @@ impl FetchLine {
         } else if urls.is_empty() {
             bail!("no URL to fetch");
         }
-        for url in urls.iter().filter(|u| !is_http(u)) {
+        for url in urls.iter().filter(|u| !is_http(u) && !names_no_scheme(u)) {
             match FtpUrl::parse(url) {
                 Ok(_) => {}
                 Err(why) if is_ftp(url) => bail!("`{url}` {why}: over FTP, owlmake retrieves the one file a URL names"),
@@ -902,10 +902,26 @@ fn is_http(url: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
-/// Whether owlmake fetches `url`: an http or https URL, or an ftp URL that
-/// names one file.
+/// Whether owlmake fetches `url`: an http or https URL, an ftp URL that names one file, or
+/// an address that names no scheme.
 fn is_fetched(url: &str) -> bool {
-    is_http(url) || FtpUrl::parse(url).is_ok()
+    is_http(url) || FtpUrl::parse(url).is_ok() || names_no_scheme(url)
+}
+
+/// Whether `url` says where a file is and not how it is asked for (`x.org/a.tsv`), which
+/// wget and curl ask for over HTTP. A recipe may hold any word there that a run is to replace
+/// (`URL = NO_URL_GIVEN`). curl takes a host called `ftp.` something for one of FTP, and
+/// neither that nor a word that opens with no name of a host is one.
+fn names_no_scheme(url: &str) -> bool {
+    !url.contains("://") && url.starts_with(|c: char| c.is_ascii_alphanumeric()) && !url.starts_with("ftp.")
+}
+
+/// `url` as it is asked for: over HTTP where it names no scheme.
+fn with_its_scheme(url: &str) -> std::borrow::Cow<'_, str> {
+    match names_no_scheme(url) {
+        true => format!("http://{url}").into(),
+        false => url.into(),
+    }
 }
 
 /// Whether a fetch step that states `server_time` dates its file by the server of the
@@ -949,6 +965,7 @@ pub(super) fn fetch(
         Login::Given(given) => (Some(given), Netrc::Never),
         Login::Netrc(netrc) => (None, netrc),
     };
+    let url = &*with_its_scheme(url);
     if is_ftp(url) {
         let file = FtpUrl::parse(url).map_err(|why| anyhow::anyhow!("`{url}` {why}"))?;
         return crate::io::ftp::retrieve(&file, given, netrc, dated, &transfer.limits, transfer.held.unwrap_or(0), into);
@@ -1189,7 +1206,8 @@ mod tests {
         assert_eq!(unread("wget -r -np http://x/dir/"), ["-r", "-np"]);
         assert_eq!(unread("curl -sSLZ http://x/a -o a"), ["-sSLZ"]);
         assert_eq!(unread("wget --post-data=a=b http://x/q -O q"), ["--post-data=a=b"]);
-        assert_eq!(unread("curl -T x.owl http://x/upload"), ["-T", "x.owl"]);
+        assert_eq!(unread("curl -T x.owl http://x/upload"), ["-T"]);
+        assert_eq!(unread("curl ftp.x.org/pub/x.obo -o x.obo"), ["ftp.x.org/pub/x.obo"]);
         assert_eq!(unread("wget sftp://x/pub/x.obo -O x.obo"), ["sftp://x/pub/x.obo"]);
         // An ftp URL that names no one file: a directory, or files by a pattern.
         assert_eq!(unread("wget ftp://x/pub/ -O index.html"), ["ftp://x/pub/"]);
