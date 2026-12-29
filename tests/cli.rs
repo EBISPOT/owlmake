@@ -7197,6 +7197,13 @@ fn restrictions_of_an_object_and_a_data_property_are_both_written() {
     assert_rdf_nodes_as_robot("written-alike.ofn");
 }
 
+/// One node may annotate the annotations of several axioms, as where they are annotated
+/// alike. What it is annotated with itself is an annotation of the first axiom read.
+#[test]
+fn a_node_that_annotates_two_annotations_keeps_its_own_for_the_first() {
+    assert_rdf_nodes_as_robot("shared-annotation-nodes.owl");
+}
+
 /// A document of `written-order` beside what `tool`, ROBOT 1.9.11 or the ODK's OWLTools,
 /// converts it to (`scripts/gen_written_order_fixture.sh`), in each of `formats`.
 fn assert_written_in_order(tool: &str, input: &str, formats: &[&str]) {
@@ -7227,6 +7234,23 @@ fn assert_written_as(fixtures: &str, tool: &str, input: &str, formats: &[&str]) 
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Equivalences of three or more members of one class, or property, that state a pair in
+/// common state it once, and each has the rest of its members: in a node of its own where
+/// the pair is another's, which two plain axioms write in full and an annotated one names.
+#[test]
+fn equivalences_that_state_a_pair_in_common_keep_their_other_members() {
+    assert_written_in_order("robot", "shared-pairs.ofn", &["owl", "ttl"]);
+    assert_written_in_order("owltools", "shared-pairs.ofn", &["owl", "ttl"]);
+}
+
+/// A rule read from functional syntax has its atoms in the order it states them, and
+/// `owltools` has them in that of a hash set.
+#[test]
+fn the_atoms_of_a_rule_are_in_the_order_each_tool_keeps_them_in() {
+    assert_written_in_order("robot", "rule-atoms.ofn", &["owl", "ttl"]);
+    assert_written_in_order("owltools", "rule-atoms.ofn", &["owl", "ttl"]);
 }
 
 /// The element of a property is named by the XML name its IRI ends in, which stops at a

@@ -367,8 +367,8 @@ impl Renamer {
             self.index(slot, &ac, false);
             replace_iris(&mut ac, &rename, &self.build);
             if let Component::Rule(rule) = &mut ac.component {
-                rehash_atoms(&mut rule.body, self.order);
-                rehash_atoms(&mut rule.head, self.order);
+                crate::owlapi_hash::rehash_atoms(&mut rule.body, self.order);
+                crate::owlapi_hash::rehash_atoms(&mut rule.head, self.order);
             }
             self.index(slot, &ac, true);
             self.slots[slot] = Some(ac);
@@ -523,15 +523,6 @@ impl Visit<RcStr> for Every {
     }
 }
 
-/// Put a rewritten rule's atoms in the order a `java.util.HashSet` holds the
-/// copies of them: a rule keeps its atoms in the order of the set it is made
-/// from.
-fn rehash_atoms(atoms: &mut Vec<horned_owl::model::Atom<RcStr>>, order: crate::io::natural_order::NaturalOrder) {
-    let hashes: Vec<i32> = atoms.iter().map(|a| crate::owlapi_hash::swrl_atom_hash(a, order)).collect();
-    let mut taken: Vec<Option<horned_owl::model::Atom<RcStr>>> = std::mem::take(atoms).into_iter().map(Some).collect();
-    *atoms = hashset_order(&hashes).into_iter().filter_map(|i| taken[i].take()).collect();
-}
-
 /// Replace every IRI of a component that `rename` maps, wherever it occurs.
 fn replace_iris(ac: &mut AnnotatedComponent<RcStr>, rename: &HashMap<String, String>, build: &Build<RcStr>) {
     struct Replace<'a> {
@@ -581,8 +572,8 @@ pub(crate) fn rename_entities_at_once(
         model.ont.remove(&ac);
         replace_iris(&mut ac, &map, &model.build);
         if let Component::Rule(rule) = &mut ac.component {
-            rehash_atoms(&mut rule.body, order);
-            rehash_atoms(&mut rule.head, order);
+            crate::owlapi_hash::rehash_atoms(&mut rule.body, order);
+            crate::owlapi_hash::rehash_atoms(&mut rule.head, order);
         }
         if model.assert_own(ac.clone()) {
             rewritten.insert(ac);

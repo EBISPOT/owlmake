@@ -332,11 +332,11 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
     let places = crate::io::imports::Places { catalog: catalog.clone(), folder: None, web: true };
     let mut root = crate::io::imports::through(places, || match fetched {
         true => crate::io::load_iri(input, None),
-        false => crate::io::load(&path),
+        false => {
+            let _hashed = crate::io::hash_rule_atoms();
+            crate::io::load(&path)
+        }
     })?;
-    if !fetched && matches!(crate::io::format_of(&path)?, Format::Functional | Format::Obo) {
-        order_rule_atoms(&mut root);
-    }
     let rule =
         |iri: &str| Ok(crate::cmd::catalog_resolve(&catalog, iri).or_else(|| crate::io::file_iri_path(iri)));
     let mut imports = Vec::new();
@@ -346,28 +346,6 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
         Ok(())
     })?;
     Ok((root, imports))
-}
-
-/// Put the atoms of each rule's body and head in the order a release writes
-/// them: that of the hash table a document in functional syntax is read with.
-/// The axioms an OBO document holds in functional syntax are read as one; the
-/// other formats keep the order the document has them in.
-fn order_rule_atoms(model: &mut Model) {
-    use horned_owl::model::{Atom, Rule};
-    let order = model.natural_order();
-    let ordered = |atoms: &[Atom<Str>]| -> Vec<Atom<Str>> {
-        let hashes: Vec<i32> = atoms.iter().map(|a| crate::owlapi_hash::swrl_atom_hash(a, order)).collect();
-        crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| atoms[i].clone()).collect()
-    };
-    let rules: Vec<Axiom> =
-        model.ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
-    for ac in rules {
-        model.ont.remove(&ac);
-        if let Component::Rule(rule) = &ac.component {
-            let rule = Rule { body: ordered(&rule.body), head: ordered(&rule.head) };
-            model.ont.insert(AnnotatedComponent { component: Component::Rule(rule), ann: ac.ann });
-        }
-    }
 }
 
 /// The id of the ontology `iri`: `wbbt` for `…/obo/wbbt.owl` and for

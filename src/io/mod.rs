@@ -1708,6 +1708,41 @@ pub(crate) fn load_graph(turtle: Vec<u8>) -> Result<Model> {
     load_from(std::io::Cursor::new(turtle), Format::Turtle)
 }
 
+thread_local! {
+    static ATOMS_HASHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While this lives, the atoms of a rule read from functional syntax are in the order of
+/// a hash set of them, as `owltools` and `ontology-release-runner` read them. The axioms
+/// an OBO document holds in functional syntax are read as one; every other syntax keeps the
+/// order the document has them in.
+pub(crate) struct AtomsHashed(bool);
+
+pub(crate) fn hash_rule_atoms() -> AtomsHashed {
+    AtomsHashed(ATOMS_HASHED.replace(true))
+}
+
+impl Drop for AtomsHashed {
+    fn drop(&mut self) {
+        ATOMS_HASHED.set(self.0);
+    }
+}
+
+/// Put the atoms of each rule of `model` in the order [`hash_rule_atoms`] says.
+fn order_rule_atoms(model: &mut Model) {
+    use horned_owl::model::{Component, MutableOntology};
+    let order = model.natural_order();
+    let rules: Vec<_> = model.ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
+    for mut ac in rules {
+        model.ont.remove(&ac);
+        if let Component::Rule(rule) = &mut ac.component {
+            crate::owlapi_hash::rehash_atoms(&mut rule.body, order);
+            crate::owlapi_hash::rehash_atoms(&mut rule.head, order);
+        }
+        model.ont.insert(ac);
+    }
+}
+
 /// The ontology `parse` gives, as a document of `fmt` that was read.
 fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     UNREAD.with(|u| u.borrow_mut().clear());
@@ -1717,6 +1752,12 @@ fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     crate::identity::one_of_each(&mut model.ont);
+    // A file one command of a build hands another is in functional syntax for want of
+    // what the command names.
+    let handed_on = || in_path().is_some_and(|path| crate::build::is_work_file(&path));
+    if ATOMS_HASHED.get() && matches!(fmt, Format::Functional | Format::Obo) && !handed_on() {
+        order_rule_atoms(&mut model);
+    }
     as_read(&mut model);
     // A file one command of a build hands another names the syntax of the document
     // the ontology was read from.

@@ -2944,10 +2944,42 @@ struct Chain<'a> {
     /// The node of each pair's reification, by the place of the member that is its
     /// subject, where the numbering pass gave it one.
     nodes: Vec<Option<u64>>,
-    /// Whether the pairs are an equal axiom's, stated before: each anonymous
-    /// member after the first is then, as the subject of its pair, a node of
-    /// its own, nested in that pair's reification.
-    fresh: bool,
+    /// The pairs an axiom before this one states, by the place of the member that is the
+    /// subject ([`crate::io::genid::Genids::chain_stated`]). The triple is that axiom's.
+    /// The object is, as the subject of the next pair, a node of its own: a root of the
+    /// graph, or nested in that pair's reification where it has one.
+    stated: Vec<Option<(u64, Option<u64>)>>,
+    /// The axiom of three or more members that states each of those, where one does, and the
+    /// place of the subject in it.
+    stated_by: Vec<Option<(std::rc::Rc<Chain<'a>>, usize)>>,
+}
+
+/// The axioms that state pairs first: each pair by its host, its subject and its object,
+/// with the axiom and the place of the subject in it.
+type FirstToState<'a> = HashMap<(String, String, String), (std::rc::Rc<Chain<'a>>, usize)>;
+
+/// For each pair of the members `keys` that an axiom before states (`pairs`), that axiom
+/// ([`Chain::stated_by`]).
+fn stated_by<'a>(
+    host: &str,
+    keys: &[String],
+    pairs: &[Option<(u64, Option<u64>)>],
+    first: &FirstToState<'a>,
+) -> Vec<Option<(std::rc::Rc<Chain<'a>>, usize)>> {
+    keys.windows(2)
+        .zip(pairs)
+        .map(|(pair, stated)| {
+            stated.and_then(|_| first.get(&(host.to_string(), pair[0].clone(), pair[1].clone())).cloned())
+        })
+        .collect()
+}
+
+/// Take `chain`, whose members are `keys`, for the axiom that states each of its pairs that
+/// none before it does.
+fn states_first<'a>(host: &str, keys: &[String], chain: &std::rc::Rc<Chain<'a>>, first: &mut FirstToState<'a>) {
+    for (i, pair) in keys.windows(2).enumerate().filter(|(i, _)| !chain.is_stated(*i)) {
+        first.entry((host.to_string(), pair[0].clone(), pair[1].clone())).or_insert_with(|| (chain.clone(), i));
+    }
 }
 
 /// The line ahead of a root block that names the node it is, where that is known.
@@ -2956,6 +2988,16 @@ fn node_line(node: Option<u64>) -> String {
 }
 
 impl Chain<'_> {
+    /// Whether an axiom before this one states the pair member `i` is the subject of.
+    fn is_stated(&self, i: usize) -> bool {
+        matches!(self.stated.get(i), Some(Some(_)))
+    }
+
+    /// Whether member `i` is a node of its own as the subject of its pair.
+    fn is_again(&self, i: usize) -> bool {
+        i > 0 && self.is_stated(i - 1)
+    }
+
     /// Member `i`, not named, as a node nested at `indent`, holding its pair.
     fn nested(&self, i: usize, indent: usize) -> String {
         let pad = " ".repeat(indent);
@@ -2979,7 +3021,14 @@ impl Chain<'_> {
             (None, _) => String::new(),
             (Some(ChainMember::Named(iri)), _) => format!("{pad}<{tag} rdf:resource=\"{}\"/>\n", esc_attr(iri)),
             (Some(_), Some(g)) => format!("{pad}<{tag} rdf:nodeID=\"{g}\"/>\n"),
-            (Some(_), None) => format!("{pad}<{tag}>\n{}{pad}</{tag}>\n", self.nested(i + 1, indent + 4)),
+            (Some(_), None) => {
+                // The node of a pair stated before holds what that axiom states of it.
+                let node = match self.stated_by.get(i) {
+                    Some(Some((by, at))) => by.nested(at + 1, indent + 4),
+                    _ => self.nested(i + 1, indent + 4),
+                };
+                format!("{pad}<{tag}>\n{node}{pad}</{tag}>\n")
+            }
         }
     }
 
@@ -3001,7 +3050,7 @@ impl Chain<'_> {
     fn reif(&self, i: usize, prefixes: &[(String, String)]) -> String {
         let slot = |role: &str, j: usize| match (&self.members[j], self.ids[j].as_deref()) {
             (ChainMember::Named(iri), _) => format!("        <owl:{role} rdf:resource=\"{}\"/>\n", esc_attr(iri)),
-            (_, Some(g)) if !(self.fresh && role == "annotatedSource") => {
+            (_, Some(g)) if !(role == "annotatedSource" && self.is_again(j)) => {
                 format!("        <owl:{role} rdf:nodeID=\"{g}\"/>\n")
             }
             _ => format!("        <owl:{role}>\n{}        </owl:{role}>\n", self.nested(j, 12)),
@@ -3023,7 +3072,8 @@ impl Chain<'_> {
     /// What the host's own block does not hold: a root block for each named
     /// member but the host, the definition of every member after the one
     /// `first` defined by id, and, annotated, the reification of every pair
-    /// from the one member `first` is the subject of.
+    /// from the one member `first` is the subject of. Of a pair stated before nothing is
+    /// here but its object, as the subject of the next.
     fn place(
         &self,
         host: &str,
@@ -3036,16 +3086,23 @@ impl Chain<'_> {
         let graph = || (self.kind, host.to_string());
         for (i, m) in self.members.iter().enumerate() {
             if let ChainMember::Named(iri) = m {
-                if iri != host {
+                if iri != host && !self.is_stated(i) {
                     root_blocks.entry(graph()).or_default().push(((self.kind, iri.clone()), self.edge(i, 8)));
                 }
             }
         }
         if !self.anns.is_empty() {
             self.place_reifs(host, first, prefixes, roots);
+        } else {
+            for i in 1..self.members.len() - 1 {
+                if let Some(Some((_, again))) = self.stated.get(i - 1) {
+                    let root = format!("{}{}", node_line(*again), self.nested(i, 4));
+                    roots.entry(graph()).or_default().push_str(&root);
+                }
+            }
         }
         for i in first + 1..self.members.len() {
-            if let Some(d) = self.def(i) {
+            if let Some(d) = self.def(i).filter(|_| !self.is_again(i)) {
                 defs.entry(graph()).or_default().push(d);
             }
         }
@@ -5836,14 +5893,52 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let annotated_chains: HashSet<&Component<RcStr>> =
         chains.iter().filter(|ac| annotated(ac)).map(|&ac| &ac.component).collect();
     let mut chain_ids: HashMap<&Component<RcStr>, Vec<Option<String>>> = HashMap::new();
+    // The pairs whose objects are named by their numbers, by host, subject and object: those
+    // that an annotated axiom states.
+    let mut named_pairs: HashSet<(String, String, String)> = equiv_class
+        .iter()
+        .flat_map(|(host, eqs)| eqs.iter().map(move |(ce, anns)| (host, ce, anns)))
+        .filter(|(_, ce, anns)| !matches!(ce, CE::Class(_)) && !anns.is_empty())
+        .map(|(host, ce, _)| (host.clone(), host.clone(), crate::io::genid::ce_sig(ce)))
+        .collect();
+    for ac in chains.iter().filter(|ac| annotated(ac)) {
+        let (host, keys, named): (String, Vec<String>, Vec<bool>) = match &ac.component {
+            Component::EquivalentClasses(eq) => {
+                let members = crate::io::genid::ordered_ces(&eq.0);
+                let CE::Class(host) = members[0] else { continue };
+                (
+                    host.0.as_ref().to_string(),
+                    members.iter().map(|m| crate::io::genid::subject_key(m)).collect(),
+                    members.iter().map(|m| matches!(m, CE::Class(_))).collect(),
+                )
+            }
+            Component::EquivalentObjectProperties(e) => {
+                let members = crate::io::genid::ordered_opes(&e.0);
+                (
+                    crate::io::genid::nary_ope_owner(&e.0).unwrap_or_default(),
+                    members.iter().map(|m| crate::io::genid::ope_key(m)).collect(),
+                    members.iter().map(|m| matches!(m, OPE::ObjectProperty(_))).collect(),
+                )
+            }
+            _ => continue,
+        };
+        for (_, pair) in keys.windows(2).enumerate().filter(|(i, _)| !named[i + 1]) {
+            named_pairs.insert((host.clone(), pair[0].clone(), pair[1].clone()));
+        }
+    }
     // The nodes of the reifications of the pairs that the hosts' own blocks state among
     // their equivalences, by host, second member and annotations.
     type HostPair = (String, String, Vec<(String, AnnotationValue<RcStr>)>);
     let mut host_pairs: HashMap<HostPair, Vec<u64>> = HashMap::new();
+    let mut first_to_state: FirstToState = HashMap::new();
     for ac in chains {
         let axiom = annotated(ac).then(|| crate::io::genid::axiom_identity(ac));
         let nodes = |members: usize| -> Vec<Option<u64>> {
             (0..members).map(|i| genid_pass.chain_reif.get(&(axiom?, i)).copied()).collect()
+        };
+        let stated_pairs = |members: usize| -> Vec<Option<(u64, Option<u64>)>> {
+            let axiom = crate::io::genid::axiom_identity(ac);
+            (0..members).map(|i| genid_pass.chain_stated.get(&(axiom, i)).copied()).collect()
         };
         match &ac.component {
             Component::EquivalentClasses(eq) => {
@@ -5860,6 +5955,14 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 let stated = host.as_ref().and_then(|_| chain_ids.get(&ac.component).cloned());
                 let named_ids = !anns.is_empty() || (host.is_some() && annotated_chains.contains(&ac.component));
                 let owner = host.clone().unwrap_or_else(|| "__general__".to_string());
+                let pairs = stated_pairs(members.len());
+                let is_named = |i: usize| match &host {
+                    Some(host) => {
+                        let key = |i: usize| crate::io::genid::subject_key(members[i]);
+                        named_pairs.contains(&(host.clone(), key(i - 1), key(i)))
+                    }
+                    None => named_ids,
+                };
                 // The numbering pass recorded every anonymous member's id, in
                 // order; the first member is never defined by id.
                 let ids: Vec<Option<String>> = match &stated {
@@ -5874,15 +5977,20 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             // Every chain takes its members' ids, in the order
                             // they were numbered, whether it names them or not.
                             let sig = format!("NARY\u{1}{}", crate::io::genid::ce_sig(m));
-                            let id = seq_id(shared_seq.get(&owner), &sig, &mut taken_ids);
-                            id.filter(|_| i > 0 && named_ids).map(|g| format!("genid{g}"))
+                            let id = match i.checked_sub(1).and_then(|i| pairs[i]) {
+                                Some((object, _)) => Some(object),
+                                None => seq_id(shared_seq.get(&owner), &sig, &mut taken_ids),
+                            };
+                            id.filter(|_| i > 0 && is_named(i)).map(|g| format!("genid{g}"))
                         })
                         .collect(),
                 };
                 if host.is_some() && named_ids {
                     chain_ids.entry(&ac.component).or_insert_with(|| ids.clone());
                 }
+                let keys: Vec<String> = members.iter().map(|m| crate::io::genid::subject_key(m)).collect();
                 let chain = Chain {
+                    stated_by: stated_by(&owner, &keys, &pairs, &first_to_state),
                     tag: "owl:equivalentClass",
                     pred: EQUIV_PROP,
                     kind: Kind::Class,
@@ -5896,12 +6004,16 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     ids,
                     anns: anns.clone(),
                     nodes: nodes(members.len()),
-                    fresh: stated.is_some(),
+                    stated: pairs,
                 };
+                let chain = std::rc::Rc::new(chain);
+                if host.is_some() {
+                    states_first(&owner, &keys, &chain, &mut first_to_state);
+                }
                 match host {
                     // The host's own pair is an equivalence of its block.
                     Some(host) => {
-                        if !matches!(members[1], CE::Class(_)) {
+                        if !matches!(members[1], CE::Class(_)) && !chain.is_stated(0) {
                             match chain.ids[1].clone() {
                                 Some(g) => {
                                     chain_tail.insert(g, chain.edge(1, 8));
@@ -5915,7 +6027,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             let pair = (host.clone(), crate::io::genid::ce_sig(members[1]), anns.clone());
                             host_pairs.entry(pair).or_default().push(node);
                         }
-                        equiv_class.entry(host.clone()).or_default().push((members[1].clone(), anns));
+                        if !chain.is_stated(0) || !anns.is_empty() {
+                            equiv_class.entry(host.clone()).or_default().push((members[1].clone(), anns));
+                        }
                         match stated {
                             Some(_) => chain.place_reifs(&host, 1, &prefixes, &mut chain_roots),
                             None => chain.place(&host, 1, &prefixes, &mut root_blocks, &mut chain_roots, &mut chain_defs),
@@ -5949,8 +6063,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 // first.
                 let anns = ax_anns(ac);
                 let host = crate::io::genid::nary_ope_owner(&e.0).unwrap_or_default();
+                let pairs = stated_pairs(members.len());
+                let is_named = |i: usize| {
+                    let key = |i: usize| crate::io::genid::ope_key(members[i]);
+                    named_pairs.contains(&(host.clone(), key(i - 1), key(i)))
+                };
                 let stated = chain_ids.get(&ac.component).cloned();
                 let named_ids = !anns.is_empty() || annotated_chains.contains(&ac.component);
+                // The first member's own, where it is an inverse: the root its pair is in.
+                let mut first_node = None;
                 let ids: Vec<Option<String>> = match &stated {
                     Some(ids) => ids.clone(),
                     None => members
@@ -5959,8 +6080,14 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         .map(|(i, m)| match m {
                             OPE::InverseObjectProperty(p) => {
                                 let sig = format!("NARY\u{1}INV\u{1}{}", p.0.as_ref());
-                                let id = seq_id(shared_seq.get(&host), &sig, &mut taken_ids);
-                                id.filter(|_| i > 0 && named_ids).map(|g| format!("genid{g}"))
+                                let id = match i.checked_sub(1).and_then(|i| pairs[i]) {
+                                    Some((object, _)) => Some(object),
+                                    None => seq_id(shared_seq.get(&host), &sig, &mut taken_ids),
+                                };
+                                if i == 0 {
+                                    first_node = id;
+                                }
+                                id.filter(|_| i > 0 && is_named(i)).map(|g| format!("genid{g}"))
                             }
                             OPE::ObjectProperty(_) => None,
                         })
@@ -5969,7 +6096,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if named_ids {
                     chain_ids.entry(&ac.component).or_insert_with(|| ids.clone());
                 }
+                let keys: Vec<String> = members.iter().map(|m| crate::io::genid::ope_key(m)).collect();
                 let chain = Chain {
+                    stated_by: stated_by(&host, &keys, &pairs, &first_to_state),
                     tag: "owl:equivalentProperty",
                     pred: P_EQUIV_PROPERTY,
                     kind: Kind::ObjectProperty,
@@ -5983,8 +6112,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     ids,
                     anns: anns.clone(),
                     nodes: nodes(members.len()),
-                    fresh: stated.is_some(),
+                    stated: pairs,
                 };
+                let chain = std::rc::Rc::new(chain);
+                states_first(&host, &keys, &chain, &mut first_to_state);
                 match (&chain.members[0], &chain.members[1]) {
                     // The host's own pair is an edge of its block.
                     (ChainMember::Named(first), ChainMember::Named(second)) if *first == host => {
@@ -6005,11 +6136,21 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                                 chain_roots.entry((Kind::ObjectProperty, host.clone())).or_default().push_str(&chain.reif(0, &prefixes))
                             }
                             Some(_) => {}
+                            None if chain.is_stated(0) => {}
                             None => {
                                 chain_nested.insert((host.clone(), format!("INV\u{1}{second}")), chain.nested(1, 12));
                             }
                         }
-                        if stated.is_none() {
+                        // The inverse that an axiom of two members, not annotated, has for the
+                        // property is the one this names.
+                        if let (true, Some(gid)) = (chain.is_stated(0), &chain.ids[1]) {
+                            let edges = op_edge_inv.get_mut(&host).into_iter().flatten();
+                            let unnamed = |e: &&mut InverseEdge| e.0 == 12 && e.2 == *second && e.3.is_none();
+                            for edge in edges.filter(unnamed) {
+                                edge.3 = Some((gid.clone(), inverse_node_def(gid, second)));
+                            }
+                        }
+                        if stated.is_none() && !chain.is_stated(0) {
                             op_edge_inv.entry(host.clone()).or_default().push((12, "owl:equivalentProperty", second.clone(), node));
                         }
                         match stated {
@@ -6017,11 +6158,46 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             None => chain.place(&host, 1, &prefixes, &mut root_blocks, &mut chain_roots, &mut chain_defs),
                         }
                     }
-                    // A host that is no member holds none of the pairs.
-                    _ => match stated {
-                        Some(_) => chain.place_reifs(&host, 0, &prefixes, &mut chain_roots),
-                        None => chain.place(&host, 0, &prefixes, &mut root_blocks, &mut chain_roots, &mut chain_defs),
-                    },
+                    // A host that is no member holds none of the pairs. The first of them is
+                    // in a root of its own where an inverse is the subject.
+                    _ => {
+                        if anns.is_empty() && matches!(chain.members[0], ChainMember::Inverse(_)) {
+                            let root = format!("{}{}", node_line(first_node), chain.nested(0, 4));
+                            chain_roots.entry((Kind::ObjectProperty, host.clone())).or_default().push_str(&root);
+                        }
+                        // An axiom of two members that states the first pair has its edge
+                        // here as well, where the property it is of is named.
+                        if let (ChainMember::Named(first), ChainMember::Inverse(second), true, Some(None)) =
+                            (&chain.members[0], &chain.members[1], chain.is_stated(0), chain.stated_by.first())
+                        {
+                            let edges = op_edge_inv.entry(first.clone()).or_default();
+                            let own = edges.iter().position(|e| e.0 == 12 && e.2 == *second).map(|at| edges.remove(at));
+                            if edges.is_empty() {
+                                op_edge_inv.remove(first);
+                            }
+                            let graph = (Kind::ObjectProperty, host.clone());
+                            let named = own.as_ref().and_then(|edge| edge.3.as_ref()).map(|(g, _)| g);
+                            let edge = match named.or(chain.ids[1].as_ref()) {
+                                Some(g) => {
+                                    if named.is_none() {
+                                        chain_defs.entry(graph.clone()).or_default().push((g.clone(), inverse_node_def(g, second)));
+                                    }
+                                    format!("        <{} rdf:nodeID=\"{g}\"/>\n", chain.tag)
+                                }
+                                None => format!(
+                                    "        <{tag}>\n            <rdf:Description>\n                \
+                                     <owl:inverseOf rdf:resource=\"{}\"/>\n            </rdf:Description>\n        </{tag}>\n",
+                                    esc_attr(second),
+                                    tag = chain.tag
+                                ),
+                            };
+                            root_blocks.entry(graph).or_default().push(((Kind::ObjectProperty, first.clone()), edge));
+                        }
+                        match stated {
+                            Some(_) => chain.place_reifs(&host, 0, &prefixes, &mut chain_roots),
+                            None => chain.place(&host, 0, &prefixes, &mut root_blocks, &mut chain_roots, &mut chain_defs),
+                        }
+                    }
                 }
             }
             // A sameness of three or more named individuals, and an
@@ -6038,7 +6214,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     ids: vec![None; named.len()],
                     anns: ax_anns(ac),
                     nodes: nodes(named.len()),
-                    fresh: false,
+                    stated: Vec::new(),
+                    stated_by: Vec::new(),
                 };
                 if annotated(ac) {
                     let roots = chain_roots.entry((Kind::NamedIndividual, host.clone())).or_default();
@@ -6065,7 +6242,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     ids: vec![None; members.len()],
                     anns,
                     nodes: nodes(members.len()),
-                    fresh: false,
+                    stated: Vec::new(),
+                    stated_by: Vec::new(),
                 };
                 if annotated(ac) {
                     let roots = chain_roots.entry((Kind::DataProperty, host.clone())).or_default();
@@ -6685,7 +6863,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         );
         root_defs.extend(chain_defs.get(&entity).into_iter().flatten().cloned());
         root_defs.extend(inv_defs.get(iri).into_iter().flatten().cloned());
-        let after = place_defs(&format!("{defs}{anon_roots}"), Some(&root_defs));
+        let after = place_defs_after(&defs, &anon_roots, Some(&root_defs));
         let (elem, body) = entity_block(Kind::ObjectProperty, iri, &body);
         write_entity(w, iri, &elem, iri, &body, &after)?;
         write_root_blocks(w, &entity, &root_blocks, &anon_roots, &missing_type)?;
@@ -6767,7 +6945,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 &mut stated_nested,
                 prefixes,
             );
-            let after = place_defs(&format!("{dr_defs}{anon_roots}"), Some(&root_defs));
+            let after = place_defs_after(&dr_defs, &anon_roots, Some(&root_defs));
             let (elem, body) = entity_block(Kind::DataProperty, iri, &body);
             write_entity(w, iri, &elem, iri, &body, &after)?;
             write_root_blocks(w, &entity, &root_blocks, &anon_roots, &missing_type)?;
@@ -7171,6 +7349,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         Some(pair) => anon_defs.push_str(&insert_before_close(&def, pair)),
                         None => anon_defs.push_str(&def),
                     }
+                } else if let Some((_, def)) =
+                    chain_defs.get(&entity).into_iter().flatten().find(|(named, _)| named == gid)
+                {
+                    anon_defs.push_str(def);
                 }
             }
             rest = after_q;
@@ -7371,7 +7553,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 &mut stated_nested,
                 prefixes,
             );
-            let after = place_defs(&format!("{type_defs}{anon_roots}"), Some(&root_defs));
+            let after = place_defs_after(&type_defs, &anon_roots, Some(&root_defs));
             // Its declared type first, where the document states it, then every
             // class it is asserted to be of; the last of its types that may name the
             // element does ([`names_an_element`]). OBI has both: one obsolete role
