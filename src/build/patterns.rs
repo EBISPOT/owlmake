@@ -170,8 +170,14 @@ pub(super) fn ensure_definitions(repo: &Repo, plan: &Plan) -> Result<()> {
     let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
     let Some(dosdp) = dosdp else { return Ok(()) };
     let released: Vec<String> = plan.artefacts.iter().map(|a| a.target.clone()).collect();
+    // What a step reads and no rule lists is needed as well: the merge of a release that is
+    // stated by its configuration alone names the definitions, and its target needs nothing.
+    let read_by = |steps: &[Step]| {
+        let texts = crate::spec::step_texts(steps).into_iter().map(|(_, _, text)| text);
+        texts.filter(|text| super::names_one_file(repo, text, &dosdp.output)).map(|_| dosdp.output.clone()).next()
+    };
     let needs_of = |target: &str| match repo.target(target) {
-        Some(a) => a.needs.iter().chain(a.inputs()).cloned().collect(),
+        Some(a) => a.needs.iter().chain(a.inputs()).cloned().chain(read_by(&a.steps)).collect(),
         None => Vec::new(),
     };
     if !crate::plan::reaches(&released, &needs_of, &|target| target == dosdp.output) {
