@@ -37,6 +37,11 @@ impl MakeModel {
         self.build_files.push(name.to_string());
     }
 
+    /// The files the configuration is read from, each as the line that reads it names it.
+    pub(in crate::odk) fn files_read(&self) -> &[String] {
+        &self.build_files
+    }
+
     /// What `$(MAKEFILE_LIST)` gives where the reading has come to: the files so far.
     pub(super) fn build_files(&self) -> String {
         self.names_its_files.set(true);

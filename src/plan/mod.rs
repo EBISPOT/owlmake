@@ -2252,8 +2252,8 @@ pub struct Plan {
     /// stands — so this is found where the plan is resolved over it, and no plan
     /// file states it.
     pub component_gaps: Vec<String>,
-    /// Generated files the artefacts and imports depend on (`all_robot_plugins`,
-    /// `tmp/simple_seed.txt`, `subsets/<x>-tags.ofn`, generated components, …),
+    /// Generated files the artefacts and imports depend on (`tmp/simple_seed.txt`,
+    /// `subsets/<x>-tags.ofn`, generated components, …),
     /// resolved at plan time and recorded here so execution never has to consult
     /// anything else. In dependency order: deepest first.
     pub prerequisites: Vec<ArtefactPlan>,
