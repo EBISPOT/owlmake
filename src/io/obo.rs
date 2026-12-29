@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use horned_owl::model::{
     Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue, AsymmetricObjectProperty,
     Build, ClassAssertion, ClassExpression as CE, Component, DeclareAnnotationProperty,
@@ -1303,12 +1303,9 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // its own name and annotations do not, and a value that does not parse fails
     // the read.
     for oa in header.all("owl-axioms") {
-        let mut cfg = horned_owl::io::ParserConfiguration::default();
-        cfg.lax = true;
         let oa = super::remint_anon_labels(oa);
-        let (parsed, _): (crate::identity::Stated, _) = horned_owl::io::ofn::reader::read(&mut oa.as_bytes(), cfg)
-            .map_err(|e| anyhow::anyhow!("the owl-axioms header clause is not an ontology in functional syntax: {e}"))?;
-        let mut parsed = parsed.into_ontology();
+        let (mut parsed, _) = super::ofn_read::read("", &oa)
+            .context("the owl-axioms header clause is not an ontology in functional syntax")?;
         super::bare_labels(&mut parsed);
         for ac in parsed {
             if matches!(ac.component, Component::OntologyID(_) | Component::OntologyAnnotation(_)) {

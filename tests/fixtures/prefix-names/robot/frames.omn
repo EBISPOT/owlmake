@@ -1,0 +1,60 @@
+Prefix: -n: <http://example.org/hyphen/>
+Prefix: 1n: <http://example.org/digit/>
+Prefix: _n: <http://example.org/underscore/>
+Prefix: a+b: <http://example.org/plus/>
+Prefix: n.: <http://example.org/dot/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: é: <http://example.org/letter/>
+Prefix: : <http://example.org/frames>
+
+
+
+Ontology: <http://example.org/frames>
+
+
+AnnotationProperty: _n:p
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: a+b:r
+
+    
+Class: -n:A
+
+    EquivalentTo: 
+        {é:i},
+        a+b:r value 1n:i
+    
+    
+Class: _n:A
+
+    Annotations: 
+        _n:p "_n:A is \"a+b:A\""
+    
+    SubClassOf: 
+        a+b:r some 
+            (n.:A
+             and (not (-n:A)))
+    
+    
+Class: n.:A
+
+    
+Individual: 1n:i
+
+    Types: 
+        _n:A
+    
+    
+Individual: é:i
+
+    
+Individual: é:j
+
+    

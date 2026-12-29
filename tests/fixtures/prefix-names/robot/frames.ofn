@@ -1,0 +1,52 @@
+Prefix(:=<http://example.org/frames#>)
+Prefix(é:=<http://example.org/letter/>)
+Prefix(-n:=<http://example.org/hyphen/>)
+Prefix(1n:=<http://example.org/digit/>)
+Prefix(_n:=<http://example.org/underscore/>)
+Prefix(n.:=<http://example.org/dot/>)
+Prefix(a+b:=<http://example.org/plus/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/frames>
+
+Declaration(Class(n.:A))
+Declaration(Class(-n:A))
+Declaration(Class(_n:A))
+Declaration(ObjectProperty(a+b:r))
+Declaration(NamedIndividual(1n:i))
+Declaration(NamedIndividual(é:i))
+Declaration(NamedIndividual(é:j))
+Declaration(AnnotationProperty(_n:p))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: -n:A (-n:A)
+
+EquivalentClasses(-n:A ObjectOneOf(é:i))
+EquivalentClasses(-n:A ObjectHasValue(a+b:r 1n:i))
+
+# Class: _n:A (_n:A)
+
+AnnotationAssertion(_n:p _n:A "_n:A is \"a+b:A\"")
+SubClassOf(_n:A ObjectSomeValuesFrom(a+b:r ObjectIntersectionOf(n.:A ObjectComplementOf(-n:A))))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: 1n:i (1n:i)
+
+ClassAssertion(_n:A 1n:i)
+
+
+)

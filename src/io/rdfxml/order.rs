@@ -624,9 +624,11 @@ pub(crate) struct Names {
     /// Those of these nodes that were read as a data range. The other blank ones are
     /// class expressions.
     pub data_ranges: HashSet<Term>,
-    /// The `owl:equivalentClass` statements about a datatype that were read as two
-    /// equivalent classes, by subject and object.
+    /// The `owl:equivalentClass` statements about an IRI that are read as two equivalent
+    /// classes, by subject and object.
     pub equivalent_as_classes: HashSet<(Term, Term)>,
+    /// Those that are read as the definition of a datatype.
+    pub equivalent_as_datatypes: HashSet<(Term, Term)>,
     /// Each kind of property a named one is as its values are read, by what the
     /// document says and by its imports, and the properties that are annotation
     /// properties by their `rdfs:domain` alone. A property chain is read after the
@@ -875,6 +877,7 @@ pub(crate) struct Order {
     /// [`Names::data_ranges`].
     data_range_expressions: HashSet<Term>,
     equivalent_as_classes: HashSet<(Term, Term)>,
+    equivalent_as_datatypes: HashSet<(Term, Term)>,
     /// [`Names::named_blocks`], [`Names::block_annotations`], [`Names::block_assertions`],
     /// [`Names::annotated_expressions`], [`Names::named_cells`], [`Names::object_members`]
     /// and [`Names::named_definitions`].
@@ -979,6 +982,7 @@ impl Order {
             definitions: Vec::new(),
             data_range_expressions: HashSet::default(),
             equivalent_as_classes: HashSet::default(),
+            equivalent_as_datatypes: HashSet::default(),
             named_blocks: HashSet::default(),
             block_annotations: HashSet::default(),
             block_assertions: HashSet::default(),
@@ -2415,13 +2419,16 @@ impl Order {
             }
             PredKind::EquivalentClass => {
                 if self.class_lax(s) && self.class_lax(o) {
-                    if self.data_ranges.contains(&s) && !self.blank(s) {
+                    if !self.blank(s) {
                         self.equivalent_as_classes.insert((s, o));
                     }
                     self.translate_class(s);
                     self.translate_class(o);
                     self.consume(s, p, o);
-                } else if self.data_range_lax(s) || self.data_range_lax(o) {
+                } else if self.data_ranges.contains(&s) || self.data_ranges.contains(&o) {
+                    if !self.blank(s) {
+                        self.equivalent_as_datatypes.insert((s, o));
+                    }
                     self.translate_data_range(o);
                     self.consume(s, p, o);
                 }
@@ -2764,6 +2771,11 @@ impl Order {
         if !crate::io::run_options().strict {
             unread.extend(self.of_blank_properties.iter().copied().filter_map(of_no_property));
         }
+        // What no kind is known of is a class where it is said to be equivalent to one,
+        // whatever else the document has it as.
+        let equivalent = unread.iter().filter(|(_, p, _)| *p == self.v.owl_equivalentclass);
+        let of_names = equivalent.filter_map(|(s, _, o)| o.ok().filter(|_| !self.blank(*s)).map(|o| (*s, o)));
+        self.equivalent_as_classes.extend(of_names.collect::<Vec<_>>());
         let idle = unread
             .iter()
             .filter(|(s, p, o)| match o {
@@ -2800,6 +2812,7 @@ impl Order {
             definitions: std::mem::take(&mut self.definitions),
             data_ranges: std::mem::take(&mut self.data_range_expressions),
             equivalent_as_classes: std::mem::take(&mut self.equivalent_as_classes),
+            equivalent_as_datatypes: std::mem::take(&mut self.equivalent_as_datatypes),
             named_blocks: std::mem::take(&mut self.named_blocks),
             block_annotations: std::mem::take(&mut self.block_annotations),
             block_assertions: std::mem::take(&mut self.block_assertions),
