@@ -6562,7 +6562,7 @@ fn an_obo_value_of_a_datatype_that_does_not_exist_is_refused() {
         (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
     };
     for refused in [
-        "foo", "X:dt", "\"\"", "xsd:foo", "xsd:date", "rdf:langString", "rdfs:Literal", "owl:real",
+        "foo", "X:dt", "\"\"", "\"a b\"", "xsd:foo", "xsd:date", "rdf:langString", "rdfs:Literal", "owl:real",
         "http://www.w3.org/2001/XMLSchema#date",
     ] {
         let (read, said) = convert(refused);

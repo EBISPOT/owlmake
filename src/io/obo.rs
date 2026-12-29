@@ -2786,7 +2786,7 @@ fn typedef_to_owl(
         None => return,
     };
     let iri = property_iri(id);
-    let metadata = metadata_tags.contains(&iri);
+    let metadata = st.get("is_metadata_tag") == Some("true");
     if metadata {
         ont.insert(Component::DeclareAnnotationProperty(DeclareAnnotationProperty(
             b.annotation_property(iri.as_str()),
