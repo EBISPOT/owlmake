@@ -2066,6 +2066,12 @@ pub enum StepSpec {
         no_expand_terms: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         no_expand_term_files: Vec<String>,
+        /// Keep of the ontology the expansions alone (`-c`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        create_new_ontology: Option<bool>,
+        /// Annotate each expansion with the property whose macro made it (`-a`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        annotate_expansion_axioms: Option<bool>,
     },
     /// Extract an `oboInOwl:inSubset` slice, or a query-mode slice (`odk:subset`).
     Subset {
@@ -4509,14 +4515,21 @@ impl StepSpec {
                     format: format.clone(),
                 }
             }
-            Op::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files } => {
-                StepSpec::Expand {
-                    expand_terms: expand_terms.clone(),
-                    expand_term_files: expand_term_files.clone(),
-                    no_expand_terms: no_expand_terms.clone(),
-                    no_expand_term_files: no_expand_term_files.clone(),
-                }
-            }
+            Op::Expand {
+                expand_terms,
+                expand_term_files,
+                no_expand_terms,
+                no_expand_term_files,
+                create_new_ontology,
+                annotate_expansion_axioms,
+            } => StepSpec::Expand {
+                expand_terms: expand_terms.clone(),
+                expand_term_files: expand_term_files.clone(),
+                no_expand_terms: no_expand_terms.clone(),
+                no_expand_term_files: no_expand_term_files.clone(),
+                create_new_ontology: *create_new_ontology,
+                annotate_expansion_axioms: *annotate_expansion_axioms,
+            },
             Op::Subset { subset, queries, terms, term_files, reasoner, ancestors, fill_gaps } => {
                 StepSpec::Subset {
                     subset: subset.clone(),
@@ -4777,9 +4790,21 @@ impl StepSpec {
                 output_iri,
             }),
             StepSpec::Babelon { input, output, format } => Step::Op(Op::Babelon { input, output, format }),
-            StepSpec::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files } => {
-                Step::Op(Op::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files })
-            }
+            StepSpec::Expand {
+                expand_terms,
+                expand_term_files,
+                no_expand_terms,
+                no_expand_term_files,
+                create_new_ontology,
+                annotate_expansion_axioms,
+            } => Step::Op(Op::Expand {
+                expand_terms,
+                expand_term_files,
+                no_expand_terms,
+                no_expand_term_files,
+                create_new_ontology,
+                annotate_expansion_axioms,
+            }),
             StepSpec::Subset { subset, queries, terms, term_files, reasoner, ancestors, fill_gaps } => {
                 Step::Op(Op::Subset {
                     subset,
@@ -8260,6 +8285,12 @@ mod format_floor_tests {
         // build reads the fields, so the floor stays, and the release that ships them is
         // the version to raise it to.
         //
+        // An `expand` states whether it keeps the expansions alone
+        // (`create_new_ontology`) and whether it notes on each what made it
+        // (`annotate_expansion_axioms`), which no step stated and a plan refused. 0.5.0
+        // passes over both and keeps the whole ontology. As for `netrc`, the floor stays,
+        // and the release that ships them is the version to raise it to.
+        //
         // A make that a dry run prints and does not start says so (`not_started_in_dry_run`).
         // An older build ignores the key, and its `om make -n` says what that make would do
         // as well, as it does with the file it writes itself. It builds the same, so the floor
@@ -8270,7 +8301,7 @@ mod format_floor_tests {
         // the rule stands outside `MIR` (`mirror_outside_its_switch`). An older build refuses
         // each of the keys. A target `made_by` another lists what it needs, and
         // not that one, which an older build refuses by name. So the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "5dca9eab1e9e1fde";
+        const PLAN_SCHEMA_DIGEST: &str = "cb7b322a90b630ef";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

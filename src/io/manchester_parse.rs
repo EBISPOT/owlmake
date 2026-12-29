@@ -340,7 +340,7 @@ impl Parser<'_> {
             let iri = self
                 .names
                 .class(&head.text, true)
-                .ok_or_else(|| format!("could not resolve entity '{}'", head.text))?;
+                .ok_or_else(|| format!("could not resolve class '{}'", head.text))?;
             return Ok(CE::Class(self.b.class(iri)));
         }
         if let Some(dp) = self.names.data_property(&head.text) {
@@ -1257,6 +1257,20 @@ mod tests {
 
     /// A `#` outside quotes starts a comment, so a bare IRI with a fragment
     /// names the IRI before the `#`.
+    /// White space, brackets and quotes part the tokens; a `<` with white space after it
+    /// opens no IRI, and an IRI drops the word it interrupts.
+    #[test]
+    fn a_text_is_parted_into_tokens() {
+        let texts = |s: &str| tokenize(s).unwrap().into_iter().map(|t| t.text).collect::<Vec<_>>();
+        assert_eq!(texts("'alpha one' SubClassOf: beta"), ["'alpha one'", "SubClassOf:", "beta"]);
+        assert_eq!(texts("(X_1) SubClassOf X_4 # a comment"), ["(", "X_1", ")", "SubClassOf", "X_4"]);
+        assert_eq!(texts("ab<http://x.org/y> c"), ["<http://x.org/y>", "c"]);
+        assert_eq!(texts("a <b c>"), ["a", "<", "b", "c", ">"]);
+        assert_eq!(texts("a*b c\nd"), ["a", "d"]);
+        assert_eq!(texts("x@en y"), ["x", "@en", "y"]);
+        assert_eq!(texts("\\'a b"), ["'a", "b"]);
+    }
+
     #[test]
     fn a_hash_starts_a_comment() {
         let b = Build::new();

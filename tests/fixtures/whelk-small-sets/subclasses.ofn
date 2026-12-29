@@ -1,0 +1,8 @@
+Prefix(:=<http://ex.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://ex.org/o.owl>
+SubClassOf(:Lu :Ru)
+EquivalentClasses(:Lu :Pv)
+SubClassOf(:Nu :Pu)
+SubClassOf(:Pu :Zz)
+)

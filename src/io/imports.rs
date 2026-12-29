@@ -206,10 +206,7 @@ enum Role {
 #[derive(Default)]
 pub(crate) struct Places {
     pub(crate) catalog: Catalog,
-    /// The folder that has an import no catalog maps, under the last part of
-    /// its IRI.
-    pub(crate) folder: Option<PathBuf>,
-    /// An import found in neither is fetched from its IRI where a document
+    /// An import the catalog does not map, whose IRI names no file, is fetched from its IRI where a document
     /// names it. Every import of the document is to be read after it.
     pub(crate) web: bool,
 }
@@ -220,7 +217,7 @@ struct State {
     given: Option<Rc<Places>>,
     /// Where those of the outermost document being read are found when the run
     /// does not, once an import of it was named: through the catalog beside
-    /// that document, or beside it.
+    /// that document.
     beside: Option<Rc<Places>>,
     /// The documents being read, outermost first.
     reading: Vec<(PathBuf, Role)>,
@@ -453,8 +450,7 @@ fn number(iri: &str, first: u64) -> Option<Named> {
 }
 
 /// Where the import `iri` is read from: the file the catalog maps it to, else
-/// the file a `file:` IRI names, else the file of its name in the folder imports
-/// are found in, else the IRI itself where imports are fetched.
+/// the file a `file:` IRI names, else the IRI itself where imports are fetched.
 fn origin_of(iri: &str) -> Option<Origin> {
     let places = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -469,13 +465,12 @@ fn origin_of(iri: &str) -> Option<Origin> {
                 true => crate::cmd::parse_catalog(&beside).ok()?,
                 false => Catalog::new(),
             };
-            s.beside = Some(Rc::new(Places { catalog, folder: Some(folder), web: false }));
+            s.beside = Some(Rc::new(Places { catalog, web: false }));
         }
         s.beside.clone()
     })?;
     let path = crate::cmd::catalog_resolve(&places.catalog, iri)
-        .or_else(|| super::file_iri_path(iri))
-        .or_else(|| crate::cmd::default_local(iri, places.folder.as_deref()?));
+        .or_else(|| super::file_iri_path(iri));
     match path {
         Some(path) => path.is_file().then_some(Origin::File(path)),
         None => places.web.then(|| Origin::Web(iri.to_string())),
@@ -523,15 +518,15 @@ impl Drop for Given {
     }
 }
 
-/// Run `f` with imports found in `places`, in place of the catalog and the
-/// folder beside each document.
+/// Run `f` with imports found in `places`, in place of the catalog beside
+/// each document.
 pub(crate) fn through<T>(places: Places, f: impl FnOnce() -> T) -> T {
     let _before = read_through(places);
     f()
 }
 
-/// Find imports in `places`, in place of the catalog and the folder beside each
-/// document, until what this gives is dropped.
+/// Find imports in `places`, in place of the catalog beside each document,
+/// until what this gives is dropped.
 pub(crate) fn read_through(places: Places) -> Given {
     Given(STATE.with(|s| s.borrow_mut().given.replace(Rc::new(places))))
 }

@@ -404,7 +404,9 @@ pub fn step(
         // imports lent it is no part of either side.
         (Some(m), _) => Side::piped(m.clone()),
         (None, Some(p)) if !named => {
-            load_side(Some(p), None, "left", args.left_catalog.as_deref(), &args.common)?
+            // The catalog given with it is the one it finds its imports by.
+            let catalog = args.left_catalog.as_deref().or(args.common.catalog.as_deref());
+            load_side(Some(p), None, "left", catalog, &args.common)?
         }
         (None, _) => load_side(
             args.left.as_deref(),
