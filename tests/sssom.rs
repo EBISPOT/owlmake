@@ -562,6 +562,22 @@ fn xref_extract_without_a_prefix_map_extracts_nothing() {
     assert!(written.contains("hasDbXref"), "{written}");
 }
 
+/// A class whose IRI no prefix shortens is in the set by its IRI.
+#[test]
+fn xref_extract_names_a_class_no_prefix_shortens_by_its_iri() {
+    let ontology = tmp(
+        "unshortened.ofn",
+        "Ontology(<http://x.org/x.owl>\nDeclaration(Class(<http://y.org/one>))\n\
+         AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://y.org/one> \"CL:0000001\")\n)\n",
+    );
+    let set = tmp("unshortened.sssom.tsv", "");
+    let args = ["sssom:xref-extract", "-i", ontology.to_str().unwrap(), "--all-xrefs", "--mapping-file", set.to_str().unwrap()];
+    let (_, err, code) = run(&args, None);
+    assert_eq!(code, 0, "{err}");
+    let written = std::fs::read_to_string(&set).unwrap();
+    assert!(written.contains("\nhttp://y.org/one\toboInOwl:hasDbXref\tCL:0000001\t"), "{written}");
+}
+
 /// An ontology whose cross-references collide: `FMA:1`, `FMA:3`, `MA:10`,
 /// `ZFA:7` and `XAO:2` are each claimed by more than one class.
 const COLLIDING_XREFS: &str = r#"Prefix(:=<http://purl.obolibrary.org/obo/>)
