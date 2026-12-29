@@ -24866,14 +24866,15 @@
             "true": "--transpose",
             "false": null,
             "default": false,
-            "help": "Transpose rows and columns."
+            "help": "Transpose rows and columns.",
+            "value": true
           }
         ]
       },
       {
         "name": "correlations",
         "supported": true,
-        "help": "Alias of `crosstab` (same tabulation engine).",
+        "help": "Tabulate how many mappings there would be with each pair of values of two independent slots.",
         "positionals": [
           {
             "name": "input",
@@ -24906,14 +24907,15 @@
             "true": "--transpose",
             "false": null,
             "default": false,
-            "help": "Transpose rows and columns."
+            "help": "Transpose rows and columns.",
+            "value": true
           }
         ]
       },
       {
         "name": "partition",
         "supported": true,
-        "help": "Partition merged mappings into connected-component cliques.",
+        "help": "Write each clique of the mappings of one or more sets as a set of its own.",
         "positionals": [
           {
             "name": "inputs",
@@ -24937,7 +24939,7 @@
       {
         "name": "cliquesummary",
         "supported": true,
-        "help": "Summarize mapping cliques (id, size, members).",
+        "help": "Tabulate the cliques of a mapping set.",
         "positionals": [
           {
             "name": "input",
@@ -24970,6 +24972,46 @@
             "nargs": 1,
             "multiple": false,
             "help": "Stats output file."
+          }
+        ],
+        "flags": []
+      },
+      {
+        "name": "ptable",
+        "supported": true,
+        "help": "Tabulate the probability of each mapping being a subclass, a superclass, the same or neither.",
+        "positionals": [
+          {
+            "name": "input",
+            "required": true,
+            "variadic": false,
+            "help": "Input mapping set."
+          }
+        ],
+        "options": [
+          {
+            "name": "output",
+            "long": "--output",
+            "short": "-o",
+            "nargs": 1,
+            "multiple": false,
+            "help": "Output path (default: stdout)."
+          },
+          {
+            "name": "inverse_factor",
+            "long": "--inverse-factor",
+            "short": "-W",
+            "nargs": 1,
+            "multiple": false,
+            "help": "How much of the rest the opposite of a mapping is given."
+          },
+          {
+            "name": "default_confidence",
+            "long": "--default-confidence",
+            "short": null,
+            "nargs": 1,
+            "multiple": false,
+            "help": "The confidence of a mapping that states none (0 to 1)."
           }
         ],
         "flags": []
@@ -25084,21 +25126,6 @@
             "help": "Drop duplicate (s,p,o) rows."
           }
         ]
-      },
-      {
-        "name": "ptable",
-        "supported": false,
-        "help": "Recognized but not yet implemented in owlmake.",
-        "positionals": [
-          {
-            "name": "inputs",
-            "required": false,
-            "variadic": true,
-            "help": "Inputs."
-          }
-        ],
-        "options": [],
-        "flags": []
       },
       {
         "name": "dosql",
