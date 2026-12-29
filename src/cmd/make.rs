@@ -295,14 +295,33 @@ fn is_a_name_alone(plan: &Plan, name: &str) -> bool {
 
 /// Every mirror target, in the two spellings [`mirror_target_id`] accepts. Named
 /// off the `mirrors` refresh group, which is where the plan writes down what the
-/// mirror switch covers.
-fn mirror_targets(plan: &Plan) -> Vec<String> {
+/// mirror switch covers. A mirror that pattern rules alone make, from a file that is not
+/// there and that nothing makes, is none until that file is, as a target of
+/// [`stated_targets`] is not.
+fn mirror_targets(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
     let Some(g) = plan.refresh_groups.iter().find(|g| g.name == "mirrors") else {
         return Vec::new();
     };
+    let exists = |file: &str| repo.dir.join(file).exists();
+    let can_be_had = |need: &String| {
+        let need = build::mirror_input_path(need);
+        exists(&need)
+            || plan_target(plan, &need)
+            || plan.is_phony(&need)
+            || is_pattern_product(plan, &need)
+            || mirror_target_id(plan, &need).is_some()
+            || build::image::is_served(&need)
+            || build::image::is_left_out(&need)
+    };
+    let has_a_rule = |id: &str| {
+        let made = |i: &crate::plan::ImportPlan| {
+            !i.mirror_by_pattern || i.mirror_inputs.iter().chain(&i.mirror_order_only).all(can_be_had)
+        };
+        plan.imports.iter().filter(|i| i.id == id).all(made)
+    };
     let mut out = Vec::new();
     for t in &g.targets {
-        if let Some(id) = mirror_target_id(plan, t) {
+        if let Some(id) = mirror_target_id(plan, t).filter(|id| exists(t) || has_a_rule(id)) {
             out.push(t.clone());
             out.extend(Some(format!("mirror-{id}")).filter(|name| mirror_target_id(plan, name).is_some()));
         }
@@ -866,7 +885,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             .map(|a| a.target.clone())
             .chain(pattern_product_targets(&full_plan))
             .chain(full_plan.merged_import.clone())
-            .chain(mirror_targets(&full_plan))
+            .chain(mirror_targets(&repo, &full_plan))
             // A pattern target is a target for every name of its shape, and so
             // is no one file.
             .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))

@@ -6510,7 +6510,7 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
 /// A mirror input as a path from the ontology directory, which is where target
 /// names and files both live. `mirror_inputs` may be spelled from the
 /// repository root: `src/sparql/x` is `../sparql/x` from here.
-fn mirror_input_path(input: &str) -> String {
+pub(crate) fn mirror_input_path(input: &str) -> String {
     match input.strip_prefix("src/ontology/") {
         Some(r) => r.to_string(),
         None => match input.strip_prefix("src/") {
