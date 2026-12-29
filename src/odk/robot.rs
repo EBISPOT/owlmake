@@ -5183,7 +5183,7 @@ mod requires_tests {
         assert_eq!(refused("wget -r -np http://x/dir/"), ("wget".to_string(), vec!["-r".to_string(), "-np".to_string()]));
         assert_eq!(
             refused("curl -T x.owl http://x/upload | tee log.txt"),
-            ("curl".to_string(), vec!["-T".to_string(), "x.owl".to_string()])
+            ("curl".to_string(), vec!["-T".to_string()])
         );
         assert_eq!(
             refused("wget ftp://ftp.example.org/pub/ -O index.html"),

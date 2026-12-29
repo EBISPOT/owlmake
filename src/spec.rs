@@ -3104,7 +3104,7 @@ fn quoted_address(value: &str) -> Option<&str> {
 /// Whether `value` is, in double quotes as out of them, the text it is: each backslash
 /// of it stands ahead of a character it takes no meaning from there, so that a shell
 /// leaves both. The message of an `echo` may hold one, which the `echo` reads.
-fn stands_in_quotes(value: &str) -> bool {
+pub(crate) fn stands_in_quotes(value: &str) -> bool {
     let mut chars = value.chars();
     while let Some(c) = chars.next() {
         let read = match c {

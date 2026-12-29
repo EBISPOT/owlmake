@@ -163,12 +163,26 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
     }
 }
 
-/// Bring the definitions up to date where the plan generates patterns and this run
-/// does not keep them, as a release build does before anything else. The other
-/// products are made as a target needs them.
-pub(super) fn ensure_definitions(repo: &Repo) -> Result<()> {
+/// Bring the definitions up to date where the plan generates patterns, this run does not
+/// keep them and an artefact of `plan` needs them, as a release build does before anything
+/// else. The other products are made as a target needs them.
+pub(super) fn ensure_definitions(repo: &Repo, plan: &Plan) -> Result<()> {
     let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
     let Some(dosdp) = dosdp else { return Ok(()) };
+    let released: Vec<String> = plan.artefacts.iter().map(|a| a.target.clone()).collect();
+    // What a step reads and no rule lists is needed as well: the merge of a release that is
+    // stated by its configuration alone names the definitions, and its target needs nothing.
+    let read_by = |steps: &[Step]| {
+        let texts = crate::spec::step_texts(steps).into_iter().map(|(_, _, text)| text);
+        texts.filter(|text| super::names_one_file(repo, text, &dosdp.output)).map(|_| dosdp.output.clone()).next()
+    };
+    let needs_of = |target: &str| match repo.target(target) {
+        Some(a) => a.needs.iter().chain(a.inputs()).cloned().chain(read_by(&a.steps)).collect(),
+        None => Vec::new(),
+    };
+    if !crate::plan::reaches(&released, &needs_of, &|target| target == dosdp.output) {
+        return Ok(());
+    }
     super::passed_over(repo, "the pattern definitions", make_definitions(repo, dosdp).map(|_| ()))
 }
 
@@ -199,13 +213,16 @@ fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result
     }
 }
 
-/// Whether the file at `path` is made again from `needs`, each a path of the plan:
-/// it is not there, one of them is newer than it, or the run makes it again whatever
-/// its age ([`made_again_anyway`]).
+/// Whether the file at `path` is made again from `needs`, each a target or a path of the
+/// plan: it is not there, one of them is newer than it or phony, or the run makes it again
+/// whatever its age ([`made_again_anyway`]).
 fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n str>) -> bool {
+    let needs: Vec<&str> = needs.into_iter().collect();
     let files: Vec<PathBuf> =
-        needs.into_iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
-    made_again_anyway(repo, path) || !is_newer_than_all(repo, &repo.dir.join(path), &files)
+        needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
+    made_again_anyway(repo, path)
+        || needs.iter().any(|need| repo.plan.is_phony(need))
+        || !is_newer_than_all(repo, &repo.dir.join(path), &files)
 }
 
 /// The patterns by the folder their tables are in, each folder one run of the
@@ -233,17 +250,38 @@ fn made_from<'b>(batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
     batch.iter().flat_map(|p| [&p.template, &p.data].into_iter().chain(&p.needs)).map(String::as_str)
 }
 
-/// Bring what the modules of `batch` are made from besides templates and tables up to
-/// date, by the plan's own rule for it.
+/// Bring what the modules of `batch` are made from up to date, each by the plan's own
+/// rule for it: what the plan says they need, the tables and the templates. A table or a
+/// template that no rule makes and that is not there is for the generator to say. A phony
+/// name no rule makes (`.PHONY: .FORCE`) is no file: it has the modules made in every run.
 fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
     for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
-        if repo.target(need).is_some() {
-            run_target_recipe_inner(repo, need, &mut Default::default())
-                .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-        } else if !repo.there(&repo.dir.join(need)) {
+        let made = make_by_its_rule(repo, need, "the pattern modules")?;
+        if !made && !repo.plan.is_phony(need) && !repo.there(&repo.dir.join(need)) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
+    }
+    make_what_is_read(repo, batch.iter().flat_map(|p| [&p.data, &p.template]), "the pattern modules")
+}
+
+/// Bring `file`, which `product` is made from, up to date by the plan's own rule for it, and
+/// say whether it has one.
+fn make_by_its_rule(repo: &Repo, file: &str, product: &str) -> Result<bool> {
+    if repo.target(file).is_none() {
+        return Ok(false);
+    }
+    run_target_recipe_inner(repo, file, &mut Default::default())
+        .with_context(|| format!("building `{file}`, needed by {product}"))?;
+    Ok(true)
+}
+
+/// Bring each of `files`, templates and tables that `product` is made from, up to date where
+/// a rule of the plan makes it. One that none makes is read as it stands.
+fn make_what_is_read<'f>(repo: &Repo, files: impl IntoIterator<Item = &'f String>, product: &str) -> Result<()> {
+    let mut looked_at: HashSet<&str> = HashSet::new();
+    for file in files.into_iter().filter(|file| looked_at.insert(file)) {
+        make_by_its_rule(repo, file, product)?;
     }
     Ok(())
 }
@@ -429,12 +467,13 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
     }
     once(repo, "pattern.owl", || {
         // Every template the plan names, those with no table among them.
-        let mut templates: Vec<&str> = match dosdp.templates.is_empty() {
-            true => dosdp.patterns.iter().map(|p| p.template.as_str()).collect(),
-            false => dosdp.templates.iter().map(String::as_str).collect(),
+        let mut templates: Vec<&String> = match dosdp.templates.is_empty() {
+            true => dosdp.patterns.iter().map(|p| &p.template).collect(),
+            false => dosdp.templates.iter().collect(),
         };
         templates.sort();
-        if !out_of_date(repo, &target, templates.iter().copied()) {
+        make_what_is_read(repo, templates.iter().copied(), &target)?;
+        if !out_of_date(repo, &target, templates.iter().map(|template| template.as_str())) {
             return Ok(false);
         }
         if !repo.builds() {
@@ -461,6 +500,7 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
 fn make_terms(repo: &Repo, pattern: &DosdpPattern) -> Result<bool> {
     let target = beside_table(pattern, "txt");
     once(repo, &format!("terms:{target}"), || {
+        make_what_is_read(repo, [&pattern.data, &pattern.template], &target)?;
         if !out_of_date(repo, &target, [pattern.template.as_str(), &pattern.data]) {
             return Ok(false);
         }

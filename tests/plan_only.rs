@@ -11771,3 +11771,263 @@ fn the_files_of_queries_are_every_word_up_to_the_next_option() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// **The acceptance test applied to a build that is not at the top of its checkout.**
+///
+/// A repository may keep a project in a folder of its own, laid out as the ODK lays one out
+/// (`ODK/src/ontology`) or not (`tools`). The plan of each stands in the project it is of,
+/// and says of the project's own files where they are, so each builds from it alone.
+#[test]
+fn a_project_in_a_folder_of_its_repository_builds_from_its_plan_alone() {
+    let root = scratch("projects_in_folders");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (project, dir) in [("ODK", "ODK/src/ontology"), ("tools", "tools")] {
+        let dir = root.join(dir);
+        write(&dir.join("Makefile"), "out.txt: parts/in.txt\n\tcat parts/in.txt > $@\n\techo of $(MAKELEVEL) >> $@\n");
+        write(&dir.join("parts/in.txt"), &format!("{project}\n"));
+        let om = |args: &[&str]| {
+            let out = bin().arg("make").args(args).current_dir(&dir).output().unwrap();
+            assert!(out.status.success(), "{project}: {args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--regenerate", "--plan-only"]);
+        assert!(root.join(project).join("owlmake.yaml").is_file(), "the plan of `{project}` stands in it");
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        om(&["out.txt"]);
+        assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), format!("{project}\nof 0\n"));
+    }
+    assert!(!root.join("owlmake.yaml").exists(), "the checkout holds a plan of no project");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The IRIs a build leaves out of its imports (`exclude_iri_patterns`) are left out of the
+/// module cut from all of them merged. A module of one import has what its recipe gives it,
+/// as in OGMS and OMRSE, which name terms of their own that way and merge no imports.
+#[test]
+fn a_module_of_one_import_keeps_what_the_merged_import_leaves_out() {
+    let root = scratch("excluded_from_the_merged_import");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    write(&root.join("src/sparql/terms.sparql"), "SELECT DISTINCT ?term WHERE { ?term a ?kind . FILTER(isIRI(?term)) }\n");
+    let term = "http://purl.obolibrary.org/obo/TINY_0000001";
+    write(&ont.join("imports/ro_terms.txt"), &format!("{term}\n"));
+    for mirror in ["mirror/ro.owl", "mirror/merged.owl"] {
+        let text = format!("Ontology(<http://purl.obolibrary.org/obo/ro.owl>\nDeclaration(Class(<{term}>))\n)\n");
+        write(&ont.join(mirror), &text);
+    }
+    for (merging, module, kept) in
+        [("", "imports/ro_import.owl", true), ("  use_base_merging: true\n", "imports/merged_import.owl", false)]
+    {
+        write(
+            &root.join("owlmake.yaml"),
+            &format!(
+                "id: tiny\nimport_group:\n{merging}  exclude_iri_patterns: [\"<http://purl.obolibrary.org/obo/TINY_*>\"]\n  \
+                 products:\n  - id: ro\n"
+            ),
+        );
+        let om = |args: &[&str]| {
+            let out = bin().args(["make", module, "MIR=false"]).args(args).arg("-C").arg(&ont).output().unwrap();
+            assert!(out.status.success(), "{module}:\n{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+        let said = om(&["-n"]);
+        assert_eq!(!said.contains("TINY_*"), kept, "what a dry run says of `{module}`:\n{said}");
+        om(&[]);
+        let made = std::fs::read_to_string(ont.join(module)).unwrap();
+        assert_eq!(made.contains("TINY_0000001"), kept, "`{module}`:\n{made}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A release artefact may have the version in its name, which a plan states with a reference
+/// (`tiny_table_{version}.csv`). A run asks for it by the name it has under the run's
+/// version, alone or beside another, and a release makes it with the rest.
+#[test]
+fn a_release_artefact_named_with_the_version_is_made_by_that_name() {
+    let root = scratch("artefact_named_with_the_version");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("tiny-edit.owl"),
+        "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000001>))\n)\n",
+    );
+    write(
+        &root.join("owlmake.yaml"),
+        "id: tiny\nrelease_artefacts: [base]\nexport_formats: [owl]\ntargets:\n\
+         - {target: all_assets, needs: [\"src/ontology/tiny_table_{version}.csv\"], extends: true}\n\
+         - target: src/ontology/tiny_table_{version}.csv\n  input: src/ontology/tiny-base.owl\n  \
+         needs: [src/ontology/tiny-base.owl]\n  steps:\n  \
+         - {op: owlmake-cli, command: export, args: [--input, tiny-base.owl, --header, ID, --export, \"tiny_table_{version}.csv\"]}\n  \
+         artefact: true\n",
+    );
+    let table = |version: &str| ont.join(format!("tiny_table_{version}.csv"));
+    let om = |goals: &[&str], version: &str| {
+        let version = format!("VERSION={version}");
+        let out = bin().arg("make").args(goals).args([version.as_str(), "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{goals:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    let said = om(&["-n", "prepare_release"], "2026-01-03");
+    assert!(said.contains("--export tiny_table_2026-01-03.csv"), "a release makes it:\n{said}");
+    for (version, goals) in
+        [("2026-01-01", vec!["tiny_table_2026-01-01.csv"]), ("2026-01-02", vec!["tiny.owl", "tiny_table_2026-01-02.csv"])]
+    {
+        om(&goals, version);
+        let made = std::fs::read_to_string(table(version)).unwrap_or_default();
+        assert!(made.contains("TINY:0000001") || made.contains("TINY_0000001"), "{goals:?} wrote {made:?}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The templates of the patterns are files a build may make: the standard build of ODK 1.7
+/// downloads those its `external.txt` lists under `MIR=true`, and makes the modules of what it
+/// downloaded. So does a run that asks for the definitions, or for the prototype of the
+/// patterns, and nothing else, for the templates no table fills in too. Under `MIR=false` the
+/// ones there are stand.
+#[test]
+fn the_templates_a_build_downloads_are_made_before_the_modules() {
+    const TEMPLATE: &str = "pattern_name: part_of_x\n\
+         pattern_iri: http://purl.obolibrary.org/obo/cl/patterns/part_of_x.yaml\n\
+         classes:\n  cell: CL:0000000\n\
+         relations:\n  part_of: BFO:0000050\n\
+         vars:\n  part: \"'cell'\"\n\
+         name:\n  text: \"%s cell, as downloaded\"\n  vars: [part]\n\
+         equivalentTo:\n  text: \"'cell' and ('part_of' some %s)\"\n  vars: [part]\n";
+    let root = scratch("templates_downloaded");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    let from = format!("http://127.0.0.1:{}", serve(TEMPLATE));
+    let templates = root.join("src/patterns/dosdp-patterns");
+    write(&templates.join("external.txt"), &format!("{from}/part_of_x.yaml\n{from}/not_used.yaml\n"));
+    let stated = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    std::fs::write(root.join("owlmake.yaml"), format!("standard_build: odk-1.7\n{stated}")).unwrap();
+    let as_it_was = TEMPLATE.replace(", as downloaded", "");
+    for product in ["definitions.owl", "pattern.owl"] {
+        for (mirrors, downloaded) in [("MIR=false", false), ("MIR=true", true)] {
+            for template in ["part_of_x.yaml", "not_used.yaml"] {
+                write(&templates.join(template), &as_it_was);
+            }
+            // What says when each was last downloaded.
+            let _ = std::fs::remove_dir_all(ont.join("tmp"));
+            let goal = format!("../patterns/{product}");
+            let out = bin().args(["make", "-B", &goal, "IMP=false", mirrors, "-C"]).arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{product}, {mirrors}:\n{said}");
+            let made = std::fs::read_to_string(root.join("src/patterns").join(product)).unwrap();
+            assert_eq!(made.contains("cell, as downloaded"), downloaded, "{product}, {mirrors}:\n{said}\n{made}");
+            let unused = std::fs::read_to_string(templates.join("not_used.yaml")).unwrap();
+            assert_eq!(unused == TEMPLATE, downloaded, "{product}, {mirrors}: a template no table fills in\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The pattern definitions are made for an artefact that needs them. A mapping set that is
+/// released, asked for by name, is made from the ontology it is read out of, and the
+/// definitions of the repository stay as they are.
+#[test]
+fn an_artefact_that_needs_no_definitions_is_made_without_them() {
+    let root = scratch("artefact_without_definitions");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    let stated = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let mappings = "use_mappings: true\nsssom_mappingset_group:\n  products:\n  - {id: cl, maintenance: manual, release_mappings: true}\n";
+    write(&root.join("src/mappings/cl.sssom.tsv"), "subject_id\tpredicate_id\tobject_id\n");
+    std::fs::write(root.join("owlmake.yaml"), format!("{stated}{mappings}")).unwrap();
+    let definitions = root.join("src/patterns/definitions.owl");
+    let om = |goal: &str| {
+        let out = bin().args(["make", goal, "IMP=false", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{goal}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om("../mappings/cl.sssom.tsv");
+    assert!(!definitions.exists(), "a mapping set was asked for, and the definitions were made");
+    om("cl-base.owl");
+    assert!(definitions.is_file(), "the base artefact needs the definitions");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The address of a download may be a word that says it is to be given one
+/// (`TEMPLATE_URL = NO_TEMPLATE_URL_PROVIDED`, MAxO's). The run gives it, with the scheme or
+/// without, as wget takes either; a run that gives none is told by the word that no such
+/// host is there.
+#[test]
+fn a_run_gives_the_address_a_download_has_a_word_for() {
+    let root = scratch("address_of_the_run");
+    write(
+        &root.join("Makefile"),
+        "TEMPLATE_URL = NO_TEMPLATE_URL_PROVIDED\nmerged.txt: template.tsv\n\tcat $< > $@\n\
+         template.tsv:\n\twget \"$(TEMPLATE_URL)\" -O $@\n",
+    );
+    let om = |args: &[&str]| bin().arg("make").args(args).current_dir(&root).output().unwrap();
+    assert!(om(&["--regenerate", "--plan-only"]).status.success());
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let there = format!("127.0.0.1:{}/a.tsv", serve("a template\n"));
+    for given in [format!("TEMPLATE_URL=http://{there}"), format!("TEMPLATE_URL={there}")] {
+        let out = om(&["merged.txt", &given]);
+        assert!(out.status.success(), "{given}:\n{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(root.join("merged.txt")).unwrap(), "a template\n", "{given}");
+        ["merged.txt", "template.tsv"].iter().for_each(|file| std::fs::remove_file(root.join(file)).unwrap());
+    }
+    assert!(om(&["-n", "merged.txt"]).status.success(), "a dry run downloads nothing");
+    let none = om(&["merged.txt"]);
+    let said = String::from_utf8_lossy(&none.stderr);
+    assert!(!none.status.success() && said.contains("NO_TEMPLATE_URL_PROVIDED"), "{said}");
+    assert!(!root.join("template.tsv").exists(), "a download that failed left a file");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A rule may have its target made in every run by needing a phony name that nothing makes
+/// (`.PHONY: .FORCE`). So may the rule of the pattern modules.
+#[test]
+fn a_phony_name_nothing_makes_has_the_pattern_modules_made_in_every_run() {
+    let root = scratch("modules_made_in_every_run");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    std::fs::remove_file(root.join("owlmake.yaml")).unwrap();
+    write(
+        &ont.join("Makefile"),
+        "PATTERNDIR = ../patterns\n.PHONY: .FORCE\nhello:\n\techo hello\n\
+         $(PATTERNDIR)/definitions.owl: $(PATTERNDIR)/data/default/part_of_x.ofn\n\
+         \trobot merge $(addprefix -i , $^) -o $@\n\
+         $(PATTERNDIR)/data/default/%.ofn: $(PATTERNDIR)/data/default/%.tsv $(PATTERNDIR)/dosdp-patterns/%.yaml cl-edit.owl .FORCE\n\
+         \tdosdp-tools generate --infile=$< --template=$(PATTERNDIR)/dosdp-patterns/$*.yaml --ontology=cl-edit.owl \
+         --obo-prefixes=true --outfile=$@\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--regenerate", "--plan-only"]);
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    let module = root.join("src/patterns/data/default/part_of_x.ofn");
+    let made = || std::fs::metadata(&module).unwrap().modified().unwrap();
+    om(&["../patterns/definitions.owl"]);
+    let first = made();
+    om(&["../patterns/definitions.owl"]);
+    assert!(made() > first, "the module was not made again");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A release artefact may be asked for in short, by what it is or by its format (`base`,
+/// `json`). A target of the repository's own that is called so is that target, as in GENO,
+/// which has one called `json`.
+#[test]
+fn a_target_called_as_an_artefact_is_in_short_is_that_target() {
+    let root = scratch("target_called_as_a_format");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    write(&root.join("src/sparql/terms.sparql"), "SELECT ?term WHERE { ?term a ?kind }\n");
+    let om = |goal: &str| {
+        let out = bin().args(["make", goal, "IMP=false", "MIR=false", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{goal}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    let options = "id: tiny\nrelease_artefacts: [base]\nexport_formats: [owl, json]\n";
+    let own = "targets:\n- target: json\n  steps:\n  - {op: print, message: own, dst: src/ontology/out.txt}\n";
+    write(&root.join("owlmake.yaml"), &format!("{options}{own}"));
+    om("json");
+    assert_eq!(std::fs::read_to_string(ont.join("out.txt")).unwrap(), "own\n");
+    assert!(!ont.join("tiny.json").exists(), "a release artefact was made in place of the target asked for");
+    write(&root.join("owlmake.yaml"), options);
+    om("json");
+    assert!(ont.join("tiny.json").is_file(), "with no target of that name it is the artefact");
+    let _ = std::fs::remove_dir_all(&root);
+}
