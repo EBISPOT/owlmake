@@ -1,15 +1,14 @@
-Cross-reference ignored: MA:519 mapped to UBERON:9130652, UBERON:2250649, UBERON:9678939, UBERON:0254121
-Cross-reference ignored: FMA:260 mapped to UBERON:6626387, UBERON:6502993, UBERON:4351239, UBERON:3891006
-Cross-reference ignored: MA:149 mapped to UBERON:6502993, UBERON:9678939
-Cross-reference ignored: FMA:482 mapped to UBERON:9130652, UBERON:1099392, UBERON:2674288
-Cross-reference ignored: FMA:186 mapped to UBERON:2543802, UBERON:9678939, UBERON:7889713
-Cross-reference ignored: MA:1 mapped to UBERON:9130652, UBERON:9745081
-Cross-reference ignored: FMA:38 mapped to UBERON:4520314, UBERON:3216933
-Cross-reference ignored: MA:371 mapped to UBERON:0520291, UBERON:8777525, UBERON:7953299
-Cross-reference ignored: FMA:112 mapped to UBERON:7931414, UBERON:0254121, UBERON:6626387
-Cross-reference ignored: MA:445 mapped to UBERON:6662813, UBERON:9942865
-Cross-reference ignored: FMA:334 mapped to UBERON:1099392, UBERON:6206818
-Cross-reference ignored: MA:593 mapped to UBERON:2526925, UBERON:9130652, UBERON:9076036, UBERON:3992384
-Cross-reference ignored: MA:297 mapped to UBERON:7991881, UBERON:9745081, UBERON:6626387, UBERON:3216933
-Cross-reference ignored: FMA:556 mapped to UBERON:7162779, UBERON:7991881
-Cross-reference ignored: MA:75 mapped to UBERON:9917006, UBERON:2526925
+Cross-reference ignored: MA:519 mapped to UBERON:3597043, UBERON:1115939
+Cross-reference ignored: FMA:260 mapped to UBERON:6737580, UBERON:3597043, UBERON:0987290
+Cross-reference ignored: MA:149 mapped to UBERON:1730839, UBERON:6043907
+Cross-reference ignored: FMA:482 mapped to UBERON:7945487, UBERON:1498981
+Cross-reference ignored: MA:1 mapped to UBERON:2896831, UBERON:4149379, UBERON:3960230, UBERON:1781461
+Cross-reference ignored: FMA:38 mapped to UBERON:6508417, UBERON:0987290
+Cross-reference ignored: MA:371 mapped to UBERON:0430163, UBERON:5198420
+Cross-reference ignored: FMA:408 mapped to UBERON:0987290, UBERON:2982825, UBERON:4390926, UBERON:1511632
+Cross-reference ignored: MA:223 mapped to UBERON:4175406, UBERON:8488496, UBERON:4641965
+Cross-reference ignored: FMA:112 mapped to UBERON:8729845, UBERON:4859365, UBERON:9217434
+Cross-reference ignored: FMA:630 mapped to UBERON:2600004, UBERON:2896831
+Cross-reference ignored: FMA:334 mapped to UBERON:4641965, UBERON:4859365
+Cross-reference ignored: FMA:556 mapped to UBERON:6247720, UBERON:2896831
+Cross-reference ignored: MA:75 mapped to UBERON:2896831, UBERON:4697581, UBERON:5198420
