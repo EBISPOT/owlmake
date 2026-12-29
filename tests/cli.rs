@@ -7506,6 +7506,96 @@ fn a_prefix_has_any_name_that_is_a_word() {
     let _ = std::fs::remove_file(input);
 }
 
+/// The value of an option may begin with a hyphen: the name of a prefix, a CURIE of it,
+/// the text of an annotation. A word that gives an option of the command is no value.
+#[test]
+fn an_options_value_may_begin_with_a_hyphen() {
+    let input = tmp("hyphened.ofn");
+    let document = "Ontology(<http://example.org/o>\nDeclaration(Class(<http://example.org/n/A>))\n)\n";
+    std::fs::write(&input, document).unwrap();
+    let written = |args: &[&str]| {
+        let out = tmp("hyphened-out.ofn");
+        let _ = std::fs::remove_file(&out);
+        let args = args.iter().map(|a| a.replace("INPUT", input.to_str().unwrap()).replace("OUTPUT", out.to_str().unwrap()));
+        let run = bin().args(args).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        if run.status.success() { Ok(std::fs::read_to_string(&out).unwrap()) } else { Err(said) }
+    };
+    let prefix = "-n: http://example.org/n/";
+    let comment = |text: &str| format!("Annotation(rdfs:comment {text})");
+    for (args, holds) in [
+        (&["--add-prefix", prefix, "convert", "-i", "INPUT", "-o", "OUTPUT"][..], "Declaration(Class(-n:A))".to_string()),
+        (&["convert", "-i", "INPUT", "--add-prefix", prefix, "-o", "OUTPUT"], "Declaration(Class(-n:A))".to_string()),
+        (
+            &["annotate", "--prefix", prefix, "-i", "INPUT", "--link-annotation", "rdfs:seeAlso", "-n:B", "-o", "OUTPUT"],
+            "Annotation(rdfs:seeAlso <http://example.org/n/B>)".to_string(),
+        ),
+        (&["annotate", "-i", "INPUT", "-a", "rdfs:comment", "- a note", "-o", "OUTPUT"], comment("\"- a note\"")),
+        (&["annotate", "-i", "INPUT", "-a", "rdfs:comment", "-5", "-o", "OUTPUT"], comment("\"-5\"")),
+        (
+            &["annotate", "-i", "INPUT", "--language-annotation", "rdfs:comment", "-note", "en", "-o", "OUTPUT"],
+            comment("\"-note\"@en"),
+        ),
+    ] {
+        let written = written(args).unwrap_or_else(|said| panic!("{args:?}: {said}"));
+        assert!(written.contains(&holds), "{args:?}: {written}");
+    }
+    for args in [
+        &["annotate", "-i", "INPUT", "--ontology-iri", "--remove-annotations", "-o", "OUTPUT"][..],
+        &["annotate", "-i", "INPUT", "-a", "rdfs:comment", "-o", "OUTPUT"],
+        &["convert", "-i", "INPUT", "--prefix", "-o", "OUTPUT"],
+    ] {
+        assert!(written(args).is_err(), "{args:?}");
+    }
+    let _ = std::fs::remove_file(input);
+}
+
+/// A prefix is bound to an address, or to what a name or a CURIE that is bound already
+/// comes to: `ex: p` is refused, on a command line and in a file of prefixes. One that
+/// the output is to declare has a blank after its colon.
+#[test]
+fn a_prefix_is_bound_to_an_address() {
+    let (input, out, file) = (tmp("bound.ofn"), tmp("bound-out.ofn"), tmp("bound.jsonld"));
+    std::fs::write(&input, "Ontology(<http://example.org/o>\n)\n").unwrap();
+    let run = |prefix: &[&str]| {
+        let run = bin()
+            .args(prefix)
+            .args(["annotate", "-i"])
+            .arg(&input)
+            .args(["-a", "ex:note", "v", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        if run.status.success() { Ok(std::fs::read_to_string(&out).unwrap()) } else { Err(said) }
+    };
+    for (value, property) in [
+        ("http://x.org/", "<http://x.org/note>"),
+        ("obo:EX_", "<http://purl.obolibrary.org/obo/EX_note>"),
+        ("obo", "<http://purl.obolibrary.org/obo/note>"),
+    ] {
+        let written = run(&["--prefix", &format!("ex: {value}")]).unwrap_or_else(|said| panic!("{value}: {said}"));
+        assert!(written.contains(&format!("Annotation({property} \"v\")")), "{value}: {written}");
+    }
+    let refused = |prefix: &[&str], says: &str| {
+        let said = run(prefix).expect_err("refused");
+        assert!(said.contains(says), "{prefix:?}: {said}");
+    };
+    for option in ["--prefix", "--add-prefix"] {
+        refused(&[option, "ex: p"], "cannot bind the prefix `ex` to `p`");
+        refused(&[option, "ex: p"], "`p` is no address");
+        refused(&[option, "ex: ex:p"], "`ex` is made of itself");
+    }
+    refused(&["--prefix", "ex"], "want \"name: iri\"");
+    refused(&["--add-prefix", "ex:http://x.org/"], "want \"name: iri\"");
+    std::fs::write(&file, r#"{"@context": {"ex": "p"}}"#).unwrap();
+    refused(&["--prefixes", file.to_str().unwrap()], "`p` is no address");
+    std::fs::write(&file, r#"{"@context": {"note": "ex:n", "ex": "http://x.org/", "id": "@id"}}"#).unwrap();
+    let written = run(&["--prefixes", file.to_str().unwrap()]).unwrap();
+    assert!(written.contains("Annotation(<http://x.org/note> \"v\")"), "{written}");
+    let _ = [input, out, file].map(std::fs::remove_file);
+}
+
 /// A rule read from functional syntax has its atoms in the order it states them, and
 /// `owltools` has them in that of a hash set.
 #[test]
