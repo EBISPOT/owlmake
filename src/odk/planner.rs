@@ -5065,6 +5065,8 @@ struct OtherHalf {
     captures: Vec<(String, String)>,
     /// What a bare build of this half makes, once asked for ([`Goal::under`]).
     goal: std::cell::OnceCell<Vec<String>>,
+    /// Which files it leaves behind, once asked for ([`OtherHalf::leaves`]).
+    left_behind: std::cell::OnceCell<LeftBehind>,
     /// The variables that are another thing here than in the half the plan is written
     /// in ([`changed_variables`]).
     changed: std::collections::HashSet<String>,
@@ -5086,7 +5088,7 @@ struct OnlyThere {
     target: ArtefactPlan,
     /// The switches its rule stands under there.
     guards: Vec<String>,
-    /// The build keeps the file there ([`kept_after_build`]).
+    /// The build keeps the file there ([`LeftBehind`]).
     kept: bool,
     /// It is phony there.
     phony: bool,
@@ -5183,6 +5185,7 @@ impl OtherHalf {
             described,
             captures,
             goal: Default::default(),
+            left_behind: Default::default(),
         }
     }
 
@@ -5398,7 +5401,13 @@ impl OtherHalf {
         // that one away.
         guards.retain(|flag| target.missing_rule || self.values.contains_key(flag));
         let phony = make.phony.contains(&target.target);
-        OnlyThere { kept: kept_after_build(make, &target.target), phony, guards, target }
+        OnlyThere { kept: self.leaves(&target.target), phony, guards, target }
+    }
+
+    /// Whether this half leaves the file `path` behind ([`LeftBehind`]).
+    fn leaves(&self, path: &str) -> bool {
+        let make = &self.repo.make;
+        self.left_behind.get_or_init(|| LeftBehind::of(make)).keeps(make, path)
     }
 }
 
@@ -7737,7 +7746,7 @@ fn is_intermediate(make: &MakeModel, target: &str, by_pattern: bool) -> bool {
     is_secondary(make, target) || by_pattern && !make.phony.contains(target) && !make.mentioned_explicitly(target)
 }
 
-/// Whether a file the build writes on the way to something else is left behind.
+/// Which of the files the build writes on the way to something else are left behind.
 ///
 /// A path the build configuration reaches only through a pattern exists to carry
 /// one step's output to the next, and goes once the chain that needed it is done.
@@ -7745,45 +7754,62 @@ fn is_intermediate(make: &MakeModel, target: &str, by_pattern: bool) -> bool {
 /// EFO's `imports/uberon_bot.owl` is read by a QC target and `imports/oba_bot.owl`
 /// by the OBA module's own rule, so those two survive a release while the other
 /// nine ⊥-modules do not.
-fn kept_after_build(make: &MakeModel, path: &str) -> bool {
-    // The plan writes a path from the repository root and the build configuration
-    // from its own directory, so compare on whole trailing components.
-    let same = |a: &str| {
-        a == path
-            || a.strip_suffix(path).is_some_and(|p| p.ends_with('/'))
-            || path.strip_suffix(a).is_some_and(|p| p.ends_with('/'))
-    };
-    // Whether a special target covers the path, by name or by pattern.
-    let covers = |special: &str| {
-        make.rules.get(special).is_some_and(|r| {
-            r.prereqs.iter().any(|p| {
-                make.names_in(p).iter().any(|t| {
-                    super::makefile::match_pattern(t, path).is_some()
-                        || path
-                            .rsplit_once('/')
-                            .is_some_and(|(_, base)| super::makefile::match_pattern(t, base).is_some())
-                })
-            })
-        })
-    };
-    // `.PRECIOUS` keeps what it covers, whether it names a file or a pattern, and
-    // `.SECONDARY` the files it names.
-    if covers(".PRECIOUS") || covers(super::makefile::KEPT) || is_secondary(make, path) {
-        return true;
+///
+/// The plan writes a path from the repository root and the build configuration
+/// from its own directory, so paths are compared on whole trailing components. A path
+/// made from the names of a pattern is the same whichever reading of the pattern it is of.
+#[derive(Default)]
+struct LeftBehind {
+    /// What the special targets keep, whether they name a file or a pattern.
+    precious: Vec<String>,
+    /// Each name of a rule, as a target or as what it needs.
+    named: std::collections::HashSet<String>,
+    /// What follows a `/` in one of those.
+    ends: std::collections::HashSet<String>,
+}
+
+impl LeftBehind {
+    fn of(make: &MakeModel) -> LeftBehind {
+        use crate::plan::listing::{holds_stand_in, of_any_reading};
+        let plain = |name: String| if holds_stand_in(&name) { of_any_reading(&name) } else { name };
+        let mut out = LeftBehind::default();
+        let special = [".PRECIOUS", super::makefile::KEPT].into_iter().filter_map(|special| make.rules.get(special));
+        out.precious.extend(special.flat_map(|r| &r.prereqs).flat_map(|p| make.names_in(p)).map(plain));
+        let mut read: std::collections::HashSet<&String> = Default::default();
+        for (target, rule) in &make.rules {
+            out.named.insert(plain(target.clone()));
+            for need in rule.prereqs.iter().chain(&rule.order_only).filter(|need| read.insert(need)) {
+                out.named.extend(make.names_in(need).into_iter().map(plain));
+            }
+        }
+        out.ends = out.named.iter().flat_map(|name| after_each_slash(name)).map(str::to_string).collect();
+        out
     }
-    // `.INTERMEDIATE` makes a file an intermediate however it is named: a
-    // standard file records its repository's intermediates this way, since
-    // every target it records is a rule of its own.
-    if is_named_by(make, ".INTERMEDIATE", path) {
-        return false;
+
+    /// Whether `path` is left behind by a build that `make` states.
+    fn keeps(&self, make: &MakeModel, path: &str) -> bool {
+        let path = &crate::plan::listing::of_any_reading(path);
+        let covers = |kept: &String| {
+            let fits = |path: &str| super::makefile::match_pattern(kept, path).is_some();
+            fits(path) || path.rsplit_once('/').is_some_and(|(_, base)| fits(base))
+        };
+        // `.SECONDARY` keeps the files it names, as `.PRECIOUS` does.
+        if self.precious.iter().any(covers) || is_secondary(make, path) {
+            return true;
+        }
+        // `.INTERMEDIATE` makes a file an intermediate however it is named: a
+        // standard file records its repository's intermediates this way, since
+        // every target it records is a rule of its own.
+        if is_named_by(make, ".INTERMEDIATE", path) {
+            return false;
+        }
+        self.named.contains(path) || self.ends.contains(path) || after_each_slash(path).any(|end| self.named.contains(end))
     }
-    if make.rules.keys().any(|k| same(k)) {
-        return true;
-    }
-    let names = |list: &[String]| {
-        list.iter().any(|p| make.names_in(p).iter().any(|name| same(name)))
-    };
-    make.rules.values().any(|r| names(&r.prereqs) || names(&r.order_only))
+}
+
+/// What follows each `/` of `path`.
+fn after_each_slash(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/').map(|(at, _)| &path[at + 1..])
 }
 
 /// The targets the plan calls precious ([`crate::plan::Plan::precious`]), by name: each
@@ -7828,7 +7854,8 @@ fn transient_targets(
 ) -> Vec<String> {
     let kept_there =
         |name: &String| only_there.iter().any(|there| there.kept && there.target.target == *name) && !cases.iter().any(|c| c.kept.contains(name));
-    made.iter().filter(|name| !kept_after_build(make, name) && !kept_there(name)).cloned().collect()
+    let left = LeftBehind::of(make);
+    made.iter().filter(|name| !left.keeps(make, name) && !kept_there(name)).cloned().collect()
 }
 
 /// Every path the build writes that may be on the way to something else: what it makes of
@@ -7873,11 +7900,14 @@ fn transient_cases(
         if said_of_files(alt) == said_of_files(make) && !cases.iter().any(answers) {
             continue;
         }
-        let here = here.get_or_insert_with(|| made.iter().filter(|name| !kept_after_build(make, name)).cloned().collect());
+        let here = here.get_or_insert_with(|| {
+            let left = LeftBehind::of(make);
+            made.iter().filter(|name| !left.keeps(make, name)).cloned().collect()
+        });
         let mut said = here.clone();
         crate::plan::take_transient_cases(&mut said, &cases, &|flag| half.has_on(flag));
         let differs = |name: &&String| {
-            alt.rule_for(name).is_some() && kept_after_build(alt, name) == said.contains(name)
+            alt.rule_for(name).is_some() && half.leaves(name) == said.contains(name)
         };
         let (targets, kept): (Vec<&String>, Vec<&String>) =
             made.iter().filter(differs).partition(|name| !said.contains(name));
