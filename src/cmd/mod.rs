@@ -1498,6 +1498,7 @@ pub mod kgx;
 pub mod lexmatch;
 pub mod filter;
 pub mod import_module;
+pub mod inference_diff;
 pub mod information_content;
 pub mod materialize;
 pub mod measure;

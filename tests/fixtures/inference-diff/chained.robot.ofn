@@ -1,0 +1,298 @@
+Prefix(:=<http://purl.obolibrary.org/obo/uberon.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/uberon.owl>
+Import(<http://purl.obolibrary.org/obo/uberon/leaf.owl>)
+Annotation(rdfs:comment "later")
+
+Declaration(Class(obo:CL_8161180))
+Declaration(Class(obo:UBERON_0019174))
+Declaration(Class(obo:UBERON_0679216))
+Declaration(Class(obo:UBERON_1237193))
+Declaration(Class(obo:UBERON_1564843))
+Declaration(Class(obo:UBERON_1590997))
+Declaration(Class(obo:UBERON_1687915))
+Declaration(Class(obo:UBERON_1689486))
+Declaration(Class(obo:UBERON_1829688))
+Declaration(Class(obo:UBERON_2336626))
+Declaration(Class(obo:UBERON_2344546))
+Declaration(Class(obo:UBERON_2455488))
+Declaration(Class(obo:UBERON_2465604))
+Declaration(Class(obo:UBERON_3430568))
+Declaration(Class(obo:UBERON_3610479))
+Declaration(Class(obo:UBERON_3951064))
+Declaration(Class(obo:UBERON_4202799))
+Declaration(Class(obo:UBERON_4343903))
+Declaration(Class(obo:UBERON_4370336))
+Declaration(Class(obo:UBERON_4826089))
+Declaration(Class(obo:UBERON_5624906))
+Declaration(Class(obo:UBERON_5935634))
+Declaration(Class(obo:UBERON_6007072))
+Declaration(Class(obo:UBERON_6463344))
+Declaration(Class(obo:UBERON_6691149))
+Declaration(Class(obo:UBERON_7056021))
+Declaration(Class(obo:UBERON_7149295))
+Declaration(Class(obo:UBERON_7427163))
+Declaration(Class(obo:UBERON_7921241))
+Declaration(Class(obo:UBERON_7995971))
+Declaration(Class(obo:UBERON_8002897))
+Declaration(Class(obo:UBERON_8265386))
+Declaration(Class(obo:UBERON_8467241))
+Declaration(Class(obo:UBERON_8577767))
+Declaration(Class(obo:UBERON_8754186))
+Declaration(Class(obo:UBERON_8934936))
+Declaration(Class(obo:UBERON_9205647))
+Declaration(Class(obo:UBERON_9269810))
+Declaration(Class(obo:UBERON_9787527))
+Declaration(Class(obo:UBERON_9895222))
+Declaration(Class(obo:ZFA_0235581))
+Declaration(ObjectProperty(obo:BFO_0000050))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:BFO_0000050 (obo:BFO_0000050)
+
+TransitiveObjectProperty(obo:BFO_0000050)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:CL_8161180 (obo:CL_8161180)
+
+EquivalentClasses(obo:CL_8161180 ObjectIntersectionOf(obo:UBERON_2455488 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915)))
+
+# Class: obo:UBERON_0019174 (organ 6)
+
+AnnotationAssertion(rdfs:label obo:UBERON_0019174 "organ 6")
+SubClassOf(obo:UBERON_0019174 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_0019174 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_0679216 (organ 16)
+
+AnnotationAssertion(rdfs:label obo:UBERON_0679216 "organ 16")
+SubClassOf(obo:UBERON_0679216 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_0679216 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_1237193 (obo:UBERON_1237193)
+
+SubClassOf(obo:UBERON_1237193 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_1237193 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_1564843 (obo:UBERON_1564843)
+
+SubClassOf(obo:UBERON_1564843 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_1564843 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_1590997 (organ 21)
+
+AnnotationAssertion(rdfs:label obo:UBERON_1590997 "organ 21")
+SubClassOf(obo:UBERON_1590997 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_1590997 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_1687915 (head)
+
+AnnotationAssertion(rdfs:label obo:UBERON_1687915 "head")
+
+# Class: obo:UBERON_1689486 (organ 13)
+
+AnnotationAssertion(rdfs:label obo:UBERON_1689486 "organ 13")
+SubClassOf(obo:UBERON_1689486 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_1689486 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_1829688 (organ 7)
+
+AnnotationAssertion(rdfs:label obo:UBERON_1829688 "organ 7")
+SubClassOf(obo:UBERON_1829688 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_1829688 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_2336626 (obo:UBERON_2336626)
+
+SubClassOf(obo:UBERON_2336626 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_2336626 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+SubClassOf(obo:UBERON_2336626 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_3610479))
+
+# Class: obo:UBERON_2344546 (head organ)
+
+AnnotationAssertion(rdfs:label obo:UBERON_2344546 "head organ")
+EquivalentClasses(obo:UBERON_2344546 ObjectIntersectionOf(obo:UBERON_3610479 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915)))
+
+# Class: obo:UBERON_2455488 (organ)
+
+AnnotationAssertion(rdfs:label obo:UBERON_2455488 "organ")
+
+# Class: obo:UBERON_2465604 (organ 27)
+
+AnnotationAssertion(rdfs:label obo:UBERON_2465604 "organ 27")
+SubClassOf(obo:UBERON_2465604 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_2465604 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_3430568 (organ 23)
+
+AnnotationAssertion(rdfs:label obo:UBERON_3430568 "organ 23")
+SubClassOf(obo:UBERON_3430568 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_3430568 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_3610479 (bone)
+
+AnnotationAssertion(rdfs:label obo:UBERON_3610479 "bone")
+SubClassOf(obo:UBERON_3610479 obo:UBERON_2455488)
+
+# Class: obo:UBERON_3951064 (limb organ)
+
+AnnotationAssertion(rdfs:label obo:UBERON_3951064 "limb organ")
+EquivalentClasses(obo:UBERON_3951064 ObjectIntersectionOf(obo:UBERON_2455488 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295)))
+
+# Class: obo:UBERON_4202799 (organ 17)
+
+AnnotationAssertion(rdfs:label obo:UBERON_4202799 "organ 17")
+SubClassOf(obo:UBERON_4202799 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_4202799 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_4343903 (obo:UBERON_4343903)
+
+SubClassOf(obo:UBERON_4343903 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_4343903 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_4370336 (organ 18)
+
+AnnotationAssertion(rdfs:label obo:UBERON_4370336 "organ 18")
+SubClassOf(obo:UBERON_4370336 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_4370336 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_4826089 (organ 3)
+
+AnnotationAssertion(rdfs:label obo:UBERON_4826089 "organ 3")
+SubClassOf(obo:UBERON_4826089 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_4826089 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_5624906 (organ of a bone)
+
+AnnotationAssertion(rdfs:label obo:UBERON_5624906 "organ of a bone")
+EquivalentClasses(Annotation(rdfs:comment "said again") obo:UBERON_5624906 ObjectIntersectionOf(obo:UBERON_2455488 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_3610479)))
+
+# Class: obo:UBERON_5935634 (obo:UBERON_5935634)
+
+SubClassOf(obo:UBERON_5935634 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_5935634 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_6007072 (organ 8)
+
+AnnotationAssertion(rdfs:label obo:UBERON_6007072 "organ 8")
+SubClassOf(obo:UBERON_6007072 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_6007072 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_6463344 (organ 12)
+
+AnnotationAssertion(rdfs:label obo:UBERON_6463344 "organ 12")
+SubClassOf(obo:UBERON_6463344 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_6463344 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_6691149 (organ 1)
+
+AnnotationAssertion(rdfs:label obo:UBERON_6691149 "organ 1")
+SubClassOf(obo:UBERON_6691149 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_6691149 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_7056021 (organ 28)
+
+AnnotationAssertion(rdfs:label obo:UBERON_7056021 "organ 28")
+SubClassOf(obo:UBERON_7056021 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_7056021 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_7149295 (limb)
+
+AnnotationAssertion(rdfs:label obo:UBERON_7149295 "limb")
+
+# Class: obo:UBERON_7427163 (organ 11)
+
+AnnotationAssertion(rdfs:label obo:UBERON_7427163 "organ 11")
+SubClassOf(obo:UBERON_7427163 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_7427163 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_7921241 (organ 22)
+
+AnnotationAssertion(rdfs:label obo:UBERON_7921241 "organ 22")
+SubClassOf(obo:UBERON_7921241 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_7921241 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_7995971 (organ 4)
+
+AnnotationAssertion(rdfs:label obo:UBERON_7995971 "organ 4")
+SubClassOf(obo:UBERON_7995971 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_7995971 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_8002897 (organ 26)
+
+AnnotationAssertion(rdfs:label obo:UBERON_8002897 "organ 26")
+SubClassOf(obo:UBERON_8002897 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_8002897 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_8265386 (organ of today)
+
+AnnotationAssertion(rdfs:label obo:UBERON_8265386 "organ of today")
+SubClassOf(obo:UBERON_8265386 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_8265386 obo:UBERON_9895222)
+SubClassOf(obo:UBERON_8265386 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_8467241 (organ 2)
+
+AnnotationAssertion(rdfs:label obo:UBERON_8467241 "organ 2")
+SubClassOf(obo:UBERON_8467241 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_8467241 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_8577767 (organ 24)
+
+AnnotationAssertion(rdfs:label obo:UBERON_8577767 "organ 24")
+SubClassOf(obo:UBERON_8577767 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_8577767 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_8754186 (bone of the head)
+
+AnnotationAssertion(rdfs:label obo:UBERON_8754186 "bone of the head")
+EquivalentClasses(obo:UBERON_8754186 ObjectIntersectionOf(obo:UBERON_3610479 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915)))
+
+# Class: obo:UBERON_8934936 (organ 14)
+
+AnnotationAssertion(rdfs:label obo:UBERON_8934936 "organ 14")
+SubClassOf(obo:UBERON_8934936 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_8934936 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_9205647 (organ 9)
+
+AnnotationAssertion(rdfs:label obo:UBERON_9205647 "organ 9")
+SubClassOf(obo:UBERON_9205647 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_9205647 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_9269810 (organ 19)
+
+AnnotationAssertion(rdfs:label obo:UBERON_9269810 "organ 19")
+SubClassOf(obo:UBERON_9269810 obo:UBERON_2455488)
+SubClassOf(obo:UBERON_9269810 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+# Class: obo:UBERON_9787527 (obo:UBERON_9787527)
+
+SubClassOf(obo:UBERON_9787527 obo:UBERON_3610479)
+SubClassOf(obo:UBERON_9787527 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295))
+
+# Class: obo:UBERON_9895222 (obo:UBERON_9895222)
+
+EquivalentClasses(obo:UBERON_9895222 ObjectIntersectionOf(obo:ZFA_0271943 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_7149295)))
+
+# Class: obo:ZFA_0235581 (a label of the import alone)
+
+SubClassOf(obo:ZFA_0235581 obo:UBERON_2455488)
+SubClassOf(obo:ZFA_0235581 ObjectSomeValuesFrom(obo:BFO_0000050 obo:UBERON_1687915))
+
+
+)

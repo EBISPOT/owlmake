@@ -5684,6 +5684,103 @@ def _chain_merge_species(self, *, input: Optional[StrOrPath] = None, output: Opt
 Chain.merge_species = _chain_merge_species
 
 
+def inference_diff(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_file: Optional[StrOrPath] = None, base_catalog: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, diff_output: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Report what a change to logical definitions does to the inferred hierarchy (`uberon:inference-diff`)
+
+    Flags:
+    input: (--input / -i) The ontology as it is with the change
+    output: (--output / -o) Write the ontology, which is left as it is, to this file
+    format: (--format)
+    base_file: (--base-file / -b) The version of the ontology to compare it with. Without one nothing is compared
+    base_catalog: (--base-catalog / -B) Catalog for resolving the imports of the base version (defaults to the one beside it)
+    reasoner: (--reasoner / -r) The reasoner that infers both hierarchies
+    base_iri: (--base-iri) Report only on classes whose IRI starts with this (CURIE/IRI, repeatable)
+    diff_output: (--diff-output / -d) The report to write
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('inference-diff', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "base_file": base_file,
+        "base_catalog": base_catalog,
+        "reasoner": reasoner,
+        "base_iri": base_iri,
+        "diff_output": diff_output,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_inference_diff(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_file: Optional[StrOrPath] = None, base_catalog: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, diff_output: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Report what a change to logical definitions does to the inferred hierarchy (`uberon:inference-diff`)
+
+    Flags:
+    input: (--input / -i) The ontology as it is with the change
+    output: (--output / -o) Write the ontology, which is left as it is, to this file
+    format: (--format)
+    base_file: (--base-file / -b) The version of the ontology to compare it with. Without one nothing is compared
+    base_catalog: (--base-catalog / -B) Catalog for resolving the imports of the base version (defaults to the one beside it)
+    reasoner: (--reasoner / -r) The reasoner that infers both hierarchies
+    base_iri: (--base-iri) Report only on classes whose IRI starts with this (CURIE/IRI, repeatable)
+    diff_output: (--diff-output / -d) The report to write
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('inference-diff', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "base_file": base_file,
+        "base_catalog": base_catalog,
+        "reasoner": reasoner,
+        "base_iri": base_iri,
+        "diff_output": diff_output,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.inference_diff = _chain_inference_diff
+
+
 def create_species_subset(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, taxon: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, strategy: Optional[StrOrPath] = None, root: Optional[Sequence[StrOrPath]] = None, subset_name: Optional[StrOrPath] = None, only_tag_in: Optional[Sequence[StrOrPath]] = None, write_tags_to: Optional[StrOrPath] = None, no_remove: bool = False, prune_taxa: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Compute a taxon-specific subset, tagging/removing classes (`uberon:create-species-subset`)
 
@@ -6043,6 +6140,7 @@ __all__ = [
     'filter',
     'grep',
     'import_',
+    'inference_diff',
     'information_content',
     'kgx',
     'lexmatch',

@@ -214,6 +214,8 @@ pub enum Command {
     MakeSubsetByProperties(cmd::owltools_ops::MakeSubsetByPropsArgs),
     /// Fold species-specific classes into a composite ontology (`uberon:merge-species`).
     MergeSpecies(cmd::merge_species::Args),
+    /// Report what a change to logical definitions does to the inferred hierarchy (`uberon:inference-diff`).
+    InferenceDiff(cmd::inference_diff::Args),
     /// Compute a taxon-specific subset, tagging/removing classes (`uberon:create-species-subset`).
     CreateSpeciesSubset(cmd::create_species_subset::Args),
     /// Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`).
@@ -1408,6 +1410,7 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         Command::Babelon(a) => cmd::babelon::step(state, &a)?,
         Command::RewriteDef(a) => cmd::rewrite_def::step(state, &a)?,
         Command::Diff(a) => cmd::diff::step(state, &a)?,
+        Command::InferenceDiff(a) => cmd::inference_diff::step(state, &a)?,
         Command::Annotate(a) => cmd::annotate::step(state, &a)?,
         Command::Filter(a) => cmd::filter::step(state, &a)?,
         Command::Remove(a) => cmd::remove::step(state, &a)?,
