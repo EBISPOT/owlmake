@@ -25,6 +25,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::held_fetch::{programs, quoted, runs_text, Program};
+use crate::io::spool::{Spool, Store as _};
 use crate::odk::robot::{self, ShellSep};
 
 /// A native file-system operation lifted out of a recipe (so it runs without a
@@ -786,8 +787,9 @@ impl FileOp {
                 let login = super::fetch::Login::Netrc(*netrc);
                 let dated = super::fetch::takes_the_servers_date(url, *netrc, *server_time);
                 let transfer = crate::io::Transfer { limits: *limits, held: None };
-                let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, dated, transfer)
+                let (body, mut held) = (body.as_deref(), Spool::new(dir));
+                let modified =
+                    super::fetch::fetch(method, url, *coding, &headers, body, login, dated, transfer, &mut held)
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
@@ -795,8 +797,8 @@ impl FileOp {
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs, false)?;
-                status!("fetched {url} → {dst} ({} bytes)", bytes.len());
+                super::fetch::write_dated(&p(dst), &mut held, modified, *create_dirs, false)?;
+                status!("fetched {url} → {dst} ({} bytes)", held.held());
             }
             FileOp::Touch { paths } => {
                 let touched = paths.iter().map(|path| {

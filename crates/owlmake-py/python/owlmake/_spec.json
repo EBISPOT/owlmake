@@ -9446,7 +9446,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Set the module's ontology IRI"
+          "help": "The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that it was loaded from this one"
         },
         {
           "id": "input_iri",
@@ -19783,7 +19783,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Read and not used: the ontology keeps its IRI"
+          "help": "The IRI that `diff` says the ontology was loaded from. The ontology keeps its own"
         },
         {
           "id": "input_iri",
