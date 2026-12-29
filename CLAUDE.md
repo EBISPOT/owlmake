@@ -701,7 +701,9 @@ owlmake's ontology command however a step reaches it, and one called `owltools`
 is owlmake's `owltools`**: bare or by a path (EFO commits `bin/robot` and
 `bin/owltools` and names them `../../bin/robot`, `../../bin/owltools`), as a
 command word, in an assignment ahead of a command (`ROBOT=$(ROBOT) python3 …`),
-in an assignment of the run, in the test of a branch, and through the launcher a
+in an assignment of the run, in the test of a branch, by a name the shell puts together
+as the line runs (`$$B/$$t`, told apart by a word owlmake puts ahead of it), as a path
+that a script is given (`python3 x.py ../../bin/robot`), and through the launcher a
 repository holds, whose `java -jar robot.jar` or `java … owltools.cli.CommandLineInterface`
 is this binary. Every shell a step starts is made in one place
 (`build::recipe::step_shell`), which is what gives it owlmake's commands under

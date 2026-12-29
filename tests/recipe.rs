@@ -7116,3 +7116,94 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         }
     }
 }
+
+/// Lines that name a program by what only the shell knows as it runs them, or that hand a
+/// path to a script, each with others like it that name something else.
+const NAMED_AS_IT_RUNS: &[&str] = &[
+    r"B=../../bin; for t in robot; do $$B/$$t --version; done > $@",
+    r"sh -c '$$1 --version' x ../../bin/robot > $@",
+    r"for r in ../../bin/robot; do $$r --version; done > $@",
+    r#"for r in ../../bin/robot; do "$$r" --version; sh -c "$$r --version"; sh -c "\$$1 --version" x $$r; sh -c '"$$@"' x $$r --version; done > $@"#,
+    r#"B=../../bin; t=robot; eval "$$B/$$t --version" > $@; eval '$$B/$$t --version' >> $@; eval "\$$B/\$$t --version" >> $@"#,
+    r"find ../../bin -name robot -exec {} --version \; > $@; find ../../bin -name robot -exec sh -c '$$1 --version' x {} \; >> $@",
+    r#"r=robot; "$$(dirname ../../bin/x)/$$r" --version > $@; $$(echo ../../bin/robot) --version >> $@"#,
+    r"./run.sh ../../bin/robot --version > $@; bash run.sh ../../bin/robot --version >> $@; cd ../../bin && ../src/ontology/run.sh ./robot --version >> ../src/ontology/$@",
+    r"sh ../../bin/robot --version > $@",
+    r#"python3 x.py --robot=../../bin/robot > $@; python3 x.py --robot "../../bin/robot" >> $@; python3 x.py '--robot=../../bin/robot' >> $@"#,
+    r#"r="../../bin/robot --version"; $$r > $@"#,
+    r"r=../../bin/robot; X=1 env $$r --version > $@; env X=1 $$r --version >> $@; exec $$r --version >> $@",
+    r#"f() { echo "f $$# $$1"; }; c=f; $$c "a  b" c > $@; c="echo a"; $$c "b  c" >> $@"#,
+    r#"c=cd; $$c "my dir"; pwd | sed 's|.*/||' > ../$@"#,
+    r#"e=; $$e echo "x $$?" > $@; $$e; echo "s $$?" >> $@; false; $$e; echo "s $$?" >> $@"#,
+    r#"c=echo; false; $$c "st $$?" > $@; "$$c" "a  b" >> $@"#,
+    r"x=echo; IFS=,; y=echo,a,b; $$y > $@; $$x a,b >> $@",
+    r#"c="./my prog"; "$$c" a > $@ || echo "none $$?" >> $@"#,
+    r#"set -- echo a "b  c"; "$$@" > $@; $$1 $$3 >> $@"#,
+    r"set -e; c=true; $$c; e=; $$e; echo ok > $@; c=false; $$c || echo no >> $@",
+    r"i=0; c=echo; $$c$$((i=i+1)) 2>/dev/null; echo $$i > $@",
+    r"$$(echo x >> n22; echo echo) hi > $@; cat n22 >> $@",
+    r#"c=echo; { $$c a; ( $$c b ); } | while read x; do $$c "r $$x"; done > $@"#,
+    r"c=nosuchprogram; $$c 2>/dev/null; echo $$? > $@",
+    r"case x in x) c=echo; $$c in;; esac > $@; if c=true; $$c; then echo t >> $@; fi",
+    r"cp ../../bin/robot c26; cmp c26 ../../bin/robot && echo same > $@; md5sum ../../bin/robot c26 | cut -c1-32 | uniq | wc -l >> $@",
+    r"d=../../bin/robot; $${d} --version > $@; $${n:-../../bin/robot} --version >> $@; $${d%/*}/robot --version >> $@",
+    r#"c=echo; $$c 'a $$b' "$$(pwd | sed 's|.*/||')" `echo z` > $@"#,
+    r#"c="echo *"; cd "my dir"; $$c > ../$@"#,
+    r"echo ../../bin/robot | while read r; do $$r --version; done > $@",
+    r#"C=echo sh -c 'eval "$$C hi"' > $@; C='$$D a' D=echo sh -c 'eval "$$C"' >> $@"#,
+    r#"sh -c "sh -c \"\\\$$1 --version\" x ../../bin/robot" > $@"#,
+    r#"n=r; r=../../bin/robot; eval "\$$$$n --version" > $@"#,
+    r"c=../../bin; $$c 2>/dev/null; echo $$? > $@; mkdir -p d34/robot; r=robot; r=d34/$$r; $$r 2>/dev/null; echo $$? >> $@",
+    r"c=export; $$c V=7; echo $$V > $@; r=../../bin/robot; timeout 50 $$r --version >> $@",
+    r"r=../../bin/robot; if $$r --version > $@; then echo ok >> $@; fi; ! $$r nosuchcommand 2>/dev/null; echo $$? >> $@",
+    r"r=../../bin/robot; $$r --version | $$(echo cat) > $@ && $$r --version >> $@",
+];
+
+/// A program called `robot` that a line comes to name by a path only once the shell has put
+/// its variables in, or whose path a script is given, is owlmake's, whichever file is at
+/// that path. Everything else of such a line is what the shell makes of it: a function, a
+/// command of its own, the words of a value, the status of the command before.
+///
+/// GNU Make builds the lines with a `bin/robot` that is owlmake's, and owlmake builds them
+/// from the plan alone with one that is not.
+#[test]
+fn a_program_a_line_names_only_as_it_runs_is_owlmakes() {
+    use std::os::unix::fs::PermissionsExt;
+    let top = workdir("named_as_it_runs");
+    let targets: Vec<String> = (0..NAMED_AS_IT_RUNS.len()).map(|n| format!("o{n}.txt")).collect();
+    for shell in ["/bin/sh", "/bin/bash"] {
+        let tree = |name: &str, robot: &str| {
+            let root = top.join(format!("{name}{}", shell.replace('/', "-")));
+            let dir = root.join("src/ontology");
+            std::fs::create_dir_all(dir.join("my dir")).unwrap();
+            std::fs::create_dir_all(root.join("bin")).unwrap();
+            std::fs::write(dir.join("my dir/one"), "").unwrap();
+            let run_it = "import subprocess, sys\n\
+                          subprocess.run([sys.argv[-1].split('=')[-1], '--version'])\n";
+            std::fs::write(dir.join("x.py"), run_it).unwrap();
+            for (file, text) in [(root.join("bin/robot"), robot), (dir.join("run.sh"), "#!/bin/sh\n\"$@\"\n")] {
+                std::fs::write(&file, text).unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            let rules = targets.iter().zip(NAMED_AS_IT_RUNS).map(|(target, line)| format!("{target}:\n\t{line}\n"));
+            let makefile = format!("SHELL = {shell}\nall: {}\n{}", targets.join(" "), rules.collect::<String>());
+            std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            dir
+        };
+        let by_make = tree("make", &format!("#!/bin/sh\nexec {BIN} robot \"$@\"\n"));
+        let made = std::process::Command::new("make").current_dir(&by_make).env_remove("MAKEFLAGS").output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        let by_om = tree("om", "#!/bin/sh\necho MACHINE\n");
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&by_om).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--regenerate", "--plan-only"]);
+        std::fs::remove_file(by_om.join("Makefile")).unwrap();
+        om(&["all"]);
+        for (target, line) in targets.iter().zip(NAMED_AS_IT_RUNS) {
+            let read = |dir: &Path| std::fs::read_to_string(dir.join(target)).unwrap();
+            assert_eq!(read(&by_om), read(&by_make), "{shell}: {line}");
+        }
+    }
+}
