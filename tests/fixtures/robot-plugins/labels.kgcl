@@ -1,0 +1,4 @@
+create class EX:0000021 'gall bladder'
+create edge 'gall bladder' 'part_of' "body"
+rename "left kidney" from 'left kidney' to 'left-hand kidney'
+create edge 'organ' 'seen with' 'twin'

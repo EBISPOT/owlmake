@@ -157,7 +157,9 @@ pub fn step(
     // `--keep-tdb-mappings` leaves behind.
     if args.tdb.unwrap_or(false) && args.keep_tdb_mappings.unwrap_or(false) {
         let dir = args.tdb_directory.as_deref().unwrap_or(std::path::Path::new(crate::cmd::TDB_DIRECTORY));
-        crate::cmd::create_tdb(&model, args.input.as_deref(), dir)?;
+        // The document as it stands, where it is RDF, and otherwise the ontology.
+        let document = args.input.as_deref().and_then(|path| crate::cmd::Dataset::of_rdf(path).ok()).flatten();
+        document.map_or_else(|| crate::cmd::Dataset::of_model(&model), Ok)?.leave_in(dir)?;
     }
 
     // The effective rule set. A `--profile` file REPLACES the default profile

@@ -1,0 +1,31 @@
+- id: CHANGE:001
+  type: kgcl:NodeMove
+  about_edge:
+    subject: EX:0000008
+  old_value: EX:0000001
+  old_value_type: curie
+  new_value: EX:0000005
+  new_value_type: curie
+- type: NodeObsoletion
+  id: CHANGE:002
+  about_node:
+    id: EX:0000009
+  has_nondirect_replacement:
+    - EX:0000010
+    - id: EX:0000005
+- type: NodeAnnotationChange
+  id: CHANGE:003
+  about_node: EX:0000001
+  annotation_property: rdfs:comment
+  old_value: The root of the organs.
+  new_value: The root.
+- type: NodeUnobsoletion
+  id: CHANGE:004
+  about_node: EX:0000007
+- type: NodeDeletion
+  id: CHANGE:005
+  about_node: EX:0000010
+- type: RemoveSynonym
+  id: CHANGE:006
+  about_node: EX:0000001
+  old_value: viscus

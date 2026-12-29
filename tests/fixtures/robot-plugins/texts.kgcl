@@ -1,0 +1,7 @@
+create exact synonym 'back\\slash' for EX:0000003
+create exact synonym 'a \d in it' for EX:0000003
+create exact synonym "both \" and ' in it" for EX:0000003
+rename EX:0000099 from 'ends with \\' to 'a \d in it'
+create edge EX:0000003 rdfs:subClassOf <http://purl.obolibrary.org/obo/ex/some-thing>
+create edge EX:0000003 rdfs:subClassOf <http://example.org/else>
+rename EX:0000099 from 'one'@en-GB to 'two'^^xsd:token

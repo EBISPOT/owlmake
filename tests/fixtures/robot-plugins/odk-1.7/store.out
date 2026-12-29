@@ -1,0 +1,190 @@
+==> 1 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,48
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/qualifier>))
+103a108,109
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T02:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "nephros") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren"@la) Annotation(<https://w3id.org/kgcl/qualifier> "exact") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+==> 2 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,48
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_direct_replacement>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_nondirect_replacement>))
+103a108
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NodeObsoletion>)
+121a127
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_direct_replacement> obo:EX_0000005) <https://w3id.org/kgcl/PendingChange> obo:EX_0000006 <https://w3id.org/kgcl/NodeObsoletion>)
+139a146
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000005) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000010) <https://w3id.org/kgcl/PendingChange> obo:EX_0000009 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 3 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,48
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/object>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/predicate>))
+117a122,123
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/object> obo:EX_0000001) Annotation(<https://w3id.org/kgcl/predicate> obo:BFO_0000050) <https://w3id.org/kgcl/PendingChange> obo:EX_0000005 <https://w3id.org/kgcl/EdgeCreation>)
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/object> obo:EX_0000001) Annotation(<https://w3id.org/kgcl/predicate> rdfs:subClassOf) <https://w3id.org/kgcl/PendingChange> obo:EX_0000005 <https://w3id.org/kgcl/EdgeCreation>)
+==> 4 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,47
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+165a169
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren") <https://w3id.org/kgcl/PendingChange> obo:EX_0000099 <https://w3id.org/kgcl/NewSynonym>)
+==> 5 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+103a106
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 6 <==
+--- importing.ofn
+38a39
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+45a47,49
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/qualifier>))
+104a109,110
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T02:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "nephros") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren"@la) Annotation(<https://w3id.org/kgcl/qualifier> "exact") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+==> 7 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,48
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/qualifier>))
+103a108
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:20Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren") Annotation(<https://w3id.org/kgcl/qualifier> "exact") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+==> 8 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,47
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+103a107
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:20Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren"@la) <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+121a126
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:20Z"^^xsd:dateTime) <https://w3id.org/kgcl/PendingChange> obo:EX_0000006 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 9 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,48
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/object>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/predicate>))
+117a122
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:24Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/object> obo:EX_0000001) Annotation(<https://w3id.org/kgcl/predicate> rdfs:subClassOf) <https://w3id.org/kgcl/PendingChange> obo:EX_0000005 <https://w3id.org/kgcl/EdgeCreation>)
+==> 10 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,52
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_direct_replacement>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_nondirect_replacement>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/object>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/predicate>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/qualifier>))
+103a112,113
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:24Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "kidneys") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:24Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren") Annotation(<https://w3id.org/kgcl/qualifier> "exact") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+117a128
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:24Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/object> obo:EX_0000001) Annotation(<https://w3id.org/kgcl/predicate> obo:BFO_0000050) <https://w3id.org/kgcl/PendingChange> obo:EX_0000005 <https://w3id.org/kgcl/EdgeCreation>)
+121a133
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:24Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_direct_replacement> obo:EX_0000005) <https://w3id.org/kgcl/PendingChange> obo:EX_0000006 <https://w3id.org/kgcl/NodeObsoletion>)
+139a152
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:24Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000005) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000010) <https://w3id.org/kgcl/PendingChange> obo:EX_0000009 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 11 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,52
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_direct_replacement>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_nondirect_replacement>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/object>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/predicate>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/qualifier>))
+103a112,115
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T02:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "nephros") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-01-02T03:04:05Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren"@la) Annotation(<https://w3id.org/kgcl/qualifier> "exact") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:25Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "kidneys") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:25Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "ren") Annotation(<https://w3id.org/kgcl/qualifier> "exact") <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NewSynonym>)
+117a130
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:25Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/object> obo:EX_0000001) Annotation(<https://w3id.org/kgcl/predicate> obo:BFO_0000050) <https://w3id.org/kgcl/PendingChange> obo:EX_0000005 <https://w3id.org/kgcl/EdgeCreation>)
+121a135
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:25Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_direct_replacement> obo:EX_0000005) <https://w3id.org/kgcl/PendingChange> obo:EX_0000006 <https://w3id.org/kgcl/NodeObsoletion>)
+139a154
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:25Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000005) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000010) <https://w3id.org/kgcl/PendingChange> obo:EX_0000009 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 12 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,47
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/has_nondirect_replacement>))
+103a107
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:24Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000004) Annotation(<https://w3id.org/kgcl/has_nondirect_replacement> obo:EX_0000005) <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 13 <==
+--- terms.ofn
+==> 14 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46,47
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/new_value>))
+165a169
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:28Z"^^xsd:dateTime) Annotation(<https://w3id.org/kgcl/new_value> "x") <https://w3id.org/kgcl/PendingChange> obo:EX_0000099 <https://w3id.org/kgcl/NewSynonym>)
+==> 15 <==
+--- terms.ofn
+==> 16 <==
+failed
+log: KGCL syntax error: line 2, column 18: mismatched input 'to' expecting 'from'
+log: KGCL syntax error: line 3, column 8: no viable alternative at input 'obsolete\n'
+log: KGCL syntax error: line 4, column 0: token recognition error at: 'make '
+log: KGCL syntax error: line 4, column 5: token recognition error at: 'a '
+log: KGCL syntax error: line 4, column 7: extraneous input 'class' expecting {<EOF>, 'rename', 'obsolete', 'unobsolete', 'delete', 'create', 'remove', 'change', 'add', 'move', 'deepen', 'shallow', NL}
+==> 17 <==
+--- terms.ofn
+==> 18 <==
+--- terms.ofn
+==> 19 <==
+--- terms.ofn
+37a38
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+44a46
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+103a106
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:32Z"^^xsd:dateTime) <https://w3id.org/kgcl/PendingChange> obo:EX_0000003 <https://w3id.org/kgcl/NodeObsoletion>)
+==> 20 <==
+--- terms.obo
+1a2
+> Prefix(EX:=<http://purl.obolibrary.org/obo/EX_>)
+18a20
+> Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+27a30
+> Declaration(AnnotationProperty(<https://w3id.org/kgcl/PendingChange>))
+104a108
+> AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2026-12-29T16:19:32Z"^^xsd:dateTime) <https://w3id.org/kgcl/PendingChange> <http://purl.obolibrary.org/obo/EX_0000003> <https://w3id.org/kgcl/NodeObsoletion>)

@@ -1,0 +1,78 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/dataset#"
+     xml:base="http://example.org/dataset"
+     xmlns:ex="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/dataset"/>
+    <owl:AnnotationProperty rdf:about="http://example.org/size"/>
+    <owl:ObjectProperty rdf:about="http://example.org/part"/>
+    <owl:Class rdf:about="http://example.org/C7">
+        <rdfs:subClassOf rdf:resource="http://example.org/C2"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/part"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/C9"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:label xml:lang="en">seven</rdfs:label>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">-7</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">012</ex:size>
+        <ex:undeclared>text</ex:undeclared>
+    </owl:Class>
+    <owl:Class rdf:about="http://example.org/C3">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/C8"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/part"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/C4"/>
+                    </owl:Restriction>
+                    <rdf:Description rdf:about="http://example.org/C1"/>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:subClassOf rdf:resource="http://example.org/C7"/>
+        <rdfs:label>three</rdfs:label>
+        <rdfs:label xml:lang="de">drei</rdfs:label>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">3</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">2.50</ex:size>
+    </owl:Class>
+    <owl:Class rdf:about="http://example.org/C9">
+        <rdfs:subClassOf rdf:resource="http://example.org/C2"/>
+        <rdfs:label>nine</rdfs:label>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#double">1.0e1</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">1</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#date">2020-02-30</ex:size>
+    </owl:Class>
+    <owl:Class rdf:about="http://example.org/C2">
+        <rdfs:subClassOf rdf:resource="http://example.org/C1"/>
+        <rdfs:label xml:lang="en">two</rdfs:label>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#dateTime">2021-05-06T07:08:09.500Z</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#dateTime">2021-05-06T07:08:09+05:30</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#dateTime">2022-05-06T07:08:09</ex:size>
+    </owl:Class>
+    <owl:Class rdf:about="http://example.org/C1">
+        <rdfs:label>one</rdfs:label>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#date">2021-12-31</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#date">2021-01-31-08:00</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">00000000000000000001</ex:size>
+    </owl:Class>
+    <owl:Class rdf:about="http://example.org/C8">
+        <rdfs:subClassOf rdf:resource="http://example.org/C9"/>
+        <ex:size>8</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">.5</ex:size>
+        <ex:size rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">-2.5</ex:size>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/C7"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget xml:lang="en">seven</owl:annotatedTarget>
+        <rdfs:comment>noted</rdfs:comment>
+    </owl:Axiom>
+    <owl:Class rdf:about="http://example.org/C4"/>
+</rdf:RDF>

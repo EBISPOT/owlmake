@@ -7395,10 +7395,17 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
                     out.extend(pairs.map(|w| w[2].clone()));
                 }
                 for w in args.windows(2) {
-                    if matches!(
-                        w[0].as_str(),
-                        "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
-                    ) {
+                    let written = match name.as_str() {
+                        "kgcl:extract" => matches!(w[0].as_str(), "--kgcl-file" | "--yaml-file"),
+                        "kgcl:apply" => w[0] == "--reject-file",
+                        _ => false,
+                    };
+                    if written
+                        || matches!(
+                            w[0].as_str(),
+                            "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
+                        )
+                    {
                         out.push(w[1].clone());
                     }
                 }
@@ -7837,8 +7844,12 @@ fn run_read_steps(
     }
     // Whether the model is written over the target at the end (see below), where
     // the steps leave it to that write.
-    let no_model_op = !a.steps.is_empty()
-        && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
+    let hands_one_on = |s: &Step| match s {
+        Step::Op(_) | Step::Partial { .. } => true,
+        Step::OwlmakeCli { name, args, .. } => takes_an_ontology(name) && !is_terminal_command(name, args),
+        _ => false,
+    };
+    let no_model_op = !a.steps.is_empty() && !a.steps.iter().any(hands_one_on);
     let model_written = !no_model_op && !a.side_effect_only;
     // A *source* op (e.g. `babelon convert`) reads a non-OWL input (`$<` is a
     // TSV) and produces the model itself — so skip the OWL load and start empty.
@@ -9746,21 +9757,15 @@ fn run_op(
                     resolve_import(iri, &repo.dir, catalog).map(Some)
                 })?;
             }
+            // Under `--tdb` the queries are of the document the pipeline read, and not of
+            // the ontology it hands over. An update is of the ontology in hand, on disk or not.
+            let document = pipeline_input.filter(|_| *tdb && updates.is_empty()).map(Path::to_path_buf);
             // Updates (transform the model), SELECTs (write result tables) and
             // the queries that name no output in one pass; owlmake's query engine
             // handles them all.
             if !updates.is_empty() || !selects.is_empty() || !queries.is_empty() {
-                // Under `--tdb`, row order is each term's first appearance in the
-                // INPUT DOCUMENT, so the query step needs the file the pipeline
-                // read — not to load from (the model is already threaded in) but
-                // to scan. Left `None`, that ordering would hold for a bare
-                // `om query -i mondo-base.owl` and not on the build path, where
-                // `reports/mondo_base_current_release-report.tsv` would come out as
-                // the same 36,080 rows permuted. An update writes no rows: it is of the
-                // ontology in hand, on disk or not.
-                let scanned = pipeline_input.filter(|_| *tdb && updates.is_empty());
                 let qargs = cmd::query::Args {
-                    input: scanned.map(|p| p.to_path_buf()),
+                    input: document.clone(),
                     query: vec![],
                     query_string: None,
                     construct: vec![],
@@ -9790,7 +9795,7 @@ fn run_op(
             // CONSTRUCTs (write an RDF graph each); model is unchanged.
             for (f, o) in constructs {
                 let qargs = cmd::query::Args {
-                    input: None,
+                    input: document.clone(),
                     query: vec![],
                     query_string: None,
                     construct: vec![rp(f)],
@@ -9802,7 +9807,7 @@ fn run_op(
                     output_dir: None,
                     format: format.clone().unwrap_or_else(|| "ttl".into()),
                     use_graphs: Some((*use_graphs).into()),
-                    tdb: None,
+                    tdb: Some((*tdb).into()),
                     keep_tdb_mappings: None,
                     tdb_directory: None,
                     create_tdb: None,

@@ -19,7 +19,7 @@
 //! property    := PROP | 'inverse' PROP | 'inverse' '(' PROP ')'
 //! restriction := property 'some' unary | property 'only' unary
 //!              | property 'value' IND | property ['some'] 'Self'
-//!              | property 'onlysome' unary | property 'onlysome' '[' or (',' or)* ']'
+//!              | property 'onlysome' or | property 'onlysome' '[' or (',' or)* ']'
 //!              | property ('min'|'max'|'exactly') N [unary]
 //!              | DPROP 'some' range | DPROP 'only' range
 //!              | DPROP 'value' literal
@@ -50,6 +50,8 @@
 //! integer, a decimal, a float written with an `f` suffix, or `true`/`false`. A
 //! cardinality with no filler is over `owl:Thing` or `rdfs:Literal`.
 //!
+//! What `and`, `or` and `onlysome` are over is a set: `B and B` is `B`.
+//!
 //! The tokenizer reads a `#` or a `*` outside quotes as the start of a comment
 //! that runs to the end of the line, so a bare `http://ex.org/x#p` names
 //! `http://ex.org/x`. A quote inside a word goes on with the word, so `o'neil`
@@ -67,6 +69,8 @@ use horned_owl::model::{
     SymmetricObjectProperty, TransitiveObjectProperty,
 };
 use horned_owl::vocab::Facet;
+
+use super::{of_the_ranges, of_the_set};
 
 /// The entity names a cell may use, one lookup per kind. Each takes the token as
 /// written — a quoted label keeps its quotes, a bracketed IRI its brackets — and
@@ -289,7 +293,7 @@ impl Parser<'_> {
             self.advance();
             parts.push(self.parse_and()?);
         }
-        Ok(if parts.len() == 1 { parts.pop().unwrap() } else { CE::ObjectUnionOf(parts) })
+        Ok(of_the_set(parts, CE::ObjectUnionOf))
     }
 
     fn parse_and(&mut self) -> Result<CE<RcStr>, String> {
@@ -298,7 +302,7 @@ impl Parser<'_> {
             self.advance();
             parts.push(self.parse_unary()?);
         }
-        Ok(if parts.len() == 1 { parts.pop().unwrap() } else { CE::ObjectIntersectionOf(parts) })
+        Ok(of_the_set(parts, CE::ObjectIntersectionOf))
     }
 
     fn parse_unary(&mut self) -> Result<CE<RcStr>, String> {
@@ -598,13 +602,13 @@ impl Parser<'_> {
             }
             self.expect(Kind::BracketClose, "']'")?;
         } else {
-            fillers.push(self.parse_unary()?);
+            fillers.push(self.parse_or()?);
         }
         let some = |filler: &CE<RcStr>| CE::ObjectSomeValuesFrom { ope: ope.clone(), bce: Box::new(filler.clone()) };
         let mut parts: Vec<_> = fillers.iter().map(some).collect();
-        let any = if fillers.len() == 1 { fillers.remove(0) } else { CE::ObjectUnionOf(fillers) };
+        let any = of_the_set(fillers, CE::ObjectUnionOf);
         parts.push(CE::ObjectAllValuesFrom { ope, bce: Box::new(any) });
-        Ok(CE::ObjectIntersectionOf(parts))
+        Ok(of_the_set(parts, CE::ObjectIntersectionOf))
     }
 
     fn parse_data_restriction(&mut self, dp: DataProperty<RcStr>) -> Result<CE<RcStr>, String> {
@@ -665,7 +669,7 @@ impl Parser<'_> {
             self.advance();
             parts.push(self.parse_data_conjunction()?);
         }
-        Ok(if parts.len() == 1 { parts.pop().unwrap() } else { DataRange::DataUnionOf(parts) })
+        Ok(of_the_ranges(parts, DataRange::DataUnionOf))
     }
 
     fn parse_data_conjunction(&mut self) -> Result<DataRange<RcStr>, String> {
@@ -674,11 +678,7 @@ impl Parser<'_> {
             self.advance();
             parts.push(self.parse_data_primary()?);
         }
-        Ok(if parts.len() == 1 {
-            parts.pop().unwrap()
-        } else {
-            DataRange::DataIntersectionOf(parts)
-        })
+        Ok(of_the_ranges(parts, DataRange::DataIntersectionOf))
     }
 
     fn parse_data_primary(&mut self) -> Result<DataRange<RcStr>, String> {

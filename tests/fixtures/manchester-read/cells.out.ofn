@@ -74,6 +74,11 @@ Declaration(Class(<http://e.org/C68>))
 Declaration(Class(<http://e.org/C69>))
 Declaration(Class(<http://e.org/C70>))
 Declaration(Class(<http://e.org/C71>))
+Declaration(Class(<http://e.org/C72>))
+Declaration(Class(<http://e.org/C73>))
+Declaration(Class(<http://e.org/C74>))
+Declaration(Class(<http://e.org/C75>))
+Declaration(Class(<http://e.org/C76>))
 Declaration(Class(<http://e.org/Organ>))
 Declaration(ObjectProperty(<http://e.org/p>))
 Declaration(DataProperty(<http://e.org/d>))
@@ -359,6 +364,26 @@ SubClassOf(<http://e.org/C70> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://
 # Class: <http://e.org/C71> (<http://e.org/C71>)
 
 SubClassOf(<http://e.org/C71> ObjectIntersectionOf(<http://e.org/Organ> ObjectMaxCardinality(1 <http://e.org/p>)))
+
+# Class: <http://e.org/C72> (<http://e.org/C72>)
+
+SubClassOf(<http://e.org/C72> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C01>) ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/Organ>) ObjectAllValuesFrom(<http://e.org/p> ObjectUnionOf(<http://e.org/C01> <http://e.org/Organ>))))
+
+# Class: <http://e.org/C73> (<http://e.org/C73>)
+
+SubClassOf(<http://e.org/C73> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> ObjectUnionOf(<http://e.org/Organ> ObjectIntersectionOf(<http://e.org/C01> <http://e.org/C02>))) ObjectAllValuesFrom(<http://e.org/p> ObjectUnionOf(<http://e.org/Organ> ObjectIntersectionOf(<http://e.org/C01> <http://e.org/C02>)))))
+
+# Class: <http://e.org/C74> (<http://e.org/C74>)
+
+SubClassOf(<http://e.org/C74> <http://e.org/Organ>)
+
+# Class: <http://e.org/C75> (<http://e.org/C75>)
+
+SubClassOf(<http://e.org/C75> ObjectIntersectionOf(<http://e.org/C01> <http://e.org/Organ>))
+
+# Class: <http://e.org/C76> (<http://e.org/C76>)
+
+SubClassOf(<http://e.org/C76> DataSomeValuesFrom(<http://e.org/d> xsd:long))
 
 
 )

@@ -8,9 +8,8 @@
 #
 # Needs docker. tests/cli.rs holds owlmake to the solutions. Which of two terms join is
 # what they show: where one side is looked up in the graph a literal finds the others of
-# its value, and where two finished sides are compared it is itself alone. ROBOT also
-# looks a plain subquery up after a pattern, which gives solutions SPARQL does not have;
-# no query here is one of those.
+# its value, and where two finished sides are compared it is itself alone. A plain
+# subquery after a pattern is looked up too (tests/fixtures/query-parts has one).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"

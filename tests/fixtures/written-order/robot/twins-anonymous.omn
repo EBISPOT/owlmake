@@ -1,0 +1,118 @@
+Prefix: ex: <http://example.org/t#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/twins>
+
+
+
+Ontology: <http://example.org/twins>
+
+
+AnnotationProperty: ex:r
+
+    
+AnnotationProperty: ex:s
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: ex:p1
+
+    
+ObjectProperty: ex:p2
+
+    
+ObjectProperty: ex:p3
+
+    
+ObjectProperty: ex:p4
+
+    
+ObjectProperty: ex:p6
+
+    
+ObjectProperty: ex:q3
+
+    Domain: 
+        
+            Annotations: 
+                         Annotations: ex:r "m"
+                                     
+                                     ex:s "a"
+        ex:p3 some ex:D3
+    
+    
+ObjectProperty: ex:q4
+
+    Range: 
+        
+            Annotations: 
+                         Annotations: 
+                                     Annotations: ex:r "x"
+                                                 
+                                                 ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:p4 some ex:D4
+    
+    
+DataProperty: ex:e5
+
+    Range: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        {"1" , "2"}
+    
+    
+Class: ex:A1
+
+    SubClassOf: 
+        
+            Annotations: ex:s "a"
+        ex:p1 some ex:D1
+    
+    
+Class: ex:C2
+
+    EquivalentTo: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:p2 some ex:D2
+    
+    
+Class: ex:D1
+
+    
+Class: ex:D2
+
+    
+Class: ex:D3
+
+    
+Class: ex:D4
+
+    
+Class: ex:D6
+
+    
+Individual: ex:j6
+
+    Types: 
+        
+            Annotations: 
+                         Annotations: ex:r "n"
+                                     
+                                     ex:s "a"
+        ex:p6 some ex:D6
+    
+    

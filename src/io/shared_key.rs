@@ -228,19 +228,18 @@ pub(crate) struct Sharing {
     /// that one holds inside another expression ([`crate::model::Model::cross_shared`]).
     /// Where an entity holds it so, the entry is [`inside`]'s. A node that a general axiom
     /// holds, which is about no entity, has an entry for each axiom that holds it, about an
-    /// entity or not ([`held_by`]): only the graph a query runs over has it as one node.
+    /// entity or not ([`held_by`]).
     pub(crate) across: HashMap<String, u64>,
 }
 
 /// The sharing a document states.
 ///
 /// A node is shared where two statements have it as their object, whatever the
-/// syntax names it by. The one an annotated axiom repeats of the axiom it
+/// syntax names it by, one that states an equivalence or a disjointness of it among them. The one an annotated axiom repeats of the axiom it
 /// annotates is not a place of its own.
 pub(crate) fn sharing(statements: &Triples) -> Sharing {
     let definitions = Definitions::new(statements);
-    let mut shared: Vec<Term> =
-        definitions.uses.iter().filter(|(node, uses)| uses.len() > 1 && definitions.expression(**node)).map(|(&n, _)| n).collect();
+    let mut shared = definitions.held_twice();
     // Two nodes one entity shares with others can have one key, and the first
     // takes it.
     shared.sort_by(|a, b| statements.name(*a).cmp(statements.name(*b)));
@@ -424,6 +423,10 @@ pub(crate) struct Definitions<'a> {
     /// For each blank node, the statements that have it as their object, by their
     /// subject and predicate, and whether each defines its subject with the node.
     uses: FxHashMap<Term, Vec<(Term, Term, bool)>>,
+    /// For each blank node, the entities it is stated equivalent to or disjoint with, where
+    /// no statement of the entity says the same: `_:e owl:disjointWith :A` is an axiom of
+    /// `:A` as `:A owl:disjointWith _:e` is.
+    stated_of: FxHashMap<Term, Vec<Term>>,
 }
 
 /// The predicates that define a class expression.
@@ -473,6 +476,10 @@ const DEFINES: [(&str, Defines); 20] = [
 /// The predicates an annotated axiom repeats the axiom it annotates with.
 const REPEATS: [&str; 2] =
     ["http://www.w3.org/2002/07/owl#annotatedSource", "http://www.w3.org/2002/07/owl#annotatedTarget"];
+
+/// The predicates of the axioms that say the same with their two sides exchanged.
+const EITHER_WAY: [&str; 2] =
+    ["http://www.w3.org/2002/07/owl#equivalentClass", "http://www.w3.org/2002/07/owl#disjointWith"];
 
 /// The predicates of the statements that state an axiom about class expressions, each with
 /// the kind of axiom ([`holder`]).
@@ -525,7 +532,23 @@ impl<'a> Definitions<'a> {
                 }
             }
         }
-        Definitions { statements, of, uses }
+        let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| statements.term(name)).collect();
+        let mut stated_of: FxHashMap<Term, Vec<Term>> = FxHashMap::default();
+        for (s, p, o) in statements.stated().filter(|(s, p, _)| either_way.contains(p) && statements.is_blank(*s)) {
+            let Object::Node(entity) = o else { continue };
+            let said = uses.get(&s).is_some_and(|uses| uses.iter().any(|(e, q, _)| (*e, *q) == (entity, p)));
+            if !statements.is_blank(entity) && !said {
+                stated_of.entry(s).or_default().push(entity);
+            }
+        }
+        Definitions { statements, of, uses, stated_of }
+    }
+
+    /// The expressions the axioms of entities hold in more than one place.
+    fn held_twice(&self) -> Vec<Term> {
+        let times = |node: &Term| self.uses.get(node).map_or(0, Vec::len) + self.stated_of.get(node).map_or(0, Vec::len);
+        let nodes = self.uses.keys().chain(self.stated_of.keys().filter(|node| !self.uses.contains_key(node)));
+        nodes.filter(|node| times(node) > 1 && self.expression(**node)).copied().collect()
     }
 
     /// Whether `node` is defined as an expression, and not as a cell of a list or a
@@ -549,6 +572,10 @@ impl<'a> Definitions<'a> {
                 let owners = if inner { &mut held.inside } else { &mut held.itself };
                 owners.insert(self.statements.name(*subject));
             }
+        }
+        for entity in self.stated_of.get(&node).into_iter().flatten() {
+            let owners = if inner { &mut held.inside } else { &mut held.itself };
+            owners.insert(self.statements.name(*entity));
         }
     }
 

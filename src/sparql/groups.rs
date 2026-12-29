@@ -18,28 +18,24 @@ use super::{
     QueryTable, Queryable, SolutionModifiers,
 };
 
-/// The answer to a `SELECT` that groups, and whether its rows are in order. They
-/// are not where a value that is grouped on has no reproducible hash. `None` for a
-/// query of another kind.
-///
-/// `from_graph` is whether the graph decides the order of the solutions a group
-/// puts together.
-pub(crate) fn groups(q: &Queryable, sparql: &str, from_graph: bool) -> Result<Option<(QueryTable, bool)>> {
+/// The answer to a `SELECT` that groups. `None` for a query of another kind.
+pub(crate) fn groups(q: &Queryable, sparql: &str) -> Result<Option<QueryTable>> {
     let Some(asked) = Asked::of(q, sparql)? else { return Ok(None) };
     let modifiers = modifiers_of(&asked.pattern);
     if !modifiers.groups {
         return Ok(None);
     }
-    let (rows, in_order) = answer(&asked, &modifiers, from_graph)?;
-    Ok(Some((rows.table(), in_order)))
+    let (rows, _) = answer(&asked, &modifiers)?;
+    Ok(Some(rows.table()))
 }
 
-/// The answer to `asked`, which groups, and whether its rows are in order.
-pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers, from_graph: bool) -> Result<(Ordered, bool)> {
+/// The answer to `asked`, which groups, and whether its rows are in order. They are not
+/// where a value that is grouped on has no reproducible hash.
+pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers) -> Result<(Ordered, bool)> {
     // What a group puts together follows the order of its solutions, and so does
     // which of them there are.
     let ordered = modifiers.accumulates || modifiers.cut_inside;
-    let in_order = if from_graph && ordered { grouped(asked).ok().flatten() } else { None };
+    let in_order = if ordered { grouped(asked).ok().flatten() } else { None };
     let pattern = in_order.as_ref().map_or(&asked.pattern, |g| &g.pattern);
     if !modifiers.sorts {
         if let Some(rows) = by_slot(asked, modifiers, pattern, in_order.as_ref())? {

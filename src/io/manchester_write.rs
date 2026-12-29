@@ -45,6 +45,7 @@ use horned_owl::vocab::Facet;
 
 use crate::io::entities::{self, Kind};
 use crate::io::natural_order::{iri_split, sorted_set, str_cmp, NaturalOrder};
+use crate::io::stated_order::StatedOrder;
 use crate::model::Model;
 
 type AC = AnnotatedComponent<RcStr>;
@@ -317,7 +318,7 @@ impl<'m> Index<'m> {
     fn build(model: &'m Model) -> Index<'m> {
         use Component as C;
         let mut ix = Index::default();
-        for ac in model.ont.iter() {
+        for ac in StatedOrder::axioms(model) {
             match &ac.component {
                 C::DeclareClass(e) => ix.declarations.entry((Kind::Class, e.0.as_ref())).or_default().push(ac),
                 C::DeclareObjectProperty(e) => {
@@ -470,7 +471,7 @@ fn anonymous_individuals(model: &Model) -> BTreeSet<String> {
         }
     }
     let mut walk = Walk::new(V(BTreeSet::new()));
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         if !matches!(ac.component, Component::OntologyAnnotation(_)) {
             walk.annotated_component(ac);
         }
@@ -1495,7 +1496,10 @@ impl<'m> Renderer<'m> {
         self.out.section(kw);
         let mut reset = false;
         if let Some((kind, iri)) = entity {
+            // Read as a hash set of them holds them.
             let decls = self.ix.declarations.get(&(kind, iri)).cloned().unwrap_or_default();
+            let hashes: Vec<i32> = decls.iter().map(|d| crate::owlapi_hash::any_axiom_hash(d, self.order)).collect();
+            let decls: Vec<&AC> = crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| decls[i]).collect();
             let mut anns: Vec<&'m Annotation<RcStr>> = Vec::new();
             for d in &decls {
                 self.mark(d, !self.model.owlapi_456);
@@ -1509,7 +1513,9 @@ impl<'m> Renderer<'m> {
                 }
             }
             if !anns.is_empty() {
-                // The declarations' annotations are one set: in hash order.
+                // The declarations' annotations are one set: in hash order, those of one
+                // bucket sorted.
+                anns.sort_by(|a, b| self.order.annotation(a, b));
                 let hashes: Vec<i32> = anns.iter().map(|a| crate::owlapi_hash::annotation_hash(a)).collect();
                 let ordered: Vec<&Annotation<RcStr>> =
                     crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| anns[i]).collect();

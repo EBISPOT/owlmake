@@ -1,0 +1,1190 @@
+==> 1 <==
+--- pending.ofn
+48,51d47
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+114,115d109
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+137d130
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+149d141
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+157d148
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+==> 2 <==
+--- pending.ofn
+48,51d47
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+114,115d109
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+137d130
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+149d141
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+157d148
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+--- extracted.kgcl
+obsolete <http://purl.obolibrary.org/obo/EX_0000009> with alternative <http://purl.obolibrary.org/obo/EX_0000005>,<http://purl.obolibrary.org/obo/EX_0000010>
+create synonym "nephros" for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000006> with replacement <http://purl.obolibrary.org/obo/EX_0000005>
+create exact synonym "ren"@la for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000008>
+==> 3 <==
+--- pending.ofn
+39a40
+> Declaration(AnnotationProperty(oboInOwl:consider))
+48,51d48
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+111a109,110
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "nephros")
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "ren"@la)
+114,115d112
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+118d114
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+126c122
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)))
+134c130
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+136,138c132,134
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+146c142
+< # Class: obo:EX_0000008 (ureter)
+---
+> # Class: obo:EX_0000008 (obsolete ureter)
+148,158c144,152
+< AnnotationAssertion(rdfs:label obo:EX_0000008 "ureter")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+< 
+< # Class: obo:EX_0000009 (twin)
+< 
+< AnnotationAssertion(rdfs:label obo:EX_0000009 "twin")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000008 "obsolete ureter")
+> AnnotationAssertion(owl:deprecated obo:EX_0000008 "true"^^xsd:boolean)
+> 
+> # Class: obo:EX_0000009 (obsolete twin)
+> 
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000009 obo:EX_0000005)
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000009 obo:EX_0000010)
+> AnnotationAssertion(rdfs:label obo:EX_0000009 "obsolete twin")
+> AnnotationAssertion(owl:deprecated obo:EX_0000009 "true"^^xsd:boolean)
+182c176
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)) obo:EX_0000009)
+--- extracted.kgcl
+obsolete <http://purl.obolibrary.org/obo/EX_0000009> with alternative <http://purl.obolibrary.org/obo/EX_0000005>,<http://purl.obolibrary.org/obo/EX_0000010>
+create synonym "nephros" for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000006> with replacement <http://purl.obolibrary.org/obo/EX_0000005>
+create exact synonym "ren"@la for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000008>
+==> 4 <==
+--- pending.ofn
+39a40
+> Declaration(AnnotationProperty(oboInOwl:consider))
+48,51d48
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+111a109,110
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "nephros")
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "ren"@la)
+114,115d112
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+118d114
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+126c122
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)))
+134c130
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+136,138c132,134
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+146c142
+< # Class: obo:EX_0000008 (ureter)
+---
+> # Class: obo:EX_0000008 (obsolete ureter)
+148,158c144,152
+< AnnotationAssertion(rdfs:label obo:EX_0000008 "ureter")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+< 
+< # Class: obo:EX_0000009 (twin)
+< 
+< AnnotationAssertion(rdfs:label obo:EX_0000009 "twin")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000008 "obsolete ureter")
+> AnnotationAssertion(owl:deprecated obo:EX_0000008 "true"^^xsd:boolean)
+> 
+> # Class: obo:EX_0000009 (obsolete twin)
+> 
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000009 obo:EX_0000005)
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000009 obo:EX_0000010)
+> AnnotationAssertion(rdfs:label obo:EX_0000009 "obsolete twin")
+> AnnotationAssertion(owl:deprecated obo:EX_0000009 "true"^^xsd:boolean)
+182c176
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)) obo:EX_0000009)
+==> 5 <==
+--- pending.ofn
+39a40
+> Declaration(AnnotationProperty(oboInOwl:consider))
+48,51d48
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+111a109,110
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "nephros")
+> AnnotationAssertion(oboInOwl:hasExactSynonym obo:EX_0000003 "ren"@la)
+114,115d112
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+118d114
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+126c122
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)))
+134c130
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+136,138c132,134
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 obo:EX_0000005)
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+146c142
+< # Class: obo:EX_0000008 (ureter)
+---
+> # Class: obo:EX_0000008 (obsolete ureter)
+148,158c144,152
+< AnnotationAssertion(rdfs:label obo:EX_0000008 "ureter")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+< 
+< # Class: obo:EX_0000009 (twin)
+< 
+< AnnotationAssertion(rdfs:label obo:EX_0000009 "twin")
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000008 "obsolete ureter")
+> AnnotationAssertion(owl:deprecated obo:EX_0000008 "true"^^xsd:boolean)
+> 
+> # Class: obo:EX_0000009 (obsolete twin)
+> 
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000009 obo:EX_0000005)
+> AnnotationAssertion(oboInOwl:consider obo:EX_0000009 obo:EX_0000010)
+> AnnotationAssertion(rdfs:label obo:EX_0000009 "obsolete twin")
+> AnnotationAssertion(owl:deprecated obo:EX_0000009 "true"^^xsd:boolean)
+182c176
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)) obo:EX_0000009)
+==> 6 <==
+--- pending.ofn
+48,51d47
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+114,115d109
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+137d130
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+149d141
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+157d148
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+--- extracted.yaml
+---
+- has_nondirect_replacement:
+  - EX:0000005
+  - EX:0000010
+  about_node: EX:0000009
+  id: CHANGE:0000001
+  type: NodeObsoletion
+- about_node: EX:0000003
+  id: CHANGE:0000002
+  type: NewSynonym
+  new_language: ""
+  new_value: nephros
+- has_direct_replacement: EX:0000005
+  about_node: EX:0000006
+  id: CHANGE:0000003
+  type: NodeObsoletion
+- about_node: EX:0000003
+  qualifier: exact
+  id: CHANGE:0000004
+  type: NewSynonym
+  new_language: la
+  new_value: ren
+- about_node: EX:0000008
+  id: CHANGE:0000005
+  type: NodeObsoletion
+==> 7 <==
+--- pending.ofn
+48,51d47
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+114,115d109
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+137d130
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+149d141
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+157d148
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+--- extracted.kgcl
+obsolete <http://purl.obolibrary.org/obo/EX_0000009> with alternative <http://purl.obolibrary.org/obo/EX_0000005>,<http://purl.obolibrary.org/obo/EX_0000010>
+create synonym "nephros" for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000006> with replacement <http://purl.obolibrary.org/obo/EX_0000005>
+create exact synonym "ren"@la for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000008>
+--- extracted.yaml
+---
+- has_nondirect_replacement:
+  - EX:0000005
+  - EX:0000010
+  about_node: EX:0000009
+  id: CHANGE:0000001
+  type: NodeObsoletion
+- about_node: EX:0000003
+  id: CHANGE:0000002
+  type: NewSynonym
+  new_language: ""
+  new_value: nephros
+- has_direct_replacement: EX:0000005
+  about_node: EX:0000006
+  id: CHANGE:0000003
+  type: NodeObsoletion
+- about_node: EX:0000003
+  qualifier: exact
+  id: CHANGE:0000004
+  type: NewSynonym
+  new_language: la
+  new_value: ren
+- about_node: EX:0000008
+  id: CHANGE:0000005
+  type: NodeObsoletion
+==> 8 <==
+--- pending.ofn
+48,51d47
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+114,115d109
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+137d130
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+149d141
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+157d148
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+--- extracted.kgcl
+obsolete <http://purl.obolibrary.org/obo/EX_0000009> with alternative <http://purl.obolibrary.org/obo/EX_0000005>,<http://purl.obolibrary.org/obo/EX_0000010>
+create synonym "nephros" for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000006> with replacement <http://purl.obolibrary.org/obo/EX_0000005>
+create exact synonym "ren"@la for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000008>
+==> 9 <==
+--- pending.ofn
+48,51d47
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+114,115d109
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+137d130
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+149d141
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+157d148
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+--- extracted.kgcl
+obsolete <http://purl.obolibrary.org/obo/EX_0000009> with alternative <http://purl.obolibrary.org/obo/EX_0000005>,<http://purl.obolibrary.org/obo/EX_0000010>
+create synonym "nephros" for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000006> with replacement <http://purl.obolibrary.org/obo/EX_0000005>
+create exact synonym "ren"@la for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000008>
+==> 10 <==
+--- pending.ofn
+==> 11 <==
+failed
+==> 12 <==
+--- pending-edges.ofn
+39d38
+< Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+47,49d45
+< Declaration(AnnotationProperty(kgcl:PendingChange))
+< Declaration(AnnotationProperty(kgcl:object))
+< Declaration(AnnotationProperty(kgcl:predicate))
+123d118
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:object obo:EX_0000001) Annotation(kgcl:predicate obo:BFO_0000050) kgcl:PendingChange obo:EX_0000005 kgcl:EdgeCreation)
+128d122
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:object obo:EX_0000001) Annotation(kgcl:predicate rdfs:subClassOf) kgcl:PendingChange obo:EX_0000006 kgcl:PlaceUnder)
+==> 13 <==
+failed
+==> 14 <==
+failed
+--- extracted.kgcl
+==> 15 <==
+--- pending-edges.ofn
+39d38
+< Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+47,49d45
+< Declaration(AnnotationProperty(kgcl:PendingChange))
+< Declaration(AnnotationProperty(kgcl:object))
+< Declaration(AnnotationProperty(kgcl:predicate))
+123d118
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:object obo:EX_0000001) Annotation(kgcl:predicate obo:BFO_0000050) kgcl:PendingChange obo:EX_0000005 kgcl:EdgeCreation)
+128d122
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:object obo:EX_0000001) Annotation(kgcl:predicate rdfs:subClassOf) kgcl:PendingChange obo:EX_0000006 kgcl:PlaceUnder)
+--- extracted.yaml
+---
+- predicate: BFO:0000050
+  subject: EX:0000005
+  id: CHANGE:0000001
+  type: EdgeCreation
+  object: EX:0000001
+- predicate: rdfs:subClassOf
+  subject: EX:0000006
+  id: CHANGE:0000002
+  type: EdgeCreation
+  object: EX:0000001
+==> 16 <==
+--- terms.ofn
+==> 17 <==
+--- terms.ofn
+==> 18 <==
+--- pending.ofn
+48,51d47
+< Declaration(AnnotationProperty(kgcl:has_direct_replacement))
+< Declaration(AnnotationProperty(kgcl:has_nondirect_replacement))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< Declaration(AnnotationProperty(kgcl:qualifier))
+114,115d109
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ren"@la) Annotation(kgcl:qualifier "exact") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2021-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "nephros") kgcl:PendingChange obo:EX_0000003 kgcl:NewSynonym)
+137d130
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:has_direct_replacement obo:EX_0000005) kgcl:PendingChange obo:EX_0000006 kgcl:NodeObsoletion)
+149d141
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) kgcl:PendingChange obo:EX_0000008 kgcl:NodeObsoletion)
+157d148
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05+02:00"^^xsd:dateTime) Annotation(kgcl:has_nondirect_replacement obo:EX_0000005) Annotation(kgcl:has_nondirect_replacement obo:EX_0000010) kgcl:PendingChange obo:EX_0000009 kgcl:NodeObsoletion)
+--- extracted.kgcl
+obsolete <http://purl.obolibrary.org/obo/EX_0000009> with alternative <http://purl.obolibrary.org/obo/EX_0000005>,<http://purl.obolibrary.org/obo/EX_0000010>
+create synonym "nephros" for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000006> with replacement <http://purl.obolibrary.org/obo/EX_0000005>
+create exact synonym "ren"@la for <http://purl.obolibrary.org/obo/EX_0000003>
+obsolete <http://purl.obolibrary.org/obo/EX_0000008>
+--- extracted.yaml
+---
+- has_nondirect_replacement:
+  - EX:0000005
+  - EX:0000010
+  about_node: EX:0000009
+  id: CHANGE:0000001
+  type: NodeObsoletion
+- about_node: EX:0000003
+  id: CHANGE:0000002
+  type: NewSynonym
+  new_language: ""
+  new_value: nephros
+- has_direct_replacement: EX:0000005
+  about_node: EX:0000006
+  id: CHANGE:0000003
+  type: NodeObsoletion
+- about_node: EX:0000003
+  qualifier: exact
+  id: CHANGE:0000004
+  type: NewSynonym
+  new_language: la
+  new_value: ren
+- about_node: EX:0000008
+  id: CHANGE:0000005
+  type: NodeObsoletion
+==> 19 <==
+--- pending-texts.ofn
+62,268d61
+< Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+< Declaration(AnnotationProperty(kgcl:PendingChange))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< 
+< 
+< ############################
+< #   Classes
+< ############################
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000001> (<http://purl.obolibrary.org/obo/EX_0000001>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a: b") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000001> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000002> (<http://purl.obolibrary.org/obo/EX_0000002>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ends with colon:") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000002> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000003> (<http://purl.obolibrary.org/obo/EX_0000003>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a #b") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000003> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000004> (<http://purl.obolibrary.org/obo/EX_0000004>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "#first") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000004> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000005> (<http://purl.obolibrary.org/obo/EX_0000005>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "- dash first") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000005> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000006> (<http://purl.obolibrary.org/obo/EX_0000006>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "-x") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000006> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000007> (<http://purl.obolibrary.org/obo/EX_0000007>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "yes") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000007> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000008> (<http://purl.obolibrary.org/obo/EX_0000008>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "12") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000008> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000009> (<http://purl.obolibrary.org/obo/EX_0000009>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "1.10") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000009> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000010> (<http://purl.obolibrary.org/obo/EX_0000010>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "1e3") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000010> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000011> (<http://purl.obolibrary.org/obo/EX_0000011>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "0012") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000011> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000012> (<http://purl.obolibrary.org/obo/EX_0000012>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "null") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000012> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000013> (<http://purl.obolibrary.org/obo/EX_0000013>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "~") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000013> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000014> (<http://purl.obolibrary.org/obo/EX_0000014>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "true") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000014> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000015> (<http://purl.obolibrary.org/obo/EX_0000015>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "with, comma") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000015> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000016> (<http://purl.obolibrary.org/obo/EX_0000016>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "[bracket]") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000016> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000017> (<http://purl.obolibrary.org/obo/EX_0000017>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "{brace}") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000017> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000018> (<http://purl.obolibrary.org/obo/EX_0000018>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "it's") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000018> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000019> (<http://purl.obolibrary.org/obo/EX_0000019>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "'single quoted'") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000019> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000020> (<http://purl.obolibrary.org/obo/EX_0000020>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "say \"so\"") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000020> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000021> (<http://purl.obolibrary.org/obo/EX_0000021>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "\"double quoted\"") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000021> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000022> (<http://purl.obolibrary.org/obo/EX_0000022>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "@at") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000022> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000023> (<http://purl.obolibrary.org/obo/EX_0000023>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "`tick") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000023> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000024> (<http://purl.obolibrary.org/obo/EX_0000024>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "%pct") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000024> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000025> (<http://purl.obolibrary.org/obo/EX_0000025>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "&amp") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000025> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000026> (<http://purl.obolibrary.org/obo/EX_0000026>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "*star") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000026> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000027> (<http://purl.obolibrary.org/obo/EX_0000027>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "!bang") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000027> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000028> (<http://purl.obolibrary.org/obo/EX_0000028>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "|pipe") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000028> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000029> (<http://purl.obolibrary.org/obo/EX_0000029>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value ">gt") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000029> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000030> (<http://purl.obolibrary.org/obo/EX_0000030>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "? q") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000030> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000031> (<http://purl.obolibrary.org/obo/EX_0000031>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "?q") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000031> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000032> (<http://purl.obolibrary.org/obo/EX_0000032>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value ": c") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000032> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000033> (<http://purl.obolibrary.org/obo/EX_0000033>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "back\\slash") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000033> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000034> (<http://purl.obolibrary.org/obo/EX_0000034>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "tab	here") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000034> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000035> (<http://purl.obolibrary.org/obo/EX_0000035>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value " leading") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000035> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000036> (<http://purl.obolibrary.org/obo/EX_0000036>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "trailing ") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000036> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000037> (<http://purl.obolibrary.org/obo/EX_0000037>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "two  spaces") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000037> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000038> (<http://purl.obolibrary.org/obo/EX_0000038>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "line one
+< line two") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000038> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000039> (<http://purl.obolibrary.org/obo/EX_0000039>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "line one
+< ") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000039> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000040> (<http://purl.obolibrary.org/obo/EX_0000040>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "é accents and ü") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000040> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000041> (<http://purl.obolibrary.org/obo/EX_0000041>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "emoji 😀") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000041> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000042> (<http://purl.obolibrary.org/obo/EX_0000042>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "2020-01-02") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000042> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000043> (<http://purl.obolibrary.org/obo/EX_0000043>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "12:30") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000043> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000044> (<http://purl.obolibrary.org/obo/EX_0000044>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "=") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000044> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000045> (<http://purl.obolibrary.org/obo/EX_0000045>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "<<") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000045> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000046> (<http://purl.obolibrary.org/obo/EX_0000046>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000046> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000047> (<http://purl.obolibrary.org/obo/EX_0000047>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a synonym that is a good deal longer than eighty characters, so that whoever writes it may fold it over lines") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000047> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000048> (<http://purl.obolibrary.org/obo/EX_0000048>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a synonym that is a good deal longer than eighty characters so that whoever writes it may fold it over more than two lines if its words go on for long enough to need another one") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000048> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000049> (<http://purl.obolibrary.org/obo/EX_0000049>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a synonym that is \"quoted\" [and] a good deal longer than eighty characters so that whoever writes it may fold it over more than two lines if it goes on") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000049> kgcl:NewSynonym)
+< 
+--- extracted.yaml
+---
+- about_node: EX:0000001
+  id: CHANGE:0000001
+  type: NewSynonym
+  new_language: ""
+  new_value: "a: b"
+- about_node: EX:0000005
+  id: CHANGE:0000002
+  type: NewSynonym
+  new_language: ""
+  new_value: '- dash first'
+- about_node: EX:0000046
+  id: CHANGE:0000003
+  type: NewSynonym
+  new_language: ""
+  new_value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+- about_node: EX:0000025
+  id: CHANGE:0000004
+  type: NewSynonym
+  new_language: ""
+  new_value: '&amp'
+- about_node: EX:0000020
+  id: CHANGE:0000005
+  type: NewSynonym
+  new_language: ""
+  new_value: say "so"
+- about_node: EX:0000008
+  id: CHANGE:0000006
+  type: NewSynonym
+  new_language: ""
+  new_value: 12
+- about_node: EX:0000009
+  id: CHANGE:0000007
+  type: NewSynonym
+  new_language: ""
+  new_value: 1.10
+- about_node: EX:0000048
+  id: CHANGE:0000008
+  type: NewSynonym
+  new_language: ""
+  new_value: a synonym that is a good deal longer than eighty characters so that whoever
+    writes it may fold it over more than two lines if its words go on for long enough
+    to need another one
+- about_node: EX:0000003
+  id: CHANGE:0000009
+  type: NewSynonym
+  new_language: ""
+  new_value: "a #b"
+- about_node: EX:0000014
+  id: CHANGE:0000010
+  type: NewSynonym
+  new_language: ""
+  new_value: "true"
+- about_node: EX:0000018
+  id: CHANGE:0000011
+  type: NewSynonym
+  new_language: ""
+  new_value: it's
+- about_node: EX:0000023
+  id: CHANGE:0000012
+  type: NewSynonym
+  new_language: ""
+  new_value: '`tick'
+- about_node: EX:0000040
+  id: CHANGE:0000013
+  type: NewSynonym
+  new_language: ""
+  new_value: é accents and ü
+- about_node: EX:0000047
+  id: CHANGE:0000014
+  type: NewSynonym
+  new_language: ""
+  new_value: "a synonym that is a good deal longer than eighty characters, so that\
+    \ whoever writes it may fold it over lines"
+- about_node: EX:0000024
+  id: CHANGE:0000015
+  type: NewSynonym
+  new_language: ""
+  new_value: '%pct'
+- about_node: EX:0000042
+  id: CHANGE:0000016
+  type: NewSynonym
+  new_language: ""
+  new_value: 2020-01-02
+- about_node: EX:0000006
+  id: CHANGE:0000017
+  type: NewSynonym
+  new_language: ""
+  new_value: -x
+- about_node: EX:0000013
+  id: CHANGE:0000018
+  type: NewSynonym
+  new_language: ""
+  new_value: ~
+- about_node: EX:0000043
+  id: CHANGE:0000019
+  type: NewSynonym
+  new_language: ""
+  new_value: 12:30
+- about_node: EX:0000034
+  id: CHANGE:0000020
+  type: NewSynonym
+  new_language: ""
+  new_value: "tab\there"
+- about_node: EX:0000037
+  id: CHANGE:0000021
+  type: NewSynonym
+  new_language: ""
+  new_value: two  spaces
+- about_node: EX:0000019
+  id: CHANGE:0000022
+  type: NewSynonym
+  new_language: ""
+  new_value: '''single quoted'''
+- about_node: EX:0000015
+  id: CHANGE:0000023
+  type: NewSynonym
+  new_language: ""
+  new_value: "with, comma"
+- about_node: EX:0000028
+  id: CHANGE:0000024
+  type: NewSynonym
+  new_language: ""
+  new_value: '|pipe'
+- about_node: EX:0000031
+  id: CHANGE:0000025
+  type: NewSynonym
+  new_language: ""
+  new_value: ?q
+- about_node: EX:0000045
+  id: CHANGE:0000026
+  type: NewSynonym
+  new_language: ""
+  new_value: <<
+- about_node: EX:0000027
+  id: CHANGE:0000027
+  type: NewSynonym
+  new_language: ""
+  new_value: '!bang'
+- about_node: EX:0000012
+  id: CHANGE:0000028
+  type: NewSynonym
+  new_language: ""
+  new_value: "null"
+- about_node: EX:0000026
+  id: CHANGE:0000029
+  type: NewSynonym
+  new_language: ""
+  new_value: '*star'
+- about_node: EX:0000033
+  id: CHANGE:0000030
+  type: NewSynonym
+  new_language: ""
+  new_value: back\slash
+- about_node: EX:0000017
+  id: CHANGE:0000031
+  type: NewSynonym
+  new_language: ""
+  new_value: "{brace}"
+- about_node: EX:0000022
+  id: CHANGE:0000032
+  type: NewSynonym
+  new_language: ""
+  new_value: '@at'
+- about_node: EX:0000011
+  id: CHANGE:0000033
+  type: NewSynonym
+  new_language: ""
+  new_value: 0012
+- about_node: EX:0000032
+  id: CHANGE:0000034
+  type: NewSynonym
+  new_language: ""
+  new_value: ": c"
+- about_node: EX:0000039
+  id: CHANGE:0000035
+  type: NewSynonym
+  new_language: ""
+  new_value: |
+    line one
+- about_node: EX:0000029
+  id: CHANGE:0000036
+  type: NewSynonym
+  new_language: ""
+  new_value: '>gt'
+- about_node: EX:0000041
+  id: CHANGE:0000037
+  type: NewSynonym
+  new_language: ""
+  new_value: emoji 😀
+- about_node: EX:0000038
+  id: CHANGE:0000038
+  type: NewSynonym
+  new_language: ""
+  new_value: |-
+    line one
+    line two
+- about_node: EX:0000016
+  id: CHANGE:0000039
+  type: NewSynonym
+  new_language: ""
+  new_value: "[bracket]"
+- about_node: EX:0000044
+  id: CHANGE:0000040
+  type: NewSynonym
+  new_language: ""
+  new_value: =
+- about_node: EX:0000004
+  id: CHANGE:0000041
+  type: NewSynonym
+  new_language: ""
+  new_value: '#first'
+- about_node: EX:0000002
+  id: CHANGE:0000042
+  type: NewSynonym
+  new_language: ""
+  new_value: 'ends with colon:'
+- about_node: EX:0000049
+  id: CHANGE:0000043
+  type: NewSynonym
+  new_language: ""
+  new_value: "a synonym that is \"quoted\" [and] a good deal longer than eighty characters\
+    \ so that whoever writes it may fold it over more than two lines if it goes on"
+- about_node: EX:0000036
+  id: CHANGE:0000044
+  type: NewSynonym
+  new_language: ""
+  new_value: 'trailing '
+- about_node: EX:0000035
+  id: CHANGE:0000045
+  type: NewSynonym
+  new_language: ""
+  new_value: ' leading'
+- about_node: EX:0000010
+  id: CHANGE:0000046
+  type: NewSynonym
+  new_language: ""
+  new_value: 1e3
+- about_node: EX:0000021
+  id: CHANGE:0000047
+  type: NewSynonym
+  new_language: ""
+  new_value: '"double quoted"'
+- about_node: EX:0000007
+  id: CHANGE:0000048
+  type: NewSynonym
+  new_language: ""
+  new_value: "yes"
+- about_node: EX:0000030
+  id: CHANGE:0000049
+  type: NewSynonym
+  new_language: ""
+  new_value: '? q'
+==> 20 <==
+--- pending-texts.ofn
+62,268d61
+< Declaration(AnnotationProperty(<http://purl.org/dc/terms/date>))
+< Declaration(AnnotationProperty(kgcl:PendingChange))
+< Declaration(AnnotationProperty(kgcl:new_value))
+< 
+< 
+< ############################
+< #   Classes
+< ############################
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000001> (<http://purl.obolibrary.org/obo/EX_0000001>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a: b") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000001> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000002> (<http://purl.obolibrary.org/obo/EX_0000002>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "ends with colon:") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000002> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000003> (<http://purl.obolibrary.org/obo/EX_0000003>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a #b") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000003> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000004> (<http://purl.obolibrary.org/obo/EX_0000004>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "#first") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000004> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000005> (<http://purl.obolibrary.org/obo/EX_0000005>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "- dash first") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000005> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000006> (<http://purl.obolibrary.org/obo/EX_0000006>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "-x") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000006> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000007> (<http://purl.obolibrary.org/obo/EX_0000007>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "yes") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000007> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000008> (<http://purl.obolibrary.org/obo/EX_0000008>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "12") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000008> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000009> (<http://purl.obolibrary.org/obo/EX_0000009>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "1.10") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000009> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000010> (<http://purl.obolibrary.org/obo/EX_0000010>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "1e3") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000010> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000011> (<http://purl.obolibrary.org/obo/EX_0000011>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "0012") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000011> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000012> (<http://purl.obolibrary.org/obo/EX_0000012>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "null") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000012> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000013> (<http://purl.obolibrary.org/obo/EX_0000013>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "~") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000013> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000014> (<http://purl.obolibrary.org/obo/EX_0000014>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "true") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000014> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000015> (<http://purl.obolibrary.org/obo/EX_0000015>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "with, comma") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000015> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000016> (<http://purl.obolibrary.org/obo/EX_0000016>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "[bracket]") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000016> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000017> (<http://purl.obolibrary.org/obo/EX_0000017>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "{brace}") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000017> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000018> (<http://purl.obolibrary.org/obo/EX_0000018>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "it's") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000018> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000019> (<http://purl.obolibrary.org/obo/EX_0000019>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "'single quoted'") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000019> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000020> (<http://purl.obolibrary.org/obo/EX_0000020>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "say \"so\"") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000020> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000021> (<http://purl.obolibrary.org/obo/EX_0000021>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "\"double quoted\"") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000021> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000022> (<http://purl.obolibrary.org/obo/EX_0000022>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "@at") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000022> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000023> (<http://purl.obolibrary.org/obo/EX_0000023>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "`tick") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000023> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000024> (<http://purl.obolibrary.org/obo/EX_0000024>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "%pct") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000024> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000025> (<http://purl.obolibrary.org/obo/EX_0000025>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "&amp") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000025> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000026> (<http://purl.obolibrary.org/obo/EX_0000026>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "*star") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000026> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000027> (<http://purl.obolibrary.org/obo/EX_0000027>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "!bang") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000027> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000028> (<http://purl.obolibrary.org/obo/EX_0000028>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "|pipe") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000028> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000029> (<http://purl.obolibrary.org/obo/EX_0000029>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value ">gt") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000029> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000030> (<http://purl.obolibrary.org/obo/EX_0000030>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "? q") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000030> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000031> (<http://purl.obolibrary.org/obo/EX_0000031>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "?q") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000031> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000032> (<http://purl.obolibrary.org/obo/EX_0000032>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value ": c") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000032> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000033> (<http://purl.obolibrary.org/obo/EX_0000033>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "back\\slash") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000033> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000034> (<http://purl.obolibrary.org/obo/EX_0000034>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "tab	here") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000034> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000035> (<http://purl.obolibrary.org/obo/EX_0000035>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value " leading") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000035> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000036> (<http://purl.obolibrary.org/obo/EX_0000036>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "trailing ") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000036> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000037> (<http://purl.obolibrary.org/obo/EX_0000037>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "two  spaces") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000037> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000038> (<http://purl.obolibrary.org/obo/EX_0000038>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "line one
+< line two") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000038> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000039> (<http://purl.obolibrary.org/obo/EX_0000039>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "line one
+< ") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000039> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000040> (<http://purl.obolibrary.org/obo/EX_0000040>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "é accents and ü") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000040> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000041> (<http://purl.obolibrary.org/obo/EX_0000041>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "emoji 😀") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000041> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000042> (<http://purl.obolibrary.org/obo/EX_0000042>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "2020-01-02") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000042> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000043> (<http://purl.obolibrary.org/obo/EX_0000043>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "12:30") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000043> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000044> (<http://purl.obolibrary.org/obo/EX_0000044>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "=") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000044> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000045> (<http://purl.obolibrary.org/obo/EX_0000045>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "<<") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000045> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000046> (<http://purl.obolibrary.org/obo/EX_0000046>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000046> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000047> (<http://purl.obolibrary.org/obo/EX_0000047>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a synonym that is a good deal longer than eighty characters, so that whoever writes it may fold it over lines") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000047> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000048> (<http://purl.obolibrary.org/obo/EX_0000048>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a synonym that is a good deal longer than eighty characters so that whoever writes it may fold it over more than two lines if its words go on for long enough to need another one") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000048> kgcl:NewSynonym)
+< 
+< # Class: <http://purl.obolibrary.org/obo/EX_0000049> (<http://purl.obolibrary.org/obo/EX_0000049>)
+< 
+< AnnotationAssertion(Annotation(<http://purl.org/dc/terms/date> "2020-01-02T03:04:05Z"^^xsd:dateTime) Annotation(kgcl:new_value "a synonym that is \"quoted\" [and] a good deal longer than eighty characters so that whoever writes it may fold it over more than two lines if it goes on") kgcl:PendingChange <http://purl.obolibrary.org/obo/EX_0000049> kgcl:NewSynonym)
+< 
+--- extracted.kgcl
+create synonym "- dash first" for <http://purl.obolibrary.org/obo/EX_0000005>
+create synonym "a: b" for <http://purl.obolibrary.org/obo/EX_0000001>
+create synonym "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" for <http://purl.obolibrary.org/obo/EX_0000046>
+create synonym "&amp" for <http://purl.obolibrary.org/obo/EX_0000025>
+create synonym "say \"so\"" for <http://purl.obolibrary.org/obo/EX_0000020>
+create synonym "12" for <http://purl.obolibrary.org/obo/EX_0000008>
+create synonym "1.10" for <http://purl.obolibrary.org/obo/EX_0000009>
+create synonym "a synonym that is a good deal longer than eighty characters so that whoever writes it may fold it over more than two lines if its words go on for long enough to need another one" for <http://purl.obolibrary.org/obo/EX_0000048>
+create synonym "a #b" for <http://purl.obolibrary.org/obo/EX_0000003>
+create synonym "true" for <http://purl.obolibrary.org/obo/EX_0000014>
+create synonym "it's" for <http://purl.obolibrary.org/obo/EX_0000018>
+create synonym "`tick" for <http://purl.obolibrary.org/obo/EX_0000023>
+create synonym "é accents and ü" for <http://purl.obolibrary.org/obo/EX_0000040>
+create synonym "a synonym that is a good deal longer than eighty characters, so that whoever writes it may fold it over lines" for <http://purl.obolibrary.org/obo/EX_0000047>
+create synonym "2020-01-02" for <http://purl.obolibrary.org/obo/EX_0000042>
+create synonym "%pct" for <http://purl.obolibrary.org/obo/EX_0000024>
+create synonym "-x" for <http://purl.obolibrary.org/obo/EX_0000006>
+create synonym "~" for <http://purl.obolibrary.org/obo/EX_0000013>
+create synonym "12:30" for <http://purl.obolibrary.org/obo/EX_0000043>
+create synonym "tab	here" for <http://purl.obolibrary.org/obo/EX_0000034>
+create synonym "two  spaces" for <http://purl.obolibrary.org/obo/EX_0000037>
+create synonym "'single quoted'" for <http://purl.obolibrary.org/obo/EX_0000019>
+create synonym "with, comma" for <http://purl.obolibrary.org/obo/EX_0000015>
+create synonym "|pipe" for <http://purl.obolibrary.org/obo/EX_0000028>
+create synonym "?q" for <http://purl.obolibrary.org/obo/EX_0000031>
+create synonym "<<" for <http://purl.obolibrary.org/obo/EX_0000045>
+create synonym "!bang" for <http://purl.obolibrary.org/obo/EX_0000027>
+create synonym "null" for <http://purl.obolibrary.org/obo/EX_0000012>
+create synonym "*star" for <http://purl.obolibrary.org/obo/EX_0000026>
+create synonym "back\slash" for <http://purl.obolibrary.org/obo/EX_0000033>
+create synonym "{brace}" for <http://purl.obolibrary.org/obo/EX_0000017>
+create synonym "@at" for <http://purl.obolibrary.org/obo/EX_0000022>
+create synonym "0012" for <http://purl.obolibrary.org/obo/EX_0000011>
+create synonym ": c" for <http://purl.obolibrary.org/obo/EX_0000032>
+create synonym "line one
+" for <http://purl.obolibrary.org/obo/EX_0000039>
+create synonym ">gt" for <http://purl.obolibrary.org/obo/EX_0000029>
+create synonym "emoji 😀" for <http://purl.obolibrary.org/obo/EX_0000041>
+create synonym "line one
+line two" for <http://purl.obolibrary.org/obo/EX_0000038>
+create synonym "[bracket]" for <http://purl.obolibrary.org/obo/EX_0000016>
+create synonym "=" for <http://purl.obolibrary.org/obo/EX_0000044>
+create synonym "#first" for <http://purl.obolibrary.org/obo/EX_0000004>
+create synonym "a synonym that is \"quoted\" [and] a good deal longer than eighty characters so that whoever writes it may fold it over more than two lines if it goes on" for <http://purl.obolibrary.org/obo/EX_0000049>
+create synonym "ends with colon:" for <http://purl.obolibrary.org/obo/EX_0000002>
+create synonym " leading" for <http://purl.obolibrary.org/obo/EX_0000035>
+create synonym "1e3" for <http://purl.obolibrary.org/obo/EX_0000010>
+create synonym "trailing " for <http://purl.obolibrary.org/obo/EX_0000036>
+create synonym "\"double quoted\"" for <http://purl.obolibrary.org/obo/EX_0000021>
+create synonym "yes" for <http://purl.obolibrary.org/obo/EX_0000007>
+create synonym "? q" for <http://purl.obolibrary.org/obo/EX_0000030>

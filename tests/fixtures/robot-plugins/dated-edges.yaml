@@ -1,0 +1,8 @@
+- id: CHANGE:001
+  type: EdgeCreation
+  about_edge: {subject: EX:0000005, predicate: BFO:0000050, object: EX:0000001}
+  change_date: 2026-01-02T03:04:05Z
+- id: CHANGE:002
+  type: PlaceUnder
+  about_edge: {subject: EX:0000005, object: EX:0000001}
+  change_date: 2026-01-02T03:04:05Z

@@ -1865,8 +1865,8 @@ pub enum StepSpec {
         /// `-g,--use-graphs`: query the import closure, not just the root.
         #[serde(default, skip_serializing_if = "is_false")]
         use_graphs: bool,
-        /// `-t,--tdb`: for a SELECT with no `ORDER BY`, order rows by each term's
-        /// first appearance in the input document — see [`crate::plan::step::Op`].
+        /// `-t,--tdb`: ask the input document as a dataset on disk holds it, and not the
+        /// ontology in it — see [`crate::plan::step::Op`].
         #[serde(default, skip_serializing_if = "is_false")]
         tdb: bool,
     },
@@ -8561,7 +8561,10 @@ mod format_floor_tests {
         // It may say that it is what a variable is, which a command line may give another
         // value (`given_by_command_line`), and a parameter that its value is the name of one
         // file (`one_file`). An older build refuses either key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "4464639287184e84";
+        //
+        // The text that describes the `tdb` of a `query` says that the document is asked as
+        // a dataset holds it. The key is what it was, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "5f0c65afd135e68d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

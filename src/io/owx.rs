@@ -33,6 +33,7 @@ use horned_owl::model::{
 use crate::io::entities::{self, Kind};
 use crate::io::natural_order::{iri_split, sorted_set, NaturalOrder};
 use crate::io::owlrdf::esc;
+use crate::io::stated_order::StatedOrder;
 use crate::model::Model;
 
 const OWL_NS: &str = "http://www.w3.org/2002/07/owl#";
@@ -805,7 +806,7 @@ pub fn save<W: Write>(model: &Model, prefixes: &[(String, String)], w: &mut W) -
 
     let mut decls: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     let mut axioms: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         match NaturalOrder::axiom_index(&ac.component) {
             0 => decls.push(ac),
             99 => {}

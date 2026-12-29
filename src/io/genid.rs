@@ -29,6 +29,7 @@ use horned_owl::model::{
 use crate::io::owlfunc::{cmp_ce, cmp_component, cmp_individual};
 use crate::io::rdf_graph::{Graph, Kind, Node, Reader, Recording, Statement};
 use crate::io::shared_key;
+use crate::io::stated_order::StatedOrder;
 use crate::model::Model;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
@@ -210,19 +211,23 @@ fn axiom_index(c: &Component<RcStr>) -> i32 {
 /// `SubClassOf` built from one of these operands gets a whole fresh subtree.
 /// Only the axiom's own class expressions are walked, never its annotations.
 pub(crate) fn has_shared_structure(c: &Component<RcStr>) -> bool {
-    let mut seen: HashMap<String, u32> = HashMap::new();
-    fn walk(ce: &CE<RcStr>, seen: &mut HashMap<String, u32>) {
+    fn anonymous<'a>(ce: &'a CE<RcStr>, found: &mut Vec<&'a CE<RcStr>>) {
         if !matches!(ce, CE::Class(_)) {
-            *seen.entry(ce_sig(ce)).or_insert(0) += 1;
+            found.push(ce);
         }
         for sub in sub_expressions(ce) {
-            walk(sub, seen);
+            anonymous(sub, found);
         }
     }
+    let mut found = Vec::new();
     for ce in component_class_expressions(c) {
-        walk(ce, &mut seen);
+        anonymous(ce, &mut found);
     }
-    seen.values().any(|n| *n > 1)
+    if found.len() < 16 {
+        return found.iter().enumerate().any(|(at, ce)| found[..at].contains(ce));
+    }
+    let mut seen = rustc_hash::FxHashSet::default();
+    !found.into_iter().all(|ce| seen.insert(ce))
 }
 
 /// The group of every recorded node of an axiom, by signature hash: each
@@ -428,8 +433,8 @@ pub struct Genids {
     /// `owner\u{1}key` -> group for nodes the source shared across classes.
     cross_shared: std::collections::HashMap<String, u64>,
     /// Whether `cross_shared` has nodes that axioms hold
-    /// ([`shared_key::is_held_by_an_axiom`]), and the walk is for the statements of one
-    /// graph, which has each once.
+    /// ([`shared_key::is_held_by_an_axiom`]), and a node keeps its number from one graph to
+    /// the next.
     held_by_axioms: bool,
     /// The axiom being translated, as the holder of such a node.
     holder: Option<String>,
@@ -1975,7 +1980,7 @@ fn walk_in(
         stated_in: Default::default(),
         doc_shared_intern: Default::default(),
         span_shared: model.span_shared.clone(),
-        held_by_axioms: matches!(to, Reader::Statements(_))
+        held_by_axioms: !nodes_of_one_graph
             && model.cross_shared.keys().any(|k| shared_key::is_held_by_an_axiom(k)),
         cross_shared: model.cross_shared.clone(),
         shared_occurrences: model.shared_occurrences.clone(),
@@ -2003,7 +2008,7 @@ fn walk_in(
         // axiom order; then the annotation assertions about it.
         let mut own: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
         let mut about: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
-        for ac in model.ont.iter() {
+        for ac in StatedOrder::axioms(model) {
             let anon = |i: &Individual<RcStr>| match i {
                 Individual::Anonymous(a) => Some(a.0.as_ref().to_string()),
                 Individual::Named(_) => None,
@@ -2056,7 +2061,7 @@ fn walk_in(
     // section whether or not it is declared and whether or not it is built-in.
     let mut bodied_entities: rustc_hash::FxHashSet<String> = Default::default();
 
-    for ac in model.ont.iter() {
+    for ac in StatedOrder::axioms(model) {
         // Record declared entities for the section lists.
         match &ac.component {
             Component::DeclareAnnotationProperty(d) => ann_props.push(d.0 .0.as_ref().to_string()),
@@ -2344,7 +2349,7 @@ fn walk_in(
         // more than two, or of two of which it is the second, is passed
         // over.
         let mut naming: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
-        for ac in model.ont.iter() {
+        for ac in StatedOrder::axioms(model) {
             // The annotations of the ontology are of no axiom. An individual that only
             // they name besides has its graph where each graph numbers its own nodes.
             if nodes_of_one_graph && matches!(ac.component, Component::OntologyAnnotation(_)) {
