@@ -188,9 +188,9 @@ pub(super) fn say_recipe(repo: &Repo, a: &ArtefactPlan, out: &Path) -> Result<()
             start_its_makes(repo, step).with_context(|| format!("running target `{}`", a.target))?;
         }
     }
-    // A recipe that is nothing but makes makes what they do, and each has said that
-    // it makes nothing.
-    let only_makes = lines.iter().all(|line| line.step.is_some_and(|s| matches!(s, Step::OwlmakeCli { name, .. } if is_sub_make(name))));
+    // A recipe that is nothing but makes started here makes what they do, and each has said
+    // that it makes nothing.
+    let only_makes = lines.iter().all(|line| line.step.is_some_and(is_a_make_started_here));
     if !repo.plan.is_phony(&a.target) && !(only_makes && !lines.is_empty()) {
         repo.pretend(&a.target, out);
         for target in made_by_the_same_recipe(repo, a) {
@@ -240,10 +240,16 @@ fn makes_in(line: &str) -> Vec<String> {
     makes.map(|(_, args)| args.join(" ")).collect()
 }
 
+/// Whether `step` is a make that a run which carries out nothing starts all the same, to say
+/// what it would do in its turn.
+fn is_a_make_started_here(step: &Step) -> bool {
+    matches!(step, Step::OwlmakeCli { name, not_started_in_dry_run: false, .. } if is_sub_make(name))
+}
+
 /// Whether `step` starts a make: it is one, or holds one.
 fn starts_a_make(step: &Step) -> bool {
     match step {
-        Step::OwlmakeCli { name, .. } => is_sub_make(name),
+        Step::OwlmakeCli { .. } => is_a_make_started_here(step),
         Step::Shell { command, .. } => !makes_in(command).is_empty(),
         Step::OrElse { steps, command, .. } => steps.iter().any(starts_a_make) || !makes_in(command).is_empty(),
         Step::MayFail(steps) => steps.iter().any(starts_a_make),
@@ -394,13 +400,21 @@ pub(super) fn say_import_module(repo: &Repo, imp: &ImportPlan, mirror: &Path) ->
         printed_to: None,
         launcher: &repo.ontology_command(),
     });
+    // A stage file that a step of the module's own removes has been said to go.
+    let removed_by = |step: &Step, file: &str| match step {
+        Step::File(recipe::FileOp::Remove { paths, .. }) => paths.iter().any(|path| same_path(path, file)),
+        _ => false,
+    };
     let staged: Vec<&String> = steps
         .iter()
-        .filter_map(|step| match step {
-            Step::Op(Op::Write { path }) => Some(path),
+        .enumerate()
+        .filter_map(|(at, step)| match step {
+            Step::Op(Op::Write { path }) => Some((at, path)),
             _ => None,
         })
-        .filter(|path| repo.plan.transient_targets.iter().any(|t| same_path(t, path)))
+        .filter(|(_, path)| repo.plan.transient_targets.iter().any(|t| same_path(t, path)))
+        .filter(|(at, path)| !Step::flattened(&steps[*at..]).any(|step| removed_by(step, path)))
+        .map(|(_, path)| path)
         .collect();
     say_removed(&staged);
     repo.pretend(&imp.output, &repo.dir.join(&imp.output));

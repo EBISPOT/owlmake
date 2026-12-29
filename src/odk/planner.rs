@@ -278,9 +278,9 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&switches))?,
         ))
     };
-    // The parameters a resolution assigns itself.
+    // The variables a resolution assigns itself.
     let assigned_by = |make: &super::makefile::MakeModel| -> std::collections::BTreeSet<String> {
-        make.parameters().into_keys().filter(|name| make.assigns(name)).collect()
+        make.vars.keys().filter(|name| make.assigns(name)).cloned().collect()
     };
     let first = make.parameters();
     'cases: loop {
@@ -377,7 +377,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 continue 'cases;
             }
             readings.sort_by(|a, b| a.choice.iter().rev().cmp(b.choice.iter().rev()));
-            let told_apart = ToldApart::by(&readings, names.len());
+            // Any of the readings may be the first to read a parameter.
+            let told_apart = ToldApart::by(&readings, names.len(), &make.parameters());
             // What depends on several parameters is built some way under each choice of
             // their cases.
             wanted = Vec::new();
@@ -586,7 +587,7 @@ fn stopping_by_the_switches(
         return Ok((Vec::new(), Vec::new()));
     }
     let there = |values: &Values, choice: &[usize]| {
-        let there = repo.assuming(&assumed(choice)).and_then(|repo| repo.under(values));
+        let there = repo.assuming(&assumed(choice)).and_then(|repo| repo.half(values));
         there.map(|there| OdkRepo { one_half: true, ..there })
     };
     let under = |values: &Values| -> Stops {
@@ -664,7 +665,7 @@ struct Reading {
     choice: Vec<usize>,
     /// The plan; `None` where it is the one written under every default.
     plan: Option<Plan>,
-    /// The parameters the configuration assigns there.
+    /// The variables the configuration assigns there.
     assigns: std::collections::BTreeSet<String>,
     /// What the plan says besides its targets and its parameters.
     rest: serde_json::Value,
@@ -729,12 +730,14 @@ struct ToldApart {
     goal: Vec<usize>,
     exported: Vec<usize>,
     targets: Vec<(Told, Vec<usize>)>,
-    /// The variables assigned under some cases and left to the run under others.
+    /// The parameters assigned under some cases and left to the run under others.
     assigned: Vec<(String, Vec<usize>)>,
 }
 
 impl ToldApart {
-    fn by(readings: &[Reading], parameters: usize) -> ToldApart {
+    /// What `readings` under the cases of so many `parameters` tell apart. `read` are the
+    /// parameters of the build, the ones that any of the readings read.
+    fn by(readings: &[Reading], parameters: usize, read: &std::collections::BTreeMap<String, crate::plan::Parameter>) -> ToldApart {
         // The pairs of readings that differ in the case of one parameter alone.
         let mut pairs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); parameters];
         for (i, one) in readings.iter().enumerate() {
@@ -763,7 +766,7 @@ impl ToldApart {
             targets: among(readings.iter().flat_map(|r| r.targets.keys()).collect(), &depends, &|target, a, b| {
                 a.targets.get(target) == b.targets.get(target)
             }),
-            assigned: among(readings.iter().flat_map(|r| &r.assigns).collect(), &depends, &|name, a, b| {
+            assigned: among(readings.iter().flat_map(|r| &r.assigns).filter(|name| read.contains_key(*name)).collect(), &depends, &|name, a, b| {
                 a.assigns.contains(name) == b.assigns.contains(name)
             }),
         }
@@ -2069,6 +2072,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         .iter()
         .flat_map(|half| half.values.keys().flat_map(|flag| half.alike.iter().map(move |t| (flag.clone(), t.clone()))))
         .collect();
+    let without_patterns: SwitchValues = [("PAT".to_string(), "false".to_string())].into();
+    let runs_the_pattern_engine = repo.own_dosdp().is_none() && !repo.own_build() && pattern_pipeline_dir(make).is_some();
+    let cached_seed_query = match under_other_values.iter().find(|half| half.values == without_patterns) {
+        _ if !runs_the_pattern_engine => None,
+        Some(half) => cached_pattern_seed_query(&half.repo.make),
+        None => repo.half(&without_patterns).and_then(|half| cached_pattern_seed_query(&half.make)),
+    };
     drop(under_other_values);
     by_name(&mut artefacts);
     by_name(&mut prerequisites);
@@ -2182,7 +2192,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         None
     } else {
         pattern_pipeline_dir(make)
-            .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), Some(repo), &ontbase, version))
+            .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), cached_seed_query, &ontbase, version))
     };
     let variables = exec_variables(repo);
     let gating_flags: std::collections::BTreeMap<String, String> =
@@ -4603,7 +4613,7 @@ fn attach_branches(
         let other = make.other_value(flag);
         let on = make.turned_on(flag, &other);
         let values: SwitchValues = [(flag.clone(), other)].into();
-        let Some(alt_repo) = repo.under(&values) else { continue };
+        let Some(alt_repo) = repo.half(&values) else { continue };
         let mut half = OtherHalf::of(make, values, alt_repo);
         // Where turning a switch on gives rules no plan can state, the plan does
         // not describe that value, and a run that gives it is refused.
@@ -4716,7 +4726,7 @@ fn attach_joint_branches(
         .filter(|flag| halves.iter().any(|half| changed_by(half, flag)))
         .filter_map(|flag| {
             let values: SwitchValues = [(flag.clone(), make.cond_vars.get(flag)?.clone())].into();
-            Some(OtherHalf::of(make, values.clone(), repo.under(&values)?))
+            Some(OtherHalf::of(make, values.clone(), repo.half(&values)?))
         })
         .collect();
     let first_held = halves.len();
@@ -4755,7 +4765,7 @@ fn attach_joint_branches(
         for set in &sets {
             let of: Vec<&OtherHalf> = set.iter().map(|at| halves[*at]).collect();
             let values: SwitchValues = of.iter().flat_map(|half| half.values.clone()).collect();
-            let Some(there) = repo.under(&values) else { continue };
+            let Some(there) = repo.half(&values) else { continue };
             let mut half = OtherHalf::of(make, values, there);
             // Each switch a conditional comes to be on under these values together, and each
             // that has a part in the commands a build runs as it starts, where these have.
@@ -5914,11 +5924,9 @@ pub(super) const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
 ///
 /// Read from the rule that branch defines for `$(TMPDIR)/all_pattern_terms.txt`
 /// — the else half of `ifeq ($(PAT),true)`, which ingest's own parse (every flag
-/// TRUE) never sees.
-fn cached_pattern_seed_query(repo: &OdkRepo) -> Option<String> {
-    // The configuration as it stands with pattern generation switched off —
-    // resolved the way the repository's configuration is, wherever it comes from.
-    let alt = repo.configuration_under("PAT", "false")?;
+/// TRUE) never sees. `alt` is the configuration as it stands with pattern generation
+/// switched off.
+fn cached_pattern_seed_query(alt: &MakeModel) -> Option<String> {
     let tmpdir = {
         let d = alt.expand("$(TMPDIR)").trim().to_string();
         if d.is_empty() { "tmp".to_string() } else { d }
@@ -5965,7 +5973,7 @@ fn plan_dosdp(
     dir: &std::path::Path,
     pattern_dir: &str,
     make: Option<&super::makefile::MakeModel>,
-    repo: Option<&OdkRepo>,
+    cached_seed_query: Option<String>,
     ontbase: &str,
     version: &str,
 ) -> crate::spec::DosdpSpec {
@@ -6023,7 +6031,7 @@ fn plan_dosdp(
 
     DosdpSpec {
         output,
-        cached_seed_query: repo.and_then(cached_pattern_seed_query),
+        cached_seed_query,
         patterns,
         steps,
         templates,
@@ -7720,6 +7728,10 @@ fn where_tables_are_listed(steps: Vec<Step>) -> Vec<Step> {
 /// — a build output, a run input — is left standing, because those are answered
 /// when the build runs and not before.
 fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
+    // Most recipes ask nothing, and which file it is has to be looked for.
+    if !steps.iter().any(|step| matches!(step, Step::Branch { .. } | Step::OrElse { .. } | Step::MayFail(_))) {
+        return;
+    }
     let Some(config) = repo.config_file_name() else { return };
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     for step in steps.drain(..) {

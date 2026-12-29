@@ -1,0 +1,10 @@
+exit 0
+echo "world" > out.txt
+test -n "world" && echo and world >> out.txt
+echo world
+echo $((1 + 1)) > two.txt
+echo may fail world
+echo may fail too world
+echo by a variable world
+echo said by world
+if [ -n "world" ]; then echo world >> kept.txt; fi
