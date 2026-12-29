@@ -2238,14 +2238,6 @@ fn run_parameters(
                  whether `{name}` is defined, and the plan is written for a run in which it is."
             );
         }
-        let is_one_name = || value.split_whitespace().count() == 1 && !value.contains(['*', '?', '[']);
-        if parameter.one_file && from != "the plan" && !is_one_name() {
-            bail!(
-                "`{name}={value}`, from {from}, asks for a build this plan does not describe: a target needs the file \
-                 `{name}` names beside others, or a step names it by itself, and the plan is written for a value that \
-                 is the name of one."
-            );
-        }
         if parameter.no_pattern && from != "the plan" && value.contains(['%', '\\']) {
             bail!(
                 "`{name}={value}`, from {from}, asks for a build this plan does not describe: the configuration puts \

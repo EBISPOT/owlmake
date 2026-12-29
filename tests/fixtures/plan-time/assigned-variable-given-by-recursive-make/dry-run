@@ -1,4 +1,4 @@
 exit 0
 make check TSV=data.tsv
-echo "checked data.tsv of data.tsv rules.txt" > checked.txt
+echo "checked data.tsv" > checked.txt
 echo done > out.txt

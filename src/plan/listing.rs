@@ -167,12 +167,6 @@ impl Each {
         format!("{within}{opens}{}{closes}", mark.text())
     }
 
-    /// The text that stands for the first of the pattern's names where one is taken of them:
-    /// the `reading`-th reading of the pattern.
-    pub fn first_name(&self, reading: usize) -> String {
-        remarked(&self.stand_in(reading), &mut |mark| mark.first = true)
-    }
-
     /// The files there are of the pattern's names under `dir`, in byte order,
     /// without the ones left out. A pattern gives a build files: a directory
     /// among its names is refused, but for a [`Each::required`] one.
@@ -497,9 +491,7 @@ pub fn prerequisites(words: &[String], target: &str) -> Result<Vec<String>> {
             if out.contains(word) {
                 continue;
             }
-            // The one name a run gives a parameter is no list, and a target may need a file twice.
-            let is_a_list = |mark: &Mark| mark.each.parameter().is_none();
-            if let Some(before) = out.iter().find(|w| listed(w).is_some_and(|m| is_a_list(&m) && could_be(w, &m, word))) {
+            if let Some(before) = out.iter().find(|w| listed(w).is_some_and(|m| could_be(w, &m, word))) {
                 bail!(
                     "`{}` is named after `{}`, which names it too when the file is there: where it stands \
                      among the prerequisites of `{}` would depend on the files there are",

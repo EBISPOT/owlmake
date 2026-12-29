@@ -7505,11 +7505,6 @@ impl Quoting {
     }
 }
 
-/// Whether text at `position` in the `field` of a step is the name of a file the step reads.
-pub(super) fn is_a_file_read(position: crate::spec::StepText, field: &str) -> bool {
-    position == crate::spec::StepText::Other && !matches!(field, "output" | "requires")
-}
-
 /// Whether `value`, written behind `before` on a command line, is more to its shell than text
 /// of the word it stands in (`"$(URL)"` with `URL = "http://x.org/a?b=1&c=2"`).
 pub(super) fn leaves_its_word(before: &str, value: &str) -> bool {
@@ -8577,11 +8572,6 @@ impl MakeModel {
                     // among what the target needs.
                     (StepText::Other, HeldKind::Param) if open == 0 && out.is_empty() && self.is_a_path_stated(held, rest) => {
                         out.push_str(&self.capture(held, Quoting::Quoted, captures, target))
-                    }
-                    // So is the file a list left to a run names, as the first of its names.
-                    (StepText::Other, HeldKind::Param) if open == 0 && out.is_empty() && rest.is_empty() && self.names_the_file_of_a_list(&held.key) => {
-                        self.params.borrow_mut().entry(held.key.clone()).or_default().one_file = true;
-                        out.push_str(&crate::plan::Each::of_parameter(&held.key).first_name(self.next_reading()));
                     }
                     (StepText::Other, _) => {
                         let why = || super::gate::Structural::step_path(target, field);
@@ -10657,10 +10647,6 @@ impl MakeModel {
     /// ([`crate::plan::Each::of_parameter`]). `None` for any other list, which is
     /// read as every prerequisite is.
     ///
-    /// One that gives the name of one file may stand among others, each a name in plain
-    /// text (`merge: update.ru $(TABLE)`). A run then gives it one name as well
-    /// ([`crate::plan::Parameter::one_file`]).
-    ///
     /// Which of the lists of the kind this resolution takes for one is what it is made
     /// under ([`Lists`]).
     pub(super) fn list_left_to_a_run(&mut self, text: &str, targets: &[String]) -> Option<String> {
@@ -10668,23 +10654,11 @@ impl MakeModel {
             Some((list, order_only)) => (list.trim(), Some(order_only)),
             None => (text.trim(), None),
         };
-        let is_read = |word: &str| {
-            let name = word.strip_prefix("$(").and_then(|rest| rest.strip_suffix(')'));
-            let name = name.or_else(|| word.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')))?;
-            crate::plan::is_parameter_name(name).then(|| name.to_string())
-        };
-        // One among others, each a name in plain text, is the one file it names.
-        let words: Vec<&str> = list.split_whitespace().collect();
-        let (beside, name) = match &words[..] {
-            [word] => (false, is_read(word)?),
-            _ => {
-                let mut read = words.iter().filter_map(|word| is_read(word));
-                let name = read.next().filter(|_| read.next().is_none())?;
-                let others = words.iter().filter(|word| is_read(word).is_none());
-                (others.into_iter().all(|word| is_a_name_and_no_more(word)).then_some(true)?, name)
-            }
-        };
-        let name = &*name;
+        let name = list
+            .strip_prefix("$(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .or_else(|| list.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')))
+            .filter(|name| crate::plan::is_parameter_name(name))?;
         let [target] = targets else { return None };
         let told = self.every_list
             || (self.recipe_only.contains(name)
@@ -10692,7 +10666,7 @@ impl MakeModel {
         // A blank a value ends with is part of it, so a name with one is no name alone.
         let given = self.vars.get(name).map(|var| var.value.clone()).unwrap_or_default();
         if !told
-            || !((given.trim().is_empty() && !beside) || is_a_name_and_no_more(&given))
+            || !(given.trim().is_empty() || is_a_name_and_no_more(&given))
             || is_pattern(target)
             || declares_about_targets(target)
             || matches!(name, crate::plan::LAUNCHER | "MAKE" | "SHELL")
@@ -10710,28 +10684,14 @@ impl MakeModel {
             self.lists_unassigned.insert(name.to_string());
         }
         let given = given.trim();
-        {
-            let mut params = self.params.borrow_mut();
-            let parameter = params.entry(name.to_string()).or_default();
-            parameter.default = given.to_string();
-            parameter.one_file |= beside;
-        }
+        self.params.borrow_mut().entry(name.to_string()).or_default().default = given.to_string();
         self.lists_named.entry(name.to_string()).or_insert(given.to_string());
-        let names = crate::plan::Each::of_parameter(name).stand_in(self.next_reading());
-        let words: Vec<&str> = words.iter().map(|word| if is_read(word).is_some() { &names } else { *word }).collect();
-        let mut needs = words.join(" ");
+        let mut needs = crate::plan::Each::of_parameter(name).stand_in(self.next_reading());
         if let Some(order_only) = order_only {
             let why = || super::gate::Structural::prerequisites(target);
             needs.push_str(&format!(" | {}", self.expand_needs_for(order_only, &why)));
         }
         Some(needs)
-    }
-
-    /// Whether the variable `name` is a list left for a run to fill
-    /// ([`MakeModel::list_left_to_a_run`]) that the configuration gives the name of one file:
-    /// a step names that file, or the one a run gives.
-    pub(super) fn names_the_file_of_a_list(&self, name: &str) -> bool {
-        self.lists_named.get(name).is_some_and(|named| !named.is_empty())
     }
 
     /// The lists this resolution leaves for a run to fill
@@ -10949,7 +10909,6 @@ impl MakeModel {
                 parameter.fixed |= mine.fixed;
                 parameter.word |= mine.word;
                 parameter.defined |= mine.defined;
-                parameter.one_file |= mine.one_file;
                 if parameter.default.is_empty() {
                     parameter.default = mine.default.clone();
                 }
@@ -12000,8 +11959,6 @@ impl MakeModel {
     ///
     /// One that says how an ontology command does its work (`report --fail-on $(LEVEL)`)
     /// stays: the option takes one word, and a run that gives none or several is refused.
-    /// So does the file a list left to a run names ([`MakeModel::names_the_file_of_a_list`]),
-    /// where the command reads it, or a shell the whole line.
     ///
     /// What another recipe gives a variable is known when the target is made. A word
     /// that is such a variable alone stays where it is text of a step `read` makes: the
@@ -12023,21 +11980,17 @@ impl MakeModel {
         let mut stays: Vec<bool> = (0..parked.held.len())
             .map(|n| word(n) && parked.held[n].0.kind == HeldKind::Given && one_word(&self.at_defaults(&parked.held[n].0.command)))
             .collect();
-        let (mut stands, mut names_a_file) = (vec![0; parked.held.len()], vec![0; parked.held.len()]);
-        let _ = crate::spec::rewrite_step_strings(read, &mut |position, field, text| {
+        let mut stands = vec![0; parked.held.len()];
+        let _ = crate::spec::rewrite_step_strings(read, &mut |position, _, text| {
             for n in (0..stays.len()).filter(|n| text.contains(&parked_word(*n))) {
                 stands[n] += 1;
-                let is_the_file = is_a_file_read(position, field) && text == parked_word(n);
-                names_a_file[n] += usize::from(is_the_file || position == crate::spec::StepText::ShellLine);
                 stays[n] &= position == crate::spec::StepText::Data;
             }
             Ok(None)
         });
         for n in (0..stays.len()).filter(|n| word(*n) && stands[*n] > 0 && parked.held[*n].0.kind == HeldKind::Param) {
-            let name = &parked.held[n].0.key;
-            stays[n] = (names_a_file[n] == stands[n] && self.names_the_file_of_a_list(name))
-                || (super::robot::settings_that_are(read, &parked_word(n)) == stands[n]
-                    && is_one_word_of_a_command(&self.default_of(name)));
+            stays[n] = super::robot::settings_that_are(read, &parked_word(n)) == stands[n]
+                && is_one_word_of_a_command(&self.default_of(&parked.held[n].0.key));
         }
         let stands: Vec<bool> = stands.into_iter().map(|places| places > 0).collect();
         let word = |n: usize| word(n) && !(stays[n] && stands[n]);
