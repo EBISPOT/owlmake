@@ -14625,6 +14625,46 @@ PREFIX o: <http://other.org/>
     }
 }
 
+/// Which terms of two sides of a query join. A side that is looked up in the graph finds
+/// the literals of a number's value and a language tag in any letters, and has the term it
+/// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
+/// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
+/// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
+#[test]
+fn query_joins_terms_by_value_only_where_it_looks_one_up() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-joins");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
+    let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
+    assert_eq!(answers.len(), queries.lines().count());
+    let ask = |at: usize, query: &str| -> Option<String> {
+        let (asked, written) = (tmp(&format!("join-{at}.rq")), tmp(&format!("join-{at}.tsv")));
+        std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
+        let mut om = bin();
+        om.args(["query", "-i"]).arg(fixtures.join("values.ttl")).arg("--query").args([&asked, &written]);
+        let out = om.output().unwrap();
+        assert!(out.status.success(), "{query}\n{}", String::from_utf8_lossy(&out.stderr));
+        let given = std::fs::read_to_string(&written).unwrap();
+        // The solutions in the order of their text, below their header.
+        let mut lines: Vec<&str> = given.lines().collect();
+        if let Some(solutions) = lines.get_mut(1..) {
+            solutions.sort_unstable();
+        }
+        let given: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        (given != answers[at]).then(|| format!("{}: {query}\n--- recorded\n{}--- given\n{given}", at + 1, answers[at]))
+    };
+    let asked: Vec<(usize, &str)> = queries.lines().enumerate().collect();
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let ask = &ask;
+        let parts: Vec<_> = asked
+            .chunks(asked.len().div_ceil(4))
+            .map(|part| scope.spawn(move || part.iter().filter_map(|&(at, q)| ask(at, q)).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} differ\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
 /// grouping hash table hands them back in: by the slot of the key's hash, and
 /// within a slot in the order the groups were first reached in, whatever the key
