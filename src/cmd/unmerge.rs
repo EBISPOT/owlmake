@@ -10,7 +10,7 @@ use horned_owl::model::{AnnotatedComponent, MutableOntology, RcStr};
 use horned_owl::ontology::set::SetOntology;
 
 use crate::io;
-use crate::model::Model;
+use crate::model::{Model, ReadFrom};
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -46,12 +46,15 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 #[derive(Default)]
 pub(crate) struct Subtrahends {
     stated: HashSet<AnnotatedComponent<RcStr>>,
+    /// How many ontologies were named as they were read ([`crate::model::Opened`]).
+    named: u32,
 }
 
 impl Subtrahends {
     /// Add an ontology, and `closure`, what it imports at any depth: an ontology is
     /// subtracted with all it imports.
     pub(crate) fn add(&mut self, ontology: Model, closure: Option<Model>) {
+        self.named += ontology.opened.named;
         for mut document in std::iter::once(ontology).chain(closure) {
             crate::strings::state(&mut document);
             self.stated.extend(document.ont);
@@ -77,6 +80,7 @@ impl Subtrahends {
 pub(crate) fn subtract(mut base: Model, to_remove: &Subtrahends) -> (Model, usize) {
     use horned_owl::model::Component;
     crate::strings::state(&mut base);
+    let named = to_remove.named;
     let to_remove: HashSet<_> = to_remove.stated.iter().map(crate::identity::compared).collect();
     let mut ont = SetOntology::new();
     let mut removed = 0usize;
@@ -98,6 +102,7 @@ pub(crate) fn subtract(mut base: Model, to_remove: &Subtrahends) -> (Model, usiz
     // `efo`), and only the input's declaration says which holds it.
     let mut out = Model::of_axioms(ont, &base);
     out.carry_meta_from(&base);
+    out.opened.others_are_named(named);
     (out, removed)
 }
 
@@ -139,13 +144,14 @@ pub fn step(
     // Read as every input is, with its imports closure: an import that resolves
     // nowhere fails the load.
     let mut to_remove = Subtrahends::default();
-    let mut subtrahend = |mut second: Model, path: Option<&Path>| -> anyhow::Result<()> {
+    let mut subtrahend = |mut second: Model, path: Option<&Path>, from: ReadFrom| -> anyhow::Result<()> {
+        second.opened_from(from);
         let closure = crate::cmd::read_imports(&mut second, path, None, &args.common)?;
         to_remove.add(second, closure);
         Ok(())
     };
     for path in &subtrahends {
-        subtrahend(io::load(path)?, Some(path))?;
+        subtrahend(io::load(path)?, Some(path), ReadFrom::File(path.clone()))?;
     }
     if !iris.is_empty() {
         let catalog = match args.common.catalog.as_deref() {
@@ -154,7 +160,8 @@ pub fn step(
         };
         for iri in iris {
             let format = args.common.input_format.as_deref();
-            subtrahend(crate::cmd::load_iri_via_catalog(iri, format, &catalog)?, None)?;
+            let second = crate::cmd::load_iri_via_catalog(iri, format, &catalog)?;
+            subtrahend(second, None, ReadFrom::Iri(iri.clone()))?;
         }
     }
 
