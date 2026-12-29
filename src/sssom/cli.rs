@@ -375,8 +375,7 @@ fn cmd_parse(rest: &[String]) -> Result<i32> {
 /// and the rows are in order (see [`Table::read`]). A command that writes the set writes
 /// all of that.
 fn read_set(path: &Path, format: Option<&str>, metadata: Option<&Path>, propagate: bool) -> Result<MappingSet> {
-    let mut ms = io::read_path(path, format, metadata)?;
-    io::drop_null_markers(&mut ms);
+    let mut ms = io::read_path_without_null_markers(path, format, metadata)?;
     for (prefix, namespace) in SSSOM_BUILT_IN {
         ms.curie_map.insert(prefix.to_string(), namespace.to_string());
     }
@@ -434,8 +433,7 @@ fn cmd_validate(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "validate")?;
-    let mut ms = io::read_path(&input, None, None)?;
-    io::drop_null_markers(&mut ms);
+    let mut ms = io::read_path_without_null_markers(&input, None, None)?;
     if p.flag("propagate", true) {
         // What the set states for all its mappings is still stated by the set.
         let stated = ms.metadata.clone();

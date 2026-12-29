@@ -171,6 +171,28 @@ fn a_split_set_declares_every_prefix_it_uses() {
     assert!(!part.contains("#   Z:"), "{part}");
 }
 
+/// `None` in a table is a cell without a value. The label of a node of a graph is what the
+/// graph says it is.
+#[test]
+fn a_null_marker_is_one_in_a_table_alone() {
+    let table = tmp(
+        "null-marker.sssom.tsv",
+        "subject_id\tsubject_label\tpredicate_id\tobject_id\tmapping_justification\n\
+         X:1\tNone\tskos:exactMatch\tY:1\tsemapv:LexicalMatching\n",
+    );
+    let graph = tmp(
+        "null-marker.json",
+        r#"{"graphs": [{"id": "g", "edges": [], "nodes": [{"id": "http://purl.obolibrary.org/obo/GO_1",
+            "lbl": "None", "meta": {"xrefs": [{"val": "HP:1"}]}}]}]}"#,
+    );
+    let (out, err, code) = run(&["sssom", "convert", table.to_str().unwrap()], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(!out.contains("None"), "{out}");
+    let (out, err, code) = run(&["sssom", "parse", graph.to_str().unwrap(), "-I", "obographs-json"], None);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("GO:1\tNone\t"), "{out}");
+}
+
 /// A cell holds a separator, a quotation mark or a line break in quotes, and is read back
 /// as it was; a quotation mark that nothing closes is text.
 #[test]

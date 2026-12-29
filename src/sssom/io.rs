@@ -37,15 +37,6 @@ fn is_na_cell(val: &str) -> bool {
     )
 }
 
-/// Take the null markers (see [`is_na_cell`]) out of a set's cells, as the set commands
-/// read a table.
-pub fn drop_null_markers(ms: &mut MappingSet) {
-    for mapping in &mut ms.mappings {
-        mapping.retain(|_, cell| !is_na_cell(cell));
-    }
-    ms.mappings.retain(|mapping| !mapping.is_empty());
-}
-
 /// The slots `yaml` gives a date, written as one and not as a text in quotes.
 fn dates_in(yaml: &str) -> impl Iterator<Item = String> + '_ {
     static DATE: std::sync::LazyLock<regex::Regex> =
@@ -1003,15 +994,38 @@ fn tag_text(s: &str, tag: &str) -> Option<String> {
 
 // ─────────────────────────── file convenience ──────────────────────────────
 
+/// The format a mapping set at `path` is read as: the one named, else the one its
+/// extension names, else a table.
+fn format_of(path: &Path, format: Option<&str>) -> String {
+    format
+        .or_else(|| path.extension().and_then(|e| e.to_str()))
+        .unwrap_or("tsv")
+        .to_string()
+}
+
+/// Read a mapping set as [`read_path`] does, and where it is a table take the null
+/// markers (see [`is_na_cell`]) out of its cells, as the set commands read one.
+pub fn read_path_without_null_markers(
+    path: &Path,
+    format: Option<&str>,
+    metadata: Option<&Path>,
+) -> Result<MappingSet> {
+    let mut ms = read_path(path, format, metadata)?;
+    if matches!(format_of(path, format).as_str(), "tsv" | "csv") {
+        for mapping in &mut ms.mappings {
+            mapping.retain(|_, cell| !is_na_cell(cell));
+        }
+        ms.mappings.retain(|mapping| !mapping.is_empty());
+    }
+    Ok(ms)
+}
+
 /// Read a mapping set from a path, dispatching on the (optional) input format,
 /// else the file extension.
 pub fn read_path(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> Result<MappingSet> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading {}", path.display()))?;
-    let fmt = format
-        .map(str::to_string)
-        .or_else(|| path.extension().and_then(|e| e.to_str()).map(str::to_string))
-        .unwrap_or_else(|| "tsv".to_string());
+    let fmt = format_of(path, format);
     let ext_meta = match metadata {
         Some(p) => Some(
             std::fs::read_to_string(p).with_context(|| format!("reading metadata {}", p.display()))?,

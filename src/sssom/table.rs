@@ -259,25 +259,25 @@ impl Table {
                 (subject, object, OrderedNumber(c))
             })
         };
-        let mut sizes: BTreeMap<_, usize> = BTreeMap::new();
-        for row in left.rows.iter().filter(|row| cell(row, "predicate_modifier") != "Not") {
+        let mut groups: BTreeMap<_, (usize, Vec<&Mapping>)> = BTreeMap::new();
+        for row in &left.rows {
             if let Some(key) = group(row) {
-                *sizes.entry(key).or_default() += 1;
+                let (size, rows) = groups.entry(key).or_default();
+                *size += usize::from(cell(row, "predicate_modifier") != "Not");
+                rows.push(row);
             }
         }
-        sizes.retain(|_, size| *size > 1);
-        let single = left.rows_where(|row| !group(row).is_some_and(|key| sizes.contains_key(&key)));
+        groups.retain(|_, (size, _)| *size > 1);
+        let single = left.rows_where(|row| !group(row).is_some_and(|key| groups.contains_key(&key)));
         // The last group's mappings come first.
-        let mut parts: Vec<Table> = sizes
-            .keys()
+        let mut parts: Vec<Table> = groups
+            .values()
             .rev()
-            .map(|key| {
-                let of_group = left.rows_where(|row| group(row).as_ref() == Some(key));
-                PREDICATES_BY_STRENGTH
-                    .iter()
-                    .map(|p| of_group.rows_where(|row| cell(row, "predicate_id") == *p))
-                    .find(|t| !t.rows.is_empty())
-                    .unwrap_or(of_group)
+            .map(|(_, rows)| {
+                let strongest =
+                    PREDICATES_BY_STRENGTH.iter().find(|p| rows.iter().any(|row| cell(row, "predicate_id") == **p));
+                let kept = rows.iter().filter(|row| strongest.is_none_or(|p| cell(row, "predicate_id") == *p));
+                Table { columns: Vec::new(), rows: kept.map(|row| (*row).clone()).collect() }
             })
             .collect();
         parts.push(single);
