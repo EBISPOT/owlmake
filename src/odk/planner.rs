@@ -7632,7 +7632,7 @@ fn attach_mirror_branches(
             if (is_out && !in_play) || is_the_same() {
                 return None;
             }
-            let mut there = mirror_there(&half.repo, import, obobase);
+            let mut there = mirror_there(half, import, obobase);
             there.mirror_outside_its_switch = stands;
             // The name is a target of the plan or a part of the mirror, and not each under
             // another value.
@@ -7662,7 +7662,7 @@ fn attach_mirror_branches(
         let values: SwitchValues = off.iter().map(|flag| (flag.to_string(), "false".to_string())).collect();
         let there = |import: &ImportPlan, _: (bool, bool)| {
             let steps = mirror_steps_without(repo, &import.id, &off);
-            if steps.is_empty() || (says_alone(&steps) && !says_alone(&import.mirror_steps)) {
+            if steps.is_empty() || (Step::say_alone(&steps) && !Step::say_alone(&import.mirror_steps)) {
                 return Some(made_by_nothing(repo, &import.id));
             }
             let source = fetched_source(repo, &import.id, &steps);
@@ -7680,8 +7680,11 @@ fn attach_mirror_branches(
 
 /// The mirror of `import` as the configuration `there`, read under other values of the
 /// switches, makes it. One it has no rule for is made by no steps and fetched from nowhere, and
-/// so is one whose rule gives no recipe and does not name what `mirror-<id>` leaves.
-fn mirror_there(there: &OdkRepo, import: &ImportPlan, obobase: &str) -> ImportPlan {
+/// so is one whose rule gives no recipe and does not name what `mirror-<id>` leaves. One that
+/// a rule for any mirror only says something of is made by what the plan says of that rule
+/// ([`crate::spec::bind_switches`]).
+fn mirror_there(half: &OtherHalf, import: &ImportPlan, obobase: &str) -> ImportPlan {
+    let there = &half.repo;
     let id = &import.id;
     let file = format!("{}/{id}.owl", mirror_dir(&there.make));
     let names_it_alone = import.is_mirror_only() && import.mirror_inputs.is_empty();
@@ -7690,7 +7693,12 @@ fn mirror_there(there: &OdkRepo, import: &ImportPlan, obobase: &str) -> ImportPl
         None => names_it_alone && there.make.rule_for(&format!("mirror-{id}")).is_some(),
     };
     let steps = mirror_steps(there, id);
-    if !has_a_rule || (says_alone(&steps) && !says_alone(&import.mirror_steps)) {
+    let by_a_pattern = there.make.rule_for(&file).is_some_and(|(_, stem)| stem.is_some());
+    let is_told_by_the_pattern = Step::say_alone(&steps)
+        && !Step::say_alone(&import.mirror_steps)
+        && by_a_pattern
+        && mirror_intermediate(there, id) == (import.mirror_intermediate || !half.left().keeps(&there.make, &file));
+    if !has_a_rule || is_told_by_the_pattern {
         return made_by_nothing(there, id);
     }
     let products = there.yaml.import_group.iter().flat_map(|group| &group.products);
@@ -7706,12 +7714,6 @@ fn mirror_there(there: &OdkRepo, import: &ImportPlan, obobase: &str) -> ImportPl
 /// The mirror of `id` where nothing makes it: no rule, or one that does nothing.
 fn made_by_nothing(repo: &OdkRepo, id: &str) -> ImportPlan {
     mirror_only(repo, id, "<custom mirror script>".to_string(), Vec::new())
-}
-
-/// Whether `steps` say something and do nothing (`echo "Not refreshing $@"`).
-fn says_alone(steps: &[Step]) -> bool {
-    use crate::build::recipe::FileOp;
-    !steps.is_empty() && steps.iter().all(|step| matches!(step, Step::File(FileOp::Print { dst: None, .. })))
 }
 
 /// The mirrors a repository keeps for its own targets, beyond the import

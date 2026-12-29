@@ -446,7 +446,8 @@ impl<'a> Repo<'a> {
         self.is_always_made(need)
             || (self.target(need).is_some_and(|t| !t.missing_rule && !self.is_intermediate(t))
                 && self.target_file(need).is_none())
-            || mirror_import_for(self, need).is_some_and(|imp| mirror_made_of_nothing(self, imp) && !mirror_goes(self, imp))
+            || mirror_import_for(self, need)
+                .is_some_and(|imp| mirror_made_of_nothing(self, imp) && (!mirror_goes(self, imp) || made_no_mirror(self, imp)))
     }
 
     /// Whether `target` is phony, and so made again on every run. One the run takes
@@ -1004,13 +1005,22 @@ fn mirror_made_of_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 
 /// Whether the mirror of `imp` has its rule in this run and the rule makes nothing: its
 /// recipe tests the switches itself and one of them is off
-/// ([`crate::plan::ImportPlan::mirror_tests_imports`]), or nothing fetches what the rule
-/// puts in place ([`fetch_pin`]).
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`]), nothing fetches what the rule puts in
+/// place ([`fetch_pin`]), the recipe only says something (`@echo "Not refreshing $@"`), or it
+/// has run and there is no mirror.
 fn mirror_rule_makes_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     match rule_pin(repo, imp) {
         Some(_) => imp.mirror_tests_imports && (repo.mirrors_pinned || repo.imports_pinned),
-        None => fetch_pin(repo, imp).is_some(),
+        None => fetch_pin(repo, imp).is_some() || Step::say_alone(&imp.mirror_steps) || made_no_mirror(repo, imp),
     }
+}
+
+/// Whether the recipe of the mirror of `imp` has run and there is no mirror. The build came to
+/// it for what is made from the mirror, which is made again.
+fn made_no_mirror(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    mirror_pin(repo, imp).is_none()
+        && memo_has(repo, &mirror_claim(&imp.id))
+        && !repo.there(&repo.dir.join(mirror_file(repo.plan, imp)))
 }
 
 /// Whether this run keeps the mirror of `imp` because it pins the imports
@@ -4694,6 +4704,11 @@ fn build_import_module_steps(
     }
 
     let src_path = ensure_mirror(repo, imp, repo.refresh_mirrors)?;
+    // With no mirror there is nothing for the pipeline to begin with, and the module's own rule
+    // says what is made without one.
+    if let Some(rule) = repo.target(&imp.output).filter(|_| !repo.there(&src_path)) {
+        return make_by_a_rule(repo, &imp.output, rule, &mut Default::default());
+    }
 
     // What the module is made from comes before it, after its mirror, however
     // the module is reached: EFO's absent `imports/hancestro_terms.txt` is made
@@ -6702,12 +6717,7 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
             None => status!("make: mirror `{}` is absent — making it", imp.id),
         }
     }
-    let Some(mut held) = held else {
-        if repo.there(&dest) {
-            return Ok(dest);
-        }
-        bail!("mirror `{}` was built by an earlier step of this run, and {} is not there", imp.id, dest.display());
-    };
+    let Some(mut held) = held else { return Ok(dest) };
     held.succeed();
     if !repo.builds() && (!imp.mirror_steps.is_empty() || !custom) {
         dry_run::say_mirror(repo, imp, &dest)?;
@@ -6735,12 +6745,11 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
         if staged || as_the_recipe_of(None, || run_mirror_pipeline(repo, imp, dest))? {
             install_staged_mirror(repo, &imp.id, dest)?;
         }
+        // A recipe may go to its end and make no file (`@echo "Not refreshing $@"`): what
+        // reads the mirror fails for want of it, and what does not is made.
         if !repo.there(dest) {
-            bail!(
-                "import `{}`: the plan's mirror steps produced no {}",
-                imp.id,
-                dest.display()
-            );
+            status!("mirror: the recipe of {} made no {}", imp.id, dest.display());
+            return Ok(());
         }
         // A mirror the run keeps by default is dated against the files it is
         // made from, so one just made from them is no older than they are. A

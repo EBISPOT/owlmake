@@ -1295,6 +1295,12 @@ impl Step {
         }
     }
 
+    /// Whether `steps` say something and do nothing (`echo "Not refreshing $@"`).
+    pub(crate) fn say_alone(steps: &[Step]) -> bool {
+        use crate::build::recipe::FileOp;
+        !steps.is_empty() && steps.iter().all(|step| matches!(step, Step::File(FileOp::Print { dst: None, .. }) | Step::NextLine))
+    }
+
     /// Whether the step runs an ontology command, by itself or in a line a shell runs, or
     /// holds one that does.
     pub(crate) fn runs_an_ontology_command(&self) -> bool {

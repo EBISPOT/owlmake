@@ -361,7 +361,9 @@ Another rule may make a mirror where a switch has its other value: a pattern rul
 `ifeq ($(MIR),true)` beside a rule of the mirror's own inside it, the rule in the half of an
 `else`, or the rest of a recipe that tests the switch. The import states each such case whole
 (`mirror_branches`), and a run is held to the one that names the most of its switches, as it
-is for a target. A recipe that then only prints a line makes nothing, and is stated no case.
+is for a target. A recipe that then only prints a line (`@echo "Not refreshing $@"`) makes no
+mirror: the run prints it, and makes what is made without one. The plan states it as a case where
+the rule is the mirror's own, and as the pattern target it is where it is for any mirror.
 
 A mirror is made as any file is. One that is there is left where only pattern rules make it
 and what they make it from cannot be had (`mirror_by_pattern`), and where a rule of its own

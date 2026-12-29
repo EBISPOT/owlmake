@@ -3838,6 +3838,10 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         let resolved = switches.iter().find(|(f, _)| f == flag).map(|(_, on)| on);
         resolved.or_else(|| written.get(flag)).is_some_and(|on| *on)
     };
+    // Which files it makes on its way to something else and does not keep.
+    let cases = std::mem::take(&mut plan.transient_target_cases);
+    crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
+    crate::plan::take_precious_cases(&mut plan.precious, &cases, &on);
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = chosen_by_switches(&a.branches, |b| &b.of, &on).cloned();
@@ -3854,7 +3858,13 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let mirrors = mirror_dir(&plan.variables).to_string();
     for i in plan.imports.iter_mut() {
         let branches = std::mem::take(&mut i.mirror_branches);
-        let Some(branch) = chosen_by_switches(&branches, |b| &b.of, &on).cloned() else { continue };
+        // Where the plan states no rule for the mirror of one, the run may have a rule for any
+        // mirror that makes no file and says so (`@echo "Not refreshing $@"`).
+        let said = || {
+            let is_out = !on("MIR") && !i.mirror_outside_its_switch;
+            is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &format!("{mirrors}/{}.owl", i.id), &plan.transient_targets, i.mirror_intermediate))?
+        };
+        let Some(branch) = chosen_by_switches(&branches, |b| &b.of, &on).cloned().or_else(said) else { continue };
         let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
         taken.extend(of_others.map(|flag| (flag.clone(), format!("{mirrors}/{}.owl", i.id))));
         i.take_mirror(branch);
@@ -3862,6 +3872,15 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     for (flag, target) in taken {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {
             g.targets.retain(|t| crate::plan::plain_name(t) != crate::plan::plain_name(&target));
+        }
+    }
+    // One whose recipe asks for a switch as it runs has its rule with the switch off, and does
+    // then what the recipe says.
+    for a in plan.artefacts.iter().chain(&plan.prerequisites) {
+        for g in plan.refresh_groups.iter_mut().filter(|g| !g.flag.is_empty() && !on(&g.flag)) {
+            if g.targets.contains(&a.target) && refers_to(&a.steps, &g.flag) {
+                g.targets.retain(|t| *t != a.target);
+            }
         }
     }
     // A plan written under a switch turned off states the rules there are with
@@ -3883,11 +3902,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     }
     // What is exported under the value this run gives a switch.
     plan.take_exports_of_switches(&on);
-    // Which files it makes on its way to something else and does not keep.
-    let cases = std::mem::take(&mut plan.transient_target_cases);
-    crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
-    crate::plan::take_precious_cases(&mut plan.precious, &cases, &on);
-    // And what runs as the build starts.
+    // What runs as the build starts.
     plan.captures.retain(|(_, capture)| capture.under.iter().all(|(flag, value)| on(flag) == crate::plan::is_on(value)));
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
@@ -3897,6 +3912,43 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         plan.default_targets = goal.targets.clone();
     }
     plan
+}
+
+/// Whether one of `steps` refers to the value a run gives the parameter `name`.
+fn refers_to(steps: &[Step], name: &str) -> bool {
+    let mut refers = false;
+    let _ = rewrite_step_strings(steps, &mut |_, _, text| {
+        refers |= crate::plan::param_refs(text).contains(&name);
+        Ok(None)
+    });
+    refers
+}
+
+/// The way the first of `patterns` that `mirror` fits makes it, where that only says something.
+/// The mirror is an intermediate where the plan is written with it as one (`intermediate`), and
+/// where it is among the files the run does not keep (`transient`).
+fn said_of_a_mirror(
+    patterns: &[ArtefactPlan],
+    mirror: &str,
+    transient: &[String],
+    intermediate: bool,
+) -> Option<crate::plan::MirrorBranch> {
+    let mirror = crate::plan::plain_name(mirror);
+    let (at, stem) = crate::plan::stems::fits(patterns, mirror).into_iter().next()?;
+    let made = crate::plan::stems::made_for(&patterns[at], &stem).ok().filter(|made| Step::say_alone(&made.steps))?;
+    let (mirror_order_only, mirror_inputs) = made.needs.into_iter().partition(|need| made.order_only.contains(need));
+    Some(crate::plan::MirrorBranch {
+        of: crate::plan::BranchOf::switch("MIR", "false"),
+        source: "<custom mirror script>".to_string(),
+        mirror_steps: made.steps,
+        mirror_inputs,
+        mirror_order_only,
+        mirror_intermediate: intermediate || transient.iter().any(|name| crate::plan::plain_name(name) == mirror),
+        mirror_outside_its_switch: true,
+        mirror_by_its_age: true,
+        mirror_by_pattern: true,
+        mirror_tests_imports: false,
+    })
 }
 
 /// Select, for each target, the recipe the cases of this run's parameters call
