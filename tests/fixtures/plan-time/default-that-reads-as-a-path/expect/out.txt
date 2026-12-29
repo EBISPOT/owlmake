@@ -1,0 +1,1 @@
+./plain/../x.tmp ../up/./y.tmp

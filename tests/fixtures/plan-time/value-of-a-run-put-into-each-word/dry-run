@@ -1,0 +1,5 @@
+exit 0
+echo 1 2-z > z.p
+echo "1 2-x 1 2-y" "x.5% y.5%" "5%y5%" > out.txt
+echo "p-1 2 q-1 2 r" "p1 2 q1 2" >> out.txt
+cat z.p >> out.txt
