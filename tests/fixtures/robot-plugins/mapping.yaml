@@ -1,0 +1,10 @@
+- id: CHANGE:001
+  type: MappingCreation
+  subject: EX:0000003
+  predicate: skos:exactMatch
+  object: EX:0000004
+- id: CHANGE:002
+  type: NodeRename
+  about_node: EX:0000003
+  old_value: kidney
+  new_value: nephros

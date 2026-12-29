@@ -1,0 +1,10 @@
+# changes that all apply
+rename EX:0000003 from 'kidney' to 'nephros'
+create class EX:0000020 'liver'   # a comment behind one
+
+create edge EX:0000020 rdfs:subClassOf EX:0000001
+	create exact synonym 'hepar'@la for 'liver'
+obsolete EX:0000006 with replacement EX:0000005
+move EX:0000008 from EX:0000001 to EX:0000002
+add EX:0000008 to subset EX:slim
+change definition of EX:0000001 to "A part with one or more functions."

@@ -171,14 +171,23 @@ impl Prefixes {
         }
     }
 
-    /// `iri` by the longest namespace it is in. Several prefixes of one are held as a hash
-    /// table holds them, and the first is taken.
+    /// `iri` by the longest namespace it is in, as the language has it. Of several prefixes of
+    /// one it is the first that a hash table of them, each with its colon, holds.
     pub(crate) fn shorten(&self, iri: &str) -> Option<String> {
+        self.shorten_by(iri, ":")
+    }
+
+    /// `iri` as the YAML form has it, which holds the prefixes without their colons.
+    pub(crate) fn shorten_in_yaml(&self, iri: &str) -> Option<String> {
+        self.shorten_by(iri, "")
+    }
+
+    fn shorten_by(&self, iri: &str, held_with: &str) -> Option<String> {
         let within = self.0.iter().filter(|(_, namespace)| !namespace.is_empty() && iri.starts_with(namespace.as_str()));
         let longest = within.clone().map(|(_, namespace)| namespace).max_by_key(|namespace| namespace.len())?;
         let of_it: Vec<&String> = within.filter(|(_, namespace)| *namespace == longest).map(|(prefix, _)| prefix).collect();
         let hashes: Vec<i32> =
-            of_it.iter().map(|prefix| crate::owlapi_hash::java_string_hash(&format!("{prefix}:"))).collect();
+            of_it.iter().map(|prefix| crate::owlapi_hash::java_string_hash(&format!("{prefix}{held_with}"))).collect();
         let first = crate::owlapi_hash::hashset_order_of(&hashes, self.0.len())[0];
         Some(format!("{}:{}", of_it[first], &iri[longest.len()..]))
     }

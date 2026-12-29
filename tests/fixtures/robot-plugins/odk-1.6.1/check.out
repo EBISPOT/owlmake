@@ -1,0 +1,134 @@
+==> 1 <==
+--- terms.ofn
+log: The ontology contains references to deprecated entities
+==> 2 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 3 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 4 <==
+--- terms.ofn
+log: The ontology contains references to deprecated entities
+==> 5 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 6 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 7 <==
+--- terms.ofn
+==> 8 <==
+failed
+==> 9 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 10 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 11 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 12 <==
+--- importing.ofn
+==> 13 <==
+--- imported.ofn
+==> 14 <==
+--- terms.ofn
+==> 15 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 16 <==
+--- terms.ofn
+==> 17 <==
+failed
+==> 18 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 19 <==
+failed
+log: The ontology contains references to deprecated entities
+==> 20 <==
+--- terms.ofn
+log: A general class axiom references deprecated entities: http://purl.obolibrary.org/obo/EX_0000007
+log: The ontology contains references to deprecated entities
+log: http://purl.obolibrary.org/obo/EX_0000010 references deprecated entity http://purl.obolibrary.org/obo/EX_0000007
+==> 21 <==
+failed
+log: The ontology contains references to deprecated entities
+log: http://purl.obolibrary.org/obo/EX_0000010 references deprecated entity http://purl.obolibrary.org/obo/EX_0000007
+==> 22 <==
+--- terms.ofn
+==> 23 <==
+--- importing.ofn
+log: A general class axiom references deprecated entities: http://purl.obolibrary.org/obo/EX_0000007
+log: The ontology contains references to deprecated entities
+log: http://purl.obolibrary.org/obo/EX_0000010 references deprecated entity http://purl.obolibrary.org/obo/EX_0000007
+log: http://purl.obolibrary.org/obo/EX_0000010 references deprecated entity http://purl.obolibrary.org/obo/IM_0000003
+==> 24 <==
+--- deprecated.ofn
+log: A general class axiom references deprecated entities: http://purl.obolibrary.org/obo/DP_old_relation, http://purl.obolibrary.org/obo/DP_0000001
+log: The ontology contains references to deprecated entities
+log: http://purl.obolibrary.org/obo/DP_0000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_0000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000005
+log: http://purl.obolibrary.org/obo/DP_0000006 references deprecated entity http://purl.obolibrary.org/obo/DP_old_data
+log: http://purl.obolibrary.org/obo/DP_0000006 references deprecated entity http://purl.obolibrary.org/obo/DP_old_type
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_data
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000005
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_old_note
+log: http://purl.obolibrary.org/obo/DP_new_relation references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_new_relation references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+==> 25 <==
+--- deprecated.ofn
+log: A general class axiom references deprecated entities: http://purl.obolibrary.org/obo/DP_old_relation, http://purl.obolibrary.org/obo/DP_0000001
+log: The ontology contains references to deprecated entities
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_data
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000005
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_old_note
+==> 26 <==
+--- deprecated.ofn
+log: A general class axiom references deprecated entities: http://purl.obolibrary.org/obo/DP_old_relation, http://purl.obolibrary.org/obo/DP_0000001
+log: A general class axiom references deprecated entities: http://purl.obolibrary.org/obo/DP_old_relation, http://purl.obolibrary.org/obo/DP_0000001
+log: The ontology contains references to deprecated entities
+log: The ontology contains references to deprecated entities
+log: http://purl.obolibrary.org/obo/DP_0000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_0000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_0000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000005
+log: http://purl.obolibrary.org/obo/DP_0000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000005
+log: http://purl.obolibrary.org/obo/DP_0000006 references deprecated entity http://purl.obolibrary.org/obo/DP_old_data
+log: http://purl.obolibrary.org/obo/DP_0000006 references deprecated entity http://purl.obolibrary.org/obo/DP_old_data
+log: http://purl.obolibrary.org/obo/DP_0000006 references deprecated entity http://purl.obolibrary.org/obo/DP_old_type
+log: http://purl.obolibrary.org/obo/DP_0000006 references deprecated entity http://purl.obolibrary.org/obo/DP_old_type
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_data
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_data
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_1000001 references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000005
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_0000005
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_old_note
+log: http://purl.obolibrary.org/obo/DP_1000002 references deprecated entity http://purl.obolibrary.org/obo/DP_old_note
+log: http://purl.obolibrary.org/obo/DP_new_relation references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_new_relation references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_new_relation references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_new_relation references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_0000001
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_relation
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing
+log: http://purl.obolibrary.org/obo/DP_thing references deprecated entity http://purl.obolibrary.org/obo/DP_old_thing

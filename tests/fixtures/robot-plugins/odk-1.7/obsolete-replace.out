@@ -1,0 +1,622 @@
+==> 1 <==
+--- terms.ofn
+68c68
+< ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+---
+> ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000004)
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100a101
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000003 "EX_0000004")
+102c103
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+104,106c105
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+< DisjointClasses(obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+110a110
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000003") oboInOwl:hasExactSynonym obo:EX_0000004 "kidney")
+112,113c112,116
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+< SubClassOf(obo:EX_0000004 obo:EX_0000003)
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000004 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+> SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000004 obo:EX_0000002)
+> SubClassOf(obo:EX_0000004 obo:EX_0000004)
+> SubClassOf(obo:EX_0000004 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+> DisjointClasses(obo:EX_0000004 obo:EX_0000008)
+134,135c137,138
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+---
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000004 obo:EX_0000005)))
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000004))
+140c143
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> DisjointUnion(obo:EX_0000009 obo:EX_0000004 obo:EX_0000008)
+159c162
+< ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+---
+> ClassAssertion(obo:EX_0000004 obo:EX_specimen)
+==> 2 <==
+--- terms.ofn
+67c67
+< ObjectPropertyDomain(obo:EX_adjacent_to obo:EX_0000001)
+---
+> ObjectPropertyDomain(obo:EX_adjacent_to obo:EX_0000005)
+77c77
+< # Class: obo:EX_0000001 (organ)
+---
+> # Class: obo:EX_0000001 (obsolete organ)
+79c79
+< AnnotationAssertion(Annotation(oboInOwl:hasDbXref "ref:1") obo:IAO_0000115 obo:EX_0000001 "A part with a function.")
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000001 "EX_0000005")
+85,86c85,86
+< AnnotationAssertion(rdfs:comment obo:EX_0000001 "The root of the organs.")
+< AnnotationAssertion(rdfs:label obo:EX_0000001 "organ")
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000001 "obsolete organ")
+> AnnotationAssertion(owl:deprecated obo:EX_0000001 "true"^^xsd:boolean)
+96c96
+< SubClassOf(obo:EX_0000002 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000002 obo:EX_0000005)
+116a117
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000001") oboInOwl:hasExactSynonym obo:EX_0000005 "organ")
+133c134
+< SubClassOf(obo:EX_0000008 obo:EX_0000001)
+---
+> SubClassOf(obo:EX_0000008 obo:EX_0000005)
+164,165c165,166
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+==> 3 <==
+--- terms.ofn
+81a82
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000002") oboInOwl:hasExactSynonym obo:EX_0000001 "paired organ")
+86a88
+> SubClassOf(obo:EX_0000001 obo:EX_0000001)
+88c90
+< # Class: obo:EX_0000002 (paired organ)
+---
+> # Class: obo:EX_0000002 (obsolete paired organ)
+90,91c92
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "An organ of which there are two."@en)
+< AnnotationAssertion(obo:IAO_0000115 obo:EX_0000002 "Un organe double."@fr)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000002 "EX_0000001")
+94,96c95,96
+< AnnotationAssertion(rdfs:label obo:EX_0000002 "organe pair"@fr)
+< AnnotationAssertion(rdfs:label obo:EX_0000002 "paired organ"@en)
+< SubClassOf(obo:EX_0000002 obo:EX_0000001)
+---
+> AnnotationAssertion(rdfs:label obo:EX_0000002 "obsolete paired organ")
+> AnnotationAssertion(owl:deprecated obo:EX_0000002 "true"^^xsd:boolean)
+104c104
+< SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000002)
+---
+> SubClassOf(Annotation(oboInOwl:hasDbXref "ref:3") obo:EX_0000003 obo:EX_0000001)
+==> 4 <==
+--- terms.ofn
+81a82
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000007") oboInOwl:hasExactSynonym obo:EX_0000001 "obsolete gland")
+124c125
+< # Class: obo:EX_0000007 (obsolete gland)
+---
+> # Class: obo:EX_0000007 (obsolete obsolete gland)
+127c128,129
+< AnnotationAssertion(rdfs:label obo:EX_0000007 "obsolete gland")
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000007 "EX_0000001")
+> AnnotationAssertion(rdfs:label obo:EX_0000007 "obsolete obsolete gland")
+145c147
+< SubClassOf(obo:EX_0000010 obo:EX_0000007)
+---
+> SubClassOf(obo:EX_0000010 obo:EX_0000001)
+165c167
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000001)) obo:EX_0000009)
+==> 5 <==
+--- terms.ofn
+137c137
+< # Class: obo:EX_0000009 (twin)
+---
+> # Class: obo:EX_0000009 (obsolete twin)
+139,140c139,141
+< AnnotationAssertion(rdfs:label obo:EX_0000009 "twin")
+< DisjointUnion(obo:EX_0000009 obo:EX_0000003 obo:EX_0000008)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000009 "EX_0000010")
+> AnnotationAssertion(rdfs:label obo:EX_0000009 "obsolete twin")
+> AnnotationAssertion(owl:deprecated obo:EX_0000009 "true"^^xsd:boolean)
+143a145
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000009") oboInOwl:hasExactSynonym obo:EX_0000010 "twin")
+145a148
+> DisjointUnion(obo:EX_0000010 obo:EX_0000003 obo:EX_0000008)
+164,165c167,168
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000010)
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000010)
+==> 6 <==
+--- terms.ofn
+143a144
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000011") oboInOwl:hasExactSynonym obo:EX_0000010 "it's \"quoted\" \\ here")
+147c148
+< # Class: obo:EX_0000011 (it's "quoted" \ here)
+---
+> # Class: obo:EX_0000011 (obsolete it's "quoted" \ here)
+149c150,152
+< AnnotationAssertion(rdfs:label obo:EX_0000011 "it's \"quoted\" \\ here")
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000011 "EX_0000010")
+> AnnotationAssertion(rdfs:label obo:EX_0000011 "obsolete it's \"quoted\" \\ here")
+> AnnotationAssertion(owl:deprecated obo:EX_0000011 "true"^^xsd:boolean)
+==> 7 <==
+--- terms.ofn
+58c58
+< # Object Property: obo:BFO_0000050 (part of)
+---
+> # Object Property: obo:BFO_0000050 (obsolete part of)
+59a60
+> AnnotationAssertion(obo:IAO_0100001 obo:BFO_0000050 "EX_adjacent_to")
+61c62,63
+< AnnotationAssertion(rdfs:label obo:BFO_0000050 "part of")
+---
+> AnnotationAssertion(rdfs:label obo:BFO_0000050 "obsolete part of")
+> AnnotationAssertion(owl:deprecated obo:BFO_0000050 "true"^^xsd:boolean)
+64a67
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "BFO_0000050") oboInOwl:hasExactSynonym obo:EX_adjacent_to "part of")
+66c69
+< SubObjectPropertyOf(obo:EX_adjacent_to obo:BFO_0000050)
+---
+> SubObjectPropertyOf(obo:EX_adjacent_to obo:EX_adjacent_to)
+105c108
+< SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> SubClassOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000005))
+112c115
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000006)))
+122c125
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000005))
+134d136
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+135a138
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to ObjectUnionOf(obo:EX_0000003 obo:EX_0000005)))
+164c167
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000006)) obo:EX_0000009)
+==> 8 <==
+--- terms.ofn
+59a60
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_adjacent_to") oboInOwl:hasExactSynonym obo:BFO_0000050 "adjacent to")
+62,68c63,71
+< 
+< # Object Property: obo:EX_adjacent_to (adjacent to)
+< 
+< AnnotationAssertion(rdfs:label obo:EX_adjacent_to "adjacent to")
+< SubObjectPropertyOf(obo:EX_adjacent_to obo:BFO_0000050)
+< ObjectPropertyDomain(obo:EX_adjacent_to obo:EX_0000001)
+< ObjectPropertyRange(obo:EX_adjacent_to obo:EX_0000003)
+---
+> SubObjectPropertyOf(obo:BFO_0000050 obo:BFO_0000050)
+> ObjectPropertyDomain(obo:BFO_0000050 obo:EX_0000001)
+> ObjectPropertyRange(obo:BFO_0000050 obo:EX_0000003)
+> 
+> # Object Property: obo:EX_adjacent_to (obsolete adjacent to)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_adjacent_to "BFO_0000050")
+> AnnotationAssertion(rdfs:label obo:EX_adjacent_to "obsolete adjacent to")
+> AnnotationAssertion(owl:deprecated obo:EX_adjacent_to "true"^^xsd:boolean)
+133a137
+> SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000003))
+135d138
+< SubClassOf(obo:EX_0000008 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000003))
+160c163
+< ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_specimen obo:EX_other_specimen)
+---
+> ObjectPropertyAssertion(obo:BFO_0000050 obo:EX_specimen obo:EX_other_specimen)
+165c168
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:EX_adjacent_to obo:EX_0000007)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000007)) obo:EX_0000009)
+==> 9 <==
+--- terms.ofn
+156c156
+< # Individual: obo:EX_specimen (specimen)
+---
+> # Individual: obo:EX_other_specimen (obo:EX_other_specimen)
+158,161c158,167
+< AnnotationAssertion(rdfs:label obo:EX_specimen "specimen")
+< ClassAssertion(obo:EX_0000003 obo:EX_specimen)
+< ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_specimen obo:EX_other_specimen)
+< DataPropertyAssertion(obo:EX_weight obo:EX_specimen "3"^^xsd:integer)
+---
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_specimen") oboInOwl:hasExactSynonym obo:EX_other_specimen "specimen")
+> ClassAssertion(obo:EX_0000003 obo:EX_other_specimen)
+> ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_other_specimen obo:EX_other_specimen)
+> DataPropertyAssertion(obo:EX_weight obo:EX_other_specimen "3"^^xsd:integer)
+> 
+> # Individual: obo:EX_specimen (obsolete specimen)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_specimen "EX_other_specimen")
+> AnnotationAssertion(rdfs:label obo:EX_specimen "obsolete specimen")
+> AnnotationAssertion(owl:deprecated obo:EX_specimen "true"^^xsd:boolean)
+==> 10 <==
+--- terms.ofn
+155a156,161
+> # Individual: obo:EX_other_specimen (obsolete EX:other:specimen)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_other_specimen "EX_specimen")
+> AnnotationAssertion(rdfs:label obo:EX_other_specimen "obsolete EX:other:specimen")
+> AnnotationAssertion(owl:deprecated obo:EX_other_specimen "true"^^xsd:boolean)
+> 
+160c166
+< ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_specimen obo:EX_other_specimen)
+---
+> ObjectPropertyAssertion(obo:EX_adjacent_to obo:EX_specimen obo:EX_specimen)
+==> 11 <==
+--- terms.ofn
+70a71,80
+> ############################
+> #   Data Properties
+> ############################
+> 
+> # Data Property: obo:EX_weight (obsolete EX:weight)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_weight "EX_weight")
+> AnnotationAssertion(rdfs:label obo:EX_weight "obsolete EX:weight")
+> AnnotationAssertion(owl:deprecated obo:EX_weight "true"^^xsd:boolean)
+> 
+==> 12 <==
+--- terms.ofn
+98c98
+< # Class: obo:EX_0000003 (kidney)
+---
+> # Class: obo:EX_0000003 (obsolete kidney)
+100a101
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000003 "EX_0000003")
+102c103,104
+< AnnotationAssertion(rdfs:label obo:EX_0000003 "kidney")
+---
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000003") oboInOwl:hasExactSynonym obo:EX_0000003 "kidney")
+> AnnotationAssertion(rdfs:label obo:EX_0000003 "obsolete kidney")
+103a106
+> AnnotationAssertion(owl:deprecated obo:EX_0000003 "true"^^xsd:boolean)
+==> 13 <==
+--- terms.ofn
+49c49
+< # Annotation Property: obo:EX_seen_with (seen with)
+---
+> # Annotation Property: obo:EX_seen_with (obsolete seen with)
+51c51,57
+< AnnotationAssertion(rdfs:label obo:EX_seen_with "seen with")
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_seen_with "EX_slim")
+> AnnotationAssertion(rdfs:label obo:EX_seen_with "obsolete seen with")
+> AnnotationAssertion(owl:deprecated obo:EX_seen_with "true"^^xsd:boolean)
+> 
+> # Annotation Property: obo:EX_slim (obo:EX_slim)
+> 
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_seen_with") oboInOwl:hasExactSynonym obo:EX_slim "seen with")
+==> 14 <==
+failed
+==> 15 <==
+failed
+==> 16 <==
+failed
+==> 17 <==
+failed
+==> 18 <==
+failed
+==> 19 <==
+failed
+==> 20 <==
+--- importing.ofn
+113c113
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)))
+117a118
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000006") oboInOwl:hasExactSynonym obo:EX_0000005 "left half")
+118a120,121
+> SubClassOf(obo:EX_0000005 obo:IM_0000002)
+> SubClassOf(obo:EX_0000005 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+120c123
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+122,124c125,127
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< SubClassOf(obo:EX_0000006 obo:IM_0000002)
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 "EX_0000005")
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+167c170
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005)) obo:EX_0000009)
+==> 21 <==
+--- importing.ofn
+28a29
+> Declaration(Class(obo:IM_0000002))
+123c124
+< SubClassOf(obo:EX_0000006 obo:IM_0000002)
+---
+> SubClassOf(obo:EX_0000006 obo:EX_0000005)
+152a154,159
+> 
+> # Class: obo:IM_0000002 (imported child)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:IM_0000002 "EX_0000005")
+> AnnotationAssertion(rdfs:label obo:IM_0000002 "obsolete IM:0000002")
+> AnnotationAssertion(owl:deprecated obo:IM_0000002 "true"^^xsd:boolean)
+==> 22 <==
+--- importing.ofn
+28a29
+> Declaration(Class(obo:IM_0000001))
+113c114
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:IM_0000001)))
+120c121
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+122,124c123,125
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< SubClassOf(obo:EX_0000006 obo:IM_0000002)
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 "IM_0000001")
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+153a155,160
+> # Class: obo:IM_0000001 (imported root)
+> 
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000006") oboInOwl:hasExactSynonym obo:IM_0000001 "left half")
+> SubClassOf(obo:IM_0000001 obo:IM_0000002)
+> SubClassOf(obo:IM_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+> 
+167c174
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:IM_0000001)) obo:EX_0000009)
+==> 23 <==
+--- importing.ofn
+28a29
+> Declaration(Class(obo:IM_0000002))
+113c114
+< EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)))
+---
+> EquivalentClasses(obo:EX_0000004 ObjectIntersectionOf(obo:EX_0000003 ObjectSomeValuesFrom(obo:BFO_0000050 obo:IM_0000002)))
+120c121
+< # Class: obo:EX_0000006 (left half)
+---
+> # Class: obo:EX_0000006 (obsolete left half)
+122,124c123,125
+< AnnotationAssertion(rdfs:label obo:EX_0000006 "left half")
+< SubClassOf(obo:EX_0000006 obo:IM_0000002)
+< SubClassOf(obo:EX_0000006 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:EX_0000006 "IM_0000002")
+> AnnotationAssertion(rdfs:label obo:EX_0000006 "obsolete left half")
+> AnnotationAssertion(owl:deprecated obo:EX_0000006 "true"^^xsd:boolean)
+153a155,160
+> # Class: obo:IM_0000002 (imported child)
+> 
+> AnnotationAssertion(Annotation(oboInOwl:hasDbXref "EX_0000006") oboInOwl:hasExactSynonym obo:IM_0000002 "left half")
+> SubClassOf(obo:IM_0000002 obo:IM_0000002)
+> SubClassOf(obo:IM_0000002 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000005))
+> 
+167c174
+< SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:EX_0000006)) obo:EX_0000009)
+---
+> SubClassOf(ObjectIntersectionOf(obo:EX_0000001 ObjectSomeValuesFrom(obo:BFO_0000050 obo:IM_0000002)) obo:EX_0000009)
+==> 24 <==
+--- deprecated.ofn
+28a29
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+76c77
+< # Class: dp:one (dp:one)
+---
+> # Class: dp:one (obsolete one)
+78c79,85
+< EquivalentClasses(dp:one ObjectSomeValuesFrom(ObjectInverseOf(obo:DP_new_relation) dp:two_b))
+---
+> AnnotationAssertion(obo:IAO_0100001 dp:one "two_b")
+> AnnotationAssertion(rdfs:label dp:one "obsolete one")
+> AnnotationAssertion(owl:deprecated dp:one "true"^^xsd:boolean)
+> 
+> # Class: dp:two_b (dp:two_b)
+> 
+> EquivalentClasses(dp:two_b ObjectSomeValuesFrom(ObjectInverseOf(obo:DP_new_relation) dp:two_b))
+139c146
+< SubClassOf(ObjectSomeValuesFrom(obo:DP_new_relation dp:one) dp:two_b)
+---
+> SubClassOf(ObjectSomeValuesFrom(obo:DP_new_relation dp:two_b) dp:two_b)
+==> 25 <==
+--- deprecated.ofn
+28a29
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+78c79,85
+< EquivalentClasses(dp:one ObjectSomeValuesFrom(ObjectInverseOf(obo:DP_new_relation) dp:two_b))
+---
+> EquivalentClasses(dp:one ObjectSomeValuesFrom(ObjectInverseOf(obo:DP_new_relation) dp:one))
+> 
+> # Class: dp:two_b (obsolete two:b)
+> 
+> AnnotationAssertion(obo:IAO_0100001 dp:two_b "one")
+> AnnotationAssertion(rdfs:label dp:two_b "obsolete two:b")
+> AnnotationAssertion(owl:deprecated dp:two_b "true"^^xsd:boolean)
+139,140c146,147
+< SubClassOf(ObjectSomeValuesFrom(obo:DP_new_relation dp:one) dp:two_b)
+< SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000001) ObjectUnionOf(dp:two_b obo:DP_0000004))
+---
+> SubClassOf(ObjectSomeValuesFrom(obo:DP_new_relation dp:one) dp:one)
+> SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000001) ObjectUnionOf(dp:one obo:DP_0000004))
+==> 26 <==
+--- deprecated.ofn
+28a29
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+46c47
+< ObjectPropertyDomain(obo:DP_new_relation obo:DP_0000001)
+---
+> ObjectPropertyDomain(obo:DP_new_relation obo:DP_0000002)
+80c81
+< # Class: obo:DP_0000001 (obo:DP_0000001)
+---
+> # Class: obo:DP_0000001 (obsolete DP:0000001)
+81a83,84
+> AnnotationAssertion(obo:IAO_0100001 obo:DP_0000001 "DP_0000002")
+> AnnotationAssertion(rdfs:label obo:DP_0000001 "obsolete DP:0000001")
+83d85
+< SubClassOf(obo:DP_0000001 obo:DP_0000002)
+88c90
+< SubClassOf(obo:DP_0000002 obo:DP_0000001)
+---
+> SubClassOf(obo:DP_0000002 obo:DP_0000002)
+134c136
+< ClassAssertion(obo:DP_0000001 obo:DP_thing)
+---
+> ClassAssertion(obo:DP_0000002 obo:DP_thing)
+140c142
+< SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000001) ObjectUnionOf(dp:two_b obo:DP_0000004))
+---
+> SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000002) ObjectUnionOf(dp:two_b obo:DP_0000004))
+==> 27 <==
+--- deprecated.ofn
+28a29,31
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+> Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+> Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+86a90
+> AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> "DP_0000004") <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:DP_0000002 "four")
+89c93
+< SubClassOf(obo:DP_0000002 obo:DP_0000004)
+---
+> SubClassOf(obo:DP_0000002 obo:DP_0000002)
+93c97
+< # Class: obo:DP_0000004 (four)
+---
+> # Class: obo:DP_0000004 (obsolete four)
+95c99,100
+< AnnotationAssertion(rdfs:label obo:DP_0000004 "four"@en)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:DP_0000004 "DP_0000002")
+> AnnotationAssertion(rdfs:label obo:DP_0000004 "obsolete four")
+96a102
+> AnnotationAssertion(owl:deprecated obo:DP_0000004 "true"^^xsd:boolean)
+140,141c146,147
+< SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000001) ObjectUnionOf(dp:two_b obo:DP_0000004))
+< DisjointClasses(obo:DP_0000005 obo:DP_1000002 ObjectComplementOf(obo:DP_0000004))
+---
+> SubClassOf(ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000001) ObjectUnionOf(dp:two_b obo:DP_0000002))
+> DisjointClasses(obo:DP_0000005 obo:DP_1000002 ObjectComplementOf(obo:DP_0000002))
+==> 28 <==
+--- deprecated.ofn
+28a29,31
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+> Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+> Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+86a90
+> AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> "DP_0000005") <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:DP_0000002 "cinq")
+88a93
+> SubClassOf(obo:DP_0000002 obo:DP_0000002)
+90d94
+< SubClassOf(obo:DP_0000002 obo:DP_0000005)
+98c102
+< # Class: obo:DP_0000005 (cinq)
+---
+> # Class: obo:DP_0000005 (obsolete cinq)
+100,102c104,105
+< AnnotationAssertion(rdfs:label obo:DP_0000005 "cinq"@fr)
+< AnnotationAssertion(rdfs:label obo:DP_0000005 "five"@en)
+< AnnotationAssertion(rdfs:label obo:DP_0000005 "fuenf"@de)
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:DP_0000005 "DP_0000002")
+> AnnotationAssertion(rdfs:label obo:DP_0000005 "obsolete cinq")
+141c144
+< DisjointClasses(obo:DP_0000005 obo:DP_1000002 ObjectComplementOf(obo:DP_0000004))
+---
+> DisjointClasses(obo:DP_0000002 obo:DP_1000002 ObjectComplementOf(obo:DP_0000004))
+==> 29 <==
+--- deprecated.ofn
+28a29
+> Declaration(AnnotationProperty(obo:IAO_0100001))
+91c92
+< SubClassOf(Annotation(rdfs:comment "said") Annotation(rdfs:seeAlso obo:DP_0000006) obo:DP_0000002 obo:DP_0000006)
+---
+> SubClassOf(Annotation(rdfs:comment "said") Annotation(rdfs:seeAlso obo:DP_0000006) obo:DP_0000002 obo:DP_0000007)
+105c106
+< # Class: obo:DP_0000006 (obo:DP_0000006)
+---
+> # Class: obo:DP_0000006 (obsolete DP:0000006)
+107,109c108,116
+< EquivalentClasses(obo:DP_0000006 obo:DP_0000007 ObjectMaxCardinality(1 obo:DP_new_relation obo:DP_0000006))
+< SubClassOf(obo:DP_0000006 obo:DP_0000007)
+< SubClassOf(obo:DP_0000006 DataSomeValuesFrom(obo:DP_old_data obo:DP_old_type))
+---
+> AnnotationAssertion(obo:IAO_0100001 obo:DP_0000006 "DP_0000007")
+> AnnotationAssertion(rdfs:label obo:DP_0000006 "obsolete DP:0000006")
+> AnnotationAssertion(owl:deprecated obo:DP_0000006 "true"^^xsd:boolean)
+> 
+> # Class: obo:DP_0000007 (obo:DP_0000007)
+> 
+> EquivalentClasses(obo:DP_0000007 ObjectMaxCardinality(1 obo:DP_new_relation obo:DP_0000007))
+> SubClassOf(obo:DP_0000007 obo:DP_0000007)
+> SubClassOf(obo:DP_0000007 DataSomeValuesFrom(obo:DP_old_data obo:DP_old_type))
+114c121
+< SubClassOf(obo:DP_1000001 ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000006))
+---
+> SubClassOf(obo:DP_1000001 ObjectSomeValuesFrom(obo:DP_old_relation obo:DP_0000007))
+144c151
+< HasKey(obo:DP_0000006 (obo:DP_new_relation) ())
+---
+> HasKey(obo:DP_0000007 (obo:DP_new_relation) ())
+==> 30 <==
+--- importing.ofn
+28a29
+> Declaration(Class(obo:IM_0000001))
+152a154,159
+> 
+> # Class: obo:IM_0000001 (imported root)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:IM_0000001 "EX_0000005")
+> AnnotationAssertion(rdfs:label obo:IM_0000001 "obsolete IM:0000001")
+> AnnotationAssertion(owl:deprecated obo:IM_0000001 "true"^^xsd:boolean)
+==> 31 <==
+--- importing.ofn
+28a29
+> Declaration(Class(obo:IM_0000003))
+148c149
+< SubClassOf(obo:EX_0000010 obo:IM_0000003)
+---
+> SubClassOf(obo:EX_0000010 obo:IM_0000001)
+152a154,159
+> 
+> # Class: obo:IM_0000003 (obsolete imported thing)
+> 
+> AnnotationAssertion(obo:IAO_0100001 obo:IM_0000003 "IM_0000001")
+> AnnotationAssertion(rdfs:label obo:IM_0000003 "obsolete IM:0000003")
+> AnnotationAssertion(owl:deprecated obo:IM_0000003 "true"^^xsd:boolean)

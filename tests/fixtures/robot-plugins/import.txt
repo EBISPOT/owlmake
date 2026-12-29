@@ -1,0 +1,19 @@
+-i importing.ofn --add http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --remove http://purl.obolibrary.org/obo/ex/imported.owl
+-i importing.ofn --exclusive true --add http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --exclusive true --add http://purl.obolibrary.org/obo/ex/imported.owl --add http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --exclusive false --add http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --exclusive true
+-i importing.ofn --add http://purl.obolibrary.org/obo/ex/nowhere.owl
+-i importing.ofn --remove http://purl.obolibrary.org/obo/ex/nowhere.owl
+-i importing.ofn --add http://purl.obolibrary.org/obo/ex/second.owl --remove http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --add http://purl.obolibrary.org/obo/ex/second.owl --add http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --add http://purl.obolibrary.org/obo/ex/z.owl --add http://purl.obolibrary.org/obo/ex/a.owl --add http://purl.obolibrary.org/obo/ex/m.owl
+-i terms.ofn --add http://purl.obolibrary.org/obo/ex/imported.owl
+-i terms.ofn --add obo:ex/imported.owl
+-i terms.ofn --add 'EX: imported'
+-i terms.ofn
+-i terms.ofn --exclusive maybe --add http://purl.obolibrary.org/obo/ex/second.owl
+-i terms.ofn --exclusive yes --add http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --exclusive TRUE --add http://purl.obolibrary.org/obo/ex/second.owl
+-i importing.ofn --exclusive true --add http://purl.obolibrary.org/obo/ex/second.owl --exclusive false

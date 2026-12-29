@@ -257,7 +257,7 @@ enum Said {
 
 /// The changes of a set as a YAML document, numbered in their order.
 pub(crate) fn write(changes: &[Change], prefixes: &Prefixes) -> String {
-    let id = |iri: &str| prefixes.shorten(iri).unwrap_or_else(|| iri.to_string());
+    let id = |iri: &str| prefixes.shorten_in_yaml(iri).unwrap_or_else(|| iri.to_string());
     let mut out = "---\n".to_string();
     for (at, change) in changes.iter().enumerate() {
         let mut says = vec![("id", Said::One(format!("CHANGE:{:07}", at + 1)))];

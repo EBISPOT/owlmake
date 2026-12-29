@@ -1,0 +1,83 @@
+==> 1 <==
+--- importing.ofn
+15a16
+> Import(<http://purl.obolibrary.org/obo/ex/second.owl>)
+==> 2 <==
+--- importing.ofn
+15d14
+< Import(<http://purl.obolibrary.org/obo/ex/imported.owl>)
+28a28,29
+> Declaration(Class(obo:IM_0000002))
+> Declaration(Class(obo:IM_0000003))
+==> 3 <==
+--- importing.ofn
+15c15
+< Import(<http://purl.obolibrary.org/obo/ex/imported.owl>)
+---
+> Import(<http://purl.obolibrary.org/obo/ex/second.owl>)
+28a29,30
+> Declaration(Class(obo:IM_0000002))
+> Declaration(Class(obo:IM_0000003))
+==> 4 <==
+--- importing.ofn
+15a16
+> Import(<http://purl.obolibrary.org/obo/ex/second.owl>)
+==> 5 <==
+--- importing.ofn
+15a16
+> Import(<http://purl.obolibrary.org/obo/ex/second.owl>)
+==> 6 <==
+--- importing.ofn
+15d14
+< Import(<http://purl.obolibrary.org/obo/ex/imported.owl>)
+28a28,29
+> Declaration(Class(obo:IM_0000002))
+> Declaration(Class(obo:IM_0000003))
+==> 7 <==
+--- importing.ofn
+15a16
+> Import(<http://purl.obolibrary.org/obo/ex/nowhere.owl>)
+==> 8 <==
+--- importing.ofn
+==> 9 <==
+--- importing.ofn
+==> 10 <==
+--- importing.ofn
+15a16
+> Import(<http://purl.obolibrary.org/obo/ex/second.owl>)
+==> 11 <==
+--- importing.ofn
+14a15
+> Import(<http://purl.obolibrary.org/obo/ex/a.owl>)
+15a17,18
+> Import(<http://purl.obolibrary.org/obo/ex/m.owl>)
+> Import(<http://purl.obolibrary.org/obo/ex/z.owl>)
+==> 12 <==
+--- terms.ofn
+14a15
+> Import(<http://purl.obolibrary.org/obo/ex/imported.owl>)
+==> 13 <==
+--- terms.ofn
+14a15
+> Import(<obo:ex/imported.owl>)
+==> 14 <==
+--- terms.ofn
+14a15
+> Import(<EX: imported>)
+==> 15 <==
+--- terms.ofn
+==> 16 <==
+failed
+==> 17 <==
+failed
+==> 18 <==
+failed
+==> 19 <==
+--- importing.ofn
+15c15
+< Import(<http://purl.obolibrary.org/obo/ex/imported.owl>)
+---
+> Import(<http://purl.obolibrary.org/obo/ex/second.owl>)
+28a29,30
+> Declaration(Class(obo:IM_0000002))
+> Declaration(Class(obo:IM_0000003))
