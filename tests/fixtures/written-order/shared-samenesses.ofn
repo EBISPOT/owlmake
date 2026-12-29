@@ -1,0 +1,26 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/shared-samenesses>
+# A pair that two samenesses state, its second member anonymous.
+SameIndividual(ex:a1 ex:a2 ex:a3 _:a)
+SameIndividual(Annotation(rdfs:comment "a") ex:a1 ex:a3 _:a)
+# The graph of b1 reaches the sameness that b2 comes first in.
+SameIndividual(ex:b1 ex:b2 _:b)
+SameIndividual(Annotation(rdfs:comment "b") ex:b2 _:b)
+# c2 is the same as an anonymous individual before it is the same as c3.
+SameIndividual(ex:c1 ex:c2 _:c)
+SameIndividual(ex:c2 ex:c3 _:c)
+AnnotationAssertion(rdfs:label ex:c2 "c2")
+# d3 is the same as d5 before it is the same as d4.
+SameIndividual(ex:d1 ex:d2 ex:d3 ex:d5)
+SameIndividual(ex:d1 ex:d3 ex:d4)
+# Two annotated samenesses that have a member in common, after another in each.
+SameIndividual(Annotation(rdfs:comment "a") ex:e1 ex:e2 ex:e3 _:e)
+SameIndividual(Annotation(rdfs:comment "e") ex:e1 ex:e3)
+# The same of classes and of properties.
+EquivalentClasses(ex:F1 ex:F2 ex:F3 ex:F5)
+EquivalentClasses(ex:F1 ex:F3 ex:F4)
+EquivalentDataProperties(ex:g1 ex:g2 ex:g3 ex:g5)
+EquivalentDataProperties(Annotation(rdfs:comment "g") ex:g1 ex:g3 ex:g4)
+)

@@ -17,6 +17,7 @@ use horned_owl::io::ParserConfiguration;
 use horned_owl::model::{AnnotatedComponent, Build, Component, MutableOntology, Ontology, RcStr};
 use rustc_hash::FxHashSet;
 
+use super::prefix_names::StandIns;
 use crate::identity::Stated;
 use crate::model::Onto;
 use crate::strings;
@@ -35,6 +36,15 @@ fn run_beside(prefixes: usize) -> usize {
 /// The ontology the document `text` states and the prefixes it declares, those of
 /// `prelude`, declarations of prefixes too, ahead of its own.
 pub(super) fn read(prelude: &str, text: &str) -> Result<(Onto, PrefixMapping)> {
+    let Some((text, names)) = renamed(text) else { return read_named(prelude, text) };
+    match read_named(prelude, &text) {
+        Ok((ont, prefixes)) => Ok((ont, names.declared(&prefixes))),
+        Err(e) => Err(anyhow::anyhow!(names.said(&e.to_string()))),
+    }
+}
+
+/// [`read`], of a document whose prefixes have names the parser takes.
+fn read_named(prelude: &str, text: &str) -> Result<(Onto, PrefixMapping)> {
     if text.len() > RUN {
         if let Some(read) = Parts::of(text.trim(), run_beside).and_then(|parts| in_parts(prelude, &parts)) {
             return Ok(read);
@@ -77,6 +87,46 @@ fn in_parts(prelude: &str, parts: &Parts) -> Option<(Onto, PrefixMapping)> {
         taken.stated.insert(ac);
     }
     Some((taken.stated.into_ontology(), prefixes))
+}
+
+/// `text` with what stands for each name it declares a prefix by that the parser does not
+/// take, or `None` where it takes them all.
+fn renamed(text: &str) -> Option<(String, StandIns)> {
+    let mut scan = Scan { text, at: 0 };
+    let mut names = Vec::new();
+    while scan.word() == Some("Prefix") && scan.next() == Some(Token::Open) {
+        let Some(name) = scan.run().strip_suffix(':') else { break };
+        // A word that begins with a digit is a number.
+        if !name.starts_with(|c: char| c.is_ascii_digit()) {
+            names.push(name);
+        }
+        scan.at += name.len() + 1;
+        if !(scan.next() == Some(Token::Other) && scan.next() == Some(Token::Iri) && scan.next() == Some(Token::Close)) {
+            break;
+        }
+    }
+    let names = StandIns::of(text, names)?;
+    let mut scan = Scan { text, at: 0 };
+    let mut renamed = String::with_capacity(text.len());
+    let mut copied = 0;
+    loop {
+        let word = scan.run();
+        let from = scan.at;
+        if from >= text.len() {
+            break;
+        }
+        match names.of_word(word) {
+            Some((len, stand_in)) => {
+                renamed.push_str(&text[copied..from]);
+                renamed.push_str(stand_in);
+                copied = from + len;
+                scan.at += word.len();
+            }
+            None => drop(scan.next()),
+        }
+    }
+    renamed.push_str(&text[copied..]);
+    Some((renamed, names))
 }
 
 /// The statements of a document, as it makes them.
@@ -276,18 +326,29 @@ impl<'t> Scan<'t> {
             }
             b'=' | b'>' | b'@' | b'^' => Token::Other,
             _ => {
-                let ends = |b: &u8| b"=\"()<>@^ \t\n\r".contains(b);
-                self.at = bytes[from..].iter().position(ends).map_or(bytes.len(), |end| from + end);
-                let word = &self.text[from..self.at];
+                self.at = from;
+                let word = self.run();
                 // Within an abbreviated IRI a `#` is one of its characters. After any other
                 // word it begins a comment.
                 let abbreviated = |hash: usize| word[..hash].contains(':') && !word.starts_with("_:");
-                if word.find('#').is_some_and(|hash| !abbreviated(hash)) {
+                if let Some(hash) = word.find('#').filter(|hash| !abbreviated(*hash)) {
+                    self.at += hash;
                     return None;
                 }
+                self.at += word.len();
                 Token::Word(word)
             }
         })
+    }
+
+    /// The characters from here on none of which ends a word, with any white space and
+    /// comments ahead of them passed.
+    fn run(&mut self) -> &'t str {
+        self.blank();
+        let bytes = self.text.as_bytes();
+        let ends = |b: &u8| b"=\"()<>@^ \t\n\r".contains(b);
+        let end = bytes[self.at..].iter().position(ends).map_or(bytes.len(), |end| self.at + end);
+        &self.text[self.at..end]
     }
 
     fn word(&mut self) -> Option<&'t str> {

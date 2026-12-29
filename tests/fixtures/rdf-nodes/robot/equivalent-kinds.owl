@@ -1,0 +1,225 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/equivalent-kinds#"
+     xml:base="http://example.org/equivalent-kinds"
+     xmlns:ex="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/equivalent-kinds"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/g1 -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/g1"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Datatypes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/a1 -->
+
+    <rdfs:Datatype rdf:about="http://example.org/a1">
+        <owl:equivalentClass rdf:resource="http://example.org/a2"/>
+    </rdfs:Datatype>
+    
+
+
+    <!-- http://example.org/a2 -->
+
+    <rdfs:Datatype rdf:about="http://example.org/a2"/>
+    
+
+
+    <!-- http://example.org/b2 -->
+
+    <rdfs:Datatype rdf:about="http://example.org/b2"/>
+    
+
+
+    <!-- http://example.org/c1 -->
+
+    <rdfs:Datatype rdf:about="http://example.org/c1">
+        <owl:equivalentClass rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </rdfs:Datatype>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/c1"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/d1 -->
+
+    <rdfs:Datatype rdf:about="http://example.org/d1">
+        <owl:equivalentClass rdf:resource="http://example.org/d2"/>
+    </rdfs:Datatype>
+    
+
+
+    <!-- http://example.org/d2 -->
+
+    <rdfs:Datatype rdf:about="http://example.org/d2"/>
+    
+
+
+    <!-- http://example.org/h2 -->
+
+    <rdfs:Datatype rdf:about="http://example.org/h2"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/d1 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/d1"/>
+    
+
+
+    <!-- http://example.org/e1 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/e1"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/b1 -->
+
+    <owl:Class rdf:about="http://example.org/b1">
+        <owl:equivalentClass rdf:resource="http://example.org/b2"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/c1 -->
+
+    <owl:Class rdf:about="http://example.org/c1"/>
+    
+
+
+    <!-- http://example.org/e1 -->
+
+    <owl:Class rdf:about="http://example.org/e1">
+        <owl:equivalentClass rdf:resource="http://example.org/e2"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/e2 -->
+
+    <owl:Class rdf:about="http://example.org/e2"/>
+    
+
+
+    <!-- http://example.org/f1 -->
+
+    <owl:Class rdf:about="http://example.org/f1">
+        <owl:equivalentClass rdf:resource="http://example.org/f2"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/f2 -->
+
+    <owl:Class rdf:about="http://example.org/f2"/>
+    
+
+
+    <!-- http://example.org/g1 -->
+
+    <owl:Class rdf:about="http://example.org/g1">
+        <owl:equivalentClass>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/e1"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/e2"/>
+            </owl:Restriction>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/h1 -->
+
+    <owl:Class rdf:about="http://example.org/h1">
+        <owl:equivalentClass rdf:resource="http://example.org/h2"/>
+        <owl:equivalentClass rdf:resource="http://example.org/h3"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/h3 -->
+
+    <owl:Class rdf:about="http://example.org/h3"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/c1 -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/c1"/>
+    
+
+
+    <!-- http://example.org/f1 -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/f1"/>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+
