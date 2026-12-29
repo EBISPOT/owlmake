@@ -182,9 +182,9 @@ built from the plan alone under another's.
 
 A command line gives a value by every operator make reads there: `NAME:=value`, `NAME+=value`,
 which adds to what stands before it on the line or in the environment, and `NAME?=value`,
-which leaves both as they are. A name may hold a `,` or a `%` and may open with a dot. What is
+which leaves both as they are. A name is whatever make reads as one (`a,b`, `.a`, `1`). What is
 refused says why: a value a command prints (`NAME!=command`), one that refers to another
-variable (`NAME=$(OTHER)`), and a name no plan holds, as `1`, `a;b` or one of make's own
+variable (`NAME=$(OTHER)`), and a name no plan holds: one with a quote, or one of make's own
 (`.RECIPEPREFIX`).
 
 A variable only recipes read is carried instead, where the plan can hand a
@@ -204,7 +204,10 @@ reads itself; as the program a step runs; by a copy, a move or a sort, which
 owlmake does its own way; or under a function, stays a variable the plan is
 written under, and so does any variable that a rule's name, a prerequisite, a
 conditional or an immediate assignment takes the value of, or that a line calls
-(`$(call NAME,…)`).
+(`$(call NAME,…)`). A function that puts the value into its answer as it is
+(`$(addprefix $(NAME)-,a b)`, and `addsuffix`, `subst` and `patsubst` by what they put in) is
+none of those: a recipe then has the value in each word. `patsubst` reads a `%` of what it
+puts in, so a value with one there is refused by name (`no_pattern`).
 
 Its value may be made of other variables: ODK's
 `CLEANFILES = $(MAIN_FILES) $(SRCMERGED)` and `GHVERSION = v$(VERSION)`. The default
@@ -302,11 +305,11 @@ parameter, unset unless the environment gives it a value; elsewhere it has the
 assigned value. The plan states it under `parameters`
 and under `assigned`. A command line replaces it in both places, and each target
 that reads it says how it is built then (`replaced_by_command_line`), as one that a
-line gives a value of its own does (`x: NAME = own`). So the environment and a
-command line build two things of `ifeq ($(MODE),fast)` above `MODE = plain`: each
-has the half for `fast`, and only the second gives `fast` to a recipe that reads
-`$(MODE)`. Where the plan's shape depends on it, a command line gives the one value
-both have or is refused by name.
+line gives a value of its own does (`x: NAME = own`, `%.txt: NAME = own`). So the
+environment and a command line build two things of `ifeq ($(MODE),fast)` above
+`MODE = plain`: each has the half for `fast`, and only the second gives `fast` to a
+recipe that reads `$(MODE)`. Where the plan's shape depends on it, a command line
+gives the one value both have or is refused by name.
 
 `NAME += VALUE` where nothing has assigned `NAME` adds to what the environment gives
 it, so such a variable is both as well.
@@ -314,15 +317,26 @@ it, so such a variable is both as well.
 The release version and the day decide which rules exist as such a variable does, and the
 plan is written under the ones the configuration gives. Where a conditional compares either
 alone with a text, a run may give any value that the text tells as it tells the
-configuration's: under `ifdef VERSION` that is every one but an empty one. The plan states
-the texts under `switch_words` as it does a switch's, and `defined` where the version is
-made of something else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text.
+configuration's: under `ifdef VERSION` that is every one but an empty one. So it may where
+the conditional compares a text made of one: `v$(VERSION)` is `v4` for the version `4` alone,
+is `release` for none, and is itself for every one. The plan states the texts under
+`switch_words` as it does a switch's, and `defined` where the version is made of something
+else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text.
+
+A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
+version and the day may be given with a blank in them, which a line a shell reads has as it is,
+and a target that takes either as one word, a file's name for one, fails and says so. Where a
+line reads a variable between two that assign it (`V = 0`, `W := $(V)`, `V = 2`), the plan is
+written under both values, and a run that names it is refused by name, though it gives the last.
 
 A line of the configuration may stop a build itself: `$(error …)` inside `ifndef WHO`, or
 `$(if $(WHO),,$(error WHO is unset))`. Which runs it stops is a case of the parameters it
 asks about. The plan is then the build of a run it does not stop, and `stops` states each
-case it does stop with the text it says. A build one stops for every value of its parameters
-is refused when the plan is written, and so is one that a switch stops beside a parameter.
+case it does stop with the text it says, and the values of the switches it stops it under
+(`under`) where it is some alone. A default may stop a build too (`WHO ?= $(error set WHO)`):
+each target that reads it stops, in a run that names no value. A build one stops for every
+value of its parameters is refused when the plan is written, and so is one whose half for
+another value of a switch a line stops in a run the plan is written for.
 
 One the configuration marks `override` has the assigned value whatever a run gives it,
 below the line that does; a run may name it with any value, and no process a step starts

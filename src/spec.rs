@@ -177,8 +177,9 @@ pub struct OwlmakeSpec {
     /// of the [`Self::standard_build`] whatever this says.
     ///
     /// A release settles more than a tool version does — the OBO extended prefix
-    /// map is baked into the image, and the two releases' maps differ by 388
-    /// prefixes — and a release neither writes nor reads OBO `[Instance]` frames.
+    /// map a recipe copies out of the image, and the one `sssom parse` takes the
+    /// namespaces of its prefixes from, are other ones in each — and a release
+    /// neither writes nor reads OBO `[Instance]` frames.
     /// Absent, the artefacts are written under owlmake's own conventions: the
     /// current tool generation, and `[Instance]` frames written and read, unless
     /// `emulate_robot_version` states a tool version. A repository migrating from
@@ -1303,16 +1304,21 @@ impl GoalCaseSpec {
 pub struct StopSpec {
     /// The case of each parameter that decides it.
     pub given: Vec<GivenSpec>,
+    /// The values of rebuild switches it stops under, by the name of each (`MIR: 'true'`),
+    /// where it goes on under others.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub under: std::collections::BTreeMap<String, String>,
     pub text: String,
 }
 
 impl StopSpec {
     fn from_case(case: &crate::plan::StopCase) -> StopSpec {
-        StopSpec { given: Selects::of(&case.of).given, text: case.text.clone() }
+        StopSpec { given: Selects::of(&case.of).given, under: case.under.clone(), text: case.text.clone() }
     }
 
     fn into_case(self) -> crate::plan::StopCase {
-        crate::plan::StopCase { of: crate::plan::BranchOf::Parameters(GivenSpec::cases(self.given)), text: self.text }
+        let of = crate::plan::BranchOf::Parameters(GivenSpec::cases(self.given));
+        crate::plan::StopCase { of, under: self.under, text: self.text }
     }
 }
 
@@ -1864,6 +1870,11 @@ pub enum StepSpec {
     Template {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         templates: Vec<String>,
+        /// The table whose second row holds the template strings of every table
+        /// of `templates`, which then have the same header row and only data
+        /// below it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        external_template: Option<String>,
         /// The input, keeping its IRIs, annotations and prefixes, with the
         /// generated axioms added, counts as changed whatever they add.
         #[serde(default)]
@@ -2168,12 +2179,13 @@ pub enum StepSpec {
         /// --create-dirs`). Absent: a missing folder fails the step.
         #[serde(default, skip_serializing_if = "is_false")]
         create_dirs: bool,
-        /// Log in to a server the URL gives no login with the one the
-        /// `~/.netrc` of whoever runs the build has for it (wget over FTP, and
-        /// `curl --netrc`). Absent, or where it has none: log in to an FTP
-        /// server as `anonymous`, and give an HTTP server no login.
-        #[serde(default, skip_serializing_if = "is_false")]
-        netrc: bool,
+        /// When a server the URL gives no login is given the one the `~/.netrc`
+        /// of whoever runs the build has for it: `sent` with the request (`curl
+        /// --netrc`), or `when_asked`, which an HTTP server does by the answer 401
+        /// and an FTP server always (`wget`). Absent, or where it has none: log in
+        /// to an FTP server as `anonymous`, and give an HTTP server no login.
+        #[serde(default, skip_serializing_if = "crate::io::Netrc::is_never")]
+        netrc: crate::io::Netrc,
         /// The limits its recipe gives the fetch (`curl --retry 4 --max-time 200` is
         /// `{tries: 5, time: 200}`). Absent: owlmake's own.
         #[serde(default, skip_serializing_if = "crate::io::Limits::are_none", deserialize_with = "crate::io::Limits::stated")]
@@ -2727,6 +2739,14 @@ fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)
 /// `None` is a run that names no version of a plan whose
 /// [`version_file`](Plan::version_file) gives none: the references stay, and
 /// the target that comes to use one fails (`build::refuse_without_a_version`).
+///
+/// So do those a step takes as one word where a run gives a version, or a day, with a
+/// blank in it (`VERSION="2 "`): a shell makes several words of that. The command lines a
+/// shell reads have it as it is.
+///
+/// A target whose name is a pattern's with the version, or the day, for what the pattern
+/// leaves open (`r/{version}.txt` of `r/{stem}.txt`) is none where a run gives an empty
+/// one: a pattern stands for some text.
 pub fn bind_version(
     plan: &Plan,
     version: Option<&str>,
@@ -2734,9 +2754,19 @@ pub fn bind_version(
     clock: Option<&str>,
     dir: &Path,
 ) -> Result<Plan> {
-    let spec = OwlmakeSpec::from_plan(plan);
+    let named = [(crate::plan::VERSION_REF, version), (crate::plan::VERSION_TODAY, today)];
+    let empty: Vec<&str> = named.into_iter().filter(|(_, given)| *given == Some("")).map(|(reference, _)| reference).collect();
+    let of_no_text = names_of_no_text(plan, &empty);
+    let mut spec = OwlmakeSpec::from_plan(plan);
+    spec.targets.retain(|target| !of_no_text.contains(&target.target));
     let mut value = serde_json::to_value(&spec)
         .context("internal: a plan did not serialize while binding its release version")?;
+    for (reference, given) in named {
+        if let Some(given) = given.filter(|given| given.contains(char::is_whitespace) && *given != plan.version) {
+            bind_with_blanks(&mut value, reference, given)?;
+        }
+    }
+    let holds_a_blank = |given: Option<&str>| given.is_some_and(|given| given.contains(char::is_whitespace));
     // A recipe that reads the calendar date directly refers to it as
     // [`crate::plan::VERSION_TODAY`], which is the day the build runs whatever
     // version the run stamps — uPheno's pattern ontology names both, one in its
@@ -2773,11 +2803,13 @@ pub fn bind_version(
         .transpose()?;
     let made_of_files = version.clone();
     let version = version.and_then(|v| crate::plan::bind_files(&v, &mut |file| read_as_text(dir, file)).ok());
-    if let Some(version) = &version {
+    if let Some(version) = version.as_ref().filter(|_| !holds_a_blank(named[0].1.filter(|given| *given != plan.version))) {
         substitute(&mut value, crate::plan::VERSION_REF, version);
     }
     value["version"] = version.or(made_of_files).unwrap_or_default().into();
-    substitute(&mut value, crate::plan::VERSION_TODAY, &today);
+    if !holds_a_blank(named[1].1) {
+        substitute(&mut value, crate::plan::VERSION_TODAY, &today);
+    }
     // Every reference to the day has its value now, so nothing reads what gave it: a file
     // that cannot be read fails the targets that use the day, and no other.
     if let Some(day) = value.pointer_mut("/parameters/TODAY/default") {
@@ -2806,6 +2838,42 @@ pub fn bind_version(
     let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
     Ok(bound.into_plan(dir))
+}
+
+/// Put `given`, which holds a blank, in place of `reference` in `value`, a plan as its file
+/// states it, where it is what `given` is there: in a command line a shell reads, in a
+/// message that is the same whether or not a shell reads its words, in what a process has in
+/// its environment and in what the plan says of its variables.
+fn bind_with_blanks(value: &mut serde_json::Value, reference: &str, given: &str) -> Result<()> {
+    const OF_VARIABLES: [&str; 7] =
+        ["assigned", "exported", "exported_cases", "gating_flags", "parameters", "recipe_assignments", "switch_variables"];
+    for (key, field) in value.as_object_mut().into_iter().flatten() {
+        let of_variables = OF_VARIABLES.contains(&key.as_str());
+        rewrite_texts(field, key, StepText::Other, &mut |text, field, said| {
+            let with = said.replace(reference, given);
+            let is_message = || field == "message" && crate::plan::without_blanks(&with) == with;
+            let stands = of_variables || text == StepText::ShellLine || field == "exported" || is_message();
+            Ok((stands && with != said).then_some(with))
+        })?;
+    }
+    Ok(())
+}
+
+/// The targets of `plan` whose name is one of its patterns' only where one of the
+/// references `empty`, which this run gives no text, stands for some: no rule makes the
+/// name each has then.
+fn names_of_no_text(plan: &Plan, empty: &[&str]) -> Vec<String> {
+    use crate::plan::stems::{made_for, Stem, STEM};
+    let steps = |a: &ArtefactPlan| a.steps.iter().map(|step| serde_json::to_value(StepSpec::from_step(step)).ok()).collect::<Vec<_>>();
+    let is_of_no_text = |a: &&ArtefactPlan| {
+        plan.pattern_targets.iter().any(|pattern| {
+            let Some(stem) = Stem::of(&pattern.target, STEM, &a.target) else { return false };
+            let text = empty.iter().fold(stem.whole(), |text, reference| text.replace(reference, ""));
+            text.is_empty() && made_for(pattern, &stem).is_ok_and(|made| steps(&made) == steps(a))
+        })
+    };
+    let targets = plan.artefacts.iter().chain(&plan.prerequisites).filter(|_| !empty.is_empty());
+    targets.filter(is_of_no_text).map(|a| a.target.clone()).collect()
 }
 
 /// Whether a shell reads `c`, in a value that stands in the `field` of a step,
@@ -3004,14 +3072,23 @@ pub(crate) fn bind_given_variables(
 
 /// `plan` with each blank that is there because the value of a variable ends with it
 /// ([`crate::plan::blank_ref`]) written out, or in its place the blank that the value which
-/// `given` says this run gives one of those variables ends with, or none. `None` where the
-/// plan holds none.
+/// `given` says this run gives one of those variables ends with, or none. A release version,
+/// or a day, that ends with one stands there as this run gives it. `None` where the plan holds
+/// none.
 pub fn bind_blanks(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &Path) -> Result<Option<Plan>> {
     fn bind(value: &mut serde_json::Value, bound: &mut bool, given: &dyn Fn(&str) -> Option<String>) -> Result<()> {
         use crate::plan::{bind_params, param_ref, param_refs, read_blank_ref};
         match value {
             serde_json::Value::String(s) if param_refs(s).into_iter().any(|r| read_blank_ref(r).is_some()) => {
                 *bound = true;
+                let blanks: Vec<String> = param_refs(s).into_iter().filter(|r| read_blank_ref(r).is_some()).map(str::to_string).collect();
+                for (name, input) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
+                    let Some(value) = given(name).filter(|value| value.ends_with([' ', '\t'])) else { continue };
+                    let of_it = |blank: &&String| read_blank_ref(blank).is_some_and(|(names, _)| names.split(',').any(|n| n == name));
+                    for blank in blanks.iter().filter(of_it) {
+                        *s = s.replace(&format!("{input}{}", param_ref(blank)), &value);
+                    }
+                }
                 *s = bind_params(s, &|reference| {
                     let Some((names, blank)) = read_blank_ref(reference) else { return Ok(param_ref(reference)) };
                     let value = names.split(',').find_map(given);
@@ -3400,7 +3477,7 @@ pub fn bind_cases(
 /// this swaps in the branch of `run`, and drops every other.
 pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<String, String>>) -> Plan {
     let selects = |of: Option<&std::collections::BTreeMap<String, String>>| of.is_some() && of == run;
-    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = a.branches.iter().find(|b| selects(b.assigned())).cloned();
         a.branches.retain(|b| b.assigned().is_none());
         if let Some(b) = chosen {
@@ -3588,7 +3665,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 111] = [
+const STATED_FIELDS: [&str; 112] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3623,6 +3700,7 @@ const STATED_FIELDS: [&str; 111] = [
     "excluding",
     "expand_term_files",
     "expand_terms",
+    "external_template",
     "fields",
     "file",
     "filename",
@@ -4107,8 +4185,9 @@ impl StepSpec {
                 output: output.clone(),
                 check: *check,
             },
-            Op::Template { templates, merge, collapse_import_closure, ancestors, force } => StepSpec::Template {
+            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => StepSpec::Template {
                 templates: templates.clone(),
+                external_template: external_template.clone(),
                 merge: *merge,
                 collapse_import_closure: *collapse_import_closure,
                 ancestors: *ancestors,
@@ -4443,8 +4522,8 @@ impl StepSpec {
             StepSpec::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
                 Step::Op(Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source })
             }
-            StepSpec::Template { templates, merge, collapse_import_closure, ancestors, force } => {
-                Step::Op(Op::Template { templates, merge, collapse_import_closure, ancestors, force })
+            StepSpec::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
             }
             StepSpec::Rename { mappings, mapping, prefix_mappings, allow_missing, allow_duplicates } => {
                 Step::Op(Op::Rename {
@@ -5210,12 +5289,12 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         if crate::odk::builtin::is_option(key) && !OwlmakeSpec::is_plan_key(key) {
             continue;
         }
-        // A variable's value is the text the build configuration gives it,
-        // which a command line gives in the same words, and a process a step
-        // starts reads in the directory the build runs in.
+        // A variable's value, the default of one a run may give another among them, is
+        // the text the build configuration gives it, which a command line gives in the
+        // same words, and a process a step starts reads in the directory the build runs in.
         if matches!(
             key.as_str(),
-            "assigned" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
+            "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
         ) {
             continue;
         }
@@ -5870,11 +5949,16 @@ impl OwlmakeSpec {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         // One the standard build tells apart otherwise is stated also where the
-        // repository tells it apart as a file does that says nothing.
+        // repository tells it apart as a file does that says nothing. The release version and
+        // the day are told apart by no word where a file says nothing.
+        let is_input = |flag: &str| matches!(flag, "VERSION" | "TODAY");
         self.switch_words = mine
             .gating_flags
             .keys()
-            .filter(|flag| base.words_of(flag) != mine.words_of(flag))
+            .filter(|flag| match is_input(flag) {
+                true => mine.switch_words.get(*flag).is_some_and(|words| base.switch_words.get(*flag) != Some(words)),
+                false => base.words_of(flag) != mine.words_of(flag),
+            })
             .map(|flag| (flag.clone(), mine.words_of(flag).into_owned()))
             .collect();
         // The variables its own rules assign, and the standard ones it gives
@@ -6240,7 +6324,7 @@ mod tests {
                 form: Vec::new(),
                 server_time: false,
                 create_dirs: false,
-                netrc: false,
+                netrc: Default::default(),
                 limits: Default::default(),
             })],
         )];
@@ -6370,7 +6454,7 @@ mod tests {
             form: form.clone(),
             server_time: true,
             create_dirs: true,
-            netrc: true,
+            netrc: crate::io::Netrc::Sent,
             limits,
         })];
         let path = dir.join("owlmake.yaml");
@@ -6384,7 +6468,7 @@ mod tests {
             "Accept: text/turtle",
             "server_time: true",
             "create_dirs: true",
-            "netrc: true",
+            "netrc: sent",
             "limits: {tries: 5, time: 200, connect: 1.5}",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
@@ -6396,7 +6480,7 @@ mod tests {
             dst,
             server_time: true,
             create_dirs: true,
-            netrc: true,
+            netrc: crate::io::Netrc::Sent,
             limits: l,
             ..
         })) = back
@@ -7590,7 +7674,8 @@ mod format_floor_tests {
         // it, and one that does not may serve another file. No released build
         // reads the field, and a floor above this build's own version would
         // refuse the plans it writes, so the floor stays; the release that ships
-        // `netrc` is the version to raise it to.
+        // `netrc` is the version to raise it to. Its value says when the login is
+        // given (`sent`, `when_asked`), and a value a build does not know is refused.
         //
         // `extends` may be said of a target whose name holds `{stem}`: one more
         // target for the names of that pattern, beside the standard one. The
@@ -7909,7 +7994,28 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0e810cf4bafc3fa7";
+        //
+        // A template step names the table that holds the template strings of its tables
+        // (`external_template`). 0.5.0, which lists that table among the others, takes the
+        // first row of data of each for its strings. As for `netrc`, no released build reads
+        // the field, so the floor stays, and the release that ships it is the version to
+        // raise it to.
+        //
+        // The default of a parameter is the text the configuration gives it, as a value of
+        // `assigned` is, and no path of the repository. 0.5.0 takes one that reads as a path
+        // to be named from the root, and writes it so: it reads the default of such a file as
+        // another path, and this build one of its files. As for `netrc`, the floor stays, and
+        // the release that ships it is the version to raise it to.
+        //
+        // A case that stops the build may say the values of the switches it does under
+        // (`stops`: `under`), and a parameter that a value may have no `%` in it
+        // (`no_pattern`). An older build knows neither key there and refuses the file. A
+        // pattern target may be made in another way under values a recipe gives
+        // (`branches`: `assigned`). 0.5.0 reads that and builds it in the first way, as it
+        // does with the file it writes itself, which says nothing of the second. As for
+        // `netrc`, the floor stays, and the release that ships it is the version to raise it
+        // to.
+        const PLAN_SCHEMA_DIGEST: &str = "c8968996589a015f";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8100,6 +8206,7 @@ mod round_trip_tests {
             default_targets: vec!["tiny.owl".into(), "qc".into()],
             stops: vec![crate::plan::StopCase {
                 of: crate::plan::BranchOf::Parameters(vec![("QUICK".into(), crate::plan::Case::Is(String::new()))]),
+                under: [("MIR".to_string(), "true".to_string())].into(),
                 text: "QUICK is not set, and FAST is {param:FAST}".into(),
             }],
             default_target_cases: vec![
@@ -8130,6 +8237,7 @@ mod round_trip_tests {
                 "QUICK".to_string(),
                 crate::plan::Parameter {
                     default: "false".into(),
+                    no_pattern: true,
                     command_line_only: true,
                     defaults_given: vec![crate::plan::DefaultGiven {
                         assigned: [("TSV".to_string(), "data.tsv".to_string())].into(),
@@ -8478,6 +8586,7 @@ mod round_trip_tests {
             Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()), catalog: None }),
             Step::Op(Op::Template {
                 templates: vec!["t.tsv".into()],
+                external_template: Some("e.tsv".into()),
                 merge: true,
                 collapse_import_closure: true,
                 ancestors: true,
@@ -8541,7 +8650,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: false, limits: Default::default() });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: Default::default(), limits: Default::default() });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {

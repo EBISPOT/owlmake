@@ -21,6 +21,7 @@ mod scratch;
 
 use owlmake::build::Emulation;
 use owlmake::io::{self, RunOptions};
+use owlmake::sssom::release::Release;
 
 /// The tests here read and write process state, so they take turns.
 static PROCESS_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -100,19 +101,14 @@ fn an_invocation_runs_under_the_emulation_it_is_started_with() {
     let plain = std::fs::read_to_string(dir.join("plain.obo")).unwrap();
     assert!(plain.contains("[Instance]"), "the individual was not written:\n{plain}");
 
-    // Under ROBOT 1.9.8 an SSSOM CURIE resolves through that release's prefix map,
-    // and the invocation after it is back on the default one.
-    // The maps are compared, not printed: each is several hundred prefixes.
-    let default_map = owlmake::sssom::converter::obo_epm();
+    // Under ROBOT 1.9.8 the set commands write as the release that has it, and the
+    // invocation after it is back on the current one.
     let mut argv = vec!["__emulate-robot-version=1.9.8".to_string()];
     argv.extend(convert("robot-1.9.8.obo"));
     assert_eq!(owlmake::cli::run_argv(argv), 0);
-    assert!(owlmake::sssom::converter::obo_epm() != default_map, "not the 1.9.8 prefix map");
+    assert_eq!(Release::current(), Release::V1_6_0);
     assert_eq!(owlmake::cli::run_argv(convert("after.obo")), 0);
-    assert!(
-        owlmake::sssom::converter::obo_epm() == default_map,
-        "a later invocation inherited the 1.9.8 prefix map"
-    );
+    assert_eq!(Release::current(), Release::V1_7, "a later invocation inherited the release");
 
     for bad in ["__emulate-robot-version=1.9", "__emulate-odk-version=1.6.1"] {
         let mut argv = vec![bad.to_string()];

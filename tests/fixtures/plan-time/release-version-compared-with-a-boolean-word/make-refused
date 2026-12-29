@@ -1,0 +1,2 @@
+VERSION=true :: exit 0 :: 
+env VERSION=true :: exit 0 :: 

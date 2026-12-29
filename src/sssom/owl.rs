@@ -906,15 +906,7 @@ fn as_read_for_export(ms: &mut MappingSet) {
             ms.metadata.remove(*slot);
         }
     }
-    let propagated: Vec<&str> = super::PROPAGATABLE_SLOTS
-        .iter()
-        .copied()
-        .filter(|slot| ms.metadata.contains_key(*slot) && !ms.mappings.iter().any(|m| m.contains_key(*slot)))
-        .collect();
     ms.propagate();
-    for slot in propagated {
-        ms.metadata.remove(slot);
-    }
 }
 
 /// What an enumerated slot value is the name of.

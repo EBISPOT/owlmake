@@ -489,6 +489,9 @@ pub struct GoalCase {
 pub struct StopCase {
     /// The cases of the parameters of such a run.
     pub of: BranchOf,
+    /// The values of the switches of such a run, by the name of each (`MIR: 'true'`), where
+    /// it stops under some alone. As [`step::Capture::under`].
+    pub under: std::collections::BTreeMap<String, String>,
     /// What it stops with. It may refer to what the run gives (`{param:NAME}`).
     pub text: String,
 }
@@ -1460,6 +1463,10 @@ pub struct Parameter {
     /// text fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+    /// A `patsubst` puts the value ahead of the `%` of what it makes of each word, and would
+    /// read a `%` or a `\` of the value itself: a run that gives one with either is refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_pattern: bool,
     /// The build configuration assigns the variable itself, and only its
     /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the
@@ -1792,7 +1799,15 @@ pub fn same_launcher(planned: &str, given: &str, catalog: Option<&str>) -> bool 
 pub fn same_value(stated: &str, given: &str) -> bool {
     let ends_with_one = |value: &str| value.ends_with([' ', '\t']);
     // Blanks ahead of a value are none of it, so a command line gives no blank alone.
-    stated.trim() == given.trim() && (!ends_with_one(stated) || ends_with_one(given.trim_start()))
+    stated.trim() == given.trim() && ends_with_one(stated) == ends_with_one(given.trim_start())
+}
+
+/// Whether `given`, a value a run gives, is another than `stated`, one part of the plan is
+/// decided under: other text, or the same with a blank after it, which `$(X).txt` reads as
+/// the end of a word.
+pub fn is_another_value(stated: &str, given: &str) -> bool {
+    let ends_with_one = |value: &str| value.trim_start().ends_with([' ', '\t']);
+    stated.trim() != given.trim() || (ends_with_one(given) && !ends_with_one(stated))
 }
 
 /// The variable whose value is the target a build given none makes.
@@ -1805,28 +1820,25 @@ const DOTTED: [&str; 10] = [
 ];
 
 /// Whether `name` can be a parameter: a name a command line can assign, and the environment
-/// can give a value. It opens with a letter, a digit, `_` or `.`, and holds these and `/`,
-/// `-`, `+`, `@`, `~`, `,` and `%` (`a/b`).
+/// can give a value. It holds none of the characters a reference to a variable, a listing or
+/// an assignment is told by, and no quote, and does not open as an automatic variable or an
+/// option does.
 pub fn is_parameter_name(name: &str) -> bool {
     why_no_parameter(name).is_none()
 }
 
 /// Why no run gives the variable `name` a value, where that is so.
 pub fn why_no_parameter(name: &str) -> Option<String> {
-    let is_plain = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
-    let is_held = |c: char| is_plain(c) || "/-+@~,%".contains(c);
+    let is_held = |c: char| !c.is_whitespace() && !c.is_control() && !"$(){}*:#=\\'\"`".contains(c);
     if name.is_empty() {
         return Some("it names no variable".to_string());
-    }
-    if name.chars().all(|c| c.is_ascii_digit()) {
-        return Some(format!("`$({name})` is an argument of the text a `$(call …)` gives, and no variable of a build"));
     }
     if DOTTED.contains(&name) {
         return Some(format!("`{name}` is a variable of make's own, which this build has none for"));
     }
-    let held = name.chars().find(|c| !is_held(*c)).or_else(|| name.chars().next().filter(|c| !is_plain(*c)));
-    // A `+` at the end is read as part of an operator (`NAME+=VALUE`).
-    let held = held.or_else(|| name.ends_with('+').then_some('+'));
+    let held = name.chars().find(|c| !is_held(*c)).or_else(|| name.chars().next().filter(|c| "@<^+?|%-".contains(*c)));
+    // One of these at the end is read as part of an operator (`NAME+=VALUE`).
+    let held = held.or_else(|| name.chars().last().filter(|c| "+?!".contains(*c)));
     held.map(|c| format!("the name `{name}` has a `{c}` where the name of a variable of a plan has none"))
 }
 
@@ -1900,7 +1912,7 @@ pub struct SwitchWords {
     /// (`ifeq ($(QUICK),true)`): `true` alone where a file does not say. One that ends with
     /// a blank is another value. The values that are none of these and none of
     /// `compared_stripped_with` all select the same.
-    #[serde(default = "SwitchWords::true_alone", skip_serializing_if = "SwitchWords::is_true_alone")]
+    #[serde(default = "SwitchWords::true_alone")]
     pub compared_with: std::collections::BTreeSet<String>,
     /// The texts it compares the switch with once the blanks around its value are taken off
     /// (`ifeq ($(strip $(QUICK)),true)`, and a recipe's `[ $(QUICK) = true ]`).
@@ -1922,10 +1934,6 @@ impl Default for SwitchWords {
 impl SwitchWords {
     fn true_alone() -> std::collections::BTreeSet<String> {
         ["true".to_string()].into()
-    }
-
-    fn is_true_alone(words: &std::collections::BTreeSet<String>) -> bool {
-        words.len() == 1 && words.contains("true")
     }
 
     /// The switch told apart by the texts `compared`.
@@ -2165,9 +2173,9 @@ pub struct Plan {
     /// besides ([`crate::io::obo::set_instance_frames`]).
     pub emulate_robot_version: Option<(u32, u32, u32)>,
     /// The ODK release this repo's outputs were made under, when the repo states
-    /// one. It settles more than the tool version does — the OBO extended prefix
-    /// map is baked into the image and the releases' maps differ by 388 prefixes —
-    /// so where a repo names it, this is the fact the build obeys and
+    /// one. It settles more than the tool version does — which extended prefix map
+    /// a recipe copies and which one `sssom parse` holds
+    /// ([`crate::sssom::release::Release`]) — so where a repo names it, this is the fact the build obeys and
     /// `emulate_robot_version` follows from it. `None` for a repo that ships its
     /// own tool and names only that.
     pub emulate_odk_version: Option<(u32, u32, u32)>,
@@ -2407,11 +2415,12 @@ impl Plan {
 
     /// The switches a run may give either value, by their variables: each that
     /// covers a group of targets, each the plan states a case for, and each that a command
-    /// it runs as it starts runs under.
+    /// it runs as it starts runs under, or that a run stops under.
     pub fn switches(&self) -> std::collections::BTreeSet<&str> {
         let groups = self.refresh_groups.iter().map(|group| group.flag.as_str()).filter(|flag| !flag.is_empty());
         let under = self.captures.iter().flat_map(|(_, capture)| capture.under.keys().map(String::as_str));
-        groups.chain(under).chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
+        let stops = self.stops.iter().flat_map(|stop| stop.under.keys().map(String::as_str));
+        groups.chain(under).chain(stops).chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
     }
 
     /// Call each switch a case names by the variable of the configuration it is.

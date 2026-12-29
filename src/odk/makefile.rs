@@ -864,10 +864,23 @@ pub struct MakeModel {
     /// step reads where it may show ([`MakeModel::as_words`]). Shared by every resolution
     /// of the one configuration, as the parameters are.
     pub(super) ending_blanks: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
-    /// Those of them whose blank a conditional reads, which may tell the value by it.
-    pub(super) tested_blanks: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// Whether a conditional is being read.
-    testing: std::cell::Cell<bool>,
+    /// The variables whose value ends with a blank that a reference to nothing leaves there
+    /// (`W = a $(EMPTY)`), and that a step reads where it may show.
+    left_with_a_blank: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// Where a value is read for no target ([`MakeModel::value_alone`]) or a line only looked
+    /// at, what it stops the build that reads it with.
+    stops_alone: std::cell::RefCell<Option<Option<String>>>,
+    /// The parameters a `patsubst` puts ahead of the `%` of what it makes of a word
+    /// ([`crate::plan::Parameter::no_pattern`]).
+    read_before_a_stem: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The value each variable had where a line read it as the lines were read (`W := $(V)`,
+    /// a prerequisite): one a later line gives it is another.
+    read_early: std::cell::RefCell<std::collections::HashMap<String, std::collections::BTreeSet<String>>>,
+    /// Each conditional that decided which lines are read, with its answer and with the values
+    /// it read, by variable. A line below may give one of them another.
+    asked_as_read: std::cell::RefCell<Vec<AskedAsRead>>,
+    /// The values a conditional reads that is being read.
+    read_by_a_conditional: std::cell::RefCell<Option<std::collections::BTreeMap<String, String>>>,
     /// Those this resolution reads without such a blank ([`Under::without_blanks`]).
     pub(super) without_blanks: std::collections::BTreeSet<String>,
     /// Whether every value is read without the blank it ends with, being part of one that
@@ -1695,6 +1708,14 @@ impl MakeModel {
         Ok(())
     }
 
+    /// What `read` gives, which reads a line of the rules owlmake supplies.
+    pub(super) fn as_a_line<T>(&self, read: impl FnOnce() -> T) -> T {
+        let before = self.reads_its_lines.replace(true);
+        let made = read();
+        self.reads_its_lines.set(before);
+        made
+    }
+
     /// Whether a line read so far stops the build. `open` holds the conditionals the next
     /// line stands in, which are those of that line where it is the last one read.
     fn is_stopped(&mut self, open: &[CondFrame]) -> bool {
@@ -1735,7 +1756,10 @@ impl MakeModel {
         let mut ways = Vec::new();
         for name in names {
             let texts = &tested[name];
-            let here = self.assumed_case(name).unwrap_or_else(|| texts.case(&self.default_of(name)));
+            let here = self.assumed_case(name).unwrap_or_else(|| match self.computed(name) {
+                true => crate::plan::Case::Unnamed,
+                false => texts.case(&self.default_of(name)),
+            });
             for case in texts.cases().into_iter().chain([crate::plan::Case::Other]).filter(|case| *case != here) {
                 let others = cases.iter().filter(|(other, _)| other != name).cloned();
                 ways.push(others.chain([(name.clone(), case)]).collect());
@@ -2270,7 +2294,9 @@ impl MakeModel {
     fn take_conditional(&mut self, mut dir: Directive, line: &str, stack: &mut Vec<CondFrame>) {
         self.refuse_out_of_place(&dir, line, stack);
         let continues = matches!(dir, Directive::ElseIf(_));
+        let mut asked = None;
         if let Directive::If(k) | Directive::ElseIf(k) = &mut dir {
+            self.read_by_a_conditional.replace(Some(Default::default()));
             let (own, around) = match stack.split_last() {
                 Some((own, around)) if continues => (Some(own), around),
                 _ => (None, &stack[..]),
@@ -2278,13 +2304,13 @@ impl MakeModel {
             let is_asked = around.iter().all(|frame| frame.active) && !own.is_some_and(|own| own.taken);
             if is_asked {
                 self.name_what_is_tested(k, line);
+                asked = Some(k.clone());
             }
             *self.comparing.borrow_mut() = Self::operands_alone(k);
             match is_asked {
                 true => self.comes_to_test.extend(Self::cond_var_names(k)),
                 false => self.tested_in_another_half(k),
             }
-            self.testing.set(true);
             let compares = self.tests_a_boolean(k);
             for name in Self::cond_var_names(k) {
                 let is_another_switch = |flag: &String| *flag != name && self.switch_vars.contains(flag);
@@ -2300,11 +2326,14 @@ impl MakeModel {
         }
         let ends = matches!(dir, Directive::Endif);
         self.apply_conditional(dir, stack);
+        if let Some(asked) = asked {
+            self.note_its_answer(asked, stack.last().is_some_and(|frame| frame.active));
+        }
+        self.read_by_a_conditional.take();
         if let Some(frame) = stack.last_mut().filter(|_| !ends) {
             self.halves += 1;
             frame.half = self.halves;
         }
-        self.testing.set(false);
         self.comparing.borrow_mut().clear();
     }
 
@@ -2497,9 +2526,18 @@ impl MakeModel {
     /// replaces, and what a conditional makes of the run's is said by the parameter's
     /// cases. Nor is a variable no run gives another value ([`MakeModel::settled`]).
     fn consulted(&mut self, k: &CondKind) {
-        let names = Self::cond_var_names(k);
+        let mut names = Self::cond_var_names(k);
         names.iter().for_each(|name| self.take_for_a_switch(name));
         let is_switch = self.tests_a_boolean(k);
+        let by_the_release = match k {
+            CondKind::Eq(a, b) | CondKind::Ne(a, b) => self.by_the_release(a, b),
+            CondKind::Def(_) | CondKind::Ndef(_) => None,
+        };
+        if let Some(ByTheRelease::OnlyFor(input, _)) = &by_the_release {
+            if !names.iter().any(|name| name == input) {
+                names.push(input.to_string());
+            }
+        }
         let asks_for_text = matches!(k, CondKind::Def(_) | CondKind::Ndef(_));
         for name in names {
             if asks_for_text && self.is_defined_by_its_text(&name) {
@@ -2521,16 +2559,26 @@ impl MakeModel {
                 continue;
             }
             let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested));
-            // The version and the day are tested under those the configuration gives.
-            let value = match Self::is_run_input(&name) {
-                true => self.value_of_input_as_it_is(&name),
-                false => self.under_the_release(value),
+            // The version and the day are tested under those the configuration gives, but for
+            // one that every value of either answers alike, or that one value tells from the
+            // others.
+            let value = match (Self::is_run_input(&name), &by_the_release) {
+                (true, Some(ByTheRelease::Always(_))) => continue,
+                (true, _) => self.value_of_input_as_it_is(&name),
+                (false, Some(_)) => value,
+                (false, None) => self.under_the_release(value),
             };
-            match is_switch {
+            // The release version and the day have a value in each run, and no other half.
+            match is_switch && !Self::is_run_input(&name) {
                 true => self.switch_vars.insert(name.clone()),
                 false => self.tested_as_no_switch.insert(name.clone()),
             };
-            let words = self.words_compared_with(k, &name);
+            let mut words = self.words_compared_with(k, &name);
+            if let Some(ByTheRelease::OnlyFor(input, text)) = &by_the_release {
+                if name == *input && words.is_empty() {
+                    words.add(text.clone(), false);
+                }
+            }
             let is_text = |word: &String| pieces(word).iter().all(|p| matches!(p, Piece::Text(_))) && !refers_to_the_release(word);
             if Self::is_run_input(&name) && (words.is_empty() || !words.exact.iter().chain(&words.stripped).all(is_text)) {
                 self.inputs_held.borrow_mut().insert(name.clone());
@@ -2546,10 +2594,34 @@ impl MakeModel {
     pub(super) fn holds_text(&mut self, name: &str) -> bool {
         let test = CondKind::Ne(Operand::from(format!("$({name})").as_str()), Operand::from(""));
         *self.comparing.borrow_mut() = Self::operands_alone(&test);
+        self.read_by_a_conditional.replace(Some(Default::default()));
         self.consulted(&test);
         let holds = self.eval_cond(&test);
+        self.note_its_answer(test, holds);
         self.comparing.borrow_mut().clear();
         holds
+    }
+
+    /// Keep the `answer` of the conditional `asked` with the values it read.
+    fn note_its_answer(&self, asked: CondKind, answer: bool) {
+        let read = self.read_by_a_conditional.take().unwrap_or_default();
+        self.asked_as_read.borrow_mut().push(AskedAsRead { asked, answer, read });
+    }
+
+    /// Whether `asked` has another answer where the variables have the values they have in the
+    /// end than it had where it stood.
+    fn is_answered_otherwise(&self, asked: &AskedAsRead) -> bool {
+        let held = self.inputs_held.borrow().clone();
+        let answer = self.leaving_no_trace(|| {
+            *self.comparing.borrow_mut() = Self::operands_alone(&asked.asked);
+            let before = self.stops_alone.replace(Some(None));
+            let answer = self.eval_cond(&asked.asked);
+            self.stops_alone.replace(before);
+            self.comparing.borrow_mut().clear();
+            answer
+        });
+        *self.inputs_held.borrow_mut() = held;
+        answer != asked.answer
     }
 
     /// Whether a conditional holds.
@@ -2590,9 +2662,7 @@ impl MakeModel {
             return true;
         }
         // The conditional reads no value, so one that stops the build stops none here.
-        let stopped = self.stopped.borrow().clone();
-        let value = self.read_whole(|| self.value_anywhere(var));
-        *self.stopped.borrow_mut() = stopped;
+        let value = self.read_whole(|| self.value_alone(var)).unwrap_or_default();
         value.is_empty() || holds_command(&value) || crate::plan::listing::holds_stand_in(&value)
     }
 
@@ -2636,7 +2706,13 @@ impl MakeModel {
         let (name, all, of, with) = match (sole_parameter(&ea), sole_parameter(&eb)) {
             (Some(name), None) if !holds_parameter(&eb) => (name, &ea, a, b),
             (None, Some(name)) if !holds_parameter(&ea) => (name, &eb, b, a),
-            _ => return self.tested(a) == self.tested(b),
+            _ => {
+                return match self.by_the_release(a, b) {
+                    Some(ByTheRelease::Always(answer)) => answer,
+                    Some(ByTheRelease::OnlyFor(input, text)) => self.value_of_input(input) == text,
+                    None => self.tested(a) == self.tested(b),
+                }
+            }
         };
         let text = self.tested(with);
         if of.stripped {
@@ -2647,6 +2723,52 @@ impl MakeModel {
         let (before, after) = all.split_once(parameter).unwrap_or_default();
         let text = text.strip_prefix(before).and_then(|text| text.strip_suffix(after));
         text.is_some_and(|text| self.is_of_the_text(&name, text, false))
+    }
+
+    /// How the release version and the day answer whether `a` and `b`, the operands of a
+    /// conditional, are the same text, where either holds one of them beside other text, or
+    /// both do. `None` where neither does, where an operand is one of them alone, and where
+    /// more than one text of either decides it, or the blanks in it.
+    fn by_the_release(&self, a: &Operand, b: &Operand) -> Option<ByTheRelease> {
+        let is_an_input = |operand: &Operand| operand.alone().is_some_and(Self::is_run_input);
+        if is_an_input(a) || is_an_input(b) {
+            return None;
+        }
+        let read = |operand: &Operand| {
+            let text = self.expand_inner(&operand.text, &Autos::default(), 0);
+            (!holds_command(&text)).then(|| operand.compared(text))
+        };
+        let strips = a.stripped || b.stripped;
+        let (a, b) = (read(a)?, read(b)?);
+        let has_a_blank = |(name, _): &(&str, &str)| self.value_of_input_as_it_is(name).trim() != self.value_of_input_as_it_is(name);
+        if !(refers_to_the_release(&a) || refers_to_the_release(&b)) || REFERENCES_TO_THE_RELEASE.iter().any(has_a_blank) {
+            return None;
+        }
+        // Without its blanks, a text that an empty version stands in is made of others.
+        if a != b && strips {
+            return None;
+        }
+        let (mut a, mut b) = (parts_of_the_release(&a), parts_of_the_release(&b));
+        let begins_alike = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+        (a, b) = (a.split_off(begins_alike), b.split_off(begins_alike));
+        while a.last().is_some_and(|last| b.last() == Some(last)) {
+            (a.pop(), b.pop());
+        }
+        let refers = |parts: &[Result<char, &'static str>]| parts.iter().filter(|part| part.is_err()).count();
+        let (with, text) = match (refers(&a), refers(&b)) {
+            (0, 0) => return Some(ByTheRelease::Always(a == b)),
+            (_, 0) => (a, b),
+            (0, _) => (b, a),
+            _ => return None,
+        };
+        let at = with.iter().position(|part| part.is_err())?;
+        let after = with.iter().rev().take_while(|part| part.is_ok()).count();
+        if text.len() < at + after || text[..at] != with[..at] || text[text.len() - after..] != with[with.len() - after..] {
+            return Some(ByTheRelease::Always(false));
+        }
+        let input = with[at].err().filter(|_| refers(&with) == 1)?;
+        let between = text[at..text.len() - after].iter().filter_map(|part| part.ok()).collect();
+        Some(ByTheRelease::OnlyFor(input, between))
     }
 
     /// Whether the value of the parameter `name` is `text`, as it is or, where `stripped`,
@@ -4452,7 +4574,8 @@ impl MakeModel {
         }
         let whole = var.map_or_else(String::new, |var| self.read_whole(|| self.value_anywhere(var)));
         let value = whole.trim().to_string();
-        if !self.comparing.borrow().iter().any(|(compared, _)| compared == name) {
+        let is_compared = self.comparing.borrow().iter().any(|(compared, _)| compared == name);
+        if !is_compared {
             self.inputs_read.borrow_mut().entry(name.to_string()).or_default().insert(shown(&value));
         }
         if self.release_as_read {
@@ -4463,7 +4586,9 @@ impl MakeModel {
             true => self.unassigned(name),
             false => {
                 let refers = the_runs(name, &whole);
-                self.with_its_blanks(name, || self.value_of(&refers, autos, depth + 1))
+                let read = || self.value_of(&refers, autos, depth + 1);
+                // A conditional tells the value by its blank in every resolution.
+                if is_compared { read() } else { self.with_its_blanks(name, read) }
             }
         }
     }
@@ -4535,11 +4660,26 @@ impl MakeModel {
                 }
                 let compared = self.comparing.borrow().iter().find(|(n, _)| n == name).map(|(_, exactly)| *exactly);
                 let read = || self.value_of(var, autos, depth + 1);
+                if self.stops_by_default(name, var) {
+                    use crate::plan::Case;
+                    let is_named = matches!(self.assumed.get(name), Some(Case::Is(_) | Case::Other | Case::Replaced(_)));
+                    let by_a_line = self.reads_its_lines.get();
+                    if !is_named && by_a_line {
+                        self.asked_by_the_line.borrow_mut().push(name.to_string());
+                    }
+                    let stopped = (!is_named).then(read);
+                    return stopped.filter(|_| !by_a_line).unwrap_or_else(|| hold(HeldKind::Param, name, ""));
+                }
                 // A blank that no conditional tells the value by shows nowhere there.
                 let value = match compared == Some(false) || self.left_to_the_run(name) {
                     true => self.read_whole(read),
                     false => self.with_its_blanks(name, read),
                 };
+                if let Some(read) = self.read_by_a_conditional.borrow_mut().as_mut() {
+                    read.insert(name.to_string(), value.trim().to_string());
+                } else if self.reads_its_lines.get() {
+                    self.read_early.borrow_mut().entry(name.to_string()).or_default().insert(value.trim().to_string());
+                }
                 let compared = compared.is_some();
                 let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
                 if !compared && !tested && self.taken.borrow_mut().insert(name.to_string()) {
@@ -4582,12 +4722,14 @@ impl MakeModel {
         }
         let before = self.blanks_read.get();
         let value = read();
+        // One that a reference to nothing leaves (`a $(EMPTY)`) is stated with the value.
+        let is_left = self.blanks_read.get() == before && value.ends_with([' ', '\t']) && !value.trim().is_empty();
+        if is_left && !stands && !self.as_words.get() {
+            self.left_with_a_blank.borrow_mut().insert(name.to_string());
+        }
         // The names that share a blank are written a comma apart ([`crate::plan::blank_ref`]).
         if self.blanks_read.get() != before && !stands && !self.as_words.get() && !name.contains(',') {
             self.ending_blanks.borrow_mut().insert(name.to_string());
-            if self.testing.get() {
-                self.tested_blanks.borrow_mut().insert(name.to_string());
-            }
         }
         value
     }
@@ -4690,15 +4832,39 @@ impl MakeModel {
     /// everywhere: it holds what only a build knows, or the target it was read for, or a
     /// variable of that target's own.
     fn is_made_for_a_reading(&self, var: &Variable, value: &str) -> bool {
-        holds_command(value) || (var.value.contains('$') && self.value_anywhere(var) != value)
+        holds_command(value) || (var.value.contains('$') && self.value_alone(var).as_deref() != Ok(value))
     }
 
-    /// The value of `var` read for no target.
+    /// The value of `var` read for no target. One that stops the build that reads it is
+    /// refused.
     fn value_anywhere(&self, var: &Variable) -> String {
+        self.value_alone(var).unwrap_or_else(|text| {
+            self.refuse(stops_every_build(&shown(&text)));
+            String::new()
+        })
+    }
+
+    /// The value of `var` read for no target, or what it stops the build that reads it with
+    /// (`$(error …)`).
+    fn value_alone(&self, var: &Variable) -> Result<String, String> {
         let own = std::mem::take(&mut *self.own.borrow_mut());
+        let before = self.stops_alone.replace(Some(None));
         let value = self.value_of(var, &Autos::default(), 0);
+        let stops = self.stops_alone.replace(before).flatten();
         *self.own.borrow_mut() = own;
-        value
+        stops.map_or(Ok(value), Err)
+    }
+
+    /// Whether the default of the parameter `name`, which `var` gives, stops the build of a run
+    /// that names no value and comes to read it (`X ?= $(error set X)`). It is then one the
+    /// configuration makes ([`crate::plan::Parameter::computed`]).
+    fn stops_by_default(&self, name: &str, var: &Variable) -> bool {
+        let stops = self.left_to_the_run(name) && var.value.contains('$') && self.value_alone(var).is_err();
+        if stops {
+            self.computed.borrow_mut().insert(name.to_string());
+            self.tests.borrow_mut().entry(name.to_string()).or_default();
+        }
+        stops
     }
 
     /// Whether the configuration makes the default of the parameter `name`
@@ -4802,8 +4968,8 @@ impl MakeModel {
         }
         putting_back!(
             tested_with taken held inputs_read inputs_read_above read read_by unknown_functions undecided uncarried
-            by_recipes looked_up read_unassigned goals_read params reads ending_blanks tested_blanks engine_switches
-            tests defaults computed untold replaced_by_command_line
+            by_recipes looked_up read_unassigned goals_read params reads ending_blanks engine_switches
+            left_with_a_blank read_before_a_stem read_early tests defaults computed untold replaced_by_command_line
         )
     }
 
@@ -5214,6 +5380,8 @@ impl MakeModel {
             for (n, arg) in a[1..].iter().enumerate() {
                 sub.set(&(n + 1).to_string(), &self.read_as(false, || self.expand_inner(arg, autos, depth + 1)));
             }
+            // Those a call around it is given more of are nothing in this one.
+            (a.len()..=autos.parameters()).for_each(|n| sub.set(&n.to_string(), ""));
             // A simply expanded variable gives its value as it stands, so
             // the parameters bound here reach nothing in it.
             let value = self.value_of(called, &sub, depth + 1);
@@ -5280,6 +5448,9 @@ impl MakeModel {
             }
             return self.absolute(name, &expanded[0]);
         }
+        if let Some(written) = self.put_into_each_word(name, args, expanded, autos) {
+            return written;
+        }
         let expanded: Vec<String> = match name {
             "shell" | "wildcard" => expanded.to_vec(),
             _ => expanded
@@ -5293,6 +5464,55 @@ impl MakeModel {
                 self.function_of_text(name, args, expanded, autos)
             }),
         }
+    }
+
+    /// What the function `name` gives where the text it puts into its answer as it is — a prefix,
+    /// a suffix, what `subst` and `patsubst` put in the place of another — refers to parameters
+    /// and nothing else of `expanded` does: the answer refers to them there, whatever value a run
+    /// gives each. A `patsubst` reads a `%` and a `\` of what it puts in ahead of its own `%`, so a
+    /// value may hold neither there ([`crate::plan::Parameter::no_pattern`]).
+    fn put_into_each_word(&self, name: &str, args: &str, expanded: &[String], autos: &Autos) -> Option<String> {
+        let put = match name {
+            "addprefix" | "addsuffix" => 0,
+            "subst" | "patsubst" => 1,
+            _ => return None,
+        };
+        let elsewhere = |(n, text): (usize, &String)| n != put && holds_parameter(text);
+        if !holds_parameter(expanded.get(put)?) || expanded.iter().enumerate().any(elsewhere) {
+            return None;
+        }
+        // One character stands for each, as no text of a configuration is written with one.
+        let stands = |n: usize| char::from_u32(0xF800 + n as u32).unwrap_or(char::REPLACEMENT_CHARACTER).to_string();
+        let mut held: Vec<(String, Held)> = Vec::new();
+        let mut parked = String::new();
+        for piece in pieces(&expanded[put]) {
+            match piece {
+                Piece::Held(one) if one.kind == HeldKind::Param && one.key != CURDIR => {
+                    let stand_in = stands(held.len());
+                    parked.push_str(&stand_in);
+                    held.push((stand_in, one));
+                }
+                Piece::Held(one) => parked.push_str(&hold(one.kind, &one.key, &one.command)),
+                Piece::Text(text) => parked.push_str(text),
+            }
+        }
+        if holds_parameter(&parked) {
+            return None;
+        }
+        if name == "patsubst" {
+            let own = parked.find('%').unwrap_or(parked.len());
+            let is_text = |(_, one): &(String, Held)| !self.default_of(one.key.trim_end()).contains(['%', '\\']);
+            if !held.iter().all(is_text) {
+                return None;
+            }
+            let read = held.iter().filter(|(stand_in, _)| parked.find(stand_in.as_str()).is_some_and(|at| at < own));
+            self.read_before_a_stem.borrow_mut().extend(read.map(|(_, one)| one.key.trim_end().to_string()));
+        }
+        let mut with = expanded.to_vec();
+        with[put] = parked;
+        let made = self.given_text(name, args, &with, autos);
+        let put_back = |made: String, (stand_in, one): &(String, Held)| made.replace(stand_in, &hold(one.kind, &one.key, &one.command));
+        Some(held.iter().fold(made, put_back))
     }
 
     /// What the function `name`, given `args` as they are written, makes of `expanded`,
@@ -5733,9 +5953,11 @@ impl Autos {
     fn get(&self, k: &str) -> Option<&str> {
         self.map.get(k).map(|s| s.as_str())
     }
-    /// These variables without the parameters of a `$(call …)`: inside a call,
-    /// `$(3)` is empty when two arguments were given, whatever a call around it
-    /// was given.
+    /// How many arguments the `$(call …)` is given that reads the text these are bound for.
+    fn parameters(&self) -> usize {
+        self.map.keys().filter_map(|k| k.parse().ok()).max().unwrap_or(0)
+    }
+    /// These variables without the parameters of a `$(call …)`.
     fn without_parameters(&self) -> Autos {
         let map = self
             .map
@@ -5971,6 +6193,15 @@ struct CondFrame {
     half: usize,
 }
 
+/// A conditional that decided which lines are read, as it was answered there.
+#[derive(Clone, Debug)]
+struct AskedAsRead {
+    asked: CondKind,
+    answer: bool,
+    /// The value each variable had that it read.
+    read: std::collections::BTreeMap<String, String>,
+}
+
 /// The innermost half of a conditional a line inside `cond` stands in, and 0 for none.
 fn half_of(cond: &[CondFrame]) -> usize {
     cond.iter().rev().map(|frame| frame.half).find(|half| *half != 0).unwrap_or(0)
@@ -5992,7 +6223,7 @@ enum Directive {
     Endif,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum CondKind {
     Eq(Operand, Operand),
     Ne(Operand, Operand),
@@ -6003,7 +6234,7 @@ enum CondKind {
 /// One side of an `ifeq`: a text, the blanks its expansion opens and ends with included.
 /// Where a `$(strip …)` is all of it, it is what that is given, `stripped`: what is
 /// compared is without the white space around it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Operand {
     text: String,
     stripped: bool,
@@ -8156,7 +8387,9 @@ impl MakeModel {
     /// such a reading decides nothing a plan states under a value, and what
     /// was made of a listing as the text it is.
     pub(super) fn line_words(&self, line: &str, autos: &Autos, target: &str) -> String {
+        let before = self.stops_alone.replace(Some(None));
         let expanded = self.at_defaults(&self.expand_with(line, autos));
+        self.stops_alone.replace(before);
         park(&expanded, target, Listed::Text).line
     }
 
@@ -9687,6 +9920,35 @@ const MAKES_OWN: [&str; 48] = [
 const REFERENCES_TO_THE_RELEASE: [(&str, &str); 2] =
     [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)];
 
+/// How a conditional whose operands hold the release version or the day is answered
+/// ([`MakeModel::by_the_release`]).
+enum ByTheRelease {
+    /// So for every value of either.
+    Always(bool),
+    /// The operands are the same for one value of the input named, and for no other.
+    OnlyFor(&'static str, String),
+}
+
+/// Each character of `text`, and the name of the input of a run that it refers to in the
+/// place of each reference to the release version or the day.
+fn parts_of_the_release(text: &str) -> Vec<Result<char, &'static str>> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        match REFERENCES_TO_THE_RELEASE.into_iter().find(|(_, reference)| rest.starts_with(reference)) {
+            Some((name, reference)) => {
+                parts.push(Err(name));
+                rest = &rest[reference.len()..];
+            }
+            None => {
+                parts.push(Ok(first));
+                rest = &rest[first.len_utf8()..];
+            }
+        }
+    }
+    parts
+}
+
 /// Whether `text` refers to the release version or the day.
 fn refers_to_the_release(text: &str) -> bool {
     REFERENCES_TO_THE_RELEASE.iter().any(|(_, reference)| text.contains(reference))
@@ -9937,6 +10199,12 @@ impl MakeModel {
         spelled.then(|| if text.is_empty() { value } else { text }.to_string())
     }
 
+    /// [`MakeModel::stated_value`], and after it the blank `value` ends with.
+    fn stated_with_its_blank(&self, value: &str) -> Option<String> {
+        let blank = &value[value.trim_end_matches([' ', '\t']).len()..];
+        self.stated_value(value).map(|stated| if stated.trim().is_empty() { stated } else { stated + blank })
+    }
+
     /// What a reference to `name` expands to when no assignment of the
     /// configuration gives it a value.
     fn unassigned(&self, name: &str) -> String {
@@ -9989,9 +10257,10 @@ impl MakeModel {
         let told = self.every_list
             || (self.recipe_only.contains(name)
                 && self.lists_told.as_ref().is_none_or(|told| told.get(target).is_some_and(|list| list == name)));
-        let given = self.vars.get(name).map(|var| var.value.trim().to_string()).unwrap_or_default();
+        // A blank a value ends with is part of it, so a name with one is no name alone.
+        let given = self.vars.get(name).map(|var| var.value.clone()).unwrap_or_default();
         if !told
-            || !(given.is_empty() || is_a_name_and_no_more(&given))
+            || !(given.trim().is_empty() || is_a_name_and_no_more(&given))
             || is_pattern(target)
             || declares_about_targets(target)
             || matches!(name, crate::plan::LAUNCHER | "MAKE" | "SHELL")
@@ -10008,8 +10277,9 @@ impl MakeModel {
         if !self.vars.contains_key(name) {
             self.lists_unassigned.insert(name.to_string());
         }
-        self.params.borrow_mut().entry(name.to_string()).or_default().default = given.clone();
-        self.lists_named.entry(name.to_string()).or_insert(given);
+        let given = given.trim();
+        self.params.borrow_mut().entry(name.to_string()).or_default().default = given.to_string();
+        self.lists_named.entry(name.to_string()).or_insert(given.to_string());
         let mut needs = crate::plan::Each::of_parameter(name).stand_in(self.next_reading());
         if let Some(order_only) = order_only {
             let why = || super::gate::Structural::prerequisites(target);
@@ -10047,6 +10317,7 @@ impl MakeModel {
         }
         let default = self.vars.get(name).filter(|_| self.left_to_the_run(name) || self.run_switches.contains_key(name));
         match default.or_else(|| self.replaced_defaults.get(name)) {
+            Some(var) if self.stops_by_default(name, var) => String::new(),
             Some(var) => {
                 let value = self.value_anywhere(var);
                 match holds_command(&value) {
@@ -10371,8 +10642,38 @@ impl MakeModel {
             let of_its_recipes = self.recipe_only.contains(name) && self.vars.contains_key(name);
             let by_command_line = assigned || of_its_recipes || (is_given_one && !read_above);
             parameter.command_line_only = by_command_line && !parameter.overrides;
+            parameter.no_pattern = self.read_before_a_stem.borrow().contains(name);
+        }
+        // A command line gives a variable one value, where a line reads it above the last
+        // that assigns it too (`W := $(V)` between `V = 0` and `V = 2`).
+        for name in self.read_under_another_value() {
+            let decided = crate::plan::Parameter { computed: true, fixed: true, command_line_only: true, ..Default::default() };
+            parameters.entry(name).or_insert(decided);
         }
         parameters
+    }
+
+    /// The variables the configuration assigns that a line read under another value than the
+    /// one each has in the end, where that makes another build of it.
+    fn read_under_another_value(&self) -> std::collections::BTreeSet<String> {
+        // What each has in the end is read here, which notes readings of its own.
+        let is_another = |name: &String, read: &str| {
+            let in_the_end = self.assigned_among(&|wanted| wanted == name).get(name).cloned().flatten();
+            in_the_end.is_some_and(|value| read != value.trim())
+        };
+        let read_early = self.read_early.borrow().clone();
+        let of_lines = read_early.into_iter().filter(|(name, read)| read.iter().any(|read| is_another(name, read)));
+        let mut names: std::collections::BTreeSet<String> = of_lines.map(|(name, _)| name).collect();
+        // One that a conditional reads decides which lines are read, and nothing else.
+        let asked = self.asked_as_read.borrow().clone();
+        for asked in &asked {
+            let others = asked.read.iter().filter(|(name, read)| is_another(name, read)).map(|(name, _)| name.clone());
+            let others: Vec<String> = others.collect();
+            if !others.is_empty() && self.is_answered_otherwise(asked) {
+                names.extend(others);
+            }
+        }
+        names
     }
 
     /// The variables this resolution reads as parameters only a command line
@@ -10502,8 +10803,8 @@ impl MakeModel {
     /// target states what the configuration gives each variable its name may look up.
     fn is_a_list_everywhere(&self, name: &str) -> bool {
         let value = self.vars.get(name);
-        let as_at_the_rule = |text: &str| self.lists_named.get(name).is_none_or(|named| named == text);
-        value.is_none_or(|var| as_at_the_rule(var.value.trim()) && !self.lists_unassigned.contains(name))
+        let as_at_the_rule = |text: &str| self.lists_named.get(name).is_none_or(|named| named == text || (named.is_empty() && text.trim().is_empty()));
+        value.is_none_or(|var| as_at_the_rule(&var.value) && !self.lists_unassigned.contains(name))
             && (value.is_none() || !self.is_looked_up(name))
             && !Self::names_it(&self.assigned_in_conditionals, name)
             && !self.cond_vars.contains_key(name)
@@ -10593,7 +10894,7 @@ impl MakeModel {
     /// prints, the names a listing gives, the target or the arguments of a call, or where
     /// the value of a switch may change one of them.
     fn made_from(&self, name: &str) -> Option<(String, std::collections::BTreeSet<String>)> {
-        let var = self.vars.get(name)?;
+        let var = self.vars.get(name).filter(|_| !self.takes_arguments(name))?;
         let refused = self.uncarried.borrow().clone();
         let unknown = self.unknown_functions.borrow().clone();
         let before = self.read.take();
@@ -10615,8 +10916,7 @@ impl MakeModel {
                 || self.run_switches.contains_key(name)
                 || Self::WORKFLOW_FLAGS.contains(&name.as_str())
         };
-        let is_stated = is_known && is_text && !self.takes_arguments(name);
-        (is_stated && !from.iter().any(|name| is_of_a_switch(name) || self.takes_arguments(name))).then_some((value, from))
+        (is_known && is_text && !from.iter().any(|name| is_of_a_switch(name) || self.takes_arguments(name))).then_some((value, from))
     }
 
     /// Read those of the variables `made` ([`MakeModel::read_by_recipes_alone`]) whose value
@@ -11045,19 +11345,37 @@ impl MakeModel {
                 || Self::is_run_input(&name)
                 || self.defaulted.contains(&name)
                 || self.settled.contains(&name)
-                || self.cond_vars.contains_key(&name)
                 || self.recipe_only.contains(&name);
             if declared_otherwise {
                 continue;
             }
             // One this resolution does not assign is read from the run here.
             let Some(var) = self.vars.get(&name) else { continue };
+            // One a conditional tests has the value it had there, but where a line below gives
+            // it another.
+            if let Some(tested) = self.cond_vars.get(&name) {
+                let is_text = |value: &str| !holds_command(value) && !value.contains('$');
+                let in_the_end = self.met_by(|| self.read_bare(|| self.value_of(var, &autos, 0))).0;
+                if !is_text(tested) || !is_text(&in_the_end) || tested.trim() == in_the_end.trim() {
+                    continue;
+                }
+            }
             if self.defined_by_their_text.contains(&name) {
                 continue;
             }
             // Of one no plan can say the value of, each recipe that reads it says so.
-            let (value, met) = self.met_by(|| self.stated_value(&self.read_bare(|| self.value_of(var, &autos, 0))));
-            let value = value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none() && !self.takes_arguments(&name));
+            // What one that a line calls comes to is made of the arguments.
+            if self.takes_arguments(&name) {
+                out.insert(name, None);
+                continue;
+            }
+            let read = || self.value_of(var, &autos, 0);
+            let is_left_with_a_blank = self.left_with_a_blank.borrow().contains(&name);
+            let (value, met) = self.met_by(|| match is_left_with_a_blank {
+                true => self.stated_with_its_blank(&read()),
+                false => self.stated_value(&self.read_bare(read)),
+            });
+            let value = value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none());
             out.insert(name, value);
         }
         out.extend(self.defined_by_their_text.iter().filter(|name| wanted(name)).map(|name| (name.clone(), None)));

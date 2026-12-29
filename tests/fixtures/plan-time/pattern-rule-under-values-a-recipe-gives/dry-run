@@ -1,0 +1,13 @@
+exit 0
+make q.sub X=b
+echo "b" > b.in
+echo "two b" > q.sub
+cat b.in >> q.sub
+rm b.in
+cat q.sub > q.out
+make p.sub X=b
+echo "b" > b.in
+echo "two b" > p.sub
+cat b.in >> p.sub
+rm b.in
+cat p.sub q.out > out.txt

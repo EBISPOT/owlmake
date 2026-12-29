@@ -68,6 +68,11 @@ def _flag(name, true, false=None, default=None, help=""):
     return {"name": name, "true": true, "false": false, "default": default, "help": help}
 
 
+def _truth(name, long, default, help):
+    """An option whose value says true or false."""
+    return {**_flag(name, long, default=default, help=help), "value": True}
+
+
 _PROPAGATE = _flag("propagate", "--propagate", "--no-propagate", True,
                    "Propagate set-level slots onto each mapping row.")
 _CONDENSE = _flag("condense", "--condense", "--no-condense", True,
@@ -150,8 +155,8 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
                          "help": "Input mapping sets."}],
         "options": [_OUTPUT],
         "flags": [_PROPAGATE, _CONDENSE,
-                  _flag("reconcile", "--reconcile", default=False,
-                        help="Drop lower-confidence redundant rows.")],
+                  _truth("reconcile", "--reconcile", False,
+                         "Drop lower-confidence redundant rows.")],
     },
     {
         "name": "sort", "supported": True,
@@ -159,14 +164,13 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT],
-        "flags": [_flag("by_columns", "--by-columns", default=False,
-                        help="Sort columns into canonical order."),
-                  _flag("by_rows", "--by-rows", default=False,
-                        help="Sort rows.")],
+        "flags": [_truth("by_columns", "--by-columns", True,
+                         "Sort columns into canonical order."),
+                  _truth("by_rows", "--by-rows", True, "Sort rows.")],
     },
     {
         "name": "filter", "supported": True,
-        "help": "Filter mappings by one or more mapping-slot constraints (glob `*` supported).",
+        "help": "Filter mappings by one or more mapping-slot patterns (`%` for any text, `_` for one character).",
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT], "flags": [], "dynamic_slots": True,
@@ -177,8 +181,8 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
         "positionals": [{"name": "input", "required": True, "variadic": False,
                          "help": "Input mapping set."}],
         "options": [_OUTPUT],
-        "flags": [_flag("replace_multivalued", "--replace-multivalued", default=False,
-                        help="Replace rather than append multi-valued slots.")],
+        "flags": [_truth("replace_multivalued", "--replace-multivalued", False,
+                         "Replace rather than append multi-valued slots.")],
         "dynamic_slots": True,
     },
     {
