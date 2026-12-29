@@ -1,0 +1,2 @@
+RESOURCES=res other :: exit 2 :: cp: -r not specified; omitting directory 'res' make: *** [Makefile:9: tmp/map.txt] Error 1
+env RESOURCES=res other :: exit 2 :: cp: -r not specified; omitting directory 'res' make: *** [Makefile:9: tmp/map.txt] Error 1

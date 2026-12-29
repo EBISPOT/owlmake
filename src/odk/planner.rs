@@ -3376,7 +3376,7 @@ fn plan_rule_read(
                 saw_robot_line = true;
                 recipe_input = first_robot_input(&expanded, robot_prefix)
                     .filter(|file| owlmakes_own || !crate::build::recipe::has_shell_expansion(file))
-                    .map(|file| parked.from_the_build_dir(first_prerequisite(&file, target)));
+                    .map(|file| make.input_stated(&parked, first_prerequisite(&file, target)));
             }
         }
         if stdout_file.is_none() && !as_lines {

@@ -139,6 +139,16 @@ default. Ingest is never handed a caller's assignment or environment, so
 conditional, a path — the plan is written under the default and says so
 (`fixed`), and a run that gives another value is refused by name.
 
+A folder outside the repository is no part of that shape. Where a path opens with a
+variable that a run may name, and the default of the variable is an absolute path or
+nothing (`$(ODK_RESOURCES_DIR)/obo.epm.json`), no rule of the build makes the file, so the
+plan states the path with the reference (`{param:ODK_RESOURCES_DIR}/obo.epm.json`): among
+the prerequisites of a target, and where a step names it. The run puts the folder in place,
+and the file is looked for there. It is so for the targets of the build. A mirror or an
+import module made from such a file is written under the default, as anything else is that
+reads the variable where it decides the plan's shape: a pattern over file names, a name with
+a `%` in it, a function that takes the path apart.
+
 A default may be made of something else: another variable (`NAME ?= $(OTHER)`),
 what a command prints, the files a pattern names, the target. Or it may be one
 value here and another there, as another variable's value or the line it is read
@@ -634,6 +644,14 @@ is this binary. Every shell a step starts is made in one place
 (`build::recipe::step_shell`), which is what gives it owlmake's commands under
 those names. A route that reached the machine's ROBOT or OWLTools would be a
 build that needs them again and does not say so.
+
+A recipe may read a file of the ODK's image where the image has it, and no machine that
+builds with owlmake has that folder (`build::image`). The extended prefix map and the
+profile of the standard report are owlmake's own bytes, whichever release's folder the
+recipe names: the map is that of the release the build writes as. A plugin of ROBOT's is
+none: owlmake has the commands of ODK's plugins and loads no plugin, so a build that asks
+for the file of one, or for `all_robot_plugins`, is refused by its name. A rule that only
+waits for one is built without it.
 
 Two scripts of a repository's are owlmake's too: the OBO stanza filter and the ID
 range check. A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path

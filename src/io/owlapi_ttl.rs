@@ -24,9 +24,9 @@ use std::cmp::Ordering;
 
 use anyhow::{anyhow, Result};
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::name::{QName, ResolveResult};
-use quick_xml::NsReader;
+use quick_xml::Reader;
 
+use crate::io::natural_order::length_then_text;
 use crate::model::Model;
 
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -37,7 +37,6 @@ const RDFS_DOMAIN: &str = "http://www.w3.org/2000/01/rdf-schema#domain";
 const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
 const OWL: &str = "http://www.w3.org/2002/07/owl#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
-const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// The comment `owlrdf` writes where a rendered object ends, when asked to.
 pub(crate) const OBJECT_END: &str = "om:object-end";
@@ -170,15 +169,15 @@ pub fn save<W: std::io::Write>(model: &mut Model, prefixes: &[(String, String)],
 /// The document's items, and the text of its closing comment.
 /// `declared_aps` are the annotation properties the ontology declares.
 fn parse(xml: &str, declared_aps: &std::collections::HashSet<String>) -> Result<(Vec<Item>, String)> {
-    let mut r = NsReader::from_str(xml);
+    let mut r = Rendered { xml: Reader::from_str(xml), namespaces: Vec::new() };
     let mut items = Vec::new();
     let mut trailer = String::new();
     let mut depth = 0usize;
     let mut commented = false;
     loop {
-        match r.read_event()? {
+        match r.xml.read_event()? {
             Event::Start(e) if depth == 0 => {
-                let _ = e;
+                r.namespaces = namespaces(&e)?;
                 depth = 1;
             }
             Event::Start(e) => {
@@ -230,14 +229,39 @@ fn banner_name(text: &str) -> Option<String> {
         .find_map(|l| l.strip_prefix("// ").map(|n| n.trim().to_string()))
 }
 
-/// The IRI an element or attribute name stands for.
-fn resolve(r: &NsReader<&[u8]>, name: QName, attribute: bool) -> String {
-    let (ns, local) = if attribute { r.resolve_attribute(name) } else { r.resolve_element(name) };
-    let local = String::from_utf8_lossy(local.as_ref()).into_owned();
-    match ns {
-        ResolveResult::Bound(ns) => format!("{}{local}", String::from_utf8_lossy(ns.as_ref())),
-        _ => local,
+/// The rendered document, as it is read.
+///
+/// Its names are looked up here and not by the XML reader: a prefix may be one that XML
+/// gives another namespace or none, as `xmlns` is.
+struct Rendered<'x> {
+    xml: Reader<&'x [u8]>,
+    /// The namespace of each prefix the document declares.
+    namespaces: Vec<(String, String)>,
+}
+
+impl Rendered<'_> {
+    /// The IRI the name of an element stands for. A name with no prefix is an IRI of its
+    /// own.
+    fn iri(&self, e: &BytesStart) -> Result<String> {
+        let name = std::str::from_utf8(e.name().0)?.to_string();
+        let Some((prefix, local)) = name.split_once(':') else { return Ok(name) };
+        match self.namespaces.iter().find(|(declared, _)| declared == prefix) {
+            Some((_, ns)) => Ok(format!("{ns}{local}")),
+            None => Err(anyhow!("RDF/XML declares no prefix {prefix}: for <{name}>")),
+        }
     }
+}
+
+/// The prefixes the root element `e` declares, each with its namespace.
+fn namespaces(e: &BytesStart) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for attr in e.attributes() {
+        let attr = attr?;
+        if let Some(prefix) = attr.key.0.strip_prefix(b"xmlns:") {
+            out.push((std::str::from_utf8(prefix)?.to_string(), attr.unescape_value()?.into_owned()));
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Default)]
@@ -250,19 +274,18 @@ struct Attrs {
     parse_type: Option<String>,
 }
 
-fn attrs(r: &NsReader<&[u8]>, e: &BytesStart) -> Result<Attrs> {
+fn attrs(e: &BytesStart) -> Result<Attrs> {
     let mut a = Attrs::default();
     for attr in e.attributes() {
         let attr = attr?;
-        let name = resolve(r, attr.key, true);
         let value = attr.unescape_value()?.into_owned();
-        match name.strip_prefix(RDF) {
-            Some("about") => a.about = Some(value),
-            Some("resource") => a.resource = Some(value),
-            Some("nodeID") => a.node_id = Some(value),
-            Some("datatype") => a.datatype = Some(value),
-            Some("parseType") => a.parse_type = Some(value),
-            _ if name == format!("{XML_NS}lang") => a.lang = Some(value),
+        match attr.key.0 {
+            b"rdf:about" => a.about = Some(value),
+            b"rdf:resource" => a.resource = Some(value),
+            b"rdf:nodeID" => a.node_id = Some(value),
+            b"rdf:datatype" => a.datatype = Some(value),
+            b"rdf:parseType" => a.parse_type = Some(value),
+            b"xml:lang" => a.lang = Some(value),
             _ => {}
         }
     }
@@ -271,13 +294,13 @@ fn attrs(r: &NsReader<&[u8]>, e: &BytesStart) -> Result<Attrs> {
 
 /// A node element and everything inside it.
 fn node(
-    r: &mut NsReader<&[u8]>,
+    r: &mut Rendered,
     e: &BytesStart,
     empty: bool,
     declared_aps: &std::collections::HashSet<String>,
 ) -> Result<Node> {
-    let element = resolve(r, e.name(), false);
-    let a = attrs(r, e)?;
+    let element = r.iri(e)?;
+    let a = attrs(e)?;
     let subject = match (a.about, a.node_id) {
         (Some(iri), _) => Subject::Iri(iri),
         (None, Some(id)) => Subject::Id(format!("_:{id}")),
@@ -286,7 +309,7 @@ fn node(
     let mut triples = Vec::new();
     if !empty {
         loop {
-            match r.read_event()? {
+            match r.xml.read_event()? {
                 Event::Start(p) => triples.push(property(r, &p, false, declared_aps)?),
                 Event::Empty(p) => triples.push(property(r, &p, true, declared_aps)?),
                 Event::End(_) => break,
@@ -303,13 +326,13 @@ fn node(
 
 /// A property element: the predicate and its object.
 fn property(
-    r: &mut NsReader<&[u8]>,
+    r: &mut Rendered,
     e: &BytesStart,
     empty: bool,
     declared_aps: &std::collections::HashSet<String>,
 ) -> Result<(String, Obj)> {
-    let pred = resolve(r, e.name(), false);
-    let a = attrs(r, e)?;
+    let pred = r.iri(e)?;
+    let a = attrs(e)?;
     let fixed = match (&a.resource, &a.node_id) {
         (Some(iri), _) => Some(Obj::Iri(iri.clone())),
         (None, Some(id)) => Some(Obj::Id(format!("_:{id}"))),
@@ -327,13 +350,13 @@ fn property(
     }
     // An XML literal is the markup the element holds, as it stands.
     if a.parse_type.as_deref() == Some("Literal") {
-        let text = r.read_text(e.name())?.into_owned();
+        let text = r.xml.read_text(e.name())?.into_owned();
         return Ok((pred, Obj::Literal { text, lang: None, datatype: Some(format!("{RDF}XMLLiteral")) }));
     }
     if a.parse_type.as_deref() == Some("Collection") {
         let mut items = Vec::new();
         loop {
-            match r.read_event()? {
+            match r.xml.read_event()? {
                 Event::Start(n) => items.push(item(node(r, &n, false, declared_aps)?)),
                 Event::Empty(n) => items.push(item(node(r, &n, true, declared_aps)?)),
                 Event::End(_) => break,
@@ -346,7 +369,7 @@ fn property(
     let mut text = String::new();
     let mut nested = None;
     loop {
-        match r.read_event()? {
+        match r.xml.read_event()? {
             Event::Text(t) => text.push_str(&t.unescape()?),
             Event::CData(t) => text.push_str(&String::from_utf8_lossy(&t.into_inner())),
             Event::Start(n) => nested = Some(item(node(r, &n, false, declared_aps)?)),
@@ -368,10 +391,10 @@ fn item(node: Node) -> Obj {
     }
 }
 
-fn skip_to_end(r: &mut NsReader<&[u8]>) -> Result<()> {
+fn skip_to_end(r: &mut Rendered) -> Result<()> {
     let mut depth = 0usize;
     loop {
-        match r.read_event()? {
+        match r.xml.read_event()? {
             Event::Start(_) => depth += 1,
             Event::End(_) if depth == 0 => return Ok(()),
             Event::End(_) => depth -= 1,
@@ -497,15 +520,6 @@ impl PrefixManager {
             .map(|(name, ns)| format!("{name}{}", &iri[ns.len()..]))
     }
 }
-
-/// Order by UTF-16 length, then by text.
-fn length_then_text(a: &str, b: &str) -> Ordering {
-    a.encode_utf16()
-        .count()
-        .cmp(&b.encode_utf16().count())
-        .then_with(|| crate::io::natural_order::str_cmp(a, b))
-}
-
 
 fn no_separators(s: &str) -> bool {
     !s.chars().any(|c| "~.-!$&()*+,;=/?#@%_".contains(c))

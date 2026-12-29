@@ -1,0 +1,11 @@
+Prefix(xml:=<http://example.org/x#>)
+Prefix(xmlns:=<http://example.org/y#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(n:=<http://example.org/n/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/o>
+Declaration(Class(ex:Z))
+AnnotationAssertion(<http://example.org/x#a> ex:Z "v")
+AnnotationAssertion(<http://example.org/y#a> ex:Z "w")
+AnnotationAssertion(rdfs:label ex:Z "l"@en)
+)

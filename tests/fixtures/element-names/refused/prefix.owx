@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#" xml:base="http://example.org/o" ontologyIRI="http://example.org/o">
+    <Prefix name="ex" IRI="http://example.org/"/>
+    <Prefix name="1n" IRI="http://example.org/n/"/>
+    <Declaration>
+        <Class abbreviatedIRI="ex:Z"/>
+    </Declaration>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://example.org/n/a"/>
+        <IRI>http://example.org/Z</IRI>
+        <Literal>v</Literal>
+    </AnnotationAssertion>
+</Ontology>
