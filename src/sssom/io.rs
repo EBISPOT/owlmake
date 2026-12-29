@@ -107,7 +107,7 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
 /// the one that closes it, over separators and line breaks, with two of them for one of its
 /// text; a mark that nothing closes, and one inside a cell, is text. A line with nothing on
 /// it is no row.
-fn rows_of(text: &str, sep: char) -> Vec<Vec<String>> {
+pub(super) fn rows_of(text: &str, sep: char) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let mut rest = text;
@@ -190,154 +190,41 @@ fn apply_metadata(ms: &mut MappingSet, map: serde_yaml::Mapping) {
 
 // ───────────────────────────── TSV/CSV writing ──────────────────────────────
 
-/// The licence a [`MetaStyle::Java`] set states when it carries none.
-const JAVA_DEFAULT_LICENSE: &str = "https://w3id.org/sssom/license/all-rights-reserved";
-
-/// The columns a [`MetaStyle::Java`] table of an empty set is written with.
-const EMPTY_SET_COLUMNS: [&str; 4] = ["subject_id", "predicate_id", "object_id", "mapping_justification"];
-
-/// Which SSSOM/TSV header convention to write. Mapping sets in circulation use
-/// two, and a build both writes new sets and reads back sets of either shape.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MetaStyle {
-    /// `# ` before every header line, with the keys sorted alphabetically.
-    Python,
-    /// A bare `#`, with the set-level slots in the order the SSSOM schema declares
-    /// them rather than alphabetically — `mapping_set_id` before `license` before
-    /// `subject_source`. `curie_map` leads either way.
-    Java,
-}
-
-/// The SSSOM schema's declaration order for the set-level slots
-/// [`MetaStyle::Java`] leads with. Anything not named here follows,
-/// alphabetically.
-/// `curie_map` leads; everything after it follows the schema's own declaration
-/// order, which is already written down once as [`SLOT_ORDER`]. Keeping a second,
-/// shorter copy here meant a slot the copy omitted fell to the alphabetical
-/// fallback: `creator_id` sorted AFTER `license`, where the schema — and the
-/// reference output for a merged set — puts it before.
-fn java_meta_rank(k: &str) -> usize {
-    if k == "curie_map" {
-        return 0;
-    }
-    crate::sssom::SLOT_ORDER
-        .iter()
-        .position(|s| *s == k)
-        .map_or(usize::MAX - 1, |i| i + 1)
-}
-
-/// Serialize a mapping set as a SSSOM table (embedded YAML header + TSV/CSV
-/// body). `condense` lifts constant propagatable columns; `sort` puts the columns and
-/// the rows in order. A [`MetaStyle::Java`] table has the columns of
-/// [`MappingSet::recompute_columns`], any other the ones the set lists.
+/// Serialize a mapping set as a SSSOM table: a header, its slots by their names, each line
+/// behind `# `, and the rows. `condense` lifts constant propagatable columns; `sort` puts the
+/// columns and the rows in order.
 pub fn write_table(ms: &MappingSet, sep: char, condense: bool, sort: bool) -> Result<String> {
-    write_table_styled(ms, sep, condense, sort, MetaStyle::Python)
-}
-
-pub fn write_table_styled(
-    ms: &MappingSet,
-    sep: char,
-    condense: bool,
-    sort: bool,
-    style: MetaStyle,
-) -> Result<String> {
     let mut ms = ms.clone();
     if condense {
         ms.condense();
     }
-    if style == MetaStyle::Java {
-        ms.recompute_columns();
-    }
     if sort {
         crate::sssom::table::Table::read(&ms).into_set(&mut ms);
     }
-    // A set written in the Java convention always states a licence: one the set
-    // does not carry is written as all rights reserved.
-    if style == MetaStyle::Java {
-        ms.metadata
-            .entry("license".into())
-            .or_insert_with(|| serde_yaml::Value::String(JAVA_DEFAULT_LICENSE.into()));
-    }
 
-    // Header: metadata + curie_map, dumped as YAML.
-    let mut pairs: Vec<(String, serde_yaml::Value)> =
-        ms.metadata.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut meta: BTreeMap<String, serde_yaml::Value> = ms.metadata.clone();
     if !ms.curie_map.is_empty() {
-        let mut cm = serde_yaml::Mapping::new();
-        for (p, n) in &ms.curie_map {
-            cm.insert(serde_yaml::Value::String(p.clone()), serde_yaml::Value::String(n.clone()));
-        }
-        pairs.push(("curie_map".to_string(), serde_yaml::Value::Mapping(cm)));
+        let prefixes = ms.curie_map.iter().map(|(p, n)| (serde_yaml::Value::from(p.clone()), serde_yaml::Value::from(n.clone())));
+        meta.insert("curie_map".to_string(), serde_yaml::Value::Mapping(prefixes.collect()));
     }
-    let rank = |k: &str| -> usize {
-        match style {
-            MetaStyle::Python => 0,
-            MetaStyle::Java => {
-                java_meta_rank(k)
-            }
-        }
-    };
-    pairs.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0)));
-    let mut meta = serde_yaml::Mapping::new();
-    for (k, v) in pairs {
-        meta.insert(serde_yaml::Value::String(k), v);
-    }
-
     let mut out = String::new();
     if !meta.is_empty() {
-        let yaml = match style {
-            MetaStyle::Python => {
-                let unicode = super::release::Release::current().writes_unicode();
-                super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode)
-            }
-            MetaStyle::Java => serde_yaml::to_string(&serde_yaml::Value::Mapping(meta))
-                .context("serializing SSSOM metadata header")?,
-        };
-        for line in yaml.lines() {
-            if line == "---" || line.is_empty() {
-                continue;
-            }
-            out.push_str(match style {
-                MetaStyle::Python => "# ",
-                MetaStyle::Java => "#",
-            });
-            // `serde_yaml` writes a block sequence flush with its key; the Java
-            // writer indents it under the key. So a `creator_id` list reads
-            // `#  - ORCID:…`, not `#- ORCID:…`.
-            if style == MetaStyle::Java && line.starts_with("- ") {
-                out.push_str("  ");
-            }
+        let meta = meta.into_iter().map(|(k, v)| (serde_yaml::Value::String(k), v)).collect();
+        let unicode = super::release::Release::current().writes_unicode();
+        let yaml = super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode);
+        for line in yaml.lines().filter(|line| !line.is_empty() && *line != "---") {
+            out.push_str("# ");
             out.push_str(line);
             out.push('\n');
         }
     }
 
-    // Body. A set with no mappings has no columns of its own; the Java convention
-    // still writes the four required ones, so the table reads back as a table.
-    let cols = &ms.columns;
-    if cols.is_empty() && style == MetaStyle::Java {
-        out.push_str(&EMPTY_SET_COLUMNS.join(&sep.to_string()));
-    } else {
-        out.push_str(&cols.join(&sep.to_string()));
-    }
+    out.push_str(&ms.columns.join(&sep.to_string()));
     out.push('\n');
     for m in &ms.mappings {
-        let row: Vec<String> = cols
-            .iter()
-            .map(|c| {
-                let raw = m.get(c).map(String::as_str).unwrap_or("");
-                let cell = if style == MetaStyle::Java
-                    && !raw.is_empty()
-                    && crate::sssom::NUMERIC_SLOTS.contains(&c.as_str())
-                {
-                    render_numeric(raw)
-                } else {
-                    raw.to_string()
-                };
-                escape_cell(&cell, sep)
-            })
-            .collect();
-        out.push_str(&row.join(&sep.to_string()));
+        let cells: Vec<String> =
+            ms.columns.iter().map(|c| escape_cell(m.get(c).map(String::as_str).unwrap_or(""), sep)).collect();
+        out.push_str(&cells.join(&sep.to_string()));
         out.push('\n');
     }
     Ok(out)
@@ -367,31 +254,6 @@ pub(super) fn reads_as_a_value_in_yaml_1_1(text: &str) -> bool {
         .unwrap()
     });
     KINDS.is_match(text)
-}
-
-/// Render a numeric cell as the table carries numbers: the value rounded to
-/// three decimal places, with trailing zeros and any trailing point removed.
-///
-/// So `0.10` is written `0.1`, `1.0` is written `1`, and a confidence carrying
-/// more precision than the column keeps — `0.3333333333333333` — is written
-/// `0.333`. Rounding is of the value itself rather than of the digits it was
-/// spelled with, which is why `0.1235` gives `0.123`: the nearest double to
-/// `0.1235` is below it, so three places round down.
-///
-/// A cell that is not a number is left exactly as it stands.
-fn render_numeric(v: &str) -> String {
-    match v.trim().parse::<f64>() {
-        Ok(x) if x.is_finite() => {
-            let s = format!("{x:.3}");
-            let s = s.trim_end_matches('0').trim_end_matches('.');
-            if s.is_empty() || s == "-" {
-                "0".to_string()
-            } else {
-                s.to_string()
-            }
-        }
-        _ => v.to_string(),
-    }
 }
 
 fn escape_cell(v: &str, sep: char) -> String {
@@ -505,7 +367,7 @@ fn json_scalar(v: &serde_json::Value) -> String {
     }
 }
 
-fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
+pub(super) fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
     match v {
         serde_yaml::Value::Null => serde_json::Value::Null,
         serde_yaml::Value::Bool(b) => serde_json::Value::Bool(*b),

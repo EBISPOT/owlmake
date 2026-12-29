@@ -533,10 +533,10 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
             }
         }
     }
-    ms.recompute_columns();
 
     let dest = opts.one("mapping_file").or_else(|| opts.one("output"));
-    let tsv = sio::write_table_styled(&ms, '\t', true, false, sio::MetaStyle::Java)?;
+    let as_they_stand = super::typed::write::Options { sort: false, ..Default::default() };
+    let tsv = super::typed::write::table(super::typed::Set::of(&ms), &as_they_stand, Default::default());
     match dest {
         Some(path) => {
             if let Some(parent) = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty()) {

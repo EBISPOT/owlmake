@@ -1328,3 +1328,156 @@ fn inject_keeps_template_text_that_is_not_ascii() {
     let text = std::fs::read_to_string(&out).unwrap();
     assert!(text.contains("\"stade de décès — xénope\""), "the template's own text changed:\n{text}");
 }
+
+/// `om sssom transform` writes what the `sssom-cli` of a release writes, on standard output and
+/// in files, for the command lines of `sssom-cli/commands.json`, and refuses what that refuses:
+/// a value a slot cannot have, a prefix nobody declares, a mapping without its subject, a rule
+/// that is none. The slots of version 1.1 are kept in a set that says it is one, and not in one
+/// that says nothing. The oldest release has fewer options, and what it refuses for that is
+/// not refused here.
+#[test]
+fn sets_are_transformed_as_recorded() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let read = |path: &std::path::Path| std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let commands: Vec<serde_json::Value> = serde_json::from_str(&read(&fixtures.join("sssom-cli/commands.json"))).unwrap();
+    let releases: [(&str, &[&str]); 3] = [
+        ("1.7", &[]),
+        ("1.6.1", &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"]),
+        ("1.6", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
+    ];
+    let mut wrong = Vec::new();
+    for (release, emulated) in releases {
+        let recorded = read(&fixtures.join(format!("sssom-cli/odk-{release}.txt")));
+        let mut expected: std::collections::BTreeMap<&str, String> = Default::default();
+        for part in recorded.split("=== ").skip(1) {
+            let (title, text) = part.split_once('\n').unwrap();
+            let (name, file) = title.split_once(": ").map_or((title, None), |(name, file)| (name, Some(file)));
+            let all = expected.entry(name).or_default();
+            file.iter().for_each(|file| all.push_str(&format!("=== {file}\n")));
+            all.push_str(text);
+        }
+        let root = scratch::dir().join(format!("sssom-cli-{release}"));
+        let _ = std::fs::remove_dir_all(&root);
+        for name in ["sssom-cli", "sssom-commands"] {
+            let to = root.join(name);
+            std::fs::create_dir_all(&to).unwrap();
+            for file in std::fs::read_dir(fixtures.join(name)).unwrap().map(|file| file.unwrap()) {
+                if file.file_type().unwrap().is_file() {
+                    std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+                }
+            }
+        }
+        let cwd = root.join("sssom-cli");
+        for command in &commands {
+            let name = command["name"].as_str().unwrap();
+            let _ = std::fs::remove_dir_all(cwd.join("out"));
+            std::fs::create_dir(cwd.join("out")).unwrap();
+            let given = command["stdin"].as_str().map_or(Stdio::null(), |file| std::fs::File::open(cwd.join(file)).unwrap().into());
+            let run = Command::new(BIN)
+                .args(emulated)
+                .args(["sssom", "transform"])
+                .args(command["args"].as_array().unwrap().iter().map(|arg| arg.as_str().unwrap()))
+                .current_dir(&cwd)
+                .stdin(given)
+                .output()
+                .unwrap();
+            let Some(expected) = expected.get(name) else {
+                assert!(recorded.contains(&format!("=== {name} fails\n")), "{release}: nothing is recorded of {name}");
+                if run.status.success() && release != "1.6" {
+                    wrong.push(format!("{release} {name}: it is to fail"));
+                }
+                continue;
+            };
+            let mut written = String::from_utf8_lossy(&run.stdout).into_owned();
+            let mut files: Vec<_> = std::fs::read_dir(cwd.join("out")).unwrap().map(|file| file.unwrap().path()).collect();
+            files.sort();
+            for file in files {
+                written.push_str(&format!("=== {}\n{}", file.file_name().unwrap().to_string_lossy(), read(&file)));
+            }
+            if !run.status.success() || written != *expected {
+                let stderr = String::from_utf8_lossy(&run.stderr);
+                wrong.push(format!("{release} {name} {}\n--- expected\n{expected}--- written\n{written}{stderr}", command["args"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// A transformed set says what the one that was read says: a character outside the basic plane
+/// is there once, a tab does not take the letter behind it along, a text that would be read as
+/// a number, or as nothing, is in quotation marks, and so is a whole cell where one of its
+/// items has a quotation mark. A number a filter is to equal is one it equals, and a whole one
+/// is a confidence.
+#[test]
+fn a_transformed_set_loses_nothing_of_what_it_says() {
+    let set = "\
+#curie_map:
+#  X: http://example.org/x_
+#mapping_set_id: https://example.org/kept
+#license: https://example.org/lic
+#sssom_version: 1.1
+#mapping_set_confidence: 1
+#mapping_set_version: \"1.10\"
+#mapping_set_title: one\ttwo
+#creator_label:
+#  - \"null\"
+#  - \"0012\"
+#  - \"1.0\"
+#  - \"2020-01-02\"
+#  - \"\u{1f600}\"
+#  - \"yes\"
+subject_id\tpredicate_id\tobject_id\tmapping_justification\tconfidence\tauthor_label
+X:1\tskos:exactMatch\tX:2\tsemapv:LexicalMatching\t0.5\t\"a \"\"b\"\"|c\"
+X:3\tskos:exactMatch\tX:4\tsemapv:LexicalMatching\t0.6\td
+";
+    let expected = "\
+#sssom_version: \"1.1\"
+#curie_map:
+#  X: http://example.org/x_
+#mapping_set_id: https://example.org/kept
+#mapping_set_version: \"1.10\"
+#mapping_set_title: \"one\\ttwo\"
+#mapping_set_confidence: 1
+#creator_label:
+#  - \"null\"
+#  - \"0012\"
+#  - 1.0
+#  - 2020-01-02
+#  - \u{1f600}
+#  - \"yes\"
+#license: https://example.org/lic
+subject_id\tpredicate_id\tobject_id\tmapping_justification\tauthor_label\tconfidence
+X:1\tskos:exactMatch\tX:2\tsemapv:LexicalMatching\t\"a \"\"b\"\"|c\"\t0.5
+";
+    let emulated = ["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "sssom", "transform"];
+    let args = [&emulated[..], &["-I", "confidence==0.5"]].concat();
+    let (out, err, code) = run(&args, Some(set));
+    assert_eq!((out.as_str(), code), (expected, 0), "{err}");
+    // What it writes is what it reads.
+    let (again, err, code) = run(&emulated, Some(&out));
+    assert_eq!((again.as_str(), code), (expected, 0), "{err}");
+}
+
+/// What `om sssom transform` has not is refused by its name, and nothing is written.
+#[test]
+fn a_transform_owlmake_has_not_is_refused_by_name() {
+    let set = tmp(
+        "transform-refused.sssom.tsv",
+        "#curie_map:\n#  X: http://example.org/x_\n#mapping_set_id: https://example.org/r\n#license: https://example.org/lic\n\
+         subject_id\tpredicate_id\tobject_id\tmapping_justification\nX:1\tskos:exactMatch\tX:2\tsemapv:LexicalMatching\n",
+    );
+    let out = scratch::dir().join("transform-refused.ttl");
+    for (args, code, named) in [
+        (vec!["-o", out.to_str().unwrap()], 1, "a set in RDF"),
+        (vec!["--extract", "mapping(1).slot(subject_id)"], 2, "--extract"),
+        (vec!["--rdf-direct-triples"], 2, "--rdf-direct-triples"),
+        (vec!["-A", "uriexpr_toext(\"a\", \"b\")"], 1, "uriexpr_toext"),
+        (vec!["-A", "assign(\"comment\", \"%{hash}\")"], 1, "placeholder hash"),
+    ] {
+        let args = [&["sssom", "transform", set.to_str().unwrap()], &args[..]].concat();
+        let (_, err, was) = run(&args, None);
+        assert_eq!(was, code, "{args:?}: {err}");
+        assert!(err.contains(named), "{args:?}: {err}");
+    }
+    assert!(!out.exists());
+}

@@ -27,7 +27,7 @@ pub mod owl;
 pub mod release;
 pub mod sssom_cli;
 pub mod table;
-pub mod transform;
+pub mod typed;
 
 pub use cli::main;
 
@@ -89,14 +89,6 @@ pub const SLOT_ORDER: &[&str] = &[
 /// are set-level only: `mapping_tool_id` still reaches the header when
 /// `condense` lifts it, which is why the value is dropped from the COLUMN set
 /// and never from the record.
-///
-/// `mapping_cardinality` is NOT among them, though `sssom-cli` never writes one.
-/// That is the COMMAND's behaviour and not the slot's: `sssom:xref-extract
-/// --drop-duplicates` writes the column, and feeding its output straight back
-/// through `sssom-cli` takes the column away again. So the slot has a column
-/// here, and `sssom-cli` clears it from the records it is about to write,
-/// because a cardinality it did not derive describes a set that no longer
-/// exists.
 ///
 /// Columns the schema does not describe at all are extensions, and those are
 /// kept, appended after these in the order the extension rules give.
@@ -204,28 +196,6 @@ pub const NUMERIC_SLOTS: &[&str] =
 
 /// Identity/key columns used by `remove`, `dedupe`, merge de-duplication.
 pub const KEY_FEATURES: &[&str] = &["subject_id", "predicate_id", "object_id", "predicate_modifier"];
-
-/// Inverse-predicate map: how `invert` rewrites the predicate when subject and
-/// object are swapped.
-pub const INVERSE_PREDICATE_MAP: &[(&str, &str)] = &[
-    ("skos:closeMatch", "skos:closeMatch"),
-    ("skos:relatedMatch", "skos:relatedMatch"),
-    ("skos:exactMatch", "skos:exactMatch"),
-    ("skos:narrowMatch", "skos:broadMatch"),
-    ("skos:broadMatch", "skos:narrowMatch"),
-    ("semapv:crossSpeciesExactMatch", "semapv:crossSpeciesExactMatch"),
-    // NOT `semapv:crossSpeciesCloseMatch`: it has no declared inverse, and a
-    // mapping that cannot be inverted is DROPPED rather than passed through
-    // unchanged. Treating it as self-inverse kept two rows in UBERON's
-    // `uberon.sssom.tsv` that the reference does not have — the only two
-    // close-matches FBbt asserts, against 354 exact-matches that all survive.
-    ("semapv:crossSpeciesNarrowMatch", "semapv:crossSpeciesBroadMatch"),
-    ("semapv:crossSpeciesBroadMatch", "semapv:crossSpeciesNarrowMatch"),
-    ("owl:equivalentClass", "owl:equivalentClass"),
-    ("owl:sameAs", "owl:sameAs"),
-    ("rdfs:subClassOf", "sssom:superClassOf"),
-    ("sssom:superClassOf", "rdfs:subClassOf"),
-];
 
 /// subject↔object column swap used by `invert`.
 pub fn invert_column_name(col: &str) -> Option<&'static str> {
@@ -591,57 +561,6 @@ impl MappingSet {
         }
         out
     }
-
-    /// Infer the SSSOM version this set requires from its content: `"1.1"` if it
-    /// uses any post-1.0 feature (a 1.1-only slot, the `composed entity
-    /// expression` entity type, a `0:0` cardinality, or a MappingSet-level
-    /// `similarity_measure`/`curation_rule`/`curation_rule_text`), else `"1.0"`.
-    pub fn infer_version(&self) -> &'static str {
-        conformance::infer_version(self)
-    }
-
-    /// Drop everything the set's DECLARED version does not define.
-    ///
-    /// A set is read at the version it says it is, and one that declares no
-    /// `sssom_version` is a 1.0 set. So a 1.0 set carrying a
-    /// `mapping_set_confidence` — a slot 1.1 introduced — does not have one: the
-    /// header line is not a value the set holds, it is a line a 1.0 reader has no
-    /// slot for. Reading it anyway would let a set claim a feature its own
-    /// version never defined, and would then declare 1.1 on the way out, turning
-    /// an undeclared input into a 1.1 output.
-    pub fn restrict_to_declared_version(&mut self) {
-        let declared = self
-            .metadata
-            .get("sssom_version")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| conformance::SSSOM_VERSION_1_0.to_string());
-        if declared.as_str() >= conformance::SSSOM_VERSION_1_1 {
-            return;
-        }
-        self.metadata.retain(|k, _| !conformance::is_slot_added_1_1(k));
-        for m in &mut self.mappings {
-            m.retain(|k, _| !conformance::is_record_slot_added_1_1(k));
-        }
-        self.recompute_columns();
-    }
-
-    /// Declare `sssom_version` when the set AS WRITTEN uses 1.1 features.
-    ///
-    /// The question the writer asks is not the one [`Self::infer_version`]
-    /// answers. That reports what the data uses, which is what validation needs;
-    /// this reports what the serialized table uses. The two part company because
-    /// no 1.1 slot has a mapping-level column: a record may carry a
-    /// `reviewer_agreement`, but nothing in the written table does, so declaring
-    /// the table 1.1 on its account describes bytes that were never emitted.
-    pub fn enforce_version(&mut self) {
-        if conformance::written_version(self) == conformance::SSSOM_VERSION_1_1 {
-            self.metadata.insert(
-                "sssom_version".to_string(),
-                serde_yaml::Value::String(conformance::SSSOM_VERSION_1_1.to_string()),
-            );
-        }
-    }
-
     /// The effective prefix map: built-ins overlaid by the declared `curie_map`.
     pub fn effective_prefixes(&self) -> BTreeMap<String, String> {
         let mut m: BTreeMap<String, String> =
@@ -906,46 +825,9 @@ mod tests {
     fn version_inference_detects_1_1_features() {
         let mut ms = MappingSet::new();
         ms.mappings = vec![rec(&[("subject_id", "A"), ("object_id", "X")])];
-        assert_eq!(ms.infer_version(), "1.0");
-        // record_id was added in 1.1, and the DATA now uses it.
+        assert_eq!(conformance::infer_version(&ms), "1.0");
+        // record_id was added in 1.1, and the set now uses it.
         ms.mappings[0].insert("record_id".into(), "urn:x:1".into());
-        assert_eq!(ms.infer_version(), "1.1");
-        // The written table does not. No 1.1 slot has a mapping-level column, so
-        // serializing this set emits nothing that needs 1.1, and it must not
-        // claim a version its bytes do not use.
-        ms.enforce_version();
-        assert!(!ms.metadata.contains_key("sssom_version"));
-        // A set-level 1.1 slot IS written, and that one does claim it.
-        ms.metadata
-            .insert("mapping_set_confidence".into(), serde_yaml::Value::String("0.9".into()));
-        ms.enforce_version();
-        assert_eq!(value_to_cell(&ms.metadata["sssom_version"]), "1.1");
-    }
-
-    #[test]
-    fn a_set_is_read_at_the_version_it_declares() {
-        let mut ms = MappingSet::new();
-        ms.mappings = vec![rec(&[("subject_id", "A"), ("object_id", "X")])];
-        ms.mappings[0].insert("record_id".into(), "urn:x:1".into());
-        ms.metadata
-            .insert("mapping_set_confidence".into(), serde_yaml::Value::String("0.9".into()));
-        // Declaring no version makes it a 1.0 set, and a 1.0 set has neither slot.
-        ms.restrict_to_declared_version();
-        assert!(!ms.mappings[0].contains_key("record_id"));
-        assert!(!ms.metadata.contains_key("mapping_set_confidence"));
-
-        // Declaring 1.1 keeps both.
-        let mut declared = MappingSet::new();
-        declared.mappings = vec![rec(&[("subject_id", "A"), ("object_id", "X")])];
-        declared.mappings[0].insert("record_id".into(), "urn:x:1".into());
-        declared
-            .metadata
-            .insert("sssom_version".into(), serde_yaml::Value::String("1.1".into()));
-        declared
-            .metadata
-            .insert("mapping_set_confidence".into(), serde_yaml::Value::String("0.9".into()));
-        declared.restrict_to_declared_version();
-        assert!(declared.mappings[0].contains_key("record_id"));
-        assert!(declared.metadata.contains_key("mapping_set_confidence"));
+        assert_eq!(conformance::infer_version(&ms), "1.1");
     }
 }

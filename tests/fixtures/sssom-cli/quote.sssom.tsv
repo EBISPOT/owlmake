@@ -1,0 +1,26 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  XX: http://example.org/x_x
+#  orcid: https://orcid.org/
+#mapping_set_id: https://example.org/quote
+#license: https://example.org/lic
+#mapping_set_title: "- dash"
+#mapping_set_description: "colon: in, [it] # hash \"quoted\" back\\slash tab\there"
+#mapping_set_version: "-x"
+#mapping_set_source:
+#  - https://example.org/a
+#  - https://example.org/b
+#creator_id: orcid:1|orcid:2
+#creator_label:
+#  - "a|b"
+#  - "\"q\""
+#other: " lead"
+#comment: "nbsp\_and\Nnel\x01"
+#issue_tracker: https://example.org/issues
+#see_also: https://example.org/see
+#mapping_tool: "tool: it"
+#mapping_date: 2021-02-03
+#publication_date: "2020-01-01"
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
