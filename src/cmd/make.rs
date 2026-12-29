@@ -2125,7 +2125,8 @@ fn run_parameters(
             bail!(
                 "`{name}={held}`, from the environment, asks for a build this plan does not describe: a line of the \
                  build configuration gives `{name}` to targets as a default, so what a recipe finds of a value there \
-                 depends on what was made before it. `{name}={held}` on the command line is taken."
+                 depends on what was made before it.{}",
+                if parameter.fixed { String::new() } else { format!(" `{name}={held}` on the command line is taken.") }
             );
         }
         if let Some(by) = by {

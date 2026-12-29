@@ -4278,16 +4278,16 @@ impl MakeModel {
         self.own_read.borrow_mut().insert(name.to_string());
         let value = self.as_the_lines_give_it(name, &own, autos, depth);
         let otherwise = own.otherwise.as_ref();
-        // Where a line for a pattern adds to it, what a command line comes to is no plan's.
-        if otherwise.is_some_and(|there| there.added_by_a_pattern || there.how.overriding || !self.tells_a_command_line(name)) {
-            self.fix_parameter(name);
-            return Some(value);
-        }
-        // Nor is what the environment comes to where the build assigns the variable below
-        // the line, or where the lines for patterns give a default too.
+        // What the environment comes to is no plan's where the build assigns the variable
+        // below the line, or where the lines for patterns give a default too.
         let is_assigned = self.vars.contains_key(name) && !self.defaulted.contains(name);
         if (own.how.yields && is_assigned) || otherwise.is_some_and(|there| there.how.yields || !own.yields_alone()) {
             self.hold_in_environment(name);
+        }
+        // Nor is what a command line comes to where a line for a pattern adds to it.
+        if otherwise.is_some_and(|there| there.added_by_a_pattern || there.how.overriding || !self.tells_a_command_line(name)) {
+            self.fix_parameter(name);
+            return Some(value);
         }
         let told = |there: &&Box<OwnVariable>| own.yields_alone() && !there.how.yields && !is_assigned;
         let Some(otherwise) = otherwise.filter(told) else {
