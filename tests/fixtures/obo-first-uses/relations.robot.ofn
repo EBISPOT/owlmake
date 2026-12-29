@@ -1,0 +1,91 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(Class(<http://purl.obolibrary.org/obo/X_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/x#quux>))
+Declaration(Class(<http://www.geneontology.org/formats/oboInOwl#bar>))
+Declaration(Class(<http://www.geneontology.org/formats/oboInOwl#foo>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/R_1>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/R_3>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/R_4>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/R_2>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/x#baz>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#bar>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#disjoint_over>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#domain>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#foo>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#only_here>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#qux>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#relationship>))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://purl.obolibrary.org/obo/R_2> (<http://purl.obolibrary.org/obo/R_2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#bar> <http://purl.obolibrary.org/obo/R_2> "a metadata tag comes first")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#domain> <http://purl.obolibrary.org/obo/R_2> "qux")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#foo> <http://purl.obolibrary.org/obo/R_2> "a metadata tag comes first")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/R_2> "R:2")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag> <http://purl.obolibrary.org/obo/R_2> "true"^^xsd:boolean)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#relationship> <http://purl.obolibrary.org/obo/R_2> "quux")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/R_1> (<http://purl.obolibrary.org/obo/R_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/R_1> "R:1")
+InverseObjectProperties(<http://purl.obolibrary.org/obo/R_1> <http://purl.obolibrary.org/obo/x#baz>)
+TransitiveObjectProperty(Annotation(<http://www.geneontology.org/formats/oboInOwl#foo> "v") <http://purl.obolibrary.org/obo/R_1>)
+ObjectPropertyDomain(<http://purl.obolibrary.org/obo/R_1> <http://www.geneontology.org/formats/oboInOwl#foo>)
+ObjectPropertyRange(<http://purl.obolibrary.org/obo/R_1> <http://www.geneontology.org/formats/oboInOwl#bar>)
+
+# Object Property: <http://purl.obolibrary.org/obo/R_3> (<http://purl.obolibrary.org/obo/R_3>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#disjoint_over> <http://purl.obolibrary.org/obo/R_3> "quux")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/R_3> "R:3")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#qux> <http://purl.obolibrary.org/obo/R_3> "v")
+
+# Object Property: <http://purl.obolibrary.org/obo/R_4> (<http://purl.obolibrary.org/obo/R_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/R_4> "R:4")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/X_1> (<http://purl.obolibrary.org/obo/X_1>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/x#baz> <http://purl.obolibrary.org/obo/X_1> "v")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#disjoint_over> <http://purl.obolibrary.org/obo/X_1> "v")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_1> "X:1")
+SubClassOf(<http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/x#quux>)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/R_3> <http://purl.obolibrary.org/obo/x#baz>) <http://purl.obolibrary.org/obo/R_3>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://www.geneontology.org/formats/oboInOwl#domain> <http://www.geneontology.org/formats/oboInOwl#relationship>) <http://purl.obolibrary.org/obo/R_3>)
+)

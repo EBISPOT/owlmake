@@ -51,14 +51,18 @@ fn scratch(name: &str) -> PathBuf {
 
 #[test]
 fn update_repo_leaves_what_odk_leaves() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1-update");
-    let mut names: Vec<_> = std::fs::read_dir(&fixtures)
-        .expect("the fixture directory")
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.join("before/owlmake.yaml").exists())
-        .collect();
-    names.sort();
-    assert!(names.len() >= 4, "fixtures under {}", fixtures.display());
+    let mut names = Vec::new();
+    for (release, at_least) in [("odk-1.6.1-update", 4), ("odk-1.7-update", 1)] {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release);
+        let mut of_release: Vec<_> = std::fs::read_dir(&fixtures)
+            .expect("the fixture directory")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.join("before/owlmake.yaml").exists())
+            .collect();
+        of_release.sort();
+        assert!(of_release.len() >= at_least, "fixtures under {}", fixtures.display());
+        names.extend(of_release);
+    }
     let mut problems = Vec::new();
     for fixture in &names {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
@@ -78,6 +82,17 @@ fn update_repo_leaves_what_odk_leaves() {
         for file in files(&root) {
             if !expected.contains(&file) && !untouched.contains(&file) {
                 problems.push(format!("{name}: {} was written and ODK writes no such file", file.display()));
+            }
+        }
+
+        // A component that is still a placeholder is made by the next build:
+        // its stamp is newer than it, as ODK dates the two.
+        let stamps = files(&fixture.join("after")).into_iter().filter(|f| f.starts_with("src/ontology/tmp"));
+        for stamp in stamps {
+            let component = stamp.file_name().unwrap().to_string_lossy().replace("stamp-component-", "");
+            let dated = |file: &Path| std::fs::metadata(root.join(file)).unwrap().modified().unwrap();
+            if dated(&stamp) <= dated(&Path::new("src/ontology/components").join(&component)) {
+                problems.push(format!("{name}: {} is no newer than its component", stamp.display()));
             }
         }
 

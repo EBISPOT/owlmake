@@ -165,7 +165,24 @@ impl std::fmt::Display for Format {
 }
 
 impl Format {
-    /// Parse the canonical format name as accepted by `--format`.
+    /// The format a command's `--format` names, in any case.
+    pub fn from_option(name: &str) -> Result<Format> {
+        const NAMES: [&str; 8] = ["obo", "owl", "ttl", "owx", "omn", "ofn", "json", "nt"];
+        let name = name.trim().to_ascii_lowercase();
+        if !NAMES.contains(&name.as_str()) {
+            bail!("INVALID FORMAT ERROR unknown format: {name}: a format is one of {}", NAMES.join(", "));
+        }
+        Format::from_name(&name)
+    }
+
+    /// The format a command writes the file `path` in, by its extension (after
+    /// stripping any `.gz`), which is one `--format` could name.
+    pub fn of_output(path: &Path) -> Result<Format> {
+        Format::from_option(&extension_inside_gz(path))
+            .with_context(|| format!("cannot infer ontology format from path: {}", path.display()))
+    }
+
+    /// The format of this name or file extension, by any of the names it goes by.
     pub fn from_name(name: &str) -> Result<Format> {
         Ok(match name.to_ascii_lowercase().as_str() {
             "owl" | "rdf" | "rdfxml" | "rdf/xml" => Format::RdfXml,
@@ -182,15 +199,16 @@ impl Format {
 
     /// Infer the format from a file extension (after stripping any `.gz`).
     pub fn from_path(path: &Path) -> Result<Format> {
-        let s = path.to_string_lossy();
-        let s = s.strip_suffix(".gz").unwrap_or(&s);
-        let ext = Path::new(s)
-            .extension()
-            .map(|e| e.to_string_lossy().to_string())
-            .unwrap_or_default();
-        Format::from_name(&ext)
+        Format::from_name(&extension_inside_gz(path))
             .with_context(|| format!("cannot infer ontology format from path: {}", path.display()))
     }
+}
+
+/// The extension of `path`, after stripping any `.gz`.
+fn extension_inside_gz(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    let s = s.strip_suffix(".gz").unwrap_or(&s);
+    Path::new(s).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()
 }
 
 /// Whether `path` names the null sink — a caller asking for the output to be
@@ -1785,6 +1803,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         literal: true,
     }));
     UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
+    let kinds_said = read.kinds_said;
     let one_target = one_target(&read.statements);
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
@@ -1812,7 +1831,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let (rdfo, left): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
-    if run_options().strict {
+    if run_options().strict && kinds_said {
         UNREAD.with(|u| u.borrow_mut().extend(untranslated(left)));
     }
     // Move components out of the parser's Rc set rather than deep-cloning
@@ -1856,7 +1875,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
 /// on a property nothing declares, a subproperty of one. They are those of the
 /// named things that lose by it, and those of blank nodes where there are none.
 /// That something is an `rdfs:Class` or an `rdf:Property` says nothing to a strict
-/// reading.
+/// reading. A name defined by a connective is under it, and not under the equivalence
+/// that states the definition to the reader.
 fn untranslated<A: horned_owl::model::ForIRI>(
     left: horned_owl::io::rdf::reader::IncompleteParse<A>,
 ) -> Vec<rdfxml::Unread> {
@@ -1882,11 +1902,25 @@ fn untranslated<A: horned_owl::model::ForIRI>(
         "http://www.w3.org/2000/01/rdf-schema#Class",
         "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
     ];
-    let named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
-    match named.is_empty() {
-        true => left.bnode.into_iter().flatten().map(|t| unread(&t)).collect(),
-        false => named,
+    let mut named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
+    let of_nodes: Vec<_> = left.bnode.into_iter().flatten().map(|t| unread(&t)).collect();
+    if named.is_empty() {
+        return of_nodes;
     }
+    for u in &mut named {
+        if let Some(name) = rdfxml::stood_for_iri(&u.subject) {
+            u.subject = name.to_string();
+        }
+        let is_the_definition = |of: &&rdfxml::Unread| {
+            of.subject == u.object && !of.predicate.starts_with("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
+        };
+        if u.object.starts_with(rdfxml::DEFINITION_STAND_IN) {
+            if let Some(definition) = of_nodes.iter().find(is_the_definition) {
+                (u.predicate, u.object) = (definition.predicate.clone(), definition.object.clone());
+            }
+        }
+    }
+    named
 }
 
 /// The subject and the property of each edge of which two or more annotated axioms of
@@ -2869,9 +2903,14 @@ fn write_to_with<W: Write>(
             // command of a build hands another declares none of them: it stands
             // for the ontology, and a check of what the ontology leaves
             // undeclared reads it.
-            let undeclared = if ofn_cache() { Vec::new() } else { entities::missing_declarations(model) };
-            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
-                undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
+            let (undeclared, leading) = if ofn_cache() {
+                (Vec::new(), Vec::new())
+            } else {
+                let signature = entities::signature(model);
+                let stated = model.ont.iter().filter_map(|ac| entities::declaration(&ac.component));
+                let leading = entities::leading_entities(&signature, stated);
+                (entities::missing_among(model, signature), leading)
+            };
             let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
             let handed_on = if ofn_cache() {
                 let typed = crate::strings::handed_on(&model.ont);
@@ -2879,10 +2918,10 @@ fn write_to_with<W: Write>(
             } else {
                 None
             };
-            let cm: CmOnto = match (&spelled, handed_on) {
-                (Some((ont, _)), _) => ont.clone().into(),
-                (None, Some(ont)) => ont.into(),
-                (None, None) => take_cm(model),
+            let ont = match (&spelled, handed_on) {
+                (Some((ont, _)), _) => ont.clone(),
+                (None, Some(ont)) => ont,
+                (None, None) => model.ont.clone(),
             };
             let mut document: Vec<u8> = Vec::new();
             let to: &mut dyn Write = if spelled.is_some() { &mut document } else { &mut writer };
@@ -2890,17 +2929,7 @@ fn write_to_with<W: Write>(
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.
             // Set per WRITE, from the model, the same way `owlrdf` does it.
             horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
-            let r = horned_owl::io::ofn::writer::write_full(
-                to,
-                &cm,
-                Some(&prefixes),
-                labels_opt,
-                Some(order.as_slice()),
-                Some(&declare),
-            )
-            .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"));
-            restore_cm(model, cm);
-            r?;
+            owlfunc::write_document(to, ont, &prefixes, labels_opt, Some(order.as_slice()), Some(&undeclared), &leading)?;
             if let Some((_, spelling)) = spelled {
                 writer.write_all(spelling.spell(std::str::from_utf8(&document)?).as_bytes())?;
             }

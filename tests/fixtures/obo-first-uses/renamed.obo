@@ -1,0 +1,18 @@
+format-version: 1.2
+ontology: x
+
+[Typedef]
+id: near
+xref: foo
+
+[Term]
+id: X:1
+near: names what its xref does
+
+[Term]
+id: X:2
+foo: v
+
+[Term]
+id: X:3
+is_a: foo

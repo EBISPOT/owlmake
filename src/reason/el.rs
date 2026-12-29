@@ -128,6 +128,8 @@ struct Axioms {
     /// Whether any `∃r.A ⊑ B` axiom exists (CR4). When none do, the per-link CR4
     /// scan is skipped wholesale.
     some_sub_any: bool,
+    /// The roles every concept is linked to itself by, each with its range.
+    reflexive: Vec<(RId, Vec<CId>)>,
 }
 
 /// Which role links a saturation concludes.
@@ -1949,15 +1951,22 @@ impl Builder {
         if ids.len() == 1 {
             return ids[0];
         }
-        let key = format!("AND:{ids:?}");
-        if let Some(&x) = self.expr_memo.get(&key) {
-            return x;
-        }
         // Fold left, introducing X with X ≡ A1 ⊓ ... ⊓ An: X ⊑ each atom and
         // (atoms) ⊑ X via binary conjunction normal forms.
+        //
+        // The conjunction of the first few atoms is one concept for every
+        // conjunction that starts with them. Ten thousand definitions of an
+        // abnormal increase in something would else have ten thousand concepts of
+        // an abnormal increase, and each class that is one would hold them all.
         let mut acc = ids[0];
-        for &next in &ids[1..] {
+        for (n, &next) in ids.iter().enumerate().skip(1) {
+            let key = format!("AND:{:?}", &ids[..=n]);
+            if let Some(&x) = self.expr_memo.get(&key) {
+                acc = x;
+                continue;
+            }
             let fresh = self.fresh_class(CONJUNCTION);
+            self.expr_memo.insert(key, fresh);
             // The conjunct edges are DECOMPOSITION (applied only in `fresh`'s own
             // context); everywhere else `fresh` is composed by the And, so its
             // conjuncts are already present.
@@ -1966,7 +1975,6 @@ impl Builder {
             self.nfs.push(Nf::And(acc, next, fresh));
             acc = fresh;
         }
-        self.expr_memo.insert(key, acc);
         acc
     }
 
@@ -2122,6 +2130,8 @@ impl Builder {
             v.sort_unstable();
             v.dedup();
         }
+        let range = |r: &RId| self.eff_range.get(r).cloned().unwrap_or_default();
+        ax.reflexive = self.reflexive.iter().map(|r| (*r, range(r))).collect();
         ax.has_self = !self.self_roles.is_empty();
         ax.has_unions = !self.unions.is_empty();
         ax.some_sub_any = !ax.some_sub.is_empty();
@@ -2152,6 +2162,19 @@ impl Builder {
             ax.leave_out_unread_links(roles);
         }
         ax
+    }
+
+    /// The concepts whose subsumers a caller reads: those with a name, and the probes.
+    ///
+    /// What the concept of an expression is below matters only where something is
+    /// linked to it, and saturation opens its context when it finds that. What is below
+    /// the expression draws the same conclusions from it itself. Most expressions have
+    /// nothing linked to them, such as the restrictions and conjunctions a class is
+    /// recognized by, and each would hold as many subsumers as a class does.
+    fn asked_about(&self) -> Vec<CId> {
+        let mut out: Vec<CId> = self.probes.iter().map(|(c, _)| *c).collect();
+        out.extend((0..self.class_iri.len() as CId).filter(|c| self.class_iri[*c as usize].is_some()));
+        out
     }
 
     fn finish(mut self, linked: bool, timing: bool, t0: crate::time::Instant) -> Reasoner {
@@ -2188,6 +2211,8 @@ impl Builder {
                 vmrss_mb(),
             );
         }
+        // Union elimination and a graph read what every concept is below.
+        let opened = if whelk || self.for_graph { (0..n_classes as CId).collect() } else { self.asked_about() };
         let t_sat = crate::time::Instant::now();
         if parallel {
             let individuals: Vec<CId> = {
@@ -2198,8 +2223,7 @@ impl Builder {
             let shared = saturate_parallel(
                 &ax,
                 n_classes,
-                &self.reflexive,
-                &self.eff_range,
+                &opened,
                 &self.top_roles,
                 &individuals,
                 workers,
@@ -2209,37 +2233,25 @@ impl Builder {
             }
             state.s = shared.s.into_iter().map(|c| c.into_inner()).collect();
         } else {
-            // Serial seeding: S(C) = {C, ⊤}, reflexive self-loops (+ their range),
-            // and the universal role's ⊤→individual links; then run to fixpoint.
+            // Serial seeding: the contexts, and the universal role's ⊤→individual
+            // links; then run to fixpoint.
             state.s = vec![HashSet::default(); n_classes];
-            for c in 0..n_classes as CId {
-                // Nothing is concluded of ⊥ itself in a graph: what is below it is below
-                // each class, and what has a link to it is read off that link.
-                if c == BOT && self.for_graph {
-                    if self.impossible {
-                        state.s[BOT as usize].insert(BOT);
-                    }
-                    continue;
-                }
-                state.s[c as usize].insert(c);
-                state.s[c as usize].insert(TOP);
-                state.agenda.push(Work::Sub(c, c));
-                if c != TOP {
-                    state.agenda.push(Work::Sub(c, TOP));
-                }
+            // Nothing is concluded of ⊥ itself in a graph: what is below it is below
+            // each class, and what has a link to it is read off that link.
+            if self.for_graph && self.impossible {
+                state.s[BOT as usize].insert(BOT);
             }
-            for &r in &self.reflexive {
-                let rng = self.eff_range.get(&r).cloned().unwrap_or_default();
-                for c in (0..n_classes as CId).filter(|&c| c != BOT || !self.for_graph) {
-                    add_link(&mut state, r, c, c);
-                    for &rc in &rng {
-                        add_sub(&mut state, c, rc);
-                    }
+            let opened = || opened.iter().copied().filter(|&c| c != BOT || !self.for_graph);
+            opened().for_each(|c| start(&mut state, c));
+            for (r, range) in &ax.reflexive {
+                for c in opened() {
+                    add_link(&ax, &mut state, *r, c, c);
+                    range.iter().for_each(|&d| add_sub(&mut state, c, d));
                 }
             }
             for &rt in &self.top_roles {
                 for &a in &self.individuals {
-                    add_link(&mut state, rt, TOP, a);
+                    add_link(&ax, &mut state, rt, TOP, a);
                 }
             }
             saturate(&ax, &mut state);
@@ -2688,37 +2700,24 @@ impl Shared {
     }
 }
 
-/// The conclusions the contexts `contexts` start from: `S(c) ⊇ {c, ⊤}`, and the
-/// self-loop of every reflexive role with the range it gives.
-fn seed_contexts(
-    ax: &Axioms,
-    contexts: std::ops::Range<CId>,
-    reflexive: &[RId],
-    eff_range: &HashMap<RId, Vec<CId>>,
-    push: &mut impl FnMut(PMsg),
-) {
-    for c in contexts.clone() {
-        push(PMsg::Sub(c, c));
-        if c != TOP {
-            push(PMsg::Sub(c, TOP));
-        }
+/// The conclusions the context of `c` starts from: `S(c) ⊇ {c, ⊤}`, and the
+/// self-loop of every reflexive role with the range it gives. All are of `c` itself.
+fn open_context(ax: &Axioms, c: CId, push: &mut impl FnMut(PMsg)) {
+    push(PMsg::Sub(c, c));
+    if c != TOP {
+        push(PMsg::Sub(c, TOP));
     }
-    // Reflexive roles: (c,c) ∈ R(r) for every c, plus range(r) ⊑ c.
-    for r in reflexive {
-        let rng = eff_range.get(r).map(|v| v.as_slice()).unwrap_or(&[]);
+    for (r, range) in &ax.reflexive {
         // A context's link to itself makes nothing unsatisfiable that is not,
         // so none is needed where none is read.
-        let supers = ax.role_sub.get(r).map(|v| v.as_slice()).unwrap_or(&[]);
-        for c in contexts.clone() {
-            for &s in supers {
-                push(PMsg::Back(c, s, c));
-                if ax.chain_second_roles.contains(&s) {
-                    push(PMsg::Fwd(c, s, c));
-                }
+        for &s in ax.role_sub.get(r).map(|v| v.as_slice()).unwrap_or(&[]) {
+            push(PMsg::Back(c, s, c));
+            if ax.chain_second_roles.contains(&s) {
+                push(PMsg::Fwd(c, s, c));
             }
-            for &rc in rng {
-                push(PMsg::Sub(c, rc));
-            }
+        }
+        for &d in range {
+            push(PMsg::Sub(c, d));
         }
     }
 }
@@ -2748,13 +2747,12 @@ fn role_supers<'a>(ax: &'a Axioms, r: &'a RId) -> &'a [RId] {
     ax.role_sub.get(r).map(|v| v.as_slice()).unwrap_or(std::slice::from_ref(r))
 }
 
-/// Classify in parallel: every context's subsumers and links, saturated.
-/// Mirrors the seeding done in `finish`.
+/// Classify in parallel: the subsumers and links of the contexts `opened`, and of
+/// every one they lead to, saturated. Mirrors the seeding done in `finish`.
 fn saturate_parallel(
     ax: &Axioms,
     n_classes: usize,
-    reflexive: &[RId],
-    eff_range: &HashMap<RId, Vec<CId>>,
+    opened: &[CId],
     top_roles: &HashSet<RId>,
     individuals: &[CId],
     n_workers: usize,
@@ -2778,14 +2776,16 @@ fn saturate_parallel(
 
     // Seed: route each initial conclusion to the inbox of its owning worker.
     if !matches!(std::env::var("OWLMAKE_PROGRESS").ok().as_deref(), Some("0")) {
-        status!("seed: building initial frontier ({n_classes} contexts, ×{n} workers)…");
+        status!("seed: building initial frontier ({} contexts, ×{n} workers)…", opened.len());
     }
     {
         let mut guards: Vec<_> = inboxes.iter().map(|m| m.lock().unwrap()).collect();
         let mut push = |m: PMsg| {
             guards[pmsg_target(&m) as usize % n].push(m);
         };
-        seed_contexts(ax, 0..n_classes as CId, reflexive, eff_range, &mut push);
+        for &c in opened {
+            open_context(ax, c, &mut push);
+        }
         seed_universal_role(ax, top_roles, individuals, &mut push);
         let total: usize = guards.iter().map(|g| g.len()).sum();
         pending.store(total, SeqCst);
@@ -3153,6 +3153,9 @@ fn process_pmsg(
             *links += 1;
             added.back(c, r, x);
             let s_c = unsafe { &*shared.s[ci].get() };
+            if s_c.is_empty() {
+                open_context(ax, c, &mut |m| local.push(m));
+            }
             // CR5: ⊥ ∈ S(c) ⇒ ⊥ ∈ S(x)
             if s_c.contains(&BOT) {
                 emit!(PMsg::Sub(x, BOT));
@@ -3276,10 +3279,35 @@ fn add_restriction(st: &mut State, x: CId, filler: CId, e: CId) {
 }
 
 /// Try to add (x,y) to R(r); update indexes and enqueue if newly added.
-fn add_link(st: &mut State, r: RId, x: CId, y: CId) {
+fn add_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
     if st.r_succ.entry((r, x)).or_default().insert(y) {
         st.r_pred.entry(y).or_default().push((r, x));
         st.agenda.push(Work::Link(r, x, y));
+        open(ax, st, y);
+    }
+}
+
+/// Start the context of `c`: `S(c) ⊇ {c, ⊤}`.
+fn start(st: &mut State, c: CId) {
+    st.s[c as usize].extend([c, TOP]);
+    st.agenda.push(Work::Sub(c, c));
+    if c != TOP {
+        st.agenda.push(Work::Sub(c, TOP));
+    }
+}
+
+/// Open the context of `c`, where it is not open: `S(c) ⊇ {c, ⊤}`, and the self-loop
+/// of every reflexive role with the range it gives. That of ⊥ stays closed in a graph.
+fn open(ax: &Axioms, st: &mut State, c: CId) {
+    if !st.s[c as usize].is_empty() || (c == BOT && st.whole) {
+        return;
+    }
+    start(st, c);
+    for (r, range) in &ax.reflexive {
+        add_link(ax, st, *r, c, c);
+        for &d in range {
+            add_sub(st, c, d);
+        }
     }
 }
 
@@ -3323,14 +3351,14 @@ fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, found: Found) {
     // CR3: d ⊑ ∃r.e  ⟹  link (x,e) in R(r)
     if let Some(rs) = ax.some_sup.get(&d).filter(|_| found != Found::Held) {
         for &(r, e) in rs {
-            add_link(st, r, x, e);
+            add_link(ax, st, r, x, e);
         }
     }
     // Self (local reflexivity): d ≡ ∃r.Self and d ∈ S(x) ⟹ the r-self-loop
     // R(x,x) holds. Skipped wholesale when the ontology has no `∃r.Self`.
     if ax.has_self {
         if let Some(&r) = ax.self_role.get(&d) {
-            add_link(st, r, x, x);
+            add_link(ax, st, r, x, x);
         }
     }
     // All union handling is skipped wholesale when the ontology has no unions
@@ -3457,7 +3485,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
     if let Some(supers) = ax.role_sub.get(&r) {
         for &s in supers {
             if s != r {
-                add_link(st, s, x, y);
+                add_link(ax, st, s, x, y);
             }
         }
     }
@@ -3472,7 +3500,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
                 buf.extend(zs.iter().copied());
             }
             for &z in &buf {
-                add_link(st, r3, x, z);
+                add_link(ax, st, r3, x, z);
             }
         }
         st.scratch = buf;
@@ -3486,7 +3514,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
             for i in 0..n {
                 let (rr, w) = st.r_pred[&x][i];
                 if rr == r1 {
-                    add_link(st, r3, w, y);
+                    add_link(ax, st, r3, w, y);
                 }
             }
         }
