@@ -1,0 +1,7 @@
+prefix EX: <http://x.org/EX_>
+prefix XA: <http://x.org/XA_>
+prefix UBERON: <http://purl.obolibrary.org/obo/UBERON_>
+prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>
+[a] predicate==skos:exactMatch -> create_axiom("%subject_id EquivalentTo: %object_id");
+[b] predicate==* -> annotate(%{subject_id}, oboInOwl:hasDbXref, "%{object_id|short}");
+[c] subject==EX:* -> annotate(%{object_id}, oboInOwl:note, "%{subject_label} / %{object_label}");

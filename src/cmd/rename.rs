@@ -104,7 +104,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
 /// Rename each pair's entity, in the map's order: the old IRI must name an
 /// entity of the ontology, unless `allow_missing`; a pair with a label then
 /// replaces the renamed entity's `rdfs:label`s with it.
-fn rename_full(
+pub(crate) fn rename_full(
     model: &mut Model,
     mappings: &JavaMap,
     labels: &HashMap<String, String>,
@@ -177,12 +177,12 @@ fn iri_set_order<'a>(iris: &[&'a String], total: usize) -> Vec<&'a String> {
 /// The pairs of a `java.util.HashMap<String, String>`, in the order they were
 /// first put: putting a key again replaces its value and keeps its place.
 #[derive(Default)]
-struct JavaMap {
+pub(crate) struct JavaMap {
     pairs: Vec<(String, String)>,
 }
 
 impl JavaMap {
-    fn put(&mut self, key: &str, value: &str) {
+    pub(crate) fn put(&mut self, key: &str, value: &str) {
         match self.pairs.iter_mut().find(|(k, _)| k == key) {
             Some(pair) => pair.1 = value.to_string(),
             None => self.pairs.push((key.to_string(), value.to_string())),

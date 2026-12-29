@@ -3720,7 +3720,7 @@ fn check_align_reports_unaligned_classes() {
 
 /// `sssom:inject --create --direct` — a mapping set exported as an ontology, in
 /// the recipe ODK builds a mappings component with. The expected files are what
-/// ROBOT 1.9.7 with the sssom plugin (1.10.0) writes for the same command: one set
+/// ROBOT 1.9.11 with the sssom plugin (1.13.5) writes for the same command: one set
 /// read as SSSOM 1.0, where `predicate_type` is not a slot and decides nothing,
 /// and one declaring 1.1, with every enumerated value and propagated set slots.
 #[test]
