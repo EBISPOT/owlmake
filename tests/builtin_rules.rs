@@ -2623,7 +2623,7 @@ fn differences_under(
         let off = |flag: &str| given.get(flag) == Some(&false);
         let groups: Vec<String> =
             plan.refresh_groups.iter().filter(|g| off(&g.flag)).map(|g| g.name.clone()).collect();
-        let without = owlmake::build::ruleless(&plan, off("MIR"), off("IMP"), &groups);
+        let without = owlmake::build::ruleless(&plan, off("MIR"), off("IMP"), false, &groups);
         let made = |a: &&ArtefactPlan| !a.missing_rule && !without.contains(&a.target);
         let how = |a: &ArtefactPlan| {
             let spec = owlmake::spec::ArtefactSpec::from_plan(a);
