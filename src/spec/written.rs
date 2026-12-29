@@ -1,4 +1,9 @@
-//! How a plan file writes a recipe.
+//! How a plan file writes a recipe, and what it is made from.
+//!
+//! The `input` of a target is the first of its `needs` that is not one of its
+//! `order_only`. A file says so of a target whose input is another file, and `null` of
+//! one that has none though it needs one. It is so for a branch of a target, and for
+//! each `rule` of a target that has several.
 //!
 //! A step that is a command line a shell runs, and says nothing else, is the line:
 //! `- cut -f1 a.tsv > a.txt`.
@@ -10,7 +15,7 @@
 //! [`state`] writes a document that way and [`read`] is its inverse.
 
 use anyhow::{bail, Result};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// The keys of a file under which there are steps.
 pub const WITH_STEPS: [&str; 3] = ["targets", "imports", "dosdp"];
@@ -33,10 +38,27 @@ pub fn state(document: &mut Value) {
         Ok(())
     });
     debug_assert!(stated.is_ok(), "stating a recipe refuses nothing");
+    each_rule(document, &mut |rule| {
+        let Some(first) = first_need(rule) else { return };
+        match rule.get("input") {
+            Some(input) if *input == first => drop(rule.shift_remove("input")),
+            Some(_) => {}
+            None => drop(rule.insert("input".to_string(), Value::Null)),
+        }
+    });
 }
 
-/// Give a document the steps [`state`] writes as lines.
+/// Give a document what [`state`] leaves out of it or writes in another way.
 pub fn read(document: &mut Value) -> Result<()> {
+    each_rule(document, &mut |rule| match rule.get("input") {
+        Some(Value::Null) => drop(rule.shift_remove("input")),
+        Some(_) => {}
+        None => {
+            if let Some(first) = first_need(rule) {
+                rule.insert("input".to_string(), first);
+            }
+        }
+    });
     each_list_of_steps(document, &mut |steps| {
         let lines = steps.iter().filter(|step| step.is_array()).count();
         if lines == 0 {
@@ -84,6 +106,50 @@ fn as_a_step(step: &mut Value) {
     if let Value::String(line) = step {
         *step = json!({ "op": "shell", "command": line });
     }
+}
+
+/// Hand `to` each target of `document`, each of its branches and each `rule` among their
+/// steps. A target that adds to the standard one of its name has no input to say.
+fn each_rule(document: &mut Value, to: &mut dyn FnMut(&mut Map<String, Value>)) {
+    let targets = document.get_mut("targets").and_then(Value::as_array_mut);
+    for target in targets.into_iter().flatten().filter_map(Value::as_object_mut) {
+        let branches = target.get_mut("branches").and_then(Value::as_array_mut);
+        for branch in branches.into_iter().flatten().filter_map(Value::as_object_mut) {
+            each_rule_of(branch, to);
+        }
+        if target.get("extends").is_none_or(|extends| *extends == false) {
+            each_rule_of(target, to);
+        }
+    }
+}
+
+fn each_rule_of(target: &mut Map<String, Value>, to: &mut dyn FnMut(&mut Map<String, Value>)) {
+    let lines = target.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten();
+    let steps = lines.flat_map(|line| match line {
+        Value::Array(steps) => steps.iter_mut().collect::<Vec<_>>(),
+        step => vec![step],
+    });
+    for rule in steps.filter_map(Value::as_object_mut).filter(|step| step.get("op").is_some_and(|op| op == "rule")) {
+        to(rule);
+    }
+    to(target);
+}
+
+/// The first need of a rule that is not one it only waits for. Of the files a pattern
+/// names, it is the first.
+fn first_need(rule: &Map<String, Value>) -> Option<Value> {
+    let waited_for = rule.get("order_only").and_then(Value::as_array);
+    let needs = rule.get("needs")?.as_array()?;
+    let mut first = needs.iter().find(|need| waited_for.is_none_or(|waited_for| !waited_for.contains(need)))?.clone();
+    if let Some(each) = first.as_object_mut() {
+        let made = match each.shift_remove("as")? {
+            Value::Array(of_one) => of_one.into_iter().next()?,
+            made => made,
+        };
+        each.insert("first".to_string(), true.into());
+        each.insert("as".to_string(), made);
+    }
+    Some(first)
 }
 
 /// Hand `to` every list of steps of `document`, those a step holds first.
@@ -168,6 +234,49 @@ mod tests {
         // A message is no command line.
         let print = json!([{ "op": "print", "message": "made" }]);
         assert_eq!(stated(of(print.clone())), of(print));
+    }
+
+    #[test]
+    fn an_input_is_said_where_it_is_not_the_first_need() {
+        let of = |target: Value| json!({ "targets": [target] });
+        for (plan, file) in [
+            (json!({ "needs": ["b", "c"], "input": "b" }), json!({ "needs": ["b", "c"] })),
+            (json!({ "needs": ["b", "c"], "input": "c" }), json!({ "needs": ["b", "c"], "input": "c" })),
+            (json!({ "needs": ["b", "c"] }), json!({ "needs": ["b", "c"], "input": null })),
+            (json!({ "target": "a" }), json!({ "target": "a" })),
+            (json!({ "input": "b" }), json!({ "input": "b" })),
+            // What the target only waits for is no input.
+            (
+                json!({ "needs": ["dir", "b"], "order_only": ["dir"], "input": "b" }),
+                json!({ "needs": ["dir", "b"], "order_only": ["dir"] }),
+            ),
+            (json!({ "needs": ["dir"], "order_only": ["dir"] }), json!({ "needs": ["dir"], "order_only": ["dir"] })),
+            // The first of the files a pattern names.
+            (
+                json!({
+                    "needs": [{ "each": "t/*.tsv", "as": "{each:path}" }],
+                    "input": { "each": "t/*.tsv", "first": true, "as": "{each:path}" }
+                }),
+                json!({ "needs": [{ "each": "t/*.tsv", "as": "{each:path}" }] }),
+            ),
+            (
+                json!({ "needs": [{ "each": "t/*.tsv", "as": ["a/{each:stem}", "b/{each:stem}"] }],
+                    "input": { "each": "t/*.tsv", "first": true, "as": "a/{each:stem}" } }),
+                json!({ "needs": [{ "each": "t/*.tsv", "as": ["a/{each:stem}", "b/{each:stem}"] }] }),
+            ),
+            // One that adds to the standard target has none.
+            (json!({ "needs": ["b"], "extends": true }), json!({ "needs": ["b"], "extends": true })),
+            (
+                json!({ "needs": ["b"], "input": "b", "branches": [{ "needs": ["c"], "input": "c" }, { "needs": ["d"] }] }),
+                json!({ "needs": ["b"], "branches": [{ "needs": ["c"] }, { "needs": ["d"], "input": null }] }),
+            ),
+            (
+                json!({ "steps": [{ "op": "rule", "needs": ["b"], "input": "b" }, { "op": "rule", "needs": ["c"] }] }),
+                json!({ "steps": [{ "op": "rule", "needs": ["b"] }, { "op": "rule", "needs": ["c"], "input": null }] }),
+            ),
+        ] {
+            assert_eq!(stated(of(plan)), of(file));
+        }
     }
 
     #[test]

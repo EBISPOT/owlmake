@@ -743,7 +743,10 @@ pub struct ArtefactSpec {
     pub stem_values: Vec<crate::plan::stem_values::StemValue>,
     /// The pipeline input: the file the first step reads. It is made first, and
     /// its age compared with the target's, where it is among `needs`; any other
-    /// is read as it stands, and is an error where it is not there.
+    /// is read as it stands, and is an error where it is not there. A file says it
+    /// where it is not the first of `needs` that is not one of `order_only`, and `null`
+    /// for a target that has none though it needs one ([`written`]). One that `extends`
+    /// the standard target has the standard one's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     /// Everything this target depends on. Execution builds a prerequisite only
@@ -1261,6 +1264,7 @@ pub struct BranchSpec {
     /// As the entry's own, for the texts of this branch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stem_values: Vec<crate::plan::stem_values::StemValue>,
+    /// As the entry's own, the first of the branch's `needs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -6750,13 +6754,16 @@ mod tests {
              id: x\n\
              version: 1a\n\
              targets:\n\
+             - {{target: a.owl, needs: [a.txt, b.txt]}}\n\
+             - {{target: a.tsv, input: b.txt, needs: [a.txt, b.txt]}}\n\
              - target: a.txt\n\
              \x20 steps:\n\
              \x20 - [{{op: copy-file, src: [b.txt], dst: c.txt}}]\n\
              \x20 - - {{op: copy-file, src: [c.txt], dst: d.txt}}\n\
              \x20   - {{op: touch, paths: [a.txt]}}\n\
              \x20 - [\"cut -f1 src/ontology/d.txt | sort > e.txt\"]\n\
-             \x20 - [{{op: shell, command: \"yq . e.txt > a.txt\", requires: [yq]}}]\n"
+             \x20 - [{{op: shell, command: \"yq . e.txt > a.txt\", requires: [yq]}}]\n\
+             - {{target: b.owl, needs: [a.txt], input: null}}\n"
         );
         std::fs::write(&path, &text).unwrap();
         let spec = load(&path).unwrap();
@@ -6764,17 +6771,22 @@ mod tests {
         let copy = |src: &str, dst: &str| serde_json::json!({ "op": "copy-file", "src": [src], "dst": dst });
         assert_eq!(
             held["targets"],
-            serde_json::json!([{ "target": "a.txt", "steps": [
-                copy("b.txt", "c.txt"),
-                { "op": "next-line" },
-                copy("c.txt", "d.txt"),
-                { "op": "touch", "paths": ["a.txt"] },
-                { "op": "next-line" },
-                // A command line is as a shell has it, whatever a word of it looks like.
-                { "op": "shell", "command": "cut -f1 src/ontology/d.txt | sort > e.txt" },
-                { "op": "next-line" },
-                { "op": "shell", "command": "yq . e.txt > a.txt", "requires": ["yq"] },
-            ] }])
+            serde_json::json!([
+                { "target": "a.owl", "input": "a.txt", "needs": ["a.txt", "b.txt"] },
+                { "target": "a.tsv", "input": "b.txt", "needs": ["a.txt", "b.txt"] },
+                { "target": "a.txt", "steps": [
+                    copy("b.txt", "c.txt"),
+                    { "op": "next-line" },
+                    copy("c.txt", "d.txt"),
+                    { "op": "touch", "paths": ["a.txt"] },
+                    { "op": "next-line" },
+                    // A command line is as a shell has it, whatever a word of it looks like.
+                    { "op": "shell", "command": "cut -f1 src/ontology/d.txt | sort > e.txt" },
+                    { "op": "next-line" },
+                    { "op": "shell", "command": "yq . e.txt > a.txt", "requires": ["yq"] },
+                ] },
+                { "target": "b.owl", "needs": ["a.txt"] },
+            ])
         );
         save(&spec, &path).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
@@ -7502,7 +7514,6 @@ imports:
         let text = std::fs::read_to_string(&path).unwrap();
         for want in [
             "target: build/tiny.owl",
-            "input: tiny-edit.owl",
             "needs: [tiny-edit.owl, components/c.owl]",
             "catalog_file: catalog-v001.xml",
             "[imports/x_terms.txt]",
@@ -8420,6 +8431,11 @@ mod format_floor_tests {
         // A step that is no more than a command line a shell runs is that line. An older
         // build takes a map there and refuses the file, so the floor stays.
         //
+        // A target's `input` is the first of its `needs` where the file does not say it.
+        // An older build reads such a target as one with no input and says nothing. As for
+        // `netrc`, the floor stays, and the release that ships it is the version to raise
+        // it to.
+        //
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone, and which file a module of the
         // unsatisfiable classes is written to. An older build takes a text there and
@@ -8650,7 +8666,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "61c9f984c9e6e36a";
+        const PLAN_SCHEMA_DIGEST: &str = "0416515ae7c57ff7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

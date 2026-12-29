@@ -551,6 +551,10 @@ Every path of the file is from the directory the build runs in (`src/ontology`),
 as the commands the file holds name it: a target is `imports/ro_import.owl` in
 `target`, in `needs` and in a step's command alike.
 
+The file a target's first step reads, its `input`, is the first of its `needs` that is
+not one of its `order_only`. The file says so of a target whose input is another file, and
+`input: null` of one that has none though it needs one.
+
 There is ONE kind of file. Anything else it states — a `version`, an
 `ontology_iri`, `default_targets`, the output conventions it emulates — overrides
 what the standard build derives, so a file states as little or as much as it
