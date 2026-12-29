@@ -1056,8 +1056,11 @@ impl Statements {
 
     /// Those of `bare`, axiom nodes that annotate a statement with nothing
     /// ([`order::Names::bare_blocks`]), whose statement another axiom node annotates. The
-    /// statement is that annotated axiom, and the node with no annotation says no more.
-    fn blocks_beside_annotated(&mut self, bare: &[(Term, (Term, Term, Result<Term, Lit>))]) -> Vec<Term> {
+    /// statement is that annotated axiom, and the node with no annotation says no more. An
+    /// annotation of the ontology is no axiom, and the ontology is given a copy of it for such
+    /// a node.
+    fn blocks_beside_annotated(&mut self, mut bare: Vec<(Term, (Term, Term, Result<Term, Lit>))>) -> Vec<Term> {
+        bare.retain(|(_, (s, p, o))| !self.order.is_ontology(*s) || self.order.describes_an_entity(*p, o.ok()));
         if bare.is_empty() {
             return Vec::new();
         }
@@ -1114,7 +1117,7 @@ impl Statements {
             })
             .map(|(s, _, _)| *s)
             .collect();
-        let beside_annotated = self.blocks_beside_annotated(&names.bare_blocks);
+        let beside_annotated = self.blocks_beside_annotated(std::mem::take(&mut names.bare_blocks));
         names.idle_blocks.extend(beside_annotated);
         // A strict reading has the reader report what nothing is read from.
         let in_the_way: FxHashSet<(Term, Term, Result<Term, Lit>)> = names

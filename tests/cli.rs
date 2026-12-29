@@ -20604,9 +20604,10 @@ fn babelon_is_given_its_own_subcommands() {
 #[test]
 fn a_node_with_no_annotation_is_no_axiom_beside_an_annotated_one() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bare-axiom-nodes");
-    let runs: [(&[&str], &str); 3] = [
+    let runs: [(&[&str], &str); 4] = [
         (&["convert", "-i", "nodes.ttl"], "nodes.ttl.ofn"),
         (&["convert", "-i", "nodes.owl"], "nodes.owl.ofn"),
+        (&["convert", "-i", "kinds.ttl"], "kinds.ttl.ofn"),
         (&["query", "-i", "edit.obo", "--update", "unflag.ru"], "unflagged.obo"),
     ];
     for (args, recorded) in runs {
