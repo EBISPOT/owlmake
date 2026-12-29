@@ -1273,3 +1273,19 @@ fn the_repository_holds_no_stray_file() {
         stray.join("\n  ")
     );
 }
+
+/// **A plan is planned on a copy.** The planner notes what it finds in the resolution of the
+/// configuration it plans, and other resolutions of the same configuration read some of that.
+/// A repository is planned on a copy of what was read of it, so that nothing one planning notes
+/// is there for the next. A copy of a cell behind an `Rc` is the same cell, so what the
+/// resolutions have in common is a `Shared`, whose copy is a cell of its own.
+#[test]
+fn a_copy_of_a_configuration_shares_no_cell_with_it() {
+    let text = std::fs::read_to_string(src_root().join("odk/makefile.rs")).unwrap();
+    let (_, model) = text.split_once("pub struct MakeModel {").expect("the model of a configuration");
+    let fields = model.split("\n}\n").next().unwrap();
+    let code = || fields.lines().filter(|line| !line.trim_start().starts_with("//"));
+    let offenders: Vec<&str> = code().filter(|line| line.contains("Rc<") || line.contains("Arc<") || line.contains('&')).collect();
+    assert!(code().any(|line| line.contains(": Shared<")), "no field of `MakeModel` is a `Shared`");
+    assert!(offenders.is_empty(), "a copy of a `MakeModel` shares these with it (use `Shared`):\n{}", offenders.join("\n"));
+}

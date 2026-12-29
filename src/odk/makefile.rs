@@ -25,6 +25,8 @@ pub(super) mod build_files;
 mod functions;
 pub(super) mod managed;
 mod own_defaults;
+mod shared;
+use shared::Shared;
 
 /// A variable a text of a configuration refers to ([`references`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,10 +243,11 @@ impl Rule {
     /// it in each prerequisite. A target the pattern does not fit is made by the
     /// recipe from nothing, and its whole name is what the recipe's `$*` gives. What a
     /// prerequisite with a `$` gives is read by a second expansion where `expands_again`.
-    fn for_each_target(self, pattern: &str, expands_again: bool) -> Vec<Rule> {
-        let rule = |target: &String| {
+    /// `does_not_fit` is told each target the pattern does not fit.
+    fn for_each_target(self, pattern: &str, expands_again: bool, does_not_fit: &mut dyn FnMut(&str)) -> Vec<Rule> {
+        let mut rule = |target: &String| {
             let Some(text) = match_pattern(pattern, target) else {
-                status!("make: target `{target}` does not fit the target pattern `{pattern}`");
+                does_not_fit(target);
                 return Rule {
                     targets: vec![target.clone()],
                     prereqs: vec![],
@@ -440,7 +443,7 @@ impl Drop for ReadingFor<'_> {
 
 /// One way a pattern rule makes a target whose own rules give it prerequisites
 /// and no recipe ([`MakeModel::join_pattern_rules`]).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Joined {
     /// The pattern rule, with the prerequisites the target's own rules give it
     /// after its own.
@@ -460,7 +463,7 @@ pub(super) struct Made {
     pub of: std::collections::BTreeSet<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct MakeModel {
     /// The variables, by name.
     pub vars: HashMap<String, Variable>,
@@ -512,12 +515,12 @@ pub struct MakeModel {
     tested: std::cell::RefCell<Vec<String>>,
     /// The texts the tests of recipes compare each of those with, in every resolution of
     /// the one configuration.
-    tested_with: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, crate::plan::Compared>>>,
+    tested_with: Shared<std::collections::BTreeMap<String, crate::plan::Compared>>,
     /// The variables whose value this resolution took as text: anywhere but as an
     /// operand of a conditional, or of a test in a recipe.
     taken: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The values each of them had, in every resolution of the one configuration.
-    held: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
+    held: Shared<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
     /// The variables an assignment inside a conditional on a switch gives a
     /// value, in either half, or an `undefine` there takes from it, each as
     /// [`read_in`] names one: the switch may give each another value, so the plan
@@ -573,6 +576,9 @@ pub struct MakeModel {
     /// The rules another one took the place of, each with the recipe and the conditionals
     /// it had: a build has it where a switch takes the later one away.
     pub(super) replaced: Vec<Rule>,
+    /// What there is to say of the lines read, in their order: that one gives a target another
+    /// recipe than a line above it did ([`MakeModel::noted`]).
+    noted: Vec<String>,
     /// The targets with a rule of their own that gives them prerequisites and no
     /// recipe, and pattern rules that give one: the ways each is made, in the
     /// order they are tried ([`MakeModel::join_pattern_rules`]).
@@ -660,7 +666,7 @@ pub struct MakeModel {
     asked: std::cell::RefCell<Option<std::collections::BTreeSet<String>>>,
     /// What holding the pattern targets stated so far to their rules found. Shared by
     /// every resolution of the one configuration.
-    pub(super) holdings: std::rc::Rc<std::cell::RefCell<Vec<Holding>>>,
+    pub(super) holdings: Shared<Vec<Holding>>,
     /// How many times a pattern has been read so far: each reading is told
     /// from the others by its number ([`crate::plan::listing`]).
     readings: std::cell::Cell<usize>,
@@ -693,7 +699,7 @@ pub struct MakeModel {
     /// The variables a recipe line assigns (`$(eval NAME := …)`), and those a
     /// recipe reads that none of its lines has assigned, each with the targets
     /// whose recipes do. Shared by every resolution of the one configuration.
-    by_recipes: std::rc::Rc<std::cell::RefCell<ByRecipes>>,
+    by_recipes: Shared<ByRecipes>,
     /// The variables by which one recipe has to do with another, as every recipe
     /// is read under them ([`MakeModel::handed_over`]). None, where that is still
     /// to be told.
@@ -742,7 +748,7 @@ pub struct MakeModel {
     /// The release version and the day, where the value of either decides part of the plan's
     /// shape in more than what a conditional comparing it with a text comes to: a name made
     /// of it, or `ifeq (v$(VERSION),v1)`. Shared by the resolutions of one configuration.
-    inputs_held: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    inputs_held: Shared<std::collections::BTreeSet<String>>,
     /// The variables the configuration assigns that only its recipes read,
     /// where a step can be handed a run's value ([`Under::recipe_only`]):
     /// each is a parameter of the build that only a command line gives
@@ -877,17 +883,17 @@ pub struct MakeModel {
     /// ([`MakeModel::parameters`]). Shared by every resolution of the one
     /// configuration, so a parameter only a branch another switch value
     /// selects reads is one of the build's.
-    pub(super) params: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, crate::plan::Parameter>>>,
+    pub(super) params: Shared<std::collections::BTreeMap<String, crate::plan::Parameter>>,
     /// The variables the configuration assigns whose value a reading of it
     /// took ([`MakeModel::assigned`]). Shared by every resolution of the one
     /// configuration, as the parameters are: one only a branch another switch
     /// value selects reads is read by the build.
-    reads: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    reads: Shared<std::collections::BTreeSet<String>>,
     /// The variables whose value holds a blank that a value ends with
     /// (`SRC = a.owl # the edit file`), its own or that of one it is made of, and that a
     /// step reads where it may show ([`MakeModel::as_words`]). Shared by every resolution
     /// of the one configuration, as the parameters are.
-    pub(super) ending_blanks: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    pub(super) ending_blanks: Shared<std::collections::BTreeSet<String>>,
     /// The variables whose value ends with a blank that a reference to nothing leaves there
     /// (`W = a $(EMPTY)`), and that a step reads where it may show.
     left_with_a_blank: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -914,6 +920,10 @@ pub struct MakeModel {
     /// Whether what is being expanded comes to stand where words are read apart, outside
     /// quotes and with a blank after it: one more blank shows nowhere there.
     as_words: std::cell::Cell<bool>,
+    /// Whether it is a list that a function takes word by word, which gives no blank between
+    /// them on: one that ends a value standing [`as_words`](Self::as_words) there is none of
+    /// what the function makes.
+    in_a_list: std::cell::Cell<bool>,
     /// Whether the build makes something with an engine of owlmake's own
     /// ([`Under::engines`]).
     engines: bool,
@@ -941,21 +951,21 @@ pub struct MakeModel {
     /// in. Shared by every resolution of the one configuration, as the
     /// parameters are, since a conditional inside a branch only another case
     /// selects is read only there.
-    pub(super) tests: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, Compared>>>,
+    pub(super) tests: Shared<std::collections::BTreeMap<String, Compared>>,
     /// What each parameter read so far is where a run names no value: the text the first
     /// reading of it gave. A reading that gives another, or none a plan can state, is of
     /// a default the configuration makes. Shared by every resolution of the one
     /// configuration from its first line on ([`Under::first`]).
-    defaults: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, String>>>,
+    defaults: Shared<std::collections::BTreeMap<String, String>>,
     /// The parameters whose default the configuration makes of something else
     /// ([`crate::plan::Parameter::computed`]). Shared as `tests` is.
-    computed: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    computed: Shared<std::collections::BTreeSet<String>>,
     /// The variables the configuration gives a value of its own that no plan tells a run
     /// that names them by ([`MakeModel::leave_to_the_configuration`]). Shared as `tests` is.
-    untold: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    untold: Shared<std::collections::BTreeSet<String>>,
     /// The variables a run's command line replaces where the environment does not
     /// ([`MakeModel::replaced_by_command_line`]).
-    replaced_by_command_line: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    replaced_by_command_line: Shared<std::collections::BTreeSet<String>>,
     /// The case this resolution takes each parameter named here to be of. A
     /// conditional that tests the parameter answers as that case does; one
     /// not named answers as its default does. Everywhere else the parameter
@@ -965,7 +975,7 @@ pub struct MakeModel {
 
 /// A pattern target as one resolution of a configuration states it, and what it is held
 /// to: the rule it is of, and the names that are read by the rule and made from the target.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct HeldTarget {
     pub rule: Rule,
     pub names: Vec<String>,
@@ -974,7 +984,7 @@ pub(super) struct HeldTarget {
 }
 
 /// What holding a pattern target to its rule found ([`MakeModel::held_once`]).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Holding {
     of: HeldTarget,
     /// The variables the names were read with, each as it stood.
@@ -985,7 +995,7 @@ pub(super) struct Holding {
 
 /// All that a resolution of the configuration has to say of one variable where a rule
 /// is read.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Standing {
     value: Option<Variable>,
     replaced_default: Option<Variable>,
@@ -1007,7 +1017,7 @@ pub(super) struct ReadingARecipe<'a> {
 }
 
 /// What a recipe being read has to do with the variables that pass between recipes.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Taking {
     variables: crate::plan::RecipeVariables,
     /// Those it reads after it has assigned them, each with the value its steps hold,
@@ -1045,6 +1055,22 @@ impl ReadingARecipe<'_> {
         let taking = make.taking.replace(self.before);
         (crate::plan::RecipeVariables { gives, overrides, ..taking.variables }, taking.its_own)
     }
+}
+
+/// What there is to say of a line that gives `target` another recipe than a line above it did.
+fn gives_another_recipe(target: &str) -> String {
+    format!("make: warning: overriding recipe for target `{}`", crate::plan::listing::shown(target))
+}
+
+/// Whether a run that only says what it would do (`-n`) carries out the recipe line that is
+/// written `line` and `expanded`, to have the makes it starts say what they would do: one
+/// that names a make by `$(MAKE)` itself, and one that opens with a `+`.
+fn is_run_in_a_dry_run(line: &str, expanded: &str) -> bool {
+    let opens_with_a_plus = |line: &str| {
+        let command = line.trim_start_matches([' ', '\t', '@', '+', '-']);
+        line[..line.len() - command.len()].contains('+')
+    };
+    line.contains("$(MAKE)") || line.contains("${MAKE}") || opens_with_a_plus(line) || opens_with_a_plus(expanded)
 }
 
 /// The variables recipes have to do with, by name, each with the targets whose
@@ -1581,10 +1607,10 @@ impl MakeModel {
         }
         m.without_blanks = under.without_blanks.cloned().unwrap_or_default();
         if let Some(first) = under.first {
-            m.ending_blanks = first.ending_blanks.clone();
-            (m.defaults, m.computed, m.untold) = (first.defaults.clone(), first.computed.clone(), first.untold.clone());
-            m.holdings = first.holdings.clone();
-            m.replaced_by_command_line = first.replaced_by_command_line.clone();
+            m.ending_blanks = first.ending_blanks.share();
+            (m.defaults, m.computed, m.untold) = (first.defaults.share(), first.computed.share(), first.untold.share());
+            m.holdings = first.holdings.share();
+            m.replaced_by_command_line = first.replaced_by_command_line.share();
         }
         // A value a resolution asks for has to WIN over the file's own
         // `PAT = true`, which is an ordinary assignment and would otherwise
@@ -1651,6 +1677,12 @@ impl MakeModel {
         m.read_apart = Some(own.to_string());
         m.overlay_file(path)?;
         Ok(m)
+    }
+
+    /// What there is to say of the lines of the configuration, once for each of them that
+    /// says it. Every resolution comes to it; the one a repository is loaded with says it.
+    pub(super) fn noted(&self) -> &[String] {
+        &self.noted
     }
 
     pub fn overlay_file(&mut self, path: &Path) -> Result<()> {
@@ -2059,7 +2091,13 @@ impl MakeModel {
                 };
                 self.take_for_its_own(&rule);
                 match pattern {
-                    Some(pattern) => rule.for_each_target(&pattern, self.expands_again).into_iter().for_each(|rule| self.add_rule(rule)),
+                    Some(pattern) => {
+                        let mut does_not_fit = |target: &str| {
+                            self.noted.push(format!("make: target `{target}` does not fit the target pattern `{pattern}`"));
+                        };
+                        let rules = rule.for_each_target(&pattern, self.expands_again, &mut does_not_fit);
+                        rules.into_iter().for_each(|rule| self.add_rule(rule));
+                    }
                     None => self.add_rule(rule),
                 }
             }
@@ -2314,9 +2352,7 @@ impl MakeModel {
                             // Makefile; only a real target's recipe being
                             // replaced is worth reporting.
                             if !old.recipe.is_empty() && !declares_about_targets(t) {
-                                status!(
-                                    "make: warning: overriding recipe for target `{t}`"
-                                );
+                                self.noted.push(gives_another_recipe(t));
                             }
                             old.recipe = rule.recipe.clone();
                         }
@@ -3516,7 +3552,7 @@ impl MakeModel {
             }
         }
         let value = read(&var.value);
-        if !value.trim().is_empty() {
+        if !value.trim().is_empty() && !(self.in_a_list.get() && self.as_words.get()) {
             self.blanks_read.set(self.blanks_read.get() + 1);
         }
         value
@@ -4835,6 +4871,14 @@ impl MakeModel {
         made
     }
 
+    /// The words `list` comes to, for a function that takes each by itself.
+    fn read_a_list(&self, list: &str, autos: &Autos, depth: usize) -> String {
+        let before = self.in_a_list.replace(true);
+        let read = self.read_as(true, || self.expand_inner(list, autos, depth));
+        self.in_a_list.set(before);
+        read
+    }
+
     /// What a reading of the parameter `name` gives, which the configuration makes
     /// `value` where a run names none: the reference to it. A default that is itself left
     /// to the run, or computed by a command, is no value a plan can state as one, and nor
@@ -5383,7 +5427,7 @@ impl MakeModel {
             let a = arguments(name, args, open);
             if a.len() == 3 {
                 let var = self.read_as(false, || self.expand_inner(a[0], autos, depth + 1)).trim().to_string();
-                let list = self.read_as(true, || self.expand_inner(a[1], autos, depth + 1));
+                let list = self.read_a_list(a[1], autos, depth + 1);
                 // The list is walked word by word, so a command it holds is
                 // answered now.
                 let given = [list];
@@ -5501,8 +5545,10 @@ impl MakeModel {
             return String::new();
         }
         let expand = |(n, a): (usize, &&str)| {
-            let is_a_list = n + 1 == given.len() && reads_words(name);
-            self.read_as(is_a_list, || self.expand_inner(a, autos, depth + 1))
+            match n + 1 == given.len() && reads_words(name) {
+                true => self.read_a_list(a, autos, depth + 1),
+                false => self.read_as(false, || self.expand_inner(a, autos, depth + 1)),
+            }
         };
         let expanded: Vec<String> = given.iter().enumerate().map(expand).collect();
         self.given_text(name, args, &expanded, autos)
@@ -8461,9 +8507,13 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
         ontology: &dyn Fn(&str) -> bool,
     ) -> (Parked, Vec<Step>) {
-        let line = self.marked_as_ignored(self.expand_with(line, autos), autos.target().unwrap_or(target));
-        let held = self.word_parameters_fixed(&line, target, read, ontology);
-        self.park_line(&held, target, read)
+        let expanded = self.marked_as_ignored(self.expand_with(line, autos), autos.target().unwrap_or(target));
+        let held = self.word_parameters_fixed(&expanded, target, read, ontology);
+        let (parked, mut steps) = self.park_line(&held, target, read);
+        if !is_run_in_a_dry_run(line, &expanded) {
+            steps.iter_mut().for_each(Step::not_started_in_a_dry_run);
+        }
+        (parked, steps)
     }
 
     /// The recipe line `line` of `target` with the mark of a line a recipe goes on
@@ -10726,21 +10776,32 @@ impl MakeModel {
                 }
             }
         }
-        self.params = first.params.clone();
-        self.tests = first.tests.clone();
+        self.params = first.params.share();
+        self.tests = first.tests.share();
         first.inputs_held.borrow_mut().extend(self.inputs_held.borrow().iter().cloned());
-        self.inputs_held = first.inputs_held.clone();
+        self.inputs_held = first.inputs_held.share();
         // A variable only this resolution read is read by the build.
         first.reads.borrow_mut().extend(self.reads.borrow().iter().cloned());
-        self.reads = first.reads.clone();
+        self.reads = first.reads.share();
         for (name, values) in self.held.borrow().iter() {
             first.held.borrow_mut().entry(name.clone()).or_default().extend(values.iter().cloned());
         }
-        self.held = first.held.clone();
+        self.held = first.held.share();
         for (name, compared) in self.tested_with.borrow().iter() {
             first.tested_with.borrow_mut().entry(name.clone()).or_default().extend(compared);
         }
-        self.tested_with = first.tested_with.clone();
+        self.tested_with = first.tested_with.share();
+    }
+
+    /// Have the cells that another resolution is given from its first line on
+    /// ([`Under::first`]) hold what they did when `before`, a copy of this one, was made.
+    pub(super) fn note_again_as(&self, before: &MakeModel) {
+        self.ending_blanks.replace(before.ending_blanks.borrow().clone());
+        self.defaults.replace(before.defaults.borrow().clone());
+        self.computed.replace(before.computed.borrow().clone());
+        self.untold.replace(before.untold.borrow().clone());
+        self.holdings.replace(before.holdings.borrow().clone());
+        self.replaced_by_command_line.replace(before.replaced_by_command_line.borrow().clone());
     }
 
     /// Hold what the recipes of `first`, another resolution of the same configuration,
@@ -10748,7 +10809,7 @@ impl MakeModel {
     /// pass between recipes there: which recipe a run runs before another is for the
     /// run to say.
     pub(super) fn share_recipe_variables(&mut self, first: &MakeModel) {
-        self.by_recipes = first.by_recipes.clone();
+        self.by_recipes = first.by_recipes.share();
         self.handed = first.handed.clone();
     }
 
