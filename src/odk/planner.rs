@@ -529,6 +529,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             }
         }
         for name in deciding {
+            // One that is read under the other value of a switch alone is none of what this
+            // resolution reads.
+            if !plan.parameters.contains_key(&name) && !make.assigns(&name) {
+                let default = make.default_of(&name);
+                plan.parameters.insert(name.clone(), crate::plan::Parameter { default, ..Default::default() });
+            }
             if make.computed(&name) {
                 plan.parameters.entry(name.clone()).or_default().computed = true;
             }
