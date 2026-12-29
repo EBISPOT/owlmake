@@ -136,14 +136,13 @@ impl CommonArgs {
     /// imports contribute, or it silently reasons/serialises over an incomplete set.
     ///
     /// Resolution order: an explicit `--catalog`, else an auto-detected sibling
-    /// `catalog-v001.xml` (the layout curators and Protégé maintain), else a local
-    /// sibling file, else fetching the import IRI over the network. An import none
-    /// of these resolves fails the command (see [`for_each_import`]). `input` is the
-    /// main document's path, used to resolve catalog-relative and default-local
-    /// paths.
+    /// `catalog-v001.xml` (the layout curators and Protégé maintain), else fetching
+    /// the import IRI over the network. An import none of these resolves fails the
+    /// command (see [`for_each_import`]). `input` is the main document's path, which
+    /// the catalog is looked for beside.
     pub fn apply_catalog(&self, model: &mut Model, input: Option<&Path>) -> Result<()> {
         if let Some(catalog) = self.catalog.as_deref() {
-            return merge_import_closure(model, catalog, input);
+            return merge_import_closure(model, catalog);
         }
         // No explicit `--catalog`: still follow `owl:imports`. Skip the work
         // entirely when the document declares none.
@@ -375,9 +374,9 @@ pub(crate) fn take_or_load_documents(
         }
     };
     let from = root.imports_from.clone().unwrap_or_default();
-    let (map, base) = import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
+    let map = import_catalog(from.catalog.as_deref(), from.input.as_deref())?;
     let mut read = Vec::new();
-    for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, mut doc, _| {
+    for_each_import(imports_of(&root), &command_import_rule(&map), |source, mut doc, _| {
         root.imports_changed.give(&source, &mut doc);
         read.push((source, doc));
         Ok(())
@@ -436,7 +435,7 @@ pub(crate) fn read_imports(
         }
     }
     match catalog {
-        Some(catalog) => merge_import_closure(&mut imports, catalog, input)?,
+        Some(catalog) => merge_import_closure(&mut imports, catalog)?,
         None => common.apply_catalog(&mut imports, input)?,
     }
     model.imports_closure = imports.imports_closure.clone();
@@ -762,20 +761,10 @@ pub(crate) fn take_imports_back(model: &mut Model) -> bool {
 /// whole closure ([`Model::closure_lent`]). `input` is
 /// the document's own path (for default-local resolution). Shared by the global
 /// `--catalog` ([`CommonArgs::apply_catalog`]) and `diff --left/right-catalog`.
-pub(crate) fn merge_import_closure(
-    model: &mut Model,
-    catalog: &Path,
-    input: Option<&Path>,
-) -> Result<()> {
+pub(crate) fn merge_import_closure(model: &mut Model, catalog: &Path) -> Result<()> {
     let map =
         parse_catalog(catalog).with_context(|| format!("reading catalog {}", catalog.display()))?;
-    let base = catalog
-        .parent()
-        .map(Path::to_path_buf)
-        .or_else(|| input.and_then(|p| p.parent().map(Path::to_path_buf)))
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
-
-    let rule = command_import_rule(&map, &base);
+    let rule = command_import_rule(&map);
     resolve_import_closure(model, &rule)
 }
 
@@ -817,17 +806,12 @@ pub(crate) fn resolve_import_closure(model: &mut Model, resolve: &ImportRule) ->
 pub(crate) type ImportRule<'a> = dyn Fn(&str) -> Result<Option<std::path::PathBuf>> + 'a;
 
 /// A command's rule for an import: through `map`, else the file a `file:` IRI
-/// names, else a document of its name beside the importer under `base`, else the
-/// IRI over the network.
-pub(crate) fn command_import_rule<'a>(
-    map: &'a std::collections::BTreeMap<String, std::path::PathBuf>,
-    base: &'a Path,
-) -> impl Fn(&str) -> Result<Option<std::path::PathBuf>> + 'a {
-    move |iri| {
-        Ok(catalog_resolve(map, iri)
-            .or_else(|| io::file_iri_path(iri))
-            .or_else(|| default_local(iri, base)))
-    }
+/// names, else the IRI over the network. A document of its name beside the importer
+/// is not asked: the import is what its IRI gives, and that may be another version.
+pub(crate) fn command_import_rule(
+    map: &std::collections::BTreeMap<String, std::path::PathBuf>,
+) -> impl Fn(&str) -> Result<Option<std::path::PathBuf>> + '_ {
+    move |iri| Ok(catalog_resolve(map, iri).or_else(|| io::file_iri_path(iri)))
 }
 
 /// Read each ontology of an imports closure, starting from the imports `iris`
@@ -894,10 +878,8 @@ pub(crate) fn for_each_import(
                     .map(|m| (m, format!("<{iri}> (network)")))
                     .with_context(|| {
                         format!(
-                            "unresolved import <{iri}>: no catalog entry, no local \
-                             document beside the importing file, and it could not be \
-                             fetched — map it in a catalog (--catalog) or place the \
-                             document next to its importer"
+                            "unresolved import <{iri}>: no catalog entry, and it could not \
+                             be fetched — map it in a catalog (--catalog)"
                         )
                     })?
             }
@@ -1224,8 +1206,7 @@ pub(crate) fn closure_doc_labels(model: &Model) -> std::collections::HashMap<Str
 ///
 /// Resolution order is the same wherever imports are followed: an explicit
 /// `--catalog` (handled by the caller), else the sibling `catalog-v001.xml` that
-/// curators and Protégé maintain, else a local sibling document, else the import
-/// IRI over the network. The auto-detected catalog lives HERE rather than in one
+/// curators and Protégé maintain, else the import IRI over the network. The auto-detected catalog lives HERE rather than in one
 /// caller, because a repo's catalog is how its imports resolve at all — a command
 /// that skipped it would report every import in a normally-laid-out repo as
 /// unresolvable.
@@ -1234,34 +1215,26 @@ pub(crate) fn resolve_imports_auto(
     catalog: Option<&Path>,
     input: Option<&Path>,
 ) -> Result<()> {
-    let (map, base) = import_resolution(catalog, input)?;
-    let rule = command_import_rule(&map, &base);
+    let map = import_catalog(catalog, input)?;
+    let rule = command_import_rule(&map);
     resolve_import_closure(model, &rule)
 }
 
-/// The catalog mapping and the base directory a document's imports resolve
-/// against: the `catalog` named, else the `catalog-v001.xml` beside the
-/// document at `input`, and the directory of whichever catalog that is, else
-/// of the document.
-pub(crate) fn import_resolution(
+/// What a document's imports are found through: the `catalog` named, else the
+/// `catalog-v001.xml` beside the document at `input`, else none.
+pub(crate) fn import_catalog(
     catalog: Option<&Path>,
     input: Option<&Path>,
-) -> Result<(std::collections::BTreeMap<String, std::path::PathBuf>, std::path::PathBuf)> {
+) -> Result<std::collections::BTreeMap<String, std::path::PathBuf>> {
     let auto = input
         .and_then(Path::parent)
         .map(|dir| dir.join("catalog-v001.xml"))
         .filter(|c| c.exists());
     let catalog = catalog.or(auto.as_deref());
-    let map = match catalog {
-        Some(c) => parse_catalog(c)
-            .with_context(|| format!("reading catalog {}", c.display()))?,
-        None => std::collections::BTreeMap::new(),
-    };
-    let base = catalog
-        .and_then(|c| c.parent().map(Path::to_path_buf))
-        .or_else(|| input.and_then(|p| p.parent().map(Path::to_path_buf)))
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
-    Ok((map, base))
+    match catalog {
+        Some(c) => parse_catalog(c).with_context(|| format!("reading catalog {}", c.display())),
+        None => Ok(std::collections::BTreeMap::new()),
+    }
 }
 
 /// Read a document with `load`, its imports to be read after it through
@@ -1274,10 +1247,8 @@ pub(crate) fn load_before_imports(
     input: Option<&Path>,
     load: impl FnOnce() -> Result<Model>,
 ) -> Result<Model> {
-    match import_resolution(catalog, input) {
-        Ok((catalog, folder)) => {
-            io::imports::through(io::imports::Places { catalog, folder: Some(folder), web: true }, load)
-        }
+    match import_catalog(catalog, input) {
+        Ok(catalog) => io::imports::through(io::imports::Places { catalog, web: true }, load),
         Err(_) => load(),
     }
 }
@@ -1437,17 +1408,6 @@ pub(crate) fn catalog_resolve(
         })
         .max_by_key(|(n, _)| *n)
         .map(|(_, p)| std::path::PathBuf::from(p))
-}
-
-/// Fallback for an import with no catalog entry: a sibling file named after the
-/// IRI's last path/fragment segment, if it exists next to the catalog/input.
-pub(crate) fn default_local(iri: &str, dir: &Path) -> Option<std::path::PathBuf> {
-    let name = iri.rsplit(['/', '#']).next()?;
-    if name.is_empty() {
-        return None;
-    }
-    let cand = dir.join(name);
-    cand.exists().then_some(cand)
 }
 
 /// Read the value of an XML attribute `key="..."` from a tag fragment.

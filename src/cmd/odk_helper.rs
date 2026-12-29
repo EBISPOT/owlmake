@@ -275,10 +275,9 @@ impl Download {
                 gunzip(&mut std::io::BufReader::with_capacity(1 << 16, sent.read().map_err(unheld)?), &mut document)?
             }
             Compression::Bzip2 => {
-                let mut whole = Vec::new();
-                sent.copy_to(&mut whole).map_err(unheld)?;
-                let read = crate::util::bunzip2::bunzip2(&whole).context("reading the bzip2 file it answers with");
-                document.write_all(&read.map_err(Failed::Altogether)?).map_err(unheld)?;
+                let file = std::io::BufReader::with_capacity(1 << 16, sent.read().map_err(unheld)?);
+                let read = crate::util::bunzip2::bunzip2(file, &mut document);
+                read.context("reading the bzip2 file it answers with").map_err(Failed::Altogether)?
             }
         }
         let hashed = document.read().map_err(unheld)?;

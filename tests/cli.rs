@@ -4775,6 +4775,20 @@ fn rdfxml_is_written_with_the_prefixes_of_its_source() {
     assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
 }
 
+/// RDF/XML may call `owl:Ontology` plain `Ontology` and `rdf:RDF` by another prefix, and is
+/// not OWL/XML for that. Each of these is written back as it is, as ROBOT 1.9.11 does.
+#[test]
+fn rdfxml_that_names_rdf_by_another_prefix_is_read_as_rdfxml() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/source-prefixes");
+    for source in ["own-names-no-iri.out.owl", "own-names.out.owl"] {
+        let out = tmp(&format!("read-back.{source}"));
+        let run = bin().args(["convert", "-i"]).arg(fixture.join(source)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{source}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), std::fs::read_to_string(fixture.join(source)).unwrap());
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// What an ontology says of `owl:Thing` is in the graph a query reads, whether the
 /// document declares the class or not, and so is in what an update writes. The rows and
 /// the lines are ROBOT's.
@@ -6559,6 +6573,63 @@ fn the_import_of_a_fetched_document_has_the_base_of_its_own_file() {
         ]
     );
     let _ = std::fs::remove_file(&out);
+}
+
+/// An import no catalog maps is what its IRI gives, whatever a file of the same name beside
+/// the ontology holds, as ROBOT 1.9.11 has it.
+#[test]
+fn an_import_with_no_catalog_entry_is_fetched_though_a_file_has_its_name() {
+    use std::io::{BufRead as _, Write as _};
+    let dir = tmp("import-beside");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let import = format!("http://127.0.0.1:{}/module.ofn", listener.local_addr().unwrap().port());
+    let labelled = |label: &str| {
+        format!(
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<{import}>\n\
+             Declaration(Class(<http://x.org/B>))\nAnnotationAssertion(rdfs:label <http://x.org/B> \"{label}\"))\n"
+        )
+    };
+    std::fs::write(dir.join("module.ofn"), labelled("beside")).unwrap();
+    std::fs::write(
+        dir.join("edit.ofn"),
+        format!("Ontology(<http://x.org/edit>\nImport(<{import}>)\nDeclaration(Class(<http://x.org/A>)))\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("labels.rq"),
+        "SELECT ?l { ?c <http://www.w3.org/2000/01/rdf-schema#label> ?l }",
+    )
+    .unwrap();
+    let body = labelled("published");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && !line.trim().is_empty() {
+                line.clear();
+            }
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let labels = |chain: &str| {
+        let mut args: Vec<&str> = chain.split(' ').collect();
+        args.extend(["--query", "labels.rq", "labels.csv"]);
+        let run = bin().args(args).current_dir(&dir).output().unwrap();
+        assert!(run.status.success(), "{chain}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(dir.join("labels.csv")).unwrap();
+        written.lines().map(String::from).collect::<Vec<_>>()
+    };
+    for chain in ["merge -i edit.ofn query", "query -i edit.ofn --use-graphs true"] {
+        assert_eq!(labels(chain), ["l", "published"], "{chain}");
+    }
+    let catalog = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+                   <uri name=\"IMPORT\" uri=\"module.ofn\"/>\n</catalog>\n";
+    std::fs::write(dir.join("catalog-v001.xml"), catalog.replace("IMPORT", &import)).unwrap();
+    assert_eq!(labels("merge -i edit.ofn query"), ["l", "beside"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A bare name in an OBO document is one property: the one a `[Typedef]`'s
@@ -11276,6 +11347,104 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     }
     let kept = ["--include-indirect", "true", "--remove-redundant-subclass-axioms", "false"];
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
+}
+
+/// `explain --axiom` explains that two classes are equivalent or disjoint, and what holds
+/// of class expressions, as ROBOT 1.9.11 does with each reasoner that `axioms.tsv` lists
+/// for the axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence,
+/// and one the ontology does not entail has no explanation.
+#[test]
+fn an_axiom_about_two_classes_or_class_expressions_is_explained() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/explained-axioms");
+    let axioms = std::fs::read_to_string(fixtures.join("axioms.tsv")).unwrap();
+    let explained = |axiom: &str, reasoner: &str, out: &std::path::Path| {
+        bin()
+            .args(["explain", "--reasoner", reasoner, "--axiom", axiom, "--input"])
+            .arg(fixtures.join("terms.ofn"))
+            .arg("--explanation")
+            .arg(out)
+            .output()
+            .unwrap()
+    };
+    for line in axioms.lines() {
+        let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+        for reasoner in reasoners.split(' ') {
+            let file = format!("{name}.{reasoner}.md");
+            let out = tmp(&format!("explained-{file}"));
+            let run = explained(axiom, reasoner, &out);
+            assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+            let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{file}: {axiom}");
+        }
+    }
+    // An axiom about properties is refused by its kind, and one that names one class twice
+    // by its text.
+    for (axiom, said) in [
+        ("part Domain: cell", "only an axiom between two classes is explained"),
+        ("cell EquivalentTo cell", "cell EquivalentTo cell names one class"),
+    ] {
+        let run = explained(axiom, "hermit", &tmp("explained-refused.md"));
+        assert!(!run.status.success(), "{axiom}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(said), "{axiom}: {stderr}");
+    }
+}
+
+/// A union has the classes above it that every member of it is below, a member that is an
+/// expression among them, and none of its own where no member has any. ROBOT 1.9.11 wrote
+/// `whelk-unions/above.robot.ofn`, and refused `without-members.ofn` for the class
+/// `without-members.robot.txt` names (`scripts/gen_whelk_unions_fixture.sh`).
+#[test]
+fn whelk_follows_the_expressions_among_the_members_of_a_union() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/whelk-unions");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let out = tmp("whelk-unions.ofn");
+    let reason = |input: &str| {
+        let mut reason = bin();
+        reason.args(["reason", "--reasoner", "whelk", "--input"]).arg(fixtures.join(input)).arg("--output").arg(&out);
+        reason.output().unwrap()
+    };
+    let run = reason("above.ofn");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded("above.robot.ofn"));
+    let run = reason("without-members.ofn");
+    assert!(!run.status.success());
+    let said = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+    let named: Vec<&str> = said.lines().filter_map(|l| l.split(" unsatisfiable: ").nth(1)).map(str::trim).collect();
+    assert_eq!(named.join("\n"), recorded("without-members.robot.txt").trim_end());
+}
+
+/// Of classes that are equivalent, whelk names the one it came to first: with four or
+/// fewer superclasses the one a class is stated to be below, or `owl:Thing` where an
+/// axiom names it, and with more the first in the order of its hash trie, `owl:Thing` or
+/// not. Of a class's few subclasses it is the first of the concepts it goes through.
+/// ROBOT 1.9.11 wrote `whelk-small-sets/robot`
+/// (`scripts/gen_whelk_small_sets_fixture.sh`).
+#[test]
+fn whelk_names_the_class_of_a_clique_that_it_came_to_first() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/whelk-small-sets");
+    let written = |command: &[&str], input: &str| {
+        let out = tmp(&format!("whelk-small-sets-{input}"));
+        let run = bin()
+            .args(command)
+            .args(["--reasoner", "whelk", "--input"])
+            .arg(fixtures.join(input))
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{command:?} {input}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let robot = |name: &str| std::fs::read_to_string(fixtures.join("robot").join(name)).unwrap();
+    for name in ["cliques", "thing", "thing-among-many"] {
+        let input = format!("{name}.ofn");
+        assert_eq!(written(&["reason"], &input), robot(&input), "{name}");
+        let indirect = written(&["reason", "--include-indirect", "true"], &input);
+        assert_eq!(indirect, robot(&format!("{name}.indirect.ofn")), "{name} --include-indirect");
+    }
+    let reduced = written(&["reduce", "--named-classes-only", "true"], "subclasses.ofn");
+    assert_eq!(reduced, robot("subclasses.ofn"), "subclasses");
 }
 
 /// Under whelk a class's direct superclass is the member of an equivalence clique
