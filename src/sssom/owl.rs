@@ -375,11 +375,11 @@ fn treat_xrefs_predicates(model: &Model) -> BTreeMap<String, String> {
 }
 
 /// Map IRI → first `rdfs:label`, and the set of entities carrying `owl:deprecated true`,
-/// as `axioms` say. A label in no language is an entity's label before one in any.
+/// as `axioms` say.
 pub(super) fn labels_and_obsoletes<'a>(
     axioms: impl Iterator<Item = &'a AnnotatedComponent<Str>>,
 ) -> (HashMap<String, String>, HashSet<String>) {
-    let (mut labels, mut in_a_language) = (HashMap::new(), HashMap::new());
+    let mut labels = HashMap::new();
     let mut obsolete = HashSet::new();
     for ac in axioms {
         let Component::AnnotationAssertion(aa) = &ac.component else { continue };
@@ -387,18 +387,11 @@ pub(super) fn labels_and_obsoletes<'a>(
         let prop = aa.ann.ap.0.as_ref();
         if prop == RDFS_LABEL {
             if let AnnotationValue::Literal(l) = &aa.ann.av {
-                let of = match l {
-                    Literal::Language { .. } => &mut in_a_language,
-                    _ => &mut labels,
-                };
-                of.entry(s.as_ref().to_string()).or_insert_with(|| lit_text(l));
+                labels.entry(s.as_ref().to_string()).or_insert_with(|| lit_text(l));
             }
         } else if prop == OWL_DEPRECATED && crate::model::asserts_deprecated(&aa.ann.av) {
             obsolete.insert(s.as_ref().to_string());
         }
-    }
-    for (entity, label) in in_a_language {
-        labels.entry(entity).or_insert(label);
     }
     (labels, obsolete)
 }

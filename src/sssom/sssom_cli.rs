@@ -7,6 +7,7 @@
 //! no set is given. The rules are those of a ruleset ([`owl::transform`]).
 
 use anyhow::{bail, Context, Result};
+use horned_owl::model::{AnnotatedComponent, AnnotationValue, Component, Literal};
 
 use crate::sssom::io::HEADER_ORDER;
 use crate::sssom::prefixes::{Extended, PrefixMap};
@@ -93,7 +94,15 @@ fn apply_ontology_update(set: &mut MappingSet, u: &OntologyUpdate) -> Result<()>
     crate::cmd::resolve_imports_auto(&mut model, None, Some(path))
         .with_context(|| format!("resolving imports of {}", u.path))?;
     let present = crate::sig::entity_signature(&model);
-    let (labels, obsolete) = owl::labels_and_obsoletes(model.ont.iter());
+    // An entity's label is the one in no language, where it has one.
+    let in_a_language = |ac: &AnnotatedComponent<_>| match &ac.component {
+        Component::AnnotationAssertion(said) => {
+            matches!(said.ann.av, AnnotationValue::Literal(Literal::Language { .. }))
+        }
+        _ => false,
+    };
+    let (mut labels, obsolete) = owl::labels_and_obsoletes(model.ont.iter());
+    labels.extend(owl::labels_and_obsoletes(model.ont.iter().filter(|ac| !in_a_language(ac))).0);
     let ontology = owl::ontology_iri(&model).filter(|_| u.source);
     let kinds = u.kind.then(|| owl::entity_types(&model)).unwrap_or_default();
     set.mappings.retain_mut(|m| {
