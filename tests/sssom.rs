@@ -1084,6 +1084,8 @@ fn inject_applies_a_rule_block() {
          prefix UBERON: <http://purl.obolibrary.org/obo/UBERON_>\n\
          prefix XAO: <http://purl.obolibrary.org/obo/XAO_>\n\
          prefix IAO: <http://purl.obolibrary.org/obo/IAO_>\n\
+         declare(BFO:0000066, /type=\"object_property\");\n\
+         declare(NCBITaxon:8353);\n\
          subject==UBERON:* predicate==semapv:crossSpeciesExactMatch is_a(%{object_id}, XAO:1000000) -> {\n\
          \x20   annotate(%{object_id}, IAO:0000589, \"%{subject_label} (xenopus)\");\n\
          \x20   create_axiom(\"%object_id EquivalentTo: %subject_id and (BFO:0000066 some NCBITaxon:8353)\");\n\

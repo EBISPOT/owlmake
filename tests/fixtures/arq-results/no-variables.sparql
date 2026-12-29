@@ -1,0 +1,1 @@
+SELECT * WHERE { <http://x.org/c> <http://x.org/q> <http://x.org/a> }

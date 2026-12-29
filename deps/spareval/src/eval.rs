@@ -270,6 +270,23 @@ impl<'a, D: QueryableDataset<'a>> EvalDataset<'a, D> {
             .map_err(|e| QueryEvaluationError::Dataset(Box::new(e)))
     }
 
+    fn is_same_term(
+        &self,
+        a: &D::InternalTerm,
+        b: &D::InternalTerm,
+    ) -> Result<bool, QueryEvaluationError> {
+        self.dataset
+            .is_same_term(a, b)
+            .map_err(|e| QueryEvaluationError::Dataset(Box::new(e)))
+    }
+
+    fn joined(&self) -> Joined<'a, D::InternalTerm> {
+        let dataset = self.clone();
+        Joined(Rc::new(move |term| {
+            dataset.dataset.term_joined_by(term).ok().flatten()
+        }))
+    }
+
     fn externalize_expression_term(
         &self,
         term: D::InternalTerm,
@@ -353,39 +370,52 @@ impl<T: Clone> InternalTuple<T> {
     }
 }
 
-impl<T: Clone + Eq> InternalTuple<T> {
-    pub fn combine_with(&self, other: &Self) -> Option<Self> {
-        if self.inner.len() < other.inner.len() {
-            let mut result = other.inner.clone();
-            for (key, self_value) in self.inner.iter().enumerate() {
-                if let Some(self_value) = self_value {
-                    match &other.inner[key] {
-                        Some(other_value) => {
-                            if self_value != other_value {
-                                return None;
-                            }
-                        }
-                        None => result[key] = Some(self_value.clone()),
-                    }
-                }
-            }
-            Some(Self { inner: result })
-        } else {
-            let mut result = self.inner.clone();
-            for (key, other_value) in other.inner.iter().enumerate() {
-                if let Some(other_value) = other_value {
-                    match &self.inner[key] {
-                        Some(self_value) => {
-                            if self_value != other_value {
-                                return None;
-                            }
-                        }
-                        None => result[key] = Some(other_value.clone()),
-                    }
-                }
-            }
-            Some(Self { inner: result })
+impl<T: Clone> InternalTuple<T> {
+    /// Both tuples in one, unless a variable has a term in each that is not `same`. The
+    /// term it has in this one is kept.
+    pub fn combine_with(&self, other: &Self, same: impl Fn(&T, &T) -> bool) -> Option<Self> {
+        let mut result = self.inner.clone();
+        if result.len() < other.inner.len() {
+            result.resize(other.inner.len(), None);
         }
+        for (own, other_value) in result.iter_mut().zip(&other.inner) {
+            let Some(other_value) = other_value else {
+                continue;
+            };
+            match own {
+                Some(own) if !same(own, other_value) => return None,
+                Some(_) => (),
+                None => *own = Some(other_value.clone()),
+            }
+        }
+        Some(Self { inner: result })
+    }
+}
+
+/// Which terms join: a term and itself, and in a join of two groups two literals that
+/// differ in the letter case of their language tags alone.
+struct Joined<'a, T>(Rc<dyn Fn(&T) -> Option<T> + 'a>);
+
+impl<T> Clone for Joined<'_, T> {
+    fn clone(&self) -> Self {
+        Self(Rc::clone(&self.0))
+    }
+}
+
+impl<T> Joined<'_, T> {
+    /// A term joins itself alone, as `MINUS` and `OPTIONAL` compare solutions.
+    fn exactly() -> Self {
+        Self(Rc::new(|_| None))
+    }
+}
+
+impl<T: Eq> Joined<'_, T> {
+    fn same(&self, a: &T, b: &T) -> bool {
+        a == b
+            || match (self.0(a), self.0(b)) {
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            }
     }
 }
 
@@ -1242,6 +1272,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                 let left = left?;
                 let right = right?;
 
+                let joined = self.dataset.joined();
                 match algorithm {
                     JoinAlgorithm::HashBuildLeftProbeRight { keys } => {
                         let build = left;
@@ -1271,6 +1302,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 Box::new(CartesianProductJoinIterator {
                                     probe_iter,
                                     built: built_values,
+                                    joined: joined.clone(),
                                     buffered_results: errors,
                                 })
                             })
@@ -1282,7 +1314,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 .collect::<Vec<_>>();
                             Rc::new(move |from| {
                                 let mut errors = Vec::default();
-                                let mut built_values = InternalTupleSet::new(keys.clone());
+                                let mut built_values = InternalTupleSet::new(keys.clone(), joined.clone());
                                 built_values.extend(build(from.clone()).filter_map(|result| {
                                     match result {
                                         Ok(result) => Some(result),
@@ -1393,7 +1425,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 .map(|v| encode_variable(encoded_variables, v))
                                 .collect::<Vec<_>>();
                             Rc::new(move |from| {
-                                let mut right_values = InternalTupleSet::new(keys.clone());
+                                let mut right_values = InternalTupleSet::new(keys.clone(), Joined::exactly());
                                 right_values.extend(right(from.clone()).filter_map(Result::ok));
                                 if right_values.is_empty() {
                                     return left(from);
@@ -1442,7 +1474,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                             .collect::<Vec<_>>();
                         Rc::new(move |from| {
                             let mut errors = Vec::default();
-                            let mut right_values = InternalTupleSet::new(keys.clone());
+                            let mut right_values = InternalTupleSet::new(keys.clone(), Joined::exactly());
                             right_values.extend(right(from.clone()).filter_map(
                                 |result| match result {
                                     Ok(result) => Some(result),
@@ -1806,7 +1838,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     ) {
                         Ok(result) => Box::new(result.filter_map(move |binding| {
                             binding
-                                .map(|binding| binding.combine_with(&from))
+                                .map(|binding| binding.combine_with(&from, |a, b| a == b))
                                 .transpose()
                         })),
                         Err(e) => {
@@ -2237,6 +2269,11 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
     fn build_externalize_term(&mut self) -> impl Fn(Self::Term) -> Option<Term> + 'a {
         let dataset = self.evaluator.dataset.clone();
         move |t| dataset.externalize_term(t).ok()
+    }
+
+    fn build_is_same_term(&mut self) -> impl Fn(&Self::Term, &Self::Term) -> Option<bool> + 'a {
+        let dataset = self.evaluator.dataset.clone();
+        move |a, b| dataset.is_same_term(a, b).ok()
     }
 
     fn now(&mut self) -> DateTime {
@@ -3799,6 +3836,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for PathEvaluator<'a, D> {
 struct CartesianProductJoinIterator<'a, T> {
     probe_iter: Peekable<InternalTuplesIterator<'a, T>>,
     built: Vec<InternalTuple<T>>,
+    joined: Joined<'a, T>,
     buffered_results: Vec<Result<InternalTuple<T>, QueryEvaluationError>>,
 }
 
@@ -3815,7 +3853,9 @@ impl<T: Clone + Eq> Iterator for CartesianProductJoinIterator<'_, T> {
                 Err(error) => return Some(Err(error)),
             };
             for built_tuple in &self.built {
-                if let Some(result_tuple) = probe_tuple.combine_with(built_tuple) {
+                if let Some(result_tuple) =
+                    built_tuple.combine_with(&probe_tuple, |a, b| self.joined.same(a, b))
+                {
                     self.buffered_results.push(Ok(result_tuple))
                 }
             }
@@ -3833,7 +3873,7 @@ impl<T: Clone + Eq> Iterator for CartesianProductJoinIterator<'_, T> {
 
 struct HashJoinIterator<'a, T> {
     probe_iter: Peekable<InternalTuplesIterator<'a, T>>,
-    built: InternalTupleSet<T>,
+    built: InternalTupleSet<'a, T>,
     buffered_results: Vec<Result<InternalTuple<T>, QueryEvaluationError>>,
 }
 
@@ -3849,11 +3889,12 @@ impl<T: Clone + Eq + Hash> Iterator for HashJoinIterator<'_, T> {
                 Ok(probe_tuple) => probe_tuple,
                 Err(error) => return Some(Err(error)),
             };
-            self.buffered_results.extend(
-                self.built
-                    .get(&probe_tuple)
-                    .filter_map(|built_tuple| probe_tuple.combine_with(built_tuple).map(Ok)),
-            )
+            let built = &self.built;
+            self.buffered_results.extend(built.get(&probe_tuple).filter_map(|built_tuple| {
+                built_tuple
+                    .combine_with(&probe_tuple, |a, b| built.joined.same(a, b))
+                    .map(Ok)
+            }))
         }
     }
 
@@ -3870,7 +3911,7 @@ impl<T: Clone + Eq + Hash> Iterator for HashJoinIterator<'_, T> {
 
 struct HashLeftJoinIterator<'a, T> {
     left_iter: InternalTuplesIterator<'a, T>,
-    right: InternalTupleSet<T>,
+    right: InternalTupleSet<'a, T>,
     buffered_results: Vec<Result<InternalTuple<T>, QueryEvaluationError>>,
     expression: Rc<dyn Fn(&InternalTuple<T>) -> Option<bool> + 'a>,
 }
@@ -3890,7 +3931,9 @@ impl<T: Clone + Eq + Hash> Iterator for HashLeftJoinIterator<'_, T> {
             self.buffered_results.extend(
                 self.right
                     .get(&left_tuple)
-                    .filter_map(|right_tuple| left_tuple.combine_with(right_tuple))
+                    .filter_map(|right_tuple| {
+                        left_tuple.combine_with(right_tuple, |a, b| self.right.joined.same(a, b))
+                    })
                     .filter(|tuple| (self.expression)(tuple).unwrap_or(false))
                     .map(Ok),
             );
@@ -4398,8 +4441,9 @@ enum ComparatorFunction<'a, T> {
     Desc(Rc<dyn Fn(&InternalTuple<T>) -> Option<Term> + 'a>),
 }
 
-struct InternalTupleSet<T> {
+struct InternalTupleSet<'a, T> {
     key: Vec<usize>,
+    joined: Joined<'a, T>,
     map: FxHashMap<u64, Vec<InternalTuple<T>>>,
     /// The tuples that leave a variable of the key unbound: one can match a tuple
     /// whatever that has for the key.
@@ -4407,10 +4451,11 @@ struct InternalTupleSet<T> {
     len: usize,
 }
 
-impl<T> InternalTupleSet<T> {
-    fn new(key: Vec<usize>) -> Self {
+impl<'a, T> InternalTupleSet<'a, T> {
+    fn new(key: Vec<usize>, joined: Joined<'a, T>) -> Self {
         Self {
             key,
+            joined,
             map: FxHashMap::default(),
             loose: Vec::new(),
             len: 0,
@@ -4426,7 +4471,7 @@ impl<T> InternalTupleSet<T> {
     }
 }
 
-impl<T: Hash> InternalTupleSet<T> {
+impl<T: Hash> InternalTupleSet<'_, T> {
     fn insert(&mut self, tuple: InternalTuple<T>) {
         match self.tuple_key(&tuple) {
             Some(key) => self.map.entry(key).or_default().push(tuple),
@@ -4448,13 +4493,17 @@ impl<T: Hash> InternalTupleSet<T> {
     fn tuple_key(&self, tuple: &InternalTuple<T>) -> Option<u64> {
         let mut hasher = FxHasher::default();
         for v in &self.key {
-            tuple.get(*v)?.hash(&mut hasher);
+            let term = tuple.get(*v)?;
+            match (self.joined.0)(term) {
+                Some(one) => one.hash(&mut hasher),
+                None => term.hash(&mut hasher),
+            }
         }
         Some(hasher.finish())
     }
 }
 
-impl<T: Hash> Extend<InternalTuple<T>> for InternalTupleSet<T> {
+impl<T: Hash> Extend<InternalTuple<T>> for InternalTupleSet<'_, T> {
     fn extend<I: IntoIterator<Item = InternalTuple<T>>>(&mut self, iter: I) {
         let iter = iter.into_iter();
         self.map.reserve(iter.size_hint().0);

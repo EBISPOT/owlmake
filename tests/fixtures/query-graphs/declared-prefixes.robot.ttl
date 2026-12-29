@@ -1,0 +1,8 @@
+@prefix :      <http://d.org/> .
+@prefix select: <http://select.org/construct/> .
+@prefix t:     <http://x.org/more-tasks#> .
+@prefix a-b.c: <http://base.org/dir/relative/> .
+@prefix unused: <http://ask.org/describe#> .
+
+t:a     select:q  <http://base.org/dir/rel> , a-b.c:e , :b ;
+        t:p       "PREFIX z: <http://z.org/> }" .

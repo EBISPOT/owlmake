@@ -1,0 +1,48 @@
+Prefix(:=<http://example.org/unnamed.ofn#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/unnamed.ofn>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:Root))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(obo:RO_0002162))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+AnnotationAssertion(rdfs:seeAlso ex:A _:genid2147483651)
+AnnotationAssertion(rdfs:seeAlso ex:A _:genid2147483652)
+SubClassOf(ex:A ex:Root)
+
+# Class: ex:B (ex:B)
+
+SubClassOf(ex:B ex:Root)
+
+# Class: ex:Root (ex:Root)
+
+AnnotationAssertion(rdfs:seeAlso ex:Root _:genid2147483650)
+AnnotationAssertion(rdfs:seeAlso ex:Root _:genid2147483653)
+AnnotationAssertion(rdfs:seeAlso ex:Root _:genid2147483654)
+SubClassOf(ex:Root ObjectSomeValuesFrom(ex:p ex:Root))
+
+
+AnnotationAssertion(rdfs:label _:genid2147483650 "imported")
+AnnotationAssertion(rdfs:label _:genid2147483651 "zed")
+AnnotationAssertion(rdfs:label _:genid2147483652 "one")
+AnnotationAssertion(rdfs:label _:genid2147483653 "more")
+AnnotationAssertion(rdfs:label _:genid2147483654 "more")
+)

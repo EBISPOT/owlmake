@@ -1,0 +1,7 @@
+exit 0
+mkdir -p stamps
+touch stamps/b.txt
+cp b.src parts/b.txt
+touch stamps/d.txt
+cp d.src parts/d.txt
+cat parts/a.txt parts/b.txt parts/c.txt parts/d.txt > out.txt

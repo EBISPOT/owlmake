@@ -1,0 +1,586 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://example.org/diamond-root"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     ontologyIRI="http://example.org/diamond-root">
+    <Prefix name="a" IRI="http://example.org/a/"/>
+    <Prefix name="b" IRI="http://example.org/b#"/>
+    <Prefix name="c" IRI="http://example.org/c_"/>
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Import>http://example.org/diamond-y</Import>
+    <Import>http://example.org/diamond-z</Import>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn60"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn74"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:apn51"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn6"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:cln3"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn7"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn2"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:cln0"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="a:n53"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn64"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn49"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn66"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:dpn63"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:n61"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn11"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:n4"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln3"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln23"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="b:inn32"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:cln32"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln29"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn0"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:apn63"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn64"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn63"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:n58"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn57"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn32"/>
+    </Declaration>
+    <Declaration>
+        <Datatype IRI="http://example.org/c_dtn30"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn37"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:T"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://example.org/c_cln70"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn1"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln11"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn32"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://example.org/c_opn71"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://example.org/c_opn70"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:n28"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:n48"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_inn78"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="a:apn70"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn40"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:apn33"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="b:opn33"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:apn32"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:n33"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln83"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln84"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn66"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="a:apn38"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn81"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://example.org/c_dpn10"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:dpn42"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_inn8"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:dtn52"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn88"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn38"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:dtn59"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://example.org/c_opn85"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:n32"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:n37"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="b:inn50"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln71"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:n46"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn37"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn59"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn43"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:dtn45"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://example.org/c_cln9"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:cln80"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:dtn40"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn48"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://example.org/c_cln7"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn29"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_inn18"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_n5"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="b:n25"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_n7"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://example.org/c_cln0"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn18"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="b:opn53"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://example.org/c_cln24"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="b:opn59"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn26"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn82"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn55"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn17"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:d"/>
+    </Declaration>
+    <Declaration>
+        <Datatype IRI="http://example.org/c_n12"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:n24"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://example.org/c_n49"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:n17"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:n51"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:apn23"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="b:inn72"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn15"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://example.org/c_dpn64"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://example.org/c_n4"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn23"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="a:apn30"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn18"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn76"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="a:apn2"/>
+    </Declaration>
+    <Declaration>
+        <Datatype IRI="http://example.org/c_dtn60"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:n75"/>
+    </Declaration>
+    <Declaration>
+        <Datatype IRI="http://example.org/c_dtn64"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://example.org/c_dpn51"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn15"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="a:n76"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln41"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn22"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="a:inn27"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn83"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn87"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn84"/>
+    </Declaration>
+    <Declaration>
+        <Datatype IRI="http://example.org/c_dtn67"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn76"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty abbreviatedIRI="a:opn79"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:cln43"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="b:n73"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:n35"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_inn60"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:n38"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:dtn18"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:dpn88"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="b:inn14"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn72"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:apn82"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="a:n83"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://example.org/c_cln17"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="b:dtn80"/>
+    </Declaration>
+    <Declaration>
+        <Datatype IRI="http://example.org/c_dtn51"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="b:apn81"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="b:dpn76"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:n7"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_inn54"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="a:apn11"/>
+    </Declaration>
+    <Declaration>
+        <Datatype abbreviatedIRI="a:dtn86"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://example.org/c_dpn38"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn58"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://example.org/c_apn56"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="b:inn2"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty abbreviatedIRI="a:n1"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://example.org/c_n57"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual abbreviatedIRI="b:inn6"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://example.org/c_inn57"/>
+    </Declaration>
+    <SubClassOf>
+        <Class IRI="http://example.org/c_cln0"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class IRI="http://example.org/c_cln17"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class IRI="http://example.org/c_cln70"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class IRI="http://example.org/c_cln9"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="a:cln0"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="a:cln80"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="a:n46"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="b:cln23"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="b:cln83"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="b:cln84"/>
+        <Class abbreviatedIRI="a:T"/>
+    </SubClassOf>
+    <ClassAssertion>
+        <Class abbreviatedIRI="a:T"/>
+        <NamedIndividual IRI="http://example.org/c_inn54"/>
+    </ClassAssertion>
+    <ClassAssertion>
+        <Class abbreviatedIRI="a:T"/>
+        <NamedIndividual IRI="http://example.org/c_n5"/>
+    </ClassAssertion>
+    <ClassAssertion>
+        <Class abbreviatedIRI="a:T"/>
+        <NamedIndividual abbreviatedIRI="a:inn59"/>
+    </ClassAssertion>
+    <ClassAssertion>
+        <Class abbreviatedIRI="a:T"/>
+        <NamedIndividual abbreviatedIRI="b:inn32"/>
+    </ClassAssertion>
+    <ClassAssertion>
+        <Class abbreviatedIRI="a:T"/>
+        <NamedIndividual abbreviatedIRI="b:inn72"/>
+    </ClassAssertion>
+    <ObjectPropertyDomain>
+        <ObjectProperty abbreviatedIRI="b:opn59"/>
+        <Class abbreviatedIRI="a:T"/>
+    </ObjectPropertyDomain>
+    <DataPropertyDomain>
+        <DataProperty abbreviatedIRI="a:dpn42"/>
+        <Class abbreviatedIRI="a:T"/>
+    </DataPropertyDomain>
+    <DataPropertyDomain>
+        <DataProperty abbreviatedIRI="a:dpn63"/>
+        <Class abbreviatedIRI="a:T"/>
+    </DataPropertyDomain>
+    <DataPropertyDomain>
+        <DataProperty abbreviatedIRI="a:dpn88"/>
+        <Class abbreviatedIRI="a:T"/>
+    </DataPropertyDomain>
+    <DataPropertyDomain>
+        <DataProperty abbreviatedIRI="a:n7"/>
+        <Class abbreviatedIRI="a:T"/>
+    </DataPropertyDomain>
+    <DataPropertyDomain>
+        <DataProperty abbreviatedIRI="b:dpn26"/>
+        <Class abbreviatedIRI="a:T"/>
+    </DataPropertyDomain>
+    <DataPropertyDomain>
+        <DataProperty abbreviatedIRI="b:dpn60"/>
+        <Class abbreviatedIRI="a:T"/>
+    </DataPropertyDomain>
+    <DataPropertyRange>
+        <DataProperty abbreviatedIRI="a:d"/>
+        <Datatype IRI="http://example.org/c_n12"/>
+    </DataPropertyRange>
+    <DataPropertyRange>
+        <DataProperty abbreviatedIRI="a:d"/>
+        <Datatype abbreviatedIRI="a:dtn18"/>
+    </DataPropertyRange>
+    <DataPropertyRange>
+        <DataProperty abbreviatedIRI="a:d"/>
+        <Datatype abbreviatedIRI="a:dtn86"/>
+    </DataPropertyRange>
+    <DataPropertyRange>
+        <DataProperty abbreviatedIRI="a:d"/>
+        <Datatype abbreviatedIRI="b:n33"/>
+    </DataPropertyRange>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://example.org/c_apn1"/>
+        <AbbreviatedIRI>a:s</AbbreviatedIRI>
+        <Literal>v</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://example.org/c_apn56"/>
+        <AbbreviatedIRI>a:s</AbbreviatedIRI>
+        <Literal>v</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://example.org/c_apn81"/>
+        <AbbreviatedIRI>a:s</AbbreviatedIRI>
+        <Literal>v</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://example.org/c_apn88"/>
+        <AbbreviatedIRI>a:s</AbbreviatedIRI>
+        <Literal>v</Literal>
+    </AnnotationAssertion>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

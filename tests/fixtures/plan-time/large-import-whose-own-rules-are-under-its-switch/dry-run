@@ -1,0 +1,9 @@
+exit 2
+make imports/big_import.owl IMP_LARGE=false || echo "big_import.owl has no rule" >> runs.txt
+make mirror/merged.owl IMP_LARGE=false || echo "merged.owl was not made" >> runs.txt
+mkdir -p mirror tmp
+ls mirror tmp >> runs.txt
+cp kept.txt imports/big_import.owl
+make refresh-imports-excluding-large
+make IMP=true MIR=true PAT=false IMP_LARGE=false clean all_imports
+rm -rf mirror/* tmp/*
