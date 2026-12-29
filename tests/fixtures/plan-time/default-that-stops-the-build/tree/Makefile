@@ -3,7 +3,8 @@ X ?= $(error set X to one of $(ONES))
 ONES = a b
 
 out.txt: other.txt
-	$(MAKE) part.txt || echo stopped > $@
+	-$(MAKE) part.txt
+	if [ -f part.txt ]; then echo made > $@; else echo stopped > $@; fi
 	$(MAKE) part.txt p.md X=a
 	cat part.txt p.md $< >> $@
 

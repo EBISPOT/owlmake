@@ -3,8 +3,8 @@
 VERSION ?= 3
 
 out.txt:
-	$(MAKE) part.txt || echo "nothing makes r/$(VERSION).txt" > part.txt
-	cat part.txt > $@
+	-$(MAKE) part.txt
+	if [ -f part.txt ]; then cat part.txt > $@; else echo "nothing makes r/$(VERSION).txt" > $@; fi
 
 part.txt: r/$(VERSION).txt
 	cat $< > $@

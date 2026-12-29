@@ -1,6 +1,7 @@
 exit 0
 echo other > other.txt
-make part.txt || echo stopped > out.txt
+make part.txt
+if [ -f part.txt ]; then echo made > out.txt; else echo stopped > out.txt; fi
 make part.txt p.md X=a
 mkdir -p made
 echo "a" > part.txt
