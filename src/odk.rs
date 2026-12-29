@@ -27,6 +27,7 @@ pub mod builtin;
 pub mod update;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
+mod lines;
 mod run_text;
 pub(crate) mod workflows;
 mod yaml;

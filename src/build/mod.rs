@@ -6913,7 +6913,7 @@ fn import_seed(repo: &Repo, plan: &Plan) -> Result<std::collections::HashSet<Str
     if let Some(src) = edit_file(repo) {
         sources.push(src);
     }
-    sources.extend(other_src(repo, &[])?);
+    sources.extend(other_src(repo)?);
     for (i, src) in sources.iter().enumerate() {
         // A merge keeps the first input and folds every later one INTO it, so with
         // `--include-annotations false` (the default) the FIRST input keeps its
@@ -10132,41 +10132,15 @@ fn edit_file(repo: &Repo) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// As [`edit_file`], but a plan that names a file which is not there is an
-/// error rather than a silent `None`.
-fn require_edit_file(repo: &Repo) -> Result<PathBuf> {
-    match repo.plan.edit_file.as_deref() {
-        None => bail!("this plan names no edit ontology (`edit_file`)"),
-        Some(rel) => {
-            let p = repo.dir.join(rel);
-            if p.is_file() {
-                Ok(p)
-            } else {
-                bail!(
-                    "the plan's `edit_file: {rel}` is not a file ({}); execution never falls back to `<id>-edit.*`",
-                    p.display()
-                )
-            }
-        }
-    }
-}
-
 /// The `$(OTHER_SRC)` components the plan declares, as concrete paths.
 ///
 /// A declared component that is absent is BUILT when the plan knows how, and is
 /// an error by name when it does not. It is never silently skipped: filtering on
 /// existence at the call sites would let a component the repo declared drop out
 /// of a merge, and the artefact would come out quietly short.
-///
-/// `skip` names components this caller is itself producing — the pattern step
-/// writes `$(PATTERNDIR)/definitions.owl`, which is also an `OTHER_SRC` entry, so
-/// requiring it there would deadlock a first build.
-fn other_src(repo: &Repo, skip: &[&str]) -> Result<Vec<PathBuf>> {
+fn other_src(repo: &Repo) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for other in repo.var("OTHER_SRC").split_whitespace() {
-        if skip.iter().any(|s| *s == other) {
-            continue;
-        }
         let p = repo.dir.join(other);
         if p.exists() {
             out.push(p);
@@ -10318,7 +10292,7 @@ fn build_srcmerged(repo: &Repo, work: &Path) -> Result<StepFile> {
     if let Some(src) = edit_file(repo) {
         inputs.push(src);
     }
-    inputs.extend(other_src(repo, &[])?);
+    inputs.extend(other_src(repo)?);
     let out = StepFile::new(work, "srcmerged.ofn");
     cmd::merge::run(cmd::merge::Args {
         inputs,

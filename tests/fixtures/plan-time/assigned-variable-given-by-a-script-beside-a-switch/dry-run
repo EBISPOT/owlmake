@@ -1,0 +1,4 @@
+exit 0
+cp a.in a.txt
+cp b.in b.txt
+cat a.txt b.txt > out.txt
