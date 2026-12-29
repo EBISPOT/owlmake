@@ -433,6 +433,8 @@ mod tests {
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
             mirror_order_only: vec![],
             mirror_intermediate: false,
+            mirror_by_its_age: false,
+            mirror_by_pattern: false,
             mirror_tests_imports: false,
             by_its_rule: false,
         };

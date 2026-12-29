@@ -401,6 +401,13 @@ pub struct OwnVariable {
     /// What lines for patterns give the target where the run gives the variable, and this,
     /// a default of the target's own, gives nothing.
     otherwise: Option<Box<OwnVariable>>,
+    /// What lines for patterns export to the target (`ou%.txt: export V = a`), where this is
+    /// of its own lines and those do not (`out.txt: V = b`): the recipe reads this one, and
+    /// its processes have that one.
+    exported_by_patterns: Option<Box<OwnVariable>>,
+    /// The same, of lines for patterns that only add to the variable
+    /// (`ou%.txt: export V += a`): what they export is the whole of it, this value too.
+    exported_whole: bool,
     pub how: Given,
 }
 
@@ -413,6 +420,18 @@ impl OwnVariable {
         commands: &std::collections::HashSet<String>,
     ) -> bool {
         self.parts.iter().any(|part| may_refer_to(&part.value, variables) || holds_one_of(&part.value, commands))
+    }
+
+    /// Whether the recipe has this value in its environment by what a line for the target
+    /// says, or one for a pattern.
+    fn is_exported(&self) -> bool {
+        self.how.exported || self.exported_whole
+    }
+
+    /// Whether a line for the target, or one for a pattern, has the variable in the
+    /// environment of the recipe.
+    pub(super) fn is_in_its_environment(&self) -> bool {
+        self.is_exported() || self.exported_by_patterns.is_some()
     }
 
     /// Whether one line alone gives it, and only where the run has none (`?=`).
@@ -1887,6 +1906,12 @@ impl MakeModel {
                 }
                 continue;
             }
+            // `vpath PATTERN FOLDERS` has files looked for in other folders.
+            let mut words = trimmed.split_whitespace();
+            if words.next() == Some("vpath") && !words.next().is_some_and(|word| word.starts_with(':')) {
+                self.refuse_a_search(trimmed, self.expand(trimmed).split_whitespace().skip(2));
+                continue;
+            }
             // A tab opens a recipe line, and there is no rule for this one: each line
             // above that is not a rule's has ended the rule before it.
             if raw.starts_with('\t') {
@@ -2074,10 +2099,6 @@ impl MakeModel {
     /// where it comes to any other text, which refuses the plan: such a line says nothing of a
     /// build.
     fn rule_a_line_comes_to(&self, raw: &str, line: &str) -> Option<String> {
-        // Where files are looked for is no line of a rule's.
-        if line.split_whitespace().next() == Some("vpath") {
-            return None;
-        }
         // Its expansion is where an `$(eval …)` is refused.
         if self.holds_an_eval(line) {
             self.expand(line);
@@ -3860,6 +3881,25 @@ impl MakeModel {
     /// Refuse the plan for `what`, which no plan can state.
     pub(super) fn refuse(&self, what: String) {
         self.uncarried.borrow_mut().insert(what);
+    }
+
+    /// Refuse `line`, which has a file that is not where a rule names it looked for in
+    /// `folders`, where there are any. A plan names each file where it is.
+    fn refuse_a_search<'a>(&self, line: &str, mut folders: impl Iterator<Item = &'a str>) {
+        if let Some(folder) = folders.next() {
+            self.refuse(format!(
+                "`{line}`, by which make looks in other folders too for the files that rules name: a plan names each file \
+                 where it is, so a rule has to give its folder (`{}/…`)",
+                folder.split(':').next().unwrap_or(folder)
+            ));
+        }
+    }
+
+    /// [`MakeModel::refuse_a_search`] for `VPATH`, once every line is read.
+    pub(super) fn refuse_a_search_by_vpath(&self) {
+        if let Some(var) = self.vars.get("VPATH") {
+            self.refuse_a_search(&format!("VPATH = {}", var.value), self.expand("$(VPATH)").split_whitespace());
+        }
     }
 
     /// The options the configuration gives every run of its build: what it assigns
@@ -10218,7 +10258,14 @@ impl MakeModel {
                 continue;
             }
             let (after_the_builds, how) = (line.adds, line.how);
-            let otherwise = out.get(&line.name).filter(|_| how.yields).cloned().map(Box::new);
+            let before = out.get(&line.name);
+            let otherwise = before.filter(|_| how.yields).cloned().map(Box::new);
+            let (exported_by_patterns, exported_whole) = match before.filter(|_| !is_pattern(&line.of)) {
+                Some(before) if before.of_patterns && before.after_the_builds => (None, before.how.exported),
+                Some(before) if before.of_patterns => (before.how.exported.then(|| Box::new(before.clone())), false),
+                Some(before) => (before.exported_by_patterns.clone(), before.exported_whole),
+                None => (None, false),
+            };
             let new = OwnVariable {
                 after_the_builds,
                 parts: Vec::new(),
@@ -10227,6 +10274,8 @@ impl MakeModel {
                 plain: false,
                 added_to_the_runs: false,
                 otherwise,
+                exported_by_patterns: None,
+                exported_whole: false,
                 how,
             };
             let own = match line.adds {
@@ -10240,7 +10289,8 @@ impl MakeModel {
             // target has it. What a line of the target's own adds to is had as before too.
             let of_the_same = own.parts.is_empty() || own.of_patterns == is_pattern(&line.of);
             own.how.private = line.how.private || (own.how.private && !of_the_same);
-            own.how.exported = line.how.exported || (own.how.exported && !of_the_same);
+            own.how.exported = line.how.exported;
+            (own.exported_by_patterns, own.exported_whole) = (exported_by_patterns, exported_whole);
             own.how.overriding |= line.how.overriding;
             own.of_patterns = is_pattern(&line.of);
             own.parts.push(line.value.clone());
@@ -10269,6 +10319,8 @@ impl MakeModel {
             plain: true,
             added_to_the_runs: adds && !is_hidden,
             otherwise: None,
+            exported_by_patterns: None,
+            exported_whole: false,
             how: Given { yields: false, overriding: false, exported: line.how.exported || is_in_no_process, ..line.how },
         };
         match own.get_mut(&line.name) {
@@ -11245,23 +11297,36 @@ impl MakeModel {
         })
     }
 
-    /// The others that one run of a recipe makes with `target` (`a b &: c`), where that
-    /// recipe reads the name of its target, or a variable that a line gives one of them
-    /// alone: it is another for each of them. Empty where it is the same for all.
-    pub(super) fn made_together(&self, target: &str) -> Vec<String> {
-        const NAMES: [&str; 3] = ["@", "@D", "@F"];
+    /// The targets that one run of a recipe makes together (`a b &: c`), in the order the
+    /// rule lists them, where `target` is one.
+    pub(super) fn grouped_with(&self, target: &str) -> Vec<&String> {
         let lead = self.made_by.get(target).map_or(target, String::as_str);
         let Some(rule) = self.rules.get(lead).filter(|rule| rule.grouped) else { return Vec::new() };
         let is_one = |name: &&String| *name == lead || self.made_by.get(*name).is_some_and(|by| by == lead);
-        let all: Vec<&String> = rule.targets.iter().filter(is_one).collect();
-        let reads_a_name = |line: &String| {
-            read_in(line).iter().any(|read| NAMES.iter().any(|name| read == name || self.made_of(read, name)))
+        rule.targets.iter().filter(is_one).collect()
+    }
+
+    /// The others that one run of a recipe makes with `target` (`a b &: c`), where that
+    /// recipe is another for each of them: it reads the name of its target, or a variable
+    /// that a line gives one of them alone, or what a target is made from where a line gives
+    /// one of them more of it. Empty where it is the same for all.
+    pub(super) fn made_together(&self, target: &str) -> Vec<String> {
+        const NAMES: [&str; 3] = ["@", "@D", "@F"];
+        const MADE_FROM: [&str; 14] = ["<", "<D", "<F", "^", "^D", "^F", "+", "+D", "+F", "?", "?D", "?F", "|", "*"];
+        let all = self.grouped_with(target);
+        let Some(rule) = all.first().and_then(|lead| self.rules.get(*lead)) else { return Vec::new() };
+        let reads = |names: &[&str]| {
+            let is_read = |read: &String| names.iter().any(|name| read == name || self.made_of(read, name));
+            rule.recipe.iter().any(|line| read_in(line).iter().any(is_read))
         };
-        let given_its_own = |name: &&String| !self.own_variables(name).is_empty();
-        if !rule.recipe.iter().any(reads_a_name) && !all.iter().any(|name| given_its_own(name)) {
-            return Vec::new();
+        let made_from = |name: &String| self.rules.get(name).map(|rule| (&rule.prereqs, &rule.order_only));
+        let is_another = reads(&NAMES)
+            || all.iter().any(|name| !self.own_variables(name).is_empty())
+            || (all.iter().any(|name| made_from(name) != made_from(all[0])) && reads(&MADE_FROM));
+        match is_another {
+            true => all.into_iter().filter(|name| *name != target).cloned().collect(),
+            false => Vec::new(),
         }
-        all.into_iter().filter(|name| *name != target).cloned().collect()
     }
 
     /// Whether the value of the variable `made` reads `name` where it is used, itself or
@@ -11492,7 +11557,7 @@ impl MakeModel {
                 self.command_line_vars.contains(name) || matches!(self.assumed.get(name), Some(crate::plan::Case::Replaced(_)))
             };
             let stated = |name: &String, own: &OwnVariable| {
-                own.how.exported
+                own.is_exported()
                     || exports(name)
                     || (may_be_read(name)
                         && self.exports.get(name) != Some(&false)
@@ -11500,19 +11565,35 @@ impl MakeModel {
             };
             names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
         }
+        // One that the lines for patterns export, and neither the target's own nor the
+        // configuration does, is in its processes as those lines give it. What a command
+        // line gives is over both. A variable the run's environment has is exported, so there
+        // the target's own value is.
+        let by_patterns = |name: &String| {
+            let own = own.get(name).filter(|own| !own.is_exported() && !exports(name))?;
+            own.exported_by_patterns.as_ref()
+        };
+        for name in own.keys().filter(|name| by_patterns(name).is_some()) {
+            names.insert(name.clone());
+            self.hold_in_environment(name, crate::plan::HeldInEnvironment::Value);
+        }
         // What a command line gives one of these stands in the environment by
         // itself, so stating it asks nothing of the run.
         let read = self.own_read.borrow().clone();
         let exported = names.into_iter().map(|name| {
             self.ask(&name);
             let of_its_own = own.get(&name);
-            let value = match of_its_own {
-                Some(_) => self.own_value(&name, autos, 0).unwrap_or_default(),
-                None => self.value_of(&self.vars[&name], autos, 0),
+            let value = match (by_patterns(&name), of_its_own) {
+                (Some(of_patterns), _) => self.as_the_lines_give_it(&name, of_patterns, autos, 0),
+                (None, Some(_)) => self.own_value(&name, autos, 0).unwrap_or_default(),
+                (None, None) => self.value_of(&self.vars[&name], autos, 0),
             };
             let value = self.written(&value, captures, Some(target));
+            if by_patterns(&name).is_some() {
+                return (name, Exported::Text(value));
+            }
             let overrides = of_its_own.map_or(self.overriding.contains(&name), |own| own.how.overriding);
-            let replaces = !of_its_own.is_some_and(|own| own.how.exported) && !exports(&name);
+            let replaces = !of_its_own.is_some_and(OwnVariable::is_exported) && !exports(&name);
             let exported = match overrides || replaces {
                 false => Exported::Text(value),
                 true => Exported::Made { value, commands: Vec::new(), overrides, replaces },

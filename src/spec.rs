@@ -526,6 +526,16 @@ pub struct ImportSpec {
     /// however new the module is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_intermediate: bool,
+    /// A rule of the mirror's own makes it (`mirror/obi.owl:`), by steps that do not name it
+    /// as what they write. One that is there is made again only where a file of
+    /// `mirror_inputs` is newer.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_by_its_age: bool,
+    /// Pattern rules alone make the mirror, from files they name (`mirror/%.owl: %.fetched`).
+    /// While one of `mirror_inputs` or of `mirror_order_only` is not there and nothing
+    /// makes it, there is no rule for the mirror, and one that is there is read as it is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_by_pattern: bool,
     /// The recipe that makes the mirror tests the switch of the imports beside its own
     /// (`if [ $(MIR) = true ] && [ $(IMP) = true ]`), so a run that turns either off leaves
     /// the mirror as it is, there or not.
@@ -758,11 +768,9 @@ pub struct ArtefactSpec {
     /// of what its tool prints this is the only field that names the target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdout_file: Option<String>,
-    /// The target whose steps write this file, where one run makes several
-    /// files together. This entry then has no steps of its own and lists that
-    /// target under `needs`; asking for this file builds that target, which is
-    /// out of date while any file made with it is missing or older than a
-    /// prerequisite.
+    /// The target whose steps make this one, where one run of a recipe makes several
+    /// (`a.txt b.txt &: c.txt`). This entry then has no steps of its own. It is out of date
+    /// by its own file and its `needs`, and is made by the steps of that target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_by: Option<String>,
     /// What the target needs by a rule of its own, which gives it no steps, where
@@ -794,7 +802,7 @@ pub struct ArtefactSpec {
     /// another target has made them all, and keeps those it does not ask for first. Of any
     /// other target, where one run of a recipe makes several files and its steps name the
     /// one that is asked for (`a.txt b.txt &: c.txt` with `$@`): each is stated with the
-    /// steps that make it, and a run takes those of the first it comes to.
+    /// steps that make it, and a run takes those of the first that is out of date.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub made_with: Vec<String>,
     /// The variables this target's steps are written under a value of its own for,
@@ -877,6 +885,8 @@ impl ImportSpec {
             mirror_inputs: i.mirror_inputs.clone(),
             mirror_order_only: i.mirror_order_only.clone(),
             mirror_intermediate: i.mirror_intermediate,
+            mirror_by_its_age: i.mirror_by_its_age,
+            mirror_by_pattern: i.mirror_by_pattern,
             mirror_tests_imports: i.mirror_tests_imports,
         }
     }
@@ -904,6 +914,8 @@ impl ImportSpec {
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
             mirror_intermediate: self.mirror_intermediate,
+            mirror_by_its_age: self.mirror_by_its_age,
+            mirror_by_pattern: self.mirror_by_pattern,
             mirror_tests_imports: self.mirror_tests_imports,
             by_its_rule: false,
         };
@@ -5945,12 +5957,6 @@ impl OwlmakeSpec {
                     t.target
                 );
             }
-            if !t.needs.contains(maker) {
-                bail!(
-                    "target `{}` says it is `made_by` `{maker}` and does not list it under `needs`",
-                    t.target
-                );
-            }
             if !self.targets.iter().any(|m| m.target == *maker && !m.steps.is_empty()) {
                 bail!(
                     "target `{}` says it is `made_by` `{maker}`, and this file states no target `{maker}` with steps",
@@ -6775,14 +6781,13 @@ imports:
         assert!(err.contains("no standard"), "{err}");
     }
 
-    /// A target `made_by` another is refused where it states steps, does not need that
-    /// one, or names one the file states no steps for, each in one plain sentence.
+    /// A target `made_by` another is refused where it states steps, or names one the file
+    /// states no steps for, each in one plain sentence.
     #[test]
     fn a_target_made_by_another_is_refused_in_one_sentence() {
         for (target, says) in [
             ("{target: a, made_by: z, needs: [z], steps: [{op: relax}]}", "states steps of its own: the file"),
-            ("{target: a, made_by: z}", "does not list it under `needs`"),
-            ("{target: a, made_by: z, needs: [z]}", "states no target `z` with steps"),
+            ("{target: a, made_by: z, needs: [c]}", "states no target `z` with steps"),
         ] {
             let file: OwlmakeSpec = serde_yaml::from_str(&format!("id: tiny\ntargets: [{target}]\n")).unwrap();
             let said = file.check().expect_err(target).to_string();
@@ -8230,7 +8235,12 @@ mod format_floor_tests {
         // keeps under the IRI of what they were made from. As for `netrc`, no released
         // build reads the fields, so the floor stays, and the release that ships them is
         // the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "e4aabf35da785a24";
+        //
+        // An import may say that pattern rules alone make its mirror (`mirror_by_pattern`), or
+        // that a rule of its own does whose steps do not name it (`mirror_by_its_age`). An
+        // older build refuses either key. A target `made_by` another lists what it needs, and
+        // not that one, which an older build refuses by name. So the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "2d08c3c654e8f1a0";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8279,6 +8289,8 @@ mod round_trip_tests {
                 mirror_inputs: vec!["hp_version.txt".into()],
                 mirror_order_only: vec!["tmp".into()],
                 mirror_intermediate: true,
+                mirror_by_its_age: true,
+                mirror_by_pattern: true,
                 mirror_tests_imports: true,
                 by_its_rule: false,
             }],
@@ -8651,6 +8663,8 @@ mod round_trip_tests {
             "what a mirror needs was dropped: its steps would run before it is there"
         );
         assert!(back.imports[0].mirror_intermediate, "a missing mirror would no longer make its module again");
+        assert!(back.imports[0].mirror_by_its_age, "a mirror that is there would be made again in every run");
+        assert!(back.imports[0].mirror_by_pattern, "a mirror that is there would be made of a file that is not");
         assert!(back.imports[0].mirror_tests_imports, "`IMP=false` would fetch the mirror");
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);

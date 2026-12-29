@@ -96,6 +96,8 @@ pub struct Repo<'a> {
     /// a pin means for a file that is absent.
     pub mirrors_pinned: bool,
     pub imports_pinned: bool,
+    /// The run keeps the mirrors by the name of the group ([`ExecOpts::mirrors_kept`]).
+    pub mirrors_kept: bool,
     /// The run keeps the imports by the name of the group ([`ExecOpts::imports_kept`]).
     pub imports_kept: bool,
     /// The switch of the imports is off in this run ([`ExecOpts::imports_off`]).
@@ -202,6 +204,7 @@ impl<'a> Repo<'a> {
                 .collect(),
             mirrors_pinned: opts.mirrors_pinned,
             imports_pinned: opts.imports_pinned,
+            mirrors_kept: opts.mirrors_kept,
             imports_kept: opts.imports_kept,
             imports_off: opts.imports_off,
             regenerate_patterns: opts.patterns_mode == PatternsMode::Regenerate,
@@ -245,7 +248,7 @@ impl<'a> Repo<'a> {
             return Ok(made);
         }
         let kept: Vec<String> = self.kept_groups.iter().map(|g| g.name.clone()).collect();
-        let ruleless = ruleless(self.plan, self.mirrors_pinned, self.imports_pinned, self.imports_kept, &kept);
+        let ruleless = ruleless(self.plan, self.mirrors_pinned, self.mirrors_kept, self.imports_pinned, self.imports_kept, &kept);
         let made = crate::plan::stems::PatternMade::of(self.plan, ruleless, &self.asked_for)?;
         Ok(self.pattern_made.get_or_init(|| made))
     }
@@ -285,13 +288,24 @@ impl<'a> Repo<'a> {
         made
     }
 
-    /// The other targets the recipe of `target` makes: those of the pattern rule that makes
-    /// it, and those the plan says its steps write ([`ArtefactPlan::made_by`]).
+    /// The other targets that one run of the recipe of `target` makes: those of the pattern
+    /// rule that makes it, and those the plan says are made with it
+    /// ([`ArtefactPlan::made_by`], [`ArtefactPlan::made_with`]).
     fn made_at_once_with(&self, target: &str) -> Result<Vec<String>> {
         let mut with_it = self.pattern_made()?.made_with(target, &self.plan.pattern_targets);
+        let of = self.target(target);
+        let maker = of.map_or(target, |a| a.made_by.as_deref().unwrap_or(target));
+        with_it.extend(of.into_iter().flat_map(|a| &a.made_with).cloned());
         let planned = self.plan.artefacts.iter().chain(&self.plan.prerequisites);
-        with_it.extend(planned.filter(|a| a.made_by.as_deref() == Some(target)).map(|a| a.target.clone()));
+        let by_its_steps = planned.filter(|a| a.target == maker || a.made_by.as_deref() == Some(maker));
+        with_it.extend(by_its_steps.filter(|a| a.target != target).map(|a| a.target.clone()));
         Ok(with_it)
+    }
+
+    /// The target of the plan that states the steps `a` is made by: itself, or the one the
+    /// plan says makes it ([`ArtefactPlan::made_by`]).
+    fn stating_the_steps_of<'p>(&'p self, a: &'p ArtefactPlan) -> &'p ArtefactPlan {
+        a.made_by.as_deref().and_then(|maker| self.target(maker)).unwrap_or(a)
     }
 
     /// Record that `target` is being made at `file`, with the files the plan says are made
@@ -372,34 +386,16 @@ impl<'a> Repo<'a> {
             && self.published_paths(target).any(|p| is_same_entry(&p, to))
     }
 
-    /// The files the plan says `target`'s steps write beside its own
-    /// ([`ArtefactPlan::made_by`]), each where it is or would be.
-    fn made_with(&self, target: &str) -> Vec<PathBuf> {
-        self.plan
-            .prerequisites
-            .iter()
-            .chain(self.plan.artefacts.iter())
-            .filter(|a| a.made_by.as_deref() == Some(target))
-            .map(|a| self.target_file(&a.target).unwrap_or_else(|| self.dir.join(&a.target)))
-            .collect()
-    }
-
-    /// When `target` was last made: the time of its own file, or of the oldest
-    /// of the files its steps write where they write several. `None` while any
-    /// of them is missing. A target that is a directory was made at the
+    /// When `target` was last made: the time of its own file, whatever others its recipe
+    /// makes with it. A target that is a directory was made at the
     /// directory's own time, which a file added to it or taken out moves and a
     /// change to a file in it does not. One whose several rules are being run was
     /// made before any of them was ([`make_by_each_rule`]).
     fn made_at(&self, target: &str) -> Option<std::time::SystemTime> {
-        if let Some(made) = self.claims.before_its_rules(target) {
-            return made;
+        match self.claims.before_its_rules(target) {
+            Some(made) => made,
+            None => self.modified(&self.target_file(target)?),
         }
-        let own = self.target_file(target)?;
-        let mut oldest = self.modified(&own)?;
-        for file in self.made_with(target) {
-            oldest = oldest.min(self.modified(&file)?);
-        }
-        Some(oldest)
     }
 
     /// Whether `a` needs a target that is no file once it is made: a phony one,
@@ -715,11 +711,23 @@ fn is_mirror_target(repo: &Repo, target: &str) -> bool {
     if repo.target(target).is_none() && repo.plan.imports.iter().any(|i| target == format!("mirror-{}", i.id)) {
         return true;
     }
-    repo.plan
-        .refresh_groups
-        .iter()
-        .filter(|g| g.name == "mirrors")
-        .any(|g| g.targets.iter().any(|t| t == target))
+    mirror_import_for(repo, target).is_some() || is_listed_with_the_mirrors(repo.plan, target)
+}
+
+/// Whether the plan's `mirrors` group lists `target`.
+fn is_listed_with_the_mirrors(plan: &Plan, target: &str) -> bool {
+    plan.refresh_groups.iter().filter(|g| g.name == "mirrors").any(|g| g.targets.iter().any(|t| t == target))
+}
+
+/// Whether a run that pins the mirrors pins `target`, one of them
+/// ([`is_mirror_target`]). It does where the switch decides if there is a rule for it,
+/// which the group lists. A mirror whose rule stands whatever the switch is
+/// (`mirror/cu.owl: download-mirror-cu` outside the conditional on `MIR`) is made by that
+/// rule under `MIR=false`. `--keep mirrors` pins it all the same, as `--rebuild mirrors`
+/// reaches it.
+fn decided_by_mir(repo: &Repo, target: &str) -> bool {
+    let undecided = |imp: &crate::plan::ImportPlan| !is_listed_with_the_mirrors(repo.plan, &mirror_file(repo.plan, imp));
+    repo.mirrors_kept || !mirror_import_for(repo, target).is_some_and(undecided)
 }
 
 /// Whether the recipe of `target` runs however new its file is: under `-B`, and for
@@ -760,9 +768,9 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
     // it is absent or out of date.
     if !repo.refresh_mirrors
         && is_mirror_target(repo, target)
-        && (repo.mirrors_pinned || repo.target(target).is_none())
+        && ((repo.mirrors_pinned && decided_by_mir(repo, target)) || repo.target(target).is_none())
     {
-        return Some(Pin::of(repo.plan, "mirrors", repo.mirrors_pinned));
+        return Some(Pin::of(repo.plan, "mirrors", repo.mirrors_pinned && decided_by_mir(repo, target)));
     }
     // Kept by default, the imports are the modules and what else is made from a
     // mirror: an ordinary build fetches no mirror to cut them from again. Any
@@ -818,15 +826,16 @@ fn kept_by(repo: &Repo, target: &str, a: &ArtefactPlan) -> Option<Pin> {
 /// told to keep. The rules that make them stand under the switch the run turned
 /// off, so each is a file of the repository or nothing at all, and what a pattern
 /// target makes from one that is not there has no rule either. The mirrors and the
-/// import modules owlmake makes by its own engines are members of their groups, a module
-/// the plan states a rule for only where the switch decides that rule or the run keeps
-/// the group by its name (`imports_kept`). A mirror whose recipe tests the switches itself
+/// import modules owlmake makes by its own engines are members of their groups, a mirror
+/// or a module the plan states a rule for only where the switch decides that rule or the
+/// run keeps the group by its name (`mirrors_kept`, `imports_kept`). A mirror whose recipe tests the switches itself
 /// has a rule under every value of them ([`crate::plan::ImportPlan::mirror_tests_imports`]).
 /// A `mirror-<id>` that a switch other than `MIR` takes the rule of is phony all the same:
 /// what is made from it is made, of the mirror there is.
 pub fn ruleless(
     plan: &Plan,
     mirrors_pinned: bool,
+    mirrors_kept: bool,
     imports_pinned: bool,
     imports_kept: bool,
     kept_groups: &[String],
@@ -841,7 +850,13 @@ pub fn ruleless(
     let mut out: std::collections::HashSet<String> =
         groups.flat_map(|g| g.targets.iter().filter(|t| !fetches_a_mirror(t)).cloned()).collect();
     if mirrors_pinned {
-        out.extend(plan.imports.iter().map(|i| format!("mirror-{}", i.id)));
+        let is_kept = |imp: &&crate::plan::ImportPlan| {
+            mirrors_kept || imp.has_no_mirror_rule() || is_listed_with_the_mirrors(plan, &mirror_file(plan, imp))
+        };
+        for imp in plan.imports.iter().filter(is_kept) {
+            out.insert(mirror_name(&imp.id));
+            out.extend((mirrors_kept && !imp.has_no_mirror_rule()).then(|| mirror_file(plan, imp)));
+        }
     }
     if imports_pinned {
         let has_a_rule = |name: &String| plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == *name);
@@ -978,13 +993,15 @@ fn mirror_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
     rule_pin(repo, imp).or_else(|| fetch_pin(repo, imp))
 }
 
-/// The pin of the mirror of `imp` itself: the run turned the mirrors off, or the imports
-/// ([`pinned_by_the_imports`]), or a switch the mirror's own rule stands under.
+/// The pin of the mirror of `imp` itself: the run turned the mirrors off
+/// ([`decided_by_mir`]), or the imports ([`pinned_by_the_imports`]), or a switch the
+/// mirror's own rule stands under.
 fn rule_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
-    match (repo.mirrors_pinned, pinned_by_the_imports(repo, imp)) {
+    let mirror = mirror_file(repo.plan, imp);
+    match (repo.mirrors_pinned && decided_by_mir(repo, &mirror), pinned_by_the_imports(repo, imp)) {
         (true, _) => Some(Pin::of(repo.plan, "mirrors", true)),
         (false, true) => Some(Pin::of(repo.plan, "imports", true)),
-        (false, false) => kept_with_its_group(repo, &mirror_file(repo.plan, imp)),
+        (false, false) => kept_with_its_group(repo, &mirror),
     }
 }
 
@@ -1289,8 +1306,19 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
     repo.plan
         .imports
         .iter()
-        .filter(|i| !i.has_no_mirror_rule())
         .find(|i| parts(&format!("{dir}/{}.owl", i.id)) == want)
+        .filter(|i| !has_no_mirror_rule(repo, i))
+}
+
+/// Whether nothing in this run makes the mirror of `imp`, which is then a file like any
+/// other, there or not: the plan has no rule for it
+/// ([`crate::plan::ImportPlan::has_no_mirror_rule`]), or has pattern rules alone and what
+/// they make it from cannot be had ([`crate::plan::ImportPlan::mirror_by_pattern`]). That is
+/// asked when the mirror's turn comes: a recipe before it may have written the file.
+fn has_no_mirror_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    let is_a_mirror = |input: &str| repo.plan.imports.iter().any(|i| names_one_file(repo, &mirror_file(repo.plan, i), input));
+    let mut named = imp.mirror_inputs.iter().chain(&imp.mirror_order_only).map(|input| mirror_input_path(input));
+    imp.has_no_mirror_rule() || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(&input) && !can_be_had(repo, &input)))
 }
 
 /// Whether `target` is the one module every import is in, the plan states a rule for it,
@@ -1300,7 +1328,7 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
 fn merged_import_follows_its_rule(repo: &Repo, target: &str) -> bool {
     repo.plan.merged_import.as_deref().is_some_and(|merged| names_one_file(repo, merged, target))
         && repo.target(target).is_some()
-        && repo.plan.imports.iter().all(|imp| !imp.mirror_steps.is_empty() || imp.has_no_mirror_rule())
+        && repo.plan.imports.iter().all(|imp| !imp.mirror_steps.is_empty() || has_no_mirror_rule(repo, imp))
 }
 
 /// Whether `a` is made from a mirror the build makes by a rule of its own: the
@@ -1372,6 +1400,10 @@ pub struct ExecOpts {
     /// committed (EFO gitignores `imports/mondo_import.owl` and its mirror) has
     /// no content to pin, and every fresh clone must build it once.
     pub mirrors_pinned: bool,
+    /// The run keeps the mirrors by the name of their group (`--keep mirrors`): every one,
+    /// one whose rule the switch does not decide among them. `MIR=false` keeps what stands
+    /// under the switch and no other ([`decided_by_mir`]).
+    pub mirrors_kept: bool,
     /// The plan's OTHER refresh groups that this run keeps, by name — everything
     /// beyond `mirrors`/`imports`/`patterns`, whose own fields above carry them.
     /// A kept group's targets are not in play: their rules exist only under the
@@ -2048,8 +2080,9 @@ impl<'r> Release<'r> {
             }
             return stands();
         }
-        // What each of several rules needs is made between them.
-        if a.rules().is_some() {
+        // What each of several rules needs is made between them, and a recipe that makes
+        // several targets runs for one of them.
+        if a.rules().is_some() || !repo.made_at_once_with(&a.target)?.is_empty() {
             run_target_recipe_inner(repo, &a.target, &mut Default::default())?;
             return stands();
         }
@@ -2079,7 +2112,7 @@ impl<'r> Release<'r> {
         // under its name on the way.
         let before: Vec<_> = match repo.claims.before_its_rules(&a.target) {
             Some(made) => vec![made],
-            None => std::iter::once(&out).chain(&repo.made_with(&a.target)).map(|made| repo.modified(made)).collect(),
+            None => vec![repo.modified(&out)],
         };
         let mut on_the_way = OnTheWay::to(&a.needs);
         each_need(repo, &a.needs, |need| {
@@ -2102,12 +2135,6 @@ impl<'r> Release<'r> {
         // declared file that is missing is an error, not a filter.
         if let Some(bad) = a.needs.iter().find(|n| repo.failed.lock().unwrap().contains(*n)) {
             bail!("not remade because of errors: prerequisite `{bad}` failed in this run");
-        }
-        // A file another target's steps write was made when that target was,
-        // and it is among this one's prerequisites.
-        if a.made_by.is_some() {
-            held.succeed();
-            return stands();
         }
         // The staleness rule: a target that already exists and is NEWER than
         // every one of its prerequisites is up to date, and its recipe is not run.
@@ -2255,8 +2282,9 @@ impl<'r> Release<'r> {
     /// release is.
     fn file(&self, target: &str) -> Result<()> {
         let repo = self.repo;
-        // What each of several rules needs is made between them.
-        if self.by_target.get(target).is_some_and(|p| p.rules().is_some()) {
+        // What each of several rules needs is made between them, and a recipe that makes
+        // several targets runs for one of them.
+        if self.by_target.get(target).is_some_and(|p| p.rules().is_some()) || !repo.made_at_once_with(target)?.is_empty() {
             return run_target_recipe_inner(repo, target, &mut Default::default());
         }
         // A target whose recipe already ran — or was already judged up to date — earlier
@@ -2330,11 +2358,6 @@ impl<'r> Release<'r> {
             needed_by(by, self.prerequisite(need, target))
         })?;
         refuse_without_its_prerequisites(repo, p)?;
-        // A file another target's steps write is made when that target is, and it
-        // was just brought up to date.
-        if p.made_by.is_some() {
-            return Ok(());
-        }
         if !made_again_anyway(repo, target)
             && !p.always
             && !repo.is_always_made(target)
@@ -3018,13 +3041,13 @@ fn mirror_file(plan: &Plan, imp: &crate::plan::ImportPlan) -> String {
 }
 
 /// The mirror the module of `imp` is cut from, where it is not there and nothing
-/// in this run makes it: no rule does ([`crate::plan::ImportPlan::has_no_mirror_rule`]),
+/// in this run makes it: no rule does ([`has_no_mirror_rule`]),
 /// or the run has turned the mirror's rule off ([`rule_pin`]). Where only the fetch is off
 /// ([`fetch_pin`]), the mirror has its rule still, and a build that comes to it fails for
 /// want of the mirror.
 fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String> {
     let mirror = mirror_file(repo.plan, imp);
-    let unmade = imp.has_no_mirror_rule() || rule_pin(repo, imp).is_some();
+    let unmade = has_no_mirror_rule(repo, imp) || rule_pin(repo, imp).is_some();
     (unmade && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
 }
 
@@ -3104,7 +3127,7 @@ fn visit_import_module(
     let refresh = repo.refresh_imports && pin.is_none();
     let follows_its_rule = !refresh
         && pin.is_none()
-        && (!imp.mirror_steps.is_empty() || imp.has_no_mirror_rule());
+        && (!imp.mirror_steps.is_empty() || has_no_mirror_rule(repo, imp));
     // A module the run takes as new is newer than what it is made from, and is left
     // as it is, there or not. What its rule makes it from is brought up to date, as
     // it is for any file. A missing mirror that is an intermediate is left unmade
@@ -3359,9 +3382,13 @@ fn visit_target_recipe(
         );
     }
 
-    // A target the build has no rule for is looked at no further.
+    // A target the build has no rule for is looked at no further, nor is one that the recipe
+    // of another has made in this run.
     if !repo.has_rule(target)? {
         return Ok(());
+    }
+    if let Some(succeeded) = repo.claims.ran_for_another(target) {
+        return made_with_another(target, succeeded);
     }
 
     // A file made from a mirror this run does not make stands, before anything
@@ -3630,11 +3657,25 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan, made: Option<std::time::S
             .any(|pre| !a.order_only.contains(pre) && newer_than(repo, pre, made))
 }
 
+/// What comes of `target` where the one run of the recipe that makes it with others was for
+/// another of them, and `succeeded` or not. The target is made then, whether or not the
+/// recipe wrote its file.
+fn made_with_another(target: &str, succeeded: bool) -> Result<()> {
+    match succeeded {
+        true => Ok(()),
+        false => Err(Claimed::failed(target)),
+    }
+}
+
 /// What a target's rule does once its prerequisites are made: leave a file
 /// target that is up to date, refuse a step owlmake cannot perform, and
 /// otherwise run its steps. `out_of_date` says that the target is to be made
 /// again whatever its file and theirs say of each other.
 fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool) -> Result<()> {
+    let with_it = repo.made_at_once_with(target)?;
+    if let Some(succeeded) = (!with_it.is_empty()).then(|| repo.claims.ran_for_another(target)).flatten() {
+        return made_with_another(target, succeeded);
+    }
     // The up-to-date rule, on the step-replay path. The artefact loop uses
     // `is_up_to_date` and the prerequisite walk uses `prereq_is_newer`; without the
     // same check here a replayed target runs its recipe unconditionally, and a
@@ -3644,11 +3685,20 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // A phony target is always out of date; any other is skipped when it exists
     // and is newer than every prerequisite that is itself a file.
     // `-B`/`--always-make` overrides that ([`remade`]).
-    if a.has_a_recipe() && !out_of_date && !remade(repo, target, a, repo.made_at(target)) {
+    let has_a_recipe = a.has_a_recipe() || a.made_by.is_some();
+    if has_a_recipe && !out_of_date && !remade(repo, target, a, repo.made_at(target)) {
         status!("make: `{target}` is up to date");
         repo.claims.leave(target);
         return Ok(());
     }
+    let mut for_all = None;
+    if !with_it.is_empty() {
+        match repo.claims.run_for_all(with_it.into_iter().chain([target.to_string()]).collect()) {
+            Ok(run) => for_all = Some(run),
+            Err(succeeded) => return made_with_another(target, succeeded),
+        }
+    }
+    let a = repo.stating_the_steps_of(a);
 
     // A step owlmake cannot perform is known before anything runs: say so with
     // the gaps the plan has. (The release path refuses the same way, via
@@ -3675,9 +3725,10 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
         }
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.dir)?;
-        let out = repo.dir.join(target);
+        let out = repo.dir.join(&a.target);
         run_artefact(repo, a, &catalog, &work, &repo.dir, &out)
             .with_context(|| format!("running target `{target}`"))?;
+        for_all.iter_mut().for_each(claims::RunForAll::succeed);
     } else if a.needs.is_empty() {
         // A plan may legitimately name an empty target, but it must SAY so: a
         // silent success here is indistinguishable from a check that ran.
@@ -4552,7 +4603,7 @@ pub fn sweep_transients(
 /// another: a target that needs it, where only patterns give the name of the file, and
 /// where the build configuration spells that name out, a target that needs it and that the
 /// build does not keep either. `built` are the targets the run is done with. One it left
-/// as it was is not made, nor is one written by the steps of such a target.
+/// as it was is not made.
 fn used_on_the_way(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
@@ -4565,7 +4616,7 @@ fn used_on_the_way(
         .filter(|a| a.needs.iter().any(|need| same_path(need, file)))
         .filter(|a| built.iter().any(|name| same_path(name, &a.target)))
         .filter(|a| only_patterns_name_it || plan.transient_targets.iter().any(|t| same_path(t, &a.target)))
-        .any(|a| !repo.claims.has_left(&a.target) && !a.made_by.as_deref().is_some_and(|by| repo.claims.has_left(by)))
+        .any(|a| !repo.claims.has_left(&a.target))
 }
 
 /// Whether a step runs outside the in-memory op pipeline — the command-line
@@ -6274,13 +6325,15 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     // `mirror/obi.owl: tmp/obi_mireot_terms.txt` is such a rule, and a build that finds
     // the mirror up to date leaves it. `--rebuild mirrors` asks for each to be made.
     let by_its_age = made_by_a_plain_rule(repo, imp) && !repo.rebuilds("mirrors");
+    // One whose rule `MIR=false` leaves in play is made under it as it is otherwise.
+    let refresh = refresh || (!decided_by_mir(repo, &mirror) && mirror_always_made(repo, imp));
     let refresh = pin.is_none() && ((refresh && !by_its_age) || anyway);
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
     // A mirror nothing in the build makes is a file the repository holds, read as
     // it stands. A run that refreshes its mirrors has no rule to refresh this one
     // by.
-    if imp.has_no_mirror_rule()
+    if has_no_mirror_rule(repo, imp)
         && repo.target(&format!("mirror/{}.owl", imp.id)).is_none()
         && repo.target(&format!("mirror-{}", imp.id)).is_none()
     {
@@ -6494,11 +6547,14 @@ fn mirror_always_made(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 }
 
 /// Whether the mirror of `imp` is made by a rule like any file's: its steps write the
-/// mirror itself, and nothing has it made by every run. Steps that name no such write
-/// are taken for ones that fetch, so that a run never keeps a mirror it was to refresh.
+/// mirror itself, or the plan says that they do
+/// ([`crate::plan::ImportPlan::mirror_by_its_age`]), and nothing has it made by every run.
+/// Other steps are taken for ones that fetch, so that a run never keeps a mirror it was
+/// to refresh.
 fn made_by_a_plain_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let mirror = mirror_file(repo.plan, imp);
-    mirror_writes(&imp.mirror_steps).iter().any(|p| names_one_file(repo, p, &mirror)) && !mirror_always_made(repo, imp)
+    let names_it = || mirror_writes(&imp.mirror_steps).iter().any(|p| names_one_file(repo, p, &mirror));
+    (imp.mirror_by_its_age || names_it()) && !mirror_always_made(repo, imp)
 }
 
 /// Whether the mirror of `imp` is an intermediate, as [`Repo::is_intermediate`] says of a
@@ -6679,7 +6735,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
 
 /// The files a mirror's steps name as ones they write, whether or not a run
 /// reaches the step that does.
-fn mirror_writes(steps: &[Step]) -> Vec<String> {
+pub fn mirror_writes(steps: &[Step]) -> Vec<String> {
     let mut out = step_built_paths(steps);
     out.extend(crate::plan::gaps::recipe_outputs(steps));
     for step in Step::flattened(steps) {

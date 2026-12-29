@@ -16,7 +16,6 @@ pub mod shell;
 pub mod stem_values;
 pub mod stems;
 pub mod step;
-pub mod together;
 
 use std::fmt;
 
@@ -98,12 +97,11 @@ pub struct ArtefactPlan {
     /// Recorded because the target is otherwise unaccounted for: the steps
     /// themselves name only the intermediates they write.
     pub stdout_file: Option<String>,
-    /// The target whose steps write this file, where one run makes several
-    /// files together.
+    /// The target whose steps make this one, where one run of a recipe makes several
+    /// (`a.txt b.txt &: c.txt`) and is the same whichever it is for.
     ///
-    /// Such a target has no steps of its own and needs the one named here. To
-    /// build it is to build that one, whose steps are out of date while any
-    /// file made with it is missing or older than a prerequisite.
+    /// Such a target has no steps of its own. It is out of date by its own file and what
+    /// it needs, as any target is, and is then made by the steps of the one named here.
     pub made_by: Option<String>,
     /// The rule of its own the target has beside the pattern target that makes
     /// it: one that gives it prerequisites and no recipe
@@ -136,8 +134,9 @@ pub struct ArtefactPlan {
     /// The others the recipe that makes it makes with it, where its steps read which of them
     /// it is. Of a pattern target those are the targets of one rule (`%.g %.h: %.a`), each
     /// with `{stem}` where the names differ; of any other, those of a rule that makes
-    /// several files with one run (`a.txt b.txt &: c.txt`), and a run takes the steps of the
-    /// one it comes to first ([`together`]).
+    /// several files with one run (`a.txt b.txt &: c.txt`). Each is out of date by its own
+    /// file. The steps of the first that is are run, and the others are made with it, whether
+    /// or not the recipe writes them: no other run of the recipe follows.
     pub made_with: Vec<String>,
     /// Of a pattern target: the one name of its shape it is for. It says how the rule of
     /// the pattern target of the same name after it makes that name, where that is not
@@ -1118,6 +1117,17 @@ pub struct ImportPlan {
     /// again only where what the mirror is made from is newer than the module, as what a
     /// phony target makes always is.
     pub mirror_intermediate: bool,
+    /// A rule of the mirror's own makes it, from files or from nothing
+    /// (`mirror/obi.owl:`), by steps that do not name it as what they write: a script,
+    /// or ODK's placeholder that says it is to be replaced. One that is there is made
+    /// again only where a file it is made from is newer. Steps that name the mirror say
+    /// so themselves, and any others are taken for ones that fetch it in every run.
+    pub mirror_by_its_age: bool,
+    /// Pattern rules alone make the mirror, from files they name (`mirror/%.owl: %.fetched`).
+    /// While one of [`mirror_inputs`](Self::mirror_inputs) or of
+    /// [`mirror_order_only`](Self::mirror_order_only) is not there and nothing makes it, the
+    /// build has no rule for the mirror: it is read as it stands where it is there.
+    pub mirror_by_pattern: bool,
     /// The recipe that makes the mirror tests the switch of the imports beside its own
     /// (`if [ $(MIR) = true ] && [ $(IMP) = true ]; then curl …`). With either off the
     /// recipe runs and does nothing: the mirror stands, there or not. The mirror is of the

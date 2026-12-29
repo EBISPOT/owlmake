@@ -1,0 +1,12 @@
+exit 0
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+cat upstream.ofn > tmp/cu.owl
+echo fetched cu >> runs.txt
+cp tmp/cu.owl mirror/cu.owl
+echo made mirror/cu.owl >> runs.txt
+cat mirror/cu.owl > imports/cu_import.owl
+echo made imports/cu_import.owl >> runs.txt
+cat mirror/cu.owl > cu.txt
+echo made cu.txt >> runs.txt
+cat imports/c_import.owl imports/cu_import.owl cu.txt runs.txt > out.txt

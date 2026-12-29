@@ -1,0 +1,10 @@
+Ontology(<http://example.org/c-that-is-there>)
+Ontology(<http://example.org/d-upstream>)
+Ontology(<http://example.org/s-that-is-there>)
+made imports/c_import.owl
+fetched d
+made mirror/d.owl
+made imports/d_import.owl
+made imports/s_import.owl
+# made again
+got s

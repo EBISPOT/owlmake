@@ -276,6 +276,12 @@ stands inside a conditional on a switch, it states too what a run under the othe
 keeps or removes (`transient_target_cases`). A missing one is made after everything else its
 target needs, and only where the target is made.
 
+One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
+pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first
+kind by what any of them needs. The recipe runs for the first that is, and the others are then
+made, whether or not it wrote them: it runs once however many jobs there are, under `-B` too.
+The plan states the steps once (`made_by`), or for each where they name it (`made_with`).
+
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
 variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
@@ -314,7 +320,12 @@ value.
 A switch turned off takes away the rules that stand under it and no others. With
 `IMP=false` a module or a file cut from a mirror whose rule stands outside the switch
 is made by that rule, and one whose recipe tests it (`if [ $(IMP) = true ]`) has that
-recipe run. `--keep imports` names the group, and keeps every module.
+recipe run. `--keep imports` names the group, and keeps every module. `MIR=false` and
+`--keep mirrors` go by the same rule for a mirror.
+
+A mirror is made as any file is. One that is there is left where only pattern rules make it
+and what they make it from cannot be had (`mirror_by_pattern`), and where a rule of its own
+does and nothing it is made from is newer (`mirror_by_its_age`), whatever its recipe does.
 
 A value selects the half make takes for it, which is told by the text it is compared
 with and not by what it sounds like: `QUICK=yes` is off under `ifeq ($(QUICK),true)`,
@@ -434,7 +445,8 @@ where they stand as text in a command.
 What a file cannot state that way refuses the plan by name (P5): a conditional
 on a listing, since which rules exist would depend on the files; a count of the
 names; a pattern outside the repository; a pattern that names a directory; two
-places among a target's prerequisites that may name one file. So does any other
+places among a target's prerequisites that may name one file; a folder make looks for files
+in (`vpath`, `VPATH`). So does any other
 command where a target's name, a prerequisite, a conditional or a step's path
 would depend on it. Do not add another kind of answer for one repository's
 command: report the line.

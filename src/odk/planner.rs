@@ -1782,6 +1782,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
+                mirror_by_its_age: mirror_by_its_age(repo, &p.id),
+                mirror_by_pattern: mirror_by_pattern(repo, &p.id),
                 mirror_tests_imports: mirror_tests_imports(repo, &p.id),
                 by_its_rule: false,
             });
@@ -3163,7 +3165,44 @@ fn refuse_what_an_engine_hands_over(make: &MakeModel, planned: &std::collections
 
 /// [`plan_rule_by`], as the rule is read: each variable a line gives the target as
 /// that value, and which others are read kept ([`MakeModel::read_for`]).
+///
+/// A target that one run of a recipe makes with others (`a b &: c`) needs what each of them
+/// does: its own first, and then that of the others, the last the rule lists first. It is
+/// dated by all of that. What its recipe reads as `$^` is its own.
 fn plan_rule_read(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+    target: &str,
+    by: Option<(&super::makefile::Rule, Option<Stem>)>,
+) -> Option<ArtefactPlan> {
+    use crate::plan::listing::same_prerequisite;
+    let by_its_own_rule = by.is_none();
+    let mut planned = plan_rule_alone(repo, make, robot_prefix, target, by)?;
+    if !by_its_own_rule || make.stated.contains(target) {
+        return Some(planned);
+    }
+    for other in make.grouped_with(target).into_iter().rev().filter(|other| *other != target) {
+        let Some((rule, stem)) = make.rule_for(other) else { continue };
+        let dating = expanded_prereqs_opt(repo, rule, stem.as_ref(), other, false);
+        for need in expanded_prereqs(repo, rule, stem.as_ref(), other) {
+            let is_it = |name: &String| same_prerequisite(name, &need);
+            let dates = dating.iter().any(is_it);
+            match planned.needs.iter().any(is_it) {
+                true if dates => planned.order_only.retain(|name| !is_it(name)),
+                true => {}
+                false => {
+                    planned.order_only.extend((!dates).then(|| need.clone()));
+                    planned.needs.push(need);
+                }
+            }
+        }
+    }
+    Some(planned)
+}
+
+/// [`plan_rule_read`], with what the rule itself gives the target.
+fn plan_rule_alone(
     repo: &OdkRepo,
     make: &super::makefile::MakeModel,
     robot_prefix: &str,
@@ -3197,17 +3236,19 @@ fn plan_rule_read(
             });
         }
     }
-    // A target a grouped rule makes beside its first is that first target's to
-    // write: the rule's recipe is planned once, under the first, and this one
-    // needs it and has no steps of its own. Where the recipe reads the name of its target,
-    // each is planned with the recipe as it is for that one.
+    // The recipe of a grouped rule is planned once, under the first target it makes, whose
+    // steps the others name as theirs. Where it is another for each, each is planned with the
+    // recipe as it is for that one.
     let together = if stem.is_none() { make.made_together(target) } else { Vec::new() };
     if let Some(lead) = make.made_by.get(target).filter(|_| stem.is_none() && together.is_empty()) {
         return Some(ArtefactPlan {
             target: target.to_string(),
             input: None,
-            needs: vec![lead.clone()],
-            order_only: Vec::new(),
+            needs: expanded_prereqs(repo, rule, None, target),
+            order_only: order_only_of(
+                &expanded_prereqs(repo, rule, None, target),
+                &expanded_prereqs_opt(repo, rule, None, target, false),
+            ),
             steps: Vec::new(),
             gaps: Vec::new(),
             absent: Vec::new(),
@@ -3800,7 +3841,7 @@ fn given_to_what_it_needs(
         .filter(|(name, variable)| !variable.how.private && make.gives_another_value(target, name))
         .map(|(name, _)| name.clone())
         .collect();
-    let in_an_environment = |name: &String| make.exports(name) || own.get(name).is_some_and(|own| own.how.exported);
+    let in_an_environment = |name: &String| make.exports(name) || own.get(name).is_some_and(|own| own.is_in_its_environment());
     let shown = crate::plan::stems::spelled;
     let gives = |name: &str, need: &str, reads: &str| {
         format!(
@@ -4463,6 +4504,18 @@ fn refresh_groups(
     } else {
         Freshness::Keep
     };
+
+    // A mirror whose rule stands whatever `MIR` is, in the configuration's conditionals and
+    // in the recipes that make it, is no product of the switch, as a module is none of
+    // `IMP`'s. `--rebuild mirrors` and `--keep mirrors` reach it all the same.
+    if make.reads_variable("MIR") {
+        for import in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
+            let mirror = format!("{mirrordir}/{}.owl", import.id);
+            let by_a_rule_of_its_own =
+                tests_mir(&mirror) == Some(false) && tests_mir(&format!("mirror-{}", import.id)) != Some(true);
+            mirrors.retain(|listed| *listed != mirror || !by_a_rule_of_its_own);
+        }
+    }
 
     // The import modules are extracted FROM the mirrors, so an ordinary build
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
@@ -7147,6 +7200,24 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
+/// Whether a rule of its own makes the mirror of `id`, by steps that do not name it — see
+/// `ImportPlan::mirror_by_its_age`.
+fn mirror_by_its_age(repo: &OdkRepo, id: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    let Some((rule, stem)) = repo.make.rule_for(&mirror).filter(|(rule, _)| !rule.recipe.is_empty()) else { return false };
+    let needs = expanded_prereqs(repo, rule, stem.as_ref(), &mirror);
+    let written = crate::build::mirror_writes(&mirror_steps(repo, id));
+    !needs.contains(&format!("mirror-{id}")) && !written.iter().any(|path| crate::build::same_path(path, &mirror))
+}
+
+/// Whether pattern rules alone make the mirror of `id`, from files they name — see
+/// `ImportPlan::mirror_by_pattern`.
+fn mirror_by_pattern(repo: &OdkRepo, id: &str) -> bool {
+    let names_a_file = !(mirror_inputs(repo, id).is_empty() && mirror_order_only(repo, id).is_empty());
+    let mut rules = mirror_rules(repo, id).into_iter().filter_map(|name| repo.make.rule_for(&name)).peekable();
+    names_a_file && rules.peek().is_some() && rules.all(|(_, stem)| stem.is_some())
+}
+
 /// Whether making `name` does anything: its rule has a recipe, or the
 /// repository's file states steps for it.
 fn has_a_recipe(repo: &OdkRepo, name: &str) -> bool {
@@ -7348,6 +7419,8 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
+        mirror_by_its_age: mirror_by_its_age(repo, id),
+        mirror_by_pattern: mirror_by_pattern(repo, id),
         mirror_tests_imports: mirror_tests_imports(repo, id),
         by_its_rule: false,
     }

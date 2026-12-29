@@ -563,6 +563,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let mut reporting = Reporting::default();
     args.reporting.iter().for_each(|word| reporting.take(word));
     reporting.take_up(handed_down.reporting);
+    if make_vars.level() > 0 || args.repo != Path::new(".") {
+        reporting.name_the_directory();
+    }
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and, by being
@@ -812,6 +815,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         || options.keep.iter().any(|g| g == "imports")
         || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
     let imports_kept = imports.is_none() && options.keeps("imports");
+    let mirrors_kept = options.keeps("mirrors");
     let mirrors_pinned = mir == Some(false)
         || options.keep.iter().any(|g| g == "mirrors")
         || (mirrors_left_off && !refresh_mirrors);
@@ -839,11 +843,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         plan.replace_only_what_the_environment_has(&|name| parameter_in_environment(name).is_some(), &|name| {
             make_vars.all.iter().any(|(named, _)| named == name)
         });
-        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups(&plan));
+        let ruleless = crate::build::ruleless(&plan, mirrors_pinned, mirrors_kept, imports_pinned, imports_kept, &kept_groups(&plan));
         // A run asked for nothing is asked for what the plan names.
         let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
-        crate::plan::together::settle(&mut plan, &asked_for, &repo.dir);
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
@@ -856,7 +859,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let kept_groups = kept_groups(&full_plan);
 
     if args.list_targets || args.list_files {
-        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, imports_pinned, imports_kept, &kept_groups);
+        let ruleless = crate::build::ruleless(&full_plan, mirrors_pinned, mirrors_kept, imports_pinned, imports_kept, &kept_groups);
         let mut names: Vec<String> = stated_targets(&repo, &full_plan, ruleless)?
             .into_iter()
             .filter(|a| !args.list_files || full_plan.writes_target(a))
@@ -1100,6 +1103,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         imports_kept,
         imports_off: switches.iter().any(|(flag, on)| flag == "IMP" && !on),
         mirrors_pinned,
+        mirrors_kept,
         kept_groups,
         output_dir: output_dir.clone(),
         run_env: make_vars.env.clone(),
@@ -2650,6 +2654,12 @@ impl MakeVars {
                  value out, and `$$` for a `$`."
             )
         })?;
+        if name == "VPATH" && !value.trim().is_empty() {
+            bail!(
+                "`{given}` has make look in other folders too for the files that rules name, and a plan names each file \
+                 where it is: no run can be given it."
+            );
+        }
         apply_make_var(self, name, &value);
         self.written.push(match written.operator {
             ":=" => Assignment { text: value, ..written },
