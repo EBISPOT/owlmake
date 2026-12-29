@@ -1,0 +1,8 @@
+om edit exit 0 8 s
+om base exit 0 9 s
+om human exit 0 5 s
+om mouse exit 0 6 s
+odk edit exit 0 21 s
+odk base exit 0 13 s
+odk human exit 0 8 s
+odk mouse exit 0 9 s
