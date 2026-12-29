@@ -310,7 +310,7 @@ SSSOM_SUBCOMMANDS: List[Dict[str, Any]] = [
 # Helpers
 # --------------------------------------------------------------------------- #
 def safe_ident(name: str) -> str:
-    ident = name.replace("-", "_")
+    ident = name.replace("-", "_").replace(":", "_")
     if keyword.iskeyword(ident) or ident in RESERVED:
         ident += "_"
     return ident

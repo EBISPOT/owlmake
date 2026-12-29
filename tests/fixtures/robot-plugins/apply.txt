@@ -1,0 +1,267 @@
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'nephros'"
+-i terms.ofn -k "rename EX:0000003 from 'liver' to 'nephros'"
+-i terms.ofn -k "rename EX:0000002 from 'paired organ' to 'double organ'"
+-i terms.ofn -k "rename EX:0000002 from 'paired organ'@en to 'double organ'"
+-i terms.ofn -k "rename EX:0000002 from 'paired organ'@fr to 'double organ'"
+-i terms.ofn -k "rename EX:0000002 from 'paired organ' to 'organe pair'@fr"
+-i terms.ofn -k "rename EX:0000003 from 'kidney'@en to 'nephros'@en"
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'nephros'@en"
+-i terms.ofn -k "rename EX:0000003 from 'kidney'^^xsd:string to 'nephros'^^xsd:string"
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'nephros'^^xsd:token"
+-i terms.ofn -k "rename 'kidney' from 'kidney' to 'nephros'"
+-i terms.ofn -k "rename 'twin' from 'twin' to 'nephros'"
+-i terms.ofn -k "rename 'nobody' from 'twin' to 'nephros'"
+-i terms.ofn -k "rename <http://purl.obolibrary.org/obo/EX_0000003> from \"kidney\" to \"ne\\\"phros\""
+-i terms.ofn -k "rename EX:0000011 from 'it\\'s \"quoted\" \\\\ here' to 'plain'"
+-i terms.ofn -k "rename EX:0000099 from 'kidney' to 'nephros'"
+-i terms.ofn -k "rename XX:1 from 'kidney' to 'nephros'"
+-i terms.ofn -k "rename EX:specimen from 'specimen' to 'sample'"
+-i terms.ofn -k "obsolete EX:0000003"
+-i terms.ofn -k "obsolete EX:0000001"
+-i terms.ofn -k "obsolete EX:0000002"
+-i terms.ofn -k "obsolete EX:0000007"
+-i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000004"
+-i terms.ofn -k "obsolete EX:0000001 with replacement EX:0000005"
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004"
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004,EX:0000005"
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004, 'body', <http://example.org/x>"
+-i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000099"
+-i terms.ofn -k "obsolete EX:0000099"
+-i terms.ofn -k "obsolete BFO:0000050 with replacement EX:adjacent_to"
+-i terms.ofn -k "obsolete EX:adjacent_to"
+-i terms.ofn -k "obsolete EX:specimen"
+-i terms.ofn -k "obsolete EX:0000009 with replacement EX:0000010"
+-i importing.ofn -k "obsolete EX:0000006 with replacement IM:0000001" --prefix 'IM: http://purl.obolibrary.org/obo/IM_'
+-i importing.ofn -k "obsolete 'imported child'"
+-i importing.ofn -k "delete 'imported child'"
+-i terms.ofn -k "unobsolete EX:0000007"
+-i terms.ofn -k "unobsolete EX:0000003"
+-i terms.ofn -k "unobsolete EX:0000099"
+-i terms.ofn -k "delete EX:0000003"
+-i terms.ofn -k "delete EX:0000099"
+-i terms.ofn -k "delete EX:adjacent_to"
+-i terms.ofn -k "delete EX:0000005"
+-i terms.ofn -k "create synonym 'ren' for EX:0000003"
+-i terms.ofn -k "create exact synonym 'ren' for EX:0000003"
+-i terms.ofn -k "create narrow synonym 'ren'@la for EX:0000003"
+-i terms.ofn -k "create broad synonym 'ren' for EX:0000003"
+-i terms.ofn -k "create related synonym 'ren' for 'kidney'"
+-i terms.ofn -k "create exact synonym 'viscus' for EX:0000001"
+-i terms.ofn -k "create narrow synonym 'viscus' for EX:0000001"
+-i terms.ofn -k "create exact synonym 'viscus'@en for EX:0000001"
+-i terms.ofn -k "create exact synonym 'double organ'@de for EX:0000002"
+-i terms.ofn -k "create exact synonym 'double organ'^^xsd:token for EX:0000002"
+-i terms.ofn -k "create exact synonym 'ren' for EX:0000099"
+-i terms.ofn -k "remove synonym 'viscus' for EX:0000001"
+-i terms.ofn -k "remove synonym 'body part' for EX:0000001"
+-i terms.ofn -k "remove synonym 'inner organ' for EX:0000001"
+-i terms.ofn -k "remove synonym 'tissue mass' for EX:0000001"
+-i terms.ofn -k "remove synonym 'nothing' for EX:0000001"
+-i terms.ofn -k "remove synonym 'double organ' for EX:0000002"
+-i terms.ofn -k "remove synonym 'double organ'@en for EX:0000002"
+-i terms.ofn -k "remove synonym 'double organ' for EX:0000099"
+-i terms.ofn -k "change synonym from 'viscus' to 'viscera' for EX:0000001"
+-i terms.ofn -k "change synonym from 'body part' to 'part' for EX:0000001"
+-i terms.ofn -k "change synonym from 'double organ' to 'twofold organ' for EX:0000002"
+-i terms.ofn -k "change synonym from 'double organ' to 'twofold organ'@en for EX:0000002"
+-i terms.ofn -k "change synonym from 'double organ' to 'twofold organ'@fr for EX:0000002"
+-i terms.ofn -k "change synonym from 'nothing' to 'twofold organ' for EX:0000002"
+-i terms.ofn -k "change synonym from 'nothing' to 'twofold organ' for EX:0000099"
+-i terms.ofn -k "add label 'Niere'@de to EX:0000003"
+-i terms.ofn -k "add label 'kidney' to EX:0000003"
+-i terms.ofn -k "add label 'kidney'@en to EX:0000003"
+-i terms.ofn -k "add label 'nothing' to EX:0000099"
+-i terms.ofn -k "add definition 'An organ of the abdomen.' to EX:0000003"
+-i terms.ofn -k "add definition 'A part with a function.' to EX:0000001"
+-i terms.ofn -k "add definition 'Another text.' to EX:0000001"
+-i terms.ofn -k "add definition 'Another text.' to EX:0000099"
+-i terms.ofn -k "remove definition for EX:0000001"
+-i terms.ofn -k "remove definition for EX:0000002"
+-i terms.ofn -k "remove definition for EX:0000003"
+-i terms.ofn -k "remove definition for EX:0000099"
+-i terms.ofn -k "change definition of EX:0000001 to 'A new text.'"
+-i terms.ofn -k "change definition of EX:0000001 from 'A part with a function.' to 'A new text.'"
+-i terms.ofn -k "change definition of EX:0000001 from 'Other.' to 'A new text.'"
+-i terms.ofn -k "change definition of EX:0000002 to 'A new text.'"
+-i terms.ofn -k "change definition of EX:0000002 to 'A new text.'@en"
+-i terms.ofn -k "change definition of EX:0000002 to 'A new text.'@de"
+-i terms.ofn -k "change definition of EX:0000003 to 'A new text.'"
+-i terms.ofn -k "change definition of EX:0000099 to 'A new text.'"
+-i terms.ofn -k "create class EX:0000020 'liver'"
+-i terms.ofn -k "create class EX:0000020 'liver'@en"
+-i terms.ofn -k "create class EX:0000003 'liver'"
+-i terms.ofn -k "create class <http://example.org/liver> 'liver'"
+-i terms.ofn -k "create class EX:adjacent_to 'liver'"
+-i terms.ofn -k "create relation EX:touches 'touches'"
+-i terms.ofn -k "create relation BFO:0000050 'touches'"
+-i terms.ofn -k "create instance EX:a_kidney 'a kidney'"
+-i terms.ofn -k "create instance EX:specimen 'a kidney'"
+-i terms.ofn -k "create annotation property EX:note 'note'"
+-i terms.ofn -k "create annotation property EX:slim 'note'"
+-i terms.ofn -k "create class 'liver'"
+-i terms.ofn -k "create class 'liver'" --auto-id-prefix http://purl.obolibrary.org/obo/EX_ --auto-id-min 50 --auto-id-max 51
+-i terms.ofn -k "create class 'liver'" --auto-id-prefix http://purl.obolibrary.org/obo/EX_ --auto-id-min 50 --auto-id-max 51 --auto-id-width 4
+-i terms.ofn -k "create class 'liver'" --auto-id-prefix http://purl.obolibrary.org/obo/EX_
+-i terms.ofn -k "create class 'liver'" --auto-id-prefix http://purl.obolibrary.org/obo/EX_ --auto-id-min 3 --auto-id-max 4
+-i terms.ofn -k "create class 'liver'" --auto-id-prefix http://purl.obolibrary.org/obo/EX_ --auto-id-min many
+-i terms.ofn -k "create class 'liver'" --auto-id-range-file ex-idranges.owl
+-i terms.ofn -k "create class 'liver'" --auto-id-range-file ex-idranges.owl --auto-id-range-name One
+-i terms.ofn -k "create class 'liver'" --auto-id-range-file ex-idranges.owl --auto-id-range-name Nobody
+-i terms.ofn -k "create class 'liver'" --auto-id-range-file nowhere.owl
+-i terms.ofn -k "create class 'liver'" --auto-id-range-name One
+-i terms.ofn -k "create class 'liver'" -k "create edge 'liver' rdfs:subClassOf 'organ'" -k "create exact synonym 'hepar' for 'liver'" --auto-id-prefix http://purl.obolibrary.org/obo/EX_ --auto-id-min 50 --auto-id-max 51
+-i terms.ofn -k "create class EX:0000020 'liver'" -k "create edge 'liver' 'is_a' 'organ'" -k "move 'liver' from 'organ' to 'body'"
+-i terms.ofn -k "create relation EX:touches 'touches'" -k "create edge EX:0000003 'touches' 'body'"
+-i terms.ofn -k "create annotation property EX:note 'note'" -k "create edge EX:0000003 EX:note 'body'" -k "change annotation of EX:0000003 with EX:note from 'a' to 'b'"
+-i terms.ofn -k "create edge EX:0000005 rdfs:subClassOf EX:0000001"
+-i terms.ofn -k "create edge EX:0000005 'is_a' EX:0000001"
+-i terms.ofn -k "create edge EX:0000005 BFO:0000050 EX:0000001"
+-i terms.ofn -k "create edge EX:0000005 'part of' 'organ'"
+-i terms.ofn -k "create edge EX:0000005 'part_of' 'organ'"
+-i terms.ofn -k "create edge EX:0000005 'seen with' 'organ'"
+-i terms.ofn -k "create edge EX:0000005 EX:seen_with <http://example.org/elsewhere>"
+-i terms.ofn -k "create edge EX:0000005 EX:weight EX:0000001"
+-i terms.ofn -k "create edge EX:0000005 EX:unknown EX:0000001"
+-i terms.ofn -k "create edge EX:0000099 rdfs:subClassOf EX:0000001"
+-i terms.ofn -k "create edge EX:0000005 rdfs:subClassOf EX:0000099"
+-i terms.ofn -k "create edge EX:specimen rdfs:subClassOf EX:0000001"
+-i terms.ofn -k "create edge EX:0000002 rdfs:subClassOf EX:0000001"
+-i terms.ofn -k "delete edge EX:0000003 rdfs:subClassOf EX:0000002"
+-i terms.ofn -k "delete edge EX:0000003 BFO:0000050 EX:0000005"
+-i terms.ofn -k "delete edge EX:0000003 EX:seen_with EX:0000005"
+-i terms.ofn -k "delete edge EX:0000008 BFO:0000050 EX:0000003"
+-i terms.ofn -k "delete edge EX:0000003 rdfs:subClassOf EX:0000008"
+-i terms.ofn -k "delete edge EX:0000003 rdfs:subClassOf EX:0000099"
+-i importing.ofn -k "delete edge 'imported child' rdfs:subClassOf 'imported root'"
+-i terms.ofn -k "change relationship between EX:0000003 and EX:0000002 from rdfs:subClassOf to BFO:0000050"
+-i terms.ofn -k "change relationship between EX:0000003 and EX:0000005 from BFO:0000050 to EX:adjacent_to"
+-i terms.ofn -k "change relationship between EX:0000003 and EX:0000005 from 'part of' to 'is_a'"
+-i terms.ofn -k "change relationship between EX:0000003 and EX:0000005 from EX:seen_with to rdfs:seeAlso"
+-i terms.ofn -k "change relationship between EX:0000003 and EX:0000005 from EX:seen_with to BFO:0000050"
+-i terms.ofn -k "change relationship between EX:0000003 and EX:0000002 from rdfs:subClassOf to EX:unknown"
+-i terms.ofn -k "change relationship between EX:0000003 and EX:0000002 from BFO:0000050 to EX:adjacent_to"
+-i terms.ofn -k "change relationship between EX:0000099 and EX:0000002 from BFO:0000050 to EX:adjacent_to"
+-i terms.ofn -k "change annotation of EX:0000001 with rdfs:comment from 'The root of the organs.' to 'The root.'"
+-i terms.ofn -k "change annotation of EX:0000001 with rdfs:comment from 'Something.' to 'The root.'"
+-i terms.ofn -k "change annotation of EX:0000001 with rdfs:unknown from 'Something.' to 'The root.'"
+-i terms.ofn -k "change annotation of EX:0000099 with rdfs:comment from 'Something.' to 'The root.'"
+-i terms.ofn -k "change annotation of EX:0000004 with <http://purl.obolibrary.org/obo/IAO_0000233> from 'https://example.org/issues/4' to 'https://example.org/issues/5'"
+-i terms.ofn -k "change annotation of EX:0000004 with <http://purl.obolibrary.org/obo/IAO_0000233> from 'https://example.org/issues/4'^^xsd:string to 'https://example.org/issues/5'"
+-i terms.ofn -k "change annotation of EX:0000004 with <http://purl.obolibrary.org/obo/IAO_0000233> from 'https://example.org/issues/4'^^xsd:anyURI to 'https://example.org/issues/5'^^xsd:anyURI"
+-i terms.ofn -k "move EX:0000003 from EX:0000002 to EX:0000001"
+-i terms.ofn -k "move EX:0000003 from EX:0000005 to EX:0000006"
+-i terms.ofn -k "move EX:0000003 from EX:0000004 to EX:0000006"
+-i terms.ofn -k "move EX:0000003 from EX:0000006 to EX:0000001"
+-i terms.ofn -k "move EX:0000099 from EX:0000006 to EX:0000001"
+-i terms.ofn -k "move EX:0000003 from EX:0000099 to EX:0000098"
+-i terms.ofn -k "deepen EX:0000008 from EX:0000001 to EX:0000002"
+-i terms.ofn -k "deepen EX:0000008 from EX:0000001 to EX:0000003"
+-i terms.ofn -k "deepen EX:0000008 from EX:0000001 to EX:0000005"
+-i terms.ofn -k "shallow EX:0000003 from EX:0000002 to EX:0000001"
+-i terms.ofn -k "shallow EX:0000003 from EX:0000002 to EX:0000005"
+-i terms.ofn -k "shallow EX:0000003 from EX:0000002 to EX:0000005" --reasoner HermiT
+-i terms.ofn -k "deepen EX:0000008 from EX:0000001 to EX:0000003" -r nobody
+-i terms.ofn -k "deepen EX:0000008 from EX:0000001 to EX:0000003" -r structural
+-i terms.ofn -k "deepen EX:0000008 from EX:0000001 to EX:0000003" -r whelk
+-i terms.ofn -k "add EX:0000003 to subset EX:slim"
+-i terms.ofn -k "add EX:0000001 to subset EX:slim"
+-i terms.ofn -k "add EX:0000003 to subset <http://example.org/other_slim>"
+-i terms.ofn -k "add EX:0000099 to subset EX:slim"
+-i terms.ofn -k "remove EX:0000001 from subset EX:slim"
+-i terms.ofn -k "remove EX:0000003 from subset EX:slim"
+-i terms.ofn -k "remove EX:0000099 from subset EX:slim"
+-i terms.ofn -k "remove EX:0000001 from subset 'nobody'"
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'a'" -k "rename EX:0000003 from 'a' to 'b'"
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'a'" -k "rename EX:0000003 from 'kidney' to 'b'"
+-i terms.ofn -k "create exact synonym 'ren' for EX:0000003" -k "remove synonym 'ren' for EX:0000003"
+-i terms.ofn -k "remove synonym 'viscus' for EX:0000001" -k "create exact synonym 'viscus' for EX:0000001"
+-i terms.ofn -k "delete EX:0000003" -k "rename EX:0000003 from 'kidney' to 'a'"
+-i terms.ofn -k "obsolete EX:0000003" -k "obsolete EX:0000003 with replacement EX:0000004"
+-i terms.ofn -K changes.kgcl
+-i terms.ofn --kgcl-file changes.kgcl --kgcl "delete EX:0000005"
+-i terms.ofn -K rejected.kgcl -R rejects.rej
+-i terms.ofn -K rejected.kgcl --reject-file rejects.rej --no-partial-apply
+-i terms.ofn -K rejected.kgcl --reject-file rejects.rej --fail-on-reject
+-i terms.ofn -K rejected.kgcl --reject-file rejects.rej --no-partial-apply --fail-on-reject
+-i terms.ofn -K rejected.kgcl --reject-file rejects.rej --no-reject-file
+-i terms.ofn -K changes.kgcl --reject-file rejects.rej
+-i terms.ofn -K empty.kgcl
+-i terms.ofn -K one-line.kgcl
+-i terms.ofn -K crlf.kgcl
+-i terms.ofn -K syntax.kgcl
+-i terms.ofn -K nowhere.kgcl
+-i terms.ofn -K labels.kgcl
+-i terms.ofn -K spaced.kgcl
+-i terms.ofn
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'nephros'" -l en
+-i terms.ofn -k "rename EX:0000003 from 'kidney' to 'nephros'@fr" -l en
+-i terms.ofn -k "create class EX:0000020 'liver'" --default-new-language en
+-i terms.ofn -k "remove synonym 'double organ' for EX:0000002" --default-new-language en
+-i terms.ofn -k "remove synonym 'double organ' for EX:0000002" --default-new-language fr
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile builtin:kgcl
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile builtin:obo
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile builtin:go
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile builtin:obi
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile builtin:basic
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile builtin:nobody
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile nowhere.yaml
+-i terms.ofn -k "obsolete EX:0000002" --deprecation-profile profile.yaml
+-i terms.ofn -k "obsolete EX:0000001" --deprecation-profile bare-profile.yaml
+-i terms.ofn -k "obsolete EX:0000001" --deprecation-profile broken-profile.yaml
+-i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000004" --deprecation-profile builtin:obo
+-i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000004" --deprecation-profile builtin:go
+-i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000004" --deprecation-profile builtin:obi
+-i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000004" --deprecation-profile builtin:basic
+-i terms.ofn -k "obsolete EX:0000003 with replacement EX:0000004" --deprecation-profile profile.yaml
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004" --deprecation-profile builtin:obo
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004" --deprecation-profile builtin:go
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004" --deprecation-profile builtin:obi
+-i terms.ofn -k "obsolete EX:0000003 with alternative EX:0000004,EX:0000005" --deprecation-profile builtin:basic
+-i terms.ofn -Y changes.yaml
+-i terms.ofn --kgcl-yaml changes.yaml -K changes.kgcl
+-i terms.ofn -Y edges.yaml
+-i terms.ofn -Y curies.yaml
+-i terms.ofn -Y unknown.yaml
+-i terms.ofn -Y mapping.yaml
+-i terms.ofn -Y broken.yaml
+-i terms.ofn -Y nowhere.yaml
+-c -k "create class <http://example.org/liver> 'liver'"
+--create -k "create class <http://example.org/liver> 'liver'" -k "create class <http://example.org/organ> 'organ'" -k "create edge 'liver' 'is_a' 'organ'"
+--create -i terms.ofn -k "create class <http://example.org/liver> 'liver'"
+--create
+-i terms.ofn --prefix 'YY: http://purl.obolibrary.org/obo/EX_' -k "rename YY:0000003 from 'kidney' to 'nephros'"
+-i terms.ofn --prefix 'YY: http://purl.obolibrary.org/obo/EX_' -k "rename YY:0000003 from 'liver' to 'nephros'" -K empty.kgcl -R rejects.rej
+-i terms.ofn --add-prefix 'YY: http://purl.obolibrary.org/obo/EX_' -k "rename YY:0000003 from 'kidney' to 'nephros'"
+-i terms.ofn --add-prefix 'EX: http://example.org/' -k "rename EX:0000003 from 'kidney' to 'nephros'"
+-i terms.ofn --noprefixes -k "create edge EX:0000005 rdfs:subClassOf EX:0000001"
+-i terms.obo --add-prefixes context.json -k "rename EX:0000003 from 'kidney' to 'nephros'"
+-i terms.obo -k "rename EX:0000003 from 'kidney' to 'nephros'"
+-i terms.obo -k "rename 'kidney' from 'kidney' to 'nephros'"
+-i terms.obo --add-prefixes context.json -K obo.kgcl -R rejects.rej
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "add label 'eine Wurzel'@de to IM:0000001"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "rename IM:0000001 from 'imported root' to 'root'"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "rename IM:0000002 from 'imported child' to 'child'"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "create class IM:0000001 'root'"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "create edge EX:0000005 rdfs:subClassOf IM:0000001"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "delete edge IM:0000002 rdfs:subClassOf IM:0000001"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "obsolete IM:0000002"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "obsolete IM:0000002 with replacement EX:0000005"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "delete IM:0000002"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "unobsolete IM:0000003"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "move IM:0000002 from IM:0000001 to EX:0000001"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "deepen EX:0000006 from IM:0000001 to IM:0000002"
+-i importing.ofn --prefix 'IM: http://purl.obolibrary.org/obo/IM_' -k "shallow EX:0000006 from IM:0000002 to IM:0000001"
+-i terms.ofn -K comments.kgcl
+-i terms.ofn -K unended.kgcl
+-i terms.ofn -K texts.kgcl -R rejects.rej
+-i terms.ofn -Y nodes.yaml
+-i terms.ofn -Y creations.yaml
+-i deprecated.ofn -k "obsolete <http://purl.obolibrary.org/obo/DP_0000005>"
+-i deprecated.ofn -k "obsolete <http://purl.obolibrary.org/obo/DP_0000006> with replacement <http://purl.obolibrary.org/obo/DP_0000007>"
+-i deprecated.ofn -k "obsolete <http://purl.obolibrary.org/obo/DP_0000006>"
+-i deprecated.ofn -k "delete <http://purl.obolibrary.org/obo/DP_0000001>"
+-i deprecated.ofn -k "delete <http://purl.obolibrary.org/obo/DP_0000006>"
+-i twice.ofn -k "remove definition for EX:0000001"
+-i twice.ofn -k "remove synonym 'a' for EX:0000001"
+-i twice.ofn -k "rename EX:0000001 from 'one' to 'uno'"
+-i twice.ofn -k "change definition of EX:0000001 to 'new'"

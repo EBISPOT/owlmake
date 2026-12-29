@@ -1446,9 +1446,12 @@ pub mod collapse;
 pub mod check_align;
 pub mod check_rdfxml;
 pub mod context2csv;
+pub mod odk_check;
 // `odk-helper download` fetches files, and there is no HTTP client on wasm.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod odk_helper;
+pub mod odk_import;
+pub mod odk_obsolete_replace;
 pub mod pattern_tester;
 pub mod plugins;
 pub mod config_check;
@@ -1476,6 +1479,9 @@ pub mod runoak_diff;
 pub mod extract_strings;
 pub mod extract_upheno_relations;
 pub mod text_tagger;
+pub mod kgcl_apply;
+pub mod kgcl_extract;
+pub mod kgcl_store;
 pub mod kgx;
 pub mod lexmatch;
 pub mod filter;

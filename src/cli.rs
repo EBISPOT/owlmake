@@ -223,6 +223,24 @@ pub enum Command {
     CreateSpeciesSubset(cmd::create_species_subset::Args),
     /// Write what ORCIDIO says of the people an ontology names (`odk:extract-orcids`).
     ExtractOrcids(cmd::extract_orcids::Args),
+    /// Make the changes a KGCL patch states.
+    #[command(name = "kgcl:apply")]
+    KgclApply(cmd::kgcl_apply::Args),
+    /// Take out of an ontology the changes that are pending in it.
+    #[command(name = "kgcl:extract")]
+    KgclExtract(cmd::kgcl_extract::Args),
+    /// Keep the changes of a KGCL patch in an ontology as pending ones.
+    #[command(name = "kgcl:store")]
+    KgclStore(cmd::kgcl_store::Args),
+    /// Check an ontology for references to what is deprecated.
+    #[command(name = "odk:check")]
+    OdkCheck(cmd::odk_check::Args),
+    /// Add, remove or replace what an ontology imports.
+    #[command(name = "odk:import")]
+    OdkImport(cmd::odk_import::Args),
+    /// Obsolete an entity and put another in its place in every axiom.
+    #[command(name = "odk:obsolete-replace")]
+    OdkObsoleteReplace(cmd::odk_obsolete_replace::Args),
     /// Generate OWL from a DOSDP pattern + TSV data table.
     Dosdp(cmd::dosdp::Args),
     /// Run the bundled jq engine over JSON/YAML/… input.
@@ -682,7 +700,7 @@ fn answer_robot(args: &[String]) -> Option<i32> {
     let rest = args.get(at..).unwrap_or_default();
     let known = |word: &String| {
         let (names, _) = introspect();
-        names.contains_key(crate::cmd::plugins::bare_name(word).unwrap_or(word)) || is_sssom_command(word)
+        names.contains_key(crate::cmd::plugins::own_name(word, &names)) || is_sssom_command(word)
     };
     let unknown = |word: &String| {
         println!("`{word}` is no ontology command (`om robot help` lists them)");
@@ -733,8 +751,9 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // separately.)
     let normalized: Vec<String> = argv
         .iter()
-        .map(|tok| {
-            crate::cmd::plugins::bare_name(tok).map_or_else(|| tok.clone(), str::to_string)
+        .map(|tok| match crate::cmd::plugins::own_name(tok, &names) {
+            name if names.contains_key(name) => name.to_string(),
+            _ => tok.clone(),
         })
         .collect();
     let argv: &[String] = &normalized;
@@ -1521,6 +1540,12 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         Command::MergeSpecies(a) => cmd::merge_species::step(state, &a)?,
         Command::CreateSpeciesSubset(a) => cmd::create_species_subset::step(state, &a)?,
         Command::ExtractOrcids(a) => cmd::extract_orcids::step(state, &a)?,
+        Command::KgclApply(a) => cmd::kgcl_apply::step(state, &a)?,
+        Command::KgclExtract(a) => cmd::kgcl_extract::step(state, &a)?,
+        Command::KgclStore(a) => cmd::kgcl_store::step(state, &a)?,
+        Command::OdkCheck(a) => cmd::odk_check::step(state, &a)?,
+        Command::OdkImport(a) => cmd::odk_import::step(state, &a)?,
+        Command::OdkObsoleteReplace(a) => cmd::odk_obsolete_replace::step(state, &a)?,
         Command::Dosdp(a) => cmd::dosdp::step(state, &a)?,
         // `jq` is intercepted in `main` before the chain harness ever runs, so
         // this arm is never reached; it exists only to satisfy the match.

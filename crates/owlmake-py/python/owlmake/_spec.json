@@ -24320,6 +24320,2494 @@
       ]
     },
     {
+      "name": "kgcl:apply",
+      "aliases": [],
+      "about": "Make the changes a KGCL patch states",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "input",
+          "longs": [
+            "input"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set",
+          "value_names": [
+            "INPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "output",
+          "longs": [
+            "output"
+          ],
+          "shorts": [
+            "o"
+          ],
+          "action": "set",
+          "value_names": [
+            "OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "format",
+          "longs": [
+            "format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "create",
+          "longs": [
+            "create"
+          ],
+          "shorts": [
+            "c"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "CREATE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Make a new ontology of the changes"
+        },
+        {
+          "id": "kgcl",
+          "longs": [
+            "kgcl"
+          ],
+          "shorts": [
+            "k"
+          ],
+          "action": "append",
+          "value_names": [
+            "CHANGE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A change, in KGCL (repeatable)"
+        },
+        {
+          "id": "kgcl_file",
+          "longs": [
+            "kgcl-file"
+          ],
+          "shorts": [
+            "K"
+          ],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A file of changes, in KGCL (repeatable)"
+        },
+        {
+          "id": "kgcl_yaml",
+          "longs": [
+            "kgcl-yaml"
+          ],
+          "shorts": [
+            "Y"
+          ],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A file of changes, as a YAML list (repeatable)"
+        },
+        {
+          "id": "no_partial_apply",
+          "longs": [
+            "no-partial-apply"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NO_PARTIAL_APPLY"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Make all the changes or none"
+        },
+        {
+          "id": "reject_file",
+          "longs": [
+            "reject-file"
+          ],
+          "shorts": [
+            "R"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write the changes that cannot be made to this file"
+        },
+        {
+          "id": "no_reject_file",
+          "longs": [
+            "no-reject-file"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NO_REJECT_FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write no file of the changes that cannot be made"
+        },
+        {
+          "id": "fail_on_reject",
+          "longs": [
+            "fail-on-reject"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "FAIL_ON_REJECT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Fail if a change cannot be made"
+        },
+        {
+          "id": "reasoner",
+          "longs": [
+            "reasoner"
+          ],
+          "shorts": [
+            "r"
+          ],
+          "action": "set",
+          "value_names": [
+            "REASONER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The reasoner that says what is above what, for `deepen` and `shallow`"
+        },
+        {
+          "id": "default_new_language",
+          "longs": [
+            "default-new-language"
+          ],
+          "shorts": [
+            "l"
+          ],
+          "action": "set",
+          "value_names": [
+            "LANG"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The language of a new text that names none"
+        },
+        {
+          "id": "deprecation_profile",
+          "longs": [
+            "deprecation-profile"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "PROFILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "How to obsolete: `builtin:kgcl` (the default), `builtin:obo`, `builtin:go`, `builtin:obi`, `builtin:basic` or a YAML file"
+        },
+        {
+          "id": "auto_id_min",
+          "longs": [
+            "auto-id-min"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "NUMBER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The first number a new node may get"
+        },
+        {
+          "id": "auto_id_max",
+          "longs": [
+            "auto-id-max"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "NUMBER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The number above the last one a new node may get (default: 1000 numbers)"
+        },
+        {
+          "id": "auto_id_width",
+          "longs": [
+            "auto-id-width"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "DIGITS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "How many digits the ID of a new node has (default: 7)"
+        },
+        {
+          "id": "auto_id_prefix",
+          "longs": [
+            "auto-id-prefix"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "What the IRI of a new node begins with"
+        },
+        {
+          "id": "auto_id_temp_prefix",
+          "longs": [
+            "auto-id-temp-prefix"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "What the IRI of a new node begins with, for the time being"
+        },
+        {
+          "id": "auto_id_range_file",
+          "longs": [
+            "auto-id-range-file"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The file of ID ranges to take the ID of a new node from"
+        },
+        {
+          "id": "auto_id_range_name",
+          "longs": [
+            "auto-id-range-name"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "NAME"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Whose range of that file to take it from"
+        },
+        {
+          "id": "input_iri",
+          "longs": [
+            "input-iri"
+          ],
+          "shorts": [
+            "I"
+          ],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files"
+        },
+        {
+          "id": "input_format",
+          "longs": [
+            "input-format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Override the input parser format"
+        },
+        {
+          "id": "prefixes",
+          "longs": [
+            "prefixes"
+          ],
+          "shorts": [
+            "P"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind the prefixes of a JSON-LD context file for reading CURIEs"
+        },
+        {
+          "id": "prefix",
+          "longs": [
+            "prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix `\"foo: http://bar\"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free"
+        },
+        {
+          "id": "add_prefix",
+          "longs": [
+            "add-prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)"
+        },
+        {
+          "id": "add_prefixes",
+          "longs": [
+            "add-prefixes"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Add prefixes from a JSON-LD context file (repeatable)"
+        },
+        {
+          "id": "noprefixes",
+          "longs": [
+            "noprefixes"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NOPREFIXES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Drop the standard built-in prefixes, keeping only those given explicitly"
+        },
+        {
+          "id": "xml_entities",
+          "longs": [
+            "xml-entities"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "XML_ENTITIES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Emit `&prefix;` XML entities in RDF/XML output"
+        },
+        {
+          "id": "catalog",
+          "longs": [
+            "catalog"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "XML catalog used to resolve imports"
+        },
+        {
+          "id": "strict",
+          "longs": [
+            "strict"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRICT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Use strict parsing when loading"
+        },
+        {
+          "id": "verbose",
+          "longs": [
+            "verbose",
+            "very-verbose",
+            "very-very-verbose"
+          ],
+          "shorts": [
+            "v"
+          ],
+          "action": "count",
+          "value_names": [
+            "VERBOSE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable"
+        }
+      ]
+    },
+    {
+      "name": "kgcl:extract",
+      "aliases": [],
+      "about": "Take out of an ontology the changes that are pending in it",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "input",
+          "longs": [
+            "input"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set",
+          "value_names": [
+            "INPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "output",
+          "longs": [
+            "output"
+          ],
+          "shorts": [
+            "o"
+          ],
+          "action": "set",
+          "value_names": [
+            "OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "format",
+          "longs": [
+            "format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "kgcl_file",
+          "longs": [
+            "kgcl-file"
+          ],
+          "shorts": [
+            "K"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write the changes to this file, in KGCL"
+        },
+        {
+          "id": "yaml_file",
+          "longs": [
+            "yaml-file"
+          ],
+          "shorts": [
+            "Y"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write the changes to this file, as a YAML list"
+        },
+        {
+          "id": "apply",
+          "longs": [
+            "apply"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "APPLY"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Make the changes to the ontology"
+        },
+        {
+          "id": "older_than",
+          "longs": [
+            "older-than"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "DAYS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Take out only changes that are more than this many days old"
+        },
+        {
+          "id": "reasoner",
+          "longs": [
+            "reasoner"
+          ],
+          "shorts": [
+            "r"
+          ],
+          "action": "set",
+          "value_names": [
+            "REASONER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The reasoner `--apply` asks"
+        },
+        {
+          "id": "input_iri",
+          "longs": [
+            "input-iri"
+          ],
+          "shorts": [
+            "I"
+          ],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files"
+        },
+        {
+          "id": "input_format",
+          "longs": [
+            "input-format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Override the input parser format"
+        },
+        {
+          "id": "prefixes",
+          "longs": [
+            "prefixes"
+          ],
+          "shorts": [
+            "P"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind the prefixes of a JSON-LD context file for reading CURIEs"
+        },
+        {
+          "id": "prefix",
+          "longs": [
+            "prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix `\"foo: http://bar\"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free"
+        },
+        {
+          "id": "add_prefix",
+          "longs": [
+            "add-prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)"
+        },
+        {
+          "id": "add_prefixes",
+          "longs": [
+            "add-prefixes"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Add prefixes from a JSON-LD context file (repeatable)"
+        },
+        {
+          "id": "noprefixes",
+          "longs": [
+            "noprefixes"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NOPREFIXES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Drop the standard built-in prefixes, keeping only those given explicitly"
+        },
+        {
+          "id": "xml_entities",
+          "longs": [
+            "xml-entities"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "XML_ENTITIES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Emit `&prefix;` XML entities in RDF/XML output"
+        },
+        {
+          "id": "catalog",
+          "longs": [
+            "catalog"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "XML catalog used to resolve imports"
+        },
+        {
+          "id": "strict",
+          "longs": [
+            "strict"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRICT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Use strict parsing when loading"
+        },
+        {
+          "id": "verbose",
+          "longs": [
+            "verbose",
+            "very-verbose",
+            "very-very-verbose"
+          ],
+          "shorts": [
+            "v"
+          ],
+          "action": "count",
+          "value_names": [
+            "VERBOSE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable"
+        }
+      ]
+    },
+    {
+      "name": "kgcl:store",
+      "aliases": [],
+      "about": "Keep the changes of a KGCL patch in an ontology as pending ones",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "input",
+          "longs": [
+            "input"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set",
+          "value_names": [
+            "INPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "output",
+          "longs": [
+            "output"
+          ],
+          "shorts": [
+            "o"
+          ],
+          "action": "set",
+          "value_names": [
+            "OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "format",
+          "longs": [
+            "format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "kgcl",
+          "longs": [
+            "kgcl"
+          ],
+          "shorts": [
+            "k"
+          ],
+          "action": "append",
+          "value_names": [
+            "CHANGE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A change, in KGCL (repeatable)"
+        },
+        {
+          "id": "kgcl_file",
+          "longs": [
+            "kgcl-file"
+          ],
+          "shorts": [
+            "K"
+          ],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A file of changes, in KGCL (repeatable)"
+        },
+        {
+          "id": "kgcl_yaml",
+          "longs": [
+            "kgcl-yaml"
+          ],
+          "shorts": [
+            "Y"
+          ],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A file of changes, as a YAML list (repeatable)"
+        },
+        {
+          "id": "reasoner",
+          "longs": [
+            "reasoner"
+          ],
+          "shorts": [
+            "r"
+          ],
+          "action": "set",
+          "value_names": [
+            "REASONER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A reasoner by its name; keeping a change asks it nothing"
+        },
+        {
+          "id": "input_iri",
+          "longs": [
+            "input-iri"
+          ],
+          "shorts": [
+            "I"
+          ],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files"
+        },
+        {
+          "id": "input_format",
+          "longs": [
+            "input-format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Override the input parser format"
+        },
+        {
+          "id": "prefixes",
+          "longs": [
+            "prefixes"
+          ],
+          "shorts": [
+            "P"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind the prefixes of a JSON-LD context file for reading CURIEs"
+        },
+        {
+          "id": "prefix",
+          "longs": [
+            "prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix `\"foo: http://bar\"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free"
+        },
+        {
+          "id": "add_prefix",
+          "longs": [
+            "add-prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)"
+        },
+        {
+          "id": "add_prefixes",
+          "longs": [
+            "add-prefixes"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Add prefixes from a JSON-LD context file (repeatable)"
+        },
+        {
+          "id": "noprefixes",
+          "longs": [
+            "noprefixes"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NOPREFIXES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Drop the standard built-in prefixes, keeping only those given explicitly"
+        },
+        {
+          "id": "xml_entities",
+          "longs": [
+            "xml-entities"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "XML_ENTITIES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Emit `&prefix;` XML entities in RDF/XML output"
+        },
+        {
+          "id": "catalog",
+          "longs": [
+            "catalog"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "XML catalog used to resolve imports"
+        },
+        {
+          "id": "strict",
+          "longs": [
+            "strict"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRICT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Use strict parsing when loading"
+        },
+        {
+          "id": "verbose",
+          "longs": [
+            "verbose",
+            "very-verbose",
+            "very-very-verbose"
+          ],
+          "shorts": [
+            "v"
+          ],
+          "action": "count",
+          "value_names": [
+            "VERBOSE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable"
+        }
+      ]
+    },
+    {
+      "name": "odk:check",
+      "aliases": [],
+      "about": "Check an ontology for references to what is deprecated",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "input",
+          "longs": [
+            "input"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set",
+          "value_names": [
+            "INPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "output",
+          "longs": [
+            "output"
+          ],
+          "shorts": [
+            "o"
+          ],
+          "action": "set",
+          "value_names": [
+            "OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "format",
+          "longs": [
+            "format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "checks",
+          "longs": [
+            "checks"
+          ],
+          "shorts": [
+            "c"
+          ],
+          "action": "append",
+          "value_names": [
+            "CHECK"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": true,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A check to make: `deprecated-references` (repeatable)"
+        },
+        {
+          "id": "base_iri",
+          "longs": [
+            "base-iri"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Ask only about entities in this namespace (CURIE/IRI, repeatable)"
+        },
+        {
+          "id": "fail",
+          "longs": [
+            "fail"
+          ],
+          "shorts": [
+            "x"
+          ],
+          "action": "set",
+          "value_names": [
+            "BOOL"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Fail if a check finds something (`<bool>`, default false)"
+        },
+        {
+          "id": "input_iri",
+          "longs": [
+            "input-iri"
+          ],
+          "shorts": [
+            "I"
+          ],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files"
+        },
+        {
+          "id": "input_format",
+          "longs": [
+            "input-format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Override the input parser format"
+        },
+        {
+          "id": "prefixes",
+          "longs": [
+            "prefixes"
+          ],
+          "shorts": [
+            "P"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind the prefixes of a JSON-LD context file for reading CURIEs"
+        },
+        {
+          "id": "prefix",
+          "longs": [
+            "prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix `\"foo: http://bar\"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free"
+        },
+        {
+          "id": "add_prefix",
+          "longs": [
+            "add-prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)"
+        },
+        {
+          "id": "add_prefixes",
+          "longs": [
+            "add-prefixes"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Add prefixes from a JSON-LD context file (repeatable)"
+        },
+        {
+          "id": "noprefixes",
+          "longs": [
+            "noprefixes"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NOPREFIXES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Drop the standard built-in prefixes, keeping only those given explicitly"
+        },
+        {
+          "id": "xml_entities",
+          "longs": [
+            "xml-entities"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "XML_ENTITIES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Emit `&prefix;` XML entities in RDF/XML output"
+        },
+        {
+          "id": "catalog",
+          "longs": [
+            "catalog"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "XML catalog used to resolve imports"
+        },
+        {
+          "id": "strict",
+          "longs": [
+            "strict"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRICT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Use strict parsing when loading"
+        },
+        {
+          "id": "verbose",
+          "longs": [
+            "verbose",
+            "very-verbose",
+            "very-very-verbose"
+          ],
+          "shorts": [
+            "v"
+          ],
+          "action": "count",
+          "value_names": [
+            "VERBOSE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable"
+        }
+      ]
+    },
+    {
+      "name": "odk:import",
+      "aliases": [],
+      "about": "Add, remove or replace what an ontology imports",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "input",
+          "longs": [
+            "input"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set",
+          "value_names": [
+            "INPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "output",
+          "longs": [
+            "output"
+          ],
+          "shorts": [
+            "o"
+          ],
+          "action": "set",
+          "value_names": [
+            "OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "format",
+          "longs": [
+            "format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "add",
+          "longs": [
+            "add"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Import this ontology as well (IRI, repeatable)"
+        },
+        {
+          "id": "remove",
+          "longs": [
+            "remove"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Do not import this ontology (IRI, repeatable)"
+        },
+        {
+          "id": "exclusive",
+          "longs": [
+            "exclusive"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "BOOL"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Import nothing but what `--add` names (`<bool>`, default false)"
+        },
+        {
+          "id": "input_iri",
+          "longs": [
+            "input-iri"
+          ],
+          "shorts": [
+            "I"
+          ],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files"
+        },
+        {
+          "id": "input_format",
+          "longs": [
+            "input-format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Override the input parser format"
+        },
+        {
+          "id": "prefixes",
+          "longs": [
+            "prefixes"
+          ],
+          "shorts": [
+            "P"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind the prefixes of a JSON-LD context file for reading CURIEs"
+        },
+        {
+          "id": "prefix",
+          "longs": [
+            "prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix `\"foo: http://bar\"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free"
+        },
+        {
+          "id": "add_prefix",
+          "longs": [
+            "add-prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)"
+        },
+        {
+          "id": "add_prefixes",
+          "longs": [
+            "add-prefixes"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Add prefixes from a JSON-LD context file (repeatable)"
+        },
+        {
+          "id": "noprefixes",
+          "longs": [
+            "noprefixes"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NOPREFIXES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Drop the standard built-in prefixes, keeping only those given explicitly"
+        },
+        {
+          "id": "xml_entities",
+          "longs": [
+            "xml-entities"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "XML_ENTITIES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Emit `&prefix;` XML entities in RDF/XML output"
+        },
+        {
+          "id": "catalog",
+          "longs": [
+            "catalog"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "XML catalog used to resolve imports"
+        },
+        {
+          "id": "strict",
+          "longs": [
+            "strict"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRICT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Use strict parsing when loading"
+        },
+        {
+          "id": "verbose",
+          "longs": [
+            "verbose",
+            "very-verbose",
+            "very-very-verbose"
+          ],
+          "shorts": [
+            "v"
+          ],
+          "action": "count",
+          "value_names": [
+            "VERBOSE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable"
+        }
+      ]
+    },
+    {
+      "name": "odk:obsolete-replace",
+      "aliases": [],
+      "about": "Obsolete an entity and put another in its place in every axiom",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "input",
+          "longs": [
+            "input"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set",
+          "value_names": [
+            "INPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "output",
+          "longs": [
+            "output"
+          ],
+          "shorts": [
+            "o"
+          ],
+          "action": "set",
+          "value_names": [
+            "OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "format",
+          "longs": [
+            "format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "obsolete",
+          "longs": [
+            "obsolete"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "TERM"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": true,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The entity to obsolete (CURIE/IRI)"
+        },
+        {
+          "id": "replacement",
+          "longs": [
+            "replacement"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "TERM"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": true,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The entity to put in its place (CURIE/IRI)"
+        },
+        {
+          "id": "input_iri",
+          "longs": [
+            "input-iri"
+          ],
+          "shorts": [
+            "I"
+          ],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files"
+        },
+        {
+          "id": "input_format",
+          "longs": [
+            "input-format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Override the input parser format"
+        },
+        {
+          "id": "prefixes",
+          "longs": [
+            "prefixes"
+          ],
+          "shorts": [
+            "P"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind the prefixes of a JSON-LD context file for reading CURIEs"
+        },
+        {
+          "id": "prefix",
+          "longs": [
+            "prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix `\"foo: http://bar\"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free"
+        },
+        {
+          "id": "add_prefix",
+          "longs": [
+            "add-prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)"
+        },
+        {
+          "id": "add_prefixes",
+          "longs": [
+            "add-prefixes"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Add prefixes from a JSON-LD context file (repeatable)"
+        },
+        {
+          "id": "noprefixes",
+          "longs": [
+            "noprefixes"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NOPREFIXES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Drop the standard built-in prefixes, keeping only those given explicitly"
+        },
+        {
+          "id": "xml_entities",
+          "longs": [
+            "xml-entities"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "XML_ENTITIES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Emit `&prefix;` XML entities in RDF/XML output"
+        },
+        {
+          "id": "catalog",
+          "longs": [
+            "catalog"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "XML catalog used to resolve imports"
+        },
+        {
+          "id": "strict",
+          "longs": [
+            "strict"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRICT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Use strict parsing when loading"
+        },
+        {
+          "id": "verbose",
+          "longs": [
+            "verbose",
+            "very-verbose",
+            "very-very-verbose"
+          ],
+          "shorts": [
+            "v"
+          ],
+          "action": "count",
+          "value_names": [
+            "VERBOSE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable"
+        }
+      ]
+    },
+    {
       "name": "dosdp",
       "aliases": [],
       "about": "Generate OWL from a DOSDP pattern + TSV data table",

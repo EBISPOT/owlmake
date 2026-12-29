@@ -6,44 +6,35 @@
 //! owlmake knows nothing of is an error, since no step that runs a command of it could be
 //! carried out.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use anyhow::Context as _;
 use clap::Args as ClapArgs;
 
-/// A plugin whose commands owlmake runs itself.
-struct Plugin {
-    /// What each of its commands opens with, which is the name of its file.
-    name: &'static str,
-    /// Those owlmake has.
-    commands: &'static [&'static str],
-    /// Those it does not have: a step that runs one is refused by its name.
-    without: &'static [&'static str],
-}
-
-const PLUGINS: &[Plugin] = &[
-    Plugin { name: "flybase", commands: &["rewrite-def"], without: &[] },
-    Plugin { name: "kgcl", commands: &["mint"], without: &["apply", "extract", "store"] },
-    Plugin {
-        name: "odk",
-        commands: &["check-align", "extract-orcids", "normalize", "subset"],
-        without: &["check", "import", "obsolete-replace"],
-    },
-    Plugin { name: "sssom", commands: &["inject", "rename", "xref-extract"], without: &[] },
-    Plugin {
-        name: "uberon",
-        commands: &["create-species-subset", "inference-diff", "merge-equivalent-sets", "merge-species"],
-        without: &[],
-    },
-    Plugin { name: "upheno", commands: &["extract-upheno-relations"], without: &[] },
+/// The plugins whose commands owlmake runs itself, each by what its commands open with,
+/// which is the name of its file, and with those commands.
+const PLUGINS: &[(&str, &[&str])] = &[
+    ("flybase", &["rewrite-def"]),
+    ("kgcl", &["apply", "extract", "mint", "store"]),
+    ("odk", &["check", "check-align", "extract-orcids", "import", "normalize", "obsolete-replace", "subset"]),
+    ("sssom", &["inject", "rename", "xref-extract"]),
+    ("uberon", &["create-species-subset", "inference-diff", "merge-equivalent-sets", "merge-species"]),
+    ("upheno", &["extract-upheno-relations"]),
 ];
 
-/// The name owlmake has the command `word` names under (`subset`, for `odk:subset`), where
-/// it is one of a plugin's that owlmake has. A command of `sssom` has its whole name.
-pub fn bare_name(word: &str) -> Option<&str> {
-    let (plugin, bare) = word.split_once(':').filter(|(plugin, _)| *plugin != "sssom")?;
-    PLUGINS.iter().find(|known| known.name == plugin)?.commands.contains(&bare).then_some(bare)
+/// The name owlmake has the command `word` under, `names` being those of its command line,
+/// where `word` is a plugin's: the bare one (`subset`, for `odk:subset`), or the whole one
+/// where the bare one says something else, or not enough (`odk:import` is no `import`).
+/// Those of `sssom` have a command line of their own.
+pub fn own_name<'a>(word: &'a str, names: &HashMap<String, ()>) -> &'a str {
+    let bare = word.split_once(':').filter(|(plugin, bare)| {
+        *plugin != "sssom" && PLUGINS.iter().any(|(name, commands)| name == plugin && commands.contains(bare))
+    });
+    match bare {
+        Some((_, bare)) if !names.contains_key(word) => bare,
+        _ => word,
+    }
 }
 
 #[derive(ClapArgs)]
@@ -67,7 +58,7 @@ impl Args {
             }
         }
         if self.plugins.is_empty() && self.folder.is_empty() {
-            files = PLUGINS.iter().map(|plugin| plugin.name.to_string()).collect();
+            files = PLUGINS.iter().map(|(name, _)| name.to_string()).collect();
         }
         Ok(files.iter().map(|file| name_of(file).to_string()).collect())
     }
@@ -95,19 +86,15 @@ pub fn run(args: &Args) -> anyhow::Result<()> {
         println!("owlmake installs no plugin, and none is named.");
         return Ok(());
     }
-    let known = |name: &String| PLUGINS.iter().find(|plugin| plugin.name == name);
-    let unknown: Vec<String> = names.iter().filter(|name| known(name).is_none()).cloned().collect();
+    let known = |name: &String| PLUGINS.iter().any(|(plugin, _)| plugin == name);
+    let unknown: Vec<String> = names.iter().filter(|name| !known(name)).cloned().collect();
     if !unknown.is_empty() {
         anyhow::bail!(
             "owlmake loads no ROBOT plugin, and does not have the commands of {}: no step that runs one can be carried out",
             listed(&unknown)
         );
     }
-    let without = names.iter().filter_map(known);
-    let without: Vec<String> =
-        without.flat_map(|plugin| plugin.without.iter().map(|command| format!("{}:{command}", plugin.name))).collect();
-    let but = if without.is_empty() { String::new() } else { format!(", but for {}, which it does not have", listed(&without)) };
-    println!("owlmake installs no plugin: it runs the commands of {} itself{but}.", listed(&names));
+    println!("owlmake installs no plugin: it runs the commands of {} itself.", listed(&names));
     Ok(())
 }
 
@@ -115,22 +102,21 @@ pub fn run(args: &Args) -> anyhow::Result<()> {
 mod tests {
     use super::*;
 
-    /// The command line has each command the list says owlmake has, and none of the others.
+    /// The command line has every command of a listed plugin, under a name of its own.
     #[test]
     fn a_plugins_commands_are_those_of_the_command_line() {
         let cli = <crate::cli::Cli as clap::CommandFactory>::command();
-        for plugin in PLUGINS.iter().filter(|plugin| plugin.name != "sssom") {
-            for command in plugin.commands {
-                assert_eq!(bare_name(&format!("{}:{command}", plugin.name)), Some(*command));
-                assert!(cli.find_subcommand(command).is_some(), "{command}");
-            }
-            for command in plugin.without {
-                assert_eq!(bare_name(&format!("{}:{command}", plugin.name)), None, "{command}");
+        let names: HashMap<String, ()> = cli.get_subcommands().map(|command| (command.get_name().to_string(), ())).collect();
+        for (plugin, commands) in PLUGINS.iter().filter(|(plugin, _)| *plugin != "sssom") {
+            for command in *commands {
+                let word = format!("{plugin}:{command}");
+                assert!(names.contains_key(own_name(&word, &names)), "{word}");
             }
         }
-        for word in ["sssom:rename", "human_subset", "uberon:human_subset", "obo:subset"] {
-            assert_eq!(bare_name(word), None, "{word}");
+        for word in ["odk:import", "kgcl:extract", "sssom:rename", "human_subset", "uberon:human_subset", "obo:subset"] {
+            assert_eq!(own_name(word, &names), word);
         }
+        assert_eq!(own_name("odk:subset", &names), "subset");
     }
 
     #[test]

@@ -6012,6 +6012,608 @@ def _chain_extract_orcids(self, *, input: Optional[StrOrPath] = None, output: Op
 Chain.extract_orcids = _chain_extract_orcids
 
 
+def kgcl_apply(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, create: bool = False, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, no_partial_apply: bool = False, reject_file: Optional[StrOrPath] = None, no_reject_file: bool = False, fail_on_reject: bool = False, reasoner: Optional[StrOrPath] = None, default_new_language: Optional[StrOrPath] = None, deprecation_profile: Optional[StrOrPath] = None, auto_id_min: Optional[StrOrPath] = None, auto_id_max: Optional[StrOrPath] = None, auto_id_width: Optional[StrOrPath] = None, auto_id_prefix: Optional[StrOrPath] = None, auto_id_temp_prefix: Optional[StrOrPath] = None, auto_id_range_file: Optional[StrOrPath] = None, auto_id_range_name: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Make the changes a KGCL patch states
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    create: (--create / -c) Make a new ontology of the changes
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    no_partial_apply: (--no-partial-apply) Make all the changes or none
+    reject_file: (--reject-file / -R) Write the changes that cannot be made to this file
+    no_reject_file: (--no-reject-file) Write no file of the changes that cannot be made
+    fail_on_reject: (--fail-on-reject) Fail if a change cannot be made
+    reasoner: (--reasoner / -r) The reasoner that says what is above what, for `deepen` and `shallow`
+    default_new_language: (--default-new-language / -l) The language of a new text that names none
+    deprecation_profile: (--deprecation-profile) How to obsolete: `builtin:kgcl` (the default), `builtin:obo`, `builtin:go`, `builtin:obi`, `builtin:basic` or a YAML file
+    auto_id_min: (--auto-id-min) The first number a new node may get
+    auto_id_max: (--auto-id-max) The number above the last one a new node may get (default: 1000 numbers)
+    auto_id_width: (--auto-id-width) How many digits the ID of a new node has (default: 7)
+    auto_id_prefix: (--auto-id-prefix) What the IRI of a new node begins with
+    auto_id_temp_prefix: (--auto-id-temp-prefix) What the IRI of a new node begins with, for the time being
+    auto_id_range_file: (--auto-id-range-file) The file of ID ranges to take the ID of a new node from
+    auto_id_range_name: (--auto-id-range-name) Whose range of that file to take it from
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('kgcl:apply', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "create": create,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "no_partial_apply": no_partial_apply,
+        "reject_file": reject_file,
+        "no_reject_file": no_reject_file,
+        "fail_on_reject": fail_on_reject,
+        "reasoner": reasoner,
+        "default_new_language": default_new_language,
+        "deprecation_profile": deprecation_profile,
+        "auto_id_min": auto_id_min,
+        "auto_id_max": auto_id_max,
+        "auto_id_width": auto_id_width,
+        "auto_id_prefix": auto_id_prefix,
+        "auto_id_temp_prefix": auto_id_temp_prefix,
+        "auto_id_range_file": auto_id_range_file,
+        "auto_id_range_name": auto_id_range_name,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_kgcl_apply(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, create: bool = False, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, no_partial_apply: bool = False, reject_file: Optional[StrOrPath] = None, no_reject_file: bool = False, fail_on_reject: bool = False, reasoner: Optional[StrOrPath] = None, default_new_language: Optional[StrOrPath] = None, deprecation_profile: Optional[StrOrPath] = None, auto_id_min: Optional[StrOrPath] = None, auto_id_max: Optional[StrOrPath] = None, auto_id_width: Optional[StrOrPath] = None, auto_id_prefix: Optional[StrOrPath] = None, auto_id_temp_prefix: Optional[StrOrPath] = None, auto_id_range_file: Optional[StrOrPath] = None, auto_id_range_name: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Make the changes a KGCL patch states
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    create: (--create / -c) Make a new ontology of the changes
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    no_partial_apply: (--no-partial-apply) Make all the changes or none
+    reject_file: (--reject-file / -R) Write the changes that cannot be made to this file
+    no_reject_file: (--no-reject-file) Write no file of the changes that cannot be made
+    fail_on_reject: (--fail-on-reject) Fail if a change cannot be made
+    reasoner: (--reasoner / -r) The reasoner that says what is above what, for `deepen` and `shallow`
+    default_new_language: (--default-new-language / -l) The language of a new text that names none
+    deprecation_profile: (--deprecation-profile) How to obsolete: `builtin:kgcl` (the default), `builtin:obo`, `builtin:go`, `builtin:obi`, `builtin:basic` or a YAML file
+    auto_id_min: (--auto-id-min) The first number a new node may get
+    auto_id_max: (--auto-id-max) The number above the last one a new node may get (default: 1000 numbers)
+    auto_id_width: (--auto-id-width) How many digits the ID of a new node has (default: 7)
+    auto_id_prefix: (--auto-id-prefix) What the IRI of a new node begins with
+    auto_id_temp_prefix: (--auto-id-temp-prefix) What the IRI of a new node begins with, for the time being
+    auto_id_range_file: (--auto-id-range-file) The file of ID ranges to take the ID of a new node from
+    auto_id_range_name: (--auto-id-range-name) Whose range of that file to take it from
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('kgcl:apply', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "create": create,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "no_partial_apply": no_partial_apply,
+        "reject_file": reject_file,
+        "no_reject_file": no_reject_file,
+        "fail_on_reject": fail_on_reject,
+        "reasoner": reasoner,
+        "default_new_language": default_new_language,
+        "deprecation_profile": deprecation_profile,
+        "auto_id_min": auto_id_min,
+        "auto_id_max": auto_id_max,
+        "auto_id_width": auto_id_width,
+        "auto_id_prefix": auto_id_prefix,
+        "auto_id_temp_prefix": auto_id_temp_prefix,
+        "auto_id_range_file": auto_id_range_file,
+        "auto_id_range_name": auto_id_range_name,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.kgcl_apply = _chain_kgcl_apply
+
+
+def kgcl_extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl_file: Optional[StrOrPath] = None, yaml_file: Optional[StrOrPath] = None, apply: bool = False, older_than: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Take out of an ontology the changes that are pending in it
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl_file: (--kgcl-file / -K) Write the changes to this file, in KGCL
+    yaml_file: (--yaml-file / -Y) Write the changes to this file, as a YAML list
+    apply: (--apply) Make the changes to the ontology
+    older_than: (--older-than) Take out only changes that are more than this many days old
+    reasoner: (--reasoner / -r) The reasoner `--apply` asks
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('kgcl:extract', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl_file": kgcl_file,
+        "yaml_file": yaml_file,
+        "apply": apply,
+        "older_than": older_than,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_kgcl_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl_file: Optional[StrOrPath] = None, yaml_file: Optional[StrOrPath] = None, apply: bool = False, older_than: Optional[StrOrPath] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Take out of an ontology the changes that are pending in it
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl_file: (--kgcl-file / -K) Write the changes to this file, in KGCL
+    yaml_file: (--yaml-file / -Y) Write the changes to this file, as a YAML list
+    apply: (--apply) Make the changes to the ontology
+    older_than: (--older-than) Take out only changes that are more than this many days old
+    reasoner: (--reasoner / -r) The reasoner `--apply` asks
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('kgcl:extract', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl_file": kgcl_file,
+        "yaml_file": yaml_file,
+        "apply": apply,
+        "older_than": older_than,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.kgcl_extract = _chain_kgcl_extract
+
+
+def kgcl_store(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Keep the changes of a KGCL patch in an ontology as pending ones
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    reasoner: (--reasoner / -r) A reasoner by its name; keeping a change asks it nothing
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('kgcl:store', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_kgcl_store(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, kgcl: Optional[Sequence[StrOrPath]] = None, kgcl_file: Optional[Sequence[StrOrPath]] = None, kgcl_yaml: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Keep the changes of a KGCL patch in an ontology as pending ones
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    kgcl: (--kgcl / -k) A change, in KGCL (repeatable)
+    kgcl_file: (--kgcl-file / -K) A file of changes, in KGCL (repeatable)
+    kgcl_yaml: (--kgcl-yaml / -Y) A file of changes, as a YAML list (repeatable)
+    reasoner: (--reasoner / -r) A reasoner by its name; keeping a change asks it nothing
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('kgcl:store', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "kgcl": kgcl,
+        "kgcl_file": kgcl_file,
+        "kgcl_yaml": kgcl_yaml,
+        "reasoner": reasoner,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.kgcl_store = _chain_kgcl_store
+
+
+def odk_check(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, checks: Optional[Sequence[StrOrPath]] = None, base_iri: Optional[Sequence[StrOrPath]] = None, fail: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Check an ontology for references to what is deprecated
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    checks: (--checks / -c) [required] A check to make: `deprecated-references` (repeatable)
+    base_iri: (--base-iri) Ask only about entities in this namespace (CURIE/IRI, repeatable)
+    fail: (--fail / -x) Fail if a check finds something (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('odk:check', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "checks": checks,
+        "base_iri": base_iri,
+        "fail": fail,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_check(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, checks: Optional[Sequence[StrOrPath]] = None, base_iri: Optional[Sequence[StrOrPath]] = None, fail: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Check an ontology for references to what is deprecated
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    checks: (--checks / -c) [required] A check to make: `deprecated-references` (repeatable)
+    base_iri: (--base-iri) Ask only about entities in this namespace (CURIE/IRI, repeatable)
+    fail: (--fail / -x) Fail if a check finds something (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('odk:check', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "checks": checks,
+        "base_iri": base_iri,
+        "fail": fail,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.odk_check = _chain_odk_check
+
+
+def odk_import(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, add: Optional[Sequence[StrOrPath]] = None, remove: Optional[Sequence[StrOrPath]] = None, exclusive: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Add, remove or replace what an ontology imports
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    add: (--add) Import this ontology as well (IRI, repeatable)
+    remove: (--remove) Do not import this ontology (IRI, repeatable)
+    exclusive: (--exclusive) Import nothing but what `--add` names (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('odk:import', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "add": add,
+        "remove": remove,
+        "exclusive": exclusive,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_import(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, add: Optional[Sequence[StrOrPath]] = None, remove: Optional[Sequence[StrOrPath]] = None, exclusive: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Add, remove or replace what an ontology imports
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    add: (--add) Import this ontology as well (IRI, repeatable)
+    remove: (--remove) Do not import this ontology (IRI, repeatable)
+    exclusive: (--exclusive) Import nothing but what `--add` names (`<bool>`, default false)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('odk:import', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "add": add,
+        "remove": remove,
+        "exclusive": exclusive,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.odk_import = _chain_odk_import
+
+
+def odk_obsolete_replace(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, obsolete: Optional[StrOrPath] = None, replacement: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Obsolete an entity and put another in its place in every axiom
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    obsolete: (--obsolete) [required] The entity to obsolete (CURIE/IRI)
+    replacement: (--replacement) [required] The entity to put in its place (CURIE/IRI)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return _rt.run_command('odk:obsolete-replace', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "obsolete": obsolete,
+        "replacement": replacement,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_obsolete_replace(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, obsolete: Optional[StrOrPath] = None, replacement: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Obsolete an entity and put another in its place in every axiom
+
+    Flags:
+    input: (--input / -i)
+    output: (--output / -o)
+    format: (--format)
+    obsolete: (--obsolete) [required] The entity to obsolete (CURIE/IRI)
+    replacement: (--replacement) [required] The entity to put in its place (CURIE/IRI)
+    input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
+    input_format: (--input-format) Override the input parser format
+    prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
+    prefix: (--prefix) Bind a prefix `"foo: http://bar"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free
+    add_prefix: (--add-prefix) Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)
+    add_prefixes: (--add-prefixes) Add prefixes from a JSON-LD context file (repeatable)
+    noprefixes: (--noprefixes) Drop the standard built-in prefixes, keeping only those given explicitly
+    xml_entities: (--xml-entities) Emit `&prefix;` XML entities in RDF/XML output
+    catalog: (--catalog) XML catalog used to resolve imports
+    strict: (--strict) Use strict parsing when loading
+    verbose: (--verbose / --very-verbose / --very-very-verbose / -v) Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable
+    """
+    return self._add('odk:obsolete-replace', {
+        "input": input,
+        "output": output,
+        "format": format,
+        "obsolete": obsolete,
+        "replacement": replacement,
+        "input_iri": input_iri,
+        "input_format": input_format,
+        "prefixes": prefixes,
+        "prefix": prefix,
+        "add_prefix": add_prefix,
+        "add_prefixes": add_prefixes,
+        "noprefixes": noprefixes,
+        "xml_entities": xml_entities,
+        "catalog": catalog,
+        "strict": strict,
+        "verbose": verbose,
+    })
+
+
+Chain.odk_obsolete_replace = _chain_odk_obsolete_replace
+
+
 def dosdp(*, pattern: Optional[StrOrPath] = None, data: Optional[StrOrPath] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Generate OWL from a DOSDP pattern + TSV data table
 
@@ -6171,6 +6773,9 @@ __all__ = [
     'import_',
     'inference_diff',
     'information_content',
+    'kgcl_apply',
+    'kgcl_extract',
+    'kgcl_store',
     'kgx',
     'lexmatch',
     'make',
@@ -6184,7 +6789,10 @@ __all__ = [
     'mint',
     'mirror',
     'normalize',
+    'odk_check',
+    'odk_import',
     'odk_info',
+    'odk_obsolete_replace',
     'ogrep',
     'plugins',
     'prepare_release',

@@ -4196,10 +4196,9 @@ fn odk_helper_checks_and_prints() {
 
 /// `odk-helper apply-patches`: each patch is worked into the ontology in the
 /// order of their names and taken away, and one that cannot be is left where it
-/// is and changes nothing, which fails nothing. The bytes are what the
-/// `odk-helper` of ODK 1.7 writes (`scripts/gen_odk_helper_fixture.sh`). A folder
-/// that holds a kind of patch owlmake does not apply is refused by the patch's
-/// name with none of them applied.
+/// is and changes nothing, which fails nothing. Of a KGCL patch that is every change
+/// or none, and what cannot be made goes with the reason to a file beside it. The bytes
+/// are what the `odk-helper` of ODK 1.7 writes (`scripts/gen_odk_helper_fixture.sh`).
 #[test]
 fn odk_helper_applies_the_patches_of_a_folder() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-helper/apply-patches");
@@ -4241,24 +4240,16 @@ fn odk_helper_applies_the_patches_of_a_folder() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(0), "{err}");
         assert!(err.contains("failed to apply patches/c-fails.tsv"), "{err}");
-        assert_eq!(patches(&work.join("patches")), ["c-fails.tsv", "folder.obo", "note.txt"]);
+        assert!(err.contains("failed to apply patches/e-fails.kgcl"), "{err}");
+        let left = ["c-fails.tsv", "e-fails.kgcl", "e-fails.kgcl.rej", "folder.obo", "note.txt"];
+        assert_eq!(patches(&work.join("patches")), left);
+        assert_eq!(
+            std::fs::read_to_string(work.join("patches/e-fails.kgcl.rej")).unwrap(),
+            std::fs::read_to_string(fixture.join("expect.rej")).unwrap(),
+        );
         let expected = std::fs::read_to_string(fixture.join(format!("expect.{format}"))).unwrap();
         assert_eq!(std::fs::read_to_string(work.join(&edit)).unwrap(), expected, "{format}");
     }
-
-    let work = lay("kgcl");
-    std::fs::copy(fixture.join("edit.owl"), work.join("edit.owl")).unwrap();
-    std::fs::write(work.join("patches/d.kgcl"), "rename EX:0000001 from 'one' to 'uno'\n").unwrap();
-    let out = bin().args(["odk-helper", "apply-patches", "edit.owl", "patches"]).current_dir(&work).output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("patches/d.kgcl: owlmake does not apply KGCL patches"), "{err}");
-    assert_eq!(patches(&work.join("patches")).len(), 6);
-    assert_eq!(
-        std::fs::read(work.join("edit.owl")).unwrap(),
-        std::fs::read(fixture.join("edit.owl")).unwrap(),
-        "a refused folder changed the ontology"
-    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

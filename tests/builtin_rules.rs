@@ -649,9 +649,7 @@ fn a_jar_a_repository_has_a_rule_for_is_a_target_of_its_build() {
 /// GNU Make makes it.
 #[test]
 fn a_build_asked_for_the_plugins_says_whose_commands_they_have() {
-    let runs = |named: &str| format!("owlmake installs no plugin: it runs the commands of {named} itself");
-    const WITHOUT: &str = ", but for `kgcl:apply`, `kgcl:extract`, `kgcl:store`, `odk:check`, `odk:import` and \
-                           `odk:obsolete-replace`, which it does not have.\n";
+    let runs = |named: &str| format!("owlmake installs no plugin: it runs the commands of {named} itself.\n");
     let jars = |root: &Path| -> Vec<String> {
         let files = std::fs::read_dir(root.join("src/ontology/tmp/plugins")).into_iter().flatten().flatten();
         files.map(|file| file.file_name().to_string_lossy().into_owned()).collect()
@@ -668,18 +666,18 @@ fn a_build_asked_for_the_plugins_says_whose_commands_they_have() {
         root
     };
     for release in ["odk-1.6.1", "odk-1.7"] {
-        let all = runs("`kgcl`, `odk` and `sssom`") + WITHOUT;
+        let all = runs("`kgcl`, `odk` and `sssom`");
         let root = planned(release, "plugins-known");
         remove_build_files(&root);
         let (ok, says, said) = run(&root, "all_robot_plugins");
-        let named = runs("`flybase` and `uberon`") + ".\n";
+        let named = runs("`flybase` and `uberon`");
         assert!(ok && says == format!("{named}{all}"), "{release}: {says}{said}");
         assert_eq!(run(&root, "extra_robot_plugins").1, named, "{release}");
         // One the repository keeps the jar of.
         std::fs::create_dir_all(root.join("plugins")).unwrap();
         std::fs::write(root.join("plugins/uberon.jar"), "").unwrap();
         let (ok, says, said) = run(&root, "all_robot_plugins");
-        assert!(ok && says.ends_with(&(runs("`kgcl`, `odk`, `sssom` and `uberon`") + WITHOUT)), "{release}: {says}{said}");
+        assert!(ok && says.ends_with(&runs("`kgcl`, `odk`, `sssom` and `uberon`")), "{release}: {says}{said}");
         std::fs::write(root.join("plugins/other.jar"), "").unwrap();
         let (ok, _, said) = run(&root, "all_robot_plugins");
         assert!(!ok && said.contains("does not have the commands of `other`"), "{release}: {said}");

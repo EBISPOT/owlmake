@@ -707,11 +707,10 @@ recipe names: the map is that of the release the build writes as. A plugin of RO
 none: owlmake loads no plugin, and runs the commands of ODK's plugins, and of the others
 `om plugins` lists, itself. So `all_robot_plugins`, which a workflow runs ahead of a plugin's
 command, writes no jar: it says which plugins those are, the ones the repository names
-(`robot_plugins`) or keeps in its `plugins` folder among them, and which of their commands
-owlmake does not have, and it fails for a plugin owlmake does not know. A build that asks for the file of a plugin is refused by
-its name, and a rule that only waits for plugins is built without them. A jar the
-repository wrote a rule for is no plugin but a target of its build, in the folder of the
-plugins too.
+(`robot_plugins`) or keeps in its `plugins` folder among them, and it fails for one owlmake
+does not know. A build that asks for the file of a plugin is refused by its name, and a
+rule that only waits for plugins is built without them. A jar the repository wrote a rule
+for is no plugin but a target of its build, in the folder of the plugins too.
 
 Two scripts of a repository's are owlmake's too: the OBO stanza filter and the ID
 range check. A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path

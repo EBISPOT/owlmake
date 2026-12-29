@@ -1,0 +1,29 @@
+- id: CHANGE:001
+  type: EdgeCreation
+  subject: EX:0000005
+  predicate: rdfs:subClassOf
+  object: EX:0000001
+- id: CHANGE:002
+  type: EdgeDeletion
+  about_edge:
+    subject: EX:0000003
+    predicate: BFO:0000050
+    object: EX:0000005
+- id: CHANGE:003
+  type: RemoveUnder
+  about_edge:
+    subject: EX:0000002
+    object: EX:0000001
+- id: CHANGE:004
+  type: PredicateChange
+  about_edge:
+    subject: EX:0000006
+    object: EX:0000005
+  old_value: BFO:0000050
+  new_value: EX:adjacent_to
+- id: CHANGE:005
+  type: NodeMove
+  about_edge:
+    subject: EX:0000008
+  old_value: http://purl.obolibrary.org/obo/EX_0000001
+  new_value: http://purl.obolibrary.org/obo/EX_0000005
