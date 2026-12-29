@@ -1180,31 +1180,16 @@ fn scala_map_key_order(keys: &[String]) -> Vec<usize> {
 }
 
 /// The distinct `items` in the order a Scala mutable hash set built by adding
-/// them in order iterates: by bucket, the bucket of an item the low bits of
-/// its spread `hash` (`h ^ h >>> 16`), and within a bucket by that spread hash,
-/// items with equal hashes in the order added. The table has 16 buckets and
-/// doubles whenever an addition would fill three quarters of it.
+/// them in order iterates ([`crate::hash_trie::table_order`]).
 fn scala_mutable_set_order(items: Vec<String>, hash: impl Fn(&str) -> i32) -> Vec<String> {
-    let mut distinct: Vec<String> = Vec::new();
+    let mut distinct: Vec<(String, i32)> = Vec::new();
     for item in items {
-        if !distinct.contains(&item) {
-            distinct.push(item);
+        if !distinct.iter().any(|(known, _)| *known == item) {
+            let hash = hash(&item);
+            distinct.push((item, hash));
         }
     }
-    let mut buckets = 16usize;
-    while distinct.len() >= buckets * 3 / 4 {
-        buckets *= 2;
-    }
-    let mut keyed: Vec<(usize, i32, String)> = distinct
-        .into_iter()
-        .map(|item| {
-            let h = hash(&item);
-            let spread = h ^ ((h as u32) >> 16) as i32;
-            ((spread as u32 as usize) & (buckets - 1), spread, item)
-        })
-        .collect();
-    keyed.sort_by_key(|(bucket, spread, _)| (*bucket, *spread));
-    keyed.into_iter().map(|(_, _, item)| item).collect()
+    crate::hash_trie::table_order(distinct)
 }
 
 /// The distinct `items` in the order a Scala immutable set built by inserting

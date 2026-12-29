@@ -4916,6 +4916,21 @@ fn a_bare_literal_is_of_the_datatype_it_bounds() {
     assert!(written_in(&fixture, &refused, "refused-cell.ofn").is_err());
 }
 
+/// A frame may list what is of the class it is about, or below it: `Individuals:` and
+/// `SuperClassOf:` in a `Class:` frame, `SuperPropertyOf:` in an `ObjectProperty:` one.
+/// Each item states what a frame of its own would, its annotations with it, and declares
+/// nothing. `p some Self` is `p Self`. OWLTools writes documents so. The readings are
+/// ROBOT's.
+#[test]
+fn a_manchester_frame_lists_what_is_below_its_subject() {
+    let read = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let written = written_in(&read, &["convert", "-i", "other-sides.omn"], "other-sides.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(read.join("other-sides.out.ofn")).unwrap());
+    let of_owltools = "../owltools-profile/manchester.owltools.omn";
+    let written = written_in(&read, &["convert", "-i", of_owltools], "of-owltools.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(read.join("of-owltools.out.ofn")).unwrap());
+}
+
 /// `Thing` and `Nothing` standing alone are the classes of OWL where a class stands, in
 /// a document of Manchester syntax, and names of its default prefix anywhere else: an
 /// individual, an annotation property, the value of an annotation. The document is
@@ -4941,6 +4956,7 @@ fn a_manchester_document_declares_the_names_it_uses() {
         ("datatype", "line 17: `e:u` is used as a datatype, and has no `Datatype:` frame"),
         ("import-without", "line 18: `e:C` is used as a class, and has no `Class:` frame"),
         ("individual", "line 17: `e:j` is used as an individual, and has no `Individual:` frame"),
+        ("individual-of-a-class", "line 4: `:i` is used as an individual, and has no `Individual:` frame"),
         ("object-property", "line 17: `e:r` is used as an object property, and has no `ObjectProperty:` frame"),
         ("other-kind", "line 17: `e:p` is used as a class, and has no `Class:` frame"),
         ("rule", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
@@ -7535,6 +7551,96 @@ fn a_prefix_has_any_name_that_is_a_word() {
     assert!(!run.status.success() && said.contains("--> 3:19"), "{said}");
     assert!(said.contains("3 | Declaration(Class(a+b:A) a+b:B)"), "{said}");
     let _ = std::fs::remove_file(input);
+}
+
+/// The value of an option may begin with a hyphen: the name of a prefix, a CURIE of it,
+/// the text of an annotation. A word that gives an option of the command is no value.
+#[test]
+fn an_options_value_may_begin_with_a_hyphen() {
+    let input = tmp("hyphened.ofn");
+    let document = "Ontology(<http://example.org/o>\nDeclaration(Class(<http://example.org/n/A>))\n)\n";
+    std::fs::write(&input, document).unwrap();
+    let written = |args: &[&str]| {
+        let out = tmp("hyphened-out.ofn");
+        let _ = std::fs::remove_file(&out);
+        let args = args.iter().map(|a| a.replace("INPUT", input.to_str().unwrap()).replace("OUTPUT", out.to_str().unwrap()));
+        let run = bin().args(args).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        if run.status.success() { Ok(std::fs::read_to_string(&out).unwrap()) } else { Err(said) }
+    };
+    let prefix = "-n: http://example.org/n/";
+    let comment = |text: &str| format!("Annotation(rdfs:comment {text})");
+    for (args, holds) in [
+        (&["--add-prefix", prefix, "convert", "-i", "INPUT", "-o", "OUTPUT"][..], "Declaration(Class(-n:A))".to_string()),
+        (&["convert", "-i", "INPUT", "--add-prefix", prefix, "-o", "OUTPUT"], "Declaration(Class(-n:A))".to_string()),
+        (
+            &["annotate", "--prefix", prefix, "-i", "INPUT", "--link-annotation", "rdfs:seeAlso", "-n:B", "-o", "OUTPUT"],
+            "Annotation(rdfs:seeAlso <http://example.org/n/B>)".to_string(),
+        ),
+        (&["annotate", "-i", "INPUT", "-a", "rdfs:comment", "- a note", "-o", "OUTPUT"], comment("\"- a note\"")),
+        (&["annotate", "-i", "INPUT", "-a", "rdfs:comment", "-5", "-o", "OUTPUT"], comment("\"-5\"")),
+        (
+            &["annotate", "-i", "INPUT", "--language-annotation", "rdfs:comment", "-note", "en", "-o", "OUTPUT"],
+            comment("\"-note\"@en"),
+        ),
+    ] {
+        let written = written(args).unwrap_or_else(|said| panic!("{args:?}: {said}"));
+        assert!(written.contains(&holds), "{args:?}: {written}");
+    }
+    for args in [
+        &["annotate", "-i", "INPUT", "--ontology-iri", "--remove-annotations", "-o", "OUTPUT"][..],
+        &["annotate", "-i", "INPUT", "-a", "rdfs:comment", "-o", "OUTPUT"],
+        &["convert", "-i", "INPUT", "--prefix", "-o", "OUTPUT"],
+    ] {
+        assert!(written(args).is_err(), "{args:?}");
+    }
+    let _ = std::fs::remove_file(input);
+}
+
+/// A prefix is bound to an address, or to what a name or a CURIE that is bound already
+/// comes to: `ex: p` is refused, on a command line and in a file of prefixes. One that
+/// the output is to declare has a blank after its colon.
+#[test]
+fn a_prefix_is_bound_to_an_address() {
+    let (input, out, file) = (tmp("bound.ofn"), tmp("bound-out.ofn"), tmp("bound.jsonld"));
+    std::fs::write(&input, "Ontology(<http://example.org/o>\n)\n").unwrap();
+    let run = |prefix: &[&str]| {
+        let run = bin()
+            .args(prefix)
+            .args(["annotate", "-i"])
+            .arg(&input)
+            .args(["-a", "ex:note", "v", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        if run.status.success() { Ok(std::fs::read_to_string(&out).unwrap()) } else { Err(said) }
+    };
+    for (value, property) in [
+        ("http://x.org/", "<http://x.org/note>"),
+        ("obo:EX_", "<http://purl.obolibrary.org/obo/EX_note>"),
+        ("obo", "<http://purl.obolibrary.org/obo/note>"),
+    ] {
+        let written = run(&["--prefix", &format!("ex: {value}")]).unwrap_or_else(|said| panic!("{value}: {said}"));
+        assert!(written.contains(&format!("Annotation({property} \"v\")")), "{value}: {written}");
+    }
+    let refused = |prefix: &[&str], says: &str| {
+        let said = run(prefix).expect_err("refused");
+        assert!(said.contains(says), "{prefix:?}: {said}");
+    };
+    for option in ["--prefix", "--add-prefix"] {
+        refused(&[option, "ex: p"], "cannot bind the prefix `ex` to `p`");
+        refused(&[option, "ex: p"], "`p` is no address");
+        refused(&[option, "ex: ex:p"], "`ex` is made of itself");
+    }
+    refused(&["--prefix", "ex"], "want \"name: iri\"");
+    refused(&["--add-prefix", "ex:http://x.org/"], "want \"name: iri\"");
+    std::fs::write(&file, r#"{"@context": {"ex": "p"}}"#).unwrap();
+    refused(&["--prefixes", file.to_str().unwrap()], "`p` is no address");
+    std::fs::write(&file, r#"{"@context": {"note": "ex:n", "ex": "http://x.org/", "id": "@id"}}"#).unwrap();
+    let written = run(&["--prefixes", file.to_str().unwrap()]).unwrap();
+    assert!(written.contains("Annotation(<http://x.org/note> \"v\")"), "{written}");
+    let _ = [input, out, file].map(std::fs::remove_file);
 }
 
 /// A rule read from functional syntax has its atoms in the order it states them, and
@@ -11396,41 +11502,50 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
 }
 
-/// `explain --axiom` explains that two classes are equivalent or disjoint, and what holds
-/// of class expressions, as ROBOT 1.9.11 does with each reasoner that `axioms.tsv` lists
-/// for the axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence,
-/// and one the ontology does not entail has no explanation.
+/// `explain --axiom` explains that two classes are equivalent or disjoint, what holds of
+/// class expressions, and what is said of a property or of an individual's class, as ROBOT
+/// 1.9.11 does with each reasoner that `axioms.tsv` and `property-axioms.tsv` list for the
+/// axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence, and an
+/// axiom the ontology does not entail has no explanation.
 #[test]
-fn an_axiom_about_two_classes_or_class_expressions_is_explained() {
+fn an_axiom_that_leaves_a_class_without_members_is_explained() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/explained-axioms");
-    let axioms = std::fs::read_to_string(fixtures.join("axioms.tsv")).unwrap();
-    let explained = |axiom: &str, reasoner: &str, out: &std::path::Path| {
+    let explained = |input: &str, axiom: &str, reasoner: &str, out: &std::path::Path| {
         bin()
             .args(["explain", "--reasoner", reasoner, "--axiom", axiom, "--input"])
-            .arg(fixtures.join("terms.ofn"))
+            .arg(fixtures.join(input))
             .arg("--explanation")
             .arg(out)
             .output()
             .unwrap()
     };
-    for line in axioms.lines() {
-        let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
-        for reasoner in reasoners.split(' ') {
-            let file = format!("{name}.{reasoner}.md");
-            let out = tmp(&format!("explained-{file}"));
-            let run = explained(axiom, reasoner, &out);
-            assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
-            let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{file}: {axiom}");
+    let mut wrong = Vec::new();
+    for (input, axioms) in [("terms.ofn", "axioms.tsv"), ("properties.ofn", "property-axioms.tsv")] {
+        for line in std::fs::read_to_string(fixtures.join(axioms)).unwrap().lines() {
+            let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            for reasoner in reasoners.split(' ') {
+                let file = format!("{name}.{reasoner}.md");
+                let out = tmp(&format!("explained-{file}"));
+                let run = explained(input, axiom, reasoner, &out);
+                assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+                let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
+                let written = std::fs::read_to_string(&out).unwrap();
+                if written != robot {
+                    wrong.push(format!("{file}: {axiom}: {written}"));
+                }
+            }
         }
     }
-    // An axiom about properties is refused by its kind, and one that names one class twice
-    // by its text.
-    for (axiom, said) in [
-        ("part Domain: cell", "only an axiom between two classes is explained"),
-        ("cell EquivalentTo cell", "cell EquivalentTo cell names one class"),
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // An axiom that says of no class that it has no member is refused by its kind, one that
+    // names one class twice by its text, and one that whelk cannot be asked about by whelk.
+    for (input, axiom, reasoner, said) in [
+        ("properties.ofn", "part EquivalentTo: within", "hermit", "no axiom of the kind EquivalentObjectProperties"),
+        ("properties.ofn", "Symmetric part", "hermit", "no axiom of the kind SymmetricObjectProperty"),
+        ("properties.ofn", "child InverseOf: knows", "whelk", "whelk reads no expression that would contradict"),
+        ("terms.ofn", "cell EquivalentTo cell", "hermit", "cell EquivalentTo cell names one class"),
     ] {
-        let run = explained(axiom, "hermit", &tmp("explained-refused.md"));
+        let run = explained(input, axiom, reasoner, &tmp("explained-refused.md"));
         assert!(!run.status.success(), "{axiom}");
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(stderr.contains(said), "{axiom}: {stderr}");
@@ -11465,6 +11580,8 @@ fn whelk_follows_the_expressions_among_the_members_of_a_union() {
 /// fewer superclasses the one a class is stated to be below, or `owl:Thing` where an
 /// axiom names it, and with more the first in the order of its hash trie, `owl:Thing` or
 /// not. Of a class's few subclasses it is the first of the concepts it goes through.
+/// It goes through the axioms of an ontology of a few in the order of the hash table it
+/// gathers them in, and through those of a larger one in the order of a hash trie.
 /// ROBOT 1.9.11 wrote `whelk-small-sets/robot`
 /// (`scripts/gen_whelk_small_sets_fixture.sh`).
 #[test]
@@ -11492,6 +11609,14 @@ fn whelk_names_the_class_of_a_clique_that_it_came_to_first() {
     }
     let reduced = written(&["reduce", "--named-classes-only", "true"], "subclasses.ofn");
     assert_eq!(reduced, robot("subclasses.ofn"), "subclasses");
+    for name in
+        ["three-axioms", "three-other-axioms", "with-an-inverse", "with-a-functional-property", "with-a-range"]
+    {
+        let input = format!("{name}.ofn");
+        assert_eq!(written(&["reason"], &input), robot(&input), "{name}");
+        let reduced = written(&["reduce", "--named-classes-only", "true"], &input);
+        assert_eq!(reduced, robot(&format!("{name}.reduced.ofn")), "{name}, reduced");
+    }
 }
 
 /// Under whelk a class's direct superclass is the member of an equivalence clique
@@ -15346,7 +15471,8 @@ fn query_writes_a_graph_with_the_prefixes_the_query_declares() {
 /// A language tag is written with the letters the query has. Two spellings of one tag
 /// are two terms: two rows, two groups, two to `DISTINCT` and to `MINUS`. An operator
 /// takes them for one language, and so does a triple pattern, which finds a text of the
-/// ontology, whose tags are in lower case, by any spelling. The `.robot.*` files are
+/// ontology by any spelling. The ontology's tags are in lower case, but for one that an
+/// `rdf:PlainLiteral` gives in its text (`plain-literals.ofn`). The `.robot.*` files are
 /// ROBOT 1.9.11's, the same three times over.
 #[test]
 fn query_writes_a_language_tag_as_the_query_spells_it() {
@@ -15356,13 +15482,14 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         .filter_map(|entry| entry.unwrap().file_name().to_str().filter(|n| n.contains(".robot.")).map(str::to_owned))
         .collect();
     answers.sort();
-    assert_eq!(answers.len(), 14);
+    assert_eq!(answers.len(), 17);
     for answer in answers {
         let (name, format) = answer.split_once(".robot.").unwrap();
+        let input = if name.starts_with("of-plain-literals") { "plain-literals.ofn" } else { "languages.ofn" };
         let out = tmp(&format!("languages-{name}.{format}"));
         let run = bin()
             .args(["query", "-i"])
-            .arg(fixtures.join("languages.ofn"))
+            .arg(fixtures.join(input))
             .arg("--query")
             .arg(fixtures.join(format!("{name}.sparql")))
             .arg(&out)
@@ -15372,6 +15499,43 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         let robot = std::fs::read_to_string(fixtures.join(&answer)).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
     }
+}
+
+/// An unnamed node that a document names from several general axioms, or from one and an
+/// entity's, is one node of the graph a query runs over, and so are the atoms of a list
+/// that two rules have. It stays one while a command leaves the axioms that hold it as
+/// they are; an axiom that is rewritten has a node of its own, and one that has an
+/// expression twice has a node for each place. The answers are ROBOT 1.9.11's
+/// (`scripts/gen_shared_nodes_queried_fixture.sh`).
+#[test]
+fn a_query_finds_a_node_that_several_axioms_hold_once() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes-queried");
+    let commands = std::fs::read_to_string(fixtures.join("commands.tsv")).unwrap();
+    let mut wrong = Vec::new();
+    for document in ["general-axioms", "rules"] {
+        for line in commands.lines() {
+            let (case, commands) = line.split_once('\t').unwrap();
+            for query in ["nodes", "order"] {
+                let answer = format!("{document}.{case}.{query}.csv");
+                let out = tmp(&format!("shared-queried-{answer}"));
+                let run = bin()
+                    .current_dir(&fixtures)
+                    .args(commands.replace("INPUT", &format!("{document}.ttl")).split(' '))
+                    .args(["--query", &format!("{query}.sparql")])
+                    .arg(&out)
+                    .output()
+                    .unwrap();
+                assert!(run.status.success(), "{answer}: {}", String::from_utf8_lossy(&run.stderr));
+                let robot = std::fs::read_to_string(fixtures.join("robot").join(&answer)).unwrap();
+                if std::fs::read_to_string(&out).unwrap() == robot {
+                    let _ = std::fs::remove_file(&out);
+                } else {
+                    wrong.push(format!("compare {answer} and {}", out.display()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A graph is written with the same bytes on every run in each format, whatever

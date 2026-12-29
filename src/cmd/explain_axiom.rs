@@ -8,15 +8,19 @@
 //! the IRI the command line's context ([`crate::context`]) makes of it. An
 //! entity goes by the short form of its IRI and by each `rdfs:label` it has.
 //!
-//! What is explained is an axiom about classes: that one class expression is
-//! below another (`SubClassOf`), the same (`EquivalentTo`), or disjoint with it
-//! (`DisjointWith`). An axiom about properties or individuals is refused.
+//! What is explained is an axiom that says of some class expression that it has no
+//! member ([`counterexamples`]): one between two classes, one that a property is below
+//! another or the inverse of another, what its domain or its range is, one of the kinds
+//! a property may be, or that an individual is of a class. An axiom that two properties
+//! are the same or disjoint, that a property is symmetric or asymmetric, or that a chain
+//! of them is below one says that of none, and is refused.
 
 use std::collections::HashMap;
 
 use anyhow::bail;
 use horned_owl::model::{
-    AnnotationSubject, AnnotationValue, Build, ClassExpression as CE, Component, RcStr, SubClassOf,
+    AnnotationSubject, AnnotationValue, Build, ClassExpression as CE, Component, DataRange, Literal,
+    ObjectPropertyExpression as OPE, RcStr, SubClassOf, SubObjectPropertyExpression as SOPE,
 };
 
 use crate::io::entities::Kind;
@@ -26,23 +30,21 @@ use crate::model::Model;
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+const RDFS_LITERAL: &str = "http://www.w3.org/2000/01/rdf-schema#Literal";
 
 /// The axiom `text` states.
 pub(crate) fn read(model: &Model, text: &str) -> anyhow::Result<Component<RcStr>> {
     let axiom = parse_axiom(&model.build, text, &Names::of(model)).map_err(|e| anyhow::anyhow!("--axiom: {e}"))?;
-    match &axiom {
-        Component::SubClassOf(_) => {}
-        Component::EquivalentClasses(horned_owl::model::EquivalentClasses(members))
-        | Component::DisjointClasses(horned_owl::model::DisjointClasses(members)) => {
-            let order = model.natural_order();
-            if members.iter().skip(1).all(|m| order.ce(m, &members[0]).is_eq()) {
-                bail!("--axiom: {text} names one class, and says nothing of two")
-            }
+    if let Component::EquivalentClasses(horned_owl::model::EquivalentClasses(members))
+    | Component::DisjointClasses(horned_owl::model::DisjointClasses(members)) = &axiom
+    {
+        let order = model.natural_order();
+        if members.iter().skip(1).all(|m| order.ce(m, &members[0]).is_eq()) {
+            bail!("--axiom: {text} names one class, and says nothing of two")
         }
-        other => bail!(
-            "--axiom: only an axiom between two classes is explained (SubClassOf, EquivalentTo or DisjointWith), not {}",
-            kind(other)
-        ),
+    }
+    if counterexamples(&axiom).is_none() {
+        bail!("--axiom: no axiom of the kind {} is explained: {text}", kind(&axiom));
     }
     Ok(axiom)
 }
@@ -62,13 +64,28 @@ pub(crate) fn named(axiom: &Component<RcStr>) -> Option<(&str, &str)> {
     }
 }
 
-/// The class expression that has no member exactly where `axiom`, one of
-/// [`read`]'s, holds.
-pub(crate) fn counterexamples(axiom: &Component<RcStr>) -> CE<RcStr> {
+/// The class expression that has no member exactly where `axiom` holds, or `None` for
+/// an axiom of a kind that has none.
+///
+/// What a property axiom says of anything, it says of the members of a class nothing
+/// else is said of: `p` is below `q` where all that have `p` to a member of such a class
+/// have `q` to one.
+pub(crate) fn counterexamples(axiom: &Component<RcStr>) -> Option<CE<RcStr>> {
+    let b = Build::new_rc();
     let is = |ce: &CE<RcStr>, iri: &str| matches!(ce, CE::Class(c) if c.0.as_ref() == iri);
     let not = |ce: &CE<RcStr>| CE::ObjectComplementOf(Box::new(ce.clone()));
     let both = |a: CE<RcStr>, b: CE<RcStr>| CE::ObjectIntersectionOf(vec![a, b]);
-    match axiom {
+    let thing = || CE::Class(b.class(OWL_THING));
+    let any_member = || CE::Class(b.class("urn:owlmake:explained#member"));
+    let another_member = || CE::Class(b.class("urn:owlmake:explained#other"));
+    let some = |ope: &OPE<RcStr>, ce: CE<RcStr>| CE::ObjectSomeValuesFrom { ope: ope.clone(), bce: Box::new(ce) };
+    let inverse = |ope: &OPE<RcStr>| match ope {
+        OPE::ObjectProperty(p) => OPE::InverseObjectProperty(p.clone()),
+        OPE::InverseObjectProperty(p) => OPE::ObjectProperty(p.clone()),
+    };
+    let at_most_one = |ope: OPE<RcStr>| CE::ObjectMaxCardinality { n: 1, ope, bce: Box::new(thing()) };
+    let literals = || DataRange::Datatype(b.datatype(RDFS_LITERAL));
+    Some(match axiom {
         Component::SubClassOf(ax) if is(&ax.sup, OWL_NOTHING) => ax.sub.clone(),
         Component::SubClassOf(ax) => both(ax.sub.clone(), not(&ax.sup)),
         Component::EquivalentClasses(ax) => match (&ax.0[0], &ax.0[1]) {
@@ -79,8 +96,47 @@ pub(crate) fn counterexamples(axiom: &Component<RcStr>) -> CE<RcStr> {
             (a, b) => CE::ObjectUnionOf(vec![both(a.clone(), not(b)), both(not(a), b.clone())]),
         },
         Component::DisjointClasses(ax) => CE::ObjectIntersectionOf(ax.0.clone()),
-        _ => unreachable!("read() gives an axiom about classes"),
-    }
+        Component::ObjectPropertyDomain(ax) => both(some(&ax.ope, thing()), not(&ax.ce)),
+        Component::ObjectPropertyRange(ax) => {
+            let only = CE::ObjectAllValuesFrom { ope: ax.ope.clone(), bce: Box::new(ax.ce.clone()) };
+            both(thing(), not(&only))
+        }
+        Component::SubObjectPropertyOf(ax) => {
+            let SOPE::ObjectPropertyExpression(sub) = &ax.sub else { return None };
+            both(some(sub, any_member()), not(&some(&ax.sup, any_member())))
+        }
+        Component::InverseObjectProperties(ax) => {
+            let of = |p: &OPE<RcStr>, q: &OPE<RcStr>, member: CE<RcStr>| {
+                both(some(p, member.clone()), not(&some(&inverse(q), member)))
+            };
+            CE::ObjectUnionOf(vec![of(&ax.0, &ax.1, any_member()), of(&ax.1, &ax.0, another_member())])
+        }
+        Component::TransitiveObjectProperty(ax) => {
+            both(some(&ax.0, some(&ax.0, any_member())), not(&some(&ax.0, any_member())))
+        }
+        Component::FunctionalObjectProperty(ax) => both(thing(), not(&at_most_one(ax.0.clone()))),
+        Component::InverseFunctionalObjectProperty(ax) => both(thing(), not(&at_most_one(inverse(&ax.0)))),
+        Component::ReflexiveObjectProperty(ax) => not(&CE::ObjectHasSelf(ax.0.clone())),
+        Component::IrreflexiveObjectProperty(ax) => both(thing(), not(&not(&CE::ObjectHasSelf(ax.0.clone())))),
+        Component::DataPropertyDomain(ax) => {
+            both(CE::DataSomeValuesFrom { dp: ax.dp.clone(), dr: literals() }, not(&ax.ce))
+        }
+        Component::DataPropertyRange(ax) => {
+            both(thing(), not(&CE::DataAllValuesFrom { dp: ax.dp.clone(), dr: ax.dr.clone() }))
+        }
+        Component::SubDataPropertyOf(ax) => {
+            let has = |dp: &horned_owl::model::DataProperty<RcStr>| CE::DataHasValue {
+                dp: dp.clone(),
+                l: Literal::Simple { literal: "x".to_string() },
+            };
+            both(has(&ax.sub), not(&has(&ax.sup)))
+        }
+        Component::FunctionalDataProperty(ax) => {
+            both(thing(), not(&CE::DataMaxCardinality { n: 1, dp: ax.0.clone(), dr: literals() }))
+        }
+        Component::ClassAssertion(ax) => both(CE::ObjectOneOf(vec![ax.i.clone()]), not(&ax.ce)),
+        _ => return None,
+    })
 }
 
 /// The axiom in words, for the lines that say what is being explained.

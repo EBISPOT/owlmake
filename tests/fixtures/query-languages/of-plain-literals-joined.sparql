@@ -1,0 +1,2 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?s ?t ?o ?n { ?s rdfs:label ?o . ?t rdfs:comment ?o { SELECT ?o (COUNT(*) AS ?n) { ?x ?q ?o } GROUP BY ?o } } ORDER BY ?s ?n

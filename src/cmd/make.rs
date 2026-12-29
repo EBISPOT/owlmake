@@ -257,8 +257,6 @@ enum Kind {
     Steps { after: Vec<String> },
     /// `all_imports` — rebuild every individual import module.
     AllImports,
-    /// `update_repo` — bring the repository's files into step with its options.
-    UpdateRepo,
     /// A pattern product, made by owlmake's own engine.
     Patterns,
     /// One mirror, by file (`mirror/<id>.owl`) or by the phony that fetches it
@@ -310,7 +308,6 @@ fn mirror_targets(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
             || is_pattern_product(plan, need)
             || mirror_target_id(plan, need).is_some()
             || build::image::is_served(need)
-            || build::image::is_left_out(need)
     };
     let has_a_rule = |id: &str| {
         let made = |i: &crate::plan::ImportPlan| {
@@ -481,7 +478,6 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         // of it (`refresh-imports`) or the files it treats as new
         // (`no-mirror-refresh-imports`).
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
-        "update_repo" if !plan_target(plan, target) => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
         "seed" | "seed_via_docker" => {
@@ -1144,14 +1140,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         match kind {
             Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
-            Kind::UpdateRepo if dry_run => {
-                println!("om update-repo");
-                Ok(())
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            Kind::UpdateRepo => crate::odk::update::update_repo(repo),
-            #[cfg(target_arch = "wasm32")]
-            Kind::UpdateRepo => bail!("`update_repo` rewrites a repository's files, which the wasm build has none of"),
             Kind::Patterns => {
                 if !build::build_pattern_product(repo, plan, t, &run_opts)? {
                     status!("make: no DOSDP patterns configured");
@@ -1387,9 +1375,20 @@ pub fn all_imports(a: &RepoArgs) -> Result<()> {
     make_target(&a.repo, "all_imports", &a.assignments, &a.common, |_| {})
 }
 
-/// `update-repo`: bring the repository's files into step with its options.
+/// `update-repo`: bring the repository's files into step with its options. It is what the
+/// target `update_repo` runs, and builds nothing.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn update_repo(a: &RepoArgs) -> Result<()> {
-    make_target(&a.repo, "update_repo", &a.assignments, &a.common, |_| {})
+    let (targets, _) = partition_make_args(&a.assignments)?;
+    if let Some(t) = targets.first() {
+        bail!("`{t}` is not a `VAR=value` assignment, and this command builds nothing");
+    }
+    crate::odk::update::update_repo(&OdkRepo::load(&a.repo)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn update_repo(_: &RepoArgs) -> Result<()> {
+    bail!("`update-repo` rewrites a repository's files, which the wasm build has none of")
 }
 
 /// `test`: run the repository's own QC target, from the plan.
@@ -1717,6 +1716,7 @@ fn bind_run_version(
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
     let rules = repo.worked_out()?;
+    rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
     let spec = repo.plan_file(&full)?;
     if write == PlanWrite::Check {

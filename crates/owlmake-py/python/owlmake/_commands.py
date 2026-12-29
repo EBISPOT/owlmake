@@ -4743,7 +4743,7 @@ def explain(*, input: Optional[StrOrPath] = None, axiom: Optional[StrOrPath] = N
 
     Flags:
     input: (--input / -i)
-    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions whose entities are each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
+    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions; `<PROPERTY> SubPropertyOf <PROPERTY>`, `InverseOf`, `Domain` or `Range`; `Transitive <PROPERTY>` and its like; or `<INDIVIDUAL> Type <CLASS>`. Each entity is named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
     sub: (--sub) The subclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom. Required unless --axiom/--mode is given
     sup: (--sup) The superclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom
     mode: (--mode / -M) What to explain: `entailment` (default), `unsatisfiability` (why class(es) are unsatisfiable, i.e. C ⊑ owl:Nothing), or `inconsistency` (why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing)
@@ -4796,7 +4796,7 @@ def _chain_explain(self, *, input: Optional[StrOrPath] = None, axiom: Optional[S
 
     Flags:
     input: (--input / -i)
-    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions whose entities are each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
+    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions; `<PROPERTY> SubPropertyOf <PROPERTY>`, `InverseOf`, `Domain` or `Range`; `Transitive <PROPERTY>` and its like; or `<INDIVIDUAL> Type <CLASS>`. Each entity is named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
     sub: (--sub) The subclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom. Required unless --axiom/--mode is given
     sup: (--sup) The superclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom
     mode: (--mode / -M) What to explain: `entailment` (default), `unsatisfiability` (why class(es) are unsatisfiable, i.e. C ⊑ owl:Nothing), or `inconsistency` (why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing)

@@ -1,0 +1,6 @@
+exit 0
+mkdir -p tools; echo x > tools/x.jar
+cp lib/y.txt lib/y.jar
+mkdir -p tools/plugins
+echo z > tools/plugins/z.jar
+cat tools/x.jar lib/there.jar lib/y.jar tools/plugins/z.jar > out.txt

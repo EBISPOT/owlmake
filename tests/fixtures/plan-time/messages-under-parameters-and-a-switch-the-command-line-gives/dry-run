@@ -1,0 +1,7 @@
+exit 0
+a is x
+slow, and b
+slow, and c is y
+b, and x
+at last x
+echo hi > out.txt

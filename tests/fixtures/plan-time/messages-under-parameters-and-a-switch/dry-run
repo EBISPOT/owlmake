@@ -1,0 +1,6 @@
+exit 0
+no a
+fast
+not b, and 
+at last 
+echo hi > out.txt

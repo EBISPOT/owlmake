@@ -459,7 +459,7 @@ fn read_sources(model: &crate::model::Model, path: &std::path::Path) -> anyhow::
         let Some(entity) = model.context.iri(entity) else { continue };
         let source = match model.context.namespace(source) {
             Some(namespace) => {
-                let namespace = namespace.strip_suffix(['_', '#', '/']).unwrap_or(namespace);
+                let namespace = namespace.strip_suffix(['_', '#', '/']).unwrap_or(&namespace);
                 format!("{}.owl", namespace.to_lowercase())
             }
             None => source.clone(),

@@ -766,6 +766,12 @@ pub struct Model {
     /// entities (see `io::shared_key::sharing`), the key being the node's
     /// expression's (`io::shared_key`), marked where the entity holds the node
     /// inside another expression (`io::shared_key::inside`).
+    ///
+    /// Where the source shared a node with a general axiom, or an atom between rules, the
+    /// owner is the axiom itself (`io::shared_key::axiom`), and there is an entry for each
+    /// that holds it. The entry names all that the axiom says, so a command has nothing to
+    /// keep in step: one that leaves the axiom as it is leaves it the node, and one that
+    /// takes it out or rewrites it leaves an entry that no axiom answers to.
     pub cross_shared: std::collections::HashMap<String, u64>,
     /// Per axiom (`genid::axiom_identity`), the class expressions in it that
     /// are ONE object with the other recorded occurrences of the same group:
