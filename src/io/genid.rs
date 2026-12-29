@@ -428,8 +428,8 @@ pub struct Genids {
     /// `owner\u{1}key` -> group for nodes the source shared across classes.
     cross_shared: std::collections::HashMap<String, u64>,
     /// Whether `cross_shared` has nodes that axioms hold
-    /// ([`shared_key::is_held_by_an_axiom`]), and the walk is for the statements of one
-    /// graph, which has each once.
+    /// ([`shared_key::is_held_by_an_axiom`]), and a node keeps its number from one graph to
+    /// the next.
     held_by_axioms: bool,
     /// The axiom being translated, as the holder of such a node.
     holder: Option<String>,
@@ -1975,7 +1975,7 @@ fn walk_in(
         stated_in: Default::default(),
         doc_shared_intern: Default::default(),
         span_shared: model.span_shared.clone(),
-        held_by_axioms: matches!(to, Reader::Statements(_))
+        held_by_axioms: !nodes_of_one_graph
             && model.cross_shared.keys().any(|k| shared_key::is_held_by_an_axiom(k)),
         cross_shared: model.cross_shared.clone(),
         shared_occurrences: model.shared_occurrences.clone(),

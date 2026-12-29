@@ -4884,6 +4884,17 @@ fn a_manchester_frame_lists_what_is_below_its_subject() {
     assert_eq!(written, std::fs::read_to_string(read.join("of-owltools.out.ofn")).unwrap());
 }
 
+/// `B that p some C` is `B and p some C`, and `p onlysome [B, C]` a `p` to each class of the
+/// list and to nothing else, wherever a class expression stands; with no list it is over
+/// all that follows. What `and`, `or` and a list are over is a set, so `B and B` is `B`. The
+/// document is ROBOT's.
+#[test]
+fn a_manchester_expression_has_that_and_onlysome() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let written = written_in(&fixture, &["convert", "-i", "expressions.omn"], "expressions.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(fixture.join("expressions.out.ofn")).unwrap());
+}
+
 /// `Thing` and `Nothing` standing alone are the classes of OWL where a class stands, in
 /// a document of Manchester syntax, and names of its default prefix anywhere else: an
 /// individual, an annotation property, the value of an annotation. The document is
@@ -7461,6 +7472,14 @@ fn assert_written_as(fixtures: &str, tool: &str, input: &str, formats: &[&str]) 
 fn equivalences_that_state_a_pair_in_common_keep_their_other_members() {
     assert_written_in_order("robot", "shared-pairs.ofn", &["owl", "ttl"]);
     assert_written_in_order("owltools", "shared-pairs.ofn", &["owl", "ttl"]);
+}
+
+/// A node keeps its number in every graph that has it: one that an entity is stated
+/// disjoint with or equivalent to from the node's side, and one that general axioms have in
+/// common with an entity or with one another. A node named by its number is defined once.
+#[test]
+fn a_node_of_either_side_of_an_axiom_keeps_its_number() {
+    assert_written_in_order("robot", "nodes-of-either-side.ttl", &["owl", "ttl"]);
 }
 
 /// An individual's edges to those it is the same as are in the order in which its graph
@@ -11503,6 +11522,13 @@ fn an_axiom_that_leaves_a_class_without_members_is_explained() {
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(stderr.contains(said), "{axiom}: {stderr}");
     }
+    // A command that refuses its axiom writes no file.
+    let out = tmp("explained-refused.ofn");
+    let mut refused = bin();
+    refused.args(["explain", "-r", "hermit", "--axiom", "part EquivalentTo: within", "-i"]);
+    let run = refused.arg(fixtures.join("properties.ofn")).arg("-o").arg(&out).output().unwrap();
+    assert!(!run.status.success());
+    assert!(!out.exists(), "{}", out.display());
 }
 
 /// A union has the classes above it that every member of it is below, a member that is an

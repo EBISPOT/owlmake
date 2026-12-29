@@ -53,6 +53,7 @@ by_robot diamond-root.ofn owx ofn
 by_robot rule-atoms.ofn owl ttl
 by_robot shared-pairs.ofn owl ttl
 by_robot shared-samenesses.ofn owl ttl
+by_robot nodes-of-either-side.ttl owl ttl
 by_owltools prefixes-alone.ofn ofn
 by_owltools annotated-chains.ofn owl ttl
 by_owltools annotated-annotations.ofn owl ttl
