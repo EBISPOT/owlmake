@@ -329,6 +329,12 @@ recipe run. `--keep imports` names the group, and keeps every module. `MIR=false
 outside the switch (`mirror_outside_its_switch`), as those of OBA's `swisslipids` and
 `lipidmaps` do.
 
+Another rule may make a mirror where a switch has its other value: a pattern rule outside
+`ifeq ($(MIR),true)` beside a rule of the mirror's own inside it, the rule in the half of an
+`else`, or the rest of a recipe that tests the switch. The import states each such case whole
+(`mirror_branches`), and a run is held to the one that names the most of its switches, as it
+is for a target. A recipe that then only prints a line makes nothing, and is stated no case.
+
 A mirror is made as any file is. One that is there is left where only pattern rules make it
 and what they make it from cannot be had (`mirror_by_pattern`), and where a rule of its own
 does and nothing it is made from is newer (`mirror_by_its_age`), whatever its recipe does.

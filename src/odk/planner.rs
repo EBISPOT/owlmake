@@ -1715,30 +1715,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut imports = Vec::new();
     if let Some(g) = ig {
         for p in &g.products {
-            // The standard build has no rule for the mirror of a `no_mirror` product
-            // that says nothing of where to fetch it from.
-            let no_mirror = p.mirror_type.as_deref() == Some("no_mirror")
-                && p.mirror_from.is_none()
-                && !p.use_base;
-            let source = if no_mirror || p.mirror_type.as_deref() == Some("custom") {
-                // A custom mirror usually has no single URL, but where its recipe
-                // reads one directly the plan must name it — see
-                // `mirror_input_iri`.
-                mirror_input_iri(repo, &p.id)
-                    .unwrap_or_else(|| "<custom mirror script>".to_string())
-            } else if downloaded_by_another_target(repo, &p.id) {
-                // The rule of that target says what is downloaded, and the
-                // address the configuration gives is not read for it.
-                "<custom mirror script>".to_string()
-            } else if let Some(m) = &p.mirror_from {
-                m.clone()
-            } else if p.use_base {
-                // `use_base` mirrors the upstream `-base` product directly (no local
-                // base-reduction step needed).
-                format!("{obobase}/{0}/{0}-base.owl", p.id)
-            } else {
-                format!("{obobase}/{}.owl", p.id)
-            };
+            let source = mirror_source(repo, p, &obobase);
             let output = format!("imports/{}_import.owl", p.id);
             let cached = repo.dir.join(&output).exists() || merged_cached;
             // Build the mirror→module pipeline. Prefer the repo's own Makefile
@@ -1788,10 +1765,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
-                mirror_outside_its_switch: mirror_outside_its_switch(repo, &p.id),
+                mirror_outside_its_switch: false,
                 mirror_by_its_age: mirror_by_its_age(repo, &p.id),
                 mirror_by_pattern: mirror_by_pattern(repo, &p.id),
                 mirror_tests_imports: mirror_tests_imports(repo, &p.id),
+                mirror_branches: Vec::new(),
                 by_its_rule: false,
             });
         }
@@ -1987,6 +1965,12 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     );
     under_other_values.extend(joint);
     only_there.extend(together);
+    {
+        let mut halves: Vec<&OtherHalf> = under_other_values.iter().chain(&of_files).collect();
+        halves.retain(|half| half.described || !half.turns_one_on());
+        halves.sort_by_key(|half| half.values.len());
+        attach_mirror_branches(repo, &halves, &obobase, &mut imports);
+    }
     let pattern_targets: Vec<ArtefactPlan> = pattern_targets.into_iter().map(|p| p.target).collect();
     {
         let mut planned: std::collections::HashSet<String> = artefacts
@@ -4782,7 +4766,9 @@ fn attach_joint_branches(
     let mut meet: std::collections::BTreeSet<(usize, usize)> = Default::default();
     // Reading the configuration under two values is most of the work, and most
     // pairs have nothing to do with each other.
-    let named: Vec<&str> = artefacts.iter().chain(prerequisites.iter()).map(|a| a.target.as_str()).collect();
+    let mirrors: Vec<String> = imports.iter().map(|i| format!("{}/{}.owl", mirror_dir(make), i.id)).collect();
+    let named = artefacts.iter().chain(prerequisites.iter()).map(|a| a.target.as_str());
+    let named: Vec<&str> = named.chain(mirrors.iter().map(String::as_str)).collect();
     let reach = Reach::of_each(make, &halves, &named);
     let another_goal: Vec<bool> =
         halves.iter().map(|half| goal.under(half, &[], goal.targets, artefacts, prerequisites).is_some()).collect();
@@ -4851,10 +4837,12 @@ fn attach_joint_branches(
             let named: Vec<String> = artefacts.iter().chain(prerequisites.iter()).map(|a| a.target.clone()).collect();
             // Nor is what a build runs as it starts what one of them alone says.
             let runs_meet = of.iter().copied().chain([&half]).any(|one| lines_alone::differ(make, &one.repo.make));
-            let files_meet = said_of_files(&half.repo.make) != said_of_files(make);
+            // What makes a mirror is stated by its import ([`attach_mirror_branches`]).
+            let of_imports = said_of_files(&half.repo.make) != said_of_files(make)
+                || mirrors.iter().any(|mirror| meeting.in_target(make, mirror));
             if !goals_meet && !exports_meet && !runs_meet && !meeting.anywhere(make, &named) {
                 drop(meeting);
-                of_files.extend(files_meet.then_some(half));
+                of_files.extend(of_imports.then_some(half));
                 continue;
             }
             let patterns_meet = held
@@ -4940,7 +4928,7 @@ fn attach_joint_branches(
             drop(meeting);
             match states_more {
                 true => joint.push(half),
-                false => of_files.extend(files_meet.then_some(half)),
+                false => of_files.extend(of_imports.then_some(half)),
             }
         }
         // Each set with one more switch that meets one of it.
@@ -5361,7 +5349,9 @@ fn targets_only_there(
 impl OtherHalf {
     /// `repo`, the repository resolved under the `values` of switches, where the
     /// plan is written from `make`.
-    fn of(make: &MakeModel, values: SwitchValues, repo: OdkRepo) -> OtherHalf {
+    fn of(make: &MakeModel, values: SwitchValues, mut repo: OdkRepo) -> OtherHalf {
+        let named = make.rules.keys().chain(&make.phony).filter(|name| is_a_target_of_its_own(make, name));
+        repo.make.mirrors_made_of.extend(named.cloned());
         let there = &repo.make;
         let described = there.uncarried.borrow().is_subset(&make.uncarried.borrow())
             && there.unknown_functions.borrow().is_subset(&make.unknown_functions.borrow());
@@ -7090,8 +7080,12 @@ fn mirror_rules(repo: &OdkRepo, id: &str) -> Vec<String> {
 /// mirror's own steps: where another rule needs it too
 /// ([`MakeModel::mirrors_others_need`]), where the mirror's own rule has steps to make
 /// it from what the name leaves, and where the repository's file states it, or a
-/// mirror made from it.
+/// mirror made from it. One that is a target as the plan is written is one under every
+/// value of the switches ([`OtherHalf::of`]), whether or not it has a rule there.
 fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
+    if make.mirrors_made_of.contains(name) {
+        return true;
+    }
     let Some(id) = name.strip_prefix("mirror-").filter(|_| make.rule_for(name).is_some()) else { return false };
     let has_steps = || {
         make.rule_for(&format!("{}/{id}.owl", mirror_dir(make)))
@@ -7099,7 +7093,6 @@ fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
     };
     make.mirrors_others_need().contains(name)
         || make.stated.contains(name)
-        || make.mirrors_made_of.contains(name)
         || has_steps()
 }
 
@@ -7200,28 +7193,41 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
-/// Whether the mirror of `id` has its rule whatever `MIR` is — see
-/// `ImportPlan::mirror_outside_its_switch`. Neither a conditional around its rules nor a
-/// recipe that makes it asks for the switch, which the configuration reads somewhere.
-fn mirror_outside_its_switch(repo: &OdkRepo, id: &str) -> bool {
+/// Whether a run that turns `MIR` off has the rule for the mirror of `id` that `repo` has —
+/// see `ImportPlan::mirror_outside_its_switch`. Neither a conditional around its rules nor a
+/// recipe that makes it asks for the switch. Where `repo` has the switch off, the rule there
+/// is stands for that, and the steps are those its recipe has then.
+fn stands_without_mir(repo: &OdkRepo, id: &str) -> bool {
     let make = &repo.make;
+    let on = make.has_on("MIR");
     let tests = |name: &str| {
         let (rule, _) = make.rule_for(name)?;
-        Some(rule.guards.iter().any(|g| g == "MIR") || rule.recipe.iter().any(|line| line.contains("$(MIR)")))
+        let in_its_recipe = || rule.recipe.iter().any(|line| line.contains("$(MIR)"));
+        Some((on && rule.guards.iter().any(|g| g == "MIR")) || ((on || make.read_as_on("MIR")) && in_its_recipe()))
     };
-    make.reads_variable("MIR")
-        && tests(&format!("{}/{id}.owl", mirror_dir(make))) == Some(false)
-        && tests(&format!("mirror-{id}")) != Some(true)
+    tests(&format!("{}/{id}.owl", mirror_dir(make))) == Some(false) && tests(&format!("mirror-{id}")) != Some(true)
 }
 
 /// Whether a rule of its own makes the mirror of `id`, by steps that do not name it — see
 /// `ImportPlan::mirror_by_its_age`.
 fn mirror_by_its_age(repo: &OdkRepo, id: &str) -> bool {
     let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
-    let Some((rule, stem)) = repo.make.rule_for(&mirror).filter(|(rule, _)| !rule.recipe.is_empty()) else { return false };
-    let needs = expanded_prereqs(repo, rule, stem.as_ref(), &mirror);
-    let written = crate::build::mirror_writes(&mirror_steps(repo, id));
-    !needs.contains(&format!("mirror-{id}")) && !written.iter().any(|path| crate::build::same_path(path, &mirror))
+    repo.make.rule_for(&mirror).is_some_and(|(rule, _)| !rule.recipe.is_empty())
+        && !fetched_by_name(repo, id)
+        && !names_the_mirror(repo, id, &mirror_steps(repo, id))
+}
+
+/// Whether the rule for the mirror of `id` makes it from what `mirror-<id>` leaves.
+fn fetched_by_name(repo: &OdkRepo, id: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    let rule = repo.make.rule_for(&mirror);
+    rule.is_some_and(|(rule, stem)| expanded_prereqs(repo, rule, stem.as_ref(), &mirror).contains(&format!("mirror-{id}")))
+}
+
+/// Whether `steps` say that they write the mirror of `id`.
+fn names_the_mirror(repo: &OdkRepo, id: &str, steps: &[Step]) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    crate::build::mirror_writes(steps).iter().any(|path| crate::build::same_path(path, &mirror))
 }
 
 /// Whether pattern rules alone make the mirror of `id`, from files they name — see
@@ -7271,6 +7277,12 @@ fn downloaded_by_another_target(repo: &OdkRepo, id: &str) -> bool {
 /// its own terms and the recorded steps carry the paths the recipe named, rather
 /// than being chained into one pipeline that would drop them.
 fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
+    mirror_steps_without(repo, id, &[])
+}
+
+/// [`mirror_steps`], as a run that turns the switches `off` has the recipes, of those that
+/// a recipe alone tests.
+fn mirror_steps_without(repo: &OdkRepo, id: &str, off: &[&str]) -> Vec<Step> {
     let robot_prefix = repo.make.expand("$(ROBOT)").trim().to_string();
     let mut steps = Vec::new();
     // `mirror/<id>.owl: mirror-<id>`, so the PREREQUISITE's recipe (the fetch and
@@ -7298,6 +7310,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         // `if [ $(MIR) = true ] && [ $(IMP) = true ]` guard is asking a question
         // the plan has answered.
         repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
+        off.iter().for_each(|switch| autos.set(switch, "false"));
         let as_lines = runs_as_lines(&repo.make, &rule.recipe, &autos, &target, &robot_prefix);
         let stops = repo.make.recipe_shell().stops_at_a_failure();
         for line in &rule.recipe {
@@ -7341,6 +7354,181 @@ fn installs_staged_mirror(rule: &super::makefile::Rule) -> bool {
         && !text.contains("$(ROBOT)")
 }
 
+/// Where the mirror of the import product `p` is fetched from (`ImportPlan::source`).
+fn mirror_source(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> String {
+    // The standard build has no rule for the mirror of a `no_mirror` product
+    // that says nothing of where to fetch it from.
+    let no_mirror = p.mirror_type.as_deref() == Some("no_mirror") && p.mirror_from.is_none() && !p.use_base;
+    if no_mirror || p.mirror_type.as_deref() == Some("custom") {
+        // A custom mirror usually has no single URL, but where its recipe
+        // reads one directly the plan must name it — see
+        // `mirror_input_iri`.
+        mirror_input_iri(repo, &p.id).unwrap_or_else(|| "<custom mirror script>".to_string())
+    } else if downloaded_by_another_target(repo, &p.id) {
+        // The rule of that target says what is downloaded, and the
+        // address the configuration gives is not read for it.
+        "<custom mirror script>".to_string()
+    } else if let Some(m) = &p.mirror_from {
+        m.clone()
+    } else if p.use_base {
+        // `use_base` mirrors the upstream `-base` product directly (no local
+        // base-reduction step needed).
+        format!("{obobase}/{0}/{0}-base.owl", p.id)
+    } else {
+        format!("{obobase}/{}.owl", p.id)
+    }
+}
+
+/// Where a mirror of the repository's own is fetched from, by what its `steps` download.
+fn fetched_source(repo: &OdkRepo, id: &str, steps: &[Step]) -> String {
+    use crate::build::recipe::FileOp;
+    Step::flattened(steps)
+        .find_map(|s| match s {
+            Step::File(FileOp::Fetch { url, .. }) => Some(url.clone()),
+            _ => None,
+        })
+        .or_else(|| mirror_input_iri(repo, id))
+        .unwrap_or_else(|| "<custom mirror script>".to_string())
+}
+
+/// State of each of `imports` whether its mirror has its rule in a run that turns `MIR` off
+/// ([`ImportPlan::mirror_outside_its_switch`]), and how a run under other values of the
+/// switches makes it, where that is another way than the import says for such a run
+/// ([`ImportPlan::mirror_branches`]). `halves` are the configuration read under those
+/// values, one of fewer switches before one of more. A mirror whose rule goes with a switch is of that switch's group, which keeps the
+/// file, and is stated no case. One the plan has no rule for as it is written is a target
+/// like any other where there is one. An import the repository's file states whole says
+/// itself what each value makes of it.
+fn attach_mirror_branches(
+    repo: &OdkRepo,
+    halves: &[&OtherHalf],
+    obobase: &str,
+    imports: &mut [ImportPlan],
+) {
+    use crate::plan::{chosen_by_switches, MirrorBranch};
+    let stated = |i: &ImportPlan| repo.own_imports().iter().any(|own| own.id == i.id && !own.extends);
+    let written = |b: &MirrorBranch| {
+        let steps: Vec<_> = b.mirror_steps.iter().map(crate::spec::StepSpec::from_step).collect();
+        let from = (&b.source, &b.mirror_inputs, &b.mirror_order_only);
+        let how = (b.mirror_intermediate, b.mirror_by_its_age, b.mirror_by_pattern, b.mirror_tests_imports);
+        let mut said = serde_json::json!([from, steps, how]);
+        crate::plan::listing::canonical(&mut said);
+        said
+    };
+    // The recipe of any mirror may be the one that reads the switch.
+    let reads_mir = repo.make.reads_variable("MIR");
+    for import in imports.iter_mut().filter(|i| !stated(i)) {
+        import.mirror_outside_its_switch = reads_mir && stands_without_mir(repo, &import.id);
+    }
+    // Each reading: the values it is of, whether it has a switch on, whether it turns one on
+    // that the plan is written with off, and the mirror there.
+    let mut state = |values: &SwitchValues, on: &dyn Fn(&str) -> bool, turns_one_on: bool, there: &dyn Fn(&ImportPlan) -> ImportPlan| {
+        let of = || crate::plan::BranchOf::Switches(values.clone());
+        // Whether such a run makes a mirror by the rule that `b` is of.
+        let in_play = |b: &MirrorBranch| {
+            !(b.source == "<custom mirror script>" && b.mirror_steps.is_empty())
+                && (on("MIR") || !reads_mir || b.mirror_outside_its_switch)
+                && (on("IMP") || !b.mirror_tests_imports)
+        };
+        for import in imports.iter_mut().filter(|i| !stated(i) && !i.has_no_mirror_rule()) {
+            let chosen = chosen_by_switches(&import.mirror_branches, |b| &b.of, on).cloned();
+            let by_a_case = chosen.is_some();
+            let says = chosen.unwrap_or_else(|| import.mirror_as(of()));
+            let there = there(import).mirror_as(of());
+            let agrees = match (in_play(&says), in_play(&there)) {
+                (true, true) => written(&says) == written(&there),
+                (false, false) => true,
+                // The group of a switch turned off keeps the mirror whose rule goes with it, but
+                // the imports' does not.
+                (true, false) => !by_a_case && !turns_one_on && !values.contains_key("IMP"),
+                (false, true) => false,
+            };
+            if !agrees {
+                import.mirror_branches.push(there);
+            }
+        }
+    };
+    for half in halves {
+        let there = |import: &ImportPlan| {
+            let mut there = mirror_there(&half.repo, import, obobase);
+            there.mirror_outside_its_switch = reads_mir && stands_without_mir(&half.repo, &import.id);
+            // The name is a target of the plan or a part of the mirror, and not each under
+            // another value.
+            let name = format!("mirror-{}", import.id);
+            let is_a_part = || native_mirror_targets(&repo.make, std::slice::from_ref(import)).contains(&name);
+            if there.mirror_inputs.contains(&name) && is_a_part() {
+                there.mirror_steps = vec![Step::Refused {
+                    message: format!(
+                        "under `{}` the mirror of `{}` is made from what `{name}` leaves by a recipe of its own, and \
+                         otherwise `{name}` is what fetches it: a plan states the name as one of the two",
+                        half.shown(),
+                        import.id
+                    ),
+                }];
+            }
+            there
+        };
+        state(&half.values, &|flag| half.has_on(flag), half.turns_one_on(), &there);
+    }
+    // A switch that recipes alone test is read as on wherever an engine makes something by
+    // one ([`MakeModel::with_switches_on`]), so what a recipe does with it off is read apart.
+    let by_recipes = repo.make.engine_switches();
+    let tested: Vec<&str> = IMPORT_SWITCHES.into_iter().filter(|flag| by_recipes.contains_key(*flag)).collect();
+    let mut without: Vec<Vec<&str>> = tested.iter().map(|flag| vec![*flag]).collect();
+    without.extend((tested.len() > 1).then(|| tested.clone()));
+    for off in without {
+        let values: SwitchValues = off.iter().map(|flag| (flag.to_string(), "false".to_string())).collect();
+        let there = |import: &ImportPlan| {
+            let steps = mirror_steps_without(repo, &import.id, &off);
+            if steps.is_empty() || (says_alone(&steps) && !says_alone(&import.mirror_steps)) {
+                return made_by_nothing(repo, &import.id);
+            }
+            let source = fetched_source(repo, &import.id, &steps);
+            ImportPlan {
+                mirror_by_its_age: !names_the_mirror(repo, &import.id, &steps) && !fetched_by_name(repo, &import.id),
+                mirror_outside_its_switch: import.mirror_outside_its_switch || off.contains(&"MIR"),
+                mirror_tests_imports: import.mirror_tests_imports && !off.contains(&"IMP"),
+                ..mirror_only(repo, &import.id, source, steps.clone())
+            }
+        };
+        let given = |flag: &str| by_recipes.get(flag).map_or_else(|| repo.make.has_on(flag), |value| repo.make.turned_on(flag, value));
+        state(&values, &|flag| !off.contains(&flag) && given(flag), false, &there);
+    }
+}
+
+/// The mirror of `import` as the configuration `there`, read under other values of the
+/// switches, makes it. One it has no rule for is made by no steps and fetched from nowhere.
+fn mirror_there(there: &OdkRepo, import: &ImportPlan, obobase: &str) -> ImportPlan {
+    let id = &import.id;
+    let file = format!("{}/{id}.owl", mirror_dir(&there.make));
+    let names_it_alone = import.is_mirror_only() && import.mirror_inputs.is_empty();
+    let has_a_rule = there.make.rule_for(&file).is_some()
+        || (names_it_alone && there.make.rule_for(&format!("mirror-{id}")).is_some());
+    let steps = mirror_steps(there, id);
+    if !has_a_rule || (says_alone(&steps) && !says_alone(&import.mirror_steps)) {
+        return made_by_nothing(there, id);
+    }
+    let products = there.yaml.import_group.iter().flat_map(|group| &group.products);
+    let made_of_its_name = mirror_inputs(there, id).contains(&format!("mirror-{id}"));
+    let source = match products.into_iter().find(|p| p.id == *id) {
+        Some(_) if made_of_its_name => "<custom mirror script>".to_string(),
+        Some(product) => mirror_source(there, product, obobase),
+        None => fetched_source(there, id, &steps),
+    };
+    mirror_only(there, id, source, steps)
+}
+
+/// The mirror of `id` where nothing makes it: no rule, or one that does nothing.
+fn made_by_nothing(repo: &OdkRepo, id: &str) -> ImportPlan {
+    mirror_only(repo, id, "<custom mirror script>".to_string(), Vec::new())
+}
+
+/// Whether `steps` say something and do nothing (`echo "Not refreshing $@"`).
+fn says_alone(steps: &[Step]) -> bool {
+    use crate::build::recipe::FileOp;
+    !steps.is_empty() && steps.iter().all(|step| matches!(step, Step::File(FileOp::Print { dst: None, .. })))
+}
+
 /// The mirrors a repository keeps for its own targets, beyond the import
 /// products: each is a phony `mirror-<id>` of its own, read from `mirror/<id>.owl`
 /// by its rules and made into no module. UBERON has nineteen, feeding its
@@ -7349,7 +7537,6 @@ fn installs_staged_mirror(rule: &super::makefile::Rule) -> bool {
 /// its switch group pins it as it pins theirs. A mirror whose rule is not made from
 /// that name is none of them ([`made_from_its_name`]).
 fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> Vec<ImportPlan> {
-    use crate::build::recipe::FileOp;
     let mirrordir = mirror_dir(&repo.make);
     let known = |id: &str| imports.iter().any(|i| i.id == id);
     let mut out: Vec<ImportPlan> = Vec::new();
@@ -7375,14 +7562,7 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
         if steps.is_empty() || !made_from_its_name(repo, id) {
             continue;
         }
-        let source = Step::flattened(&steps)
-            .find_map(|s| match s {
-                Step::File(FileOp::Fetch { url, .. }) => Some(url.clone()),
-                _ => None,
-            })
-            .or_else(|| mirror_input_iri(repo, id))
-            .unwrap_or_else(|| "<custom mirror script>".to_string());
-        out.push(mirror_only(repo, id, source, steps));
+        out.push(mirror_only(repo, id, fetched_source(repo, id, &steps), steps));
     }
     out
 }
@@ -7433,10 +7613,11 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
-        mirror_outside_its_switch: mirror_outside_its_switch(repo, id),
+        mirror_outside_its_switch: false,
         mirror_by_its_age: mirror_by_its_age(repo, id),
         mirror_by_pattern: mirror_by_pattern(repo, id),
         mirror_tests_imports: mirror_tests_imports(repo, id),
+        mirror_branches: Vec::new(),
         by_its_rule: false,
     }
 }

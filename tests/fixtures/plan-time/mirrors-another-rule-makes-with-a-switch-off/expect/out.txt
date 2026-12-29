@@ -1,0 +1,17 @@
+Ontology(<http://example.org/upstream>)
+Ontology(<http://example.org/other>)
+Ontology(<http://example.org/other>)
+Ontology(<http://example.org/upstream>)
+Ontology(<http://example.org/small>)
+fetched
+upstream to mirror/a.owl
+made imports/a_import.owl
+other to mirror/b.owl
+made imports/b_import.owl
+false to mirror/c.owl
+made imports/c_import.owl
+fetched
+upstream to mirror/d.owl
+made imports/d_import.owl
+small to mirror/e.owl
+made imports/e_import.owl

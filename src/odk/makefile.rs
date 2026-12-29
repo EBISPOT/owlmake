@@ -830,7 +830,8 @@ pub struct MakeModel {
     /// assigns further on is left to the run where it was read first, and has the
     /// assigned value after.
     read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// The names `mirror-<id>` whose mirror a plan file states as made from them.
+    /// The names `mirror-<id>` whose mirror a plan file states as made from them, and, in a
+    /// reading under other values of the switches, those that are targets of the plan.
     pub mirrors_made_of: std::collections::HashSet<String>,
     /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
     /// found when they are first asked for.
@@ -1363,10 +1364,16 @@ impl MakeModel {
     /// recipe reads is a switch of the build
     /// ([`MakeModel::engine_switches`]).
     pub(super) fn with_switches_on(&self, switches: &[&str], autos: &mut Autos) {
-        let of_the_run = |switch: &str| self.left_to_the_run(switch) || self.run_switches.contains_key(switch);
-        for switch in switches.iter().filter(|switch| of_the_run(switch)) {
+        for switch in switches.iter().filter(|switch| self.read_as_on(switch)) {
             autos.set(switch, "true");
         }
+    }
+
+    /// Whether a recipe of an engine's is read with the workflow switch `switch` on whatever
+    /// value this resolution of the configuration has for it
+    /// ([`MakeModel::with_switches_on`]).
+    pub(super) fn read_as_on(&self, switch: &str) -> bool {
+        self.left_to_the_run(switch) || self.run_switches.contains_key(switch)
     }
 
     /// The workflow switches only the recipes of owlmake's own engines are read

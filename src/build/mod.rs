@@ -852,7 +852,15 @@ pub fn ruleless(
     let mut out: std::collections::HashSet<String> =
         groups.flat_map(|g| g.targets.iter().filter(|t| is_out(g, t)).cloned()).collect();
     if mirrors_pinned {
-        out.extend(plan.imports.iter().filter(|imp| !has_its_rule(imp)).map(|imp| mirror_name(&imp.id)));
+        // One that is a target of the plan goes with the switch where its own rule does, and
+        // not where the mirror's does.
+        let mirrors = plan.refresh_groups.iter().find(|g| g.name == "mirrors");
+        let goes_by_itself = |name: &String| {
+            mirrors.is_some_and(|g| g.targets.contains(name))
+                && plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == *name)
+        };
+        let names = plan.imports.iter().map(|imp| (imp, mirror_name(&imp.id)));
+        out.extend(names.filter(|(imp, name)| !has_its_rule(imp) || goes_by_itself(name)).map(|(_, name)| name));
     }
     if imports_pinned {
         let has_a_rule = |name: &String| plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == *name);
@@ -6314,8 +6322,9 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     // `mirror/obi.owl: tmp/obi_mireot_terms.txt` is such a rule, and a build that finds
     // the mirror up to date leaves it. `--rebuild mirrors` asks for each to be made.
     let by_its_age = made_by_a_plain_rule(repo, imp) && !repo.rebuilds("mirrors");
-    // One whose rule `MIR=false` leaves in play is made under it as it is otherwise.
-    let refresh = refresh || (!decided_by_mir(repo, &mirror) && mirror_always_made(repo, imp));
+    // One made from what is no file is made again in every run that does not keep it, also
+    // where a run without its switches fetches none.
+    let refresh = refresh || (has_a_rule && mirror_always_made(repo, imp));
     let refresh = pin.is_none() && ((refresh && !by_its_age) || anyway);
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
