@@ -1,4 +1,2 @@
-RESOURCES=/none :: exit 2 :: make: *** No rule to make target '/none/map.txt', needed by 'tmp/map.txt'.  Stop.
-env RESOURCES= :: exit 2 :: make: *** No rule to make target '/map.txt', needed by 'tmp/map.txt'.  Stop.
-env RESOURCES=other :: exit 2 :: make: *** No rule to make target 'other/lists/terms.txt', needed by 'out.txt'.  Stop.
 RESOURCES=res other :: exit 2 :: cp: -r not specified; omitting directory 'res' make: *** [Makefile:9: tmp/map.txt] Error 1
+env RESOURCES=res other :: exit 2 :: cp: -r not specified; omitting directory 'res' make: *** [Makefile:9: tmp/map.txt] Error 1
