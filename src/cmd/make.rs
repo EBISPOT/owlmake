@@ -393,16 +393,17 @@ fn is_artefact(plan: &Plan, target: &str) -> bool {
     artefact_named(plan, target).is_some()
 }
 
-/// The release artefact `target` names ([`is_artefact`]), as the plan names it.
+/// The release artefact `target` names ([`is_artefact`]), as the plan names it. A target of
+/// the plan is what its whole name says: in a build with one called `json`, that is no short
+/// name of `<id>.json`.
 fn artefact_named<'a>(plan: &'a Plan, target: &str) -> Option<&'a str> {
-    let id = &plan.id;
-    let mut forms = vec![target.to_string()];
+    let artefact = |name: &str| plan.artefacts.iter().map(|a| a.target.as_str()).find(|a| *a == name);
     // A build with no ontology id has no products named after one.
-    if !id.is_empty() {
-        forms.push(format!("{id}-{target}.owl"));
-        forms.push(format!("{id}.{target}"));
-    }
-    plan.artefacts.iter().map(|a| a.target.as_str()).find(|a| forms.iter().any(|f| f == a))
+    let id = Some(&plan.id).filter(|id| !id.is_empty() && plan_entry(plan, target).is_none());
+    artefact(target).or_else(|| {
+        let id = id?;
+        artefact(&format!("{id}-{target}.owl")).or_else(|| artefact(&format!("{id}.{target}")))
+    })
 }
 
 /// The one target the plan defines that the goal `t` names, as the plan names it: that
@@ -1026,7 +1027,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&artefacts, &given)?, &make_vars)?)?
+            as_this_run_builds(plan_of_artefacts(&repo, &artefacts, &given, &make_vars)?)?
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -1283,7 +1284,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&batch, &given)?, &make_vars)?)?;
+            let mut plan = as_this_run_builds(plan_of_artefacts(&repo, &batch, &given, &make_vars)?)?;
             crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
@@ -1639,6 +1640,34 @@ fn release_of_the_run(
     Ok(vec![(VERSION_REF, value(0)), (VERSION_TODAY, value(1))])
 }
 
+/// The plan of the release artefacts `names` and what they are made from, for this run. The
+/// names are the run's, and a plan states one that holds the version, or the day, with a
+/// reference (`x_{version}.csv`): such a one is asked for as the plan states it.
+fn plan_of_artefacts(
+    repo: &OdkRepo,
+    names: &[String],
+    given: &dyn Fn(&str, &crate::plan::Parameter) -> String,
+    run: &MakeVars,
+) -> Result<Plan> {
+    let of_the_run = |names: &[String]| bind_run_inputs(repo, repo.plan_for(names, given)?, run);
+    let plan = of_the_run(names)?;
+    if names.iter().all(|name| is_artefact(&plan, name)) {
+        return Ok(plan);
+    }
+    // Each name the plan states is given to it as a parameter, to be read back as this run has it.
+    const READ_BACK: &str = "the release artefact";
+    let mut stated = repo.plan_for(&[], given)?;
+    let targets: Vec<String> = stated.artefacts.iter().map(|a| a.target.clone()).collect();
+    for (n, target) in targets.iter().enumerate() {
+        let parameter = crate::plan::Parameter { default: target.clone(), ..Default::default() };
+        stated.parameters.insert(format!("{READ_BACK} {n}"), parameter);
+    }
+    let bound = bind_run_inputs(repo, stated, run)?;
+    let in_this_run = |n: usize| bound.parameters[&format!("{READ_BACK} {n}")].default.as_str();
+    let as_stated = |name: &String| (0..targets.len()).find(|n| in_this_run(*n) == name).map(|n| targets[n].clone());
+    of_the_run(&names.iter().map(|name| as_stated(name).unwrap_or_else(|| name.clone())).collect::<Vec<_>>())
+}
+
 /// Make each default of `plan` that refers to other parameters (`{param:MAIN_FILES} tmp.owl`)
 /// of the values those have in a run whose assignments are `assigned`.
 fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
@@ -1787,8 +1816,7 @@ fn regen_plan_of(
     write: PlanWrite,
     written: &mut BTreeSet<PathBuf>,
 ) -> Result<Kept> {
-    let plan_dir = repo.plan_dir();
-    let plan_path = plan_dir.join(format.file_name());
+    let plan_path = repo.root.join(format.file_name());
     let rules = repo.worked_out()?;
     rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
@@ -1799,7 +1827,7 @@ fn regen_plan_of(
         // configuration is gone ([`spec::find_in`]).
         let mut kept = None;
         for name in [spec::PLAN_FILE, spec::PLAN_FILE_JSON] {
-            let path = plan_dir.join(name);
+            let path = repo.root.join(name);
             if path.is_file() {
                 check_plan_file(&path, &spec)?;
                 kept.get_or_insert(path);
@@ -1815,7 +1843,7 @@ fn regen_plan_of(
     // Keep an existing plan in the OTHER spelling in step. Leaving it
     // stale would make the next build fail the "both files, same build" check for
     // no reason the user did anything about.
-    let other = plan_dir.join(match format {
+    let other = repo.root.join(match format {
         spec::PlanFormat::Yaml => spec::PLAN_FILE_JSON,
         spec::PlanFormat::Json => spec::PLAN_FILE,
     });

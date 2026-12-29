@@ -7493,7 +7493,7 @@ fn reads_words(name: &str) -> bool {
 
 /// The quote or backtick that stands open at the end of `text`, `open` being the one that
 /// does ahead of it.
-fn quote_open_after(mut open: Option<char>, text: &str) -> Option<char> {
+pub(super) fn quote_open_after(mut open: Option<char>, text: &str) -> Option<char> {
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
         let length = match c {
@@ -12162,9 +12162,11 @@ impl MakeModel {
             None => {
                 // A test is its shell's to run, whatever the commands beside it are:
                 // `if [ $(MIR) = true ]; then curl … && robot …; fi`.
+                // What says how the line is run (`@`) is ahead of its first command.
+                let line = parked.line.trim_start_matches(['@', '-', '+', ' ', '\t']);
                 let in_a_test = |n: usize| {
                     let words = parked_word(n);
-                    let of_the_word = parked.line.split(['|', ';', '&']).find(|command| command.contains(&words));
+                    let of_the_word = line.split(['|', ';', '&']).find(|command| command.contains(&words));
                     of_the_word.is_some_and(|command| {
                         let before = |word: &&str| !matches!(*word, "if" | "elif" | "then" | "else" | "!" | "while" | "until");
                         command.split_whitespace().find(before).is_some_and(|first| matches!(first, "[" | "[[" | "test"))

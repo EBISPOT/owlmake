@@ -11,24 +11,13 @@ use std::path::{Path, PathBuf};
 
 use super::robot::{folder_named, folders_of_makes};
 use super::workflows::{odk_robot_version, Version};
-use super::OdkRepo;
+use super::{checkout_root, project_root, OdkRepo};
 use crate::plan::step::Tolerated;
 use crate::plan::{Plan, Step};
 
 /// `path` as the file system has it, and as it is written where nothing is there.
 fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
-/// The directory the plan file of a build that runs in `dir` stands in, `root` being that of
-/// the repository: the root for the build a plan file there is of, and otherwise the
-/// directory of the build itself, or what holds its `src/ontology`.
-fn plan_dir(root: &Path, dir: &Path) -> PathBuf {
-    if real(&crate::spec::build_dir_of(root)) == real(dir) {
-        return root.to_path_buf();
-    }
-    let within = dir.ends_with("src/ontology").then(|| dir.parent().and_then(Path::parent)).flatten();
-    within.unwrap_or(dir).to_path_buf()
 }
 
 /// The directories, each from the one the build runs in, that `steps` start a make in and
@@ -53,23 +42,19 @@ fn folders_in(steps: &[Step], out: &mut BTreeSet<PathBuf>) {
 }
 
 impl OdkRepo {
-    /// The directory the plan file of this build stands in.
-    pub fn plan_dir(&self) -> PathBuf {
-        plan_dir(&self.root, &self.dir)
-    }
-
     /// The releases of the ODK and of its ontology command that the repository's own build
     /// says it follows, where this is the build of another directory: the release that
     /// generated its Makefile, or what its plan file states.
     pub(super) fn releases_of_its_repository(&self) -> Option<(Option<Version>, Option<Version>)> {
-        let of = crate::spec::build_dir_of(&self.root);
+        let top = checkout_root(&self.root);
+        let of = crate::spec::build_dir_of(top);
         if real(&of) == real(&self.dir) {
             return None;
         }
         if let Some(odk) = super::generated_by(&of) {
             return Some((Some(odk), Some(odk_robot_version(odk))));
         }
-        let plan = crate::spec::load(&crate::spec::find_in(&self.root).ok()??).ok()?;
+        let plan = crate::spec::load(&crate::spec::find_in(top).ok()??).ok()?;
         Some(plan.emulated_releases()).filter(|(odk, robot)| odk.is_some() || robot.is_some())
     }
 
@@ -81,10 +66,10 @@ impl OdkRepo {
             folders_in(&target.steps, &mut folders);
             target.branches.iter().for_each(|branch| folders_in(&branch.steps, &mut folders));
         }
-        let own = real(&self.plan_dir());
+        let own = real(&self.root);
         let started = folders.iter().map(|folder| real(&self.dir.join(folder)));
         let started: BTreeSet<PathBuf> =
-            started.filter(|dir| dir.join("Makefile").is_file() && real(&plan_dir(&self.root, dir)) != own).collect();
+            started.filter(|dir| dir.join("Makefile").is_file() && real(&project_root(dir)) != own).collect();
         started.into_iter().collect()
     }
 }

@@ -196,10 +196,11 @@ const ODK_1_6_RENAMED: &[(&str, &str)] =
     &[("robot_relax_options", "relax_options"), ("robot_reduce_options", "reduce_options")];
 
 /// An ODK configuration's options as owlmake names them, as the ODK release of
-/// `build` reads the configuration: the tool-only options left out (each noted
-/// when `note` is set), those the release has not left out too, and the
-/// tool-named ones renamed.
+/// `build` reads the configuration: an option with no value left out, the tool-only
+/// options left out (each noted when `note` is set), those the release has not left
+/// out too, and the tool-named ones renamed.
 pub fn from_odk_options(mut value: serde_json::Value, build: StandardBuild, note: bool) -> serde_json::Value {
+    without_nulls(&mut value);
     if build >= StandardBuild::Odk1_7 {
         as_odk_1_7_reads(&mut value);
     }
@@ -255,22 +256,24 @@ pub fn as_planned(mut options: serde_json::Value, standard: StandardBuild) -> se
     options
 }
 
-/// Settle a configuration as ODK 1.7 does before it reads one: an option with no
-/// value is none, the options of the ontology command stand together under
-/// `robot`, and each option under the name an earlier release had for it is the
-/// one it is now. The older name wins where both are there.
-fn as_odk_1_7_reads(value: &mut serde_json::Value) {
-    fn without_nulls(value: &mut serde_json::Value) {
-        match value {
-            serde_json::Value::Object(map) => {
-                map.retain(|_, v| !v.is_null());
-                map.values_mut().for_each(without_nulls);
-            }
-            serde_json::Value::Array(items) => items.iter_mut().for_each(without_nulls),
-            _ => {}
+/// Leave out each option of `value` that is given no value (`products:` with nothing under
+/// it): it is as one the configuration does not state.
+fn without_nulls(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.retain(|_, v| !v.is_null());
+            map.values_mut().for_each(without_nulls);
         }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(without_nulls),
+        _ => {}
     }
-    without_nulls(value);
+}
+
+/// Settle a configuration as ODK 1.7 does before it reads one: the options of the
+/// ontology command stand together under `robot`, and each option under the name an
+/// earlier release had for it is the one it is now. The older name wins where both are
+/// there.
+fn as_odk_1_7_reads(value: &mut serde_json::Value) {
     let Some(options) = value.as_object_mut() else { return };
     // Those `robot` holds are options of their own here.
     if let Some(serde_json::Value::Object(robot)) = options.remove("robot") {
