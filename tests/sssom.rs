@@ -562,6 +562,33 @@ fn xref_extract_without_a_prefix_map_extracts_nothing() {
     assert!(written.contains("hasDbXref"), "{written}");
 }
 
+/// The classes a dropped cross-reference has are named in the order the release holds the
+/// mappings in, which is a hash of the whole of each: the fields a mapping may have are
+/// others in each release. `scripts/gen_sssom_duplicates_fixture.sh` recorded all three; a
+/// command run by hand writes as the current one.
+#[test]
+fn dropped_cross_references_name_their_classes_as_the_release_does() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-duplicates");
+    let input = fixtures.join("xrefs.ofn");
+    let out = tmp("duplicates.sssom.tsv", "");
+    let releases: [(&str, &[&str]); 4] = [
+        ("odk-1.6", &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"]),
+        ("odk-1.6.1", &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"]),
+        ("odk-1.7", &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"]),
+        ("odk-1.7", &[]),
+    ];
+    for (release, writes_as) in releases {
+        let command = ["sssom:xref-extract", "-i", input.to_str().unwrap(), "--mapping-file", out.to_str().unwrap()];
+        let options = ["--drop-duplicates", "-v", "--prefix", "FMA: http://purl.org/sig/ont/fma/fma"];
+        let (log, err, rc) = run(&[writes_as, &command, &options].concat(), None);
+        assert_eq!(rc, 0, "{release}: {err}");
+        let said = log.lines().filter_map(|line| line.split_once(" - ")).map(|(_, message)| message);
+        let said: Vec<&str> = said.filter(|message| message.starts_with("Cross-reference ignored: ")).collect();
+        let recorded = std::fs::read_to_string(fixtures.join(format!("{release}.log"))).unwrap();
+        assert_eq!(said, recorded.lines().collect::<Vec<_>>(), "{release} {writes_as:?}");
+    }
+}
+
 /// An ontology whose cross-references collide: `FMA:1`, `FMA:3`, `MA:10`,
 /// `ZFA:7` and `XAO:2` are each claimed by more than one class.
 const COLLIDING_XREFS: &str = r#"Prefix(:=<http://purl.obolibrary.org/obo/>)
@@ -608,6 +635,8 @@ fn xref_extract_drops_duplicates_and_reports_them_under_verbose() {
     let out = tmp("colliding.sssom.tsv", "");
     let (log, err, rc) = run(
         &[
+            "__emulate-robot-version=1.9.10",
+            "__emulate-odk-version=1.6.1",
             "merge",
             "-i",
             of.to_str().unwrap(),
