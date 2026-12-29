@@ -1671,7 +1671,10 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
     let (mut skip, mut continued) = (false, false);
     let mut close = |rule: &mut Option<(String, bool, bool, bool, bool)>| {
         if let Some((name, pattern, needs, recipe, phony)) = rule.take() {
-            if recipe || !(pattern || (phony && !needs)) {
+            // A `%` beside names (`out.txt %.log: a.txt`) is part of a file's name, and no
+            // plan states a file of such a name.
+            let is_a_files = !pattern && name.contains('%');
+            if !is_a_files && (recipe || !(pattern || (phony && !needs))) {
                 // A pattern rule for several targets is listed under all of them.
                 out.extend(name.split(' ').map(|name| name.replace('%', "{stem}")));
             }

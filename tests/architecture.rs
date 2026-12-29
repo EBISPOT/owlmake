@@ -902,9 +902,8 @@ fn ingest_reads_of_the_tree_are_counted() {
     ];
     const COUNTED: [(&str, usize); 7] = [
         // Where the repository, its configuration and its plan file are; the
-        // configuration; whether a generated file stands beside the repository's own rules;
-        // a seeded ontology's IRI.
-        ("odk.rs", 22),
+        // configuration; a seeded ontology's IRI.
+        ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
         // The Makefile.
