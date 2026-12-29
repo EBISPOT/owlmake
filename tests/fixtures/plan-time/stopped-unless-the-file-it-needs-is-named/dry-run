@@ -1,0 +1,8 @@
+exit 0
+make all.txt X=a
+cat a.tsv > all.txt
+mv all.txt first.txt
+make all.txt X=made
+sed s/src/made/ src.txt > made.tsv
+cat made.tsv > all.txt
+cat first.txt all.txt > out.txt

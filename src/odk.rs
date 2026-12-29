@@ -295,6 +295,7 @@ fn parse_configuration_under(
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
+    make.hold_what_is_assigned_after_a_rule_needs_it();
     Ok(make)
 }
 
@@ -302,20 +303,21 @@ fn parse_configuration_under(
 /// under which no line of it stops the build (`$(error …)`): none where it goes on with
 /// every parameter at its default. With `ifndef X` around such a line, what a plan states is
 /// the build of a run that gives `X`; what the others stop with is stated beside it
-/// ([`crate::plan::Plan::stops`]).
+/// ([`crate::plan::Plan::stops`]). `from` are the cases to begin with.
 ///
-/// One that stops under every case tried is given as it is read under the defaults, and is
+/// One that stops under every case tried is given as it is read under those, and is
 /// refused where it is planned.
 #[allow(clippy::type_complexity)]
 fn past_what_stops_it(
+    from: &[(String, crate::plan::Case)],
     read: &dyn Fn(&[(String, crate::plan::Case)]) -> Result<makefile::MakeModel>,
 ) -> Result<(makefile::MakeModel, Vec<(String, crate::plan::Case)>)> {
     const MOST_READ: usize = 32;
-    let first = read(&[])?;
+    let first = read(from)?;
     if first.stops().is_none() {
-        return Ok((first, Vec::new()));
+        return Ok((first, from.to_vec()));
     }
-    let mut left = first.ways_past_the_stop(&[]);
+    let mut left = first.ways_past_the_stop(from);
     let mut tried: Vec<Vec<(String, crate::plan::Case)>> = Vec::new();
     while let Some(mut cases) = left.pop().filter(|_| tried.len() < MOST_READ) {
         cases.sort();
@@ -329,7 +331,7 @@ fn past_what_stops_it(
         left.extend(make.ways_past_the_stop(&cases));
         tried.push(cases);
     }
-    Ok((first, Vec::new()))
+    Ok((first, from.to_vec()))
 }
 
 /// Resolve a repository's build configuration from the rules owlmake supplies:
@@ -481,7 +483,12 @@ fn configuration_under(
                         recipe: Vec::new(),
                         guards,
                         double_colon: t.terminal,
-                        stated: Some(makefile::Stated { at, has_a_rule: !t.missing_rule, only_for: t.only_for.clone() }),
+                        stated: Some(makefile::Stated {
+                            at,
+                            has_a_rule: !t.missing_rule,
+                            only_for: t.only_for.clone(),
+                            not_for: t.not_for.iter().map(pattern).collect(),
+                        }),
                         ..Default::default()
                     };
                     match has_a_place {
@@ -530,6 +537,7 @@ fn configuration_under(
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
+    make.hold_what_is_assigned_after_a_rule_needs_it();
     Ok(make)
 }
 
@@ -579,7 +587,7 @@ impl OdkRepo {
         let config = builtin::Config::parse_odk(&text, standard)
             .with_context(|| format!("reading {}", yaml_path.display()))?
             .emulating(release);
-        let (make, assumed) = past_what_stops_it(&|cases| {
+        let (make, assumed) = past_what_stops_it(&[], &|cases| {
             let under = makefile::Under { cases, ..Default::default() };
             configuration(Some(&config), &dir, &[], under, OwnRules::File(&changed))
         })?;
@@ -746,7 +754,7 @@ impl OdkRepo {
             }
             Ok(make)
         };
-        let (make, assumed) = past_what_stops_it(&|cases| read(makefile::Under { cases, ..Default::default() }))?;
+        let (make, assumed) = past_what_stops_it(&[], &|cases| read(makefile::Under { cases, ..Default::default() }))?;
         // Each reading of the configuration comes to the same lines. This one says what it
         // has to say of them, once.
         make.noted().iter().for_each(|note| status!("{note}"));
@@ -1316,6 +1324,24 @@ impl OdkRepo {
         let mut half = self.resolved_as(self.resolved(makefile::Under::flags(&flags))?);
         half.switched.extend(values.iter().map(|(flag, value)| (flag.clone(), value.clone())));
         Some(half)
+    }
+
+    /// [`OdkRepo::half`], for a plan to state what a run builds under those values. Where a
+    /// line stops the build there under the cases this one is resolved under, it is resolved
+    /// under those of a run that no line stops: such a run is the only one that builds
+    /// anything there.
+    pub(crate) fn half_of_a_run(&self, values: &std::collections::BTreeMap<String, String>) -> Option<OdkRepo> {
+        let half = self.half(values)?;
+        if half.make.stops().is_none() || self.make.stops().is_some() {
+            return Some(half);
+        }
+        let under = |cases: &[(String, crate::plan::Case)]| match cases == self.assumed.as_slice() {
+            true => self.half(values),
+            false => self.assuming(cases)?.half(values),
+        };
+        let read = |cases: &[(String, crate::plan::Case)]| under(cases).map(|half| half.make).context("no configuration to read again");
+        let cases = past_what_stops_it(&self.assumed, &read).ok()?.1;
+        under(&cases)
     }
 
     /// `flags`, and the values of the other switches this resolution is made under.

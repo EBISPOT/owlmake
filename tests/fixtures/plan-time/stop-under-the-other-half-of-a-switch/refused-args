@@ -1,0 +1,2 @@
+MIR=false :: the mirrors are always made here
+MIR=false ; GO=true :: the mirrors are always made here

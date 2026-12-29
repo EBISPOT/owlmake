@@ -172,7 +172,9 @@ impl MakeModel {
     /// Refuse each file the configuration includes that a rule of it makes, and each that
     /// is not there and has to be, asked once every rule is read.
     ///
-    /// One that is there, by a rule that needs nothing, is made by no build.
+    /// One that is there, by a rule that needs nothing, is made by no build. Nor is one that
+    /// is of the shape of a pattern rule alone where what the rule would make it from is
+    /// neither there nor made: `%: %.gen` is a rule for `site.mk` only beside a `site.mk.gen`.
     pub(in crate::odk) fn refuse_files_not_read(&self) {
         for file in &self.included {
             let (name, line) = (&file.name, &file.line);
@@ -180,7 +182,12 @@ impl MakeModel {
                 rule.recipe.iter().any(|line| !line.trim().is_empty())
                     && (!file.found || !rule.prereqs.is_empty() || self.phony.contains(name))
             };
-            if self.rule_for(name).is_some_and(|(rule, _)| makes(rule)) {
+            let ways = self.made_by_patterns(name);
+            let is_made = match ways.is_empty() {
+                true => self.rules.get(name).is_some_and(makes),
+                false => ways.iter().any(|(pattern, rule, stem)| makes(rule) && self.is_used_for(pattern, stem, &[])),
+            };
+            if is_made {
                 self.refuse(format!(
                     "the file `{name}`, which it includes (`{line}`) and a rule of it makes: what the file says is \
                      known only once it is made"
@@ -189,6 +196,24 @@ impl MakeModel {
                 self.refuse(format!("the file `{name}`, which it includes (`{line}`) and which is not there"));
             }
         }
+    }
+
+    /// Whether the pattern rule `rule` is used for a file its `%` stands for `stem` in the
+    /// name of: each file it needs is there, is one the configuration names, or is made by
+    /// another pattern rule in its turn. Asked of the files of the configuration itself, which
+    /// are read as they are when the plan is written. One known only when it is expanded once
+    /// more may be any.
+    fn is_used_for(&self, rule: &Rule, stem: &Stem, using: &[&Rule]) -> bool {
+        let using: Vec<&Rule> = using.iter().copied().chain([rule]).collect();
+        let is_there = |name: &str| self.base_dir.as_deref().unwrap_or(Path::new("")).join(name).exists();
+        rule.prereqs.iter().chain(&rule.order_only).all(|need| {
+            if need.contains('$') || holds_command(need) {
+                return true;
+            }
+            let need = if is_pattern(need) { stem.names(need, "%") } else { need.clone() };
+            let made = || self.made_by_patterns_beneath(&need, &using);
+            is_there(&need) || self.is_named(&need) || made().iter().any(|(rule, _, stem)| self.is_used_for(rule, stem, &using))
+        })
     }
 
     /// Whether the configuration includes the file `name`.

@@ -1,0 +1,9 @@
+exit 0
+cat res/a.txt k.txt > a.cp
+echo "a a.txt" >> a.cp
+cat res/b.txt k.txt > b.cp
+echo "b b.txt" >> b.cp
+mkdir -p mirror
+cp res/ro.txt mirror/ro.owl
+cat a.cp b.cp mirror/ro.owl > out.txt
+echo a.cp b.cp >> out.txt

@@ -1,0 +1,2 @@
+DIR=other
+env DIR=third
