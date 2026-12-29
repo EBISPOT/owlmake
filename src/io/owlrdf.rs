@@ -19,17 +19,31 @@ use std::io::Write;
 
 use anyhow::{bail, Result};
 use horned_owl::model::{
-    AnnotatedComponent, AnnotationValue, Component, Literal, ObjectPropertyExpression as OPE, RcStr,
+    AnnotatedComponent, Annotation, AnnotationValue, Component, DataPropertyAssertion, Literal,
+    ObjectPropertyAssertion, ObjectPropertyExpression as OPE, RcStr,
 };
 
 use crate::io::entities::Kind;
+use crate::io::natural_order::length_then_text;
 use crate::io::obo::ncname_suffix_index;
 use crate::model::Model;
+use crate::owlapi_hash::{is_ncname_char, is_ncname_start};
 
 /// The 87-slash rule used inside the section banners.
 const RULE: &str = "///////////////////////////////////////////////////////////////////////////////////////";
 
-/// IRI sort key: (namespace, NCName remainder).
+/// The namespace of an IRI and its local name, the longest name an XML element can have
+/// that the IRI ends in. With none the whole IRI is the namespace and the local name is
+/// empty. Two IRIs are ordered by the one and then the other, and a property's element
+/// is named by them ([`qname`]).
+///
+/// This is NOT [`iri_namespace`], which splits at the last `#`/`/`. The two agree on every
+/// ordinary property IRI, and differ exactly where it matters for a name: OBA's edit file
+/// carries
+/// `http://www.geneontology.org/formats/oboInOwl#http://purl.org/dc/terms/contributor`,
+/// whose local name is `contributor`, not `http://purl.org/dc/terms/contributor`, which is
+/// no XML name. Its namespace, up to `dc/terms/`, is declared under a generated prefix
+/// such as `terms1`.
 pub(crate) fn iri_key(iri: &str) -> (&str, &str) {
     match ncname_suffix_index(iri) {
         Some(i) => (&iri[..i], &iri[i..]),
@@ -113,6 +127,59 @@ fn check_xml_literals(model: &Model) -> Result<()> {
         Some(text) => bail!("XML literal is not self contained: \"{text}\""),
         None => Ok(()),
     }
+}
+
+/// Every property of `model` that names an element has a name an element can have: its IRI
+/// ends in an XML name, behind a prefix of `declared` that is one, or none in the
+/// namespace `default`. The property of an assertion about an individual names an element,
+/// and that of an annotation.
+fn check_element_names(model: &Model, declared: &[(String, String)], default: &str) -> Result<()> {
+    use horned_owl::visitor::immutable::{Visit, Walk};
+    #[derive(Default)]
+    struct Elements(BTreeSet<String>);
+    impl Elements {
+        fn named_by(&mut self, property: &str) {
+            if !self.0.contains(property) {
+                self.0.insert(property.to_string());
+            }
+        }
+    }
+    impl Visit<RcStr> for Elements {
+        fn visit_annotation(&mut self, ann: &Annotation<RcStr>) {
+            self.named_by(ann.ap.0.as_ref());
+        }
+        fn visit_object_property_assertion(&mut self, ax: &ObjectPropertyAssertion<RcStr>) {
+            let (OPE::ObjectProperty(property) | OPE::InverseObjectProperty(property)) = &ax.ope;
+            self.named_by(property.0.as_ref());
+        }
+        fn visit_data_property_assertion(&mut self, ax: &DataPropertyAssertion<RcStr>) {
+            self.named_by(ax.dp.0.as_ref());
+        }
+    }
+    let mut walk = Walk::new(Elements::default());
+    for ac in model.ont.iter() {
+        walk.annotated_component(ac);
+    }
+    let elements = walk.into_visit().0;
+    let refuse = |of: Vec<&String>, why: &str| -> Result<()> {
+        let named: Vec<String> = of.iter().map(|iri| format!("\"{iri}\"")).collect();
+        match &named[..] {
+            [] => Ok(()),
+            [one] => bail!("INVALID ELEMENT ERROR {one} contains invalid characters: {why}"),
+            several => bail!("INVALID ELEMENT ERROR {} contain invalid characters: {why}", several.join(", ")),
+        }
+    };
+    refuse(
+        elements.iter().filter(|iri| iri_key(iri).1.is_empty()).collect(),
+        "RDF/XML names the element of a property by the XML name its IRI ends in, and here is none",
+    )?;
+    for (prefix, ns) in declared.iter().filter(|(prefix, ns)| !is_ncname(prefix) && ns != default) {
+        refuse(
+            elements.iter().filter(|iri| iri_key(iri).0 == ns).collect(),
+            &format!("RDF/XML names the element of a property by a prefix, and \"{prefix}\" is no XML name"),
+        )?;
+    }
+    Ok(())
 }
 
 /// Whether `text` is an XML document of its own: one root element, nothing but
@@ -253,13 +320,12 @@ pub(crate) fn esc_attr(s: &str) -> String {
     esc(s).replace('"', "&quot;")
 }
 
-/// Abbreviate a property IRI to `prefix:local`: split off the NCName suffix (see
-/// [`ncname_split`]) and look the remaining namespace up EXACTLY. Falls back to
-/// the full IRI when the namespace is undeclared, which is only ever reachable
-/// if [`document_prefixes`] has a gap, since the result is not a well-formed
-/// element name.
+/// Abbreviate a property IRI to `prefix:local`: split it ([`iri_key`]) and look the
+/// namespace up EXACTLY. An IRI that is all local name has no namespace to declare and is
+/// its own name; for any other, [`document_prefixes`] has a prefix. The name is one an
+/// element can have only where [`check_element_names`] finds nothing to refuse.
 pub(crate) fn qname(iri: &str, prefixes: &[(String, String)]) -> String {
-    let (ns, local) = ncname_split(iri);
+    let (ns, local) = iri_key(iri);
     match prefixes.iter().find(|(_, pns)| pns == ns) {
         Some((p, _)) if p.is_empty() => local.to_string(),
         Some((p, _)) => format!("{p}:{local}"),
@@ -379,47 +445,6 @@ pub(crate) fn iri_namespace(iri: &str) -> &str {
     } else {
         iri
     }
-}
-
-/// Split an IRI at its NCName suffix: scan backwards while the characters are
-/// NCName characters, remembering the leftmost that could START an NCName;
-/// everything from there is the local name. With no such position the whole IRI
-/// is the namespace and the local name is empty.
-///
-/// This is NOT [`iri_namespace`], which splits at the last `#`/`/` and is the
-/// rule the sort keys use. The two agree on every ordinary property IRI, and
-/// differ exactly where it matters here: OBA's edit file carries
-/// `http://www.geneontology.org/formats/oboInOwl#http://purl.org/dc/terms/contributor`,
-/// whose local name is `contributor`, not `http://purl.org/dc/terms/contributor`
-/// — the latter is not an XML name, so abbreviating against `oboInOwl#` would
-/// write a `<oboInOwl:http://purl.org/dc/terms/contributor>` element that no
-/// parser can read. Splitting at the NCName suffix yields the `dc/terms/`
-/// namespace instead, which is then declared under a generated prefix such as
-/// `terms1`.
-pub(crate) fn ncname_split(iri: &str) -> (&str, &str) {
-    if iri.starts_with("_:") {
-        return (iri, "");
-    }
-    let mut idx: Option<usize> = None;
-    for (i, c) in iri.char_indices().rev() {
-        if !is_ncname_char(c) {
-            break;
-        }
-        if is_ncname_start(c) {
-            idx = Some(i);
-        }
-    }
-    match idx {
-        Some(i) => (&iri[..i], &iri[i..]),
-        None => (iri, ""),
-    }
-}
-
-fn is_ncname_start(c: char) -> bool {
-    c.is_ascii_alphabetic() || c == '_' || (c as u32) > 127
-}
-fn is_ncname_char(c: char) -> bool {
-    is_ncname_start(c) || c.is_ascii_digit() || c == '-' || c == '.'
 }
 
 /// Generate a prefix for a namespace that has no declared one: scan backwards
@@ -1483,18 +1508,33 @@ struct DocumentPrefixes {
     rendered: Vec<(String, String)>,
 }
 
+/// Whether `name` is one an XML element, or a prefix of one, can have.
+fn is_ncname(name: &str) -> bool {
+    name.starts_with(is_ncname_start) && name.chars().all(is_ncname_char)
+}
+
 impl DocumentPrefixes {
     fn of(declared: Vec<(String, String)>) -> Self {
         let layout = |ns: &str| STRUCTURAL.iter().find(|(_, n)| [OWL_NS, RDF_NS, RDFS_NS].contains(n) && *n == ns);
         let rendered = declared
             .iter()
-            .map(|(p, ns)| match layout(ns) {
+            .enumerate()
+            .map(|(i, (p, ns))| match layout(ns) {
                 Some((name, _)) => (name.to_string(), ns.clone()),
                 None if ["owl", "rdf", "rdfs"].contains(&p.as_str()) => (format!("{p}*"), ns.clone()),
+                // A name that ends before its last character would be read as another.
+                None if for_turtle() && !is_ncname(p) => (format!("{i}*"), ns.clone()),
                 None => (p.clone(), ns.clone()),
             })
             .collect();
         DocumentPrefixes { declared, rendered }
+    }
+
+    /// The prefixes of a document that the Turtle writer alone reads: those its body is
+    /// rendered with. No other reader has to take them, so a prefix may have a name, or a
+    /// namespace, that XML binds none to.
+    fn of_the_body(self) -> Self {
+        DocumentPrefixes { declared: self.rendered.clone(), rendered: self.rendered }
     }
 
     /// Each prefix of the rendered body that the document writes another way, with
@@ -1589,7 +1629,7 @@ fn format_prefixes(model: &Model) -> Vec<(String, String)> {
         .map(|(p, ns)| (p.to_string(), ns.to_string()))
         .collect();
     format_prefixes.extend(built_in);
-    format_prefixes.sort_by(|(a, _), (b, _)| (a.encode_utf16().count(), a).cmp(&(b.encode_utf16().count(), b)));
+    format_prefixes.sort_by(|(a, _), (b, _)| length_then_text(a, b));
     format_prefixes
 }
 
@@ -1661,7 +1701,7 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
             _ => {}
         }
     }
-    // `ncname_split`, not `iri_namespace`: this namespace has to be the one an
+    // `iri_key`, not `iri_namespace`: this namespace has to be the one an
     // element name will be abbreviated against, and the two rules part company
     // on an IRI whose last `#`/`/` segment is not an XML name.
     //
@@ -1695,7 +1735,7 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
         let mut seen: HashSet<String> = HashSet::new();
         let mut out: Vec<String> = Vec::new();
         for iri in buckets.into_iter().flatten() {
-            let ns = ncname_split(iri).0.to_string();
+            let ns = iri_key(iri).0.to_string();
             if seen.insert(ns.clone()) {
                 out.push(ns);
             }
@@ -1713,10 +1753,12 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
         }
         candidate
     };
-    // A namespace bound only to the empty prefix — the document's default one
-    // included — gets a prefix of its own like any other.
+    // A namespace bound only to the empty prefix — the one of the ontology's IRI
+    // included — gets a prefix of its own like any other, but for the default
+    // namespace the document was given.
+    let given = model.default_namespace.as_ref().filter(|_| !for_turtle());
     for ns in &ordered_ns {
-        if ns.is_empty() || bound.contains_key(ns) {
+        if ns.is_empty() || bound.contains_key(ns) || given == Some(ns) {
             continue;
         }
         let prefix = match WELL_KNOWN.iter().find(|(_, known)| known == ns) {
@@ -1750,7 +1792,7 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
         .filter(|(ns, _)| ns != "http://www.w3.org/2006/12/owl11#" && ns != "http://www.w3.org/2006/12/owl11-xml#")
         .map(|(ns, p)| (p, ns))
         .collect();
-    declared.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)));
+    declared.sort_by(|(a, _), (b, _)| length_then_text(a, b));
     DocumentPrefixes::of(declared)
 }
 
@@ -1867,6 +1909,19 @@ fn document_namespace(iri: &str) -> String {
     if iri.ends_with(['#', '/']) { iri.to_string() } else { format!("{iri}#") }
 }
 
+/// The default namespace of the document of `model`, an ontology named `iri`: the one it
+/// was given, else the one of its IRI, else OWL's.
+///
+/// With OWL's as the default every OWL element is written UNPREFIXED, which is what
+/// [`rename_prefixes`] does. UBERON's fourteen `*-minimal.owl` subsets are all of them:
+/// their recipe (`$(SUBSETCMD)`) has no `annotate` step, so none of them has an IRI.
+fn default_namespace(model: &Model, iri: Option<&str>) -> String {
+    match &model.default_namespace {
+        Some(namespace) => namespace.clone(),
+        None => document_namespace(iri.unwrap_or(OWL_NS_BASE)),
+    }
+}
+
 /// The id of an ontology with no IRI. Every other node takes a number from 1.
 const ONTOLOGY_NODE: &str = "genid0";
 
@@ -1878,16 +1933,7 @@ pub(crate) fn write_opening<W: Write>(
     declared: &[(String, String)],
     w: &mut W,
 ) -> Result<()> {
-    // With no ontology IRI there is no document namespace to make the default, and
-    // the OWL namespace takes the position — `xmlns="…owl#"`, `xml:base="…owl"`. With
-    // it as the default every OWL element is written UNPREFIXED, which is what
-    // [`rename_prefixes`] then does. UBERON's fourteen `*-minimal.owl` subsets are
-    // all of them: their recipe (`$(SUBSETCMD)`) has no `annotate` step, so none of
-    // them has an IRI.
-    let default = match &model.default_namespace {
-        Some(namespace) => namespace.clone(),
-        None => document_namespace(iri.unwrap_or(OWL_NS_BASE)),
-    };
+    let default = default_namespace(model, iri);
     // XML declaration + rdf:RDF with default namespace, xml:base, then every
     // document prefix on its own line (input order), the last closing the tag.
     write!(w, "<?xml version=\"1.0\"?>\n")?;
@@ -4365,13 +4411,15 @@ fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> 
         Component::OntologyID(id) => id.iri.as_ref(),
         _ => None,
     });
-    let prefixes = document_prefixes(model);
-    let default = match (&model.default_namespace, iri) {
-        (Some(namespace), _) => namespace.clone(),
-        (None, Some(iri)) => document_namespace(iri),
-        (None, None) => OWL_NS.to_string(),
+    let mut prefixes = document_prefixes(model);
+    let default = default_namespace(model, iri.map(|iri| iri.as_ref()));
+    let renamed = if for_turtle() {
+        prefixes = prefixes.of_the_body();
+        Vec::new()
+    } else {
+        check_element_names(model, &prefixes.declared, &default)?;
+        prefixes.renamed(&default)
     };
-    let renamed = prefixes.renamed(&default);
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
     if renamed.is_empty() && !anonymous {
         return save_inner(model, &prefixes, &mut Written(w));
@@ -4585,16 +4633,16 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         })
         .unwrap_or_default();
     let mut prefixes = written.rendered.clone();
-    // The document namespace ([`document_namespace`]) is also the DEFAULT one,
-    // `xmlns="…"` in the header, so an element in it is written unprefixed even where the
-    // same namespace also has a named prefix. Binding it first is what makes
+    // An element in the default namespace ([`default_namespace`]) is written unprefixed
+    // even where the same namespace also has a named prefix. Binding it first is what makes
     // `qname` reach for the empty prefix ahead of the named one.
     //
-    // An ontology with no IRI is left alone: the OWL namespace takes the default
-    // position there, and `rename_prefixes` does that pass over the finished
-    // document.
-    if !hdr_iri.is_empty() {
-        prefixes.insert(0, (String::new(), document_namespace(&hdr_iri)));
+    // Where OWL's takes the position for want of an IRI it is left alone: `rename_prefixes`
+    // does that pass over the finished document. The document the Turtle writer reads has no
+    // default namespace: an IRI that is all name stands there as itself.
+    if (!hdr_iri.is_empty() || model.default_namespace.is_some()) && !for_turtle() {
+        let iri = Some(hdr_iri.as_str()).filter(|iri| !iri.is_empty());
+        prefixes.insert(0, (String::new(), default_namespace(model, iri)));
     }
     let prefixes = prefixes;
     if model.owlapi_456 {

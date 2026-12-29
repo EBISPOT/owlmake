@@ -1,0 +1,8 @@
+annotation-of-an-annotation.ofn	INVALID ELEMENT ERROR "http://example.org/n/" contains invalid characters
+annotation-of-the-ontology.ofn	INVALID ELEMENT ERROR "http://example.org/n/" contains invalid characters
+annotation.ofn	INVALID ELEMENT ERROR "http://example.org/n/" contains invalid characters
+data-assertion.ofn	INVALID ELEMENT ERROR "http://example.org/n/" contains invalid characters
+inverse-assertion.ofn	INVALID ELEMENT ERROR "http://example.org/n/" contains invalid characters
+number.ofn	INVALID ELEMENT ERROR "http://example.org/n/123" contains invalid characters
+prefix.owx	INVALID ELEMENT ERROR "http://example.org/n/a" contains invalid characters
+sign.ofn	INVALID ELEMENT ERROR "http://example.org/n/a°" contains invalid characters
