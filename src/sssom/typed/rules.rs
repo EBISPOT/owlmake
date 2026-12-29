@@ -148,6 +148,15 @@ impl Words {
         Err(self.unexpected(&format!("`{text}`")))
     }
 
+    /// Whether a filter begins here.
+    fn at_filter(&self) -> bool {
+        match self.peek() {
+            Some((Token::Function, _)) => true,
+            Some((Token::Itself, word)) => matches!(word, "!" | "(" | "predicate_modifier==Not") || field(word).is_some(),
+            _ => false,
+        }
+    }
+
     fn unexpected(&self, instead_of: &str) -> anyhow::Error {
         let found: String = self.words[self.at.min(self.words.len())..].iter().map(|(_, text)| text.as_str()).collect();
         match found.trim_end() {
@@ -405,19 +414,22 @@ impl Rules {
         }
     }
 
-    /// Filters with `&&` and `||` between them, which join what stands ahead of them with what
-    /// follows, one after the other.
+    /// Filters, each joined with all that stands ahead of it: by the `&&` or the `||` between
+    /// them, which have a blank on either side, or as by `&&` where there is a blank alone.
     fn filters(&mut self, words: &mut Words) -> Result<Filter> {
         let mut filter = self.filter(words)?;
         loop {
             let end = words.at;
             words.blanks();
-            let either = words.take("||");
-            if !either && !words.take("&&") {
+            let apart = words.at > end;
+            let either = apart && words.take("||");
+            if either || apart && words.take("&&") {
+                words.of_kind(Token::Blank).ok_or_else(|| words.unexpected("a blank"))?;
+                words.blanks();
+            } else if !apart || !words.at_filter() {
                 words.at = end;
                 return Ok(filter);
             }
-            words.blanks();
             let next = self.filter(words)?;
             filter = if either { Filter::Either(Box::new(filter), Box::new(next)) } else { Filter::Both(Box::new(filter), Box::new(next)) };
         }
@@ -755,6 +767,10 @@ impl Rules {
                 if *number < f64::from(least) || *number > f64::from(most) {
                     bail!("Invalid value for {}", slot.name);
                 }
+            }
+            // Before ODK 1.7 a number is not taken away, nor replaced by what is none.
+            if value.is_none() && matches!(slot.kind, Kind::Number(..)) && Release::current() < Release::V1_7 {
+                continue;
             }
             edited.slots.set(*at, value);
         }

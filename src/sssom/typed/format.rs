@@ -12,6 +12,7 @@ use anyhow::{bail, Result};
 
 use super::rules::Filter;
 use super::{Mapping, Namespaces, Of, Prefixes, Value};
+use crate::sssom::release::Release;
 
 /// A variable: the value it has for the mappings of a filter, the last one stated first.
 pub type Variable = Rc<RefCell<Vec<(Option<Rc<Filter>>, String)>>>;
@@ -191,7 +192,12 @@ impl Format {
                     Source::Extension(name, property) => {
                         let extensions = mapping.extensions.as_ref();
                         let extension = extensions.and_then(|extensions| extensions.get(name).or_else(|| extensions.get(property)));
-                        extension.map_or(Filled::Nothing, |extension| Filled::Value(Value::Text(extension.text.clone())))
+                        match extension {
+                            Some(extension) => Filled::Value(Value::Text(extension.text.clone())),
+                            // A name no mapping has is left as it stands in ODK 1.6.0.
+                            None if Release::current() == Release::V1_6_0 => Filled::Value(Value::Text(format!("%{{{name}}}"))),
+                            None => Filled::Nothing,
+                        }
                     }
                     Source::Variable(variable) => {
                         let values = variable.borrow();
