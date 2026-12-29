@@ -609,6 +609,9 @@ pub(crate) struct Names {
     /// The nodes typed `owl:Axiom` that annotate an annotation of another node, as one
     /// typed `owl:Annotation` does.
     pub nested_blocks: HashSet<Term>,
+    /// The nodes an annotation node annotates beside the one whose annotations were read
+    /// first, each with the annotation node. Its own annotations are those of the first.
+    pub annotating_again: HashSet<(Term, Term)>,
     /// The bare copies of its annotations the reader gives an ontology after
     /// those it reads, in order.
     pub header_copies: Vec<HeaderCopy>,
@@ -809,7 +812,10 @@ pub(crate) struct Order {
     annotated: HashMap<Term, JMap<()>>,
     /// The `owl:Annotation` nodes, in the order their annotations are read.
     annotation_order: Vec<Term>,
-    annotation_seen: HashSet<Term>,
+    /// The node each annotates, the first whose annotations are read.
+    annotation_seen: HashMap<Term, Term>,
+    /// [`Names::annotating_again`].
+    annotating_again: HashSet<(Term, Term)>,
     remapped: HashMap<Term, Term>,
     translated_classes: HashSet<Term>,
     translated_properties: HashSet<Term>,
@@ -934,7 +940,8 @@ impl Order {
             swrl_different_from_atoms: HashSet::default(),
             annotated: HashMap::default(),
             annotation_order: Vec::new(),
-            annotation_seen: HashSet::default(),
+            annotation_seen: HashMap::default(),
+            annotating_again: HashSet::default(),
             remapped: HashMap::default(),
             translated_classes: HashSet::default(),
             translated_properties: HashSet::default(),
@@ -2788,6 +2795,7 @@ impl Order {
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
             parts: std::mem::take(&mut self.parts),
             nested_blocks: std::mem::take(&mut self.nested_blocks),
+            annotating_again: std::mem::take(&mut self.annotating_again),
             header_copies: std::mem::take(&mut self.header_copies),
             definitions: std::mem::take(&mut self.definitions),
             data_ranges: std::mem::take(&mut self.data_range_expressions),
@@ -3034,8 +3042,15 @@ impl Order {
         let annotating = self.annotated.get(&node).map(|set| set.order(&self.terms.hashes)).unwrap_or_default();
         let mut nested = Vec::with_capacity(annotating.len());
         for a in annotating {
-            if self.annotation_seen.insert(a) {
-                self.annotation_order.push(a);
+            match self.annotation_seen.get(&a) {
+                None => {
+                    self.annotation_seen.insert(a, node);
+                    self.annotation_order.push(a);
+                }
+                Some(first) if *first != node => {
+                    self.annotating_again.insert((a, node));
+                }
+                Some(_) => {}
             }
             if self.is_a_block(a) {
                 self.name_block(a);

@@ -102,6 +102,7 @@ impl Args {
             allow_punning: self.allow_punning.clone(),
             preserve_structure: self.preserve_structure.clone(),
             whole_ontology_without_terms: false,
+            ontology_iri: self.ontology_iri.clone(),
         }
     }
 }
@@ -126,9 +127,6 @@ pub fn step(
         &args.base_iri,
         &args.term_options(),
     )?;
-    if let Some(iri) = &args.ontology_iri {
-        set_ontology_iri(&mut kept, iri)?;
-    }
     crate::cmd::maybe_save(&mut kept, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(kept))
 }
@@ -308,6 +306,9 @@ pub fn filter_with(
     };
 
     drops.apply(&mut kept)?;
+    if let Some(iri) = &opts.ontology_iri {
+        set_ontology_iri(&mut kept, iri)?;
+    }
     // A label the filter dropped, or one an import gives, is not one the new
     // ontology has.
     crate::cmd::stand_alone(&mut kept);

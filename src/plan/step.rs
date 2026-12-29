@@ -181,6 +181,9 @@ pub enum Op {
         annotation_properties: Vec<String>,
         /// A file listing more of them, one per line.
         annotation_properties_file: Option<String>,
+        /// `--output-iri`: the IRI the ontology is said to be loaded from after this.
+        /// It keeps its own.
+        output_iri: Option<String>,
     },
     /// `upheno:extract-upheno-relations` — materialise uPheno's phenotype
     /// shortcut relations (`UPHENO:0000001`/`0000003`/`0000002`) from the EQ
@@ -315,6 +318,9 @@ pub enum Op {
         annotate_with_source: bool,
         /// `--sources`: the table that gives an entity the ontology that defines it.
         sources: Option<String>,
+        /// `--output-iri`: the module's IRI. A MIREOT module keeps the ontology's, and
+        /// is said to be loaded from this one.
+        output_iri: Option<String>,
     },
     /// Write the in-flight model to `path`, in the format the path's extension
     /// names, and go on with it: a command's `-o` part way through a chain. What
@@ -513,6 +519,9 @@ pub struct SelectionSpec {
     pub allow_punning: Option<Switch>,
     /// `--drop-axiom-annotations`, every value in recipe order.
     pub drop_axiom_annotations: Vec<String>,
+    /// `--ontology-iri`: the IRI of the ontology a `filter` makes, in place of the
+    /// one it was made from. A `remove` makes none, and has no such option.
+    pub ontology_iri: Option<String>,
 }
 
 impl SelectionSpec {
@@ -1520,12 +1529,13 @@ fn op_label(op: &Op) -> String {
             let m = if mappings.is_some() { "mappings" } else if prefix_mappings.is_some() { "prefix-mappings" } else { "" };
             format!("rename[{m}]")
         }
-        Op::Extract { method, terms, term_files, force, .. } => format!(
-            "extract[{}, term×{}, term-file×{}{}]",
+        Op::Extract { method, terms, term_files, force, output_iri, .. } => format!(
+            "extract[{}, term×{}, term-file×{}{}{}]",
             method,
             terms.len(),
             term_files.len(),
-            if *force { ", forced" } else { "" }
+            if *force { ", forced" } else { "" },
+            if output_iri.is_some() { ", ont-iri" } else { "" }
         ),
         Op::Write { path } => format!("write[{path}]"),
         Op::Query { updates, selects, constructs, queries, .. } => {
@@ -1536,12 +1546,19 @@ fn op_label(op: &Op) -> String {
             if !queries.is_empty() { bits.push(format!("queries×{}", queries.len())); }
             format!("query[{}]", bits.join(", "))
         }
-        Op::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file } => {
+        Op::Repair {
+            invalid_references,
+            merge_axiom_annotations,
+            annotation_properties,
+            annotation_properties_file,
+            output_iri,
+        } => {
             let mut bits: Vec<String> = vec![];
             if *merge_axiom_annotations { bits.push("merge-axiom-annotations".into()); }
             if *invalid_references { bits.push("invalid-references".into()); }
             if !annotation_properties.is_empty() { bits.push(format!("annotation-property×{}", annotation_properties.len())); }
             if let Some(f) = annotation_properties_file { bits.push(format!("annotation-properties-file {f}")); }
+            if output_iri.is_some() { bits.push("ont-iri".into()); }
             if bits.is_empty() { bits.push("nothing".into()); }
             format!("repair[{}]", bits.join(", "))
         }

@@ -22,9 +22,12 @@ use super::limits::{Failed, Paced, Waits};
 #[cfg(not(target_arch = "wasm32"))]
 use super::net::{self, Proxy};
 #[cfg(not(target_arch = "wasm32"))]
+use super::spool::Stopped;
+use super::spool::Store;
+#[cfg(not(target_arch = "wasm32"))]
 use anyhow::anyhow;
 #[cfg(not(target_arch = "wasm32"))]
-use std::io::{BufRead as _, Read as _, Write as _};
+use std::io::{BufRead as _, Read, Write as _};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
@@ -155,14 +158,6 @@ fn unescaped(text: &str) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-/// A file retrieved over FTP.
-pub(crate) struct Retrieved {
-    pub(crate) bytes: Vec<u8>,
-    /// When the server says the file was last modified, in seconds since
-    /// 1970-01-01 UTC: given where it was asked for and the server answers.
-    pub(crate) modified: Option<i64>,
-}
-
 /// Why one attempt at a retrieval failed: for a reason another attempt may not
 /// meet — a broken connection, or a reply that says to try again later (`4xx`)
 /// — or with the server's answer (`5xx`: no such file, a login refused).
@@ -177,6 +172,16 @@ impl From<std::io::Error> for Failure {
     fn from(e: std::io::Error) -> Failure {
         Failure::Again(Failed::Lost, e.into())
     }
+}
+
+/// What becomes of the file's bytes that `from` gives: they go into `into`, all but the
+/// first `but`. How many there were.
+#[cfg(not(target_arch = "wasm32"))]
+fn take(from: impl Read, but: u64, into: &mut dyn Store) -> Result<u64, Failure> {
+    super::spool::pour(from, but, into).map_err(|stopped| match stopped {
+        Stopped::Reading(e) => e.into(),
+        Stopped::Writing(e) => Failure::Answer(anyhow!("holding the file: {e}")),
+    })
 }
 
 /// The failure a negative reply to `what` is.
@@ -194,10 +199,12 @@ fn refused(what: &str, code: u16, text: &str) -> Failure {
 #[cfg(not(target_arch = "wasm32"))]
 type Login = (Vec<u8>, Vec<u8>);
 
-/// Retrieve the file `url` names, logged in as the `USER:PASSWORD` given
-/// (`curl -u`), else as the URL's user, else, with `netrc`, as the user
-/// `~/.netrc` gives the host, else as `anonymous`. With `dated`, ask for the
-/// file's modification time too.
+/// Retrieve the file `url` names and put it into `into`, all but its first `but`
+/// bytes, logged in as the `USER:PASSWORD` given (`curl -u`), else as the URL's user,
+/// else, with `netrc`, as the user `~/.netrc` gives the host, else as `anonymous`.
+///
+/// With `dated`, the server is asked when the file was last modified: what it says, in
+/// seconds since 1970-01-01 UTC, is given where it does.
 ///
 /// Retried as an HTTP fetch is: an attempt that fails for a reason another
 /// may not meet is followed by another, as often as `limits` say; the server's
@@ -209,7 +216,9 @@ pub(crate) fn retrieve(
     netrc: super::Netrc,
     dated: bool,
     limits: &Limits,
-) -> anyhow::Result<Retrieved> {
+    but: u64,
+    into: &mut dyn Store,
+) -> anyhow::Result<Option<i64>> {
     let given = match (login, &url.login) {
         (Some(login), _) => Some(login.to_string()),
         (None, None) if !netrc.is_never() => net::netrc_login(&url.host)?,
@@ -226,19 +235,20 @@ pub(crate) fn retrieve(
         None => url.login.clone(),
     };
     let proxy = net::proxy_for("ftp", &url.host)?;
+    let before = into.held();
     let (began, mut tried) = (std::time::Instant::now(), 0);
     loop {
         tried += 1;
         let waits = limits.waits(began);
         let attempted = match &proxy {
-            Some(proxy) => attempt_through(proxy, url, login.as_ref(), dated, waits, limits.rate),
-            None => attempt_retrieval(url, login.as_ref(), dated, waits, limits.rate),
+            Some(proxy) => attempt_through(proxy, url, login.as_ref(), dated, waits, limits.rate, but, into),
+            None => attempt_retrieval(url, login.as_ref(), dated, waits, limits.rate, but, into),
         };
         match attempted {
-            Ok(retrieved) => return Ok(retrieved),
+            Ok(modified) => return Ok(modified),
             Err(Failure::Answer(e)) => return Err(e),
             Err(Failure::Again(failed, e)) if !limits.again(tried, began, failed) => return Err(e),
-            Err(Failure::Again(..)) => {}
+            Err(Failure::Again(..)) => into.cut(before)?,
         }
     }
 }
@@ -251,7 +261,9 @@ pub(crate) fn retrieve(
     _netrc: super::Netrc,
     _dated: bool,
     _limits: &Limits,
-) -> anyhow::Result<Retrieved> {
+    _but: u64,
+    _into: &mut dyn Store,
+) -> anyhow::Result<Option<i64>> {
     anyhow::bail!("retrieving a file from {} over the network is not supported in the wasm build", url.host)
 }
 
@@ -268,7 +280,9 @@ fn attempt_through(
     dated: bool,
     waits: Waits,
     rate: Option<u64>,
-) -> Result<Retrieved, Failure> {
+    but: u64,
+    into: &mut dyn Store,
+) -> Result<Option<i64>, Failure> {
     let through = format!("the proxy {}:{}", proxy.host, proxy.port);
     let server = url.server();
     let mut user_info = String::new();
@@ -321,14 +335,13 @@ fn attempt_through(
         let busy = matches!(code, 408 | 429 | 500..=599);
         return Err(if busy { Failure::Again(Failed::Busy, e) } else { Failure::Answer(e) });
     }
-    let mut bytes = Vec::new();
-    Paced::new(answer, rate).read_to_end(&mut bytes)?;
+    let sent = take(Paced::new(answer, rate), but, into)?;
     match length {
-        Some(length) if length != bytes.len() as u64 => {
-            let e = anyhow!("{through} sent {} of the file's {length} bytes", bytes.len());
+        Some(length) if length != sent => {
+            let e = anyhow!("{through} sent {sent} of the file's {length} bytes");
             Err(Failure::Again(Failed::Lost, e))
         }
-        _ => Ok(Retrieved { bytes, modified: modified.filter(|_| dated) }),
+        _ => Ok(modified.filter(|_| dated)),
     }
 }
 
@@ -339,7 +352,9 @@ fn attempt_retrieval(
     dated: bool,
     waits: Waits,
     rate: Option<u64>,
-) -> Result<Retrieved, Failure> {
+    but: u64,
+    into: &mut dyn Store,
+) -> Result<Option<i64>, Failure> {
     let (user, password) = match login {
         Some((user, password)) => (user.as_slice(), password.as_slice()),
         None => (&b"anonymous"[..], ANONYMOUS_PASSWORD),
@@ -386,8 +401,7 @@ fn attempt_retrieval(
     if !(100..300).contains(&code) {
         return Err(refused(&format!("retrieving {shown_file}"), code, &text));
     }
-    let mut bytes = Vec::new();
-    Paced::new(data, rate).read_to_end(&mut bytes)?;
+    take(Paced::new(data, rate), but, into)?;
     // A preliminary reply is followed by the one that says how it ended.
     if code < 200 {
         let (code, text) = control.reply()?;
@@ -397,7 +411,7 @@ fn attempt_retrieval(
     }
     // The file is in hand: the session is closed without waiting to be told.
     let _ = control.writer.write_all(b"QUIT\r\n");
-    Ok(Retrieved { bytes, modified })
+    Ok(modified)
 }
 
 /// The connection commands are sent and replies read on.

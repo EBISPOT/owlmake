@@ -466,6 +466,108 @@ fn a_build_of_odk_1_7_asks_for_no_odk_helper() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What the rules of either standard build read out of the image of their ODK is owlmake's
+/// own, from the file alone on a machine that has no such image: the extended prefix map
+/// and the profile of the standard report.
+///
+/// The folder is a run's to name (`ODK_RESOURCES_DIR`), and the image of ODK 1.7 names its
+/// own in the environment of everything run in it. A run has the file of the folder it
+/// names where that holds one, owlmake's where the folder is the image's, and none
+/// elsewhere, as make has none there. No plan holds the folder of whoever wrote it.
+#[test]
+fn a_build_has_what_its_rules_read_out_of_the_image() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let om = |root: &Path, given: &[(&str, &str)], args: &[&str]| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_om"));
+        let command = command.env_remove("ODK_RESOURCES_DIR").envs(given.iter().copied()).args(args).arg("-C").arg(root);
+        let out = command.output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    const FOLDER: &str = "ODK_RESOURCES_DIR";
+    for (release, map) in [("odk-1.6.1", "odk-1.6.1.json"), ("odk-1.7", "odk-1.7.json")] {
+        let root = repository_for(&fixtures.join(release).join("reports-all"), "image");
+        let ont = root.join("src/ontology");
+        let file = root.join("owlmake.yaml");
+        let written: Vec<String> = [&[][..], &[(FOLDER, "/odk/resources")], &[(FOLDER, "here")]]
+            .iter()
+            .map(|given| {
+                let (planned, _, said) = om(&root, given, &["make", "--regenerate", "--plan-only"]);
+                assert!(planned, "{release}: {said}");
+                std::fs::read_to_string(&file).unwrap()
+            })
+            .collect();
+        assert!(written.iter().all(|text| *text == written[0]) && !written[0].contains("obo.epm.json"), "{release}");
+        remove_build_files(&root);
+
+        let made = ont.join("tmp/obo.epm.json");
+        let map = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/sssom/prefix_maps").join(map)).unwrap();
+        std::fs::create_dir_all(ont.join("tmp")).unwrap();
+        for folder in ["/odk/resources", "/odk/resources/", "/tools/resources"] {
+            let assigned = format!("{FOLDER}={folder}");
+            for (given, more) in [(&[][..], &[][..]), (&[(FOLDER, folder)], &[]), (&[], &[&assigned[..]])] {
+                let _ = std::fs::remove_file(&made);
+                let (ok, _, said) = om(&root, given, &[&["make", "tmp/obo.epm.json"], more].concat());
+                assert!(ok && std::fs::read(&made).unwrap() == map, "{release}, {given:?} {more:?}: {said}");
+            }
+        }
+        // A line that reads nothing of the folder is built whatever it is.
+        let (ok, _, said) = om(&root, &[(FOLDER, "/none")], &["make", "-n", "clean", "IMP=false", "PAT=false", "MIR=false"]);
+        assert!(ok, "{release}: {said}");
+
+        // The standard profile, against the repository's own, which lacks a check of it.
+        let standard = include_str!("../src/report_queries/report_profile.txt");
+        let own: String = standard.lines().filter(|line| !line.ends_with("missing_label")).map(|line| format!("{line}\n")).collect();
+        std::fs::write(ont.join("profile.txt"), own).unwrap();
+        // The recipe of ODK 1.6 removes this file with its own, and fails without it.
+        std::fs::write(ont.join("tmp/report_profile_robot.txt"), "").unwrap();
+        let (ok, says, said) = om(&root, &[], &["make", "check_for_robot_updates"]);
+        let missing: Vec<&str> = says.lines().filter(|line| line.contains("missing")).collect();
+        assert!(ok && matches!(missing[..], [one] if one.ends_with("missing_label")), "{release}: {says}{said}");
+
+        // No bytes of owlmake's stand in for a plugin.
+        for target in ["all_robot_plugins", "tmp/plugins/odk.jar"] {
+            let (ok, _, said) = om(&root, &[], &["make", target]);
+            let refused = format!("no rule to make target `{target}`: owlmake installs no ROBOT plugin");
+            assert!(!ok && said.contains(&refused), "{release}: {said}");
+        }
+
+        if release == "odk-1.7" {
+            std::fs::create_dir_all(ont.join("here")).unwrap();
+            std::fs::write(ont.join("here/obo.epm.json"), "[]").unwrap();
+            let _ = std::fs::remove_file(&made);
+            let (ok, _, said) = om(&root, &[(FOLDER, "here")], &["make", "tmp/obo.epm.json"]);
+            assert!(ok && std::fs::read(&made).unwrap() == b"[]", "{said}");
+            let _ = std::fs::remove_file(&made);
+            let (ok, _, said) = om(&root, &[(FOLDER, "/none")], &["make", "tmp/obo.epm.json"]);
+            assert!(!ok && !made.exists() && said.contains("no rule to make target `/none/obo.epm.json`"), "{said}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// A mirror is made by an engine of owlmake's and not by the steps of a target, so one
+/// made from a file of a folder a run may name is made from that of the default folder.
+/// The plan says that it was written under it, and names no other folder in place of it: a
+/// run that names one is refused, and one that names none is built.
+#[test]
+fn a_mirror_made_from_a_folder_a_run_may_name_is_held_to_the_default() {
+    let root = repository_for(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7/helper"), "held-folder");
+    let ont = root.join("src/ontology");
+    let own = std::fs::read_dir(&ont).unwrap().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with(".Makefile"));
+    let rule = "mirror/ro.owl: $(ODK_RESOURCES_DIR)/ro.owl\n\t$(ROBOT) convert --input $< --format ofn --output $@\n";
+    std::fs::write(own.unwrap(), rule).unwrap();
+    let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+    assert!(out.status.success(), "{said}");
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(file.contains("/tools/resources/ro.owl") && !file.contains("{param:ODK_RESOURCES_DIR}"), "{file}");
+    remove_build_files(&root);
+    let (out, said) = om_in(&root, &["make", "-n", "tmp/obo.epm.json"]);
+    assert!(out.status.success(), "{said}");
+    let (out, said) = om_in(&root, &["make", "-n", "tmp/obo.epm.json", "ODK_RESOURCES_DIR=/odk/resources"]);
+    assert!(!out.status.success() && said.contains("the plan was written with `ODK_RESOURCES_DIR` as `/tools/resources`"), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A Makefile generated by ODK 1.6 is the standard build's too: its file keeps
 /// the standard build and states the release, and the release is all that
 /// follows from it — what the repository's own rules read as
@@ -1547,7 +1649,7 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
 /// a reason: a target a generated Makefile manages itself with.
 fn left_out_of_plans(target: &str) -> Option<&'static str> {
     match target {
-        "odkversion" | "config_check" | "check_for_robot_updates" | "help" | "update_repo" | "all_robot_plugins"
+        "odkversion" | "config_check" | "help" | "update_repo" | "all_robot_plugins"
         | "custom_robot_plugins" | "extra_robot_plugins" => Some("manages the generated Makefile"),
         _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
         _ => None,
