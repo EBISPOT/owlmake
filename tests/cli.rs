@@ -6564,6 +6564,59 @@ fn a_synonym_scope_that_is_none_of_the_four_names_a_property() {
     );
 }
 
+/// `template --external-template` has the row of template strings for every `--template`,
+/// whose tables hold a header and data, as ROBOT 1.9.10 builds `external-template`. Of
+/// several, the first is read; one with another header, or with nothing below it, fails.
+/// A build does as the command does.
+#[test]
+fn an_external_template_has_the_template_strings_of_every_table() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/external-template");
+    let recorded = std::fs::read_to_string(dir.join("both.robot.ofn")).unwrap();
+    let out = tmp("external-template.ofn");
+    let template = |external: &[&str]| {
+        let _ = std::fs::remove_file(&out);
+        let mut command = bin();
+        command.current_dir(&dir).args(["template", "-t", "animals.csv", "--template", "plants.csv"]);
+        for table in external {
+            command.args(["-E", table]);
+        }
+        let run = command.arg("-o").arg(&out).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    for external in [&["strings.csv"][..], &["strings.csv", "narrow.csv"]] {
+        let (made, said) = template(external);
+        assert!(made, "{external:?}: {said}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded, "{external:?}");
+    }
+    for (external, reason) in [("narrow.csv", "MISMATCHED ROBOT HEADER"), ("header.csv", "MISSING ROBOT HEADER")] {
+        let (made, said) = template(&[external]);
+        assert!(!made && said.contains(reason), "{external}: {said}");
+        assert!(!out.exists(), "{external}");
+    }
+
+    let build = tmp("external-template-build");
+    let _ = std::fs::remove_dir_all(&build);
+    std::fs::create_dir_all(&build).unwrap();
+    for file in ["animals.csv", "plants.csv", "strings.csv"] {
+        std::fs::copy(dir.join(file), build.join(file)).unwrap();
+    }
+    std::fs::write(
+        build.join("Makefile"),
+        "x.ofn: animals.csv plants.csv strings.csv\n\
+         \trobot template -t animals.csv -t plants.csv --external-template strings.csv -o $@\n",
+    )
+    .unwrap();
+    let make = |args: &[&str]| {
+        let run = bin().arg("make").args(args).arg("-C").arg(&build).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+    };
+    make(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(build.join("Makefile")).unwrap();
+    make(&["x.ofn"]);
+    assert_eq!(std::fs::read_to_string(build.join("x.ofn")).unwrap(), recorded, "built from the plan alone");
+    let _ = std::fs::remove_dir_all(&build);
+}
+
 /// The datatype of an OBO `property_value:` is one of OWL 2's datatype map, given as
 /// `xsd:` and a local name or as an IRI in full. Any other fails the read, and the
 /// message names it. ROBOT 1.9.10 reads and refuses the same ones.

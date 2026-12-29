@@ -534,12 +534,13 @@ impl<'a> Lines<'a, '_> {
                 o.on("--add-source", *add_source);
                 ("odk:normalize", &[])
             }
-            Op::Template { templates, merge, collapse_import_closure, ancestors, force } => {
+            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
                 o.flag("--merge-before", *merge);
                 o.on("--collapse-import-closure", *collapse_import_closure);
                 o.flag("--ancestors", *ancestors);
                 o.on("--force", *force);
                 o.all("--template", templates);
+                o.one("--external-template", external_template);
                 // A template that merges into nothing makes its ontology of its
                 // tables, and what the recipe is given may be one of those.
                 let chain = self.chain();
@@ -1041,6 +1042,7 @@ mod tests {
             "robot repair -i a.owl --invalid-references true -a rdfs:seeAlso -A props.txt -o c.owl",
             "robot collapse -i a.owl -r A:1 -R p.txt -t 3 -o c.owl",
             "robot template --template a.tsv --template b.tsv --force true -o c.owl",
+            "robot template --template a.tsv -E e.tsv -E unread.tsv -o c.owl",
             "robot template -i a.owl --merge-before --collapse-import-closure true --ancestors --template a.tsv -o c.owl",
             "robot rename -i a.owl -m m.tsv --mapping A:1 A:2 -r p.tsv --allow-missing-entities true \
              --allow-duplicates true -o c.owl",

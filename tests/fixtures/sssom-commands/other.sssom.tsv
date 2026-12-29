@@ -1,0 +1,11 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  Z: http://example.org/z_
+#license: https://example.org/lic
+#mapping_set_id: https://example.org/q
+#mapping_tool: tool two
+subject_id	predicate_id	object_id	object_label	mapping_justification	confidence
+X:1	skos:exactMatch	Y:1	ONE	semapv:ManualMappingCuration	0.9
+X:2	skos:broadMatch	Y:2		semapv:LexicalMatching	0.6
+X:20	skos:exactMatch	Z:20	TWENTY	semapv:ManualMappingCuration	1.0

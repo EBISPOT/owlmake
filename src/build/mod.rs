@@ -9180,7 +9180,7 @@ fn run_op(
                 None => repair(model)?,
             }
         }
-        Op::Template { templates, merge, collapse_import_closure, ancestors, force } => {
+        Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
             // The names a cell can use, and the ancestors of the generated terms,
             // are those of the input's imports closure too.
             let mut model = model;
@@ -9193,7 +9193,7 @@ fn run_op(
                 format: None,
                 force: Some(*force),
                 errors: None,
-                external_template: vec![],
+                external_template: external_template.iter().map(|t| rp(t)).collect(),
                 ontology_iri: None,
                 version_iri: None,
                 merge_before: *merge,

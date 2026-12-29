@@ -1864,6 +1864,11 @@ pub enum StepSpec {
     Template {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         templates: Vec<String>,
+        /// The table whose second row holds the template strings of every table
+        /// of `templates`, which then have the same header row and only data
+        /// below it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        external_template: Option<String>,
         /// The input, keeping its IRIs, annotations and prefixes, with the
         /// generated axioms added, counts as changed whatever they add.
         #[serde(default)]
@@ -3577,7 +3582,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 111] = [
+const STATED_FIELDS: [&str; 112] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3612,6 +3617,7 @@ const STATED_FIELDS: [&str; 111] = [
     "excluding",
     "expand_term_files",
     "expand_terms",
+    "external_template",
     "fields",
     "file",
     "filename",
@@ -4096,8 +4102,9 @@ impl StepSpec {
                 output: output.clone(),
                 check: *check,
             },
-            Op::Template { templates, merge, collapse_import_closure, ancestors, force } => StepSpec::Template {
+            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => StepSpec::Template {
                 templates: templates.clone(),
+                external_template: external_template.clone(),
                 merge: *merge,
                 collapse_import_closure: *collapse_import_closure,
                 ancestors: *ancestors,
@@ -4432,8 +4439,8 @@ impl StepSpec {
             StepSpec::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
                 Step::Op(Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source })
             }
-            StepSpec::Template { templates, merge, collapse_import_closure, ancestors, force } => {
-                Step::Op(Op::Template { templates, merge, collapse_import_closure, ancestors, force })
+            StepSpec::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
             }
             StepSpec::Rename { mappings, mapping, prefix_mappings, allow_missing, allow_duplicates } => {
                 Step::Op(Op::Rename {
@@ -7899,7 +7906,13 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "47585b31774fbffd";
+        //
+        // A template step names the table that holds the template strings of its tables
+        // (`external_template`). 0.5.0, which lists that table among the others, takes the
+        // first row of data of each for its strings. As for `netrc`, no released build reads
+        // the field, so the floor stays, and the release that ships it is the version to
+        // raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "9ac879502d708b1a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8468,6 +8481,7 @@ mod round_trip_tests {
             Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()), catalog: None }),
             Step::Op(Op::Template {
                 templates: vec!["t.tsv".into()],
+                external_template: Some("e.tsv".into()),
                 merge: true,
                 collapse_import_closure: true,
                 ancestors: true,

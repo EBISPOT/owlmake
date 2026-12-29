@@ -3542,7 +3542,7 @@ def template(*, template: Optional[Sequence[StrOrPath]] = None, input: Optional[
     format: (--format) Output format. Long-only: `-f` is taken by `--force` on `template`
     force: (--force / -f) Log template errors and continue instead of aborting (`true` or `yes` in any case)
     errors: (--errors / -e) Write template errors to this file (TSV or CSV)
-    external_template: (--external-template / -E) Additional template file(s), treated exactly like `--template`
+    external_template: (--external-template / -E) The table that holds the row of template strings for every `--template`, under the same header row; the tables then hold only the header and data
     ontology_iri: (--ontology-iri / -O) Set the output ontology IRI
     version_iri: (--version-iri / -V) Set the output version IRI
     merge_before: (--merge-before / -m) Add the generated axioms to the input ontology, and write and go on with the input so merged
@@ -3601,7 +3601,7 @@ def _chain_template(self, *, template: Optional[Sequence[StrOrPath]] = None, inp
     format: (--format) Output format. Long-only: `-f` is taken by `--force` on `template`
     force: (--force / -f) Log template errors and continue instead of aborting (`true` or `yes` in any case)
     errors: (--errors / -e) Write template errors to this file (TSV or CSV)
-    external_template: (--external-template / -E) Additional template file(s), treated exactly like `--template`
+    external_template: (--external-template / -E) The table that holds the row of template strings for every `--template`, under the same header row; the tables then hold only the header and data
     ontology_iri: (--ontology-iri / -O) Set the output ontology IRI
     version_iri: (--version-iri / -V) Set the output version IRI
     merge_before: (--merge-before / -m) Add the generated axioms to the input ontology, and write and go on with the input so merged
