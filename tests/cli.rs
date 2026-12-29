@@ -20265,7 +20265,7 @@ fn a_ruleset_creates_every_kind_of_axiom() {
     let rules = tmp("plugin-axioms-argument.rules");
     std::fs::write(&rules, format!("{prefixes}predicate==* -> create_axiom(\"EX:1 SubClassOf: EX:2\", \"EX:3\");\n")).unwrap();
     let said = inject(&rules);
-    assert!(!said.status.success() && String::from_utf8_lossy(&said.stderr).contains("unsupported SSSOM/T action"));
+    assert!(!said.status.success() && String::from_utf8_lossy(&said.stderr).contains("Invalid call for function create_axiom"));
 }
 
 /// `subset --query` names an entity by its label, in quotes of either kind or in none,

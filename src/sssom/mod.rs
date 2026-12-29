@@ -17,20 +17,18 @@
 
 use std::collections::BTreeMap;
 
+mod axioms;
 pub mod cli;
 pub mod cliques;
 pub mod conformance;
 pub mod converter;
 pub mod dosql;
-mod filter;
 pub mod header;
 pub mod io;
 pub mod owl;
-mod prefixes;
 pub mod release;
 pub mod sssom_cli;
 pub mod table;
-mod text;
 pub mod typed;
 
 pub use cli::main;
@@ -378,100 +376,6 @@ impl MappingSet {
         self.columns.retain(|c| !condensed.contains(c));
     }
 
-    /// Infer and set the `mapping_cardinality` slot on every record (SSSOM 1.1).
-    ///
-    /// For each mapping `(s, p, o)`, the subject side is `1` when `s` maps to a
-    /// single distinct object across the set and `n` otherwise; the object side is
-    /// `1` when `o` is mapped from a single distinct subject and `n` otherwise,
-    /// giving `1:1`/`1:n`/`n:1`/`n:n`. A `sssom:NoTermFound` object yields `1:0`, a
-    /// `NoTermFound` subject `0:1`, both `0:0`; such records are excluded from the
-    /// distinct counts of the others. The subject/object of a literal mapping is
-    /// keyed by its label. Matches the SSSOM spec's cardinality algorithm.
-    pub fn set_mapping_cardinality(&mut self) {
-        use std::collections::BTreeSet;
-        // Key a side by its label for literal mappings, else by its id.
-        let side_key = |m: &Mapping, id: &str, label: &str, ty: &str| -> Option<String> {
-            match m.get(ty).map(String::as_str) {
-                Some(conformance::RDFS_LITERAL) => m.get(label).cloned(),
-                _ => m.get(id).cloned(),
-            }
-        };
-        let no_term = |v: Option<&String>| -> bool {
-            v.is_some_and(|s| s == conformance::NO_TERM_FOUND || s.ends_with("#NoTermFound") || s.ends_with("/NoTermFound"))
-        };
-        // `cardinality_scope` (1.1, propagatable, multivalued) lists slots whose
-        // equal values define a scope; counts are computed within each scope.
-        // Absent ⇒ a single scope spanning the whole set.
-        let scope_slots: Vec<String> = self
-            .metadata
-            .get("cardinality_scope")
-            .map(|v| flatten_value(v))
-            .unwrap_or_default();
-        let scope_key = |m: &Mapping| -> String {
-            scope_slots
-                .iter()
-                .map(|s| m.get(s).cloned().unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join("\u{1f}")
-        };
-        // Side counts are keyed by (scope, side value).
-        let mut subj_objs: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
-        let mut obj_subjs: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
-        for m in &self.mappings {
-            // NoTermFound records don't participate in others' counts.
-            if no_term(m.get("subject_id")) || no_term(m.get("object_id")) {
-                continue;
-            }
-            let (Some(s), Some(o)) = (
-                side_key(m, "subject_id", "subject_label", "subject_type"),
-                side_key(m, "object_id", "object_label", "object_type"),
-            ) else {
-                continue;
-            };
-            let scope = scope_key(m);
-            subj_objs.entry((scope.clone(), s.clone())).or_default().insert(o.clone());
-            obj_subjs.entry((scope, o)).or_default().insert(s);
-        }
-        let card: Vec<Option<String>> = self
-            .mappings
-            .iter()
-            .map(|m| {
-                let subj_missing = no_term(m.get("subject_id"));
-                let obj_missing = no_term(m.get("object_id"));
-                if subj_missing || obj_missing {
-                    let ss = if subj_missing { "0" } else { "1" };
-                    let os = if obj_missing { "0" } else { "1" };
-                    return Some(format!("{ss}:{os}"));
-                }
-                let s = side_key(m, "subject_id", "subject_label", "subject_type")?;
-                let o = side_key(m, "object_id", "object_label", "object_type")?;
-                let scope = scope_key(m);
-                // `mapping_cardinality` reads SUBJECT-SIDE:OBJECT-SIDE, where the
-                // subject side counts how many SUBJECTS share this object and the
-                // object side how many OBJECTS this subject has. So a set where 25
-                // species-specific stages all map to one UBERON stage is `n:1`.
-                //
-                // Emitting the two the other way round inverted every non-1:1
-                // mapping. UBERON's `!cardinality==*:1 -> stop()` — whose comment
-                // is "ignore any mapping where the same foreign term is mapped to
-                // more than one UBERON class", i.e. exclude a subject with several
-                // objects — then dropped 266 of `sslso.sssom.tsv`'s 269 mappings
-                // that ROBOT keeps.
-                let objs_per_subj =
-                    if subj_objs.get(&(scope.clone(), s)).map(|x| x.len()).unwrap_or(0) > 1 { "n" } else { "1" };
-                let subjs_per_obj =
-                    if obj_subjs.get(&(scope, o)).map(|x| x.len()).unwrap_or(0) > 1 { "n" } else { "1" };
-                Some(format!("{subjs_per_obj}:{objs_per_subj}"))
-            })
-            .collect();
-        for (m, c) in self.mappings.iter_mut().zip(card) {
-            if let Some(c) = c {
-                m.insert("mapping_cardinality".to_string(), c);
-            }
-        }
-        self.recompute_columns();
-    }
-
     /// Rewrite the set into **canonical SSSOM/TSV** form (spec §"Canonical
     /// SSSOM/TSV"): lift constant propagatable slots, round float slots to ≤3
     /// decimals, drop unused and built-in prefixes
@@ -518,7 +422,7 @@ impl MappingSet {
     /// record slot with no column — a `mapping_tool_id`, say — is not in the
     /// output, so declaring its prefix leaves the reader a binding nothing
     /// resolves against.
-    pub fn prune_curie_map(&mut self) {
+    fn prune_curie_map(&mut self) {
         let used = self.prefixes_used_written();
         self.curie_map
             .retain(|p, _| used.contains(p) && BUILTIN_PREFIXES.iter().all(|(b, _)| b != p));
@@ -773,56 +677,6 @@ mod tests {
         assert_eq!(split_multivalued(&cell), vals);
         // Empty cell → no elements.
         assert!(split_multivalued("").is_empty());
-    }
-
-    #[test]
-    fn cardinality_classifies_each_side() {
-        let mut ms = MappingSet::new();
-        ms.mappings = vec![
-            rec(&[("subject_id", "A"), ("object_id", "X")]),
-            rec(&[("subject_id", "A"), ("object_id", "Y")]),
-            rec(&[("subject_id", "B"), ("object_id", "X")]),
-        ];
-        ms.set_mapping_cardinality();
-        // Read SUBJECTS-sharing-this-object : OBJECTS-of-this-subject.
-        // A→{X,Y}; X←{A,B}; Y←{A}; B→{X}.
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "n:n"); // A→X: X has 2 subjects, A has 2 objects
-        assert_eq!(ms.mappings[1]["mapping_cardinality"], "1:n"); // A→Y: Y has 1 subject,  A has 2 objects
-        assert_eq!(ms.mappings[2]["mapping_cardinality"], "n:1"); // B→X: X has 2 subjects, B has 1 object
-    }
-
-    #[test]
-    fn cardinality_respects_scope() {
-        // Same subject A maps to X and Y, but under different predicates. With a
-        // cardinality_scope of predicate_id, each scope sees A→one object (1:1).
-        let mut ms = MappingSet::new();
-        ms.metadata.insert(
-            "cardinality_scope".into(),
-            serde_yaml::Value::Sequence(vec![serde_yaml::Value::String("predicate_id".into())]),
-        );
-        ms.mappings = vec![
-            rec(&[("subject_id", "A"), ("predicate_id", "skos:exactMatch"), ("object_id", "X")]),
-            rec(&[("subject_id", "A"), ("predicate_id", "skos:broadMatch"), ("object_id", "Y")]),
-        ];
-        ms.set_mapping_cardinality();
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "1:1");
-        assert_eq!(ms.mappings[1]["mapping_cardinality"], "1:1");
-        // Without the scope, A maps to two objects, and X has one subject → 1:n.
-        ms.metadata.remove("cardinality_scope");
-        ms.set_mapping_cardinality();
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "1:n");
-    }
-
-    #[test]
-    fn cardinality_handles_no_term_found() {
-        let mut ms = MappingSet::new();
-        ms.mappings = vec![
-            rec(&[("subject_id", "C"), ("object_id", "sssom:NoTermFound")]),
-            rec(&[("subject_id", "sssom:NoTermFound"), ("object_id", "D")]),
-        ];
-        ms.set_mapping_cardinality();
-        assert_eq!(ms.mappings[0]["mapping_cardinality"], "1:0");
-        assert_eq!(ms.mappings[1]["mapping_cardinality"], "0:1");
     }
 
     #[test]

@@ -289,3 +289,21 @@ subject_id	subject_label	predicate_id	object_id	mapping_justification
 UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
 UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
 UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 23 <==
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+EX:10	tooth	skos:exactMatch	XA:10	semapv:UnspecifiedMatching
+EX:11	Leber	skos:exactMatch	XA:11	semapv:UnspecifiedMatching
+EX:14	bone	skos:exactMatch	XA:14	semapv:UnspecifiedMatching
+EX:16	foot	skos:exactMatch	XA:16	semapv:UnspecifiedMatching
+EX:2	muscle	skos:exactMatch	XA:2	semapv:UnspecifiedMatching
+EX:3	arm	skos:exactMatch	XA:3	semapv:UnspecifiedMatching
+EX:4	nerve	skos:exactMatch	XA:4	semapv:UnspecifiedMatching
+EX:7	coeur	skos:exactMatch	XA:7	semapv:UnspecifiedMatching
+EX:8	Zelle	skos:exactMatch	XA:8	semapv:UnspecifiedMatching
+EX:9	nerve	skos:exactMatch	XA:9	semapv:UnspecifiedMatching
