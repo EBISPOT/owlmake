@@ -34,6 +34,10 @@ const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
 
 /// Where the parse sends what it reads.
 pub(crate) trait Sink {
+    /// Whether a statement is handed over where the document states it: one whose object is
+    /// an element inside it before that element's own, and a collection's cell by cell, of
+    /// no stated type. Otherwise such an element's own statements come first.
+    const AS_STATED: bool = false;
     /// The next value of the count blank nodes and anonymous individuals share.
     fn next_id(&mut self) -> u64;
     /// A statement whose object is a node.
@@ -158,6 +162,13 @@ pub(crate) struct Parser<'a, S: Sink> {
 }
 
 impl<'a, S: Sink> Parser<'a, S> {
+    /// The type of a reification.
+    const STATEMENT: &'static str = if S::AS_STATED {
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement"
+    } else {
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#statement"
+    };
+
     pub(crate) fn new(sink: &'a mut S, base: Option<String>) -> Self {
         Parser {
             sink,
@@ -363,7 +374,7 @@ impl<'a, S: Sink> Parser<'a, S> {
     fn resource(&mut self, s: &str, p: &str, o: &str, reif: Option<&str>) -> Result<()> {
         self.sink.resource(s, p, o)?;
         if let Some(r) = reif {
-            self.sink.resource(r, RDF_TYPE, &format!("{RDF}statement"))?;
+            self.sink.resource(r, RDF_TYPE, Self::STATEMENT)?;
             self.sink.resource(r, &format!("{RDF}subject"), s)?;
             self.sink.resource(r, &format!("{RDF}predicate"), p)?;
             self.sink.resource(r, &format!("{RDF}object"), o)?;
@@ -375,7 +386,7 @@ impl<'a, S: Sink> Parser<'a, S> {
         let lang = self.lang.clone();
         self.sink.literal(s, p, value, lang.as_deref(), datatype)?;
         if let Some(r) = reif {
-            self.sink.resource(r, RDF_TYPE, &format!("{RDF}statement"))?;
+            self.sink.resource(r, RDF_TYPE, Self::STATEMENT)?;
             self.sink.resource(r, &format!("{RDF}subject"), s)?;
             self.sink.resource(r, &format!("{RDF}predicate"), p)?;
             self.sink.literal(r, &format!("{RDF}object"), value, lang.as_deref(), datatype)?;
@@ -462,8 +473,8 @@ impl<'a, S: Sink> Parser<'a, S> {
         self.states.last_mut().expect("the state stack holds the document state")
     }
 
-    /// Open a node element: its subject, its type, its property attributes.
-    fn node_element(&mut self, e: &Elem) -> Result<usize> {
+    /// The subject of a node element: the node it names, or one of its own.
+    fn subject_of(&mut self, e: &Elem) -> Result<String> {
         let mut subject = None;
         if let Some(v) = e.get(RDF, "ID") {
             subject = Some(self.resolve(&format!("#{v}")));
@@ -480,10 +491,11 @@ impl<'a, S: Sink> Parser<'a, S> {
             }
             subject = Some(node_id(v));
         }
-        let subject = match subject {
-            Some(s) => s,
-            None => self.fresh(),
-        };
+        Ok(subject.unwrap_or_else(|| self.fresh()))
+    }
+
+    /// Open a node element: its type and its property attributes, of `subject`.
+    fn node_element(&mut self, subject: String, e: &Elem) -> Result<usize> {
         let mut bag = self.bag(e)?;
         if !e.is_rdf("Description") {
             let r = self.reification(&mut bag, None)?;
@@ -509,7 +521,8 @@ impl<'a, S: Sink> Parser<'a, S> {
             }
             State::NodeList => {
                 self.states.push(State::Node);
-                let node = self.node_element(&e)?;
+                let subject = self.subject_of(&e)?;
+                let node = self.node_element(subject, &e)?;
                 self.states.push(State::Props(node));
                 Ok(())
             }
@@ -519,15 +532,21 @@ impl<'a, S: Sink> Parser<'a, S> {
                 self.property_element(node, e)
             }
             State::Empty => bail!("RDF/XML: <{}> inside a property element that names its object", e.qname),
-            State::Value { text, datatype, .. } => {
+            State::Value { text, datatype, node, prop, reif, .. } => {
                 if text.chars().any(|c| !matches!(c, ' ' | '\n' | '\r' | '\t')) {
                     bail!("RDF/XML: <{}> after text in a property element", e.qname);
                 }
                 if datatype.is_some() {
                     bail!("RDF/XML: <{}> inside a property element with rdf:datatype", e.qname);
                 }
+                let (holder, prop, reif) = (*node, prop.clone(), reif.clone());
                 self.states.push(State::Node);
-                let inner = self.node_element(&e)?;
+                let object = self.subject_of(&e)?;
+                if S::AS_STATED {
+                    let subject = self.nodes[holder].subject.clone();
+                    self.resource(&subject, &prop, &object, reif.as_deref())?;
+                }
+                let inner = self.node_element(object, &e)?;
                 let at = self.states.len() - 2;
                 if let State::Value { inner: slot, .. } = &mut self.states[at] {
                     *slot = Some(inner);
@@ -553,26 +572,38 @@ impl<'a, S: Sink> Parser<'a, S> {
             State::Collection { .. } => {
                 let at = self.states.len() - 1;
                 self.states.push(State::Node);
-                let member = self.node_element(&e)?;
+                let value = self.subject_of(&e)?;
+                if S::AS_STATED {
+                    let cell = self.fresh();
+                    self.link_cell(at, &cell)?;
+                    self.resource(&cell, &format!("{RDF}first"), &value, None)?;
+                    let member = self.node_element(value, &e)?;
+                    self.states.push(State::Props(member));
+                    return Ok(());
+                }
+                let member = self.node_element(value.clone(), &e)?;
                 self.states.push(State::Props(member));
                 let cell = self.fresh();
-                let value = self.nodes[member].subject.clone();
                 self.resource(&cell, &format!("{RDF}first"), &value, None)?;
                 self.resource(&cell, RDF_TYPE, &format!("{RDF}List"), None)?;
-                let State::Collection { node, prop, reif, last } = &self.states[at] else { unreachable!() };
-                let (node, prop, reif, last) = (*node, prop.clone(), reif.clone(), last.clone());
-                match last {
-                    None => {
-                        let subject = self.nodes[node].subject.clone();
-                        self.resource(&subject, &prop, &cell, reif.as_deref())?;
-                    }
-                    Some(last) => self.resource(&last, &format!("{RDF}rest"), &cell, None)?,
-                }
-                if let State::Collection { last, .. } = &mut self.states[at] {
-                    *last = Some(cell);
-                }
-                Ok(())
+                self.link_cell(at, &cell)
             }
+        }
+    }
+
+    /// State `cell` as the next of the collection that state `at` holds: the rest of the
+    /// last one, or the object of the property for the first.
+    fn link_cell(&mut self, at: usize, cell: &str) -> Result<()> {
+        let State::Collection { node, prop, reif, last } = &mut self.states[at] else {
+            unreachable!("a cell is made in a collection")
+        };
+        let (node, prop, reif, last) = (*node, prop.clone(), reif.clone(), last.replace(cell.to_string()));
+        match last {
+            None => {
+                let subject = self.nodes[node].subject.clone();
+                self.resource(&subject, &prop, cell, reif.as_deref())
+            }
+            Some(last) => self.resource(&last, &format!("{RDF}rest"), cell, None),
         }
     }
 
@@ -641,6 +672,7 @@ impl<'a, S: Sink> Parser<'a, S> {
             State::Value { node, prop, reif, datatype, text, inner } => {
                 let subject = self.nodes[node].subject.clone();
                 match inner {
+                    Some(_) if S::AS_STATED => Ok(()),
                     Some(inner) => {
                         let object = self.nodes[inner].subject.clone();
                         self.resource(&subject, &prop, &object, reif.as_deref())

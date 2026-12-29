@@ -1,0 +1,13 @@
+SELECT ?s ?l { ?s rdfs:label ?l } ORDER BY ?l
+SELECT ?s ?l { ?s rdfs:label ?l } ORDER BY DESC(?l)
+SELECT ?s ?v { ?s :size ?v } ORDER BY ?v
+SELECT ?s ?v { ?s :size ?v } ORDER BY DESC(?v) ?s
+SELECT ?s ?l ?v { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s :size ?v } } ORDER BY ?v ?l
+SELECT ?s ?l { ?s rdfs:label ?l } ORDER BY LCASE(?l)
+SELECT DISTINCT ?l { ?s rdfs:label ?l } ORDER BY ?l
+SELECT REDUCED ?l { ?s rdfs:label ?l } ORDER BY ?l
+SELECT ?s ?l { ?s rdfs:label ?l } ORDER BY ?l LIMIT 5
+SELECT ?s ?l { ?s rdfs:label ?l } ORDER BY ?l OFFSET 3 LIMIT 6
+SELECT DISTINCT ?l { ?s rdfs:label ?l } ORDER BY ?l LIMIT 7
+SELECT (MIN(?l) AS ?first) (MAX(?l) AS ?last) { ?s rdfs:label ?l }
+SELECT ?t (MIN(?l) AS ?first) { ?s a ?t ; rdfs:label ?l } GROUP BY ?t

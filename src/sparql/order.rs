@@ -108,6 +108,13 @@ pub(crate) fn solutions(q: &Queryable, sparql: &str) -> Result<Option<Ordered>> 
     Asked::of(q, sparql)?.map_or(Ok(None), |asked| ordered(&asked, asked.pattern.clone()))
 }
 
+/// The solutions of `pattern`, that of a query read as `sparql`, in the order the graph
+/// finds them in. `None` where that is not known.
+pub(super) fn found(q: &Queryable, sparql: &str, pattern: GraphPattern) -> Option<Ordered> {
+    let asked = Asked { q, sparql, pattern, shown: Vec::new(), whole: false };
+    ordered(&asked, asked.pattern.clone()).ok().flatten()
+}
+
 /// A query that groups, with the solutions it groups in order.
 pub(super) struct Grouped {
     /// The query's pattern, its solutions a table of values. What a group puts
@@ -382,7 +389,7 @@ impl Select {
             told: HashMap::new(),
         };
         let (inner, op) = reader.read(*inner)?;
-        let op = merge_blocks(place_equalities(place_filters(join_strategy(split_disjunctions(op)?))));
+        let op = merge_blocks(place_equalities(place_filters(join_strategy(split_disjunctions(op)?), asked.q.on_disk())));
         let plan = plan(&op, &mut Bindings { told: std::rc::Rc::new(reader.told), ..Default::default() })?;
         let every: Vec<String> = reader.variables.iter().map(|v| v.as_str().to_string()).collect();
         let others = if reader.distinct.is_empty() { Vec::new() } else { every[columns.len()..].to_vec() };
@@ -782,7 +789,7 @@ impl Reader<'_> {
         }
         let asked = Asked { q: self.asked.q, sparql: self.asked.sparql, pattern, shown, whole: false };
         let Ordered { columns, rows } = if modifiers.groups {
-            let (rows, in_order) = groups::answer(&asked, modifiers, true).ok()?;
+            let (rows, in_order) = groups::answer(&asked, modifiers).ok()?;
             in_order.then_some(rows)?
         } else if modifiers.sorts {
             groups::answered(&asked, asked.pattern.clone()).ok()?
@@ -1310,11 +1317,12 @@ fn join_strategy(op: Op) -> Op {
     }
 }
 
-/// Every filter at the earliest place that binds the variables it mentions.
-fn place_filters(op: Op) -> Op {
-    match map(op, &mut place_filters) {
+/// Every filter at the earliest place that binds the variables it mentions. A dataset on
+/// disk keeps a block of patterns `whole`, and puts it in order before the filters on it.
+fn place_filters(op: Op, whole: bool) -> Op {
+    match map(op, &mut |op| place_filters(op, whole)) {
         Op::Filter(tests, inner) => {
-            let (op, left) = place(tests, *inner);
+            let (op, left) = place(tests, *inner, whole);
             filtered(left, op)
         }
         op => op,
@@ -1338,8 +1346,13 @@ fn wrap(tests: &mut Vec<Test>, scope: &Vars, op: Option<Op>) -> Option<Op> {
 
 /// `op` with each of the tests that can go inside it in its place, and the tests
 /// that cannot.
-fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
+fn place(mut tests: Vec<Test>, op: Op, whole: bool) -> (Op, Vec<Test>) {
     match op {
+        Op::Block(patterns) if whole => {
+            let scope = patterns.iter().flatten().filter_map(var).collect();
+            let op = wrap(&mut tests, &scope, Some(Op::Block(patterns))).unwrap_or(Op::Unit);
+            (op, tests)
+        }
         Op::Block(patterns) => {
             let mut scope = Vars::new();
             let mut placed = wrap(&mut tests, &scope, None);
@@ -1372,7 +1385,7 @@ fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
             let mut placed: Option<Op> = None;
             for part in parts {
                 placed = wrap(&mut tests, &scope, placed);
-                let (part, left) = place(std::mem::take(&mut tests), part);
+                let (part, left) = place(std::mem::take(&mut tests), part, whole);
                 tests = left;
                 scope.extend(Usage::of(&part).fixed);
                 placed = Some(match placed {
@@ -1386,7 +1399,7 @@ fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
             let (left, right) = (Usage::of(&a).fixed, Usage::of(&b).fixed);
             let inside = |side: &Vars| tests.iter().filter(|t| t.vars.is_subset(side)).cloned().collect::<Vec<_>>();
             let push = |own: Vec<Test>, op: Op| {
-                let (op, left) = place(own, op);
+                let (op, left) = place(own, op, whole);
                 filtered(left, op)
             };
             let (a, b) = (push(inside(&left), *a), push(inside(&right), *b));
@@ -1394,24 +1407,24 @@ fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
             (Op::Join(Box::new(a), Box::new(b)), tests)
         }
         Op::Conditional(a, b) => {
-            let (a, left) = place(tests, *a);
+            let (a, left) = place(tests, *a, whole);
             (Op::Conditional(Box::new(a), b), left)
         }
         Op::LeftJoin(a, b, condition) => {
-            let (a, left) = place(tests, *a);
+            let (a, left) = place(tests, *a, whole);
             (Op::LeftJoin(Box::new(a), b, condition), left)
         }
         Op::Filter(own, inner) => {
-            let (inner, left) = place(tests, *inner);
+            let (inner, left) = place(tests, *inner, whole);
             (filtered(own, inner), left)
         }
         Op::Union(a, b, mark) => {
-            let ((a, left_a), (b, left_b)) = (place(tests.clone(), *a), place(tests.clone(), *b));
+            let ((a, left_a), (b, left_b)) = (place(tests.clone(), *a, whole), place(tests.clone(), *b, whole));
             tests.retain(|t| left_a.contains(t) || left_b.contains(t));
             (Op::Union(Box::new(a), Box::new(b), mark), tests)
         }
         Op::OneOf(v, parts) => {
-            let placed: Vec<_> = parts.into_iter().map(|(node, p)| (node, place(tests.clone(), p))).collect();
+            let placed: Vec<_> = parts.into_iter().map(|(node, p)| (node, place(tests.clone(), p, whole))).collect();
             tests.retain(|t| placed.iter().all(|(_, (_, left))| left.contains(t)));
             let parts = placed.into_iter().map(|(node, (op, mut left))| {
                 left.retain(|t| !tests.contains(t));
@@ -1420,14 +1433,14 @@ fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
             (Op::OneOf(v, parts.collect()), tests)
         }
         Op::Assign(v, inner) => {
-            let (inner, mut left) = place(tests, *inner);
+            let (inner, mut left) = place(tests, *inner, whole);
             let mut scope = Usage::of(&inner).fixed;
             scope.insert(v.clone());
             let op = wrap(&mut left, &scope, Some(Op::Assign(v, Box::new(inner)))).unwrap_or(Op::Unit);
             (op, left)
         }
         Op::Extend(inner, v, from) => {
-            let (inner, mut left) = place(tests, *inner);
+            let (inner, mut left) = place(tests, *inner, whole);
             let mut scope = Usage::of(&inner).fixed;
             scope.insert(v.clone());
             let op = Op::Extend(Box::new(inner), v, from);
@@ -1440,7 +1453,7 @@ fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
         }
         Op::Shown(vars, inner, distinct) => {
             let (inside, outside) = tests.into_iter().partition(|t| t.vars.is_subset(&vars));
-            let (inner, left) = place(inside, *inner);
+            let (inner, left) = place(inside, *inner, whole);
             (Op::Shown(vars, Box::new(filtered(left, inner)), distinct), outside)
         }
         Op::Subquery(subquery) => {
@@ -1751,7 +1764,8 @@ struct Places<'a> {
 /// The statements of a bunch in order, with their places where there are many.
 struct Bunch(Vec<Statement>, FxHashMap<Statement, u32>);
 
-type Statement = (u32, u32, OrderObject);
+/// A statement by its nodes.
+pub(super) type Statement = (u32, u32, OrderObject);
 
 impl Bunch {
     fn new(statements: Vec<Statement>) -> Bunch {

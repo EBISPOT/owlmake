@@ -713,7 +713,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
         // A query that cannot be run stops the report. Skipping the rule with a
         // warning would be invisible in both the report and the exit code, which
         // is the whole failure mode for a repo's custom rules.
-        let table = crate::cmd::query::ordered_table(&q, &query, None)
+        let table = crate::cmd::query::ordered_table(&q, &query)
             .with_context(|| format!("report: rule '{}' could not be run", rule.name))?;
 
         if !table.select {

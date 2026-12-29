@@ -3,7 +3,8 @@
 //! Two solutions are compared by the query's conditions, one after another, and
 //! where those leave them equal by every variable of the solution in the order of
 //! the variables' names, whether the query shows the variable or not. So the rows
-//! come out the same whatever order they were found in.
+//! come out the same whatever order they were found in, unless values of several kinds
+//! compare in a circle ([`Sorting::needs_order`]).
 //!
 //! [`Sorting::read`] takes the conditions and what follows them (the projection,
 //! `DISTINCT`, `OFFSET` and `LIMIT`) off the query, leaving a pattern that shows
@@ -13,12 +14,13 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use oxigraph::model::{Term, Variable};
-use spareval::{cmp_as_written, cmp_terms, cmp_text, stable_sort_by, ExpressionTerm, SortedTerm};
+use oxigraph::model::{vocab::xsd, Term, Variable};
+use spareval::{cmp_as_written, cmp_terms, cmp_text, stable_sort_by, SortedTerm};
 use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
 use spargebra::term::{NamedNodePattern, TermPattern, TriplePattern};
 
 use super::order::{in_order_written, mentioned, Ordered};
+use crate::tree_sort::run_merge_sort;
 
 /// What a query says of the rows that are equal in every column.
 #[derive(Clone, Copy, PartialEq)]
@@ -43,9 +45,16 @@ pub(super) struct Sorting {
     /// The variables that settle a tie, in the order they are compared in.
     ties: Vec<String>,
     repeats: Repeats,
+    /// Whether what `repeats` says is done before the rows are sorted: the conditions need
+    /// no more than the query shows.
+    apart: bool,
     offset: usize,
     limit: Option<usize>,
 }
+
+/// The most rows a `LIMIT` picks out as they are found ([`least`]). More are cut off the
+/// sorted ones.
+const PICKED: usize = 1000;
 
 impl Sorting {
     /// The sorting of a query that has an `ORDER BY` of its own, and the pattern
@@ -80,9 +89,8 @@ impl Sorting {
         let mut shown = Shown { sparql, ..Shown::default() };
         shown.pattern(&mut inner);
         let mut ties = shown.variables;
-        // Rows that are to differ are told apart before they are sorted, where the
-        // conditions need no more than the query shows. Nothing else is left to
-        // settle a tie then.
+        // Nothing but what the query shows is left to settle a tie between rows that are
+        // told apart before they are sorted.
         let of_columns = |e: &Expression| mentioned(e).iter().all(|v| variables.iter().any(|c| c.as_str() == v));
         let conditions = || {
             expression.iter().map(|key| match key {
@@ -90,7 +98,8 @@ impl Sorting {
                 OrderExpression::Desc(e) => (e, true),
             })
         };
-        if repeats != Repeats::Kept && conditions().all(|(e, _)| of_columns(e)) {
+        let apart = repeats != Repeats::Kept && conditions().all(|(e, _)| of_columns(e));
+        if apart {
             ties.retain(|(_, v)| variables.contains(v));
         }
         ties.sort_by(|a, b| cmp_text(&a.0, &b.0));
@@ -125,10 +134,21 @@ impl Sorting {
             keys,
             ties: ties.into_iter().map(|(_, v)| v.as_str().to_string()).collect(),
             repeats,
+            apart,
             offset,
             limit,
         };
         Ok((sorting, GraphPattern::Project { inner: Box::new(inner), variables: read }))
+    }
+
+    /// Whether the order the solutions are found in shows in the one they are sorted into:
+    /// some values of a condition compare in a circle, or a `REDUCED` drops rows ahead of
+    /// the sorting.
+    pub(super) fn needs_order(&self, solutions: &Ordered) -> bool {
+        self.apart && self.repeats == Repeats::Reduced || self.keys.iter().any(|key| {
+            let at = solutions.columns.iter().position(|c| *c == key.variable);
+            at.is_some_and(|at| !of_one_kind(solutions.rows.iter().filter_map(|row| row[at].as_ref())))
+        })
     }
 
     /// The query's rows, from the solutions the pattern of [`Sorting::read`] gives.
@@ -157,14 +177,27 @@ impl Sorting {
                 .find(|o| *o != Ordering::Equal)
                 .unwrap_or(Ordering::Equal)
         };
+        let compare = |a: &usize, b: &usize| by_keys(a, b).then_with(|| tie(a, b));
         let mut order: Vec<usize> = (0..rows.len()).collect();
-        // Values of several kinds can compare in a circle. The order they are sorted
-        // from shows in the one they end in then, so it is one of the rows' own and
-        // not the one they were found in.
-        if (0..keys.len()).any(|k| !of_one_kind(values.iter().filter_map(|v| v[k].as_ref()))) {
-            order.sort_by(tie);
+        if self.apart {
+            let shown = |at: usize| &rows[at][..self.columns.len()];
+            let mut seen = std::collections::HashSet::new();
+            match self.repeats {
+                Repeats::Kept => {}
+                Repeats::Dropped => order.retain(|at| seen.insert(shown(*at))),
+                Repeats::Reduced => order.dedup_by(|a, b| shown(*a) == shown(*b)),
+            }
         }
-        let order = stable_sort_by(order, &|a, b| by_keys(a, b).then_with(|| tie(a, b)));
+        let rows_wanted = self.limit.map(|limit| self.offset.saturating_add(limit));
+        if let Some(wanted) = rows_wanted.filter(|wanted| *wanted <= PICKED) {
+            if self.apart || self.repeats == Repeats::Kept {
+                order = least(order, wanted, &compare);
+            }
+        }
+        let found = order.clone();
+        if run_merge_sort(&mut order, |a, b| compare(&a, &b)).is_err() {
+            order = stable_sort_by(found, &compare);
+        }
 
         let width = self.columns.len();
         let mut kept: Vec<Vec<Option<Term>>> = Vec::new();
@@ -173,6 +206,7 @@ impl Sorting {
             let mut row = std::mem::take(&mut rows[i]);
             row.truncate(width);
             let repeated = match self.repeats {
+                _ if self.apart => false,
                 Repeats::Kept => false,
                 Repeats::Dropped => !seen.insert(row.clone()),
                 Repeats::Reduced => kept.last() == Some(&row),
@@ -188,6 +222,47 @@ impl Sorting {
         kept.drain(..self.offset.min(kept.len()));
         Ordered { columns: self.columns, rows: kept }
     }
+}
+
+/// The `wanted` first of `found` by `compare`, in the order of the heap that holds the last
+/// of them on top while the others are found.
+fn least(found: Vec<usize>, wanted: usize, compare: &impl Fn(&usize, &usize) -> Ordering) -> Vec<usize> {
+    let after = |a: usize, b: usize| compare(&a, &b) == Ordering::Greater;
+    let mut heap: Vec<usize> = Vec::new();
+    for new in found {
+        if heap.len() == wanted {
+            if heap.first().is_none_or(|last| !after(*last, new)) {
+                continue;
+            }
+            // The last leaves, and the one at the heap's end sinks from the top.
+            let end = heap.pop().unwrap_or(new);
+            if !heap.is_empty() {
+                let mut at = 0;
+                while at < heap.len() / 2 {
+                    let (left, right) = (2 * at + 1, 2 * at + 2);
+                    let child = if right < heap.len() && after(heap[right], heap[left]) { right } else { left };
+                    if !after(heap[child], end) {
+                        break;
+                    }
+                    heap[at] = heap[child];
+                    at = child;
+                }
+                heap[at] = end;
+            }
+        }
+        let mut at = heap.len();
+        heap.push(new);
+        while at > 0 {
+            let parent = (at - 1) / 2;
+            if !after(new, heap[parent]) {
+                break;
+            }
+            heap[at] = heap[parent];
+            at = parent;
+        }
+        heap[at] = new;
+    }
+    heap
 }
 
 /// The variables a solution of a pattern binds, each with the name it is compared
@@ -305,23 +380,21 @@ fn replace_blank(term: &mut TermPattern, named: &HashMap<String, Variable>) {
     }
 }
 
-/// Whether each two of the values compare in one way, so that no three of them
-/// compare in a circle.
-fn of_one_kind<'a>(values: impl Iterator<Item = &'a SortedTerm>) -> bool {
-    let kind = |value: &SortedTerm| match value.value {
-        ExpressionTerm::NamedNode(_) | ExpressionTerm::BlankNode(_) => None,
-        ExpressionTerm::StringLiteral(_) => Some(0),
-        ExpressionTerm::LangStringLiteral { .. } => Some(1),
-        ExpressionTerm::IntegerLiteral(_)
-        | ExpressionTerm::DecimalLiteral(_)
-        | ExpressionTerm::FloatLiteral(_)
-        | ExpressionTerm::DoubleLiteral(_) => Some(2),
-        // Two times compare by value only where their zones let them.
-        _ => Some(3),
-    };
-    let mut kinds = values.filter_map(kind);
-    let first = kinds.next();
-    first != Some(3) && kinds.all(|k| Some(k) == first)
+/// Whether no three of the values compare in a circle: they are numbers, or they are
+/// texts, and where some of those have no language the others have one between them.
+fn of_one_kind<'a>(values: impl Iterator<Item = &'a Term>) -> bool {
+    let (mut plain, mut numbers, mut languages) = (false, false, Vec::new());
+    for literal in values.filter_map(|value| if let Term::Literal(literal) = value { Some(literal) } else { None }) {
+        match literal.language() {
+            Some(language) if !languages.contains(&language) => languages.push(language),
+            Some(_) => {}
+            None if literal.datatype() == xsd::STRING => plain = true,
+            None if super::is_number(literal.datatype().as_str()) => numbers = true,
+            // Two times compare by value only where their zones let them.
+            None => return false,
+        }
+    }
+    if numbers { !plain && languages.is_empty() } else { !plain || languages.len() < 2 }
 }
 
 /// Two terms, of a solution each, by what they are and how they are written.

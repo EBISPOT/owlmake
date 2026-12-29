@@ -19,6 +19,7 @@ mod groups;
 mod order;
 mod patterns;
 mod scope;
+mod dataset;
 mod sorted;
 pub(crate) use groups::groups;
 pub(crate) use order::{rows as rows_in_order, solutions as solutions_in_order};
@@ -177,6 +178,8 @@ pub struct Queryable {
     /// The default graph and each graph by its name, for a query that names graphs.
     /// Of several graphs, `store` holds this.
     by_name: std::cell::OnceCell<crate::Behind<Store>>,
+    /// The prefixes a dataset on disk keeps of its document, which a graph made of it has.
+    prefixes: Vec<(String, String)>,
 }
 
 /// A graph a query can name.
@@ -197,6 +200,9 @@ struct StatementOrder {
     names: Vec<Str>,
     ids: rustc_hash::FxHashMap<Str, u32>,
     statements: Vec<(u32, u32, OrderObject)>,
+    /// The numbers of the nodes, where the graph is a dataset on disk: it reads its
+    /// statements in the order of those.
+    numbers: Option<dataset::Numbers>,
     /// The statements' positions, grouped by subject, by predicate and by object
     /// and in order within each group; each made when it is first asked for.
     by: [std::cell::OnceCell<Vec<u32>>; 3],
@@ -321,16 +327,23 @@ impl StatementOrder {
             index.sort_by_key(|&at| key(at));
             index
         });
-        let node = number(node);
-        let from = index.partition_point(|&at| key(at) < node);
+        let shared = number(node);
+        let from = index.partition_point(|&at| key(at) < shared);
         // A statement made again is not a second one.
         let mut seen: rustc_hash::FxHashSet<(u32, u32, OrderObject)> = Default::default();
-        let bunch: Vec<(u32, u32, OrderObject)> = index[from..]
+        let mut bunch: Vec<(u32, u32, OrderObject)> = index[from..]
             .iter()
-            .take_while(|&&at| key(at) == node)
+            .take_while(|&&at| key(at) == shared)
             .map(|&at| self.statements[at as usize])
             .filter(|statement| seen.insert(*statement))
             .collect();
+        if let Some(numbers) = &self.numbers {
+            // It finds a literal by itself alone.
+            if let Bound::Object = bound {
+                bunch.retain(|(_, _, o)| *o == node);
+            }
+            return numbers.sorted(bunch, bound);
+        }
         let hashes: Vec<Option<i32>> = bunch
             .iter()
             .map(|(s, p, o)| Some(jena_order::triple_hash(self.hash(*s)?, self.hash(*p)?, self.object_hash(*o)?)))
@@ -343,6 +356,11 @@ impl StatementOrder {
     fn every(&self) -> Vec<(u32, u32, OrderObject)> {
         let mut seen: rustc_hash::FxHashSet<u32> = Default::default();
         let subjects: Vec<u32> = self.statements.iter().map(|(s, _, _)| *s).filter(|s| seen.insert(*s)).collect();
+        if let Some(numbers) = &self.numbers {
+            let mut subjects: Vec<OrderObject> = subjects.into_iter().map(OrderObject::Node).collect();
+            subjects.sort_by_key(|s| numbers.of(*s));
+            return subjects.into_iter().flat_map(|s| self.bunch(Bound::Subject, s)).collect();
+        }
         let hashes: Vec<Option<i32>> = subjects.iter().map(|s| self.hash(*s)).collect();
         jena_order::bunch_map_order(&hashes)
             .into_iter()
@@ -610,6 +628,7 @@ impl Queryable {
             name: graph_name(model, 0),
             union_of: Vec::new(),
             by_name: Default::default(),
+            prefixes: Vec::new(),
         })
     }
 
@@ -654,19 +673,36 @@ impl Queryable {
         }
         union_of.sort_by_key(|graph| slot(jena_order::node_hash(&graph.name)));
         let store = crate::Behind::new(store);
-        Ok(Queryable { store, order, name: String::new(), union_of, by_name: Default::default() })
+        Ok(Queryable { store, order, name: String::new(), union_of, by_name: Default::default(), prefixes: Vec::new() })
+    }
+
+    /// Whether the graph is a dataset on disk ([`dataset`]).
+    fn on_disk(&self) -> bool {
+        self.order.numbers.is_some()
+    }
+
+    /// The prefixes a graph that `sparql` makes has: the dataset's, and the query's own.
+    pub(crate) fn prefixes(&self, sparql: &str) -> Vec<(String, String)> {
+        let mut prefixes = self.prefixes.clone();
+        for (name, iri) in query_prefixes(sparql) {
+            match prefixes.iter_mut().find(|(known, _)| *known == name) {
+                Some(known) => known.1 = iri,
+                None => prefixes.push((name, iri)),
+            }
+        }
+        prefixes
     }
 
     /// The names of the graphs a query can name, in the order they are read.
     fn graph_names(&self) -> impl Iterator<Item = &str> {
-        let alone = self.union_of.is_empty().then_some(self.name.as_str());
+        let alone = (self.union_of.is_empty() && !self.on_disk()).then_some(self.name.as_str());
         alone.into_iter().chain(self.union_of.iter().map(|graph| graph.name.as_str()))
     }
 
     /// The store that answers `query`.
     fn store_for(&self, query: &PreparedQuery) -> Result<&Store> {
         use oxigraph::model::{NamedNode, Quad};
-        if !query.names_graphs || !self.union_of.is_empty() {
+        if !query.names_graphs || !self.union_of.is_empty() || self.on_disk() {
             return Ok(&self.store);
         }
         if let Some(store) = self.by_name.get() {
@@ -747,7 +783,7 @@ impl Queryable {
         let mut sorting = None;
         let query = PreparedQuery::parse_as(sparql, |pattern| match sorted::Sorting::read(rewrite(pattern), sparql) {
             Ok((read, solutions)) => {
-                sorting = Some(read);
+                sorting = Some((read, solutions.clone()));
                 solutions
             }
             Err(pattern) => pattern,
@@ -771,7 +807,10 @@ impl Queryable {
             })
         })?;
         Ok(match (answer, sorting) {
-            (Answer::Solutions(solutions), Some(sorting)) => Answer::Solutions(sorting.apply(solutions)),
+            (Answer::Solutions(solutions), Some((sorting, pattern))) => {
+                let found = if sorting.needs_order(&solutions) { order::found(self, sparql, pattern) } else { None };
+                Answer::Solutions(sorting.apply(found.unwrap_or(solutions)))
+            }
             (answer, _) => answer,
         })
     }
@@ -1864,8 +1903,9 @@ pub(crate) struct SolutionModifiers {
     pub groups: bool,
     /// Whether a `HAVING`, or a `VALUES` after the query, may leave groups out.
     pub filters_groups: bool,
-    /// Whether a group puts its solutions together one after another: a
-    /// `GROUP_CONCAT` or a `SAMPLE`.
+    /// Whether the order of a group's solutions shows in what they come to: in a
+    /// `GROUP_CONCAT` or a `SAMPLE`, and in a `MIN` or a `MAX` of values that compare in a
+    /// circle.
     pub accumulates: bool,
     /// Whether the query is a `SELECT DISTINCT`.
     pub distinct: bool,
@@ -1997,7 +2037,7 @@ fn modifiers_of(pattern: &GraphPattern) -> SolutionModifiers {
         out.filters_groups = group.filtered;
         out.accumulates = group.aggregates.iter().any(|(_, a)| {
             use spargebra::algebra::{AggregateExpression as A, AggregateFunction as F};
-            matches!(a, A::FunctionCall { name: F::GroupConcat { .. } | F::Sample, .. })
+            matches!(a, A::FunctionCall { name: F::GroupConcat { .. } | F::Sample | F::Min | F::Max, .. })
         });
     }
     out
@@ -2265,6 +2305,7 @@ SELECT ?entity ?property ?value WHERE {
             name: String::new(),
             union_of: Vec::new(),
             by_name: Default::default(),
+            prefixes: Vec::new(),
         };
         let sparql = "SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s <http://x/p> ?o } \
                       GROUP BY ?s HAVING (?n > 1)";

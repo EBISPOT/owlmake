@@ -15287,10 +15287,10 @@ PREFIX o: <http://other.org/>
 }
 
 /// Asks `document` each query of `queries.txt` in a folder of `tests/fixtures`, after what
-/// `prefixes.sparql` declares, and holds the answers to the ones `answers.out` records: the
+/// `prefixes.sparql` declares, `on_disk` with `--tdb true`, and holds the answers to the ones `answers.out` records: the
 /// header and the rows, in their order or, where the script that records them says so
 /// (`sorted`), in the order of their text.
-fn assert_queries_answered(folder: &str, document: &str, sorted: bool) {
+fn assert_queries_answered(folder: &str, document: &str, on_disk: bool, sorted: bool) {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
     let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
@@ -15301,6 +15301,9 @@ fn assert_queries_answered(folder: &str, document: &str, sorted: bool) {
         std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
         let mut om = bin();
         om.args(["query", "-i"]).arg(fixtures.join(document)).arg("--query").args([&asked, &written]);
+        if on_disk {
+            om.args(["--tdb", "true", "--tdb-directory"]).arg(tmp(&format!("{folder}-{at}.tdb")));
+        }
         let out = om.output().unwrap();
         assert!(out.status.success(), "{query}\n{}", String::from_utf8_lossy(&out.stderr));
         let given = std::fs::read_to_string(&written).unwrap();
@@ -15330,7 +15333,7 @@ fn assert_queries_answered(folder: &str, document: &str, sorted: bool) {
 /// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
 #[test]
 fn query_joins_terms_by_value_only_where_it_looks_one_up() {
-    assert_queries_answered("query-joins", "values.ttl", true);
+    assert_queries_answered("query-joins", "values.ttl", false, true);
 }
 
 /// A part of a query after an `OPTIONAL` is looked up by a variable of it in the rows
@@ -15338,10 +15341,41 @@ fn query_joins_terms_by_value_only_where_it_looks_one_up() {
 /// in different orders. A `REDUCED` drops a row like the one before it and no other, of a
 /// query and of a subquery. A plain subquery after a pattern is looked up as a pattern is,
 /// by a number's value, and one with a `LIMIT` is compared, by the number as it is
-/// written. scripts/gen_query_parts_fixture.sh records the rows.
+/// written. scripts/gen_query_answers_fixture.sh records the rows.
 #[test]
 fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neighbours() {
-    assert_queries_answered("query-parts", "classes.ttl", false);
+    assert_queries_answered("query-parts", "classes.ttl", false, false);
+}
+
+/// Texts of no language, texts in several, and numbers beside texts compare in a circle:
+/// `"b"@de` before `"a"@en`, that before `"a b"`, and that before `"b"@de`. The rows of an
+/// `ORDER BY` over them are sorted from the order the graph finds them in, those a
+/// `DISTINCT` or a `REDUCED` drops dropped before, and a `LIMIT` picks its own out as they
+/// are found. A `MIN` and a `MAX` take them in that order too.
+/// scripts/gen_query_answers_fixture.sh records the rows.
+#[test]
+fn values_that_compare_in_a_circle_are_sorted_from_the_order_they_are_found_in() {
+    assert_queries_answered("query-sorts", "labels.ttl", false, false);
+}
+
+/// `--tdb true` asks the document as it stands, and not the ontology in it: what it uses
+/// and does not declare has no type, and an integer, a decimal, a date and a boolean are
+/// written by their value. The rows are in the order of the numbers its nodes have in the
+/// three indexes of a dataset, a block of patterns is put in order before the filters on
+/// it, and there is no graph to name. A graph a query makes has the document's prefixes.
+/// scripts/gen_query_answers_fixture.sh records the answers.
+#[test]
+fn a_query_on_disk_reads_the_document_in_the_order_of_its_indexes() {
+    assert_queries_answered("query-dataset", "document.owl", true, false);
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-dataset");
+    let made = tmp("dataset-construct.ttl");
+    let mut om = bin();
+    om.args(["query", "--tdb", "true", "-i"]).arg(fixtures.join("document.owl"));
+    om.arg("--tdb-directory").arg(tmp("dataset-construct.tdb"));
+    let out = om.arg("--query").arg(fixtures.join("construct.sparql")).arg(&made).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let want = std::fs::read_to_string(fixtures.join("construct.robot.ttl")).unwrap();
+    assert_eq!(std::fs::read_to_string(&made).unwrap(), want);
 }
 
 /// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the

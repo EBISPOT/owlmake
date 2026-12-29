@@ -1,0 +1,225 @@
+==> 1 <==
+?s	?p	?o
+<http://example.org/dataset>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Ontology>
+<http://example.org/size>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#AnnotationProperty>
+<http://example.org/part>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#ObjectProperty>
+<http://example.org/C7>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/C7>	<http://example.org/size>	12
+<http://example.org/C7>	<http://example.org/size>	-7
+<http://example.org/C7>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C2>
+<http://example.org/C7>	<http://www.w3.org/2000/01/rdf-schema#label>	"seven"@en
+<http://example.org/C7>	<http://example.org/undeclared>	"text"
+<http://example.org/C2>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/C2>	<http://example.org/size>	"2021-05-06T07:08:09+05:30"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	<http://example.org/size>	"2022-05-06T07:08:09"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	<http://example.org/size>	"2021-05-06T07:08:09.5Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C1>
+<http://example.org/C2>	<http://www.w3.org/2000/01/rdf-schema#label>	"two"@en
+<http://example.org/C9>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/C9>	<http://example.org/size>	1.0e1
+<http://example.org/C9>	<http://example.org/size>	"2020-02-30"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C9>	<http://example.org/size>	true
+<http://example.org/C9>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C2>
+<http://example.org/C9>	<http://www.w3.org/2000/01/rdf-schema#label>	"nine"
+<http://example.org/C3>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/C3>	<http://example.org/size>	3
+<http://example.org/C3>	<http://example.org/size>	2.50
+<http://example.org/C3>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C7>
+<http://example.org/C3>	<http://www.w3.org/2000/01/rdf-schema#label>	"three"
+<http://example.org/C3>	<http://www.w3.org/2000/01/rdf-schema#label>	"drei"@de
+<http://example.org/C8>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/C8>	<http://example.org/size>	"8"
+<http://example.org/C8>	<http://example.org/size>	0.5
+<http://example.org/C8>	<http://example.org/size>	-2.5
+<http://example.org/C8>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C9>
+<http://example.org/C4>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/C1>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/C1>	<http://example.org/size>	00000000000000000001
+<http://example.org/C1>	<http://example.org/size>	"2021-01-31-08:00"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	<http://example.org/size>	"2021-12-31"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	<http://www.w3.org/2000/01/rdf-schema#label>	"one"
+==> 2 <==
+?s	?v
+<http://example.org/C9>	1.0e1
+<http://example.org/C9>	"2020-02-30"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	00000000000000000001
+<http://example.org/C8>	"8"
+<http://example.org/C3>	3
+<http://example.org/C7>	12
+<http://example.org/C7>	-7
+<http://example.org/C8>	0.5
+<http://example.org/C8>	-2.5
+<http://example.org/C3>	2.50
+<http://example.org/C1>	"2021-01-31-08:00"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	"2021-12-31"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C2>	"2021-05-06T07:08:09+05:30"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	"2022-05-06T07:08:09"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	"2021-05-06T07:08:09.5Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C9>	true
+==> 3 <==
+?s
+<http://example.org/C7>
+<http://example.org/C2>
+<http://example.org/C9>
+<http://example.org/C3>
+<http://example.org/C8>
+<http://example.org/C4>
+<http://example.org/C1>
+==> 4 <==
+?p	?o
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>
+<http://example.org/size>	12
+<http://example.org/size>	-7
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C2>
+<http://www.w3.org/2000/01/rdf-schema#label>	"seven"@en
+<http://example.org/undeclared>	"text"
+==> 5 <==
+?s	?p
+<http://example.org/C7>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>
+<http://example.org/C9>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>
+==> 6 <==
+==> 7 <==
+?s	?p
+<http://example.org/C3>	<http://example.org/size>
+==> 8 <==
+==> 9 <==
+?s	?o
+<http://example.org/C7>	"text"
+==> 10 <==
+?s	?l
+<http://example.org/C7>	"seven"@en
+<http://example.org/C9>	"nine"
+<http://example.org/C3>	"three"
+<http://example.org/C3>	"drei"@de
+==> 11 <==
+?s	?l	?v
+<http://example.org/C7>	"seven"@en	12
+<http://example.org/C7>	"seven"@en	-7
+<http://example.org/C2>	"two"@en	"2021-05-06T07:08:09+05:30"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	"two"@en	"2022-05-06T07:08:09"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	"two"@en	"2021-05-06T07:08:09.5Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C9>	"nine"	1.0e1
+<http://example.org/C9>	"nine"	"2020-02-30"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C9>	"nine"	true
+<http://example.org/C3>	"three"	3
+<http://example.org/C3>	"three"	2.50
+<http://example.org/C3>	"drei"@de	3
+<http://example.org/C3>	"drei"@de	2.50
+<http://example.org/C8>		"8"
+<http://example.org/C8>		0.5
+<http://example.org/C8>		-2.5
+<http://example.org/C4>		
+<http://example.org/C1>	"one"	00000000000000000001
+<http://example.org/C1>	"one"	"2021-01-31-08:00"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	"one"	"2021-12-31"^^<http://www.w3.org/2001/XMLSchema#date>
+==> 12 <==
+?s	?x
+<http://example.org/C7>	"seven"@en
+<http://example.org/C3>	"three"
+<http://example.org/C3>	"drei"@de
+<http://example.org/C9>	"nine"
+<http://example.org/C2>	"two"@en
+<http://example.org/C1>	"one"
+<http://example.org/C9>	1.0e1
+<http://example.org/C9>	"2020-02-30"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	00000000000000000001
+<http://example.org/C8>	"8"
+<http://example.org/C3>	3
+<http://example.org/C7>	12
+<http://example.org/C7>	-7
+<http://example.org/C8>	0.5
+<http://example.org/C8>	-2.5
+<http://example.org/C3>	2.50
+<http://example.org/C1>	"2021-01-31-08:00"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	"2021-12-31"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C2>	"2021-05-06T07:08:09+05:30"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	"2022-05-06T07:08:09"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	"2021-05-06T07:08:09.5Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C9>	true
+==> 13 <==
+?s	?t
+<http://example.org/C3>	<http://example.org/C7>
+<http://example.org/C3>	<http://example.org/C2>
+<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C7>	<http://example.org/C2>
+<http://example.org/C7>	<http://example.org/C1>
+<http://example.org/C9>	<http://example.org/C2>
+<http://example.org/C9>	<http://example.org/C1>
+<http://example.org/C8>	<http://example.org/C9>
+<http://example.org/C8>	<http://example.org/C2>
+<http://example.org/C8>	<http://example.org/C1>
+<http://example.org/C2>	<http://example.org/C1>
+==> 14 <==
+?s
+<http://example.org/C1>
+<http://example.org/C2>
+<http://example.org/C7>
+<http://example.org/C3>
+<http://example.org/C9>
+<http://example.org/C8>
+==> 15 <==
+?p
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>
+<http://example.org/size>
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>
+<http://www.w3.org/2000/01/rdf-schema#label>
+<http://example.org/undeclared>
+<http://www.w3.org/2002/07/owl#onProperty>
+<http://www.w3.org/2002/07/owl#someValuesFrom>
+<http://www.w3.org/2002/07/owl#equivalentClass>
+<http://www.w3.org/2002/07/owl#intersectionOf>
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#first>
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>
+<http://www.w3.org/2002/07/owl#annotatedSource>
+<http://www.w3.org/2002/07/owl#annotatedProperty>
+<http://www.w3.org/2002/07/owl#annotatedTarget>
+<http://www.w3.org/2000/01/rdf-schema#comment>
+==> 16 <==
+?t
+<http://www.w3.org/2002/07/owl#Ontology>
+<http://www.w3.org/2002/07/owl#AnnotationProperty>
+<http://www.w3.org/2002/07/owl#ObjectProperty>
+==> 17 <==
+?s	?f
+<http://example.org/C7>	<http://example.org/C9>
+==> 18 <==
+?m
+<http://example.org/C8>
+<http://example.org/C1>
+==> 19 <==
+?s	?v
+<http://example.org/C8>	"8"
+<http://example.org/C8>	0.5
+<http://example.org/C8>	-2.5
+<http://example.org/C3>	3
+<http://example.org/C3>	2.50
+<http://example.org/C7>	12
+<http://example.org/C7>	-7
+==> 20 <==
+?t	?all
+<http://example.org/C9>	"http://example.org/C8"
+<http://example.org/C7>	"http://example.org/C3"
+<http://example.org/C1>	"http://example.org/C2"
+<http://example.org/C2>	"http://example.org/C7 http://example.org/C9"
+==> 21 <==
+?s	?v
+<http://example.org/C7>	-7
+<http://example.org/C8>	-2.5
+<http://example.org/C8>	0.5
+<http://example.org/C1>	00000000000000000001
+<http://example.org/C3>	2.50
+<http://example.org/C9>	1.0e1
+<http://example.org/C7>	12
+<http://example.org/C9>	"2020-02-30"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C1>	"2021-01-31-08:00"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C2>	"2021-05-06T07:08:09+05:30"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C2>	"2021-05-06T07:08:09.5Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C1>	"2021-12-31"^^<http://www.w3.org/2001/XMLSchema#date>
+<http://example.org/C2>	"2022-05-06T07:08:09"^^<http://www.w3.org/2001/XMLSchema#dateTime>
+<http://example.org/C3>	3
+<http://example.org/C8>	"8"
+<http://example.org/C9>	true
+==> 22 <==
+==> 23 <==
+?n
+59

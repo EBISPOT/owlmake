@@ -1,0 +1,23 @@
+SELECT ?s ?p ?o { ?s ?p ?o FILTER(isIRI(?s) && !isBlank(?o)) }
+SELECT ?s ?v { ?s :size ?v }
+SELECT ?s { ?s a owl:Class FILTER(isIRI(?s)) }
+SELECT ?p ?o { :C7 ?p ?o FILTER(!isBlank(?o)) }
+SELECT ?s ?p { ?s ?p :C2 }
+SELECT ?s ?p { ?s ?p 1 }
+SELECT ?s ?p { ?s ?p 2.50 }
+SELECT ?t { ?p a ?t . ?s ?p "text" }
+SELECT ?s ?o { ?s :undeclared ?o }
+SELECT ?s ?l { ?s rdfs:label ?l . ?s a owl:Class FILTER(STRLEN(?l) > 3) }
+SELECT ?s ?l ?v { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s :size ?v } FILTER(isIRI(?s)) }
+SELECT ?s ?x { { ?s rdfs:label ?x } UNION { ?s :size ?x } }
+SELECT ?s ?t { ?s rdfs:subClassOf+ ?t FILTER(isIRI(?t)) }
+SELECT ?s { ?s rdfs:subClassOf* :C1 }
+SELECT DISTINCT ?p { ?s ?p ?o }
+SELECT DISTINCT ?t { ?s a ?t } LIMIT 3
+SELECT ?s ?f { ?s rdfs:subClassOf [ owl:onProperty :part ; owl:someValuesFrom ?f ] }
+SELECT ?m { ?s owl:intersectionOf/<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>*/<http://www.w3.org/1999/02/22-rdf-syntax-ns#first> ?m FILTER(isIRI(?m)) }
+SELECT ?s ?v { VALUES ?s { :C8 :C3 :C7 } ?s :size ?v }
+SELECT ?t (GROUP_CONCAT(?s; SEPARATOR=" ") AS ?all) { ?s rdfs:subClassOf ?t FILTER(isIRI(?t)) } GROUP BY ?t
+SELECT ?s ?v { ?s :size ?v } ORDER BY ?v
+SELECT ?s ?g { GRAPH ?g { ?s a owl:Class } }
+SELECT (COUNT(*) AS ?n) { ?s ?p ?o }
