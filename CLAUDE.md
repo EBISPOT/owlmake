@@ -283,8 +283,13 @@ target needs, and only where the target is made.
 One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
 pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first
 kind by what any of them needs. The recipe runs for the first that is, and the others are then
-made, whether or not it wrote them: it runs once however many jobs there are, under `-B` too.
+made, whether or not it wrote them: it runs once however many jobs there are, under `-B` too,
+and for the one that a single job comes to first.
 The plan states the steps once (`made_by`), or for each where they name it (`made_with`).
+
+What a target needs is made in the order its lines name it, an order-only prerequisite among
+the others: with `a: b | c` and `a: d`, `c` is made before `d`. The plan lists it so in `needs`,
+and says in `order_only` which of it is.
 
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a

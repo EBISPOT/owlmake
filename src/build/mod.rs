@@ -152,6 +152,8 @@ pub struct Repo<'a> {
     /// Which of the plan's targets its pattern targets make, worked out when the
     /// first target is looked at ([`Repo::missing_for`]).
     pattern_made: std::sync::OnceLock<crate::plan::stems::PatternMade>,
+    /// The place of each target in the order one job comes to them ([`Repo::comes_to`]).
+    come_to: std::sync::OnceLock<std::collections::HashMap<String, usize>>,
 }
 
 /// The shell the command lines of a run of `plan` run in: the plan's, with what the
@@ -225,6 +227,7 @@ impl<'a> Repo<'a> {
             asked_for: opts.asked_for.clone(),
             output_dir: opts.output_dir.clone(),
             pattern_made: Default::default(),
+            come_to: Default::default(),
         }
     }
 
@@ -300,6 +303,31 @@ impl<'a> Repo<'a> {
         let by_its_steps = planned.filter(|a| a.target == maker || a.made_by.as_deref() == Some(maker));
         with_it.extend(by_its_steps.filter(|a| a.target != target).map(|a| a.target.clone()));
         Ok(with_it)
+    }
+
+    /// The place of `target` in the order in which one job comes to run the recipes of what
+    /// this run asks for: each target after what it needs, and that in the order it is
+    /// listed. `None` for one that nothing asked for needs.
+    fn comes_to(&self, target: &str) -> Option<usize> {
+        let order = self.come_to.get_or_init(|| {
+            let goals = if self.asked_for.is_empty() { &self.plan.default_targets } else { &self.asked_for };
+            let mut order = std::collections::HashMap::new();
+            let mut seen: std::collections::HashSet<&str> = Default::default();
+            // Each target twice: to come to what it needs, and to be made after it.
+            let mut next: Vec<(&str, bool)> = goals.iter().rev().map(|goal| (goal.as_str(), false)).collect();
+            while let Some((name, made)) = next.pop() {
+                if made {
+                    let place = order.len();
+                    order.insert(name.to_string(), place);
+                } else if seen.insert(name) {
+                    next.push((name, true));
+                    let needs = self.target(name).map_or(&[][..], |a| &a.needs);
+                    next.extend(needs.iter().rev().map(|need| (need.as_str(), false)));
+                }
+            }
+            order
+        });
+        order.get(target).copied()
     }
 
     /// The target of the plan that states the steps `a` is made by: itself, or the one the
@@ -3691,6 +3719,23 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
         repo.claims.leave(target);
         return Ok(());
     }
+    // Several jobs may come to two of the targets one run makes at once. The recipe runs for
+    // the one that one job comes to first, as far as that is out of date.
+    if repo.jobs > 1 && !with_it.is_empty() {
+        let place = repo.comes_to(target);
+        let mut before: Vec<(usize, &String)> =
+            with_it.iter().filter_map(|other| Some((repo.comes_to(other)?, other))).collect();
+        before.retain(|(at, _)| place.is_none_or(|place| *at < place));
+        before.sort_unstable();
+        for (_, other) in before {
+            // What came of it is said to whatever needs it, and here only what came of a
+            // recipe that ran.
+            let _ = run_target_recipe_inner(repo, other, &mut Default::default());
+            if let Some(ran) = repo.claims.ran_for_another(target) {
+                return made_with_another(target, ran);
+            }
+        }
+    }
     let mut for_all = None;
     if !with_it.is_empty() {
         match repo.claims.run_for_all(std::iter::once(target.to_string()).chain(with_it).collect()) {
@@ -6385,9 +6430,6 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
         }
         return Ok(dest);
     }
-    if repo.builds() {
-        std::fs::create_dir_all(&mirror_dir)?;
-    }
     // A mirror the run keeps only because that is the group's default is still
     // the product of its own rule: made again when a file the rule is made from
     // is newer than it. EFO's `mirror/mondo.owl` is fetched from the address
@@ -6457,7 +6499,15 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
         dry_run::say_mirror(repo, imp, &dest)?;
         return Ok(dest);
     }
-    repo.making(&mirror, &dest, || make_mirror(repo, imp, &dest, custom, refresh))?;
+    let folder_was_there = mirror_dir.exists();
+    std::fs::create_dir_all(&mirror_dir)?;
+    let made = repo.making(&mirror, &dest, || make_mirror(repo, imp, &dest, custom, refresh));
+    // Where no rule makes the folder of the mirrors, one with nothing in it was made for a
+    // mirror that there is not.
+    if made.is_err() && !folder_was_there && repo.target(mirror_dir_name(repo)).is_none() {
+        let _ = std::fs::remove_dir(&mirror_dir);
+    }
+    made?;
     Ok(dest)
 }
 

@@ -8797,11 +8797,12 @@ fn order_only_of(needs: &[String], normal: &[String]) -> Vec<String> {
 
 /// What the recipe of `rule`, the rule for `target`, reads as its prerequisites.
 fn listed_prereqs(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Needed {
-    Needed::of(&named_prereqs(repo, rule, stem, target, false), target)
+    let [all, normal] = [true, false].map(|order_only| named_prereqs(repo, rule, stem, target, order_only));
+    Needed::among(&all, &normal, target)
 }
 
-/// The prerequisites `rule` names for `target`, as often as it names each: with
-/// the order-only ones after the others where `order_only` asks for them.
+/// The prerequisites `rule` names for `target`, as often as it names each, in the order
+/// they are made: with the order-only ones among them where `order_only` asks for those.
 fn named_prereqs(
     repo: &OdkRepo,
     rule: &super::makefile::Rule,
@@ -8818,10 +8819,10 @@ fn named_prereqs(
     // `$^`/`$<`. Callers that build the graph need both; callers that expand the
     // automatic variables use `rule.prereqs` directly.
     rule
-        .prereqs
-        .iter()
-        .chain(rule.order_only.iter().filter(|_| order_only))
-        .flat_map(|p| {
+        .in_order()
+        .into_iter()
+        .filter(|(_, is_order_only)| order_only || !is_order_only)
+        .flat_map(|(p, _)| {
             // A wildcard that a second expansion gives or the text of a pattern
             // rule's `%` completes is read here, any other with its rule.
             let of_a_pattern = stem.filter(|_| crate::plan::is_pattern(p));

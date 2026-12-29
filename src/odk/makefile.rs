@@ -170,6 +170,10 @@ pub struct Rule {
     /// for `all_robot_plugins`. Splitting them off here also keeps the separator
     /// itself, which is punctuation and never a filename, out of `prereqs`.
     pub order_only: Vec<String>,
+    /// How many of `prereqs` stand before each of `order_only`, where a line names more for
+    /// the target after it: what `a: b | c` and `a: d` name is made in the order `b`, `c`,
+    /// `d`. One this holds no number for stands after them all.
+    pub order_only_after: Vec<usize>,
     /// Raw (unexpanded) recipe lines, the one the rule's own line holds after a
     /// `;` first. A rule that gives none has no recipe; one that gives an empty
     /// line (`target: ;`) has a recipe that does nothing.
@@ -217,6 +221,56 @@ pub struct Stated {
 }
 
 impl Rule {
+    /// What the rule needs, in the order it is made: each name, and whether it is order-only.
+    pub fn in_order(&self) -> Vec<(&String, bool)> {
+        let mut out: Vec<(&String, bool)> = Vec::new();
+        let mut order_only = self.order_only.iter().enumerate().peekable();
+        for (at, name) in self.prereqs.iter().enumerate() {
+            while let Some((_, name)) = order_only.next_if(|(n, _)| self.stands_after(*n) <= at) {
+                out.push((name, true));
+            }
+            out.push((name, false));
+        }
+        out.extend(order_only.map(|(_, name)| (name, true)));
+        out
+    }
+
+    /// How many of `prereqs` stand before the order-only prerequisite at `at`.
+    fn stands_after(&self, at: usize) -> usize {
+        self.order_only_after.get(at).map_or(self.prereqs.len(), |n| *n)
+    }
+
+    /// Need what `needs` names, in that order, of which `order_only` is order-only.
+    pub fn need_in_order(&mut self, needs: &[String], order_only: &[String]) {
+        self.prereqs = needs.iter().filter(|need| !order_only.contains(need)).cloned().collect();
+        self.order_only = order_only.to_vec();
+        let before = |name: &String| {
+            let at = needs.iter().position(|need| need == name).unwrap_or(needs.len());
+            needs[..at].iter().filter(|need| !order_only.contains(need)).count()
+        };
+        self.order_only_after = order_only.iter().map(before).collect();
+        self.say_only_what_stands_before();
+    }
+
+    /// Need what `lead` does and then what `rest` does.
+    fn need_both(&mut self, lead: &Rule, rest: &Rule) {
+        let after = |rule: &Rule, by: usize| -> Vec<usize> {
+            (0..rule.order_only.len()).map(|at| rule.stands_after(at) + by).collect()
+        };
+        self.order_only_after = [after(lead, 0), after(rest, lead.prereqs.len())].concat();
+        self.prereqs = [lead.prereqs.as_slice(), &rest.prereqs].concat();
+        self.order_only = [lead.order_only.as_slice(), &rest.order_only].concat();
+        self.say_only_what_stands_before();
+    }
+
+    /// Hold no number where every order-only prerequisite stands after the others, as in a
+    /// rule of one line.
+    fn say_only_what_stands_before(&mut self) {
+        if self.order_only_after.iter().all(|after| *after == self.prereqs.len()) {
+            self.order_only_after.clear();
+        }
+    }
+
     /// Take `next`, another double-colon rule of the same target, after what this
     /// holds.
     fn and_then(&mut self, next: &Rule) {
@@ -281,23 +335,11 @@ impl Rule {
         self.double_colon && self.prereqs.is_empty() && self.order_only.is_empty() && !self.recipe.is_empty()
     }
 
-    /// This pattern rule for the target `stem` stands for, with what `own`, the
-    /// target's own rule, gives it to need after what the pattern rule does. A
-    /// name both give stands first where the pattern rule gives it, and is order-only
-    /// only where each says so.
-    fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
-        let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
-        let (needed_too, order_only): (Vec<String>, Vec<String>) =
-            self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
-        let mut rule = Rule { order_only, ..self.clone() };
-        let of_own: Vec<String> = own.prereqs.iter().filter(|name| !gives(&needed_too, name)).cloned().collect();
-        rule.prereqs.extend(needed_too);
-        rule.prereqs.extend(of_own);
-        for name in &own.order_only {
-            if !gives(&rule.prereqs, name) && !gives(&rule.order_only, name) {
-                rule.order_only.push(name.clone());
-            }
-        }
+    /// This pattern rule for a target with a rule `own` of its own, which gives it more to
+    /// need after what the pattern rule does.
+    fn with_own(&self, own: &Rule) -> Rule {
+        let mut rule = self.clone();
+        rule.need_both(self, own);
         rule
     }
 }
@@ -2354,14 +2396,11 @@ impl MakeModel {
                         }
                         // A name both give is a prerequisite twice, which
                         // `$+` says and nothing else does ([`Needed`]).
-                        let join = |mut lead: Vec<String>, rest: Vec<String>| {
-                            lead.extend(rest);
-                            lead
-                        };
-                        let (a, b) = (rule.prereqs.clone(), old.prereqs.split_off(0));
-                        old.prereqs = if overrides { join(a, b) } else { join(b, a) };
-                        let (a, b) = (rule.order_only.clone(), old.order_only.split_off(0));
-                        old.order_only = if overrides { join(a, b) } else { join(b, a) };
+                        let before = old.clone();
+                        match overrides {
+                            true => old.need_both(&rule, &before),
+                            false => old.need_both(&before, &rule),
+                        }
                         // The guards follow the RECIPE. When a later rule
                         // overrides the recipe from inside a guarded
                         // block, the recipe the plan will run exists only
@@ -2389,11 +2428,20 @@ impl MakeModel {
                         if rule.stem.is_some() {
                             old.stem = rule.stem.clone();
                         }
-                        for tg in &rule.targets {
-                            if !old.targets.contains(tg) {
-                                old.targets.push(tg.clone());
+                        // The targets of a grouped rule stand in the order it lists
+                        // them, which is the order they are made in.
+                        let named = std::mem::take(&mut old.targets);
+                        let (first, then) = match rule.grouped {
+                            true => (rule.targets.clone(), named),
+                            false => (named, rule.targets.clone()),
+                        };
+                        old.targets = first;
+                        for tg in then {
+                            if !old.targets.contains(&tg) {
+                                old.targets.push(tg);
                             }
                         }
+                        old.grouped |= rule.grouped;
                     }
                 }
             }
@@ -3779,7 +3827,7 @@ impl MakeModel {
                 if (rule.recipe.is_empty() && !self.states(rule)) || self.never_used(by, pattern) {
                     continue;
                 }
-                ways.push(Joined { rule: rule.with_own(own, &stem), stem, by });
+                ways.push(Joined { rule: rule.with_own(own), stem, by });
             }
             if !ways.is_empty() {
                 joined.insert(target.clone(), ways);
@@ -6001,7 +6049,7 @@ impl MakeModel {
 /// itself, which is made from no file of its own name.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Needed {
-    /// Each name once, at the place its rule gives it first.
+    /// Each name once, at the place its rule gives it first, as an order-only one or not.
     pub once: Vec<String>,
     /// The names as the rule gives them, one given twice twice.
     pub every: Vec<String>,
@@ -6010,10 +6058,18 @@ pub(super) struct Needed {
 impl Needed {
     /// The prerequisites `names` of `target`.
     pub fn of(names: &[String], target: &str) -> Needed {
+        Needed::among(names, names, target)
+    }
+
+    /// The prerequisites `names` of `target`, which stand among `all`, the order-only ones
+    /// with them. One that is given as both is a normal one, where it is given first.
+    pub fn among(all: &[String], names: &[String], target: &str) -> Needed {
+        use crate::plan::listing::{prerequisites, same_prerequisite};
         let without_itself = |names: Vec<String>| names.into_iter().filter(|name| name != target).collect();
         // Which of two places names a file first is refused where the
         // prerequisites are the plan's ([`super::planner::expanded_prereqs`]).
-        let once = crate::plan::listing::prerequisites(names, target).unwrap_or_else(|_| names.to_vec());
+        let mut once = prerequisites(all, target).unwrap_or_else(|_| names.to_vec());
+        once.retain(|name| names.iter().any(|normal| same_prerequisite(normal, name)));
         Needed { once: without_itself(once), every: without_itself(names.to_vec()) }
     }
 }
@@ -6116,11 +6172,11 @@ impl Autos {
         autos
     }
     /// Bind what the target needs, those of its prerequisites that are not
-    /// order-only: `$^` has each name once, `$+` every name its rule gives, and `$?` is
-    /// the build's to say ([`HeldKind::Newer`]).
+    /// order-only: `$^` has each name once, `$+` every name its rule gives, `$<` the first of
+    /// those, and `$?` is the build's to say ([`HeldKind::Newer`]).
     fn set_needs(&mut self, needs: &Needed) {
         let once = folders::as_a_recipe_reads(&needs.once.join(" "));
-        self.set("<", &folders::as_a_recipe_reads(needs.once.first().map_or("", String::as_str)));
+        self.set("<", &folders::as_a_recipe_reads(needs.every.first().map_or("", String::as_str)));
         self.set("^", &once);
         self.set("+", &folders::as_a_recipe_reads(&needs.every.join(" ")));
         let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &once) };

@@ -2909,6 +2909,31 @@ fn a_mirror_made_from_files_is_a_file_like_any_other() {
     }
 }
 
+/// A mirror that is not made leaves no folder that a build of its own rules would not: where
+/// what it is made from is not there, where its recipe fails, and where a switch turned off
+/// takes its rule. A rule that makes the folder makes it. The folders are GNU Make 4.3's.
+#[test]
+fn a_mirror_that_is_not_made_leaves_no_folder() {
+    let module = "MIR = true\nIMPORTS = z\nimports/%_import.owl: mirror/%.owl\n\tcat $< > $@\n";
+    let there = [("x.txt", "x"), ("imports/z_terms.txt", "z")];
+    for (name, rules, args, is_left) in [
+        ("folder-no-input", "mirror/z.owl: gone.txt\n\tcat $< > $@\n", &["mirror/z.owl"][..], false),
+        ("folder-recipe-fails", "mirror/z.owl: x.txt\n\tfalse\n", &["imports/z_import.owl"], false),
+        ("folder-of-a-rule", "mirror/z.owl: x.txt | mirror\n\tfalse\nmirror:\n\tmkdir -p $@\n", &["mirror/z.owl"], true),
+        ("folder-no-rule", "ifeq ($(MIR),true)\nmirror/z.owl: x.txt\n\tcat $< > $@\nendif\n", &["MIR=false", "mirror/z.owl"], false),
+    ] {
+        let dir = workdir(name);
+        for (file, text) in there {
+            std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        std::fs::write(dir.join("Makefile"), format!("{module}{rules}")).unwrap();
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        assert!(!out.status.success(), "{name}: the build makes no mirror and says that it did");
+        assert_eq!(dir.join("mirror").exists(), is_left, "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
 /// The test of a recipe's `if` is its shell's to run where an ontology command follows,
 /// so a run gives its variable another value: in a rule of any name, and in the one that
 /// fetches a mirror and that another target needs.
