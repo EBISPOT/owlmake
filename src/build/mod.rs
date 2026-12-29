@@ -387,10 +387,10 @@ impl<'a> Repo<'a> {
     }
 
     /// When `target` was last made: the time of its own file, whatever others its recipe
-    /// makes with it. A target that is a directory was made at the
-    /// directory's own time, which a file added to it or taken out moves and a
-    /// change to a file in it does not. One whose several rules are being run was
-    /// made before any of them was ([`make_by_each_rule`]).
+    /// makes with it. A target that is a directory was made at the directory's own time,
+    /// which a file added to it or taken out moves and a change to a file in it does not. One
+    /// whose several rules are being run was made before any of them was
+    /// ([`make_by_each_rule`]).
     fn made_at(&self, target: &str) -> Option<std::time::SystemTime> {
         match self.claims.before_its_rules(target) {
             Some(made) => made,
@@ -825,8 +825,9 @@ fn kept_by(repo: &Repo, target: &str, a: &ArtefactPlan) -> Option<Pin> {
 /// target makes from one that is not there has no rule either. The mirrors and the
 /// import modules owlmake makes by its own engines are members of their groups, a mirror
 /// or a module the plan states a rule for only where the switch decides that rule or the
-/// run keeps the group by its name (`mirrors_kept`, `imports_kept`). A mirror whose recipe tests the switches itself
-/// has a rule under every value of them ([`crate::plan::ImportPlan::mirror_tests_imports`]).
+/// run keeps the group by its name (`mirrors_kept`, `imports_kept`). A mirror whose recipe
+/// tests the switches itself has a rule under every value of them
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`]).
 /// A `mirror-<id>` that a switch other than `MIR` takes the rule of is phony all the same:
 /// what is made from it is made, of the mirror there is.
 pub fn ruleless(
@@ -2105,9 +2106,9 @@ impl<'r> Release<'r> {
         };
         // The target is as old as it was when its turn came, whatever a prerequisite wrote
         // under its name on the way.
-        let before: Vec<_> = match repo.claims.before_its_rules(&a.target) {
-            Some(made) => vec![made],
-            None => vec![repo.modified(&out)],
+        let before = match repo.claims.before_its_rules(&a.target) {
+            Some(made) => made,
+            None => repo.modified(&out),
         };
         let mut on_the_way = OnTheWay::to(&a.needs);
         each_need(repo, &a.needs, |need| {
@@ -2150,7 +2151,7 @@ impl<'r> Release<'r> {
             && !a.always
             && !repo.plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
-            && before.iter().all(|made| is_up_to_date(repo, *made, &a.needs, &a.order_only))
+            && is_up_to_date(repo, before, &a.needs, &a.order_only)
         {
             status!("make: `{}` is up to date", a.target);
             repo.claims.leave(&a.target);
