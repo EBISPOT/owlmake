@@ -1,0 +1,6 @@
+exit 0
+make -W gone.txt gone.txt
+make -W gone.txt ./gone.txt
+make MIR=false -W mirror/a.owl mirror/a.owl
+make gone.txt && echo made > made.txt
+test ! -e gone.txt && test ! -e made.txt && test ! -e mirror && cp a.ofn out.txt

@@ -1,0 +1,8 @@
+made mirror/a.owl
+made cut.txt
+made imports/a_import.owl
+made x.owl
+# a file the switch covers
+# the switch on
+made cut-too.txt
+made y.owl

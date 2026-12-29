@@ -15,7 +15,7 @@ use crate::plan::stems::Stem;
 use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
 
-use super::makefile::{Autos, MakeModel, Needed};
+use super::makefile::{Autos, Made, MakeModel, Needed};
 use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
@@ -77,6 +77,15 @@ fn state_run_switches(make: &MakeModel, plan: &mut Plan) {
     }
 }
 
+/// State how the conditionals of the configuration tell the values of the release version
+/// and of the day apart, where that is all either decides of the plan's shape
+/// ([`crate::plan::Plan::switch_words`]). `make` has been resolved in every way it is.
+fn state_input_words(make: &MakeModel, plan: &mut Plan) {
+    for name in MakeModel::RELEASE_VERSION_VARS.iter().filter(|name| plan.gating_flags.contains_key(**name)) {
+        plan.switch_words.extend(make.input_words(name).map(|words| (name.to_string(), words)));
+    }
+}
+
 /// Leave out of the parameters the release version and the day where nothing of the plan
 /// reads them: a value the environment gives one is then no value of the build's. So is the
 /// command that reads the file one of them is in (`VERSION := v$(shell cat version.txt)`),
@@ -94,7 +103,7 @@ fn drop_unread_inputs(plan: &mut Plan) -> Result<()> {
         if parameter.is_some() || of_switches.iter().any(Option::is_some) {
             let text = stated(plan)?;
             let is_read = text.contains(reference) || text.contains(&param_ref(name));
-            let decides = |p: &crate::plan::Parameter| p.fixed || !p.cases.is_empty() || plan.gating_flags.contains_key(name);
+            let decides = |p: &crate::plan::Parameter| p.fixed || p.defined || !p.cases.is_empty() || plan.gating_flags.contains_key(name);
             if let Some(parameter) = parameter.filter(|p| is_read || decides(p)) {
                 plan.parameters.insert(name.to_string(), parameter);
             }
@@ -143,9 +152,14 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut knowing: Option<OdkRepo> = None;
     loop {
         let repo = knowing.as_ref().unwrap_or(repo);
+        let mut prevent = std::collections::BTreeSet::new();
         let plan = build_as_resolved(repo, only).and_then(|mut plan| {
             record_parameter_cases(repo, only, &mut plan)?;
-            record_recipe_assignments(repo, only, &mut plan)?;
+            // A file that states every rule states the values its recipes give as well.
+            if !repo.own_build() {
+                prevent = record_recipe_assignments(repo, only, &mut plan)?;
+            }
+            state_input_words(&repo.make, &mut plan);
             drop_unread_inputs(&mut plan)?;
             state_run_switches(&repo.make, &mut plan);
             Ok(plan)
@@ -156,12 +170,22 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             let is_held = |name: &&&String| plan.parameters.get(**name).is_some_and(|parameter| parameter.fixed);
             let switches: std::collections::BTreeSet<String> =
                 repo.make.may_be_switches_of_the_run().iter().filter(is_held).map(|name| name.to_string()).collect();
-            if switches.is_empty() {
+            if !switches.is_empty() {
+                let switches = switches.union(repo.make.switches_of_the_run()).cloned().collect();
+                let with_switches = repo.with_switches_of_the_run(&switches).map(|repo| build_from_the_rules(&repo, only));
+                if let Some(Ok(plan)) = with_switches {
+                    return Ok(plan);
+                }
+            }
+            if prevent.is_empty() {
                 return Ok(plan);
             }
-            let switches = switches.union(repo.make.switches_of_the_run()).cloned().collect();
-            let with_switches = repo.with_switches_of_the_run(&switches).map(|repo| build_from_the_rules(&repo, only));
-            return Ok(with_switches.and_then(Result::ok).unwrap_or(plan));
+            // A make the build starts comes before a value only a run's command line gives:
+            // the variables that keep the plan from stating one hold what the configuration
+            // makes them, where that has the plan state it.
+            let holding = repo.holding_to_the_configuration(&prevent).and_then(|repo| build_from_the_rules(&repo, only).ok());
+            let states_more = |other: &Plan| other.recipe_assignments.len() > plan.recipe_assignments.len();
+            return Ok(holding.filter(states_more).unwrap_or(plan));
         }
         let again = repo.handing_over(handed);
         knowing = Some(again.ok_or_else(|| anyhow::anyhow!("internal: a configuration that was read could not be read again"))?);
@@ -274,9 +298,11 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             .iter()
             .map(|name| {
                 let texts = &tested[*name];
-                let default = match make.computed(name) {
-                    true => Case::Unnamed,
-                    false => texts.case(&make.default_of(name)),
+                let default = match (make.assumed_case(name), make.computed(name)) {
+                    // One the build does not stop under, where it does under its default.
+                    (Some(case), _) => case,
+                    (None, true) => Case::Unnamed,
+                    (None, false) => texts.case(&make.default_of(name)),
                 };
                 let told = texts.cases();
                 let replaced = told.iter().filter_map(|case| match case {
@@ -284,7 +310,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                     _ => None,
                 });
                 let replaced: Vec<Case> = replaced.chain([Case::Replaced(None)]).collect();
-                let others = told.into_iter().chain([Case::Other]).filter(|c| *c != default);
+                let unnamed = make.computed(name).then_some(Case::Unnamed);
+                let others = told.into_iter().chain([Case::Other]).chain(unnamed).filter(|c| *c != default);
                 let replaced = replaced.into_iter().filter(|_| make.replaced_by_command_line(name));
                 std::iter::once(default.clone()).chain(others).chain(replaced).collect()
             })
@@ -313,6 +340,9 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             .collect();
         wanted.extend(with_one_named);
         let mut readings: Vec<Reading> = Vec::new();
+        // The choices under which a line of the configuration stops the build, each with
+        // what it stops it with.
+        let mut stopping: Vec<(Vec<usize>, String)> = Vec::new();
         let told_apart = loop {
             if readings.len() + wanted.len() > MOST_READINGS {
                 hold(&named);
@@ -324,9 +354,13 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 } else {
                     let assumed: Vec<(String, Case)> =
                         choice.iter().enumerate().map(|(p, case)| (names[p].clone(), cases[p][*case].clone())).collect();
-                    let planned = repo
-                        .assuming(&assumed)
-                        .and_then(|alt| build_as_resolved(&alt, only).ok().map(|plan| (plan, assigned_by(&alt.make))));
+                    let alt = repo.assuming(&assumed);
+                    if let Some(text) = alt.as_ref().and_then(|alt| alt.make.stops()) {
+                        stopping.push((choice, text));
+                        continue;
+                    }
+                    let planned =
+                        alt.and_then(|alt| build_as_resolved(&alt, only).ok().map(|plan| (plan, assigned_by(&alt.make))));
                     let Some((planned, assigns)) = planned else {
                         (0..names.len()).filter(|p| choice[*p] != 0).for_each(|p| make.fix_parameter(names[p]));
                         continue 'cases;
@@ -351,7 +385,10 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                     hold(&named);
                     continue 'cases;
                 };
-                let new = |choice: &Vec<usize>| readings.iter().all(|r| r.choice != *choice) && !wanted.contains(choice);
+                let known = |choice: &Vec<usize>| {
+                    readings.iter().any(|r| r.choice == *choice) || stopping.iter().any(|(stops, _)| stops == choice)
+                };
+                let new = |choice: &Vec<usize>| !known(choice) && !wanted.contains(choice);
                 let choices: Vec<Vec<usize>> = choices.into_iter().filter(new).collect();
                 wanted.extend(choices);
             }
@@ -426,6 +463,27 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             held.iter().for_each(|p| make.fix_parameter(names[*p]));
             continue;
         }
+        // Which runs stop, by the parameters that decide it.
+        let stops_with = |choice: &[usize]| stopping.iter().find(|(stops, _)| stops == choice).map(|(_, text)| text);
+        let decides = |p: &usize| {
+            stopping.iter().any(|(choice, text)| {
+                (0..cases[*p].len()).filter(|case| *case != choice[*p]).any(|case| {
+                    let mut other = choice.clone();
+                    other[*p] = case;
+                    stops_with(&other) != Some(text)
+                })
+            })
+        };
+        let stop_depends: Vec<usize> = compared.iter().copied().filter(decides).collect();
+        let mut stops: Vec<crate::plan::StopCase> = Vec::new();
+        for (choice, text) in &stopping {
+            let of = stop_depends.iter().map(|p| (names[*p].clone(), cases[*p][choice[*p]].clone())).collect();
+            let stop = crate::plan::StopCase { of: BranchOf::Parameters(of), text: text.clone() };
+            if !stops.contains(&stop) {
+                stops.push(stop);
+            }
+        }
+        stops_whatever_the_switches(repo, plan, &stops)?;
         let mut deciding: std::collections::BTreeSet<String> =
             goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
         deciding.extend(exports.iter().flat_map(|e| e.of.cases().into_iter().flatten().map(|(name, _)| name.clone())));
@@ -433,6 +491,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         plan.exported_cases.extend(exports);
         plan.default_target_cases.retain(|g| g.switches().is_some());
         plan.default_target_cases.extend(goals);
+        deciding.extend(stop_depends.iter().map(|p| names[*p].clone()));
+        plan.stops = stops;
         for (target, of_target) in branches {
             for b in &of_target {
                 deciding.extend(b.cases().into_iter().flatten().map(|(name, _)| name.clone()));
@@ -496,10 +556,54 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 parameter.stripped_cases = tested[&name].stripped.clone();
             }
         }
-        return Ok(());
+        return refuse_what_is_not_stopped(repo, plan);
     }
     plan.parameters = make.parameters();
     plan.assigned = make.assigned();
+    refuse_what_is_not_stopped(repo, plan)
+}
+
+/// Refuse the plan where the configuration stops the build of a run that says nothing of its
+/// parameters and `plan` does not say so: part of it is decided by one of those that the
+/// line which stops it asks about, in a way no case of it records.
+fn refuse_what_is_not_stopped(repo: &OdkRepo, plan: &Plan) -> Result<()> {
+    let is_stated = |name: &String| {
+        plan.stops.iter().any(|stop| stop.of.cases().is_some_and(|cases| cases.iter().any(|(of, _)| of == name)))
+    };
+    if let Some((name, _)) = repo.assumed.iter().find(|(name, _)| !is_stated(name)) {
+        anyhow::bail!(
+            "the build configuration stops a build by the value of `{name}` (`$(error …)`), and another part of the \
+             plan is decided under that value in a way no plan states"
+        );
+    }
+    Ok(())
+}
+
+/// Refuse the plan where a run stops under one value of a switch, by `stops`, and goes on
+/// under the other, or stops there where `plan` has it go on: a plan states the runs that
+/// stop by their parameters alone.
+fn stops_whatever_the_switches(repo: &OdkRepo, plan: &Plan, stops: &[crate::plan::StopCase]) -> Result<()> {
+    if stops.is_empty() {
+        return Ok(());
+    }
+    let going_on = (&repo.assumed[..], None);
+    let stopping = stops.iter().filter_map(|stop| Some((stop.of.cases()?, Some(&stop.text))));
+    // One that nothing else of the build depends on is no switch of the plan.
+    let mut switches = plan.switches();
+    switches.extend(repo.make.switch_vars.iter().map(String::as_str));
+    for (cases, text) in std::iter::once(going_on).chain(stopping) {
+        for flag in &switches {
+            let value = [(flag.to_string(), repo.make.other_value(flag))].into();
+            let other = repo.assuming(cases).and_then(|repo| repo.under(&value));
+            if other.is_some_and(|other| other.make.stops().as_ref() != text) {
+                anyhow::bail!(
+                    "the build configuration stops a build by the value of the switch `{flag}` beside that of `{}` \
+                     (`$(error …)`): a plan states the runs that stop by their parameters alone",
+                    cases.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join("`, `")
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -635,7 +739,8 @@ type Values = std::collections::BTreeMap<String, String>;
 /// give variables the configuration assigns, when a recipe starts a make
 /// (`$(MAKE) check TSV=data.tsv`), and variables it reads and leaves to its
 /// caller where part of the plan's shape is decided by the value
-/// ([`crate::plan::Parameter::fixed`]). A value a recipe gives any other
+/// ([`crate::plan::Parameter::fixed`]), one that a conditional tests among them. A
+/// value a recipe gives any other
 /// parameter is a run's like any, and the steps that read it are handed it.
 ///
 /// That make reads the configuration with those values in place of what it
@@ -664,11 +769,24 @@ type Values = std::collections::BTreeMap<String, String>;
 /// or a parameter, a configuration that cannot be planned under the set, or
 /// more sets than [`MOST_RECIPE_ASSIGNMENTS`]. A run that gives such a set is
 /// refused by name, as it is for any value the configuration does not give.
-fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
+///
+/// Returned are the variables only recipes read that alone kept a set from being stated: what
+/// each comes to under the set is no default a plan states.
+fn record_recipe_assignments(
+    repo: &OdkRepo,
+    only: &[String],
+    plan: &mut Plan,
+) -> Result<std::collections::BTreeSet<String>> {
     use crate::plan::{Branch, BranchOf, GoalCase};
     let mut assigned = plan.assigned.clone();
     for (name, parameter) in plan.parameters.iter().filter(|(_, p)| p.fixed) {
         assigned.entry(name.clone()).or_insert_with(|| Some(parameter.default.clone()));
+    }
+    // One a conditional tests has the value the plan was resolved under. Where the
+    // repository's file states that value, its conditionals are resolved, and the file says
+    // what another value builds.
+    for (name, value) in plan.tested_as_no_switch().filter(|(name, _)| !repo.states_what_is_tested(name)) {
+        assigned.entry(name.to_string()).or_insert_with(|| Some(value.to_string()));
     }
     let catalog = plan.catalog_file.clone();
     let parameters = plan.parameters.clone();
@@ -690,12 +808,12 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     let started = |args: &[String], under: &Values| -> (Values, Vec<String>) {
         let mut values = under.clone();
         for (name, value) in args.iter().filter_map(|a| command_line_assignment(a)) {
-            if !assigned.contains_key(name) || told_by_name(name) {
+            if !assigned.contains_key(&name) || told_by_name(&name) {
                 continue;
             }
-            match own(name, value) {
-                true => values.remove(name),
-                false => values.insert(name.to_string(), value.trim().to_string()),
+            match own(&name, &value) {
+                true => values.remove(&name),
+                false => values.insert(name, value.trim().to_string()),
             };
         }
         (values, make_goals(args))
@@ -716,6 +834,9 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     let mut branches: Vec<(String, Branch)> = Vec::new();
     let mut goals: Vec<GoalCase> = Vec::new();
     let mut exports: Vec<crate::plan::ExportCase> = Vec::new();
+    let mut defaults: Vec<(String, crate::plan::DefaultGiven)> = Vec::new();
+    let mut replaced = std::collections::BTreeSet::new();
+    let mut prevent = std::collections::BTreeSet::new();
     let mut at = 0;
     while at < queue.len() {
         let (values, named) = queue[at].clone();
@@ -731,14 +852,17 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
                     false => None,
                 };
                 let of = BranchOf::Assigned(values.clone());
+                let mut of_the_set = OfTheSet::default();
                 let differ = match &alt_plan {
-                    Some(alt_plan) => recipe_assignment_branches(plan, alt_plan, &of)?,
+                    Some(alt_plan) => recipe_assignment_branches(plan, alt_plan, &of, &mut of_the_set)?,
                     None => None,
                 };
+                prevent.extend(of_the_set.not_stated);
                 let (Some(alt_plan), Some((differ, goal, exported))) = (alt_plan, differ) else {
                     unplanned.push(values);
                     continue;
                 };
+                defaults.extend(of_the_set.defaults);
                 branches.extend(differ);
                 goals.extend(goal);
                 exports.extend(exported);
@@ -763,13 +887,45 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
             }
         }
     }
+    // A make that is given such a set reads its environment for a variable the configuration
+    // assigns otherwise and not under the set. There it has the value it has here, where the
+    // environment of the run has the variable.
+    for (name, default) in defaults.iter().filter(|(_, default)| !default.command_line_only) {
+        if !plan.parameters[name].command_line_only || (plan.exported.contains_key(name) && !replaced.contains(name)) {
+            continue;
+        }
+        let value = crate::plan::param_ref(name);
+        let exported = crate::plan::Exported::Made { value, commands: Vec::new(), overrides: false, replaces: true };
+        plan.exported.insert(name.clone(), exported);
+        replaced.insert(name.clone());
+        let of = BranchOf::Assigned(default.assigned.clone());
+        match exports.iter_mut().find(|case| case.of == of) {
+            Some(case) => drop(case.exported.insert(name.clone(), None)),
+            None => exports.push(crate::plan::ExportCase { of, exported: [(name.clone(), None)].into(), shell: None }),
+        }
+    }
     add_branches(plan, branches);
     plan.default_target_cases.extend(goals);
     plan.exported_cases.extend(exports);
+    defaults.sort_by(|(_, a), (_, b)| a.assigned.cmp(&b.assigned));
+    for (name, default) in defaults {
+        plan.parameters.entry(name).or_default().defaults_given.push(default);
+    }
     let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
     declared.sort();
     plan.recipe_assignments = declared;
-    Ok(())
+    prevent.retain(|name: &String| repo.make.recipe_only().contains(name));
+    Ok(prevent)
+}
+
+/// What the parameters of a plan are under one set of values a recipe gives, where that is
+/// not what they are otherwise ([`recipe_assignment_branches`]).
+#[derive(Default)]
+struct OfTheSet {
+    /// The defaults that differ, each by the name of its parameter.
+    defaults: Vec<(String, crate::plan::DefaultGiven)>,
+    /// The parameters that differ in what no plan states of one.
+    not_stated: Vec<String>,
 }
 
 /// Give each target named in `branches` its branch there. One `plan` has no target of the
@@ -805,11 +961,15 @@ fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> 
 /// targets differs, or a target that differs also differs by a switch or a
 /// parameter, so that one branch cannot say how it is built. A switch the set gives a value
 /// has that one, and what the plan says of its other half is no part of the build.
+///
+/// A parameter may have another default there, which `of_the_set` is given: the
+/// configuration gives it its value by one of the variables of the set.
 #[allow(clippy::type_complexity)]
 fn recipe_assignment_branches(
     plan: &Plan,
     alt: &Plan,
     of: &crate::plan::BranchOf,
+    of_the_set: &mut OfTheSet,
 ) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     let given = |flag: &str| of.assigned().and_then(|given| given.get(flag));
@@ -829,9 +989,7 @@ fn recipe_assignment_branches(
             for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported"] {
                 fields.remove(key);
             }
-            let mut parameters = plan.parameters.clone();
-            parameters.retain(|name, _| given(name).is_none());
-            fields.insert("parameters".to_string(), serde_json::to_value(parameters)?);
+            fields.remove("parameters");
             // How the switches of the set are told apart, and what their groups cover, is
             // for the runs that give them another value.
             for key in ["gating_flags", "switch_words"] {
@@ -852,6 +1010,26 @@ fn recipe_assignment_branches(
         Ok(value)
     };
     if rest(plan)? != rest(alt)? {
+        return Ok(None);
+    }
+    // A value of the set may be made of the version or of files, which are the run's.
+    let is_text = |value: &String| crate::plan::listing::marks(value).is_empty() && !value.contains('{');
+    let values = of.assigned().filter(|values| values.values().all(is_text));
+    let mut names: Vec<&String> = plan.parameters.keys().chain(alt.parameters.keys()).filter(|name| given(name).is_none()).collect();
+    names.sort();
+    names.dedup();
+    for name in names {
+        let default = match (plan.parameters.get(name), alt.parameters.get(name)) {
+            (Some(here), Some(there)) => here.default_given(there, values.unwrap_or(&Values::new())),
+            _ => Err(()),
+        };
+        match default {
+            Ok(None) => {}
+            Ok(Some(default)) if values.is_some() => of_the_set.defaults.push((name.clone(), default)),
+            _ => of_the_set.not_stated.push(name.clone()),
+        }
+    }
+    if !of_the_set.not_stated.is_empty() {
         return Ok(None);
     }
     // A target as a plan file writes it, without the branches of sets like
@@ -961,7 +1139,7 @@ fn makes_of<'a>(steps: &'a [Step], mut capture: Option<&'a [Capture]>, out: &mut
                 if !elsewhere {
                     let given = |arg: &String| -> Option<String> {
                         let (name, value) = command_line_assignment(arg)?;
-                        Some(format!("{name}={}", listed_value(value, capture)?))
+                        Some(format!("{name}={}", listed_value(&value, capture)?))
                     };
                     out.push(args.iter().map(|arg| given(arg).unwrap_or_else(|| arg.clone())).collect());
                 }
@@ -1017,11 +1195,11 @@ fn make_goals(args: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The variable and value a word of a make's command line assigns, when it is
-/// an assignment: `NAME=value`.
-fn command_line_assignment(word: &str) -> Option<(&str, &str)> {
-    let (name, value) = word.split_once('=')?;
-    crate::plan::is_parameter_name(name).then_some((name, value))
+/// The variable and value a word of a make's command line assigns, when it is an assignment
+/// that says the whole value itself: `NAME=value` and `NAME:=value`.
+fn command_line_assignment(word: &str) -> Option<(String, String)> {
+    let crate::plan::Assignment { name, operator, text } = crate::plan::Assignment::read(word)?;
+    (matches!(operator, "=" | ":=") && crate::plan::is_parameter_name(&name)).then_some((name, text))
 }
 
 /// Whether `value`, as a plan holds it, is written out in full where the plan
@@ -1039,6 +1217,14 @@ fn written_out(value: &str) -> bool {
         && !text.contains(['$', '`', '\\', '\'', '"', '\n'])
 }
 
+/// The variables a plan is made by the value of, whatever the rules read: the lists of
+/// what is released, the folders and the names of the standard build.
+const READ_FOR_THE_PLAN: [&str; 18] = [
+    "ANNOTATE_ONTOLOGY_VERSION", "ASSETS", "CATALOG", "IMPORT_FILES", "IMPORT_OWL_FILES", "IMPORT_ROOTS", "MAIN_FILES",
+    "MIRRORDIR", "OBOBASE", "ODK_VERSION_MAKEFILE", "ONT", "ONTBASE", "PATTERNDIR", "REASONER", "REPORT_FILES_RELEASE",
+    "SRC", "SUBSET_FILES", "TMPDIR",
+];
+
 /// The variables `make` assigns that only its recipes read and that a run's
 /// command line may give another value: the plan refers to the run's value
 /// where each stands, and the variable is a parameter of the build
@@ -1052,8 +1238,10 @@ fn written_out(value: &str) -> bool {
 /// One every reading of which is in text the plan can hand a run's value
 /// to: the test of an `if`, or a line that runs no ontology tool — a command
 /// line a shell reads, or one a shell runs as owlmake's own step would
-/// ([`as_its_shell_runs_it`]). A reading the plan states instead leaves the
-/// variable one the plan is written under: in a line that runs owlmake's
+/// ([`as_its_shell_runs_it`]) — or is the one word an option of an ontology
+/// command run by its own command line takes to say how it does its work
+/// (`report --fail-on $(LEVEL)`). A reading the plan states instead leaves the
+/// variable one the plan is written under: anywhere else in a line that runs owlmake's
 /// ontology command or its `owltools`, whose options owlmake reads itself;
 /// in a step owlmake runs in a way of its own; as the program a step runs,
 /// which the plan requires by its path; or taken up while the line is read,
@@ -1112,11 +1300,22 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             }
         }
     }
-    let named = make.named_by_recipes_alone();
-    if named.is_empty() {
+    let (mut named, mut made) = make.read_by_recipes_alone();
+    made.retain(|name| !READ_FOR_THE_PLAN.contains(&name.as_str()) && !EXEC_VARS.contains(&name.as_str()));
+    if named.is_empty() && made.is_empty() {
         return None;
     }
-    make.mark_recipe_only(&named.keys().cloned().collect(), &|name| format!("{MARK}{name}{MARK}"));
+    let mark = |name: &str| format!("{MARK}{name}{MARK}");
+    make.mark_recipe_only(&named.keys().cloned().collect(), &mark);
+    let made = make.mark_made(made, &mark);
+    if named.is_empty() && made.is_empty() {
+        return None;
+    }
+    // Each with its value in the configuration, those another is made of first.
+    for Made { name, value, .. } in &made {
+        let value = named.iter().fold(value.clone(), |text, (of, value)| text.replace(&mark(of), value));
+        named.insert(name.clone(), value);
+    }
     // The ontology command is one the plan states.
     let robot_prefix = ontology_command(make);
     let make = &*make;
@@ -1142,6 +1341,20 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             if !words.contains(MARK) {
                 continue;
             }
+            // Where one says how an ontology command does its work, its word is the option's.
+            // The others have their values as that is asked, which may be options.
+            let is_a_setting = |name: &&String| {
+                if !words.contains(&mark(name)) || !super::makefile::is_one_word_of_a_command(&named[*name]) {
+                    return false;
+                }
+                let others = named.iter().filter(|(other, _)| other != name);
+                let alone = others.fold(words.clone(), |text, (other, value)| text.replace(&mark(other), value));
+                let steps = robot::parse_recipe_line(&alone, &robot_prefix);
+                robot::settings_that_are(&steps, &mark(name)) == alone.matches(&mark(name)).count()
+            };
+            let settings: Vec<&String> = named.keys().filter(is_a_setting).collect();
+            handed.extend(settings.iter().map(|name| name.to_string()));
+            let words = settings.iter().fold(words.clone(), |text, name| text.replace(&mark(name), &named[*name]));
             let mut unplaced: BTreeMap<&str, usize> = BTreeMap::new();
             marked(&words).for_each(|name| *unplaced.entry(name).or_default() += 1);
             // The text with the configuration's values in it.
@@ -1204,6 +1417,17 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     }
     // So was one a function, or a name made of the value, took up.
     stated.extend(make.parameters().into_iter().filter(|(_, p)| p.fixed).map(|(name, _)| name));
+    // Where one made of others stands, so do they.
+    for Made { name, of, .. } in &made {
+        let of: Vec<String> = of.iter().filter(|name| named.contains_key(*name)).cloned().collect();
+        for found in [&mut tested, &mut handed, &mut stated] {
+            if found.contains(name) {
+                found.extend(of.iter().cloned());
+            }
+        }
+    }
+    // The branch of a test that one of those decides refers to the ones it is made of.
+    tested.retain(|name| !stated.contains(name) || made.iter().all(|made| made.name != *name));
     Some(tested.into_iter().chain(handed.difference(&stated).cloned()).collect())
 }
 
@@ -1453,6 +1677,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
+                mirror_tests_imports: mirror_tests_imports(repo, &p.id),
+                by_its_rule: false,
             });
         }
     }
@@ -1889,6 +2115,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         shell,
         switch_variables,
         default_targets,
+        stops: Vec::new(),
         default_target_cases,
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
@@ -3942,15 +4169,16 @@ fn refresh_groups(
     // Grouped under MIR only when the rule actually tests MIR (in an `ifeq`
     // frame or in the recipe itself); otherwise the imports sweep below picks it
     // up as a target built from the mirrors.
-    let tests_mir = |name: &str| -> Option<bool> {
-        if guarded_there.iter().any(|(flag, target)| flag == "MIR" && target == name) {
+    let tests = |switch: &str, name: &str| -> Option<bool> {
+        if guarded_there.iter().any(|(flag, target)| flag == switch && target == name) {
             return Some(true);
         }
         make.rule_for(name).map(|(r, _)| {
-            r.guards.iter().any(|g| g == "MIR")
-                || r.recipe.iter().any(|l| l.contains("$(MIR)"))
+            r.guards.iter().any(|g| g == switch)
+                || r.recipe.iter().any(|l| l.contains(&format!("$({switch})")))
         })
     };
+    let tests_mir = |name: &str| tests("MIR", name);
     let merged_mirror = format!("{mirrordir}/merged.owl");
     if tests_mir(&merged_mirror) == Some(true) {
         mirrors.push(merged_mirror);
@@ -4012,6 +4240,16 @@ fn refresh_groups(
     // `IMP=false` takes away the rules a conditional of the switch holds, and
     // [`join_switch_groups`] adds those. OBA's `tmp/mirror-all.owl: mirror/merged.owl …`
     // is made under `IMP=false MIR=false` as well, from the mirrors that are there.
+    //
+    // Nor is a module one where the configuration reads `IMP` and the module's rule stands
+    // whatever it is: neither an `ifeq` around the rule nor a test in its recipe asks. The
+    // mirrors whose recipes test `IMP` beside `MIR` are the switch's too. `--rebuild
+    // imports` and `--keep imports` reach every module all the same.
+    if make.reads_variable("IMP") {
+        import_targets.retain(|target| tests("IMP", target) != Some(false));
+        let mirrors = imports.iter().filter(|i| i.mirror_tests_imports).map(|i| format!("{mirrordir}/{}.owl", i.id));
+        import_targets.extend(mirrors);
+    }
 
     // Whether an ORDINARY build re-fetches the mirrors — a different question
     // from whether owlmake CAN, which is what membership above answers.
@@ -4080,6 +4318,15 @@ fn refresh_groups(
         Freshness::Keep
     };
 
+    // The variable that switches a group, where the configuration tests it: in a
+    // conditional, or in the recipe of what owlmake makes with an engine of its own.
+    // EFO's names neither `IMP` nor `MIR`, so its modules and its mirror are made as
+    // any file is whatever a run gives the two; `--rebuild imports` still names the
+    // modules.
+    let switched_by = |flag: &str| {
+        let tested = make.switch_vars.contains(flag) || engine_switches.contains_key(flag);
+        if tested { flag.to_string() } else { String::new() }
+    };
     let mut groups: Vec<RefreshGroup> = [
         ("mirrors", "MIR", mirrors, mirrors_default),
         ("imports", "IMP", import_targets, imports_default),
@@ -4088,7 +4335,7 @@ fn refresh_groups(
     .filter(|(_, _, t, _)| !t.is_empty())
     .map(|(name, flag, targets, default)| RefreshGroup {
         name: name.to_string(),
-        flag: flag.to_string(),
+        flag: switched_by(flag),
         targets,
         default,
     })
@@ -6425,6 +6672,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         recipe_assignments: Vec::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
         default_target_cases: Vec::new(),
+        stops: Vec::new(),
         phony: Vec::new(),
         // A spec repo states its targets outright; none is reached only through a
         // pattern, so none is a stage file the build throws away.
@@ -6635,6 +6883,14 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
+/// Whether a recipe of the mirror of `id` tests the switch of the imports — see
+/// `ImportPlan::mirror_tests_imports`.
+fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
+    let of_the_mirror = [format!("{}/{id}.owl", mirror_dir(&repo.make)), format!("mirror-{id}")];
+    let rules = of_the_mirror.iter().filter_map(|name| repo.make.rule_for(name));
+    rules.into_iter().any(|(rule, _)| rule.recipe.iter().any(|line| line.contains("$(IMP)")))
+}
+
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
 /// it writes any, under another name.
 fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
@@ -6821,6 +7077,8 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
+        mirror_tests_imports: mirror_tests_imports(repo, id),
+        by_its_rule: false,
     }
 }
 
@@ -7965,7 +8223,8 @@ mod recipe_only_tests {
     /// A variable only recipes read is a parameter of the build where a
     /// recipe's `if` tests it, or where every reading of it can be handed a
     /// run's value: the test of an `if`, a command line a shell reads, a file
-    /// a step removes or writes a message to. A reading in an ontology
+    /// a step removes or writes a message to, the one word of an option that says how
+    /// an ontology command does its work. Any other reading in an ontology
     /// command, in a copy, as the program a step runs, or under a function
     /// leaves it a variable the plan is written under.
     #[test]
@@ -7991,8 +8250,27 @@ mod recipe_only_tests {
         );
         assert_eq!(
             told("QUICK = false\nUNLESS_QUICK = [ $(QUICK) = false ]\nout.txt:\n\tif $(UNLESS_QUICK); then touch $@; fi\n"),
-            named(&["QUICK"])
+            named(&["QUICK", "UNLESS_QUICK"])
         );
+        // One made of others is a parameter, and so is each it is made of that no other
+        // reading states.
+        assert_eq!(told("A = a\nB = b\nX = $(A) $(B)\nout.txt: $(B)\n\techo $(X) > $@\n"), named(&["A", "X"]));
+        assert_eq!(told("A = a\nX = $(A) x\nY = $(X) y\nout.txt:\n\techo $(Y) > $@\n"), named(&["A", "X", "Y"]));
+        assert_eq!(told("A = a\nX = $(A) x\nout.txt:\n\techo $(words $(X)) > $@\n"), named(&[]));
+        assert_eq!(told("A = a\nX = $(words $(A)) x\nout.txt:\n\techo $(X) > $@\n"), named(&["X"]));
+        // Not one that is something else for each target or each run, or that a line calls.
+        assert_eq!(told("A = a\nX = $@ $(A)\nout.txt:\n\techo $(X) > $@\n"), named(&["A"]));
+        assert_eq!(told("A = a\nX = $(shell date) $(A)\nout.txt:\n\techo $(X) > $@\n"), named(&["A"]));
+        assert_eq!(told("A = a\nX = $(1) $(A)\nout.txt:\n\techo $(call X,b) > $@\n"), named(&["A"]));
+        assert_eq!(told("IMP = true\nA = a\nX = $(IMP) $(A)\nifeq ($(IMP),true)\nendif\nout.txt:\n\techo $(X) > $@\n"), named(&["A"]));
+        // An option of an ontology command that says how it does its work takes one word.
+        let report = |line: &str| told(&format!("ROBOT = robot\nON = none\nLABEL = -l true\nout.tsv: in.owl\n\t{line}\n"));
+        assert_eq!(report("$(ROBOT) report -i $< $(LABEL) --fail-on $(ON) -o $@"), named(&["ON"]));
+        assert_eq!(report("if [ -f $< ]; then robot report -i $< -F $(ON) -o $@; fi"), named(&["ON"]));
+        assert_eq!(report("robot report -i $< --fail-on $(ON) -o $(ON)"), named(&[]));
+        assert_eq!(report("robot report -i $(ON) -o $@"), named(&[]));
+        assert_eq!(report("robot report -i $< --profile $(ON) -o $@"), named(&[]));
+        assert_eq!(report("robot validate-profile -i $< --profile $(ON) -o $@"), named(&["ON"]));
         // owlmake reads an ontology command's options itself.
         assert_eq!(told("ROBOT = robot\nFMT = ofn\nout.owl: in.owl\n\t$(ROBOT) convert -i $< --format $(FMT) -o $@\n"), named(&[]));
         assert_eq!(

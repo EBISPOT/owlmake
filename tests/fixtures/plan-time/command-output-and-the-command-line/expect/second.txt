@@ -1,0 +1,6 @@
+start: who=bob tag=exported
+start: who=bob tag=exported
+recipe: who=bob tag=exported
+backticks: who=nobody tag=exported
+line: who=nobody tag=exported
+text: nobody
