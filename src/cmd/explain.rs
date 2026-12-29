@@ -35,7 +35,9 @@ pub struct Args {
     pub input: Option<PathBuf>,
     /// The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf
     /// <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes
-    /// or class expressions whose entities are each named by a label, the short
+    /// or class expressions; `<PROPERTY> SubPropertyOf <PROPERTY>`, `InverseOf`,
+    /// `Domain` or `Range`; `Transitive <PROPERTY>` and its like; or
+    /// `<INDIVIDUAL> Type <CLASS>`. Each entity is named by a label, the short
     /// form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail
     /// has no explanation.
     #[arg(short = 'a', long)]
