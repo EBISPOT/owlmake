@@ -1,0 +1,291 @@
+==> 1 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 2 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  MA: http://purl.obolibrary.org/obo/MA_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	oboInOwl:hasDbXref	MA:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 3 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000001	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000009	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 4 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  MA: http://purl.obolibrary.org/obo/MA_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	oboInOwl:hasDbXref	MA:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		oboInOwl:hasDbXref	http://x.org/a	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000001	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000009	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 5 <==
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+subject_id	predicate_id	object_id	mapping_justification
+==> 6 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  MA: http://purl.obolibrary.org/obo/MA_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	oboInOwl:hasDbXref	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	oboInOwl:hasDbXref	GO:0000002	semapv:UnspecifiedMatching
+UBERON:1	u one	oboInOwl:hasDbXref	MA:0000003	semapv:UnspecifiedMatching
+UBERON:2		oboInOwl:hasDbXref	GO:0000002	semapv:UnspecifiedMatching
+==> 7 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  MA: http://purl.obolibrary.org/obo/MA_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:broadMatch	MA:0000003	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 8 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  MA: http://purl.obolibrary.org/obo/MA_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:1	u one	http://x.org/p	MA:0000003	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 9 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  MA: http://purl.obolibrary.org/obo/MA_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	owl:sameAs	MA:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:broadMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:broadMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 10 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification	mapping_cardinality
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching	1:n
+==> 11 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  MA: http://purl.obolibrary.org/obo/MA_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification	mapping_cardinality
+UBERON:1	u one	oboInOwl:hasDbXref	MA:0000003	semapv:UnspecifiedMatching	1:n
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching	1:n
+==> 12 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:3		skos:exactMatch	GO:0000005	semapv:UnspecifiedMatching
+==> 13 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/new
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 14 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: http://x.org/newl
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 15 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/new
+#license: http://x.org/newl
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 16 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  orcid: https://orcid.org/
+#mapping_set_id: http://x.org/meta
+#mapping_set_title: Meta title
+#creator_id:
+#  - orcid:0000-1
+#license: http://x.org/metal
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 17 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  orcid: https://orcid.org/
+#mapping_set_id: http://x.org/meta
+#mapping_set_title: Meta title
+#creator_id:
+#  - orcid:0000-1
+#license: http://x.org/newl
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 18 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/old
+#mapping_set_title: Old title
+#license: http://x.org/l
+subject_id	subject_label	predicate_id	object_id	mapping_justification	subject_source
+UBERON:1		skos:exactMatch	GO:0000002	semapv:LexicalMatching	
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching	http://x.org/o.owl
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching	http://x.org/o.owl
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching	http://x.org/o.owl
+UBERON:9		skos:exactMatch	GO:9	semapv:LexicalMatching	
+==> 19 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/old
+#mapping_set_title: Old title
+#license: http://x.org/l
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+==> 20 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  ZZ: http://z.org/Z_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000001	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000009	semapv:UnspecifiedMatching
+==> 21 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  ZZ: http://z.org/Z_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000001	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	ZZ:0000009	semapv:UnspecifiedMatching
+==> 22 <==
+#curie_map:
+#  CL: http://purl.obolibrary.org/obo/CL_
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/o/mappings.sssom.tsv
+#license: https://w3id.org/sssom/license/all-rights-reserved
+#subject_source: http://x.org/o.owl
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+UBERON:1	u one	skos:broadMatch	CL:0000003	semapv:UnspecifiedMatching
+UBERON:1	u one	skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching
+UBERON:2		skos:exactMatch	GO:0000002	semapv:UnspecifiedMatching

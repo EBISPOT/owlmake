@@ -75,11 +75,11 @@ impl Optimizer {
                 )
             }
             #[cfg(feature = "sep-0006")]
-            GraphPattern::Lateral { left, right } => {
+            GraphPattern::Lateral { left, right, exact } => {
                 let left = Self::normalize_pattern(*left, input_types);
                 let left_types = infer_graph_pattern_types(&left, input_types.clone());
                 let right = Self::normalize_pattern(*right, &left_types);
-                GraphPattern::lateral(left, right)
+                GraphPattern::lateral(left, right, exact)
             }
             GraphPattern::Filter { inner, expression } => {
                 let inner = Self::normalize_pattern(*inner, input_types);
@@ -325,7 +325,7 @@ impl Optimizer {
                 )
             }
             #[cfg(feature = "sep-0006")]
-            GraphPattern::Lateral { left, right } => {
+            GraphPattern::Lateral { left, right, exact } => {
                 let left_types = infer_graph_pattern_types(&left, input_types.clone());
                 let mut left_filters = Vec::new();
                 let mut right_filters = Vec::new();
@@ -345,9 +345,9 @@ impl Optimizer {
                 } = right
                 {
                     // We prefer to have filter out of the lateral rather than inside the right part
-                    GraphPattern::filter(GraphPattern::lateral(left, *inner_right), expression)
+                    GraphPattern::filter(GraphPattern::lateral(left, *inner_right, exact), expression)
                 } else {
-                    GraphPattern::lateral(left, right)
+                    GraphPattern::lateral(left, right, exact)
                 }
             }
             GraphPattern::LeftJoin {
@@ -535,11 +535,17 @@ impl Optimizer {
                 // Each operand as the query wrote it, for the one that becomes
                 // the right side of a for-loop join.
                 let mut as_written = Vec::new();
-                let mut todo = vec![*right, *left];
-                while let Some(e) = todo.pop() {
+                // For a `VALUES` block that is the whole right side of a join, the first
+                // operand of the left side. The left side is asked for its rows.
+                let mut asks_from = Vec::new();
+                let asks = |e: &GraphPattern, from: usize| {
+                    matches!(e, GraphPattern::Values { .. }).then_some(from)
+                };
+                let mut todo = vec![(asks(&right, 0), *right), (None, *left)];
+                while let Some((from, e)) = todo.pop() {
                     if let GraphPattern::Join { left, right, .. } = e {
-                        todo.push(*right);
-                        todo.push(*left);
+                        todo.push((asks(&right, as_written.len()), *right));
+                        todo.push((None, *left));
                     } else {
                         // owlmake fix: recursively reorder each non-Join operand so a
                         // nested `Union`/`LeftJoin`/… that is a sibling in this join
@@ -548,6 +554,7 @@ impl Optimizer {
                         // a non-selective triple first inside the union (MONDO's
                         // cross-species update: a `?x rdf:first … ` / `subClassOf`
                         // scanned before the selective `owl:onProperty P`).
+                        asks_from.push(from);
                         as_written.push(e.clone());
                         to_reorder.push(Self::reorder_joins(e, input_types));
                     }
@@ -558,6 +565,29 @@ impl Optimizer {
                     .iter()
                     .map(|p| infer_graph_pattern_types(p, input_types.clone()))
                     .collect::<Vec<_>>();
+
+                // The variables by which the operand `next` and those `before` it in the
+                // new order join a term with itself alone. A join asks its second side,
+                // as the query is written, for what its first gives; where the second
+                // side is not looked up, solutions are compared.
+                let compared = |before: &[usize], next: usize| -> Vec<Variable> {
+                    let binds = |i: usize, v: &Variable| to_reorder_types[i].get(v) != VariableType::UNDEF;
+                    let is_compared = |i: usize, v: &Variable| {
+                        let (first, second) = (i.min(next), i.max(next));
+                        !as_written[second].looks_up(v)
+                            && !(asks_from[second].is_some_and(|from| from <= first)
+                                && as_written[first].looks_up(v))
+                    };
+                    to_reorder_types[next]
+                        .iter()
+                        .map(|(variable, _)| variable)
+                        .filter(|v| {
+                            binds(next, v)
+                                && before.iter().any(|&i| binds(i, v) && is_compared(i, v))
+                        })
+                        .cloned()
+                        .collect()
+                };
 
                 // We do greedy join reordering
                 let mut output_cartesian_product_joins = Vec::new();
@@ -573,6 +603,7 @@ impl Optimizer {
                     not_yet_reordered_ids[next_entry_id] = false; // It's now done
                     let mut output = to_reorder[next_entry_id].clone();
                     let mut output_types = to_reorder_types[next_entry_id].clone();
+                    let mut joined_ids = vec![next_entry_id];
                     // We look for an other child to join with that does not blow up the join cost
                     while let Some(next_id) = not_yet_reordered_ids
                         .iter()
@@ -607,6 +638,7 @@ impl Optimizer {
                                             &to_reorder_types[*i],
                                             input_types,
                                         ),
+                                        exact: Vec::new(),
                                     },
                                     input_types,
                                 )
@@ -615,6 +647,8 @@ impl Optimizer {
                     {
                         not_yet_reordered_ids[next_id] = false; // It's now done
                         let next = to_reorder[next_id].clone();
+                        let exact = compared(&joined_ids, next_id);
+                        joined_ids.push(next_id);
                         #[cfg(feature = "sep-0006")]
                         {
                             output = if is_fit_for_for_loop_join(&next, input_types, &output_types)
@@ -630,9 +664,9 @@ impl Optimizer {
                                 let bound =
                                     Self::reorder_joins(as_written[next_id].clone(), &output_types);
                                 if is_fit_for_for_loop_join(&bound, input_types, &output_types) {
-                                    GraphPattern::lateral(output, bound)
+                                    GraphPattern::lateral(output, bound, exact)
                                 } else {
-                                    GraphPattern::lateral(output, next)
+                                    GraphPattern::lateral(output, next, exact)
                                 }
                             } else {
                                 GraphPattern::join(
@@ -644,6 +678,7 @@ impl Optimizer {
                                             &to_reorder_types[next_id],
                                             input_types,
                                         ),
+                                        exact,
                                     },
                                 )
                             };
@@ -659,6 +694,7 @@ impl Optimizer {
                                         &to_reorder_types[next_id],
                                         input_types,
                                     ),
+                                    exact,
                                 },
                             );
                         }
@@ -680,24 +716,25 @@ impl Optimizer {
                             GraphPattern::join(
                                 left,
                                 right,
-                                JoinAlgorithm::HashBuildLeftProbeRight { keys },
+                                JoinAlgorithm::HashBuildLeftProbeRight { keys, exact: Vec::new() },
                             )
                         } else {
                             GraphPattern::join(
                                 right,
                                 left,
-                                JoinAlgorithm::HashBuildLeftProbeRight { keys },
+                                JoinAlgorithm::HashBuildLeftProbeRight { keys, exact: Vec::new() },
                             )
                         }
                     })
                     .unwrap()
             }
             #[cfg(feature = "sep-0006")]
-            GraphPattern::Lateral { left, right } => {
+            GraphPattern::Lateral { left, right, exact } => {
                 let left_types = infer_graph_pattern_types(&left, input_types.clone());
                 GraphPattern::lateral(
                     Self::reorder_joins(*left, input_types),
                     Self::reorder_joins(*right, &left_types),
+                    exact,
                 )
             }
             GraphPattern::LeftJoin {
@@ -732,6 +769,7 @@ impl Optimizer {
                                 expression,
                                 LeftJoinAlgorithm::HashBuildRightProbeLeft { keys: Vec::new() },
                             ),
+                            Vec::new(),
                         );
                     }
                 }
@@ -842,7 +880,7 @@ fn is_fit_for_for_loop_join(
         | GraphPattern::Path { .. }
         | GraphPattern::Graph { .. } => true,
         #[cfg(feature = "sep-0006")]
-        GraphPattern::Lateral { left, right } => {
+        GraphPattern::Lateral { left, right, .. } => {
             is_fit_for_for_loop_join(left, global_input_types, entry_types)
                 && is_fit_for_for_loop_join(right, global_input_types, entry_types)
         }
@@ -1093,7 +1131,7 @@ fn estimate_graph_pattern_size(pattern: &GraphPattern, input_types: &VariableTyp
             }
         },
         #[cfg(feature = "sep-0006")]
-        GraphPattern::Lateral { left, right } => estimate_lateral_cost(
+        GraphPattern::Lateral { left, right, .. } => estimate_lateral_cost(
             left,
             &infer_graph_pattern_types(left, input_types.clone()),
             right,
@@ -1134,7 +1172,7 @@ fn estimate_join_cost(
     input_types: &VariableTypes,
 ) -> usize {
     match algorithm {
-        JoinAlgorithm::HashBuildLeftProbeRight { keys } => {
+        JoinAlgorithm::HashBuildLeftProbeRight { keys, .. } => {
             estimate_graph_pattern_size(left, input_types)
                 .saturating_mul(estimate_graph_pattern_size(right, input_types))
                 .saturating_div(1_000_usize.saturating_pow(keys.len().try_into().unwrap()))

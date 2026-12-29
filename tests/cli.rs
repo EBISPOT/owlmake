@@ -3720,7 +3720,7 @@ fn check_align_reports_unaligned_classes() {
 
 /// `sssom:inject --create --direct` — a mapping set exported as an ontology, in
 /// the recipe ODK builds a mappings component with. The expected files are what
-/// ROBOT 1.9.7 with the sssom plugin (1.10.0) writes for the same command: one set
+/// ROBOT 1.9.11 with the sssom plugin (1.13.5) writes for the same command: one set
 /// read as SSSOM 1.0, where `predicate_type` is not a slot and decides nothing,
 /// and one declaring 1.1, with every enumerated value and propagated set slots.
 #[test]
@@ -14734,22 +14734,64 @@ PREFIX o: <http://other.org/>
     }
 }
 
+/// Which terms of two sides of a query join. A side that is looked up in the graph finds
+/// the literals of a number's value and a language tag in any letters, and has the term it
+/// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
+/// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
+/// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
+#[test]
+fn query_joins_terms_by_value_only_where_it_looks_one_up() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-joins");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
+    let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
+    assert_eq!(answers.len(), queries.lines().count());
+    let ask = |at: usize, query: &str| -> Option<String> {
+        let (asked, written) = (tmp(&format!("join-{at}.rq")), tmp(&format!("join-{at}.tsv")));
+        std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
+        let mut om = bin();
+        om.args(["query", "-i"]).arg(fixtures.join("values.ttl")).arg("--query").args([&asked, &written]);
+        let out = om.output().unwrap();
+        assert!(out.status.success(), "{query}\n{}", String::from_utf8_lossy(&out.stderr));
+        let given = std::fs::read_to_string(&written).unwrap();
+        // The solutions in the order of their text, below their header.
+        let mut lines: Vec<&str> = given.lines().collect();
+        if let Some(solutions) = lines.get_mut(1..) {
+            solutions.sort_unstable();
+        }
+        let given: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        (given != answers[at]).then(|| format!("{}: {query}\n--- recorded\n{}--- given\n{given}", at + 1, answers[at]))
+    };
+    let asked: Vec<(usize, &str)> = queries.lines().enumerate().collect();
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let ask = &ask;
+        let parts: Vec<_> = asked
+            .chunks(asked.len().div_ceil(4))
+            .map(|part| scope.spawn(move || part.iter().filter_map(|&(at, q)| ask(at, q)).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} differ\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
 /// grouping hash table hands them back in: by the slot of the key's hash, and
 /// within a slot in the order the groups were first reached in, whatever the key
-/// is. The groups a `HAVING` leaves out count towards the table's size, and
+/// is, or that of a tree over their hashes where many share it (`crowded-slots`). The
+/// groups a `HAVING` leaves out count towards the table's size, and
 /// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. A key without a
 /// name is hashed under the one the query numbers it by, and a subquery's groups
 /// come out of a table of their own, wherever the subquery stands. A subquery that
 /// does not group (`plain-subquery…`) is asked for each solution before it, a filter
 /// on what it shows tried inside it, and a `DISTINCT` one gives each solution once. The
-/// expected files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT
-/// 1.9.11's, the same three times over.
+/// expected files are ROBOT 1.9.10's (ODK v1.6.1), and from `large-integers` on and of
+/// `crowded-slots` ROBOT 1.9.11's, the same three times over.
 #[test]
 fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
     for name in [
         "types",
+        "crowded-slots",
         "parents",
         "joined",
         "of-classes",
@@ -19888,5 +19930,5 @@ fn subset_answers_a_query_by_the_names_it_has() {
             Err(_) => assert!(!out.status.success() && said.contains("Error: subset --query"), "{options}: {said}"),
         }
     }
-    assert_eq!(answered, 12);
+    assert_eq!(answered, 14);
 }

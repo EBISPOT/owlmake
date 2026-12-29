@@ -1,0 +1,6 @@
+Makefile
+out.txt
+t/a.owl
+t/a.tsv
+t/b.owl
+t/b.tsv

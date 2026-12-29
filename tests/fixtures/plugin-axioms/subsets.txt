@@ -13,3 +13,5 @@
 --query "liver lobe"
 --query "nothing of the kind"
 --query "S:1 some"
+-r whelk --query "'part of' some liver"
+-r whelk -a true --query "'part of' some liver" --query liver

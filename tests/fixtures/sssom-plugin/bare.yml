@@ -1,0 +1,5 @@
+curie_map:
+  EX: http://x.org/EX_
+  XA: http://x.org/XA_
+mapping_set_id: http://x.org/bare
+license: http://x.org/l

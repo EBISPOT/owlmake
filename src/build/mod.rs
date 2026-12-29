@@ -1187,47 +1187,54 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     !newer && !out_of_date(repo, tm, &made_from, 8, &mut Default::default())
 }
 
+/// Whether `need` is on the way to others and no more, and is not there: one a run makes
+/// for a target only once it is known that the target is made again.
+fn is_missing_on_the_way(repo: &Repo, need: &str) -> bool {
+    !repo.there(&repo.dir.join(need))
+        && repo.target(need).is_some_and(|rule| repo.is_intermediate(rule) && !repo.plan.phony.contains(&rule.target))
+}
+
+/// Something a target needs, or that something on the way to it does.
+#[derive(Clone, Copy)]
+struct Looked<'r> {
+    need: &'r String,
+    /// What needs it.
+    by: &'r str,
+    /// The target is made again, so it is made whatever the ages of the files say.
+    needed: bool,
+}
+
 /// What is brought up to date before `target` is looked at: each of `needs`, what
-/// its rule needs, in order, and in the place of a missing intermediate the target
-/// does not need built ([`skip_missing_intermediate`]) the files that
+/// its rule needs, in order, and in the place of a missing intermediate the files that
 /// intermediate is made from, through any further one of its kind, and through one
 /// that is there and older than what it is made from while the target is not
 /// ([`is_past_intermediate`]). Those files may be made by this run, and until they
 /// are nothing says whether the target is out of date by them: `a.out` needs a
 /// missing `a.mid`, made from `a.src`, which is made again when `raw.txt` is newer.
 ///
-/// With them come the missing intermediates among what the rule itself needs.
-/// They are asked about again once the others are made, and are made themselves
-/// only where the target is. They wait for the others also where the target is not
-/// there, and so has to be made: with `a.out: a.mid check` a failing `check` leaves no
-/// `a.mid`.
+/// With them come the missing intermediates among what the rule itself needs, in order.
+/// They are made once all the others are, and only where the target is. So the recipe of
+/// one finds what the recipes of the others left, whichever the rule lists first.
 ///
 /// Nothing is looked at behind an intermediate the run has no rule for: one its
 /// caller pinned, or one made from a mirror this run cannot make. A mirror carries no
 /// rule of the plan, and stands for what it is made from: whoever brings it up to date
 /// leaves it unmade where the target does not need it ([`ensure_mirror_for`]).
-fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, needs: &'r [String]) -> (Vec<&'r String>, Vec<&'r String>) {
-    let mut first: Vec<&'r String> = Vec::new();
+fn looked_at_before<'r>(repo: &Repo<'r>, target: &'r str, needs: &'r [String]) -> (Vec<Looked<'r>>, Vec<&'r String>) {
+    let mut first: Vec<Looked<'r>> = Vec::new();
     let mut unmade: Vec<&'r String> = Vec::new();
     let mut behind: std::collections::HashSet<&'r str> = Default::default();
-    let mut waiting: Vec<(&'r String, bool)> = needs.iter().rev().map(|need| (need, true)).collect();
-    // Of a target that is made whatever its prerequisites are, each missing
-    // intermediate waits for the rest.
-    let is_made = repo.made_at(target).is_none() || made_again_anyway(repo, target);
-    let waits = |need: &str| {
-        is_made
-            && !repo.there(&repo.dir.join(need))
-            && repo.target(need).is_some_and(|rule| repo.is_intermediate(rule) && !repo.plan.phony.contains(&rule.target))
-    };
-    while let Some((need, own)) = waiting.pop() {
-        let is_past = waits(need)
+    let mut waiting: Vec<(Looked<'r>, bool)> = needs.iter().rev().map(|need| (Looked { need, by: target, needed: false }, true)).collect();
+    while let Some((looked, own)) = waiting.pop() {
+        let need = looked.need;
+        let is_past = is_missing_on_the_way(repo, need)
             || match own {
                 true => skip_missing_intermediate(repo, target, need),
                 false => is_past_intermediate(repo, target, need),
             };
         if !is_past {
-            if own || !first.contains(&need) {
-                first.push(need);
+            if own || !first.iter().any(|there| there.need == need) {
+                first.push(looked);
             }
             continue;
         }
@@ -1235,14 +1242,14 @@ fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, needs: &'r [String]) -> (
             unmade.push(need);
         }
         let Some(made_from) = repo.target(need).map(|rule| &rule.needs) else {
-            first.push(need);
+            first.push(looked);
             continue;
         };
         let no_rule = pinned_by(repo, need).is_some_and(|pin| pin.explicit)
             || made_from.iter().any(|n| mirror_import_for(repo, n).is_some_and(|imp| mirror_pinned(repo, imp)))
             || mirror_nothing_makes(repo, made_from).is_some();
         if !no_rule && behind.insert(need) {
-            waiting.extend(made_from.iter().rev().map(|n| (n, false)));
+            waiting.extend(made_from.iter().rev().map(|n| (Looked { need: n, by: need, needed: false }, false)));
         }
     }
     (first, unmade)
@@ -2311,14 +2318,14 @@ impl<'r> Release<'r> {
         let before = repo.made_at(target);
         let (looked_at, unmade_intermediates) = looked_at_before(repo, target, &p.needs);
         let mut on_the_way = OnTheWay::to(&p.needs);
-        each_need(repo, looked_at, |need| {
+        each_need(repo, looked_at, |Looked { need, by, .. }| {
             on_the_way.look(repo);
             // A prerequisite nothing makes fails the target however new its own file
             // is.
             if !can_be_had(repo, need) {
-                return Err(no_rule(need, target));
+                return Err(no_rule(need, by));
             }
-            needed_by(target, self.prerequisite(need, target))
+            needed_by(by, self.prerequisite(need, target))
         })?;
         refuse_without_its_prerequisites(repo, p)?;
         // A file another target's steps write is made when that target is, and it
@@ -2330,7 +2337,9 @@ impl<'r> Release<'r> {
             && !p.always
             && !repo.is_always_made(target)
             && before.is_some_and(|made| !prereq_is_newer(repo, p, made))
-            && unmade_intermediates.iter().all(|need| skip_missing_intermediate(repo, target, need))
+            && unmade_intermediates
+                .iter()
+                .all(|need| p.order_only.contains(need) || skip_missing_intermediate(repo, target, need))
         {
             repo.claims.leave(target);
             return Ok(());
@@ -3207,8 +3216,7 @@ fn import_rule_prerequisites(
         return Ok(());
     }
     let made_from = module_made_from(repo, imp, target, Prerequisites::All);
-    let before = if made_again { made_from.iter().collect() } else { looked_at_before(repo, target, &made_from).0 };
-    each_need(repo, before, |pre| {
+    let mut make = |pre: &String| {
         let built_by_recipe = repo.target(pre).is_some_and(|a| a.has_a_recipe() && !a.missing_rule);
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
@@ -3218,6 +3226,15 @@ fn import_rule_prerequisites(
         }
         run_target_recipe_inner(repo, pre, seen)
             .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))
+    };
+    if made_again {
+        return each_need(repo, &made_from, make);
+    }
+    let (first, unmade) = looked_at_before(repo, target, &made_from);
+    let made = each_need(repo, first, |looked| make(looked.need));
+    and_the_rest(repo, made, || {
+        let needed = unmade.into_iter().filter(|pre| !skip_missing_intermediate(repo, target, pre));
+        each_need(repo, needed, make)
     })
 }
 
@@ -3421,9 +3438,9 @@ fn make_by_a_rule(
     // only if the target is made again.
     let before = repo.made_at(target);
     let (looked_at, unmade_intermediates) = looked_at_before(repo, target, &a.needs);
-    let make = |pre: &String, seen: &mut std::collections::HashSet<String>| -> Result<()> {
+    let make = |Looked { need: pre, by, needed }: Looked, seen: &mut std::collections::HashSet<String>| -> Result<()> {
         if repo.target(pre).is_some() {
-            needed_by(target, run_target_recipe_inner(repo, pre, seen))?;
+            needed_by(by, run_target_recipe_inner(repo, pre, seen))?;
         } else if let Some(imp) = import_module_for(repo.plan, pre) {
             ensure_import_module(repo, imp, pre, seen)?;
         } else if patterns::is_product(repo, pre) {
@@ -3433,60 +3450,66 @@ fn make_by_a_rule(
         // `imports/<id>_import.owl: mirror/<id>.owl` is what an import rule looks like,
         // and the import's own `source` and `mirror_steps` ARE that mirror.
         if let Some(imp) = mirror_import_for(repo, pre) {
-            ensure_mirror_for(repo, imp, target)
-                .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
+            let made = match needed && repo.target(pre).is_none() {
+                true => ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ()),
+                false => ensure_mirror_for(repo, imp, target),
+            };
+            made.with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
         }
         // A file nothing makes fails the target where it stands among the prerequisites,
         // so what stands after it is not made: EFO's `imports/hancestro_import.owl` needs
         // `mirror/hancestro.owl` and then its term list, and without the mirror neither
         // is written. One before it may have left the file.
         if !can_be_had(repo, pre) {
-            return Err(no_rule(pre, target));
+            return Err(no_rule(pre, by));
         }
         Ok(())
     };
-    // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a plugin
-    // directory. owlmake implements every one of those commands itself (`kgcl:mint`,
-    // `uberon:*`, …) and loads no JARs, so the target and its `*.jar` copies are left.
-    let to_build: Vec<&String> =
-        looked_at.into_iter().filter(|pre| *pre != "all_robot_plugins" && !pre.ends_with(".jar")).collect();
     // A roll-up says of each of its checks whether it passed.
     let says = |pre: &String| aggregate && repo.target(pre).is_some();
     let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
     let mut on_the_way = OnTheWay::to(&a.needs);
     on_the_way.look(repo);
-    if repo.jobs > 1 && to_build.len() > 1 {
-        let graph = schedule::Graph {
-            names: to_build.iter().map(|p| p.to_string()).collect(),
-            deps: vec![Vec::new(); to_build.len()],
-        };
-        let job = |i: usize| -> Result<()> {
-            let pre = to_build[i];
-            // Already built via another path: it ran, and reporting it twice
-            // would be a lie about how much work this target did.
-            if says(pre) && memo_has(repo, pre) {
-                status!("[ ok ] {pre} (already run)");
-                return Ok(());
-            }
-            let mut seen = std::collections::HashSet::new();
-            let r = make(pre, &mut seen);
-            if says(pre) {
-                match &r {
-                    Ok(()) => status!("[PASS] {pre}"),
-                    Err(e) => status!("[FAIL] {pre}: {e:#}"),
+    let mut make_each = |to_build: Vec<Looked>, seen: &mut std::collections::HashSet<String>, failures: &mut Vec<(String, anyhow::Error)>| {
+        // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a plugin
+        // directory. owlmake implements every one of those commands itself (`kgcl:mint`,
+        // `uberon:*`, …) and loads no JARs, so the target and its `*.jar` copies are left.
+        let is_a_plugin = |looked: &Looked| looked.need == "all_robot_plugins" || looked.need.ends_with(".jar");
+        let to_build: Vec<Looked> = to_build.into_iter().filter(|looked| !is_a_plugin(looked)).collect();
+        if repo.jobs > 1 && to_build.len() > 1 {
+            let graph = schedule::Graph {
+                names: to_build.iter().map(|looked| looked.need.to_string()).collect(),
+                deps: vec![Vec::new(); to_build.len()],
+            };
+            let job = |i: usize| -> Result<()> {
+                let pre = to_build[i].need;
+                // Already built via another path: it ran, and reporting it twice
+                // would be a lie about how much work this target did.
+                if says(pre) && memo_has(repo, pre) {
+                    status!("[ ok ] {pre} (already run)");
+                    return Ok(());
+                }
+                let mut seen = std::collections::HashSet::new();
+                let r = make(to_build[i], &mut seen);
+                if says(pre) {
+                    match &r {
+                        Ok(()) => status!("[PASS] {pre}"),
+                        Err(e) => status!("[FAIL] {pre}: {e:#}"),
+                    }
+                }
+                r
+            };
+            let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &job);
+            for (i, outcome) in outcomes.into_iter().enumerate() {
+                seen.insert(to_build[i].need.clone());
+                if let schedule::Outcome::Failed(e) = outcome {
+                    failures.push((to_build[i].need.clone(), e));
                 }
             }
-            r
-        };
-        let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &job);
-        for (i, outcome) in outcomes.into_iter().enumerate() {
-            seen.insert(to_build[i].clone());
-            if let schedule::Outcome::Failed(e) = outcome {
-                failures.push((to_build[i].clone(), e));
-            }
+            return;
         }
-    } else {
-        for pre in to_build {
+        for looked in to_build {
+            let pre = looked.need;
             if !repo.keep_going && !failures.is_empty() {
                 break;
             }
@@ -3499,7 +3522,7 @@ fn make_by_a_rule(
                 continue;
             }
             on_the_way.look(repo);
-            match make(pre, seen) {
+            match make(looked, seen) {
                 Ok(()) if says(pre) && repo.builds() => status!("[PASS] {pre}"),
                 Ok(()) => {}
                 Err(e) => {
@@ -3509,6 +3532,32 @@ fn make_by_a_rule(
                     failures.push((pre.clone(), e));
                 }
             }
+        }
+    };
+    make_each(looked_at, seen, &mut failures);
+    // A missing intermediate is left unmade only while the target that needs it
+    // is otherwise up to date. Once the target is to be made again, every
+    // intermediate it depends on is made first: EFO's committed
+    // `qc/diff_efo.owl_entities.txt` is made again from a newer
+    // `qc/current_efo.owl_entities.txt`, and reads `qc/latest_efo.owl_entities.txt`,
+    // which depends on nothing and so never made the diff out of date itself.
+    //
+    // What one is made from is up to date by now, and it is by those files that
+    // the target may be out of date: it is then made again whatever age the
+    // intermediate made from them turns out to have.
+    //
+    // The target is as old as it was when its turn came, whatever a prerequisite wrote
+    // under its name on the way.
+    let is_out_of_date = || {
+        let dating = unmade_intermediates.iter().filter(|pre| !a.order_only.contains(pre));
+        remade(repo, target, a, before) || dating.into_iter().any(|pre| !skip_missing_intermediate(repo, target, pre))
+    };
+    let mut out_of_date = false;
+    if failures.is_empty() || repo.keep_going {
+        out_of_date = is_out_of_date();
+        if out_of_date {
+            let needed = unmade_intermediates.iter().map(|need| Looked { need, by: target, needed: true });
+            make_each(needed.collect(), seen, &mut failures);
         }
     }
     // The target is not made: without `-k` the first prerequisite that fails ends the
@@ -3533,31 +3582,6 @@ fn make_by_a_rule(
     // the target fails here, with the missing file named, and writes nothing.
     refuse_without_its_prerequisites(repo, a)?;
 
-    // A missing intermediate is left unmade only while the target that needs it
-    // is otherwise up to date. Once the target is to be made again, every
-    // intermediate it depends on is made first: EFO's committed
-    // `qc/diff_efo.owl_entities.txt` is made again from a newer
-    // `qc/current_efo.owl_entities.txt`, and reads `qc/latest_efo.owl_entities.txt`,
-    // which depends on nothing and so never made the diff out of date itself.
-    //
-    // What one is made from is up to date by now, and it is by those files that
-    // the target may be out of date: it is then made again whatever age the
-    // intermediate made from them turns out to have.
-    //
-    // The target is as old as it was when its turn came, whatever a prerequisite wrote
-    // under its name on the way.
-    let out_of_date = remade(repo, target, a, before)
-        || unmade_intermediates.iter().any(|pre| !skip_missing_intermediate(repo, target, pre));
-    if out_of_date {
-        on_the_way.look(repo);
-        for pre in unmade_intermediates {
-            match mirror_import_for(repo, pre).filter(|_| repo.target(pre).is_none()) {
-                Some(imp) => ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ()),
-                None => run_target_recipe_inner(repo, pre, seen),
-            }
-            .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
-        }
-    }
     run_own_steps(repo, target, a, out_of_date)
 }
 
@@ -4843,6 +4867,15 @@ impl Running<'_> {
             return Ok(());
         }
         let (name, capture) = &self.captures[nth];
+        if let Some(message) = &capture.message {
+            let text = self.bound(message.text(), nth, printed)?;
+            match message {
+                crate::plan::step::Message::Info(_) => println!("{text}"),
+                crate::plan::step::Message::Warning(_) => status!("warning: {text}"),
+            }
+            printed[nth] = Some(String::new());
+            return Ok(());
+        }
         let text = match capture.choice() {
             Some(choice) => {
                 let holds = !self.bound(&choice.r#if, nth, printed)?.is_empty();
@@ -5012,6 +5045,10 @@ impl Repo<'_> {
                 continue;
             }
             if !exported.overrides() && self.run_env.iter().any(|(given, _)| given == name) {
+                continue;
+            }
+            if exported.is_the_command_lines() {
+                out.push((name.clone(), None));
                 continue;
             }
             let named = plan_captures(self)?;
@@ -10480,6 +10517,7 @@ mod capture_tests {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            message: None,
             under: Default::default(),
         }
     }
