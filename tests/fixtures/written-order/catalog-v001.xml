@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+<uri name="http://example.org/imported-kinds" uri="imported-kinds.ofn"/>
+<uri name="http://example.org/diamond-a" uri="diamond-a.ofn"/>
+<uri name="http://example.org/diamond-c" uri="diamond-c.ofn"/>
+<uri name="http://example.org/diamond-y" uri="diamond-y.ofn"/>
+<uri name="http://example.org/diamond-z" uri="diamond-z.ofn"/>
+</catalog>

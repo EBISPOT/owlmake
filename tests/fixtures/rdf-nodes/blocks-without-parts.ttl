@@ -1,0 +1,13 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/blocks-without-parts> a owl:Ontology .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:p a owl:ObjectProperty .
+ex:apart a owl:AllDisjointClasses ; rdfs:comment "lists its classes" ; owl:members ( ex:A ex:B ) .
+ex:classes a owl:AllDisjointClasses ; rdfs:comment "lists none" .
+ex:individuals a owl:AllDifferent ; rdfs:label "lists none" .
+ex:annotation a owl:Annotation ; rdfs:comment "annotates nothing" .
+ex:class a owl:AllDisjointClasses , owl:Class ; rdfs:comment "a class too" .
+ex:i a owl:NamedIndividual ; ex:p ex:classes .

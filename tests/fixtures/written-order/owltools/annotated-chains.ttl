@@ -1,0 +1,1584 @@
+@prefix : <http://example.org/annotated-chains#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/annotated-chains> .
+
+<http://example.org/annotated-chains> rdf:type owl:Ontology .
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/op11_d
+<http://example.org/op11_d> rdf:type owl:ObjectProperty ;
+                            owl:equivalentProperty <http://example.org/op11_e> ,
+                                                   <http://example.org/op11_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_f> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_f> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/op11_e
+<http://example.org/op11_e> rdf:type owl:ObjectProperty ;
+                            owl:equivalentProperty <http://example.org/op11_f> ,
+                                                   <http://example.org/op11_g> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/op11_f
+<http://example.org/op11_f> rdf:type owl:ObjectProperty ;
+                            owl:equivalentProperty <http://example.org/op11_g> ,
+                                                   <http://example.org/op11_h> ,
+                                                   <http://example.org/op11_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_f> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_f> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_f> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:seeAlso <http://example.org/op11_z>
+ ] .
+
+
+###  http://example.org/op11_g
+<http://example.org/op11_g> rdf:type owl:ObjectProperty ;
+                            owl:equivalentProperty <http://example.org/op11_h> ,
+                                                   <http://example.org/op11_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/op11_h
+<http://example.org/op11_h> rdf:type owl:ObjectProperty ;
+                            owl:equivalentProperty <http://example.org/op11_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_f> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_f> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/op11_k
+<http://example.org/op11_k> rdf:type owl:ObjectProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_g> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_g> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_f> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_f> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_h> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op11_f> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op11_k> ;
+   rdfs:seeAlso <http://example.org/op11_z>
+ ] .
+
+
+###  http://example.org/op4_d
+<http://example.org/op4_d> rdf:type owl:ObjectProperty ;
+                           owl:equivalentProperty <http://example.org/op4_e> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_e> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/op4_e
+<http://example.org/op4_e> rdf:type owl:ObjectProperty ;
+                           owl:equivalentProperty <http://example.org/op4_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_e> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/op4_f
+<http://example.org/op4_f> rdf:type owl:ObjectProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/op4_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/op4_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/dp4_d
+<http://example.org/dp4_d> rdf:type owl:DatatypeProperty ;
+                           owl:equivalentProperty <http://example.org/dp4_e> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_e> ;
+   rdfs:comment 1 ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/dp4_e
+<http://example.org/dp4_e> rdf:type owl:DatatypeProperty ;
+                           owl:equivalentProperty <http://example.org/dp4_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_e> ;
+   rdfs:comment 1 ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/dp4_f
+<http://example.org/dp4_f> rdf:type owl:DatatypeProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_e> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp4_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp4_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/dp8_d
+<http://example.org/dp8_d> rdf:type owl:DatatypeProperty ;
+                           owl:equivalentProperty <http://example.org/dp8_e> ,
+                                                  <http://example.org/dp8_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/dp8_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_f> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/dp8_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_f> ;
+   rdfs:comment 1 ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/dp8_e
+<http://example.org/dp8_e> rdf:type owl:DatatypeProperty ;
+                           owl:equivalentProperty <http://example.org/dp8_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/dp8_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_f> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/dp8_z>
+ ] .
+
+
+###  http://example.org/dp8_f
+<http://example.org/dp8_f> rdf:type owl:DatatypeProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/dp8_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_f> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/dp8_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/dp8_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/dp8_f> ;
+   rdfs:comment 1 ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/pairs_d
+<http://example.org/pairs_d> rdf:type owl:DatatypeProperty ;
+                             owl:equivalentProperty <http://example.org/pairs_e> ,
+                                                    <http://example.org/pairs_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_e> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_f> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_f> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+
+###  http://example.org/pairs_e
+<http://example.org/pairs_e> rdf:type owl:DatatypeProperty ;
+                             owl:equivalentProperty <http://example.org/pairs_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_e> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_f> ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/pairs_f
+<http://example.org/pairs_f> rdf:type owl:DatatypeProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_e> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_e> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_f> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/pairs_d> ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget <http://example.org/pairs_f> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/cl1_d
+<http://example.org/cl1_d> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl1_e> ,
+                                               <http://example.org/cl1_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_e> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_f> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_f> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_g> ;
+   rdfs:comment 1
+ ] .
+
+
+###  http://example.org/cl1_e
+<http://example.org/cl1_e> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl1_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_e> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_f> ;
+   rdfs:comment 1
+ ] .
+
+
+###  http://example.org/cl1_f
+<http://example.org/cl1_f> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl1_g> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_e> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_f> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_f> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_g> ;
+   rdfs:comment 1
+ ] .
+
+
+###  http://example.org/cl1_g
+<http://example.org/cl1_g> rdf:type owl:Class .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_f> ;
+   rdfs:comment 1
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl1_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl1_g> ;
+   rdfs:comment 1
+ ] .
+
+
+###  http://example.org/cl7_d
+<http://example.org/cl7_d> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl7_e> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/cl7_e
+<http://example.org/cl7_e> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl7_g> ,
+                                               <http://example.org/cl7_f> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_f> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/cl7_f
+<http://example.org/cl7_f> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl7_k> ,
+                                               <http://example.org/cl7_g> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_f> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:seeAlso <http://example.org/cl7_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:seeAlso <http://example.org/cl7_z>
+ ] .
+
+
+###  http://example.org/cl7_g
+<http://example.org/cl7_g> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl7_h> ,
+                                               <http://example.org/cl7_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:seeAlso <http://example.org/cl7_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:seeAlso <http://example.org/cl7_z>
+ ] .
+
+
+###  http://example.org/cl7_h
+<http://example.org/cl7_h> rdf:type owl:Class ;
+                           owl:equivalentClass <http://example.org/cl7_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+
+###  http://example.org/cl7_k
+<http://example.org/cl7_k> rdf:type owl:Class .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_d> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_e> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:label "b"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_e> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_f> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_h> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_h> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:comment 1 ,
+                "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_f> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_g> ;
+   rdfs:seeAlso <http://example.org/cl7_z>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/cl7_g> ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget <http://example.org/cl7_k> ;
+   rdfs:seeAlso <http://example.org/cl7_z>
+ ] .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/in3_d
+<http://example.org/in3_d> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in3_e> ,
+                                      <http://example.org/in3_f> ,
+                                      <http://example.org/in3_g> ,
+                                      <http://example.org/in3_h> ,
+                                      <http://example.org/in3_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in3_z> ;
+   owl:annotatedTarget <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h> ,
+                       <http://example.org/in3_k> ;
+   owl:annotatedSource <http://example.org/in3_e> ,
+                       <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   owl:annotatedTarget <http://example.org/in3_g> ;
+   owl:annotatedSource <http://example.org/in3_e>
+ ] .
+
+
+###  http://example.org/in3_e
+<http://example.org/in3_e> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in3_f> ,
+                                      <http://example.org/in3_g> ,
+                                      <http://example.org/in3_h> ,
+                                      <http://example.org/in3_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in3_z> ;
+   owl:annotatedTarget <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h> ,
+                       <http://example.org/in3_k> ;
+   owl:annotatedSource <http://example.org/in3_e> ,
+                       <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   owl:annotatedTarget <http://example.org/in3_g> ;
+   owl:annotatedSource <http://example.org/in3_e>
+ ] .
+
+
+###  http://example.org/in3_f
+<http://example.org/in3_f> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in3_g> ,
+                                      <http://example.org/in3_h> ,
+                                      <http://example.org/in3_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in3_z> ;
+   owl:annotatedTarget <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h> ,
+                       <http://example.org/in3_k> ;
+   owl:annotatedSource <http://example.org/in3_e> ,
+                       <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h>
+ ] .
+
+
+###  http://example.org/in3_g
+<http://example.org/in3_g> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in3_h> ,
+                                      <http://example.org/in3_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in3_z> ;
+   owl:annotatedTarget <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h> ,
+                       <http://example.org/in3_k> ;
+   owl:annotatedSource <http://example.org/in3_e> ,
+                       <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   owl:annotatedTarget <http://example.org/in3_g> ;
+   owl:annotatedSource <http://example.org/in3_e>
+ ] .
+
+
+###  http://example.org/in3_h
+<http://example.org/in3_h> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in3_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in3_z> ;
+   owl:annotatedTarget <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h> ,
+                       <http://example.org/in3_k> ;
+   owl:annotatedSource <http://example.org/in3_e> ,
+                       <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h>
+ ] .
+
+
+###  http://example.org/in3_k
+<http://example.org/in3_k> rdf:type owl:NamedIndividual .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in3_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in3_e> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in3_z> ;
+   owl:annotatedTarget <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h> ,
+                       <http://example.org/in3_k> ;
+   owl:annotatedSource <http://example.org/in3_e> ,
+                       <http://example.org/in3_f> ,
+                       <http://example.org/in3_g> ,
+                       <http://example.org/in3_h>
+ ] .
+
+
+###  http://example.org/in7_d
+<http://example.org/in7_d> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in7_f> ,
+                                      <http://example.org/in7_g> ,
+                                      <http://example.org/in7_h> ,
+                                      <http://example.org/in7_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in7_z> ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   owl:annotatedSource <http://example.org/in7_f>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment 1 ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ,
+                       <http://example.org/in7_h> ,
+                       <http://example.org/in7_k> ;
+   owl:annotatedSource <http://example.org/in7_f> ,
+                       <http://example.org/in7_g> ,
+                       <http://example.org/in7_h>
+ ] .
+
+
+###  http://example.org/in7_e
+<http://example.org/in7_e> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in7_f> ,
+                                      <http://example.org/in7_g> ,
+                                      <http://example.org/in7_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_e> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   owl:annotatedSource <http://example.org/in7_f>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_e> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_k> ;
+   rdfs:comment 1 ;
+   rdfs:seeAlso <http://example.org/in7_z>
+ ] .
+
+
+###  http://example.org/in7_f
+<http://example.org/in7_f> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in7_g> ,
+                                      <http://example.org/in7_h> ,
+                                      <http://example.org/in7_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in7_z> ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   owl:annotatedSource <http://example.org/in7_f>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment 1 ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ,
+                       <http://example.org/in7_h> ,
+                       <http://example.org/in7_k> ;
+   owl:annotatedSource <http://example.org/in7_f> ,
+                       <http://example.org/in7_g> ,
+                       <http://example.org/in7_h>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_e> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   owl:annotatedSource <http://example.org/in7_f>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_f> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/in7_g
+<http://example.org/in7_g> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in7_h> ,
+                                      <http://example.org/in7_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment "a" ;
+   rdfs:seeAlso <http://example.org/in7_z> ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   owl:annotatedSource <http://example.org/in7_f>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment 1 ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ,
+                       <http://example.org/in7_h> ,
+                       <http://example.org/in7_k> ;
+   owl:annotatedSource <http://example.org/in7_f> ,
+                       <http://example.org/in7_g> ,
+                       <http://example.org/in7_h>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_e> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment "a" ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   owl:annotatedSource <http://example.org/in7_f>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_f> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_g> ;
+   rdfs:label "b"
+ ] .
+
+
+###  http://example.org/in7_h
+<http://example.org/in7_h> rdf:type owl:NamedIndividual ;
+                           owl:sameAs <http://example.org/in7_k> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment 1 ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ,
+                       <http://example.org/in7_h> ,
+                       <http://example.org/in7_k> ;
+   owl:annotatedSource <http://example.org/in7_f> ,
+                       <http://example.org/in7_g> ,
+                       <http://example.org/in7_h>
+ ] .
+
+
+###  http://example.org/in7_k
+<http://example.org/in7_k> rdf:type owl:NamedIndividual .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_d> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_f> ;
+   rdfs:comment 1 ;
+   rdfs:label "b" ;
+   owl:annotatedTarget <http://example.org/in7_g> ,
+                       <http://example.org/in7_h> ,
+                       <http://example.org/in7_k> ;
+   owl:annotatedSource <http://example.org/in7_f> ,
+                       <http://example.org/in7_g> ,
+                       <http://example.org/in7_h>
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://example.org/in7_e> ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget <http://example.org/in7_k> ;
+   rdfs:comment 1 ;
+   rdfs:seeAlso <http://example.org/in7_z>
+ ] .
+
+
+###  Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi

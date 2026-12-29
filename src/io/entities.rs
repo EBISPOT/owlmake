@@ -479,6 +479,29 @@ pub fn illegal_punnings(signature: &BTreeSet<(Kind, String)>) -> HashSet<String>
         .collect()
 }
 
+/// The IRIs `model` may not declare the kinds of: those that the ontology's signature,
+/// with that of the ontologies it imports, has as two that go together in no document
+/// ([`illegal_punnings`]).
+pub(crate) fn undeclarable(model: &Model) -> HashSet<String> {
+    let mut sig = signature(model);
+    sig.extend(imported_signature(model));
+    illegal_punnings(&sig)
+}
+
+/// The signature of the ontologies `model` imports, or outlives the imports of, where a
+/// document written from it counts it: until a command changes the ontology
+/// ([`Model::root_changed`]).
+fn imported_signature(model: &Model) -> Vec<(Kind, String)> {
+    use horned_owl::model::Component;
+    let imports = || model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)));
+    match &model.imports_closure {
+        Some(closure) if (closure.outlives_imports || imports()) && !model.root_changed() => {
+            closure.signature.iter().filter_map(|k| key_entity(k)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The `kind\0IRI` key of an entity in `Model::imports_closure`.
 pub(crate) fn closure_key(kind: Kind, iri: &str) -> String {
     format!("{}\0{iri}", key_name(kind))
@@ -587,7 +610,9 @@ pub(crate) fn leading_entities<'a>(
 ///
 /// They come in the order a hash set built from that signature holds them: by
 /// bucket, the table sized for the signature (at least 16 slots, a power of
-/// two holding it at 3/4 load), ties in natural order.
+/// two holding it at 3/4 load), and within one as they were put in: those the
+/// ontology names itself in natural order, then those of the ontologies it imports
+/// ([`ImportsClosure::first_named`](crate::model::ImportsClosure::first_named)).
 pub fn missing_declarations(model: &Model) -> Vec<(Kind, String)> {
     missing_among(model, signature(model))
 }
@@ -595,13 +620,12 @@ pub fn missing_declarations(model: &Model) -> Vec<(Kind, String)> {
 /// [`missing_declarations`], given the signature of `model`.
 pub(crate) fn missing_among(model: &Model, mut sig: BTreeSet<(Kind, String)>) -> Vec<(Kind, String)> {
     use horned_owl::model::Component;
+    let own = sig.clone();
     let mut declared = declared(model);
     let imports = model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)));
     match &model.imports_closure {
         Some(closure) if imports || closure.outlives_imports => {
-            if !model.root_changed() {
-                sig.extend(closure.signature.iter().filter_map(|k| key_entity(k)));
-            }
+            sig.extend(imported_signature(model));
             declared.extend(closure.declared.iter().filter_map(|k| key_entity(k)));
         }
         None if imports => return Vec::new(),
@@ -619,11 +643,20 @@ pub(crate) fn missing_among(model: &Model, mut sig: BTreeSet<(Kind, String)>) ->
             !is_builtin(*k, iri) && !declared.contains(&(*k, iri.clone())) && !illegal.contains(iri)
         })
         .collect();
-    out.sort_by(|(ka, a), (kb, b)| {
-        bucket(*ka, a)
-            .cmp(&bucket(*kb, b))
-            .then_with(|| ka.index().cmp(&kb.index()))
-            .then_with(|| crate::io::natural_order::iri_cmp(a, b))
-    });
+    let imported = match &model.imports_closure {
+        Some(closure) if out.iter().any(|entity| !own.contains(entity)) => closure.first_named(),
+        _ => HashMap::new(),
+    };
+    let place = |entity: &(Kind, String)| match own.contains(entity) {
+        true => None,
+        false => Some(imported.get(closure_key(entity.0, &entity.1).as_str()).copied()),
+    };
+    out.sort_by(natural_order_of);
+    out.sort_by_cached_key(|entity| (bucket(entity.0, &entity.1), place(entity)));
     out
+}
+
+/// The natural order of two entities: by kind, then by IRI.
+pub(crate) fn natural_order_of((ka, a): &(Kind, String), (kb, b): &(Kind, String)) -> std::cmp::Ordering {
+    ka.index().cmp(&kb.index()).then_with(|| crate::io::natural_order::iri_cmp(a, b))
 }

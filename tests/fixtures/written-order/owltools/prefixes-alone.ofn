@@ -1,0 +1,92 @@
+Prefix(:=<http://example.org/prefixes-alone#>)
+Prefix(ap:=<http://example.org/ap/>)
+Prefix(dp:=<http://example.org/dp#>)
+Prefix(dt:=<http://example.org/dt/>)
+Prefix(ex:=<http://example.org/>)
+Prefix(op:=<http://example.org/op/>)
+Prefix(cls:=<http://example.org/cls/>)
+Prefix(ind:=<http://example.org/ind/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(both:=<http://example.org/both/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(word:=<http://example.org/word>)
+
+
+Ontology(<http://example.org/prefixes-alone>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:word))
+Declaration(Class(<http://example.org/both/>))
+Declaration(Class(<http://example.org/cls/>))
+Declaration(ObjectProperty(<http://example.org/op/>))
+Declaration(DataProperty(<http://example.org/dp#>))
+Declaration(NamedIndividual(<http://example.org/both/>))
+Declaration(NamedIndividual(<http://example.org/ind/>))
+Declaration(AnnotationProperty(<http://example.org/ap/>))
+Declaration(Datatype(<http://example.org/dt/>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: op: (a property)
+
+AnnotationAssertion(rdfs:label <http://example.org/op/> "a property")
+ObjectPropertyDomain(<http://example.org/op/> <http://example.org/cls/>)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: dp: (dp:)
+
+DataPropertyRange(<http://example.org/dp#> <http://example.org/dt/>)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: dt: (dt:)
+
+AnnotationAssertion(<http://example.org/ap/> <http://example.org/dt/> "a datatype")
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:word (ex:word)
+
+SubClassOf(ex:word <http://example.org/cls/>)
+
+# Class: both: (both:)
+
+SubClassOf(<http://example.org/both/> ex:A)
+
+# Class: cls: (cls:)
+
+SubClassOf(<http://example.org/cls/> ex:A)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: both: (both:)
+
+ClassAssertion(<http://example.org/cls/> <http://example.org/both/>)
+
+# Individual: ind: (an individual)
+
+AnnotationAssertion(rdfs:comment <http://example.org/ind/> "a line
+# Individual: <http://example.org/ind/> (<http://example.org/ind/>)")
+AnnotationAssertion(rdfs:label <http://example.org/ind/> "an individual")
+ClassAssertion(ex:A <http://example.org/ind/>)
+
+
+)

@@ -2078,26 +2078,31 @@ impl<'m> Renderer<'m> {
     /// General class axioms, grouped by subclass: the groups in the order a
     /// hash map keyed by the subclass holds them, each frame's tab left open.
     /// The map is filled in the axioms' natural order, each new key put at the
-    /// head of its bucket, so the groups sharing a bucket come out last-first.
+    /// head of its bucket, so the groups sharing a bucket come out last-first. It
+    /// grows when an axiom finds it filled past three quarters, whether that axiom has
+    /// a group in it or not: the group that fills it so does not grow it.
     fn gcis(&mut self) {
         use Component as C;
         let order = self.order;
         let mut gcis = self.ix.gcis.clone();
         self.sort(&mut gcis);
         let mut groups: Vec<(&'m CE<RcStr>, Vec<&'m AC>)> = Vec::new();
+        let mut cap = 16;
         for ax in gcis {
             let C::SubClassOf(s) = &ax.component else { continue };
+            if groups.len() > cap * 3 / 4 {
+                cap *= 2;
+            }
             match groups.iter_mut().find(|(k, _)| *k == &s.sub) {
                 Some((_, v)) => v.push(ax),
                 None => groups.push((&s.sub, vec![ax])),
             }
         }
         let hashes: Vec<i32> = groups.iter().map(|(k, _)| crate::owlapi_hash::ce_hash(k, order)).collect();
-        let cap = crate::owlapi_hash::java_hashset_capacity(groups.len()) as u32;
         let mut idx: Vec<usize> = (0..groups.len()).collect();
         idx.sort_by_key(|&i| {
             let h = hashes[i] as u32;
-            ((h ^ (h >> 16)) & (cap - 1), std::cmp::Reverse(i))
+            ((h ^ (h >> 16)) & (cap as u32 - 1), std::cmp::Reverse(i))
         });
         for i in idx {
             let (sub, axs) = &groups[i];
