@@ -31,6 +31,8 @@ use serde::{Deserialize, Serialize};
 
 use super::makefile::{MakeModel, Rule};
 
+mod about;
+
 /// Options that change the standard build and have no built-in rules yet, as
 /// paths into the configuration. A configuration that sets one is refused: built
 /// without it, the result would differ from what the repository asked for, and
@@ -1305,6 +1307,7 @@ impl Config {
         match self.odk_release {
             Some((major, minor, 0)) => format!("v{major}.{minor}"),
             Some((major, minor, patch)) => format!("v{major}.{minor}.{patch}"),
+            None if self.is_1_7() => "v1.7".to_string(),
             None => format!("v{BEHAVIOUR_SET}"),
         }
     }
@@ -1690,15 +1693,13 @@ pub fn model(
     // of date, which is how a repository's own rules fetch something again on
     // every build.
     b.m.phony.insert(".FORCE".to_string());
-    // Phony whichever of them the repository has a rule of its own for.
-    b.m.phony.extend(["odkversion", "config_check", "update_repo", "help"].map(str::to_string));
     b.phony("all", "all_odk", "", &[], &[]);
     b.phony(
         "all_odk",
         if config.release_diff {
-            "test custom_reports all_assets release_diff"
+            "odkversion config_check test custom_reports all_assets release_diff"
         } else {
-            "test custom_reports all_assets"
+            "odkversion config_check test custom_reports all_assets"
         },
         "",
         &[],
@@ -1711,7 +1712,7 @@ pub fn model(
     b.phony(
         "test",
         &format!(
-            "validate_idranges {}{}reason_test sparql_test robot_reports {}",
+            "odkversion validate_idranges {}{}reason_test sparql_test robot_reports {}",
             if config.use_dosdps { "dosdp_validation " } else { "" },
             if since_1_7 && config.use_mappings { "validate_mappings " } else { "" },
             if config.report.ensure_owl2dl_profile {
@@ -1730,6 +1731,7 @@ pub fn model(
     );
     let command = if since_1_7 { Build::phony } else { Build::rule };
     command(&mut b, "test_fast", "", "", &["$(MAKE_FAST) test"], &[]);
+    about::versions(&mut b, config);
     b.rule(
         &format!(
             "$(TMPDIR) $(REPORTDIR) $(MIRRORDIR) $(IMPORTDIR) $(COMPONENTSDIR) $(SUBSETDIR){}",
@@ -4440,7 +4442,9 @@ fn utilities(b: &mut Build, c: &Config) {
     );
     clean.push(&empty);
     clean.push("rm -f $(CLEANFILES)");
+    about::update(b);
     b.phony("clean", "", "", &clean, &[]);
+    about::help(b, c);
 }
 
 #[cfg(test)]

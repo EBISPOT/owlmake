@@ -429,8 +429,11 @@ assignment once, when the build starts. So does a line that is a command alone
 under the values of the switches whose conditionals it stands in (`under`). The
 plan records the COMMAND — a `capture` step of the target, or the plan's
 `captures` — and never what it printed on the day the plan was written.
-A `$(info …)` or `$(warning …)` line that holds a command is one of the plan's
-`captures` as well: its text is a `message`, printed as the build starts.
+A `$(info …)` or `$(warning …)` line is one of the plan's `captures` as well: its text is
+a `message`, printed as the build starts. Where a conditional tests a parameter, a message or
+a command alone says the cases it is for (`given`). A message no plan can state
+(`$(info $(MAKEFLAGS))`) is left out, and ingest says so: it makes no file, so it is no
+reason to refuse a build.
 
 `$(MAKEFILE_LIST)` is the files read so far, by name. A recipe may print the names or
 take their folder. One that opens a file of them fails its own target by name, since a
@@ -590,9 +593,12 @@ Not any of these, each of which has been proposed and turned down:
 - **Shortening the replayed plan** — folding bookkeeping steps, dropping inert
   targets, compacting argument lists. It makes a file that should not exist
   smaller. (The planner does record what a recipe's tail DOES rather than how it
-  staged it, and drops a generated file's self-management targets; that is so
-  the oracle below can compare exactly, not to save lines. A `help` or
-  `config_check` that the repository wrote itself is a target like any other.)
+  staged it, and drops the targets that install ROBOT's plugins; that is so the
+  oracle below can compare exactly, not to save lines. What a build says of itself is
+  a target like any other: `help` prints the generated text, `odkversion` the release
+  the build follows and owlmake's version for each tool, `config_check` that the build
+  is in step with its options, which it is resolved from each time, and `update_repo`
+  runs `om update-repo`.)
 - **A repository's own rules kept as rules** — targets, prerequisites and recipe
   lines with `$(VAR)` references, in the file. It handles a variable append
   without effort and commits the generated file's language for good. Measured
@@ -669,7 +675,8 @@ profile of the standard report are owlmake's own bytes, whichever release's fold
 recipe names: the map is that of the release the build writes as. A plugin of ROBOT's is
 none: owlmake has the commands of ODK's plugins and loads no plugin, so a build that asks
 for the file of one, or for `all_robot_plugins`, is refused by its name. A rule that only
-waits for one is built without it.
+waits for one is built without it. A jar the repository wrote a rule for is no plugin
+but a target of its build, in the folder of the plugins too.
 
 Two scripts of a repository's are owlmake's too: the OBO stanza filter and the ID
 range check. A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path

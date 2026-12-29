@@ -263,6 +263,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             fields.remove("exported");
             fields.remove("shell");
             fields.remove("transient_targets");
+            fields.remove("captures");
+            fields.insert("captures".to_string(), serde_json::to_value(lines_alone::of_assignments(plan, make))?);
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
             fields.insert("pattern targets".to_string(), serde_json::to_value(patterns)?);
         }
@@ -425,6 +427,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 crate::plan::ExportCase::between(of, plan.surroundings(), plan_of(i).surroundings())
             })
             .collect();
+        // And the lines alone that a run reads.
+        let starts: Vec<(Vec<crate::plan::Given>, &[(String, crate::plan::step::Capture)])> = (0..combinations)
+            .filter(|i| of_these(*i, &told_apart.start))
+            .map(|i| (crate::plan::Given::of(&of_cases(i, &told_apart.start)), readings[i].captures.as_slice()))
+            .collect();
+        let captures = lines_alone::by_case(&starts);
         if !exports.is_empty() && plan.exported_cases.iter().any(|e| e.of.switches().is_some()) {
             held.extend(export_depends.iter().copied());
         }
@@ -490,6 +498,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         plan.default_target_cases.extend(goals);
         deciding.extend(stop_depends.iter().map(|p| names[*p].clone()));
         plan.stops = stops;
+        deciding.extend(told_apart.start.iter().map(|p| names[*p].clone()));
+        plan.captures = captures;
         readings.iter().for_each(|reading| remove_also(plan, &reading.transient));
         for (target, of_target) in branches {
             for b in &of_target {
@@ -519,6 +529,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             }
         }
         for name in deciding {
+            // One that is read under the other value of a switch alone is none of what this
+            // resolution reads.
+            if !plan.parameters.contains_key(&name) && !make.assigns(&name) {
+                let default = make.default_of(&name);
+                plan.parameters.insert(name.clone(), crate::plan::Parameter { default, ..Default::default() });
+            }
             if make.computed(&name) {
                 plan.parameters.entry(name.clone()).or_default().computed = true;
             }
@@ -672,6 +688,8 @@ struct Reading {
     shell: crate::plan::RecipeShell,
     /// The files the build removes when it is done with them.
     transient: Vec<String>,
+    /// What it runs and says as it starts.
+    captures: Vec<(String, crate::plan::step::Capture)>,
     /// Each target as the plan file would write it, and what it writes of its switches.
     targets: std::collections::BTreeMap<Told, (String, String)>,
 }
@@ -693,13 +711,19 @@ impl Reading {
         let targets = Reading::targets(plan).map(|(name, a)| Ok((name, written(a)?))).collect::<Result<_>>()?;
         let (goal, exported) = (plan.default_targets.clone(), plan.exported.clone());
         let (shell, transient) = (plan.shell.clone(), plan.transient_targets.clone());
-        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, goal, exported, shell, transient, targets })
+        let captures = plan.captures.clone();
+        Ok(Reading { choice, plan: None, rest: rest(plan)?, assigns, goal, exported, shell, transient, captures, targets })
     }
 
     /// Whether a plan says the same of the build as of the one of `other`.
     fn builds_as(&self, other: &Reading) -> bool {
         let of_all = |reading: &Reading| (reading.goal.clone(), reading.exported.clone(), reading.shell.clone(), reading.transient.clone());
-        self.rest == other.rest && self.targets == other.targets && of_all(self) == of_all(other)
+        self.rest == other.rest && self.targets == other.targets && of_all(self) == of_all(other) && self.starts_as(other)
+    }
+
+    /// Whether the build runs and says as it starts what it does in `other`.
+    fn starts_as(&self, other: &Reading) -> bool {
+        lines_alone::told(&self.captures) == lines_alone::told(&other.captures)
     }
 
     /// Whether the build removes the files it does in `other` ([`remove_alike`]).
@@ -727,6 +751,8 @@ struct ToldApart {
     rest: Vec<usize>,
     goal: Vec<usize>,
     exported: Vec<usize>,
+    /// What it runs and says as it starts.
+    start: Vec<usize>,
     targets: Vec<(Told, Vec<usize>)>,
     /// The parameters assigned under some cases and left to the run under others.
     assigned: Vec<(String, Vec<usize>)>,
@@ -759,6 +785,7 @@ impl ToldApart {
             rest: depends(&|a, b| a.rest == b.rest && a.removes_as(b)),
             goal: depends(&|a, b| a.goal == b.goal),
             exported: depends(&|a, b| (&a.exported, &a.shell) == (&b.exported, &b.shell)),
+            start: depends(&|a, b| a.starts_as(b)),
             targets: among(readings.iter().flat_map(|r| r.targets.keys()).collect(), &depends, &|target, a, b| {
                 a.targets.get(target) == b.targets.get(target)
             }),
@@ -773,7 +800,8 @@ impl ToldApart {
     /// The parameters each thing that a plan states by case depends on.
     fn all(&self) -> impl Iterator<Item = &[usize]> {
         let targets = self.targets.iter().map(|(_, depends)| depends.as_slice());
-        targets.chain(self.assigned.iter().map(|(_, depends)| depends.as_slice())).chain([self.goal.as_slice(), self.exported.as_slice()])
+        let assigned = self.assigned.iter().map(|(_, depends)| depends.as_slice());
+        targets.chain(assigned).chain([self.goal.as_slice(), self.exported.as_slice(), self.start.as_slice()])
     }
 }
 
@@ -2015,6 +2043,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // Whether a pattern rule makes a name in a folder that fits it by its
             // last part, or it is a file, is known when the plan is run.
             planned.extend(a.needs.iter().filter(|n| make.fits_by_its_last_part(n)).cloned());
+            // One the plan keeps no mention of is waited for by nothing.
+            planned.extend(a.needs.iter().filter(|n| make.is_left_out(n)).cloned());
         }
         let products: Vec<String> =
             imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
@@ -2409,7 +2439,10 @@ fn name_the_build_files(stated: &mut serde_json::Value) -> Result<()> {
             _ => {}
         }
     }
-    let captures = stated.get("captures").map(ToString::to_string).unwrap_or_default();
+    // A message prints the names.
+    let runs = |capture: &&serde_json::Value| capture.get("message").is_none();
+    let captures = stated.get("captures").and_then(serde_json::Value::as_array);
+    let captures: String = captures.into_iter().flatten().filter(runs).map(ToString::to_string).collect();
     anyhow::ensure!(
         !names_one(&captures),
         "a command the build configuration has run as it is read opens the files it is read from \
@@ -2603,22 +2636,11 @@ fn native_patterns(
 
 /// Drop every mention of the targets a generated build configuration carries
 /// for managing ITSELF ([`MakeModel::is_left_out`]): the reader keeps
-/// no rule of theirs, and a rule of the build may still name one.
+/// no rule of theirs, and a rule of the build may still name one. A repository's
+/// own rule may wait on `all_robot_plugins`, and that wait means nothing here
+/// however the standard rules were obtained.
 fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
-    let inert = |a: &ArtefactPlan| make.is_left_out(&a.target);
-    // The names themselves go too, whether or not this plan has the target: a
-    // repository's own rule may wait on `all_robot_plugins`, and that wait means
-    // nothing here however the standard rules were obtained.
-    let dropped: std::collections::HashSet<String> = plan
-        .prerequisites
-        .iter()
-        .chain(plan.artefacts.iter())
-        .chain(plan.pattern_targets.iter())
-        .filter(|a| inert(a))
-        .map(|a| a.target.clone())
-        .chain(make.names_left_out().map(str::to_string))
-        .collect();
-    let keep = |t: &String| !dropped.contains(t);
+    let keep = |t: &String| !make.is_left_out(t);
     plan.prerequisites.retain(|a| keep(&a.target));
     plan.artefacts.retain(|a| keep(&a.target));
     plan.pattern_targets.retain(|a| keep(&a.target));
@@ -2627,7 +2649,7 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
             if let Step::Rule { needs, order_only, input, .. } = step {
                 needs.retain(keep);
                 order_only.retain(keep);
-                if input.as_ref().is_some_and(|i| dropped.contains(i)) {
+                if input.as_ref().is_some_and(|i| !keep(i)) {
                     *input = needs.iter().find(|n| !order_only.contains(n)).cloned();
                 }
             }
@@ -2638,14 +2660,14 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
         a.order_only.retain(keep);
         of_rules(&mut a.steps);
         // The input is the first prerequisite; with that one gone, the next is.
-        if a.input.as_ref().is_some_and(|i| dropped.contains(i)) {
+        if a.input.as_ref().is_some_and(|i| !keep(i)) {
             a.input = a.needs.iter().find(|n| !a.order_only.contains(n)).cloned();
         }
         for b in &mut a.branches {
             b.needs.retain(keep);
             b.order_only.retain(keep);
             of_rules(&mut b.steps);
-            if b.input.as_ref().is_some_and(|i| dropped.contains(i)) {
+            if b.input.as_ref().is_some_and(|i| !keep(i)) {
                 b.input = None;
             }
         }
@@ -4321,7 +4343,9 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
+    // Whether it has the variable is all that is asked: what a repository adds to it may be
+    // for a command to say when the recipe runs.
+    if make.default_of_assigned("ANNOTATE_ONTOLOGY_VERSION").trim().is_empty() {
         if let Some(installed) = ci_robot_version(&repo.root) {
             return (None, Some(installed));
         }
@@ -7159,7 +7183,7 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
             }
             let held = repo.make.rule_for(&p).is_none();
             let made = p.contains('/') || has_a_recipe(repo, &p);
-            if (made || held) && !out.contains(&p) {
+            if (made || held) && !repo.make.is_left_out(&p) && !out.contains(&p) {
                 out.push(p);
             }
         }
@@ -7185,7 +7209,7 @@ fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
         for p in order_only_of(&expanded_prereqs(repo, rule, stem.as_ref(), &target), &normal) {
             let is_its_name = p == format!("mirror-{id}") && !is_a_target_of_its_own(&repo.make, &p);
             let made_here = is_its_name || (p.trim_end_matches('/') == mirrors && only_made(&p));
-            if !made_here && !out.contains(&p) {
+            if !made_here && !repo.make.is_left_out(&p) && !out.contains(&p) {
                 out.push(p);
             }
         }

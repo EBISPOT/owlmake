@@ -9,6 +9,7 @@
 use super::super::makefile::{MadeCapture, MakeModel, COMMAND_ALONE};
 use super::OtherHalf;
 use crate::plan::step::{bind_captures, capture_ref, capture_refs, Capture};
+use crate::plan::Given;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The configuration under other values of the switches than the plan is written under.
@@ -26,8 +27,7 @@ impl There<'_> {
     /// commands of a line alone are called.
     fn has(&self, command: &MadeCapture) -> bool {
         let unnamed = |capture: &Capture| {
-            let own = |name: &str| name.split('.').next() == Some(COMMAND_ALONE);
-            let text = |text: &str| Ok(bind_captures(text, &|name| own(name).then(String::new)));
+            let text = |text: &str| Ok(bind_captures(text, &|name| is_of_a_line(name).then(String::new)));
             capture.rewritten(&text).map(|capture| Capture { word: false, under: BTreeMap::new(), ..capture }).ok()
         };
         let same = |there: &MadeCapture| there.at == command.at && unnamed(&there.capture) == unnamed(&command.capture);
@@ -151,4 +151,117 @@ fn read_there<'a>(make: &MakeModel, half: &'a OtherHalf, all: &[MadeCapture]) ->
         }
     }
     There { half, differs: differs.collect(), made, changed }
+}
+
+/// Whether `name` is what a plan calls the command, or the message, of a line alone.
+fn is_of_a_line(name: &str) -> bool {
+    name.split('.').next() == Some(COMMAND_ALONE)
+}
+
+/// The commands `plan` has run once that no line alone has: the ones an immediate assignment
+/// of `make` made. A variable called as those of the lines are has all of them taken for such.
+pub(super) fn of_assignments<'a>(plan: &'a crate::plan::Plan, make: &MakeModel) -> Vec<&'a (String, Capture)> {
+    let shares_the_name = make.vars.contains_key(COMMAND_ALONE);
+    plan.captures.iter().filter(|(name, _)| shares_the_name || !is_of_a_line(name)).collect()
+}
+
+/// What each of `captures` runs or says, in their order, whatever those of the lines are
+/// called.
+pub(super) fn told(captures: &[(String, Capture)]) -> Vec<String> {
+    let mut told: Vec<String> = Vec::new();
+    for (n, (name, capture)) in captures.iter().enumerate() {
+        let referred = |to: &str| captures[..n].iter().position(|(name, _)| name == to).filter(|_| is_of_a_line(to));
+        let text = |text: &str| Ok(bind_captures(text, &|name| referred(name).map(|at| told[at].clone())));
+        let capture = capture.rewritten(&text).unwrap_or_else(|_| capture.clone());
+        let of_a_variable = (!is_of_a_line(name)).then_some(name);
+        told.push(serde_json::to_string(&(of_a_variable, capture)).unwrap_or_default());
+    }
+    told
+}
+
+/// The captures of a plan whose lines alone are told apart by the cases of parameters. Each
+/// of `starts` is what a build of one choice of cases has, the first being the plan's own.
+/// One that some of them have says under which.
+pub(super) fn by_case(starts: &[(Vec<Given>, &[(String, Capture)])]) -> Vec<(String, Capture)> {
+    /// What one line has run and says: a message with the commands its text refers to, or a
+    /// command alone. Or a capture of an assignment.
+    struct Unit {
+        captures: Vec<(String, Capture)>,
+        told: String,
+        /// The choices of cases it runs under, by their place among `starts`.
+        of: Vec<usize>,
+    }
+    let units = |captures: &[(String, Capture)], choice: usize| {
+        let mut units: Vec<Unit> = Vec::new();
+        let mut open = Vec::new();
+        for (n, (capture, told)) in captures.iter().zip(told(captures)).enumerate() {
+            open.push(capture.clone());
+            let refers = |(_, later): &(String, Capture)| later.texts().any(|text| capture_refs(text).contains(&capture.0.as_str()));
+            if !is_of_a_line(&capture.0) || !captures[n + 1..].iter().any(refers) {
+                units.push(Unit { captures: std::mem::take(&mut open), told, of: vec![choice] });
+            }
+        }
+        units
+    };
+    // The ones with the most lines say in which order those of the others stand.
+    let mut order: Vec<usize> = (0..starts.len()).collect();
+    order.sort_by_key(|choice| (*choice != 0, std::cmp::Reverse(starts[*choice].1.len())));
+    let mut all: Vec<Unit> = Vec::new();
+    for choice in order {
+        let mut at = 0;
+        for mut unit in units(starts[choice].1, choice) {
+            if let Some(known) = all[at..].iter().position(|known| known.told == unit.told) {
+                at += known + 1;
+                all[at - 1].of.push(choice);
+                continue;
+            }
+            // Its commands are called as nothing else in the plan is.
+            let mut names: BTreeMap<String, String> = BTreeMap::new();
+            for (name, capture) in &mut unit.captures {
+                let taken = |name: &String| all.iter().flat_map(|unit| &unit.captures).any(|(there, _)| there == name);
+                let taken = |name: &String| taken(name) || names.values().any(|there| there == name);
+                let numbered = (2..).map(|n| format!("{COMMAND_ALONE}.{n}"));
+                let mut free = [name.clone(), COMMAND_ALONE.to_string()].into_iter().chain(numbered);
+                let called = free.find(|name| !taken(name)).unwrap_or_else(|| name.clone());
+                let text = |text: &str| Ok(bind_captures(text, &|to| names.get(to).map(|name| capture_ref(name))));
+                *capture = capture.rewritten(&text).unwrap_or_else(|_| capture.clone());
+                names.insert(std::mem::replace(name, called.clone()), called);
+            }
+            all.insert(at, unit);
+            at += 1;
+        }
+    }
+    let choices: Vec<&Vec<Given>> = starts.iter().map(|(choice, _)| choice).collect();
+    let stated = |unit: Unit| {
+        // What the repository's file states of one says under which it runs itself.
+        let given = (unit.of.len() < starts.len()).then(|| cases_of(&unit.of, &choices));
+        unit.captures.into_iter().map(move |(name, capture)| {
+            let given = given.clone().unwrap_or_else(|| capture.given.clone());
+            (name, Capture { given, ..capture })
+        })
+    };
+    all.into_iter().flat_map(stated).collect()
+}
+
+/// The choices of cases `of`, by their place among `choices`, each by the parameters that tell
+/// one of them from another choice.
+fn cases_of(of: &[usize], choices: &[&Vec<Given>]) -> Vec<Vec<Given>> {
+    let count = choices.first().map_or(0, |choice| choice.len());
+    let differ_at = |a: usize, b: usize, p: usize| (0..count).all(|q| (choices[a][q] == choices[b][q]) == (q != p));
+    let others = || (0..choices.len()).filter(|choice| !of.contains(choice));
+    let tells = |p: &usize| of.iter().any(|a| others().any(|b| differ_at(*a, b, *p)));
+    let telling: Vec<usize> = (0..count).filter(tells).collect();
+    let by = |which: &[usize], choice: usize| -> Vec<Given> { which.iter().map(|p| choices[choice][*p].clone()).collect() };
+    let mut cases: Vec<Vec<Given>> = Vec::new();
+    for choice in of {
+        let case = by(&telling, *choice);
+        if !cases.contains(&case) {
+            cases.push(case);
+        }
+    }
+    // A choice that is not there, since a line stops the build, may leave them untold.
+    match others().any(|choice| cases.contains(&by(&telling, choice))) {
+        true => of.iter().map(|choice| choices[*choice].clone()).collect(),
+        false => cases,
+    }
 }
