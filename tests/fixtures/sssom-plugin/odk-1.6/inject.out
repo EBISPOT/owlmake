@@ -1,0 +1,4256 @@
+==> 1 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 2 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "FMA:77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 3 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 4 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "FMA:77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 5 <==
+refused
+==> 6 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "FMA:77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 7 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://purl.org/sig/ont/fma/fma77> (<http://purl.org/sig/ont/fma/fma77>)
+
+AnnotationAssertion(oio:hasDbXref <http://purl.org/sig/ont/fma/fma77> "UBERON:1")
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_3> "XA:5")
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "EX:9")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_1> "EX:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_1> "EX:2")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_5> "Unknown subject / five")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_8> "EX:4")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_9> "EX:4")
+
+
+AnnotationAssertion(oio:note <http://x.org/EX_9> "Unknown subject / nine")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_2> "EX:2")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_7> "UBERON:2")
+)
+==> 8 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 9 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 10 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+)
+==> 11 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 12 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+
+)
+==> 13 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 14 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+)
+==> 15 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "http://x.org/XA_7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "http://x.org/EX_4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 16 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "FMA:77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+)
+==> 17 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 18 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#broadMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#narrowMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/semapv/vocab/crossSpeciesExactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <https://w3id.org/semapv/vocab/crossSpeciesExactMatch> obo:UBERON_2 <http://x.org/XA_7>)
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/subject_label> "one") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/object_label> "xa two") Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#broadMatch> <http://x.org/EX_2> <http://x.org/XA_2>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_2> <http://x.org/XA_1>)
+
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_8>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_9>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "nine") <http://www.w3.org/2004/02/skos/core#narrowMatch> <http://x.org/EX_9> <http://x.org/EX_4>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "five") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_5> <http://x.org/EX_3>)
+)
+==> 19 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#broadMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#narrowMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/semapv/vocab/crossSpeciesExactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <https://w3id.org/semapv/vocab/crossSpeciesExactMatch> obo:UBERON_2 <http://x.org/XA_7>)
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/subject_label> "one") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/object_label> "xa two") Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#broadMatch> <http://x.org/EX_2> <http://x.org/XA_2>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_2> <http://x.org/XA_1>)
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_8>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_9>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "five") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_5> <http://x.org/EX_3>)
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "nine") <http://www.w3.org/2004/02/skos/core#narrowMatch> <http://x.org/EX_9> <http://x.org/EX_4>)
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 20 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:NCBITaxon_9606))
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/XA_7>))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+EquivalentClasses(obo:UBERON_2 ObjectIntersectionOf(<http://x.org/XA_7> ObjectSomeValuesFrom(obo:BFO_0000050 obo:NCBITaxon_9606)))
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 21 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:GO_0000001))
+Declaration(Class(obo:GO_0000002))
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:GO_0000001 (obo:GO_0000001)
+
+AnnotationAssertion(oio:note obo:GO_0000001 "one / Unknown object")
+EquivalentClasses(obo:GO_0000001 <http://x.org/EX_1>)
+
+# Class: obo:GO_0000002 (obo:GO_0000002)
+
+EquivalentClasses(obo:GO_0000002 obo:UBERON_1)
+EquivalentClasses(obo:GO_0000002 obo:UBERON_2)
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 22 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:GO_0000001))
+Declaration(Class(obo:GO_0000002))
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:GO_0000001 (obo:GO_0000001)
+
+AnnotationAssertion(oio:note obo:GO_0000001 "one / Unknown object")
+EquivalentClasses(obo:GO_0000001 <http://x.org/EX_1>)
+
+# Class: obo:GO_0000002 (obo:GO_0000002)
+
+EquivalentClasses(obo:GO_0000002 obo:UBERON_1)
+EquivalentClasses(obo:GO_0000002 obo:UBERON_2)
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 23 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#broadMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_source>))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/UnspecifiedMatching>) Annotation(<https://w3id.org/sssom/subject_label> "u one") Annotation(<https://w3id.org/sssom/subject_source> <http://x.org/o.owl>) <http://www.w3.org/2004/02/skos/core#broadMatch> obo:UBERON_1 obo:CL_0000003)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/UnspecifiedMatching>) Annotation(<https://w3id.org/sssom/subject_label> "u one") Annotation(<https://w3id.org/sssom/subject_source> <http://x.org/o.owl>) <http://www.w3.org/2004/02/skos/core#exactMatch> obo:UBERON_1 obo:GO_0000002)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/UnspecifiedMatching>) Annotation(<https://w3id.org/sssom/subject_source> <http://x.org/o.owl>) <http://www.w3.org/2004/02/skos/core#exactMatch> obo:UBERON_2 obo:GO_0000002)
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/UnspecifiedMatching>) Annotation(<https://w3id.org/sssom/subject_label> "one") Annotation(<https://w3id.org/sssom/subject_source> <http://x.org/o.owl>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> obo:GO_0000001)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 24 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/XA_11>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:11")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_11>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/XA_11> (<http://x.org/XA_11>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_11> "one / Unknown object")
+
+
+)
+==> 25 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 26 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:many))
+Declaration(AnnotationProperty(oio:n))
+Declaration(AnnotationProperty(oio:one))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:many obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77 1:1")
+AnnotationAssertion(oio:one obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:many obo:UBERON_2 "XA:7 1:1")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:many <http://x.org/EX_1> "XA:1 n:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:n <http://x.org/EX_2> "XA:2")
+
+
+)
+==> 27 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:many))
+Declaration(AnnotationProperty(oio:n))
+Declaration(AnnotationProperty(oio:one))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:many obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77 1:1")
+AnnotationAssertion(oio:one obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:many obo:UBERON_2 "XA:7 1:1")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:many <http://x.org/EX_1> "XA:1 n:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:n <http://x.org/EX_2> "XA:2")
+
+
+)
+==> 28 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#note>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (<http://purl.obolibrary.org/obo/UBERON_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "http://purl.org/sig/ont/fma/fma77")
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (<http://x.org/EX_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "XA:1")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_2> "XA:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_2> "two / xa two")
+)
+==> 29 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 30 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 31 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 32 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(oio:note <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 33 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(oio:note <http://x.org/XA_2> "two / xa two")
+)
+==> 34 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_1> "one / Unknown object")
+
+
+)
+==> 35 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+)
+==> 36 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+)
+==> 37 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+)
+==> 38 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+EquivalentClasses(obo:UBERON_1 <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://purl.org/sig/ont/fma/fma77> (<http://purl.org/sig/ont/fma/fma77>)
+
+AnnotationAssertion(oio:hasDbXref <http://purl.org/sig/ont/fma/fma77> "UBERON:1")
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_3> "XA:5")
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "EX:9")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_1> "EX:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_1> "EX:2")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(oio:note <http://x.org/XA_5> "Unknown subject / five")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_8> "EX:4")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_9> "EX:4")
+
+
+AnnotationAssertion(oio:note <http://x.org/EX_9> "Unknown subject / nine")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_2> "EX:2")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_7> "UBERON:2")
+)
+==> 39 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "FMA:77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+AnnotationAssertion(oio:hasDbXref <http://z.org/Q_1> "http://z.org/other_7")
+AnnotationAssertion(oio:hasDbXref <http://z.org/Q_2> "http://z.org/Q_7")
+)
+==> 40 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "http://x.org/XA_7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "http://x.org/EX_4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "http://x.org/EX_3")
+AnnotationAssertion(oio:hasDbXref <http://z.org/Q_1> "EX:7")
+AnnotationAssertion(oio:hasDbXref <http://z.org/Q_2> "ZQ:7")
+)
+==> 41 <==
+refused
+==> 42 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "http://x.org/XA_7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "http://x.org/EX_4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 43 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 44 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "http://x.org/XA_7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "http://x.org/EX_4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 45 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+)
+==> 46 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://z.org/Q_2>))
+Declaration(Class(<http://z.org/Q_7>))
+Declaration(ObjectProperty(<http://z.org/Q_rel>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/predicate_type>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://z.org/Q_2> (<http://z.org/Q_2>)
+
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl object property") <http://z.org/Q_2> ObjectSomeValuesFrom(<http://z.org/Q_rel> <http://z.org/Q_7>))
+
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl annotation property") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://z.org/Q_1> <http://z.org/other_7>)
+)
+==> 47 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://z.org/Q_2>))
+Declaration(Class(<http://z.org/Q_7>))
+Declaration(ObjectProperty(<http://z.org/Q_rel>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/predicate_type>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://z.org/Q_2> (<http://z.org/Q_2>)
+
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl object property") <http://z.org/Q_2> ObjectSomeValuesFrom(<http://z.org/Q_rel> <http://z.org/Q_7>))
+
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl annotation property") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://z.org/Q_1> <http://z.org/other_7>)
+)
+==> 48 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://z.org/Q_2>))
+Declaration(Class(<http://z.org/Q_7>))
+Declaration(ObjectProperty(<http://z.org/Q_rel>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#broadMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#narrowMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/semapv/vocab/crossSpeciesExactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/predicate_type>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://z.org/Q_2> (<http://z.org/Q_2>)
+
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl object property") <http://z.org/Q_2> ObjectSomeValuesFrom(<http://z.org/Q_rel> <http://z.org/Q_7>))
+
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <https://w3id.org/semapv/vocab/crossSpeciesExactMatch> <http://purl.obolibrary.org/obo/UBERON_2> <http://x.org/XA_7>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/subject_label> "one") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/object_label> "xa two") Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#broadMatch> <http://x.org/EX_2> <http://x.org/XA_2>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_2> <http://x.org/XA_1>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_8>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_9>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "nine") <http://www.w3.org/2004/02/skos/core#narrowMatch> <http://x.org/EX_9> <http://x.org/EX_4>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "five") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_5> <http://x.org/EX_3>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl annotation property") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://z.org/Q_1> <http://z.org/other_7>)
+)
+==> 49 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://z.org/Q_2>))
+Declaration(Class(<http://z.org/Q_7>))
+Declaration(ObjectProperty(<http://z.org/Q_rel>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#broadMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#narrowMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/semapv/vocab/crossSpeciesExactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/predicate_type>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://z.org/Q_2> (<http://z.org/Q_2>)
+
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl object property") <http://z.org/Q_2> ObjectSomeValuesFrom(<http://z.org/Q_rel> <http://z.org/Q_7>))
+
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <https://w3id.org/semapv/vocab/crossSpeciesExactMatch> <http://purl.obolibrary.org/obo/UBERON_2> <http://x.org/XA_7>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/subject_label> "one") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/object_label> "xa two") Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#broadMatch> <http://x.org/EX_2> <http://x.org/XA_2>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "two") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_2> <http://x.org/XA_1>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_8>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_4> <http://x.org/XA_9>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "nine") <http://www.w3.org/2004/02/skos/core#narrowMatch> <http://x.org/EX_9> <http://x.org/EX_4>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/subject_label> "five") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_5> <http://x.org/EX_3>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl annotation property") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://z.org/Q_1> <http://z.org/other_7>)
+)
+==> 50 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#broadMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#narrowMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/semapv/vocab/crossSpeciesExactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://purl.org/sig/ont/fma/fma77> <http://purl.obolibrary.org/obo/UBERON_1>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/object_label> "five") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_3> <http://x.org/XA_5>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/object_label> "nine") <http://www.w3.org/2004/02/skos/core#broadMatch> <http://x.org/EX_4> <http://x.org/EX_9>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/object_label> "one") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_1> <http://x.org/EX_1>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/object_label> "two") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_1> <http://x.org/EX_2>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/object_label> "two") Annotation(<https://w3id.org/sssom/subject_label> "xa two") <http://www.w3.org/2004/02/skos/core#narrowMatch> <http://x.org/XA_2> <http://x.org/EX_2>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <https://w3id.org/semapv/vocab/crossSpeciesExactMatch> <http://x.org/XA_7> <http://purl.obolibrary.org/obo/UBERON_2>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_8> <http://x.org/EX_4>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/XA_9> <http://x.org/EX_4>)
+)
+==> 51 <==
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/semapv/vocab/crossSpeciesExactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <https://w3id.org/semapv/vocab/crossSpeciesExactMatch> <http://purl.obolibrary.org/obo/UBERON_2> <http://x.org/XA_7>)
+)
+==> 52 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_1> "http://x.org/EX_1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_1> "http://x.org/EX_2")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_2> "http://x.org/EX_2")
+)
+==> 53 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 54 <==
+refused
+==> 55 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/XA_7>))
+Declaration(Class(<http://x.org/tax>))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+EquivalentClasses(obo:UBERON_2 ObjectIntersectionOf(<http://x.org/XA_7> ObjectSomeValuesFrom(obo:BFO_0000050 <http://x.org/tax>)))
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+
+)
+==> 56 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "http://x.org/XA_7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "http://x.org/XA_2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "http://x.org/XA_9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "http://x.org/EX_4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 57 <==
+refused
+==> 58 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(XA:=<http://x.org/XA_>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "http://x.org/EX_4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 59 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "http://purl.org/sig/ont/fma/fma77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "http://x.org/EX_4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "http://x.org/EX_3")
+)
+==> 60 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "GO")
+Annotation(oio:treat-xrefs-as-is_a "CL")
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(obo:UBERON_2))
+Declaration(Class(obo:UBERON_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-is_a))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "CL:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "MA:0000003")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_1 "FMA:77")
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: obo:UBERON_2 (obo:UBERON_2)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "GO:0000002")
+AnnotationAssertion(oio:hasDbXref obo:UBERON_2 "XA:7")
+
+# Class: obo:UBERON_3 (obo:UBERON_3)
+
+AnnotationAssertion(oio:hasDbXref obo:UBERON_3 "GO:0000005")
+AnnotationAssertion(owl:deprecated obo:UBERON_3 "true"^^xsd:boolean)
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "GO:0000001")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(oio:hasDbXref <http://x.org/XA_5> "EX:3")
+)
+==> 61 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/XA_10>))
+Declaration(Class(<http://x.org/XA_13>))
+Declaration(Class(<http://x.org/XA_2>))
+Declaration(Class(<http://x.org/XA_3>))
+Declaration(Class(<http://x.org/XA_4>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(ObjectProperty(ex:op))
+Declaration(ObjectProperty(ex:op2))
+Declaration(ObjectProperty(ex:zz))
+Declaration(DataProperty(ex:dp))
+Declaration(DataProperty(ex:dp2))
+Declaration(AnnotationProperty(rdfs:subClassOf))
+Declaration(AnnotationProperty(ex:ap))
+Declaration(AnnotationProperty(ex:ap2))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_type>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/predicate_type>))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x.org/EX_1> (<http://x.org/EX_1>)
+
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl annotation property") rdfs:subClassOf <http://x.org/EX_1> <http://x.org/XA_12>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) ex:ap <http://x.org/EX_1> <http://x.org/XA_6>)
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://x.org/EX_1> <http://x.org/XA_13>)
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://x.org/EX_1> ObjectSomeValuesFrom(ex:op <http://x.org/EX_2>))
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://x.org/EX_1> ObjectSomeValuesFrom(ex:op <http://x.org/XA_2>))
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/object_type> "owl class") <http://x.org/EX_1> ObjectSomeValuesFrom(ex:op <http://x.org/XA_3>))
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/object_type> "skos concept") <http://x.org/EX_1> ObjectSomeValuesFrom(ex:op <http://x.org/XA_4>))
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/object_type> "rdfs resource") <http://x.org/EX_1> ObjectSomeValuesFrom(ex:op <http://x.org/XA_5>))
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/predicate_type> "owl object property") <http://x.org/EX_1> ObjectSomeValuesFrom(ex:zz <http://x.org/XA_10>))
+
+
+)
+==> 62 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+Annotation(oio:treat-xrefs-as-equivalent "XA")
+
+Declaration(Class(<http://x.org/EX_10>))
+Declaration(Class(<http://x.org/EX_11>))
+Declaration(Class(<http://x.org/EX_14>))
+Declaration(Class(<http://x.org/EX_16>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/EX_7>))
+Declaration(Class(<http://x.org/EX_8>))
+Declaration(Class(<http://x.org/EX_9>))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:note))
+Declaration(AnnotationProperty(oio:treat-xrefs-as-equivalent))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x.org/EX_10> (zz)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_10> "XA:10")
+AnnotationAssertion(oio:note <http://x.org/EX_10> "zz / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "0bone")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "1nose")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "2Leber")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "3liver")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "4blood")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "5cell")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "6foot")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "7bone")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_10> "8lung")
+AnnotationAssertion(rdfs:label <http://x.org/EX_10> "tooth")
+AnnotationAssertion(rdfs:label <http://x.org/EX_10> "zz"@fr)
+
+# Class: <http://x.org/EX_11> (arm)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_11> "XA:11")
+AnnotationAssertion(oio:note <http://x.org/EX_11> "arm / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "0two")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "1foie")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "2zz")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "3beta")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "4eye")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "5liver")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "6three")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "7tooth")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_11> "8gamma")
+AnnotationAssertion(rdfs:label <http://x.org/EX_11> "Leber")
+AnnotationAssertion(rdfs:label <http://x.org/EX_11> "arm")
+
+# Class: <http://x.org/EX_14> (gamma)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_14> "XA:14")
+AnnotationAssertion(oio:note <http://x.org/EX_14> "gamma / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "0alpha")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "1delta")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "2liver")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "3aa")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "4three")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "5Zelle")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "6muscle")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "7lung")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_14> "8brain")
+AnnotationAssertion(rdfs:label <http://x.org/EX_14> "bone")
+AnnotationAssertion(rdfs:label <http://x.org/EX_14> "gamma"@en)
+
+# Class: <http://x.org/EX_16> (eye)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_16> "XA:16")
+AnnotationAssertion(oio:note <http://x.org/EX_16> "eye / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_16> "0cell")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_16> "1two")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_16> "2foie")
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "arm"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "eye"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "foot"@fr)
+AnnotationAssertion(rdfs:label <http://x.org/EX_16> "hand"@de)
+
+# Class: <http://x.org/EX_2> (gamma)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_2> "XA:2")
+AnnotationAssertion(oio:note <http://x.org/EX_2> "gamma / Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "Zelle"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "gamma"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "muscle")
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "one")
+
+# Class: <http://x.org/EX_3> (cell)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_3> "XA:3")
+AnnotationAssertion(oio:note <http://x.org/EX_3> "cell / Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "arm")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "cell")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "gamma"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "nerve")
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "zz"@de)
+
+# Class: <http://x.org/EX_4> (muscle)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_4> "XA:4")
+AnnotationAssertion(oio:note <http://x.org/EX_4> "muscle / Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "liver")
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "muscle"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "nerve")
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "nose"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "two"@fr)
+
+# Class: <http://x.org/EX_7> (coeur)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_7> "XA:7")
+AnnotationAssertion(oio:note <http://x.org/EX_7> "coeur / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_7> "0three")
+AnnotationAssertion(rdfs:label <http://x.org/EX_7> "coeur")
+AnnotationAssertion(rdfs:label <http://x.org/EX_7> "two"@en)
+
+# Class: <http://x.org/EX_8> (bone)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_8> "XA:8")
+AnnotationAssertion(oio:note <http://x.org/EX_8> "bone / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_8> "0blood")
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "Zelle")
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "arm"@de)
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "bone")
+AnnotationAssertion(rdfs:label <http://x.org/EX_8> "zz"@de)
+
+# Class: <http://x.org/EX_9> (foie)
+
+AnnotationAssertion(oio:hasDbXref <http://x.org/EX_9> "XA:9")
+AnnotationAssertion(oio:note <http://x.org/EX_9> "foie / Unknown object")
+AnnotationAssertion(rdfs:comment <http://x.org/EX_9> "0foie")
+AnnotationAssertion(rdfs:label <http://x.org/EX_9> "brain"@en)
+AnnotationAssertion(rdfs:label <http://x.org/EX_9> "foie")
+AnnotationAssertion(rdfs:label <http://x.org/EX_9> "nerve")
+
+
+)
+==> 63 <==
+Prefix(:=<http://x.org/importing.ofn#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/importing.ofn>
+Import(<http://x.org/imported.ofn>)
+
+Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_1>))
+Declaration(Class(<http://purl.org/sig/ont/fma/fma77>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#note>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/UBERON_1> (u one of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_1> "FMA:77")
+EquivalentClasses(<http://purl.obolibrary.org/obo/UBERON_1> <http://purl.org/sig/ont/fma/fma77>)
+
+# Class: <http://x.org/EX_1> (one of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_2> (two of the import)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_2> "XA:2")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/XA_5>)
+
+# Class: <http://x.org/EX_4> (<http://x.org/EX_4>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:8")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_4> "XA:9")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/EX_4> "nine / Unknown object")
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_8>)
+EquivalentClasses(<http://x.org/EX_4> <http://x.org/XA_9>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "one / Unknown object")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_1> "two / Unknown object")
+
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/XA_5> "EX:3")
+
+# Class: <http://x.org/XA_8> (<http://x.org/XA_8>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_8> "Unknown subject / Unknown object")
+
+# Class: <http://x.org/XA_9> (<http://x.org/XA_9>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_9> "Unknown subject / Unknown object")
+
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/UBERON_2> "XA:7")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://x.org/EX_9> "EX:4")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#note> <http://x.org/XA_2> "two / xa two")
+)

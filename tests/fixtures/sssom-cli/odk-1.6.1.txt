@@ -3922,3 +3922,76 @@ EX:1	one	skos:exactMatch	FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	0.
 record_id	subject_id	subject_label	subject_category	predicate_id	predicate_label	predicate_modifier	object_id	object_label	object_category	mapping_justification	author_id	author_label	reviewer_id	reviewer_label	creator_id	creator_label	license	subject_type	subject_source	subject_source_version	object_type	object_source	object_source_version	predicate_type	mapping_provider	mapping_source	mapping_tool	mapping_tool_id	mapping_tool_version	mapping_date	publication_date	confidence	curation_rule	curation_rule_text	subject_match_field	object_match_field	match_string	subject_preprocessing	object_preprocessing	similarity_score	similarity_measure	see_also	issue_tracker_item	other	comment
 EX:record_id0	EX:subject_id0	subject_label 0	subject_category 0	EX:predicate_id0	predicate_label 0	Not	EX:object_id0	object_label 0	object_category 0	semapv:LexicalMatching	EX:author_id0	author_label 0	EX:reviewer_id0	reviewer_label 0	EX:creator_id0	creator_label 0	http://example.org/license0	owl class	EX:subject_source0	subject_source_version 0	owl class	EX:object_source0	object_source_version 0	owl class	http://example.org/mapping_provider0	EX:mapping_source0	mapping_tool 0	EX:mapping_tool_id0	mapping_tool_version 0	2024-01-01	2024-01-01	0.123	EX:curation_rule0	curation_rule_text 0	EX:subject_match_field0	EX:object_match_field0	match_string 0	EX:subject_preprocessing0	EX:object_preprocessing0	0.123	similarity_measure 0	http://example.org/see_also0	EX:issue_tracker_item0	other 0	
 EX:record_id1	EX:subject_id1	subject_label 1	subject_category 1	EX:predicate_id1	predicate_label 1		EX:object_id1	object_label 1	object_category 1	semapv:LexicalMatching	EX:author_id1	author_label 1	EX:reviewer_id1	reviewer_label 1	EX:creator_id1	creator_label 1	http://example.org/license1	owl object property	EX:subject_source1	subject_source_version 1	owl object property	EX:object_source1	object_source_version 1	owl object property	http://example.org/mapping_provider1	EX:mapping_source1	mapping_tool 1	EX:mapping_tool_id1	mapping_tool_version 1	2024-01-02	2024-01-02	1	EX:curation_rule1	curation_rule_text 1	EX:subject_match_field1	EX:object_match_field1	match_string 1	EX:subject_preprocessing1	EX:object_preprocessing1	1	similarity_measure 1	http://example.org/see_also1	EX:issue_tracker_item1	other 1	
+=== identifiers
+#sssom_version: "1.1"
+#curie_map:
+#  EX: http://example.org/a/
+#mapping_set_id: http://example.org/s
+#license: http://example.org/l
+record_id	subject_id	subject_label	subject_category	predicate_id	predicate_label	predicate_modifier	object_id	object_label	object_category	mapping_justification	author_id	author_label	reviewer_id	reviewer_label	creator_id	creator_label	license	subject_type	subject_source	subject_source_version	object_type	object_source	object_source_version	predicate_type	mapping_provider	mapping_source	mapping_tool	mapping_tool_id	mapping_tool_version	mapping_date	publication_date	confidence	curation_rule	curation_rule_text	subject_match_field	object_match_field	match_string	subject_preprocessing	object_preprocessing	similarity_score	similarity_measure	see_also	issue_tracker_item	other	comment
+EX:record_id0	EX:subject_id0	subject_label 0	subject_category 0	EX:predicate_id0	predicate_label 0	Not	EX:object_id0	object_label 0	object_category 0	semapv:LexicalMatching	EX:author_id0	author_label 0	EX:reviewer_id0	reviewer_label 0	EX:creator_id0	creator_label 0	http://example.org/license0	owl class	EX:subject_source0	subject_source_version 0	owl class	EX:object_source0	object_source_version 0	owl class	http://example.org/mapping_provider0	EX:mapping_source0	mapping_tool 0	EX:mapping_tool_id0	mapping_tool_version 0	2024-01-01	2024-01-01	0.123	EX:curation_rule0	curation_rule_text 0	EX:subject_match_field0	EX:object_match_field0	match_string 0	EX:subject_preprocessing0	EX:object_preprocessing0	0.123	similarity_measure 0	http://example.org/see_also0	EX:issue_tracker_item0	other 0	xij9rmefdz8page9zueqmp3m4b4aoy4x3f7hgg3xkkprkgiibyxo  
+EX:record_id1	EX:subject_id1	subject_label 1	subject_category 1	EX:predicate_id1	predicate_label 1		EX:object_id1	object_label 1	object_category 1	semapv:LexicalMatching	EX:author_id1	author_label 1	EX:reviewer_id1	reviewer_label 1	EX:creator_id1	creator_label 1	http://example.org/license1	owl object property	EX:subject_source1	subject_source_version 1	owl object property	EX:object_source1	object_source_version 1	owl object property	http://example.org/mapping_provider1	EX:mapping_source1	mapping_tool 1	EX:mapping_tool_id1	mapping_tool_version 1	2024-01-02	2024-01-02	1	EX:curation_rule1	curation_rule_text 1	EX:subject_match_field1	EX:object_match_field1	match_string 1	EX:subject_preprocessing1	EX:object_preprocessing1	1	similarity_measure 1	http://example.org/see_also1	EX:issue_tracker_item1	other 1	ennxqpiix16rjb3pmxt513d4dj5psitrmrrymr183sg9w9yx8why  
+=== identifiers-ext
+#curie_map:
+#  EX: http://example.org/a/
+#mapping_set_id: http://example.org/s
+#license: http://example.org/l
+#extension_definitions:
+#  - slot_name: fav
+#    property: EX:fav
+#  - slot_name: mine
+#    property: http://sssom.invalid/mine
+#  - slot_name: stray
+#    property: http://sssom.invalid/stray
+#mine: set level
+subject_id	predicate_id	object_id	mapping_justification	comment	fav	stray
+EX:1	skos:exactMatch	EX:2	semapv:LexicalMatching	4tqdo97r664uzz9bogzb3hssp3yypetf9e6mras7h3madhs14gay	yes	no
+=== identifiers-lists fails
+=== derived-from
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#object_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	object_preprocessing
+FX:1	f one	skos:exactMatch		EX:1	one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9	
+FX:2	f two	skos:broadMatch		EX:2	two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming
+GX:3	g three	skos:narrowMatch	Not	EX:3	three	semapv:ManualMappingCuration		2023-01-02	0.25	
+GX:6	g six	semapv:crossSpeciesExactMatch		EX:6	six	semapv:UnspecifiedMatching		2024-01-02	0.1	
+=== bare-names
+#curie_map:
+#  EX: http://example.org/a/
+#  FX: http://example.org/f/
+#  GX: http://example.org/g/
+#  oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#mapping_set_id: http://example.org/set
+#license: http://example.org/lic
+#subject_source: EX:src
+#mapping_tool: toolish
+subject_id	subject_label	predicate_id	predicate_modifier	object_id	object_label	mapping_justification	author_id	mapping_date	confidence	subject_preprocessing	comment
+EX:1	one	skos:exactMatch		FX:1	f one	semapv:ManualMappingCuration	EX:me|EX:you	2024-01-02	0.9		v v %Vx %V_ http://example.org/a/1 http://example.org/a/1
+EX:2	two	skos:narrowMatch		FX:2	f two	semapv:LexicalMatching	EX:me	2024-02-02	0.5	semapv:Stemming	v v %Vx %V_ http://example.org/a/2 http://example.org/a/2
+EX:3	three	skos:broadMatch	Not	GX:3	g three	semapv:ManualMappingCuration		2023-01-02	0.25		v v %Vx %V_ http://example.org/a/3 http://example.org/a/3
+EX:5		rdfs:subClassOf		GX:5		semapv:UnspecifiedMatching		2024-01-02	1		v v %Vx %V_ http://example.org/a/5 http://example.org/a/5
+EX:6	six	semapv:crossSpeciesExactMatch		GX:6	g six	semapv:UnspecifiedMatching		2024-01-02	0.1		v v %Vx %V_ http://example.org/a/6 http://example.org/a/6
+FX:4	four	oboInOwl:hasDbXref		EX:4	e four	semapv:ManualMappingCuration		2024-01-02			v v %Vx %V_ http://example.org/f/4 http://example.org/f/4
+=== labels-of-several
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#mapping_set_id: http://x.org/set
+#license: http://x.org/l
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+EX:10	tooth	skos:exactMatch	XA:10	semapv:LexicalMatching
+EX:11	Leber	skos:exactMatch	XA:11	semapv:LexicalMatching
+EX:14	bone	skos:exactMatch	XA:14	semapv:LexicalMatching
+EX:16	foot	skos:exactMatch	XA:16	semapv:LexicalMatching
+EX:2	muscle	skos:exactMatch	XA:2	semapv:LexicalMatching
+EX:3	arm	skos:exactMatch	XA:3	semapv:LexicalMatching
+EX:4	nerve	skos:exactMatch	XA:4	semapv:LexicalMatching
+EX:7	coeur	skos:exactMatch	XA:7	semapv:LexicalMatching
+EX:8	Zelle	skos:exactMatch	XA:8	semapv:LexicalMatching
+EX:9	nerve	skos:exactMatch	XA:9	semapv:LexicalMatching

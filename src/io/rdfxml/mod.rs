@@ -115,6 +115,9 @@ pub(crate) struct Read {
     /// The atoms of the rules, which `statements` have others stand for
     /// ([`Statements::state_rules`]).
     pub atoms: Vec<Atom<RcStr>>,
+    /// For each of `atoms` that is an atom of a list two rules have, which it is: the
+    /// same number for the same atom.
+    pub one_atom: FxHashMap<usize, u64>,
 }
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
@@ -169,18 +172,24 @@ const ATOM_STAND_IN: &str = "urn:owlmake:atom:";
 /// The class of an atom that stands for one that no class expression is a part of.
 const NO_CLASS: &str = "urn:owlmake:no-class";
 
-/// The atom of a rule that `read`, of a rule read from the statements of
-/// [`Statements::state_rules`], stands for: the one of `atoms` its variable names, with
-/// the expression that `read` has. `None` where it stands for nothing.
-pub(crate) fn atom_stood_for(read: &Atom<RcStr>, atoms: &[Atom<RcStr>]) -> Option<Atom<RcStr>> {
-    use horned_owl::model::{Atom::*, ClassExpression, IArgument};
+/// The place in [`Read::atoms`] of the atom that `read` stands for ([`atom_stood_for`]).
+pub(crate) fn place_stood_for(read: &Atom<RcStr>) -> Option<usize> {
+    use horned_owl::model::{Atom::*, IArgument};
     let (ClassAtom { arg: IArgument::Variable(at), .. }
     | DataRangeAtom { arg: DArgument::Variable(at), .. }
     | ObjectPropertyAtom { args: (IArgument::Variable(at), _), .. }) = read
     else {
         return None;
     };
-    let mut atom = atoms.get(at.0.strip_prefix(ATOM_STAND_IN)?.parse::<usize>().ok()?)?.clone();
+    at.0.strip_prefix(ATOM_STAND_IN)?.parse().ok()
+}
+
+/// The atom of a rule that `read`, of a rule read from the statements of
+/// [`Statements::state_rules`], stands for: the one of `atoms` its variable names, with
+/// the expression that `read` has. `None` where it stands for nothing.
+pub(crate) fn atom_stood_for(read: &Atom<RcStr>, atoms: &[Atom<RcStr>]) -> Option<Atom<RcStr>> {
+    use horned_owl::model::{Atom::*, ClassExpression};
+    let mut atom = atoms.get(place_stood_for(read)?)?.clone();
     match (&mut atom, read) {
         (ClassAtom { pred, .. }, ClassAtom { pred: read, .. })
             if !matches!(read, ClassExpression::Class(none) if none.0.as_ref() == NO_CLASS) =>
@@ -1169,6 +1178,7 @@ impl Statements {
         drop(seen);
         self.state_blocks(&names, &mut kept);
         let (assertions, atoms) = self.making(&names);
+        let one_atom = Self::one_atom(&names.rules);
         // Where each literal statement a header copy repeats is, among those
         // kept. The header comes first, so there is little before it to count.
         let copied: FxHashMap<Filed, usize> = self
@@ -1272,6 +1282,7 @@ impl Statements {
             annotated_by_cardinality: names.annotated.into_iter().collect(),
             assertions,
             atoms,
+            one_atom,
         })
     }
 
@@ -1529,6 +1540,24 @@ impl Statements {
         };
         let atoms = names.rules.iter().flat_map(|rule| rule.head.iter().chain(&rule.body)).map(atom).collect();
         (assertions, atoms)
+    }
+
+    /// [`Read::one_atom`], of the atoms of `rules` in the order [`Self::state_rules`] has
+    /// them.
+    fn one_atom(rules: &[order::Rule]) -> FxHashMap<usize, u64> {
+        let mut places: FxHashMap<(Term, usize), Vec<usize>> = FxHashMap::default();
+        let mut at = 0;
+        for rule in rules {
+            for (list, atoms) in rule.lists.iter().zip([&rule.head, &rule.body]) {
+                if let Some(list) = list {
+                    (0..atoms.len()).for_each(|i| places.entry((*list, i)).or_default().push(at + i));
+                }
+                at += atoms.len();
+            }
+        }
+        // An atom is called by the first of its places.
+        let shared = places.into_values().filter(|places| places.len() > 1);
+        shared.flat_map(|places| places.clone().into_iter().map(move |at| (at, places[0] as u64))).collect()
     }
 
     /// Where the document says of an ontology's IRI, or of its node, what is no

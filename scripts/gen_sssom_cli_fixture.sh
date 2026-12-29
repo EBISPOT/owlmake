@@ -22,7 +22,7 @@ fixtures = pathlib.Path("/fixtures")
 
 def record(case):
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("sssom-cli", "sssom-commands"):
+        for name in ("sssom-cli", "sssom-commands", "sssom-plugin"):
             shutil.copytree(fixtures / name, f"{directory}/{name}")
         cwd = pathlib.Path(directory, "sssom-cli")
         (cwd / "out").mkdir()

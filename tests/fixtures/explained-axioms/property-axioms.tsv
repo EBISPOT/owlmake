@@ -1,0 +1,17 @@
+sub-property	proper SubPropertyOf: overlaps	elk hermit whelk jfact
+sub-property-by-label	proper SubPropertyOf: 'part of'	hermit
+sub-property-not-entailed	overlaps SubPropertyOf: proper	hermit
+domain	proper Domain: Thing2	elk hermit whelk jfact
+domain-stated	part Domain: Thing1	elk
+range	part Range: Thing3	hermit jfact
+transitive	Transitive part	elk hermit jfact
+functional	Functional mother	hermit jfact
+inverse-functional	InverseFunctional mother	hermit
+inverse	child InverseOf: parent	hermit
+reflexive	Reflexive met	hermit
+irreflexive	Irreflexive justBefore	hermit
+data-sub-property	age SubPropertyOf: number	hermit
+data-domain	age Domain: Thing2	hermit
+data-range	age Range: xsd:integer	hermit
+data-functional	Functional age	hermit
+type	j Type: Thing3	elk hermit whelk

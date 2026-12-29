@@ -54,7 +54,7 @@ fn finalize_hash(hash: i32, length: i32) -> i32 {
 }
 
 /// The case-class hash: the seed, the kind's name, then each field.
-fn product_hash(prefix: &str, fields: &[i32]) -> i32 {
+pub(super) fn product_hash(prefix: &str, fields: &[i32]) -> i32 {
     let mut h = PRODUCT_SEED;
     h = mix(h, crate::owlapi_hash::java_string_hash(prefix));
     for f in fields {
@@ -82,7 +82,7 @@ fn unordered_hash(elems: &[i32], seed: i32) -> i32 {
 }
 
 /// The hash of one concept, memoized over the shared sub-expressions.
-fn concept_hash(interner: &Interner, id: ConceptId, memo: &mut HashMap<ConceptId, i32>) -> i32 {
+pub(super) fn concept_hash(interner: &Interner, id: ConceptId, memo: &mut HashMap<ConceptId, i32>) -> i32 {
     if let Some(h) = memo.get(&id) {
         return *h;
     }
@@ -178,23 +178,6 @@ pub fn visit_order(
     let items: Vec<(ConceptId, i32)> = subsumers
         .iter()
         .map(|&id| (id, concept_hash(interner, id, memo)))
-        .collect();
-    crate::hash_trie::order(&items)
-}
-
-/// The order the reasoner holds the axioms `sub ⊑ sup` it was told in, a hash
-/// trie's.
-pub fn told_order(
-    interner: &Interner,
-    told: &[(ConceptId, ConceptId)],
-    memo: &mut HashMap<ConceptId, i32>,
-) -> Vec<(ConceptId, ConceptId)> {
-    let items: Vec<((ConceptId, ConceptId), i32)> = told
-        .iter()
-        .map(|&(sub, sup)| {
-            let fields = [concept_hash(interner, sub, memo), concept_hash(interner, sup, memo)];
-            ((sub, sup), product_hash("ConceptInclusion", &fields))
-        })
         .collect();
     crate::hash_trie::order(&items)
 }
