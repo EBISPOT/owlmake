@@ -1244,7 +1244,7 @@ pub fn print_cli_help() {
          \x20 terms       List the term IRIs a pattern (+ optional data) references\n\
          \x20 query       Query an ontology for instances of a pattern (TSV out)\n\
          \x20 prototype   Render a pattern's prototypical filled-in axioms\n\
-         \x20 document    Render a pattern as Markdown documentation\n\
+         \x20 docs        Render a pattern as Markdown documentation\n\
          \x20 validate    Check patterns against the DOSDP schema (the Python\n\
          \x20             `dosdp validate -i <DIR>`, ODK's PATTERN_TESTER)\n\n\
          Common options:\n\
@@ -1262,7 +1262,7 @@ pub fn print_cli_help() {
 }
 
 /// Entry point for `owlmake dosdp <subcommand> …`
-/// (generate / terms / query / prototype / document).
+/// (generate / terms / query / prototype / docs).
 pub fn cli_main(args: &[String]) -> i32 {
     match run_cli(args) {
         Ok(code) => code,
@@ -1286,13 +1286,18 @@ pub fn is_subcommand(s: &str) -> bool {
 
 fn run_cli(args: &[String]) -> Result<i32> {
     let Some((sub, rest)) = args.split_first() else {
-        bail!("usage: owlmake dosdp <generate|terms|query|prototype|document|validate> [options]");
+        bail!("usage: owlmake dosdp <generate|terms|query|prototype|docs|validate> [options]");
     };
     // `validate` has its own flag grammar (`-i` names a pattern DIRECTORY, not an
     // ontology) and shares nothing with the generation commands below.
     if sub == "validate" {
         return Ok(crate::cmd::validate_patterns::validate_main(rest));
     }
+    if rest.iter().take_while(|a| *a != "--").any(|a| a == "--help" || a == "-h") {
+        print_cli_help();
+        return Ok(0);
+    }
+    check_options(sub, rest)?;
     let val = |names: &[&str]| -> Option<String> { cli_opt(rest, names) };
     let flag = |names: &[&str]| -> Result<bool> { cli_bool(rest, names) };
 
@@ -1414,7 +1419,6 @@ fn run_cli(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         "query" => {
-            check_options(rest, QUERY_OPTIONS)?;
             if val(&["--output-conformance"]).is_some() {
                 bail!("--output-conformance is not supported: a query writes its tables and nothing else");
             }
@@ -1519,48 +1523,76 @@ fn cli_opt(args: &[String], names: &[&str]) -> Option<String> {
     None
 }
 
-/// The options `query` takes. `--verbose` and `--parallelism` change nothing
-/// a query writes.
-const QUERY_OPTIONS: &[&str] = &[
-    "--ontology",
-    "--input",
-    "-i",
-    "--catalog",
-    "-c",
-    "--template",
-    "--pattern",
-    "-t",
-    "--prefixes",
-    "--obo-prefixes",
-    "--outfile",
-    "--output",
-    "-o",
-    "--table-format",
-    "--batch-patterns",
-    "--verbose",
-    "--reasoner",
-    "--print-query",
-    "--restrict-axioms-to",
-    "--output-conformance",
-    "--parallelism",
+/// The options every dosdp command takes, each by all of its names. `--verbose`
+/// changes nothing a command writes.
+const COMMON_OPTIONS: &[&[&str]] = &[
+    &["--ontology", "--input", "-i"],
+    &["--catalog", "-c"],
+    &["--template", "--pattern", "-t"],
+    &["--prefixes"],
+    &["--obo-prefixes"],
+    &["--outfile", "--output", "-o"],
+    &["--table-format"],
+    &["--batch-patterns"],
+    &[VERBOSE],
 ];
 
-/// Refuses, by name, an option of `args` that is not one of `known`.
-fn check_options(args: &[String], known: &[&str]) -> Result<()> {
-    let mut i = 0;
-    while i < args.len() {
-        let a = &args[i];
-        if a.starts_with('-') {
-            let name = a.split('=').next().unwrap_or(a);
-            if !known.contains(&name) {
-                bail!("`{name}` is not an option of this command");
-            }
-            // `--name value`: the value is the next argument.
-            if !a.contains('=') {
-                i += 1;
-            }
+/// The one option that may stand without a value.
+const VERBOSE: &str = "--verbose";
+
+/// The options the dosdp command `sub` takes, each by all of its names.
+/// `--parallelism` changes nothing a query writes.
+fn options_of(sub: &str) -> Vec<&'static [&'static str]> {
+    let own: &[&'static [&'static str]] = match sub {
+        "generate" => &[
+            &["--infile", "--data"],
+            &["--template-dir"],
+            &["--restrict-axioms-to"],
+            &["--restrict-axioms-column"],
+            &["--generate-defined-class"],
+            &["--add-axiom-source-annotation"],
+            &["--axiom-source-annotation-property"],
+        ],
+        "terms" => &[&["--infile", "--data"]],
+        "query" => &[
+            &["--reasoner"],
+            &["--print-query"],
+            &["--restrict-axioms-to"],
+            &["--output-conformance"],
+            &["--parallelism"],
+        ],
+        // `-i` is the table here, and the ontology everywhere else.
+        "docs" => &[&["--infile", "-i"], &["--data-location-prefix"]],
+        _ => &[],
+    };
+    own.iter().chain(COMMON_OPTIONS).copied().collect()
+}
+
+/// Refuses, by name, an option of `args` that the dosdp command `sub` does not take,
+/// one that has no value and one that is given twice. What follows a `--` is none.
+fn check_options(sub: &str, args: &[String]) -> Result<()> {
+    if !is_subcommand(sub) {
+        return Ok(());
+    }
+    let options = options_of(sub);
+    let mut given: Vec<&[&str]> = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next().filter(|arg| *arg != "--") {
+        if !arg.starts_with('-') {
+            continue;
         }
-        i += 1;
+        let (name, value) = arg.split_once('=').map_or((arg.as_str(), None), |(name, value)| (name, Some(value)));
+        let Some(option) = options.iter().find(|names| names.contains(&name)) else {
+            bail!("`{name}` is not an option of `dosdp {sub}`");
+        };
+        if given.contains(option) {
+            bail!("`{name}` is given twice");
+        }
+        given.push(option);
+        // `--name value`: the value is the next argument.
+        if value.is_none() && name != VERBOSE && args.next().is_none() {
+            bail!("`{name}` needs a value");
+        }
     }
     Ok(())
 }

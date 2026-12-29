@@ -56,7 +56,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use anyhow::bail;
+use anyhow::{bail, Context as _};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationPropertyDomain,
@@ -212,13 +212,12 @@ pub fn step(
     let names = Names::new(&model);
     let mut tables: Vec<Table> = Vec::new();
     for path in &templates {
-        let text = std::fs::read_to_string(path)?;
-        let delim = if path.extension().map(|e| e == "csv").unwrap_or(false) {
-            ','
-        } else {
-            '\t'
-        };
         let name = path.display().to_string();
+        if !path.exists() {
+            bail!("TEMPLATE FILE ERROR template file '{name}' does not exist");
+        }
+        let delim = crate::table::delimiter_of(path).map_err(|e| anyhow::anyhow!(e))?;
+        let text = std::fs::read_to_string(path).with_context(|| format!("template {name}"))?;
         let rows = crate::table::read_instructions(&text, delim).map_err(|e| anyhow::anyhow!("template {name}: {e}"))?;
         tables.push(Table::parse(&name, rows, &names)?);
     }

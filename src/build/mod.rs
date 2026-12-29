@@ -7661,7 +7661,7 @@ fn run_read_steps(
         let written_here = match step {
             Step::Op(Op::Write { path }) => Some((path, None)),
             Step::Op(Op::Convert { output: Some(path), format, .. }) if !closing_write_follows => {
-                Some((path, format.as_deref().and_then(|f| crate::io::Format::from_name(f).ok())))
+                Some((path, format.as_deref().and_then(|f| crate::io::Format::from_option(f).ok())))
             }
             _ => None,
         }
@@ -7671,7 +7671,7 @@ fn run_read_steps(
                 model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref())?;
             }
             let here = repo.dir.join(&a.target);
-            let format = format.or_else(|| crate::io::Format::from_path(&here).ok());
+            let format = format.or_else(|| crate::io::Format::of_output(&here).ok());
             // The steps after it go on with the model the command wrote, so the
             // write that declares what the document needs takes a copy when one
             // of them reads it.
@@ -7860,10 +7860,8 @@ fn save_target(model: &mut crate::model::Model, path: &Path, format: Option<crat
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    match format {
-        Some(f) => crate::io::save_as(model, path, f),
-        None => crate::io::save(model, path),
-    }
+    let format = format.map_or_else(|| crate::io::Format::of_output(path), Ok)?;
+    crate::io::save_as(model, path, format)
 }
 
 /// Write an artefact's target from `model`, as the closing write of its steps:
@@ -7907,7 +7905,7 @@ fn write_artefact(
     // `omo_import.owl`) without a single triple using either — and, since each step
     // re-reads the previous file's prefix map, why every downstream artefact
     // carries them too. The closure's entities are recorded above.
-    let format = recipe_format(repo, a).or_else(|| crate::io::Format::from_path(out).ok());
+    let format = recipe_format(repo, a).or_else(|| crate::io::Format::of_output(out).ok());
     // Same for a recipe with NO PIPELINE OP in it at all — only file operations
     // and shell commands. Those produce the target themselves and leave no model
     // to serialise, so writing one replaces whatever they wrote. A stamped
@@ -8424,7 +8422,7 @@ fn steps_format(repo: &Repo, target: &str, steps: &[Step]) -> Option<crate::io::
             Step::Op(Op::Convert { format: Some(f), output, .. })
                 if output.as_deref().is_none_or(is_built) =>
             {
-                crate::io::Format::from_name(f).ok()
+                crate::io::Format::from_option(f).ok()
             }
             _ => None,
         })
@@ -8490,7 +8488,7 @@ fn write_step_output(
     if closing_write_follows && target.is_some_and(|t| names_one_file(repo, path, t)) {
         return Ok(());
     }
-    let format = format.as_deref().and_then(|f| crate::io::Format::from_name(f).ok());
+    let format = format.as_deref().and_then(|f| crate::io::Format::from_option(f).ok());
     write_part_way(repo, model, path, format)
 }
 
@@ -8510,7 +8508,7 @@ fn write_part_way(
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    let fmt = format.or_else(|| crate::io::Format::from_path(&out).ok());
+    let fmt = format.or_else(|| crate::io::Format::of_output(&out).ok());
     // What the closure declares decides what this document must stub, exactly as
     // it does for a target's own closing write. A mirror recipe is the case:
     // `convert -I …/taxslim-disjoint-over-in-taxon.owl -o tmp/mirror-<id>.owl`
@@ -8532,11 +8530,9 @@ fn write_part_way(
             model.imports_closure = cl.imports_closure.clone();
         }
     }
-    match fmt {
-        Some(f) => crate::io::save_as(model, &out, f),
-        None => crate::io::save(model, &out),
-    }
-    .with_context(|| format!("writing {}", out.display()))
+    fmt.map_or_else(|| crate::io::Format::of_output(&out), Ok)
+        .and_then(|format| crate::io::save_as(model, &out, format))
+        .with_context(|| format!("writing {}", out.display()))
 }
 
 /// Read the file a pipeline opens on.
@@ -9506,7 +9502,7 @@ fn run_op(
         // `--clean-obo 'simple merge-comments'`.
         Op::Convert { clean_obo, format, check, .. } => {
             if let Some(name) = format {
-                crate::io::Format::from_name(name)?;
+                crate::io::Format::from_option(name)?;
             }
             let mut model = model;
             // `--check false` writes the OBO document however its frames repeat
@@ -9598,7 +9594,7 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
         }
         Step::Op(Op::Convert { format, output: Some(path), .. })
         | Step::Partial { op: Op::Convert { format, output: Some(path), .. }, .. } => matches!(
-            format.as_deref().and_then(|f| Format::from_name(f).ok()).or_else(|| Format::from_path(Path::new(path)).ok()),
+            format.as_deref().and_then(|f| Format::from_option(f).ok()).or_else(|| Format::of_output(Path::new(path)).ok()),
             Some(Format::Functional)
         ),
         _ => false,

@@ -1,0 +1,130 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(:Class_Datatype))
+Declaration(Class(:Other))
+Declaration(ObjectProperty(:ObjectProperty_AnnotationProperty))
+Declaration(ObjectProperty(:ObjectProperty_DataProperty))
+Declaration(DataProperty(:DataProperty_AnnotationProperty))
+Declaration(DataProperty(:DataProperty_ObjectProperty))
+Declaration(DataProperty(:data))
+Declaration(NamedIndividual(:Other))
+Declaration(AnnotationProperty(:AnnotationProperty_DataProperty))
+Declaration(AnnotationProperty(:AnnotationProperty_ObjectProperty))
+Declaration(Datatype(:Datatype_Class))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: :AnnotationProperty_DataProperty (:AnnotationProperty_DataProperty)
+
+AnnotationAssertion(rdfs:comment :AnnotationProperty_DataProperty "declared AnnotationProperty, used DataProperty")
+
+# Annotation Property: :AnnotationProperty_ObjectProperty (:AnnotationProperty_ObjectProperty)
+
+AnnotationAssertion(rdfs:comment :AnnotationProperty_ObjectProperty "declared AnnotationProperty, used ObjectProperty")
+
+# Annotation Property: :ObjectProperty_AnnotationProperty (:ObjectProperty_AnnotationProperty)
+
+AnnotationAssertion(rdfs:comment :ObjectProperty_AnnotationProperty "declared ObjectProperty, used AnnotationProperty")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :AnnotationProperty_ObjectProperty (:AnnotationProperty_ObjectProperty)
+
+ObjectPropertyDomain(:AnnotationProperty_ObjectProperty :Other)
+
+# Object Property: :DataProperty_ObjectProperty (:DataProperty_ObjectProperty)
+
+AnnotationAssertion(rdfs:comment :DataProperty_ObjectProperty "declared DataProperty, used ObjectProperty")
+ObjectPropertyDomain(:DataProperty_ObjectProperty :Other)
+
+# Object Property: :ObjectProperty_AnnotationProperty (:ObjectProperty_AnnotationProperty)
+
+ObjectPropertyDomain(:ObjectProperty_AnnotationProperty :Other)
+
+# Object Property: :ObjectProperty_DataProperty (:ObjectProperty_DataProperty)
+
+AnnotationAssertion(rdfs:comment :ObjectProperty_DataProperty "declared ObjectProperty, used DataProperty")
+ObjectPropertyDomain(:ObjectProperty_DataProperty :Other)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: :AnnotationProperty_DataProperty (:AnnotationProperty_DataProperty)
+
+DataPropertyDomain(:AnnotationProperty_DataProperty :Other)
+
+# Data Property: :DataProperty_AnnotationProperty (:DataProperty_AnnotationProperty)
+
+AnnotationAssertion(rdfs:comment :DataProperty_AnnotationProperty "declared DataProperty, used AnnotationProperty")
+DataPropertyDomain(:DataProperty_AnnotationProperty :Other)
+
+# Data Property: :DataProperty_ObjectProperty (:DataProperty_ObjectProperty)
+
+DataPropertyDomain(:DataProperty_ObjectProperty :Other)
+
+# Data Property: :ObjectProperty_DataProperty (:ObjectProperty_DataProperty)
+
+DataPropertyDomain(:ObjectProperty_DataProperty :Other)
+
+# Data Property: :data (:data)
+
+DataPropertyRange(:data :Class_Datatype)
+DataPropertyRange(:data :Datatype_Class)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: :Class_Datatype (:Class_Datatype)
+
+AnnotationAssertion(rdfs:comment :Class_Datatype "declared Class, used Datatype")
+
+# Datatype: :Datatype_Class (:Datatype_Class)
+
+AnnotationAssertion(rdfs:comment :Datatype_Class "declared Datatype, used Class")
+
+
+############################
+#   Classes
+############################
+
+# Class: :Class_Datatype (:Class_Datatype)
+
+SubClassOf(:Class_Datatype :Other)
+
+# Class: :Datatype_Class (:Datatype_Class)
+
+SubClassOf(:Datatype_Class :Other)
+
+# Class: :Other (:Other)
+
+AnnotationAssertion(:AnnotationProperty_DataProperty :Other "v")
+AnnotationAssertion(:AnnotationProperty_ObjectProperty :Other "v")
+AnnotationAssertion(:ObjectProperty_AnnotationProperty :Other "v")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :Other (:Other)
+
+DataPropertyAssertion(:DataProperty_AnnotationProperty :Other "v")
+
+
+)

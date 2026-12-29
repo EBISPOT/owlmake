@@ -1331,3 +1331,65 @@ fn a_logical_axiom_naming_nothing_is_refused() {
     let err = dosdp::prototype(&pattern, &HashMap::new()).expect_err("a range naming nothing was accepted");
     assert!(format!("{err:#}").contains("`'thing'` is no class or class expression"), "{err:#}");
 }
+
+/// Each `dosdp` command refuses, by name, an option it does not take, one given twice
+/// and one with no value, and writes nothing. A word that is no option is let stand, and
+/// `--verbose` needs no value. As dosdp-tools 0.19.3 does, whose commands take the
+/// options listed here.
+#[test]
+fn a_dosdp_command_refuses_an_option_it_does_not_take() {
+    let dir = scratch::dir().join("dosdp-options");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let pattern = "pattern_name: p\npattern_iri: http://example.org/p\nclasses:\n  thing: owl:Thing\nrelations: {}\n\
+                   vars:\n  x: \"'thing'\"\nname:\n  text: '%s name'\n  vars: [x]\nsubClassOf:\n  text: '%s'\n  vars: [x]\n";
+    std::fs::write(dir.join("p.yaml"), pattern).unwrap();
+    std::fs::write(dir.join("p.tsv"), "defined_class\tx\nhttp://example.org/a\thttp://example.org/b\n").unwrap();
+    std::fs::write(dir.join("o.ofn"), "Ontology(<http://example.org/o>\nDeclaration(Class(<http://example.org/b>))\n)\n").unwrap();
+    let run = |command: &str, more: &[&str]| {
+        let mut args = vec!["dosdp", command, "--obo-prefixes=true", "--template=p.yaml", "--outfile=out"];
+        match command {
+            "generate" | "terms" | "docs" => args.push("--infile=p.tsv"),
+            "query" => args.push("--ontology=o.ofn"),
+            _ => {}
+        }
+        args.extend(more);
+        let _ = std::fs::remove_file(dir.join("out"));
+        let run = std::process::Command::new(env!("CARGO_BIN_EXE_om")).args(&args).current_dir(&dir).output().unwrap();
+        (run.status.success(), dir.join("out").exists(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    let own: &[(&str, &[&str])] = &[
+        ("--restrict-axioms-to=logical", &["generate", "query"]),
+        ("--generate-defined-class=false", &["generate"]),
+        ("--add-axiom-source-annotation=true", &["generate"]),
+        ("--axiom-source-annotation-property=http://example.org/s", &["generate"]),
+        ("--print-query=false", &["query"]),
+        ("--parallelism=1", &["query"]),
+        ("--data-location-prefix=http://example.org/", &["docs"]),
+        ("--table-format=tsv", &["generate", "terms", "query", "prototype", "docs"]),
+        ("--verbose", &["generate", "terms", "query", "prototype", "docs"]),
+        ("stray", &["generate", "terms", "query", "prototype", "docs"]),
+        ("--bogus-option=1", &[]),
+        ("--bogus", &[]),
+        ("-z", &[]),
+    ];
+    for command in ["generate", "terms", "query", "prototype", "docs"] {
+        let (made, written, said) = run(command, &[]);
+        assert!(made && written, "{command}: {said}");
+        for (option, taken_by) in own {
+            let (made, written, said) = run(command, &[option]);
+            assert_eq!(made, taken_by.contains(&command), "{command} {option}: {said}");
+            assert_eq!(made, written, "{command} {option}");
+            let name = option.split('=').next().unwrap();
+            assert!(made || said.contains(&format!("`{name}` is not an option of `dosdp {command}`")), "{said}");
+        }
+        for (more, why) in [
+            (&["--template=p.yaml"][..], "`--template` is given twice"),
+            (&["--catalog"][..], "`--catalog` needs a value"),
+        ] {
+            let (made, written, said) = run(command, more);
+            assert!(!made && !written && said.contains(why), "{command} {more:?}: {said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
