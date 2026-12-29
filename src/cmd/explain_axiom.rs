@@ -1,216 +1,126 @@
 //! `explain --axiom`: the axiom read as a Manchester-syntax axiom whose names
-//! are the names the ontology gives its classes.
+//! are the names the ontology gives its entities, and what a reasoner is asked
+//! to find out whether the ontology entails it.
 //!
-//! The text is split into tokens as the Manchester tokenizer splits it, and a
-//! name is looked up as the quoted-entity checker looks one up: among the
-//! names of the ontology's classes as written, then without a single quote at
-//! either end, then without a double quote either; else as the IRI the command
-//! line's context ([`crate::context`]) makes of it. A class goes by the short
-//! form of its IRI and by each `rdfs:label` it has.
+//! A name is looked up as the quoted-entity checker looks one up: among the
+//! names of the ontology's entities of the kind wanted as written, then without
+//! a single quote at either end, then without a double quote either; else as
+//! the IRI the command line's context ([`crate::context`]) makes of it. An
+//! entity goes by the short form of its IRI and by each `rdfs:label` it has.
 //!
-//! What is explained is a subsumption between two named classes, either of
-//! them in parentheses, and the keyword is `SubClassOf`, with or without its
-//! colon, in any case. An axiom of another kind, or with a class expression on
-//! either side, is refused.
+//! What is explained is an axiom about classes: that one class expression is
+//! below another (`SubClassOf`), the same (`EquivalentTo`), or disjoint with it
+//! (`DisjointWith`). An axiom about properties or individuals is refused.
 
 use std::collections::HashMap;
 
 use anyhow::bail;
-use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
+use horned_owl::model::{
+    AnnotationSubject, AnnotationValue, Build, ClassExpression as CE, Component, RcStr, SubClassOf,
+};
 
 use crate::io::entities::Kind;
+use crate::io::manchester_parse::{parse_axiom, Lookup};
 use crate::model::Model;
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 
-/// The subclass and superclass of the `SubClassOf` axiom `axiom` states, as
-/// IRIs.
-pub(crate) fn subsumption(model: &Model, axiom: &str) -> anyhow::Result<(String, String)> {
-    let tokens = tokens(axiom)?;
-    let names = Names::of(model);
-    let mut reader = Reader { tokens: &tokens, at: 0, names: &names, model };
-    let sub = reader.operand()?;
-    match reader.next() {
-        Some(k) if either_form(k, "SubClassOf") => {}
-        Some(k) if either_form(k, "EquivalentTo") || either_form(k, "DisjointWith") => {
-            bail!("--axiom: only a SubClassOf axiom is explained, not {k}")
-        }
-        Some(k) => bail!("--axiom: encountered {k} where SubClassOf was expected"),
-        None => bail!("--axiom: SubClassOf is missing"),
-    }
-    let sup = reader.operand()?;
-    if let Some(t) = reader.next() {
-        bail!("--axiom: encountered {t} after the superclass, where the axiom ends");
-    }
-    Ok((sub, sup))
-}
-
-/// Whether `token` is `keyword`, or `keyword` with a colon after it, in any
-/// case.
-fn either_form(token: &str, keyword: &str) -> bool {
-    token.eq_ignore_ascii_case(keyword)
-        || token.strip_suffix(':').is_some_and(|t| t.eq_ignore_ascii_case(keyword))
-}
-
-struct Reader<'a> {
-    tokens: &'a [String],
-    at: usize,
-    names: &'a Names,
-    model: &'a Model,
-}
-
-impl<'a> Reader<'a> {
-    fn next(&mut self) -> Option<&'a str> {
-        let t = self.tokens.get(self.at)?;
-        self.at += 1;
-        Some(t)
-    }
-
-    /// A named class, alone or in parentheses, that no `and`, `that` or `or`
-    /// goes on from.
-    fn operand(&mut self) -> anyhow::Result<String> {
-        let Some(token) = self.next() else {
-            bail!("--axiom: a class is missing at its end")
-        };
-        let iri = if let Some(iri) = self.names.class(self.model, token) {
-            iri
-        } else if token == "(" {
-            let iri = self.operand()?;
-            match self.next() {
-                Some(")") => iri,
-                Some(t) => bail!("--axiom: encountered {t} where ) was expected"),
-                None => bail!("--axiom: ) is missing"),
-            }
-        } else if ["not", "inverse"].iter().any(|k| token.eq_ignore_ascii_case(k)) || token == "{" {
-            bail!("--axiom: {token} starts a class expression, and only an axiom between two named classes is explained")
-        } else {
-            bail!("--axiom: {token} names no class")
-        };
-        if let Some(t) = self.tokens.get(self.at) {
-            if ["and", "that", "or"].iter().any(|k| t.eq_ignore_ascii_case(k)) {
-                bail!("--axiom: {t} makes a class expression of the class before it, and only an axiom between two named classes is explained")
+/// The axiom `text` states.
+pub(crate) fn read(model: &Model, text: &str) -> anyhow::Result<Component<RcStr>> {
+    let axiom = parse_axiom(&model.build, text, &Names::of(model)).map_err(|e| anyhow::anyhow!("--axiom: {e}"))?;
+    match &axiom {
+        Component::SubClassOf(_) => {}
+        Component::EquivalentClasses(horned_owl::model::EquivalentClasses(members))
+        | Component::DisjointClasses(horned_owl::model::DisjointClasses(members)) => {
+            let order = model.natural_order();
+            if members.iter().skip(1).all(|m| order.ce(m, &members[0]).is_eq()) {
+                bail!("--axiom: {text} names one class, and says nothing of two")
             }
         }
-        Ok(iri)
+        other => bail!(
+            "--axiom: only an axiom between two classes is explained (SubClassOf, EquivalentTo or DisjointWith), not {:?}",
+            horned_owl::model::Kinded::kind(other)
+        ),
+    }
+    Ok(axiom)
+}
+
+/// The axiom that the class `sub` is below the class `sup`.
+pub(crate) fn subsumption(b: &Build<RcStr>, sub: &str, sup: &str) -> Component<RcStr> {
+    Component::SubClassOf(SubClassOf { sub: CE::Class(b.class(sub)), sup: CE::Class(b.class(sup)) })
+}
+
+/// The two classes of an axiom that one named class is below another.
+pub(crate) fn named(axiom: &Component<RcStr>) -> Option<(&str, &str)> {
+    match axiom {
+        Component::SubClassOf(SubClassOf { sub: CE::Class(sub), sup: CE::Class(sup) }) => {
+            Some((sub.0.as_ref(), sup.0.as_ref()))
+        }
+        _ => None,
     }
 }
 
-/// The tokens of `text` as the Manchester tokenizer makes them: runs of
-/// characters between white space (space, tab, line feed, carriage return) and
-/// the delimiters `( ) [ ] { } , ^ > = ?`, each delimiter a token of its own and
-/// `@` the start of one; a quoted name `'…'` or a string `"…"`, quotes included,
-/// where a backslash keeps a quote or a backslash after it as it is; a `<…>`
-/// with no white space in it, which drops the token it interrupts; a backslash
-/// outside quotes standing for the character after it, which then opens no
-/// quote; and a `#` or `*` starting a comment that runs to the end of the line.
-fn tokens(text: &str) -> anyhow::Result<Vec<String>> {
-    fn end(token: &mut String, out: &mut Vec<String>) {
-        if !token.is_empty() {
-            out.push(std::mem::take(token));
-        }
+/// The class expression that has no member exactly where `axiom`, one of
+/// [`read`]'s, holds.
+pub(crate) fn counterexamples(axiom: &Component<RcStr>) -> CE<RcStr> {
+    let is = |ce: &CE<RcStr>, iri: &str| matches!(ce, CE::Class(c) if c.0.as_ref() == iri);
+    let not = |ce: &CE<RcStr>| CE::ObjectComplementOf(Box::new(ce.clone()));
+    let both = |a: CE<RcStr>, b: CE<RcStr>| CE::ObjectIntersectionOf(vec![a, b]);
+    match axiom {
+        Component::SubClassOf(ax) if is(&ax.sup, OWL_NOTHING) => ax.sub.clone(),
+        Component::SubClassOf(ax) => both(ax.sub.clone(), not(&ax.sup)),
+        Component::EquivalentClasses(ax) => match (&ax.0[0], &ax.0[1]) {
+            (a, b) if is(a, OWL_NOTHING) => b.clone(),
+            (a, b) if is(b, OWL_NOTHING) => a.clone(),
+            (a, b) if is(a, OWL_THING) => not(b),
+            (a, b) if is(b, OWL_THING) => not(a),
+            (a, b) => CE::ObjectUnionOf(vec![both(a.clone(), not(b)), both(not(a), b.clone())]),
+        },
+        Component::DisjointClasses(ax) => CE::ObjectIntersectionOf(ax.0.clone()),
+        _ => unreachable!("read() gives an axiom about classes"),
     }
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = Vec::new();
-    let mut token = String::new();
-    let mut pos = 0;
-    let mut last = ' ';
-    while pos < chars.len() {
-        let mut c = chars[pos];
-        pos += 1;
-        if c == '\\' {
-            last = c;
-            let Some(&escaped) = chars.get(pos) else {
-                bail!("--axiom ends in a backslash")
-            };
-            c = escaped;
-            pos += 1;
-        }
-        if (c == '"' || c == '\'') && last != '\\' {
-            token.push(c);
-            while pos < chars.len() {
-                let ch = chars[pos];
-                pos += 1;
-                if ch == '\\' {
-                    // A backslash escapes only a character something follows.
-                    if pos + 1 < chars.len() {
-                        let escaped = chars[pos];
-                        pos += 1;
-                        if !matches!(escaped, '"' | '\'' | '\\') {
-                            token.push(ch);
-                        }
-                        token.push(escaped);
-                    } else {
-                        token.push('\\');
-                    }
-                } else {
-                    token.push(ch);
-                    if ch == c {
-                        break;
-                    }
-                }
-            }
-            end(&mut token, &mut out);
-        } else if c == '<' {
-            token = String::from("<");
-            let start = pos;
-            while pos < chars.len() {
-                let ch = chars[pos];
-                pos += 1;
-                if crate::dosdp::java::is_whitespace(ch) {
-                    // Not an IRI: `<` alone, and the text after it read again.
-                    pos = start;
-                    token = String::from("<");
-                    end(&mut token, &mut out);
-                    break;
-                }
-                token.push(ch);
-                if ch == '>' {
-                    end(&mut token, &mut out);
-                    break;
-                }
-            }
-        } else if matches!(c, ' ' | '\n' | '\r' | '\t') {
-            end(&mut token, &mut out);
-        } else if matches!(c, '#' | '*') {
-            end(&mut token, &mut out);
-            while pos < chars.len() {
-                pos += 1;
-                if chars[pos - 1] == '\n' {
-                    break;
-                }
-            }
-        } else if "()[],{}^@>=?".contains(c) {
-            end(&mut token, &mut out);
-            token.push(c);
-            if c != '@' {
-                end(&mut token, &mut out);
-            }
-        } else {
-            token.push(c);
-        }
-        last = c;
-    }
-    end(&mut token, &mut out);
-    Ok(out)
 }
 
-/// The names of the ontology's classes, each with the IRI of the class it
-/// names. A class goes by the short form of its IRI and by each `rdfs:label`
-/// it has, and the classes are taken in the order a hash set of the
-/// ontology's entities iterates in, so that of two classes with one name the
-/// later has it.
-struct Names {
-    classes: HashMap<String, String>,
+/// The axiom in words, for the lines that say what is being explained.
+pub(crate) fn described(axiom: &Component<RcStr>) -> String {
+    match named(axiom) {
+        Some((sub, sup)) => format!("{sub} ⊑ {sup}"),
+        None => format!("{:?}", horned_owl::model::Kinded::kind(axiom)),
+    }
 }
 
-impl Names {
-    fn of(model: &Model) -> Names {
+/// The names of the ontology's entities, by kind, each with the IRI of the
+/// entity it names. An entity goes by the short form of its IRI and by each
+/// `rdfs:label` it has, and the entities are taken in the order a hash set of
+/// them iterates in, so that of two with one name the later has it.
+struct Names<'m> {
+    model: &'m Model,
+    by_kind: HashMap<Kind, HashMap<String, String>>,
+}
+
+impl<'m> Names<'m> {
+    fn of(model: &'m Model) -> Names<'m> {
         let signature = crate::io::entities::signature(model);
         let cap = crate::cmd::explain_blackbox::presized_capacity(16, signature.len());
-        let bucket = |iri: &str| crate::cmd::explain_blackbox::bucket(crate::owlapi_hash::class_hash(iri), cap);
-        let mut order: Vec<&str> =
-            signature.iter().filter(|(k, _)| *k == Kind::Class).map(|(_, iri)| iri.as_str()).collect();
-        order.sort_by(|a, b| bucket(a).cmp(&bucket(b)).then_with(|| crate::owlapi_hash::iri_cmp(a, b)));
+        let hash = |k: Kind, iri: &str| {
+            use crate::sig::kind;
+            let kind = match k {
+                Kind::Class => kind::CLASS,
+                Kind::ObjectProperty => kind::OBJECT_PROPERTY,
+                Kind::DataProperty => kind::DATA_PROPERTY,
+                Kind::NamedIndividual => kind::NAMED_INDIVIDUAL,
+                Kind::AnnotationProperty => kind::ANNOTATION_PROPERTY,
+                Kind::Datatype => kind::DATATYPE,
+            };
+            crate::owlapi_hash::entity_hash(kind, iri)
+        };
+        let bucket = |k: Kind, iri: &str| crate::cmd::explain_blackbox::bucket(hash(k, iri), cap);
+        let mut order: Vec<(Kind, &str)> = signature.iter().map(|(k, iri)| (*k, iri.as_str())).collect();
+        order.sort_by(|a, b| {
+            bucket(a.0, a.1).cmp(&bucket(b.0, b.1)).then_with(|| crate::owlapi_hash::iri_cmp(a.1, b.1))
+        });
         let mut labels: HashMap<&str, Vec<&str>> = HashMap::new();
         for ac in model.ont.iter() {
             if let Component::AnnotationAssertion(aa) = &ac.component {
@@ -221,18 +131,20 @@ impl Names {
                 }
             }
         }
-        let mut classes = HashMap::new();
-        for c in order {
-            classes.insert(crate::owlapi_hash::iri_short_form(c), c.to_string());
-            for l in labels.get(c).into_iter().flatten() {
-                classes.insert(l.to_string(), c.to_string());
+        let mut by_kind: HashMap<Kind, HashMap<String, String>> = HashMap::new();
+        for (kind, iri) in order {
+            let names = by_kind.entry(kind).or_default();
+            names.insert(crate::owlapi_hash::iri_short_form(iri), iri.to_string());
+            for l in labels.get(iri).into_iter().flatten() {
+                names.insert(l.to_string(), iri.to_string());
             }
         }
-        Names { classes }
+        Names { model, by_kind }
     }
 
-    /// The IRI of the class `name` names.
-    fn class(&self, model: &Model, name: &str) -> Option<String> {
+    /// The IRI of the ontology's entity of `kind` that `name` names.
+    fn known(&self, kind: Kind, name: &str) -> Option<String> {
+        let names = self.by_kind.get(&kind)?;
         let unquoted = |name: &'_ str, quote: char| {
             let name = crate::java_number::trim(name);
             let name = name.strip_prefix(quote).unwrap_or(name);
@@ -240,14 +152,50 @@ impl Names {
         };
         let single = unquoted(name, '\'');
         let double = unquoted(&single, '"');
-        let named = [name, single.as_str(), double.as_str()].into_iter().find_map(|n| self.classes.get(n).cloned());
-        named.or_else(|| model.context.iri(name))
+        names.get(name).or_else(|| names.get(&single)).or_else(|| names.get(&double)).cloned()
+    }
+
+    /// The IRI of the entity of `kind` that `name` names, or that the context
+    /// makes of it.
+    fn entity(&self, kind: Kind, name: &str) -> Option<String> {
+        self.known(kind, name).or_else(|| self.model.context.iri(name))
+    }
+
+    /// As [`Self::entity`], for a property that is none of `other`'s kind.
+    fn property(&self, kind: Kind, other: Kind, name: &str) -> Option<String> {
+        self.known(kind, name).or_else(|| {
+            let iri = self.model.context.iri(name)?;
+            let others = self.by_kind.get(&other);
+            let is_other = others.is_some_and(|names| names.contains_key(name) || names.values().any(|v| *v == iri));
+            (!is_other).then_some(iri)
+        })
+    }
+}
+
+impl Lookup for Names<'_> {
+    /// An axiom begins with a class where the context makes an IRI of its first
+    /// name, whatever else that IRI names.
+    fn class(&self, name: &str, _create: bool) -> Option<String> {
+        self.entity(Kind::Class, name)
+    }
+    fn object_property(&self, name: &str) -> Option<String> {
+        self.property(Kind::ObjectProperty, Kind::DataProperty, name)
+    }
+    fn data_property(&self, name: &str) -> Option<String> {
+        self.property(Kind::DataProperty, Kind::ObjectProperty, name)
+    }
+    fn datatype(&self, name: &str) -> Option<String> {
+        self.entity(Kind::Datatype, name)
+    }
+    fn individual(&self, name: &str) -> Option<String> {
+        self.entity(Kind::NamedIndividual, name)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{tokens, Names};
+    use super::Names;
+    use crate::io::manchester_parse::Lookup;
 
     /// Of two classes with one name, the one later in the order a hash set of
     /// the ontology's entities iterates in has it. Each `C_k` of the fixture is
@@ -266,20 +214,7 @@ mod tests {
         for (k, class) in robot.iter().enumerate() {
             let name = format!("C_{}", k + 1);
             let want = format!("http://purl.obolibrary.org/obo/C_{class}");
-            assert_eq!(names.class(&model, &name).as_deref(), Some(want.as_str()), "{name}");
+            assert_eq!(names.class(&name, true).as_deref(), Some(want.as_str()), "{name}");
         }
-    }
-
-    #[test]
-    fn tokens_split_as_the_manchester_tokenizer_splits() {
-        let t = |s: &str| tokens(s).unwrap();
-        assert_eq!(t("'alpha one' SubClassOf: beta"), ["'alpha one'", "SubClassOf:", "beta"]);
-        assert_eq!(t("(X_1) SubClassOf X_4 # a comment"), ["(", "X_1", ")", "SubClassOf", "X_4"]);
-        assert_eq!(t("\"a \\\"b\\\"\" c"), ["\"a \"b\"\"", "c"]);
-        assert_eq!(t("ab<http://x.org/y> c"), ["<http://x.org/y>", "c"]);
-        assert_eq!(t("a <b c>"), ["a", "<", "b", "c", ">"]);
-        assert_eq!(t("a*b c\nd"), ["a", "d"]);
-        assert_eq!(t("x@en y"), ["x", "@en", "y"]);
-        assert_eq!(t("\\'a b"), ["'a", "b"]);
     }
 }

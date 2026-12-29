@@ -514,9 +514,46 @@ fn empty_union(ce: &CE<RcStr>) -> bool {
     }
 }
 
-/// Saturate `translated`, completing what whelk-rs leaves out ([`complete_bottom`]).
+/// Saturate `translated`, completing what whelk-rs leaves out ([`complete_unions`],
+/// [`complete_bottom`]).
 pub(crate) fn saturate(translated: &whelk::whelk::model::TranslatedOntology) -> ReasonerState {
-    complete_bottom(whelk::whelk::reasoner::assert(translated))
+    let state = whelk::whelk::reasoner::assert(translated);
+    complete_bottom(complete_unions(state, &translated.concept_inclusions))
+}
+
+/// `state` with every member of a union that `axioms` name followed up, and all
+/// that follows from that.
+///
+/// whelk-rs starts from the classes and the individuals an axiom names. A member
+/// of a union that is an expression, as `A and not B`, is one nothing need be
+/// below, so what it is below itself is not found, and no more is it found that
+/// the member, or the union of several such, has no members.
+fn complete_unions(
+    state: ReasonerState,
+    axioms: &whelk::whelk::model::HashSet<whelk::whelk::model::ConceptInclusion>,
+) -> ReasonerState {
+    use whelk::whelk::model::ConceptInclusion;
+    let interner = &state.interner;
+    let mut members: whelk::whelk::model::HashSet<ConceptInclusion> = Default::default();
+    for concept in axioms.iter().flat_map(|ci| [ci.subclass, ci.superclass]) {
+        if matches!(interner.concept_data(concept), ConceptData::AtomicConcept(_) | ConceptData::Nominal(_)) {
+            continue;
+        }
+        for part in interner.concept_signature(concept) {
+            let ConceptData::Disjunction(operands) = interner.concept_data(part) else { continue };
+            for &member in operands {
+                let named =
+                    matches!(interner.concept_data(member), ConceptData::AtomicConcept(_) | ConceptData::Nominal(_));
+                if !named && !state.closure_subs_by_subclass.get(&member).is_some_and(|s| s.contains(&member)) {
+                    members.insert(ConceptInclusion { subclass: member, superclass: member });
+                }
+            }
+        }
+    }
+    if members.is_empty() {
+        return state;
+    }
+    whelk::whelk::reasoner::assert_append(&members, &state)
 }
 
 /// Saturate `axioms` onto `state`, completing what whelk-rs leaves out.
@@ -524,7 +561,7 @@ pub(crate) fn saturate_append(
     axioms: &whelk::whelk::model::HashSet<whelk::whelk::model::ConceptInclusion>,
     state: &ReasonerState,
 ) -> ReasonerState {
-    complete_bottom(whelk::whelk::reasoner::assert_append(axioms, state))
+    complete_bottom(complete_unions(whelk::whelk::reasoner::assert_append(axioms, state), axioms))
 }
 
 /// `state` with the subject of every link to an unsatisfiable concept

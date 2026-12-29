@@ -22,6 +22,7 @@ use clap::Args as ClapArgs;
 use horned_owl::model::{AnnotatedComponent, Component, Kinded, MutableOntology, RcStr};
 use horned_owl::ontology::set::SetOntology;
 
+use crate::cmd::explain_axiom;
 use crate::cmd::reason::ReasonerKind;
 use crate::cmd::select;
 use crate::extract::{self, Method};
@@ -32,10 +33,11 @@ use crate::reason::{Reasoner, WhelkClassification};
 pub struct Args {
     #[arg(short, long)]
     pub input: Option<PathBuf>,
-    /// The axiom to explain, in Manchester syntax: `<SUBCLASS> SubClassOf
-    /// <SUPERCLASS>` between two named classes, each named by a label, the
-    /// short form of its IRI, a CURIE or an IRI. An axiom the ontology does
-    /// not entail has no explanation.
+    /// The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf
+    /// <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes
+    /// or class expressions whose entities are each named by a label, the short
+    /// form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail
+    /// has no explanation.
     #[arg(short = 'a', long)]
     pub axiom: Option<String>,
     /// The subclass of the entailment to explain (IRI/CURIE). owlmake extension;
@@ -95,6 +97,8 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+/// A class of no ontology, for asking a reasoner about a class expression.
+const PROBE: &str = "urn:owlmake:explain:probe";
 /// Why a whelk classification inside the search cannot fail: whelk refuses
 /// part of the ontology — an axiom it has no reading of, or a rule that fires
 /// with an unbound head variable — only where it refuses all of it, and
@@ -128,7 +132,7 @@ pub fn step(
 
     let max = args.max.max(1);
 
-    // Determine the set of (sub, sup) entailments to explain, depending on mode.
+    // Determine the entailments to explain, depending on mode.
     // `--unsatisfiable list` explains none and lists the unsatisfiable classes.
     let mut listed: Option<Vec<String>> = None;
     let mode = args.mode.to_ascii_lowercase();
@@ -138,7 +142,9 @@ pub fn step(
     if kind == ReasonerKind::Emr && mode != "entailment" {
         crate::cmd::end_outliving_closure(&mut model);
     }
-    let targets: Vec<(String, String)> = match mode.as_str() {
+    let b = horned_owl::model::Build::new_rc();
+    let below = |sub: &str, sup: &str| explain_axiom::subsumption(&b, sub, sup);
+    let targets: Vec<Component<RcStr>> = match mode.as_str() {
         // Explain why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing,
         // when the reasoner finds it so.
         "inconsistency" => {
@@ -147,7 +153,7 @@ pub fn step(
                 status!("explain: Ontology consistent, nothing to be done.");
                 Vec::new()
             } else {
-                vec![(OWL_THING.to_string(), OWL_NOTHING.to_string())]
+                vec![below(OWL_THING, OWL_NOTHING)]
             }
         }
         "unsatisfiability" => {
@@ -216,7 +222,7 @@ pub fn step(
                     vec![c]
                 }
             };
-            chosen.into_iter().map(|c| (c, OWL_NOTHING.to_string())).collect()
+            chosen.into_iter().map(|c| below(&c, OWL_NOTHING)).collect()
         }
         _ => {
             if mode != "entailment" {
@@ -225,11 +231,9 @@ pub fn step(
             if let Some(axiom) = &args.axiom {
                 // An axiom the ontology does not entail has no explanation.
                 let alone = alone(&model);
-                let (sub, sup) = crate::cmd::explain_axiom::subsumption(alone.as_ref().unwrap_or(&model), axiom)?;
-                if stated_subsumption(&model, &sub, &sup).is_some()
-                    || backend.decide(&model, kind, &args.reasoner, &sub, &sup)?
-                {
-                    vec![(sub, sup)]
+                let axiom = explain_axiom::read(alone.as_ref().unwrap_or(&model), axiom)?;
+                if stated(&model, &axiom).is_some() || backend.decide(&model, kind, &args.reasoner, &axiom)? {
+                    vec![axiom]
                 } else {
                     Vec::new()
                 }
@@ -246,13 +250,11 @@ pub fn step(
                 let classes = class_signature(&model);
                 require_class(&classes, &sub)?;
                 require_class(&classes, &sup)?;
-                let (sub, sup) = (sub.iri, sup.iri);
-                if stated_subsumption(&model, &sub, &sup).is_none()
-                    && !backend.decide(&model, kind, &args.reasoner, &sub, &sup)?
-                {
-                    bail!("{sub} ⊑ {sup} is not entailed by the ontology");
+                let axiom = below(&sub.iri, &sup.iri);
+                if stated(&model, &axiom).is_none() && !backend.decide(&model, kind, &args.reasoner, &axiom)? {
+                    bail!("{} is not entailed by the ontology", explain_axiom::described(&axiom));
                 }
-                vec![(sub, sup)]
+                vec![axiom]
             }
         }
     };
@@ -272,7 +274,7 @@ pub fn step(
     // holds every justification for its signature, so the input itself is dropped
     // the moment it is built: the search below never looks at it again, and on a
     // multi-hundred-megabyte input that is most of the resident memory.
-    let seed: HashSet<String> = targets.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect();
+    let seed: HashSet<String> = targets.iter().flat_map(names).collect();
     // The examined ontology's label assertions, by subject: the ontology of the
     // justifications carries the labels of every term they name. What an import calls a
     // term is in the comments that name it alone.
@@ -310,12 +312,10 @@ pub fn step(
         .filter(|ac| select::is_logical(&ac.component) && !model.imported_components.contains(*ac))
         .count();
     let closure = Closure::of(&mut model);
-    // The subsumption each target states as the ontology does, unannotated:
-    // its own first justification, whether or not its module holds it.
-    let stated: Vec<Option<AnnotatedComponent<RcStr>>> = targets
-        .iter()
-        .map(|(sub, sup)| if inconsistency { None } else { stated_subsumption(&model, sub, sup) })
-        .collect();
+    // Each target as the ontology states it, unannotated: its own first
+    // justification, whether or not its module holds it.
+    let stated: Vec<Option<AnnotatedComponent<RcStr>>> =
+        targets.iter().map(|axiom| if inconsistency { None } else { stated(&model, axiom) }).collect();
     let module = if targets.is_empty() || inconsistency {
         model
     } else {
@@ -331,15 +331,14 @@ pub fn step(
         m
     };
 
-    for (n, (sub, sup)) in targets.iter().enumerate() {
-        status!("explain: [{}/{}] {sub} ⊑ {sup}", n + 1, targets.len());
-        let goal =
-            if inconsistency { Goal::Inconsistency(root_logical, &closure.imported) } else { Goal::Subsumption(sub, sup) };
-        let (text, axioms, justifications) = explain_one(&module, backend, goal, stated[n].as_ref(), max);
+    for (n, axiom) in targets.iter().enumerate() {
+        status!("explain: [{}/{}] {}", n + 1, targets.len(), explain_axiom::described(axiom));
+        let goal = if inconsistency { Goal::Inconsistency(root_logical, &closure.imported) } else { Goal::Entailment };
+        let (text, axioms, justifications) = explain_one(&module, backend, axiom, goal, stated[n].as_ref(), max);
         report.push_str(&text);
         justification_axioms.extend(axioms);
         for j in justifications {
-            explained.push(crate::cmd::explain_markdown::Explained { sub: sub.clone(), sup: sup.clone(), axioms: j });
+            explained.push(crate::cmd::explain_markdown::Explained { entailment: axiom.clone(), axioms: j });
         }
     }
 
@@ -509,6 +508,26 @@ impl Backend {
         }
     }
 
+    /// Is `axiom` entailed? One that is not a subsumption between two named
+    /// classes is entailed where the class of what would contradict it
+    /// ([`explain_axiom::counterexamples`]) has no member.
+    fn entails(self, model: &Model, axiom: &Component<RcStr>) -> bool {
+        use horned_owl::model::{ClassExpression, EquivalentClasses, SubClassOf};
+        if let Some((sub, sup)) = explain_axiom::named(axiom) {
+            return self.is_subsumed(model, sub, sup);
+        }
+        let probe = ClassExpression::Class(model.build.class(PROBE));
+        let ce = explain_axiom::counterexamples(axiom);
+        let mut probed = model.clone();
+        probed.ont.insert(match self {
+            // whelk finds a union without members where each part of it has none,
+            // which the class that is the same as the union then has none for.
+            Backend::Whelk => Component::EquivalentClasses(EquivalentClasses(vec![probe, ce])),
+            Backend::El | Backend::Dl(_) => Component::SubClassOf(SubClassOf { sub: probe, sup: ce }),
+        });
+        self.is_subsumed(&probed, PROBE, OWL_NOTHING)
+    }
+
     /// Is the ontology consistent?
     fn is_consistent(self, model: &Model) -> bool {
         match self {
@@ -521,7 +540,7 @@ impl Backend {
     /// Decide the entailment of the axiom to explain, naming the deciding engine on
     /// stderr whenever it is not the EL engine. An ontology the reasoner `kind`
     /// refuses, an inconsistent one where it refuses that, fails.
-    fn decide(self, model: &Model, kind: ReasonerKind, name: &str, sub: &str, sup: &str) -> anyhow::Result<bool> {
+    fn decide(self, model: &Model, kind: ReasonerKind, name: &str, axiom: &Component<RcStr>) -> anyhow::Result<bool> {
         let consistent = |consistent: bool| match consistent || !kind.refuses_inconsistent_ontology() {
             true => Ok(()),
             false => bail!("Inconsistent ontology"),
@@ -533,19 +552,26 @@ impl Backend {
                 }
                 let reasoner = Reasoner::classify(model);
                 consistent(reasoner.is_consistent())?;
-                return Ok(reasoner.entails_subsumption(sub, sup));
+                return Ok(match explain_axiom::named(axiom) {
+                    Some((sub, sup)) => reasoner.entails_subsumption(sub, sup),
+                    None => self.entails(model, axiom),
+                });
             }
             Backend::Dl(_) => {
                 let reasoner = kind.dl_reasoner(model);
                 consistent(reasoner.try_consistent().map_err(anyhow::Error::msg)?)?;
-                reasoner.is_subsumed(sub, sup)
+                match explain_axiom::named(axiom) {
+                    Some((sub, sup)) => reasoner.is_subsumed(sub, sup),
+                    None => self.entails(model, axiom),
+                }
             }
-            Backend::Whelk => self.is_subsumed(model, sub, sup),
+            Backend::Whelk => self.entails(model, axiom),
         };
         status!(
-            "explain: entailment decided by {} (--reasoner {name}): {sub} ⊑ {sup} = {entailed}; \
+            "explain: entailment decided by {} (--reasoner {name}): {} = {entailed}; \
              justifications are minimized with the same reasoner",
-            self.engine()
+            self.engine(),
+            explain_axiom::described(axiom)
         );
         Ok(entailed)
     }
@@ -609,7 +635,6 @@ fn illegal_unsatisfiable(value: &str) -> String {
 /// Whether `kind` finds the class expression `ce` satisfiable in `model`: a
 /// fresh class made equivalent to it is not unsatisfiable.
 fn satisfiable(model: &Model, kind: ReasonerKind, ce: &horned_owl::model::ClassExpression<RcStr>) -> anyhow::Result<bool> {
-    const PROBE: &str = "urn:owlmake:explain:probe";
     let b = horned_owl::model::Build::new_rc();
     let mut probed = model.clone();
     probed.ont.insert(Component::EquivalentClasses(horned_owl::model::EquivalentClasses(vec![
@@ -620,18 +645,26 @@ fn satisfiable(model: &Model, kind: ReasonerKind, ce: &horned_owl::model::ClassE
     Ok(!unsat.iter().any(|c| c == PROBE))
 }
 
-/// The axiom `SubClassOf(sub, sup)` as the ontology or its imports state it,
-/// without annotations.
-fn stated_subsumption(model: &Model, sub: &str, sup: &str) -> Option<AnnotatedComponent<RcStr>> {
-    use horned_owl::model::{ClassExpression, SubClassOf};
-    let stated = AnnotatedComponent {
-        component: Component::SubClassOf(SubClassOf {
-            sub: ClassExpression::Class(model.build.class(sub)),
-            sup: ClassExpression::Class(model.build.class(sup)),
-        }),
-        ann: Default::default(),
+/// `axiom` as the ontology or its imports state it, without annotations. The
+/// members of a set may stand in another order there.
+fn stated(model: &Model, axiom: &Component<RcStr>) -> Option<AnnotatedComponent<RcStr>> {
+    let stated = AnnotatedComponent { component: axiom.clone(), ann: Default::default() };
+    if model.ont.i().contains(&stated) {
+        return Some(stated);
+    }
+    if explain_axiom::named(axiom).is_some() {
+        return None;
+    }
+    let order = model.natural_order();
+    let is_it = |ac: &&AnnotatedComponent<RcStr>| {
+        ac.component.kind() == axiom.kind() && ac.ann.is_empty() && order.component(&ac.component, axiom).is_eq()
     };
-    model.ont.i().contains(&stated).then_some(stated)
+    model.ont.iter().find(is_it).cloned()
+}
+
+/// The IRIs `axiom` names.
+fn names(axiom: &Component<RcStr>) -> impl Iterator<Item = String> {
+    crate::sig::typed_signature(axiom).into_iter().map(|(_, iri)| iri)
 }
 
 /// A query term as the caller typed it, with the IRI it expanded to.
@@ -696,60 +729,43 @@ fn require_class(classes: &HashSet<String>, t: &Term) -> anyhow::Result<()> {
 /// What a justification is a justification of.
 #[derive(Clone, Copy)]
 enum Goal<'a> {
-    /// The subsumption `sub ⊑ sup`.
-    Subsumption(&'a str, &'a str),
+    /// An axiom the ontology entails.
+    Entailment,
     /// The inconsistency of the whole ontology, owl:Thing ⊑ owl:Nothing: the
     /// number of logical axioms the root ontology states itself, and the
     /// axioms its imports bring.
     Inconsistency(usize, &'a crate::model::Lent),
 }
 
-impl<'a> Goal<'a> {
-    /// The entailment's subclass and superclass.
-    fn terms(self) -> (&'a str, &'a str) {
-        match self {
-            Goal::Subsumption(sub, sup) => (sub, sup),
-            Goal::Inconsistency(..) => (OWL_THING, OWL_NOTHING),
-        }
-    }
 
-    /// Does `model` entail it, as `backend` decides?
-    fn holds(self, backend: Backend, model: &Model) -> bool {
-        match self {
-            Goal::Subsumption(sub, sup) => backend.is_subsumed(model, sub, sup),
-            Goal::Inconsistency(..) => !backend.is_consistent(model),
-        }
-    }
-}
-
-/// Compute and format the justification(s) for a single entailment. Returns
-/// the human-readable report and the deduplicated union of all axioms
+/// Compute and format the justification(s) for a single entailment, `axiom`.
+/// Returns the human-readable report and the deduplicated union of all axioms
 /// appearing in any justification (for ontology output).
 fn explain_one(
     model: &crate::model::Model,
     backend: Backend,
+    axiom: &Component<RcStr>,
     goal: Goal,
     stated: Option<&AnnotatedComponent<RcStr>>,
     max: usize,
 ) -> (String, Vec<AnnotatedComponent<RcStr>>, Vec<Vec<AnnotatedComponent<RcStr>>>) {
     let t0 = std::time::Instant::now();
-    let (sub, sup) = goal.terms();
-    // A subsumption's justifications all lie in the ⊥-module for its two terms,
+    let described = explain_axiom::described(axiom);
+    // An axiom's justifications all lie in the ⊥-module for its terms,
     // so the search never has to look outside it. An inconsistency's search
     // holds the whole ontology.
     let extracted;
     let module = match goal {
-        Goal::Subsumption(..) => {
-            let seed: HashSet<String> = [sub.to_string(), sup.to_string()].into_iter().collect();
-            extracted = extract::extract(model, &seed, Method::Bot);
+        Goal::Entailment => {
+            extracted = extract::extract(model, &names(axiom).collect(), Method::Bot);
             &extracted
         }
         Goal::Inconsistency(..) => model,
     };
 
-    let search = Search::new(module, backend, sub, sup);
+    let search = Search::new(module, backend, axiom);
     let justifications = {
-        let _hb = crate::progress::Heartbeat::start(format!("explain: justifying {sub} ⊑ {sup}"));
+        let _hb = crate::progress::Heartbeat::start(format!("explain: justifying {described}"));
         // One justification is the one black-box search finds, and an
         // inconsistency's justifications are the ones its hitting-set tree finds.
         if max == 1 || matches!(goal, Goal::Inconsistency(..)) {
@@ -769,13 +785,16 @@ fn explain_one(
                     }
                 }
                 let m = Model::of_axioms(ont, &module);
-                goal.holds(backend, &m)
+                match goal {
+                    Goal::Entailment => backend.entails(&m, axiom),
+                    Goal::Inconsistency(..) => !backend.is_consistent(&m),
+                }
             };
             match goal {
-                // A subsumption the ontology states is its own justification.
-                Goal::Subsumption(..) if stated.is_some() => stated.into_iter().map(|ac| vec![ac.clone()]).collect(),
-                Goal::Subsumption(sub, sup) => {
-                    crate::cmd::explain_blackbox::justification(&axioms, sub, sup, &entails, module.natural_order())
+                // An axiom the ontology states is its own justification.
+                Goal::Entailment if stated.is_some() => stated.into_iter().map(|ac| vec![ac.clone()]).collect(),
+                Goal::Entailment => {
+                    crate::cmd::explain_blackbox::justification(&axioms, axiom, &entails, module.natural_order())
                         .map(|j| vec![j])
                         .unwrap_or_default()
                 }
@@ -796,7 +815,7 @@ fn explain_one(
     // asked, and how big the largest ontology it classified was. The module's
     // candidate count is the ceiling both are measured against.
     status!(
-        "explain: {} justification(s) for {sub} ⊑ {sup} in {:.1}s ({} entailment tests, widest {} axioms, \
+        "explain: {} justification(s) for {described} in {:.1}s ({} entailment tests, widest {} axioms, \
          over {} candidate axioms)",
         justifications.len(),
         t0.elapsed().as_secs_f64(),
@@ -806,7 +825,7 @@ fn explain_one(
     );
 
     let mut report = format!(
-        "{} justification(s) for {sub} ⊑ {sup}:\n",
+        "{} justification(s) for {described}:\n",
         justifications.len()
     );
     let mut union: Vec<AnnotatedComponent<RcStr>> = Vec::new();
@@ -830,7 +849,7 @@ type IndexSet = std::collections::BTreeSet<usize>;
 /// ⊥-module.
 ///
 /// Every question is a *test*: does this subset of the candidates still entail
-/// `sub ⊑ sup`? Each test builds a small ontology and classifies it, so the
+/// the axiom? Each test builds a small ontology and classifies it, so the
 /// number of tests, and the size of the subsets tested, is the whole cost of the
 /// command. Two things keep both small:
 ///
@@ -847,8 +866,7 @@ type IndexSet = std::collections::BTreeSet<usize>;
 ///   trial, and never appear in a justification.
 struct Search<'a> {
     backend: Backend,
-    sub: &'a str,
-    sup: &'a str,
+    axiom: &'a Component<RcStr>,
     /// The logical axioms a justification may be built from.
     candidates: Vec<AnnotatedComponent<RcStr>>,
     /// `candidates[i]`'s signature, precomputed: the expansion walks it, and
@@ -868,7 +886,7 @@ struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
-    fn new(module: &Model, backend: Backend, sub: &'a str, sup: &'a str) -> Search<'a> {
+    fn new(module: &Model, backend: Backend, axiom: &'a Component<RcStr>) -> Search<'a> {
         let mut candidates = Vec::new();
         let mut declarations = std::collections::HashMap::new();
         for ac in module.ont.iter() {
@@ -900,8 +918,7 @@ impl<'a> Search<'a> {
         }
         Search {
             backend,
-            sub,
-            sup,
+            axiom,
             candidates,
             sigs,
             declarations,
@@ -912,7 +929,7 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Does the subset given by `idx` entail `sub ⊑ sup`?
+    /// Does the subset given by `idx` entail the axiom?
     fn entails(&self, idx: &[usize]) -> bool {
         self.tests.set(self.tests.get() + 1);
         self.widest.set(self.widest.get().max(idx.len()));
@@ -928,7 +945,7 @@ impl<'a> Search<'a> {
             }
         }
         let m = Model::from_parts(ont, clone_prefixes(&self.prefixes));
-        self.backend.is_subsumed(&m, self.sub, self.sup)
+        self.backend.entails(&m, self.axiom)
     }
 
     /// Grow a subset of the axioms allowed by `mask` outward from the terms of
@@ -936,7 +953,7 @@ impl<'a> Search<'a> {
     /// justification, for [`Search::contract`] to minimize.
     ///
     /// The walk is breadth-first over the signature graph: the axioms mentioning
-    /// `sub`, then the axioms mentioning what those mention, and so on. It stops
+    /// a term, then the axioms mentioning what those mention, and so on. It stops
     /// to test after each wave, and the wave size doubles, so a justification a
     /// few hops away is found in a logarithmic number of tests on sets that stay
     /// close to its own size. When nothing more is reachable and the reachable
@@ -952,11 +969,11 @@ impl<'a> Search<'a> {
         let mut taken = vec![false; self.candidates.len()];
         let mut queue: std::collections::VecDeque<String> = Default::default();
         let mut seen: HashSet<String> = HashSet::new();
-        // owl:Thing seeds the walk alongside the two terms: a domain axiom or a
+        // owl:Thing seeds the walk alongside the terms: a domain axiom or a
         // GCI written against ⊤ belongs to every class's neighbourhood.
-        for e in [self.sub, self.sup, OWL_THING] {
-            if seen.insert(e.to_string()) {
-                queue.push_back(e.to_string());
+        for e in names(self.axiom).chain([OWL_THING.to_string()]) {
+            if seen.insert(e.clone()) {
+                queue.push_back(e);
             }
         }
         let mut wave = 64usize;

@@ -11093,6 +11093,71 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
 }
 
+/// `explain --axiom` explains that two classes are equivalent or disjoint, and what holds
+/// of class expressions, as ROBOT 1.9.11 does with each reasoner that `axioms.tsv` lists
+/// for the axiom (`scripts/gen_explained_axioms_fixture.sh`). `elk` finds no equivalence,
+/// and one the ontology does not entail has no explanation.
+#[test]
+fn an_axiom_about_two_classes_or_class_expressions_is_explained() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/explained-axioms");
+    let axioms = std::fs::read_to_string(fixtures.join("axioms.tsv")).unwrap();
+    let explained = |axiom: &str, reasoner: &str, out: &std::path::Path| {
+        bin()
+            .args(["explain", "--reasoner", reasoner, "--axiom", axiom, "--input"])
+            .arg(fixtures.join("terms.ofn"))
+            .arg("--explanation")
+            .arg(out)
+            .output()
+            .unwrap()
+    };
+    for line in axioms.lines() {
+        let [name, axiom, reasoners] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+        for reasoner in reasoners.split(' ') {
+            let file = format!("{name}.{reasoner}.md");
+            let out = tmp(&format!("explained-{file}"));
+            let run = explained(axiom, reasoner, &out);
+            assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+            let robot = std::fs::read_to_string(fixtures.join("robot").join(&file)).unwrap();
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{file}: {axiom}");
+        }
+    }
+    // An axiom about properties is refused by its kind, and one that names one class twice
+    // by its text.
+    for (axiom, said) in [
+        ("part Domain: cell", "only an axiom between two classes is explained"),
+        ("cell EquivalentTo cell", "cell EquivalentTo cell names one class"),
+    ] {
+        let run = explained(axiom, "hermit", &tmp("explained-refused.md"));
+        assert!(!run.status.success(), "{axiom}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(said), "{axiom}: {stderr}");
+    }
+}
+
+/// A union has the classes above it that every member of it is below, a member that is an
+/// expression among them, and none of its own where no member has any. ROBOT 1.9.11 wrote
+/// `whelk-unions/above.robot.ofn`, and refused `without-members.ofn` for the class
+/// `without-members.robot.txt` names (`scripts/gen_whelk_unions_fixture.sh`).
+#[test]
+fn whelk_follows_the_expressions_among_the_members_of_a_union() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/whelk-unions");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let out = tmp("whelk-unions.ofn");
+    let reason = |input: &str| {
+        let mut reason = bin();
+        reason.args(["reason", "--reasoner", "whelk", "--input"]).arg(fixtures.join(input)).arg("--output").arg(&out);
+        reason.output().unwrap()
+    };
+    let run = reason("above.ofn");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded("above.robot.ofn"));
+    let run = reason("without-members.ofn");
+    assert!(!run.status.success());
+    let said = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+    let named: Vec<&str> = said.lines().filter_map(|l| l.split(" unsatisfiable: ").nth(1)).map(str::trim).collect();
+    assert_eq!(named.join("\n"), recorded("without-members.robot.txt").trim_end());
+}
+
 /// Of classes that are equivalent, whelk names the one it came to first: with four or
 /// fewer superclasses the one a class is stated to be below, or `owl:Thing` where an
 /// axiom names it, and with more the first in the order of its hash trie, `owl:Thing` or

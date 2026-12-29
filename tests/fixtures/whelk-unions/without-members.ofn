@@ -1,0 +1,7 @@
+Prefix(:=<http://ex.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://ex.org/o.owl>
+SubClassOf(:A :B)
+SubClassOf(:B :A)
+EquivalentClasses(:P ObjectUnionOf(ObjectIntersectionOf(:A ObjectComplementOf(:B)) ObjectIntersectionOf(ObjectComplementOf(:A) :B)))
+)
