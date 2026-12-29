@@ -611,6 +611,7 @@ pub fn step(
         );
         out.carry_meta_from(&model);
         out.take_nodes_of(updated);
+        out.opened.read_back();
         // The updated ontology is read back, as a document is: it is as read, and what
         // it says it imports is read with it.
         out.mark_root_as_read();

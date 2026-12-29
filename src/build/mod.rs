@@ -4391,7 +4391,9 @@ fn cut_import_module(
     // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
     // `<…/GOCHE_*>`). The module's steps read the source without them.
     model = drop_excluded(model, plan)?;
-    model.read_from = Some(crate::model::ReadFrom::File(src_path.to_path_buf()));
+    let read_from = crate::model::ReadFrom::File(src_path.to_path_buf());
+    model.opened_from(read_from.clone());
+    model.read_from = Some(read_from);
 
     // The commands whose output the module's steps take run now, and the files
     // they refer to are read, the mirror being there to read.
@@ -6466,7 +6468,9 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
             // -I`), and it is read here as that command reads one: the IRI's
             // name decides whether what it answers with is a gzip file.
             let mut model = crate::io::load_iri(&imp.source, None)?;
-            model.read_from = Some(crate::model::ReadFrom::Iri(imp.source.clone()));
+            let read_from = crate::model::ReadFrom::Iri(imp.source.clone());
+            model.opened_from(read_from.clone());
+            model.read_from = Some(read_from);
             (model, None)
         }
     };
@@ -7539,6 +7543,9 @@ fn run_read_steps(
             && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
         let mut made = Made::at_the_start(a.side_effect_only);
         model.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
+        if let Some(read_from) = model.read_from.clone() {
+            model.opened_from(read_from);
+        }
         let mut model = run_steps(
             repo,
             &a.steps,
@@ -7613,6 +7620,9 @@ fn run_read_steps(
         prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         threaded_from = a.input.as_deref().and_then(|t| repo.target_file(t)).or(Some(input));
         m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
+        if let Some(read_from) = m.read_from.clone() {
+            m.opened_from(read_from);
+        }
         m
     };
 
@@ -8303,7 +8313,7 @@ pub(crate) fn load_closure(
         // ontology of the closure on its own.
         let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
         model.imports_changed.give(&source, &mut imported);
-        let labels = crate::cmd::banner_doc_of(&imported, false);
+        let labels = crate::cmd::banner_doc_of_import(&imported, &source.iri);
         closure.import_sources.push(source.clone());
         closure.banner_docs.push(labels.clone());
         merge_loaded_into(&mut closure, &mut held, &imported);
@@ -8537,14 +8547,18 @@ fn write_part_way(
 /// Read the file a pipeline opens on.
 fn open_file(path: &Path) -> Result<crate::model::Model> {
     let mut model = crate::io::load(path)?;
-    model.read_from = Some(crate::model::ReadFrom::File(path.to_path_buf()));
+    let read_from = crate::model::ReadFrom::File(path.to_path_buf());
+    model.opened_from(read_from.clone());
+    model.read_from = Some(read_from);
     Ok(model)
 }
 
 /// Read the IRI a pipeline opens on, where the plan's catalog finds it.
 fn open_iri(iri: &str, catalog: &BTreeMap<String, PathBuf>) -> Result<crate::model::Model> {
     let mut model = crate::cmd::load_iri_via_catalog(iri, None, catalog)?;
-    model.read_from = Some(crate::model::ReadFrom::Iri(iri.to_string()));
+    let read_from = crate::model::ReadFrom::Iri(iri.to_string());
+    model.opened_from(read_from.clone());
+    model.read_from = Some(read_from);
     Ok(model)
 }
 
@@ -8772,7 +8786,7 @@ fn run_op(
                 // adds nothing but its anonymous individuals, so one without any is
                 // read once.
                 let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-                let mut read_closure = |model: &mut crate::model::Model,
+                let mut read_closure = |mut opened_with: Option<&mut crate::model::Model>,
                                         files: Vec<(String, PathBuf)>,
                                         changed: &crate::model::ImportsChanged|
                  -> Result<Vec<crate::model::Model>> {
@@ -8784,10 +8798,10 @@ fn run_op(
                         let mut import = crate::io::load_import(&f)?;
                         let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
                         changed.give(&source, &mut import);
-                        // It is opened with the document, and is one more the
-                        // banners draw from.
-                        if !model.banner_docs.is_empty() {
-                            model.banner_docs.push(crate::cmd::banner_doc_of(&import, false));
+                        // An import of the model is opened with it, and is one more the
+                        // banners draw from. Another input is opened on its own.
+                        if let Some(model) = opened_with.as_deref_mut().filter(|model| !model.banner_docs.is_empty()) {
+                            model.banner_docs.push(crate::cmd::banner_doc_of_import(&import, &source.iri));
                         }
                         if import.ont.iter().all(|ac| crate::io::genid::referenced_anonymous(ac).is_empty()) {
                             settled.insert(f);
@@ -8801,15 +8815,17 @@ fn run_op(
                 // What the steps before did to the model's imports is of those
                 // alone: another input is read with its imports as they are written.
                 let changed = std::mem::take(&mut model.imports_changed);
-                let imports = read_closure(&mut model, files, &changed)?;
-                crate::cmd::merge::merge_closure(&mut model, &mut held, imports);
+                let imports = read_closure(Some(&mut model), files, &changed)?;
+                let named = |m: &crate::model::Model| (m.syntax, model_ontology_id(m).0.is_none());
+                model.opened.read_imports(imports.iter().map(named));
+                crate::cmd::merge::merge_imports(&mut model, &mut held, imports);
                 let own = by_its_own();
                 let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
                     let other = read(source, catalog)?;
                     let files = closure_of(&other, catalog)?;
                     let mut closure = vec![other];
-                    closure.extend(read_closure(&mut model, files, &Default::default())?);
+                    closure.extend(read_closure(None, files, &Default::default())?);
                     crate::cmd::merge::merge_closure(&mut model, &mut held, closure);
                 }
                 drop_imports(model)
@@ -9392,6 +9408,7 @@ fn run_op(
                 preserve: preserve.clone(),
                 reasoner: cmd::reason::ReasonerKind::parse_without_emr(reasoner.as_deref().unwrap_or("elk"))?,
                 drop_xrefs: false,
+                imports_annotate: false,
             };
             let merge = |model| merge_equivalent_sets(model, &options);
             match closure {
@@ -9680,9 +9697,9 @@ fn closure_banner_docs(
     let mut seen = std::collections::HashSet::new();
     // Read for their labels, the documents spend no number of the run's.
     let made = crate::io::made_entities();
-    for (_, f) in &import_closure_of_model(model, dir, catalog, &mut seen)? {
+    for (iri, f) in &import_closure_of_model(model, dir, catalog, &mut seen)? {
         let m = crate::io::load_import(f).with_context(|| format!("loading import {}", f.display()))?;
-        docs.push(crate::cmd::banner_doc_of(&m, false));
+        docs.push(crate::cmd::banner_doc_of_import(&m, iri));
     }
     crate::io::set_made_entities(made);
     Ok(docs)

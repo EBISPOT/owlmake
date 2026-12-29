@@ -151,6 +151,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
         }
     };
     let rest = sources.map(|s| s.read(fmt, &iri_catalog, catalog)).collect::<anyhow::Result<Vec<_>>>()?;
+    target.doc.opened.named += rest.iter().map(|input| input.doc.opened.named).sum::<u32>();
     args.common.apply(&mut target.doc)?;
 
     let has_imports = !target.imports.is_empty();
@@ -161,7 +162,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
             target.doc.banner_docs.push(crate::cmd::banner_doc_of(&target.doc, true));
         }
         for imp in &target.imports {
-            target.doc.banner_docs.push(crate::cmd::banner_doc_of(&imp.doc, false));
+            target.doc.banner_docs.push(crate::cmd::banner_doc_of_import(&imp.doc, &imp.source.iri));
         }
     }
     let (mut merged, imports) = merge_inputs(target, rest, &opts)?;
@@ -226,6 +227,10 @@ impl Source {
             catalog: catalog.map(PathBuf::from),
             input: path.map(PathBuf::from),
         });
+        doc.opened_from(match self {
+            Source::File(path) => crate::model::ReadFrom::File(path.clone()),
+            Source::Iri(iri) => crate::model::ReadFrom::Iri(iri.clone()),
+        });
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
@@ -235,6 +240,7 @@ impl Source {
                 Ok(())
             },
         )?;
+        doc.opened.read_imports(read.iter().map(|(_, m)| (m.syntax, ontology_iri(m).is_none())));
         Ok(Input::new(doc, read, true))
     }
 }
@@ -357,6 +363,11 @@ impl Input {
                 read.push((source, m));
             }
             return Ok((Input::new(doc, read, false), false));
+        }
+        // What a command before read of the imports is read again with them.
+        if !crate::cmd::imports_of(&doc).is_empty() {
+            doc.imports_closure = None;
+            doc.banner_docs.retain(|opened| opened.root);
         }
         let from = doc.imports_from.clone().unwrap_or_else(|| crate::model::ImportsFrom {
             catalog: catalog.map(PathBuf::from),
@@ -553,7 +564,14 @@ pub(crate) fn merge_inputs(
                 held = Held::of(t.ont.iter());
             }
         }
-        merge_closure(&mut t, &mut held, std::mem::take(&mut t_imports).into_iter().map(|i| i.doc).collect());
+        // A closure lent to the target is merged in as well: its axioms are the result's.
+        let lent = std::mem::take(&mut t.imported_components);
+        if !lent.is_empty() {
+            t.is_given_axioms(Some(axioms_among(&[&t])));
+            lent.of_each().for_each(|axioms| t.has_come_to_have(axioms.into_iter()));
+        }
+        t.imported_components = lent;
+        merge_imports(&mut t, &mut held, std::mem::take(&mut t_imports).into_iter().map(|i| i.doc).collect());
     } else {
         if opts.annotate_defined_by {
             if let Some(iri) = ontology_iri(&t) {
@@ -684,12 +702,40 @@ fn add_annotations(merged: &mut Model, held: &mut Held, other: &Model) {
 /// hold. What `other` says of itself stays behind: its identity, its annotations and
 /// its imports, which are its own.
 pub(crate) fn add_axioms(merged: &mut Model, held: &mut Held, other: &Model) {
+    merged.is_given_axioms(Some(axioms_among(&[other])));
+    let labels = insert_axioms(merged, held, other);
+    merged.has_come_to_have(labels.iter());
+}
+
+/// How many axioms the ontologies `docs` state among them, for the size of the table of a
+/// set of them. One that several state is told from others only where that decides it.
+pub(crate) fn axioms_among(docs: &[&Model]) -> usize {
+    use crate::owlapi_hash::java_hashset_capacity;
+    let axioms = |doc: &Model| doc.ont.iter().filter(|ac| is_axiom(&ac.component)).count();
+    let each: Vec<usize> = docs.iter().map(|doc| axioms(doc)).collect();
+    let (most, all) = (each.iter().copied().max().unwrap_or(0), each.iter().sum());
+    if java_hashset_capacity(most) == java_hashset_capacity(all) {
+        return all;
+    }
+    let stated = docs.iter().flat_map(|doc| doc.ont.iter());
+    stated.filter(|ac| is_axiom(&ac.component)).collect::<HashSet<_>>().len()
+}
+
+/// [`add_axioms`], but for the record of when the ontology came to have them. The labels
+/// it did not have are handed back.
+pub(crate) fn insert_axioms(merged: &mut Model, held: &mut Held, other: &Model) -> Vec<AnnotatedComponent<RcStr>> {
     let state = agree(merged, held, other);
+    let mut labels = Vec::new();
     for ac in other.ont.iter() {
         if is_axiom(&ac.component) {
-            held.insert(&mut merged.ont, state(ac).into_owned());
+            let ac = state(ac).into_owned();
+            let label = crate::io::entities::label_subject(&ac).is_some().then(|| ac.clone());
+            if held.insert(&mut merged.ont, ac) {
+                labels.extend(label);
+            }
         }
     }
+    labels
 }
 
 /// Whether a component is an axiom, and not what an ontology says of itself.
@@ -706,6 +752,22 @@ pub(crate) fn is_axiom(c: &Component<RcStr>) -> bool {
 /// that two of them state, the ontology whose ID comes first gives the one that is
 /// held.
 pub(crate) fn merge_closure(merged: &mut Model, held: &mut Held, closure: Vec<Model>) {
+    merged.is_given_axioms(Some(axioms_among(&closure.iter().collect::<Vec<_>>())));
+    merge_ontologies(merged, held, closure);
+}
+
+/// [`merge_closure`] for the closure of `merged` itself, where `imports` are the
+/// ontologies it imports.
+pub(crate) fn merge_imports(merged: &mut Model, held: &mut Held, imports: Vec<Model>) {
+    if imports.is_empty() {
+        return;
+    }
+    let among = axioms_among(&std::iter::once(&*merged).chain(&imports).collect::<Vec<_>>());
+    merged.is_given_axioms(Some(among));
+    merge_ontologies(merged, held, imports);
+}
+
+fn merge_ontologies(merged: &mut Model, held: &mut Held, closure: Vec<Model>) {
     for doc in &closure {
         carry_shared_anon(merged, doc);
     }
@@ -713,7 +775,8 @@ pub(crate) fn merge_closure(merged: &mut Model, held: &mut Held, closure: Vec<Mo
     let mut closure: Vec<Option<Model>> = closure.into_iter().map(Some).collect();
     for i in order {
         if let Some(doc) = closure[i].take() {
-            add_axioms(merged, held, &doc);
+            let labels = insert_axioms(merged, held, &doc);
+            merged.has_come_to_have(labels.iter());
         }
     }
 }

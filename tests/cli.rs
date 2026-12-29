@@ -1998,13 +1998,15 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
 
 /// The comment over a merged class, and beside its id in OBO, names the label its set
 /// of assertions holds first under its new name. One it had stands before one the
-/// merge gave it, and those an import gives are the import's to order. As UBERON's
-/// plugin for ROBOT has it (`scripts/gen_uberon_plugin_fixture.sh`).
+/// merge gave it, and those an import gives are the import's to order, until a `merge`
+/// gives them to the ontology. As UBERON's plugin for ROBOT has it
+/// (`scripts/gen_uberon_plugin_fixture.sh`).
 #[test]
 fn a_comment_names_a_merged_class_as_robot_does() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
     for (input, args, name) in [
         ("imports.ofn", "-s UBERON=10 -s CL=9", "imports.comments.robot.ofn"),
+        ("imports.ofn", "-s UBERON=10 -s CL=9 merge", "imports.merged-comments.robot.ofn"),
         ("renamed-labels.ofn", "-s ZFA=2 convert -f obo", "renamed-labels.robot.obo"),
     ] {
         let out = tmp(name);
@@ -8763,17 +8765,19 @@ fn diff_names_each_document_by_the_path_it_was_given() {
         std::fs::write(root.join(file), declaring("B")).unwrap();
     }
     std::os::unix::fs::symlink("../../b.ofn", ontology.join("link.ofn")).unwrap();
-    let loaded_from = |right: &str, format: &str| {
+    let loaded_from = |command: &[&str], format: &str| -> Vec<String> {
         let report = root.join("report");
-        let run = bin()
-            .current_dir(&ontology)
-            .args(["diff", "--left", "a.ofn", "--right", right, "-f", format, "-o"])
-            .arg(&report)
-            .output()
-            .unwrap();
-        assert!(run.status.success(), "{right}: {}", String::from_utf8_lossy(&run.stderr));
+        let run = bin().current_dir(&ontology).args(command).args(["-f", format, "-o"]).arg(&report).output().unwrap();
+        assert!(run.status.success(), "{command:?}: {}", String::from_utf8_lossy(&run.stderr));
         let report = std::fs::read_to_string(&report).unwrap();
-        report.lines().filter(|l| l.contains("Loaded from")).last().unwrap().trim().to_string()
+        report.lines().filter(|l| l.contains("Loaded from")).map(|l| l.trim().to_string()).collect()
+    };
+    // The document as the one on the right, and as the one a command before `diff` opens.
+    let named_as = |file: &str, format: &str| {
+        let right = loaded_from(&["diff", "--left", "a.ofn", "--right", file], format).pop().unwrap();
+        let chain = ["remove", "-i", file, "--term", "http://example.org/none", "diff", "--right", "a.ofn"];
+        assert_eq!(loaded_from(&chain, format)[0], right, "{file}");
+        right
     };
     let absolute = format!("{}//b.ofn", root.display());
     let cases = [
@@ -8788,10 +8792,10 @@ fn diff_names_each_document_by_the_path_it_was_given() {
         if !plan.is_empty() {
             std::fs::write(root.join("owlmake.yaml"), plan).unwrap();
         }
-        for (right, named) in cases {
-            assert_eq!(loaded_from(right, "markdown"), format!("- Loaded from: `file:{at}{named}`"), "{right}");
+        for (file, named) in cases {
+            assert_eq!(named_as(file, "markdown"), format!("- Loaded from: `file:{at}{named}`"), "{file}");
             let named = named.replace('\u{e9}', "&eacute;");
-            assert_eq!(loaded_from(right, "html"), format!("<li>Loaded from: &lt;file:{at}{named}&gt;</li>"), "{right}");
+            assert_eq!(named_as(file, "html"), format!("<li>Loaded from: &lt;file:{at}{named}&gt;</li>"), "{file}");
         }
     }
 }
@@ -11819,6 +11823,110 @@ fn an_import_s_label_may_name_an_entity_first() {
     assert_fixture_writes("banner-labels/closure", &[("convert", "closure.ofn", "closure.robot.ofn")]);
 }
 
+/// Of the labels several ontologies give a class, its comment in functional syntax has
+/// that of the first in the order the ontologies are held in. This goes by when each was
+/// opened, and so by the order a document names its imports in and by whether its syntax
+/// says what the ontology is before it names them; and by how many are open. As ROBOT
+/// 1.9.11 converts the first ontology of each graph
+/// (`scripts/gen_opened_order_fixture.py`, which says how `graphs.txt` is read).
+#[test]
+fn a_class_is_named_by_the_first_label_of_the_ontologies_opened_together() {
+    const BASE: &str = "http://example.org/";
+    const CLASSES: usize = 20;
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/opened-order");
+    let graphs = std::fs::read_to_string(fixtures.join("graphs.txt")).unwrap();
+    let recorded = std::fs::read_to_string(fixtures.join("labels.robot.txt")).unwrap();
+    assert_eq!(graphs.trim().split("\n\n").count(), recorded.lines().count());
+    let numbers = |field: &str| -> Vec<usize> {
+        field.split(',').filter(|n| *n != "-").map(|n| n.parse().unwrap()).collect()
+    };
+    let mut wrong = Vec::new();
+    for (graph, recorded) in graphs.trim().split("\n\n").zip(recorded.lines()) {
+        let (name, rows) = graph.split_once('\n').unwrap();
+        let rows: Vec<Vec<&str>> = rows.lines().map(|row| row.split(' ').collect()).collect();
+        let dir = tmp(&format!("opened-order-{name}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut catalog = String::from("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n");
+        for (i, row) in rows.iter().enumerate() {
+            let [iri, syntax, version, imports, labelled] = row[..] else { panic!("{row:?}") };
+            let (imports, labelled) = (numbers(imports), numbers(labelled));
+            let classes: Vec<usize> = if i == 0 { (0..CLASSES).collect() } else { labelled.clone() };
+            let imports = imports.iter().map(|&import| rows[import][0]);
+            let mut text = match (syntax, version) {
+                ("ofn", "-") => format!("Ontology(<{iri}>\n"),
+                ("ofn", _) => format!("Ontology(<{iri}> <{version}>\n"),
+                ("omn", "-") => format!("Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nOntology: <{iri}>\n"),
+                ("omn", _) => {
+                    format!("Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nOntology: <{iri}> <{version}>\n")
+                }
+                (_, "-") => format!("@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<{iri}> a owl:Ontology .\n"),
+                (_, _) => format!(
+                    "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<{iri}> a owl:Ontology ; owl:versionIRI <{version}> .\n"
+                ),
+            };
+            for import in imports {
+                text += &match syntax {
+                    "ofn" => format!("Import(<{import}>)\n"),
+                    "omn" => format!("Import: <{import}>\n"),
+                    _ => format!("<{iri}> owl:imports <{import}> .\n"),
+                };
+            }
+            if syntax == "omn" {
+                text += "AnnotationProperty: rdfs:label\nAnnotationProperty: rdfs:comment\n";
+            }
+            for class in classes {
+                text += &match syntax {
+                    "ofn" => format!("Declaration(Class(<{BASE}C{class}>))\n"),
+                    "omn" => format!("Class: <{BASE}C{class}>\n"),
+                    _ => format!("<{BASE}C{class}> a owl:Class .\n"),
+                };
+                if i == 0 {
+                    text += &match syntax {
+                        "ofn" => format!(
+                            "AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#comment> <{BASE}C{class}> \"a class\")\n"
+                        ),
+                        "omn" => "  Annotations: rdfs:comment \"a class\"\n".to_string(),
+                        _ => format!("<{BASE}C{class}> <http://www.w3.org/2000/01/rdf-schema#comment> \"a class\" .\n"),
+                    };
+                }
+                if labelled.contains(&class) {
+                    text += &match syntax {
+                        "ofn" => format!(
+                            "AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> <{BASE}C{class}> \"{i}\")\n"
+                        ),
+                        "omn" => format!("  Annotations: rdfs:label \"{i}\"\n"),
+                        _ => format!("<{BASE}C{class}> <http://www.w3.org/2000/01/rdf-schema#label> \"{i}\" .\n"),
+                    };
+                }
+            }
+            if syntax == "ofn" {
+                text += ")\n";
+            }
+            std::fs::write(dir.join(format!("{i}.{syntax}")), text).unwrap();
+            catalog += &format!("<uri name=\"{iri}\" uri=\"{i}.{syntax}\"/>\n");
+        }
+        std::fs::write(dir.join("catalog-v001.xml"), catalog + "</catalog>\n").unwrap();
+        let run = bin()
+            .args(["convert", "-i", &format!("0.{}", rows[0][1]), "-o", "out.ofn"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(dir.join("out.ofn")).unwrap();
+        let headed = (0..CLASSES).map(|class| {
+            let head = format!("# Class: <{BASE}C{class}> (");
+            let label = text.lines().find_map(|line| line.strip_prefix(&head)?.strip_suffix(')'));
+            label.filter(|label| label.bytes().all(|b| b.is_ascii_digit())).unwrap_or("-").to_string()
+        });
+        let headed = format!("{name} {}", headed.collect::<Vec<_>>().join(" "));
+        if headed != recorded {
+            wrong.push(format!("ROBOT: {recorded}\nom:    {headed}"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A graph keeps the last definition its axioms give a class. Two definitions of
 /// one text, one a plain literal and the other an `xsd:string`, sort by the
 /// order the ontology's set of axioms holds them in, which the hash of every
@@ -13522,6 +13630,30 @@ fn owltools_merges_sets_of_equivalent_classes() {
     let said = String::from_utf8_lossy(&ran.stderr).into_owned();
     assert!(said.contains("preserved classes would be merged: http://purl.obolibrary.org/obo/BB_0000001"), "{said}");
     assert!(!out.exists());
+}
+
+/// The priorities of `owltools --merge-equivalence-sets` go by what the imports say of a
+/// class as well: where a member that only an import labels comes first under `-l`, the
+/// ontology drops the labels of the others, and so for `-d` and `-c`. As OWLTools writes
+/// them (`scripts/gen_owltools_merge_sets_fixture.sh`).
+#[test]
+fn owltools_takes_the_annotations_of_a_member_only_an_import_annotates() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge-sets");
+    for (name, options) in [("all", ""), ("labels", "-l BB 3"), ("each", "-l BB 3 -d BB 3 -c BB 3")] {
+        let out = tmp(&format!("merge-sets-imports-{name}.owl"));
+        let ran = bin()
+            .args(["owltools", "--use-catalog", "edit.ofn", "--reasoner", "elk", "--merge-equivalence-sets", "-s", "AA", "10"])
+            .args(options.split_whitespace())
+            .arg("-o")
+            .arg(&out)
+            .current_dir(&fixtures)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        let expected = std::fs::read_to_string(fixtures.join(format!("imports-{name}.owltools.owl"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+        std::fs::remove_file(&out).unwrap();
+    }
 }
 
 /// `repair` gives every reference to a deprecated entity with a replacement

@@ -1689,7 +1689,9 @@ pub(crate) fn load_graph(turtle: Vec<u8>) -> Result<Model> {
 /// The ontology `parse` gives, as a document of `fmt` that was read.
 fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     UNREAD.with(|u| u.borrow_mut().clear());
-    let mut model = guard_parse(fmt, parse)?;
+    let (model, named) = imports::in_order(|| guard_parse(fmt, parse));
+    let mut model = model?;
+    model.imports_named = named;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     crate::identity::one_of_each(&mut model.ont);
@@ -2201,12 +2203,14 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut strings_typed = false;
             let mut closure = Vec::new();
             let mut counts = None;
+            let mut opened = Default::default();
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
                 imports_unread = mk.imports_unread;
                 strings_typed = mk.strings_typed;
                 closure = mk.closure;
                 counts = mk.counts;
+                opened = mk.opened;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2281,6 +2285,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             }
             // Which documents these are. What opens the ontology reads them
             // (`crate::cmd::read_outliving_closure`).
+            model.opened = opened;
             if !closure.is_empty() {
                 model.imports_closure =
                     Some(crate::model::ImportsClosure { documents: closure, outlives_imports: true, ..Default::default() });
@@ -2911,6 +2916,7 @@ fn write_to_with<W: Write>(
                     imports_unread: model.imports_unread,
                     strings_typed: model.plain_literals_typed,
                     counts: KEEPS_NUMBERS.get().then(Counts::now),
+                    opened: model.opened.clone(),
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),

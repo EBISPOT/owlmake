@@ -43,6 +43,7 @@ merge whelk-ties.ofn whelk-ties -s UBERON=2 -s CL=1 -r whelk
 # The label a comment names a merged class by, and the numbers of an ontology and
 # what it imports.
 robot uberon:merge-equivalent-sets -i imports.ofn -s UBERON=10 -s CL=9 -o imports.comments.robot.ofn
+robot uberon:merge-equivalent-sets -i imports.ofn -s UBERON=10 -s CL=9 merge -o imports.merged-comments.robot.ofn
 robot uberon:merge-equivalent-sets -i renamed-labels.ofn -s ZFA=2 convert -f obo -o renamed-labels.robot.obo
 robot uberon:merge-equivalent-sets -i imports.ofn -s UBERON=10 -s CL=9 \
   measure --metrics extended -o imports.measured.robot.csv

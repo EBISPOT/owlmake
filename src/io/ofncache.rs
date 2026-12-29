@@ -27,7 +27,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::model::{DocLabel, ImportSource};
+use crate::model::{DocLabel, ImportSource, Opened, ReadFrom};
 
 /// The state a companion carries.
 #[derive(Default, Debug, Clone)]
@@ -59,6 +59,8 @@ pub struct Markers {
     /// The counts of the run, where the document names its unnamed individuals by the
     /// numbers they have in the run ([`crate::io::hand_on`]).
     pub counts: Option<crate::io::Counts>,
+    /// How the ontology came to be open.
+    pub opened: Opened,
 }
 
 impl Markers {
@@ -75,6 +77,7 @@ impl Markers {
             && self.labels.is_empty()
             && self.closure.is_empty()
             && self.counts.is_none()
+            && self.opened == Opened::default()
     }
 }
 
@@ -200,6 +203,15 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
         let path = source.path.as_deref().map(|path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
         out.push_str(&format!("#closure {}\n", serde_json::json!([source.iri, path])));
     }
+    if m.opened != Opened::default() {
+        let Opened { from, unnamed, named, imports_named, read_back } = &m.opened;
+        let (file, iri) = match from {
+            Some(ReadFrom::File(path)) => (Some(std::path::absolute(path).unwrap_or_else(|_| path.clone())), None),
+            Some(ReadFrom::Iri(iri)) => (None, Some(iri)),
+            None => (None, None),
+        };
+        out.push_str(&format!("#opened {}\n", serde_json::json!([file, iri, unnamed, named, imports_named, read_back])));
+    }
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -256,6 +268,11 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
         } else if let Some(r) = l.strip_prefix("#closure ") {
             let (iri, path) = serde_json::from_str(r).ok()?;
             m.closure.push(ImportSource { iri, path, direct: false });
+        } else if let Some(r) = l.strip_prefix("#opened ") {
+            type Stated = (Option<PathBuf>, Option<String>, u32, u32, bool, u32);
+            let (file, iri, unnamed, named, imports_named, read_back): Stated = serde_json::from_str(r).ok()?;
+            let from = file.map(ReadFrom::File).or(iri.map(ReadFrom::Iri));
+            m.opened = Opened { from, unnamed, named, imports_named, read_back };
         } else if let Some(r) = l.strip_prefix("#sharedowner ") {
             let mut it = r.split_whitespace();
             if let Some(owner) = it.next() {
@@ -291,6 +308,7 @@ mod tests {
             ImportSource { iri: "http://x/part.owl".into(), path: Some("/a folder/part.ofn".into()), direct: false },
             ImportSource { iri: "http://x/web.owl".into(), path: None, direct: false },
         ];
+        m.opened = Opened { from: Some(ReadFrom::File("/a folder/x.ofn".into())), unnamed: 3, named: 4, imports_named: true, read_back: 1 };
         m
     }
 
@@ -309,6 +327,7 @@ mod tests {
         assert_eq!(back.sharedowner["http://x/B"].iter().next().unwrap(), "k1\u{1}k2");
         assert_eq!(back.labels, sample().labels);
         assert_eq!(back.closure, sample().closure);
+        assert_eq!(back.opened, sample().opened);
     }
 
     /// The guard that makes a companion honest: another step rewrites the

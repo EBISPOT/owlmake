@@ -1,0 +1,4 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/right.owl>
+Declaration(Class(:A))
+)
