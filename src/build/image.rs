@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn a_line_reads_owlmakes_own_bytes_wherever_it_names_the_file() {
-        let dir = std::env::temp_dir().join(format!("owlmake-image-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("image");
         std::fs::create_dir_all(&dir).unwrap();
         for (line, data) in [
             ("cut -f2 \"/tools/templates/src/ontology/profile.txt\" | sort", Data::ReportProfile),
