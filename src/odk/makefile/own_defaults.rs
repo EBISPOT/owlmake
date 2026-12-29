@@ -88,7 +88,10 @@ impl MakeModel {
     /// pattern says is so of every recipe that asks where each of those is for a target the
     /// pattern fits.
     pub(in crate::odk) fn hold_what_defaults_say(&mut self) {
-        for (of, name, how) in std::mem::take(&mut self.own_defaults.lines) {
+        let lines = std::mem::take(&mut self.own_defaults.lines);
+        let of_patterns: std::collections::BTreeSet<String> =
+            lines.iter().filter(|(of, ..)| is_pattern(of)).map(|(_, name, _)| name.clone()).collect();
+        for (of, name, how) in lines {
             if Self::is_run_input(&name) || self.switch_vars.contains(&name) {
                 continue;
             }
@@ -112,6 +115,12 @@ impl MakeModel {
                 (true, true) if all_fit => self.say_whether_private(&name, how.private),
                 (true, true) => {
                     self.refuse(what(&format!("whether a recipe is given `{name}` is another thing than before")))
+                }
+                // Where nothing else gives the variable a value, no recipe but one whose target
+                // has its own reads any: a run gives none, or gives one that this line hides. A
+                // default for a pattern hides it no more, from the first target it is for on.
+                (false, false) if how.private && read && !self.vars.contains_key(&name) && !of_patterns.contains(&name) => {
+                    self.say_whether_private(&name, true);
                 }
                 (_, _) if how.private && read => self.fix_parameter(&name),
                 _ => {}

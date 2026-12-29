@@ -1124,11 +1124,10 @@ pub fn query_graph(
     path: &std::path::Path,
 ) -> Result<crate::sparql::Queryable> {
     match catalog {
-        Some(cat) => crate::cmd::merge_import_closure(&mut model, cat, Some(path))?,
+        Some(cat) => crate::cmd::merge_import_closure(&mut model, cat)?,
         None => {
             let empty = std::collections::BTreeMap::new();
-            let base = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-            crate::cmd::resolve_import_closure(&mut model, &crate::cmd::command_import_rule(&empty, &base))?;
+            crate::cmd::resolve_import_closure(&mut model, &crate::cmd::command_import_rule(&empty))?;
         }
     }
     let header: Vec<_> = model
@@ -1755,7 +1754,7 @@ fn supplied_ontology(path: Option<&str>, catalog: Option<&std::path::Path>) -> R
     let p = std::path::Path::new(p);
     let Some(cat) = catalog else { return crate::io::load(p).map(Some) };
     let mut m = crate::cmd::load_before_imports(catalog, Some(p), || crate::io::load(p))?;
-    crate::cmd::merge_import_closure(&mut m, cat, Some(p))?;
+    crate::cmd::merge_import_closure(&mut m, cat)?;
     Ok(Some(m))
 }
 

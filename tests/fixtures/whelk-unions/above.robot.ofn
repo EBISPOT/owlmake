@@ -1,0 +1,64 @@
+Prefix(:=<http://ex.org/o.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/o.owl>
+
+Declaration(Class(<http://ex.org/A0>))
+Declaration(Class(<http://ex.org/A1>))
+Declaration(Class(<http://ex.org/A2>))
+Declaration(Class(<http://ex.org/A3>))
+Declaration(Class(<http://ex.org/A4>))
+Declaration(Class(<http://ex.org/A5>))
+Declaration(Class(<http://ex.org/A6>))
+Declaration(ObjectProperty(<http://ex.org/p>))
+Declaration(ObjectProperty(<http://ex.org/q>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/A0> (<http://ex.org/A0>)
+
+SubClassOf(<http://ex.org/A0> owl:Thing)
+
+# Class: <http://ex.org/A1> (<http://ex.org/A1>)
+
+SubClassOf(<http://ex.org/A1> <http://ex.org/A0>)
+SubClassOf(<http://ex.org/A1> ObjectUnionOf(ObjectIntersectionOf(<http://ex.org/A6> ObjectComplementOf(<http://ex.org/A3>)) ObjectUnionOf(<http://ex.org/A0> <http://ex.org/A4>)))
+DisjointClasses(<http://ex.org/A1> <http://ex.org/A2>)
+
+# Class: <http://ex.org/A2> (<http://ex.org/A2>)
+
+SubClassOf(<http://ex.org/A2> <http://ex.org/A0>)
+SubClassOf(<http://ex.org/A2> ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/A2>))
+
+# Class: <http://ex.org/A3> (<http://ex.org/A3>)
+
+EquivalentClasses(<http://ex.org/A3> ObjectUnionOf(<http://ex.org/A6> ObjectSomeValuesFrom(<http://ex.org/q> <http://ex.org/A2>)))
+SubClassOf(<http://ex.org/A3> <http://ex.org/A2>)
+
+# Class: <http://ex.org/A4> (<http://ex.org/A4>)
+
+SubClassOf(<http://ex.org/A4> <http://ex.org/A3>)
+
+# Class: <http://ex.org/A5> (<http://ex.org/A5>)
+
+SubClassOf(<http://ex.org/A5> <http://ex.org/A6>)
+
+# Class: <http://ex.org/A6> (<http://ex.org/A6>)
+
+SubClassOf(<http://ex.org/A6> <http://ex.org/A2>)
+SubClassOf(<http://ex.org/A6> ObjectUnionOf(<http://ex.org/A3> ObjectSomeValuesFrom(<http://ex.org/q> <http://ex.org/A6>)))
+
+
+SubClassOf(ObjectIntersectionOf(<http://ex.org/A1> ObjectSomeValuesFrom(<http://ex.org/q> <http://ex.org/A0>)) ObjectUnionOf(<http://ex.org/A1> <http://ex.org/A4>))
+SubClassOf(ObjectUnionOf(<http://ex.org/A2> <http://ex.org/A6>) <http://ex.org/A0>)
+SubClassOf(ObjectUnionOf(<http://ex.org/A3> <http://ex.org/A5>) ObjectIntersectionOf(<http://ex.org/A2> ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/A6>)))
+SubClassOf(ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/A2>) ObjectSomeValuesFrom(<http://ex.org/q> <http://ex.org/A0>))
+SubClassOf(ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/A6>) <http://ex.org/A6>)
+)

@@ -4743,7 +4743,7 @@ def explain(*, input: Optional[StrOrPath] = None, axiom: Optional[StrOrPath] = N
 
     Flags:
     input: (--input / -i)
-    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<SUBCLASS> SubClassOf <SUPERCLASS>` between two named classes, each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
+    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions whose entities are each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
     sub: (--sub) The subclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom. Required unless --axiom/--mode is given
     sup: (--sup) The superclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom
     mode: (--mode / -M) What to explain: `entailment` (default), `unsatisfiability` (why class(es) are unsatisfiable, i.e. C ⊑ owl:Nothing), or `inconsistency` (why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing)
@@ -4796,7 +4796,7 @@ def _chain_explain(self, *, input: Optional[StrOrPath] = None, axiom: Optional[S
 
     Flags:
     input: (--input / -i)
-    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<SUBCLASS> SubClassOf <SUPERCLASS>` between two named classes, each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
+    axiom: (--axiom / -a) The axiom to explain, in Manchester syntax: `<CLASS> SubClassOf <CLASS>`, or with `EquivalentTo` or `DisjointWith`, between two classes or class expressions whose entities are each named by a label, the short form of its IRI, a CURIE or an IRI. An axiom the ontology does not entail has no explanation
     sub: (--sub) The subclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom. Required unless --axiom/--mode is given
     sup: (--sup) The superclass of the entailment to explain (IRI/CURIE). owlmake extension; alternative to --axiom
     mode: (--mode / -M) What to explain: `entailment` (default), `unsatisfiability` (why class(es) are unsatisfiable, i.e. C ⊑ owl:Nothing), or `inconsistency` (why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing)
@@ -5041,7 +5041,7 @@ def _chain_collapse(self, *, input: Optional[StrOrPath] = None, output: Optional
 Chain.collapse = _chain_collapse
 
 
-def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[bool] = None, annotate_expansion_axioms: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[StrOrPath] = None, annotate_expansion_axioms: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Expand `OMO:0002000` (defined by construct) macros
 
     Flags:
@@ -5052,8 +5052,8 @@ def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     expand_term_file: (--expand-term-file / -T) File(s) listing macro properties to expand
     no_expand_term: (--no-expand-term / -n) Macro property to NOT expand. Repeatable
     no_expand_term_file: (--no-expand-term-file / -N) File(s) listing macro properties to NOT expand
-    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions. `<bool>`
-    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>`. `<bool>`
+    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions (`true` in any case; any other value is false)
+    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>` (`true` in any case; any other value is false)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -5090,7 +5090,7 @@ def expand(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_expand(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[bool] = None, annotate_expansion_axioms: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_expand(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, expand_term: Optional[Sequence[StrOrPath]] = None, expand_term_file: Optional[Sequence[StrOrPath]] = None, no_expand_term: Optional[Sequence[StrOrPath]] = None, no_expand_term_file: Optional[Sequence[StrOrPath]] = None, create_new_ontology: Optional[StrOrPath] = None, annotate_expansion_axioms: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Expand `OMO:0002000` (defined by construct) macros
 
     Flags:
@@ -5101,8 +5101,8 @@ def _chain_expand(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     expand_term_file: (--expand-term-file / -T) File(s) listing macro properties to expand
     no_expand_term: (--no-expand-term / -n) Macro property to NOT expand. Repeatable
     no_expand_term_file: (--no-expand-term-file / -N) File(s) listing macro properties to NOT expand
-    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions. `<bool>`
-    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>`. `<bool>`
+    create_new_ontology: (--create-new-ontology / -c) If true, output ontology will only contain the expansions (`true` in any case; any other value is false)
+    annotate_expansion_axioms: (--annotate-expansion-axioms / -a) If true, annotate each expansion axiom with `dct:source <expansion property>` (`true` in any case; any other value is false)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs

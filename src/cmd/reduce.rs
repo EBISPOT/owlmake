@@ -149,6 +149,10 @@ pub fn reduce_with_options(model: &Model, opts: &ReduceOptions) -> Result<Model>
     out.retain(|ac| !redundant.contains(ac));
     let mut result = out.into_model();
     result.carry_meta_from(model);
+    if !opts.named_classes_only {
+        // The class expressions are classified in an ontology of their own.
+        result.opened.others_are_named(1);
+    }
     Ok(result)
 }
 

@@ -329,7 +329,7 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
         Some(c) => crate::cmd::parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
         None => Default::default(),
     };
-    let places = crate::io::imports::Places { catalog: catalog.clone(), folder: None, web: true };
+    let places = crate::io::imports::Places { catalog: catalog.clone(), web: true };
     let mut root = crate::io::imports::through(places, || match fetched {
         true => crate::io::load_iri(input, None),
         false => {

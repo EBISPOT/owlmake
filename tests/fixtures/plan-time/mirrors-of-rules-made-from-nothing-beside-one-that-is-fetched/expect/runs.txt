@@ -1,0 +1,7 @@
+made imports/c_import.owl
+fetched d
+made mirror/d.owl
+made imports/d_import.owl
+made imports/s_import.owl
+# made again
+got s

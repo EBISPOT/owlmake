@@ -1201,7 +1201,7 @@ fn explain_names_every_ontology_that_states_an_axiom() {
     let command = format!("{reasoned} --axiom-generators EquivalentClass --create-new-ontology true explain --reasoner hermit");
     let out = om(command.split(' ').chain(axiom).collect());
     let error = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && error.contains("A names no class"), "{command}: {error}");
+    assert!(!out.status.success() && error.contains("could not resolve class 'A'"), "{command}: {error}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1918,7 +1918,8 @@ fn a_class_keeps_the_name_it_had_before_a_label_that_shares_its_slot_came() {
 /// `diff` after another command says where the ontology that command hands on was loaded
 /// from: the first document of the line, or, where a command made a new ontology, that
 /// one's IRI, or the one an option of the command gives for it. One without an IRI has the
-/// name it was opened or made under. As ROBOT 1.9.11 writes them
+/// name it was opened or made under, which counts what was read or made before it: the
+/// imports, and the ontologies a command reads or makes for itself. As ROBOT 1.9.11 writes them
 /// (`scripts/gen_diff_in_a_chain_fixture.sh`), as commands and as the recipe of a build
 /// from the plan alone.
 #[test]
@@ -1967,6 +1968,15 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
         ("unnamed-template.txt", "template --template terms.tsv".to_string()),
         ("unnamed-template-input.txt", "template -i unnamed.ofn --template terms.tsv".to_string()),
         ("unnamed-right.txt", "merge -i edit.ofn".to_string()),
+        ("importing-filter.txt", format!("filter -i importing.ofn {a} filter {a}")),
+        ("importing-reason.txt", format!("reason -i importing.ofn filter {a}")),
+        ("importing-reduce.txt", format!("reduce -i importing.ofn filter {a}")),
+        ("importing-reduce-named.txt", format!("reduce -i importing.ofn --named-classes-only true filter {a}")),
+        ("importing-unmerge.txt", format!("unmerge -i importing.ofn -i right.ofn -i unnamed.ofn filter {a}")),
+        ("importing-merge.txt", format!("merge -i importing.ofn -i edit.ofn filter {a}")),
+        ("importing-update.txt", format!("query -i importing.ofn --update update.ru filter {a}")),
+        ("importing-template.txt", "template -i importing.ofn --template terms.tsv".to_string()),
+        ("importing-merge-before.txt", "template -i importing.ofn --merge-before --template terms.tsv".to_string()),
     ];
     let here = dir.canonicalize().unwrap().display().to_string();
     let same = |by: &str, reports: &[(&str, String)]| {
@@ -2005,6 +2015,68 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     let (built, said) = make_from(&dir, &makefile, true, &["all"]);
     assert!(built, "{said}");
     same("build", &reports);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The `diff` of a recipe reads what the ontology it is handed imports where the build's
+/// catalog says, and asks no server for it: the import stands at an address that hangs up
+/// on whoever asks, and nobody does.
+#[test]
+fn a_diff_in_a_recipe_finds_the_imports_of_what_it_is_handed_by_the_catalog() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/diff-in-a-chain");
+    let dir = workdir("diff-by-the-catalog");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.local_addr().unwrap());
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    std::thread::spawn(move || {
+        for _ in server.incoming() {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    for file in ["importing.ofn", "part.ofn", "right.ofn", "terms.tsv", "catalog-v001.xml"] {
+        let text = std::fs::read_to_string(fixtures.join(file)).unwrap();
+        std::fs::write(dir.join(file), text.replace("http://example.org/part.owl", &format!("{address}/part.owl"))).unwrap();
+    }
+    let recipe = "robot template -i importing.ofn --merge-before --template terms.tsv diff --right right.ofn -o $@";
+    std::fs::write(dir.join("Makefile"), format!("report.txt:\n\t{recipe}\n")).unwrap();
+    let run = std::process::Command::new(BIN)
+        .args(["make", "report.txt"])
+        .env("http_proxy", &address)
+        .env_remove("no_proxy")
+        .env_remove("NO_PROXY")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(std::fs::read_to_string(dir.join("report.txt")).unwrap().contains("Anonymous-3"));
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0, "requests for the import at its address");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A recipe's `expand` keeps the expansions alone where `--create-new-ontology` says so, and
+/// notes on each the property whose macro made it where `--annotate-expansion-axioms` does.
+/// Either is on for `true` in any case, and off for anything else. Built from the plan
+/// alone, and as ROBOT 1.9.11 expands `expand-macros.ofn`.
+#[test]
+fn a_recipe_s_expand_makes_a_new_ontology_and_annotates_what_it_adds() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let dir = workdir("expand-options");
+    std::fs::copy(fixtures.join("expand-macros.ofn"), dir.join("expand-macros.ofn")).unwrap();
+    let cases = [
+        ("new.ofn", "--create-new-ontology true -a TRUE", "expand-macros.new.robot.ofn"),
+        ("whole.ofn", "--create-new-ontology yes --annotate-expansion-axioms false", "expand-macros.robot.ofn"),
+    ];
+    let mut makefile = String::from("all: new.ofn whole.ofn\n");
+    for (target, options, _) in &cases {
+        makefile += &format!("{target}: expand-macros.ofn\n\trobot expand -i $< {options} -o $@\n");
+    }
+    let (built, said) = make_from(&dir, &makefile, true, &["all"]);
+    assert!(built, "{said}");
+    for (target, options, robot) in &cases {
+        let recorded = std::fs::read_to_string(fixtures.join(robot)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(target)).unwrap(), recorded, "expand {options}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -5042,18 +5114,19 @@ fn a_build_that_fails_exits_2() {
 /// A target that failed is reported failed by every path that reaches it in the
 /// same run, which goes on past it (`-k`), and is not built again. `broken.obo` is made by the recipe of
 /// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of
-/// `chebi_slim.owl`, so `all` reaches `broken.txt` once as its own prerequisite
-/// and again through `broken.obo`. The second is the same failure, not a pass.
+/// `chebi_slim.owl`, so `all` reaches that recipe once for `broken.txt` and again for
+/// `broken.obo`. The second is the same failure, not a pass.
 #[test]
 fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
     let root = workdir("failed-reached-again");
     let targets = "  - target: broken.txt\n    steps:\n      - op: shell\n        command: echo tried >> tries.txt && exit 3\n\
-                   \x20 - target: broken.obo\n    needs: [broken.txt]\n    made_by: broken.txt\n\
+                   \x20 - target: broken.obo\n    made_by: broken.txt\n\
                    \x20 - target: all\n    needs: [broken.txt, broken.obo]\n";
     let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["-k", "all"]);
     assert!(!ok, "the build succeeded:\n{err}");
     assert!(!err.contains("[PASS] broken.txt"), "a target that failed was reported passed:\n{err}");
-    assert!(err.contains("[FAIL] broken.txt: `broken.txt` failed earlier in this run"), "the second path to the target that failed did not report it:\n{err}");
+    let again = "[FAIL] broken.obo: one run of a recipe makes `broken.obo` with `broken.txt`, and it failed for `broken.txt`";
+    assert!(err.contains(again), "the second path to the recipe that failed did not report it:\n{err}");
     assert_eq!(
         std::fs::read_to_string(root.join("tries.txt")).unwrap_or_default(),
         "tried\n",

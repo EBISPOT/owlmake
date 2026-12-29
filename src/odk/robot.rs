@@ -2101,6 +2101,8 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             expand_term_files: all2("--expand-term-file", "-T"),
             no_expand_terms: all2("--no-expand-term", "-n"),
             no_expand_term_files: all2("--no-expand-term-file", "-N"),
+            create_new_ontology: val("--create-new-ontology").map(|v| crate::cmd::expand::is_on(&v)),
+            annotate_expansion_axioms: val("--annotate-expansion-axioms").map(|v| crate::cmd::expand::is_on(&v)),
         }),
         // ODK `odk:subset` (the `odk:` prefix is stripped above).
         // Two modes. UBERON's fourteen `*-minimal` subsets are QUERY mode —

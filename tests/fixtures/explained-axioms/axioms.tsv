@@ -1,0 +1,9 @@
+equivalent	cell EquivalentTo body	hermit whelk elk jfact
+equivalent-by-label	body EquivalentTo: 'living unit'	hermit
+disjoint	cell DisjointWith air	elk hermit whelk
+restriction	tissue SubClassOf 'part of' some body	elk hermit whelk emr
+both-sides	'part of' some cell SubClassOf 'part of' some (cell and 'living unit')	elk hermit
+intersection	body and (has some air) SubClassOf filled	elk whelk
+complement	air SubClassOf not cell	hermit elk
+stated	tissue SubClassOf part some cell	hermit
+not-entailed	gas EquivalentTo air	hermit
