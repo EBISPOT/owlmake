@@ -887,6 +887,19 @@ fn is_fetched(url: &str) -> bool {
     is_http(url) || FtpUrl::parse(url).is_ok()
 }
 
+/// Whether a fetch step logs in from `~/.netrc` and dates its file by the server, for the
+/// `url` it is given when it runs and what it states of both.
+///
+/// A step whose address a run gives states what its line does over HTTP. wget's, which is
+/// one that asks for a coding of its own there, logs in from the file and takes no date
+/// of the server over FTP; curl's does over either what it states.
+pub(super) fn over_its_scheme(url: &str, coding: Coding, netrc: bool, server_time: bool) -> (bool, bool) {
+    match is_ftp(url) && matches!(coding, Coding::Identity | Coding::DecodedUnlessGzipFile) {
+        true => (true, false),
+        false => (netrc, server_time),
+    }
+}
+
 /// The login a fetch gives a server its URL gives none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Login<'a> {

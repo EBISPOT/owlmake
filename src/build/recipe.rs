@@ -779,10 +779,11 @@ impl FileOp {
                 // that writes one has run before this step by then.
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
                 let method = if body.is_some() { "POST" } else { "GET" };
-                let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
+                let (netrc, server_time) = super::fetch::over_its_scheme(url, *coding, *netrc, *server_time);
+                let login = if netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
                 let transfer = crate::io::Transfer { limits: *limits, held: None };
                 let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time, transfer)
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, server_time, transfer)
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps

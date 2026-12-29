@@ -7433,11 +7433,12 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
         .split("- target: ")
         .find(|t| t.starts_with("src/ontology/tmp/q_sub.ttl\n"))
         .unwrap_or_else(|| panic!("the file the mirror merges is not a target of the plan:\n{plan_text}"));
-    let url = format!("url: http://127.0.0.1:{port}/sparql/");
+    let endpoint = format!("ENDPOINT: {{default: http://127.0.0.1:{port}/sparql/,");
+    assert!(plan_text.contains(&endpoint), "the address a run may give is not the endpoint's:\n{plan_text}");
     for expected in [
         "  needs: [src/ontology/tmp/q_sub.sparql]\n",
         "op: fetch",
-        url.as_str(),
+        "url: '{param:ENDPOINT}'",
         "accept:text/turtle",
         "- command: tr '\\n' ' ' < tmp/q_sub.sparql | sed 's/\\#/\\\\#/g'\n",
         "as_assignment: {before: nothing, after: nothing}\n",
@@ -10830,9 +10831,16 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     om(&["--plan-only", "--regenerate"]);
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(!plan.contains("planner") && !plan.contains("frozen"), "the plan holds a login:\n{plan}");
-    // A step that reads the file says so, and a shell line says it itself. The
-    // file states `curl-netrc.obo` and `wget.obo` once, for both names.
-    for step in ["dst: \"{each:name}.obo\", netrc: true}", "dst: http-netrc.txt, netrc: true}", "dst: curl.obo}", "dst: http.txt}"] {
+    // A step that reads the file says so, and a shell line says it itself. wget reads it
+    // over FTP alone, so where a run may give the address the step says that it is
+    // wget's (`coding: identity`).
+    for step in [
+        "dst: curl-netrc.obo, netrc: true}",
+        "dst: http-netrc.txt, netrc: true}",
+        "dst: curl.obo}",
+        "dst: http.txt}",
+        "dst: wget.obo, coding: identity, server_time: true}",
+    ] {
         assert!(plan.contains(step), "{step}:\n{plan}");
     }
 
