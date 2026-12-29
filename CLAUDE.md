@@ -295,6 +295,11 @@ What a target needs is made in the order its lines name it, an order-only prereq
 the others: with `a: b | c` and `a: d`, `c` is made before `d`. The plan lists it so in `needs`,
 and says in `order_only` which of it is.
 
+With several jobs, a release starts what needs no import module beside the modules, so a module
+that fails ends the run after what was started with it. No rule says which modules a file has
+that an ontology command makes from the edit file, which imports them: it is made of those there
+are when its turn comes in the sequence, however many jobs there are.
+
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
 variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
