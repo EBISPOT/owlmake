@@ -581,6 +581,8 @@ fn a_format_that_does_not_exist_fails_the_convert() {
     let cases: &[(&str, String, bool, &str, &str)] = &[
         ("target", convert("-f nosuch -o $@"), false, "old", ""),
         ("empty", convert("-f \"\" -o $@"), false, "old", ""),
+        ("another-name", convert("-f turtle -o $@"), false, "old", ""),
+        ("another-name-beside", convert("-o side.rdf\n\trobot merge -i a.ofn -o $@"), false, "old", "side.rdf"),
         ("beside", convert("-f nosuch -o side.ofn\n\trobot merge -i a.ofn -o $@"), false, "old", "side.ofn"),
         ("goes-on", convert("-f nosuch -o $@ convert -f owl -o side.owl"), false, "old", "side.owl"),
         ("then-next", convert("-f nosuch -o $@\n\ttouch side.txt"), false, "old", "side.txt"),

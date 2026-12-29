@@ -70,7 +70,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Output format (overrides inference from the output extension)"
+          "help": "Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML), `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or `nt` (N-Triples). Without it the extension of the output names one of these"
         },
         {
           "id": "check",

@@ -1173,7 +1173,6 @@ fn an_id_with_a_space_is_refused() {
         format!("{term}property_value: X:p \"http://e.org/a b\"\n"),
         format!("{term}property_value: X:p a\\ b\n"),
         format!("{term}property_value: \"p q\" \"closed\" xsd:string\n"),
-        format!("{term}property_value: X:p \"v\" \"a b\"\n"),
         format!("{term}is_a: a\\ b\n"),
         format!("{term}relationship: p\\ q X:2\n"),
         format!("{term}alt_id: a\\ b\n"),

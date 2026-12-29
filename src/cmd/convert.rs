@@ -18,7 +18,9 @@ pub struct Args {
     #[arg(short, long)]
     pub output: Option<PathBuf>,
 
-    /// Output format (overrides inference from the output extension).
+    /// Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML),
+    /// `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or
+    /// `nt` (N-Triples). Without it the extension of the output names one of these.
     #[arg(short, long)]
     pub format: Option<String>,
 
@@ -77,10 +79,10 @@ pub fn step(
     if args.check.unwrap_or(true) {
         let writing_obo = match (args.format.as_deref(), args.output.as_deref()) {
             (Some(name), _) => {
-                crate::io::Format::from_name(name).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
+                crate::io::Format::from_option(name).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
             }
             (None, Some(path)) => {
-                crate::io::Format::from_path(path).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
+                crate::io::Format::of_output(path).map(|f| f == crate::io::Format::Obo).unwrap_or(false)
             }
             (None, None) => false,
         };
@@ -93,10 +95,10 @@ pub fn step(
     // the output format is OBO.
     if let Some(spec) = &args.clean_obo {
         let writing_obo = match (args.format.as_deref(), args.output.as_deref()) {
-            (Some(name), _) => crate::io::Format::from_name(name)
+            (Some(name), _) => crate::io::Format::from_option(name)
                 .map(|f| f == crate::io::Format::Obo)
                 .unwrap_or(false),
-            (None, Some(path)) => crate::io::Format::from_path(path)
+            (None, Some(path)) => crate::io::Format::of_output(path)
                 .map(|f| f == crate::io::Format::Obo)
                 .unwrap_or(false),
             (None, None) => false,

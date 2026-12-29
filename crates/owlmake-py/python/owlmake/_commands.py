@@ -15,7 +15,7 @@ def convert(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     Flags:
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
-    format: (--format / -f) Output format (overrides inference from the output extension)
+    format: (--format / -f) Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML), `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or `nt` (N-Triples). Without it the extension of the output names one of these
     check: (--check / -c) Check OBO document structure on write (`<bool>`, default true). When false, OBO-structure strictness is suppressed (the OBO writer is already lenient and never errors, so this controls only the OBO strictness gate)
     clean_obo: (--clean-obo) Options for clean OBO output, comma-separated. Recognized tokens: `true`, `drop-untranslatable-axioms`, `drop-gci-axioms`. When set and the output format is OBO, drop axioms that do not translate to OBO before writing
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
@@ -56,7 +56,7 @@ def _chain_convert(self, *, input: Optional[StrOrPath] = None, output: Optional[
     Flags:
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
-    format: (--format / -f) Output format (overrides inference from the output extension)
+    format: (--format / -f) Output format: `obo`, `owl` (RDF/XML), `ttl` (Turtle), `owx` (OWL/XML), `omn` (Manchester), `ofn` (functional syntax), `json` (OBO Graphs) or `nt` (N-Triples). Without it the extension of the output names one of these
     check: (--check / -c) Check OBO document structure on write (`<bool>`, default true). When false, OBO-structure strictness is suppressed (the OBO writer is already lenient and never errors, so this controls only the OBO strictness gate)
     clean_obo: (--clean-obo) Options for clean OBO output, comma-separated. Recognized tokens: `true`, `drop-untranslatable-axioms`, `drop-gci-axioms`. When set and the output format is OBO, drop axioms that do not translate to OBO before writing
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files

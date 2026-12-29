@@ -1,0 +1,26 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+is_a: foo
+foo: the tags come in the order a hash set has them
+
+[Term]
+id: X:3
+is_a: name_of
+name_of: another
+
+[Term]
+id: X:5
+intersection_of: grault
+intersection_of: part_of X:1 {grault="the qualifiers of both come before the ids"}
+
+[Term]
+id: X:7
+is_a: X:1 {gci_relation="garply", gci_filler="waldo", garply="v"}
+is_a: X:5 {waldo="w"}
+
+[Term]
+id: X:9
+alt_id: fred {fred="the id of an alt_id comes before its qualifiers"}
