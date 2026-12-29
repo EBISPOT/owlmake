@@ -1004,7 +1004,7 @@ fn a_file_states_the_pattern_a_target_of_its_own_takes_names_from() {
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("each: \"src/patterns/dosdp-patterns/*.yaml\""), "the file states no pattern:\n{text}");
+    assert!(text.contains("each: \"../patterns/dosdp-patterns/*.yaml\""), "the file states no pattern:\n{text}");
     assert!(
         !text.contains("location.yaml") && !text.contains("part.yaml"),
         "the file names a pattern file there was when it was written:\n{text}"
@@ -1039,10 +1039,7 @@ fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
     let text = std::fs::read_to_string(&file).unwrap();
-    let said = "- target: subsets/slim.tsv\n  \
-                needs:\n  \
-                - {each: \"notes/*.txt\", as: \"{each:path}\"}\n  \
-                extends: true\n";
+    let said = "- {target: subsets/slim.tsv, needs: [{each: \"notes/*.txt\", as: \"{each:path}\"}], extends: true}\n";
     assert!(text.contains(said), "the file says other than what the rule adds:\n{text}");
 
     std::fs::create_dir_all(root.join("src/ontology/notes")).unwrap();
@@ -1530,7 +1527,8 @@ fn a_file_states_the_version_a_repository_has_under_a_switch() {
     let (_, differences) = file_alone_differences(&root, "own-version-of-a-switch", true);
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    let stated = "- group: imports\n  value: 'false'\n  inputs:\n    VERSION: {default: \"kept-{today}\", command_line_only: true}\n";
+    let stated = "- {group: imports, value: \"false\", \
+                  inputs: {VERSION: {default: \"kept-{today}\", command_line_only: true}}}\n";
     assert!(file.contains(stated), "{file}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1549,8 +1547,8 @@ fn a_file_states_the_commands_that_lines_of_a_repositorys_rules_are() {
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     let stated = "captures:\n\
-                  - name: line\n  command: mkdir -p tmp/own\n  prints_nothing: true\n\
-                  - name: line.2\n  command: mkdir -p tmp/kept\n  prints_nothing: true\n  under: {IMP: \"false\"}\n";
+                  - {name: line, command: \"mkdir -p tmp/own\", prints_nothing: true}\n\
+                  - {name: line.2, command: \"mkdir -p tmp/kept\", prints_nothing: true, under: {IMP: \"false\"}}\n";
     assert!(file.contains(stated), "{file}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1568,7 +1566,7 @@ fn a_file_states_targets_with_a_colon_or_a_dollar_in_their_names() {
     let (_, differences) = file_alone_differences(&root, "own-names", true);
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    for stated in ["target: a:b.txt\n", "target: b$x.txt\n"] {
+    for stated in ["target: a:b.txt, ", "target: \"b$x.txt\", "] {
         assert!(file.contains(stated), "no `{stated}`:\n{file}");
     }
     let _ = std::fs::remove_dir_all(&root);
