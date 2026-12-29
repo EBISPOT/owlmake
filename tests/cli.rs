@@ -10799,6 +10799,58 @@ fn an_rdfs_class_is_declared_a_class() {
     }
 }
 
+/// `--strict` refuses a document that uses a name as something nothing declares it to be,
+/// and names the statements: those ROBOT 1.9.11 names, in its words
+/// (`scripts/gen_strict_kinds_fixture.sh`). A second ontology in the document is one that is
+/// lost, and is refused too. A document that declares what it uses is read as it is without
+/// the option, its restrictions and its annotated axioms with it, and so is one whose names
+/// need no declaration where they stand.
+#[test]
+fn a_strict_reading_takes_no_kind_that_nothing_declares() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/strict-kinds");
+    let convert = |name: &str, strict: Option<&str>| {
+        let out = tmp(&format!("strict-kinds-{name}.ofn"));
+        let _ = std::fs::remove_file(&out);
+        let input = fixtures.join(format!("{name}.ttl"));
+        let run = bin().args(strict).args(["convert", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+        let made = std::fs::read_to_string(&out).ok();
+        let _ = std::fs::remove_file(&out);
+        assert_eq!(run.status.success(), made.is_some(), "{name}");
+        (made, String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    for name in [
+        "domain",
+        "literal",
+        "literal-of-object-property",
+        "ontology-annotation",
+        "superclass",
+        "superclass-annotated",
+        "rdfs-class",
+        "disjoint",
+        "inverse",
+        "subproperty",
+    ] {
+        assert!(convert(name, None).0.is_some(), "{name}");
+        let (made, said) = convert(name, Some("--strict"));
+        assert!(made.is_none(), "{name} passed --strict");
+        let robot = std::fs::read_to_string(fixtures.join(format!("robot/{name}.txt"))).unwrap();
+        assert!(said.contains(robot.trim_end()), "{name}: {said}");
+    }
+    for (name, statement) in [
+        ("two-ontologies", "<http://example.org/second> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"),
+        ("negative-assertion", " <http://www.w3.org/2002/07/owl#assertionProperty> <http://example.org/p>."),
+    ] {
+        let (made, said) = convert(name, Some("--strict"));
+        assert!(made.is_none(), "{name} passed --strict");
+        assert!(said.contains("contains 1 triple(s)") && said.contains(statement), "{name}: {said}");
+    }
+    let (declared, said) = convert("declared", Some("--strict"));
+    assert!(declared.is_some(), "{said}");
+    assert_eq!(declared, convert("declared", None).0);
+    let robot = std::fs::read_to_string(fixtures.join("robot/named-definition.ofn")).unwrap();
+    assert_eq!(convert("named-definition", Some("--strict")).0, Some(robot));
+}
+
 /// A property that no statement gives a kind has the one its `rdfs:range` is of: a data
 /// property where that is a data range, an object property where it is a class. Its
 /// values are then data or individuals, and its sub-properties are of the same kind,
