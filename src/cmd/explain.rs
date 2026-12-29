@@ -117,12 +117,10 @@ pub fn step(
 ) -> anyhow::Result<Option<crate::model::Model>> {
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-    if args.output.is_some() {
-        // No closure that outlives its imports is saved with it: the document declares
-        // what it names and does not declare itself.
-        let mut given = alone(&model).unwrap_or_else(|| model.clone());
-        crate::cmd::maybe_save(&mut given, args.output.as_deref(), args.format.as_deref())?;
-    }
+    // What `--output` saves, once everything asked for is explained. No closure that
+    // outlives its imports is saved with it: the document declares what it names and does
+    // not declare itself.
+    let mut given = args.output.is_some().then(|| alone(&model).unwrap_or_else(|| model.clone()));
 
     // `--reasoner` is validated up front, exactly as `reason` validates it: a
     // misspelt backend is an error, never a quiet fall-back to the EL engine
@@ -371,6 +369,9 @@ pub fn step(
         if args.output.is_none() && args.explanation.is_none() {
             print!("{report}");
         }
+    }
+    if let Some(given) = &mut given {
+        crate::cmd::maybe_save(given, args.output.as_deref(), args.format.as_deref())?;
     }
     // The model handed to the next command in a chain is the ontology OF the
     // justifications — the union of their axioms, empty when nothing needed

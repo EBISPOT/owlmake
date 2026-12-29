@@ -13,7 +13,7 @@ use std::io::BufRead;
 use anyhow::Result;
 use horned_owl::io::ParserConfiguration;
 use horned_owl::model::{
-    AnnotatedComponent, Build, ClassExpression as CE, Component, DataProperty, DifferentIndividuals,
+    AnnotatedComponent, Build, ClassExpression as CE, Component, DataProperty, DataRange, DifferentIndividuals,
     DisjointClasses, DisjointDataProperties, DisjointObjectProperties, EquivalentClasses,
     EquivalentDataProperties, EquivalentObjectProperties, Individual, InverseObjectProperties,
     MutableOntology, ObjectPropertyExpression as OPE, RcStr, SameIndividual,
@@ -71,7 +71,7 @@ fn renamed(text: &str) -> Option<(String, StandIns)> {
 /// Load the document `text`, every prefix of which is declared at its start by a name the
 /// parser takes.
 fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
-    let text = with_typed_facets(text);
+    let text = with_typed_facets(&in_words_of_the_parser(text));
     // The imports stand ahead of every node id, so what they hold is numbered
     // first. The header's imports are a set, read in the order a hash set of
     // their IRIs holds them.
@@ -82,13 +82,15 @@ fn load_named(text: &str, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let order = crate::owlapi_hash::hashset_order(&hashes);
     let imported = super::imports::named_first(order.into_iter().map(|at| named[at].clone()));
     let text = remint_node_ids(&text);
-    let (turned, framed) = with_statements_of_the_other_side(&with_self_after_some(&text));
+    let (turned, framed) = with_statements_of_the_other_side(&text);
     let (ont, prefixes): (crate::identity::Stated, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(with_bare_classes_apart(&turned).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
-    let mut ont = give_bare_classes(ont.into_ontology(), &prefixes)?;
+    let (ont, stated_order) = ont.into_parts();
+    let mut ont = give_bare_classes(ont, &prefixes)?;
     undeclare(&mut ont, &framed, &text, &prefixes);
     let mut model = Model::from_parts(normalise(ont), prefixes);
+    model.stated_order = stated_order;
     // The document's `Prefix:` declarations are its format prefixes, which a
     // write in another format carries over.
     model.rdf_prefixes = declared(&model.prefixes);
@@ -364,19 +366,152 @@ fn with_typed_facets(text: &str) -> String {
     out
 }
 
-/// `text` with each `p some Self` written `p Self`: both say that something has `p` to
-/// itself.
-fn with_self_after_some(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0usize;
-    for pair in tokens(text).windows(2) {
-        let [(Token::Word, some, some_end), (Token::Word, this, this_end)] = *pair else { continue };
-        if text[some..some_end].eq_ignore_ascii_case("some") && text[this..this_end].eq_ignore_ascii_case("Self") {
-            out.push_str(&text[last..some]);
-            last = some_end;
+/// The words of a class expression that name nothing.
+const OPERATORS: [&str; 13] = [
+    "and", "or", "not", "that", "some", "only", "min", "max", "exactly", "value", "onlysome", "Self", "inverse",
+];
+
+/// `text` with each class expression written in the words the parser has. `p some Self`
+/// is `p Self`: both say that something has `p` to itself. `B that p some C` is
+/// `(B) and p some C`, and `p onlysome [B, C]` is
+/// `(p some (B) and p some (C) and p only ((B) or (C)))`: a `p` to each of the classes,
+/// and none to anything else. With no list, `onlysome` is over all that follows it up to
+/// the end of the expression, an `or` included.
+///
+/// Every line keeps its number.
+fn in_words_of_the_parser(text: &str) -> String {
+    let tokens = tokens(text);
+    match (tokens.first(), tokens.last()) {
+        (Some(&(_, start, _)), Some(&(_, _, end))) => {
+            format!("{}{}{}", &text[..start], expressions_in_words_of_the_parser(text, &tokens), &text[end..])
         }
+        _ => text.to_string(),
     }
-    out.push_str(&text[last..]);
+}
+
+/// [`in_words_of_the_parser`] of the piece of `text` that `tokens` spans.
+fn expressions_in_words_of_the_parser(text: &str, tokens: &[(Token, usize, usize)]) -> String {
+    let word = |i: usize| tokens.get(i).map_or("", |&(_, s, e)| &text[s..e]);
+    let is = |i: usize, keyword: &str| {
+        tokens.get(i).is_some_and(|&(token, ..)| token == Token::Word) && word(i).eq_ignore_ascii_case(keyword)
+    };
+    let opens = |i: usize| matches!(word(i), "(" | "[" | "{");
+    let closes = |i: usize| matches!(word(i), ")" | "]" | "}");
+    let operator = |i: usize| OPERATORS.iter().any(|o| is(i, o));
+    let keyword = |i: usize| word(i).ends_with(':') && KEYWORDS.iter().any(|k| is(i, k));
+    // Where the property begins that ends before `i`: `p`, `inverse p`, `inverse (p)`.
+    let property = |i: usize| match i {
+        4.. if is(i - 4, "inverse") && word(i - 3) == "(" && word(i - 1) == ")" => Some(i - 4),
+        2.. if is(i - 2, "inverse") => Some(i - 2),
+        1.. if matches!(tokens[i - 1].0, Token::Word | Token::FullIri) && !operator(i - 1) && !keyword(i - 1) => Some(i - 1),
+        _ => None,
+    };
+    // The end of what begins at `i`: the comma, the bracket or the keyword it stands before.
+    let end_of = |i: usize| {
+        let mut depth = 0u32;
+        let mut at = i;
+        while at < tokens.len() && !(depth == 0 && (word(at) == "," || closes(at))) && !keyword(at) {
+            depth = (depth + u32::from(opens(at))).saturating_sub(u32::from(closes(at)));
+            at += 1;
+        }
+        at
+    };
+    // The classes `onlysome` at `i` is over, and the end of them.
+    let over = |i: usize| -> Option<(Vec<(usize, usize)>, usize)> {
+        if word(i + 1) != "[" {
+            let end = end_of(i + 1);
+            return (end > i + 1).then(|| (vec![(i + 1, end)], end));
+        }
+        let mut classes = Vec::new();
+        let mut at = i + 1;
+        while at == i + 1 || word(at) == "," {
+            let end = end_of(at + 1);
+            if end == at + 1 {
+                return None;
+            }
+            classes.push((at + 1, end));
+            at = end;
+        }
+        (word(at) == "]").then_some((classes, at + 1))
+    };
+    // Where the restriction begins whose filler ends before `i`.
+    let restriction = |i: usize| {
+        let mut depth = 0u32;
+        for at in (0..i).rev() {
+            depth += u32::from(closes(at));
+            if depth == 0 {
+                if opens(at) || word(at) == "," || keyword(at) || ["and", "or", "not"].iter().any(|o| is(at, o)) {
+                    return None;
+                }
+                if ["some", "only", "value", "min", "max", "exactly"].iter().any(|k| is(at, k)) {
+                    return property(at);
+                }
+            }
+            depth = depth.saturating_sub(u32::from(opens(at)));
+        }
+        None
+    };
+    // What the tokens of a span say, on one line.
+    let on_one_line = |from: usize, to: usize| {
+        let mut out = String::new();
+        for i in from..to {
+            if i > from && tokens[i].1 > tokens[i - 1].2 {
+                out.push(' ');
+            }
+            out.push_str(word(i));
+        }
+        out
+    };
+    let mut out = String::new();
+    let mut last = tokens.first().map_or(0, |t| t.1);
+    let mut i = 0usize;
+    while i < tokens.len() {
+        let (_, start, end) = tokens[i];
+        if is(i, "some") && is(i + 1, "Self") {
+            out.push_str(&text[last..start]);
+            last = end;
+        } else if is(i, "that")
+            && i > 0
+            && !(keyword(i - 1) || operator(i - 1) && !is(i - 1, "Self") || opens(i - 1) || word(i - 1) == ",")
+            && (matches!(tokens.get(i + 1), Some((Token::FullIri, ..))) || matches!(word(i + 1), "(" | "{") || {
+                let names = matches!(tokens.get(i + 1), Some((Token::Word, ..))) && !operator(i + 1) && !keyword(i + 1);
+                names || is(i + 1, "not") || is(i + 1, "inverse")
+            })
+        {
+            // A data range takes an `and` for its own, so a restriction that ends here is
+            // put in brackets.
+            match restriction(i).map(|at| tokens[at].1).filter(|&at| at >= last) {
+                Some(at) => out.push_str(&format!("{}({}) and", &text[last..at], &text[at..start])),
+                None => out.push_str(&format!("{}and", &text[last..start])),
+            }
+            last = end;
+        } else if let (true, Some(p)) = (is(i, "onlysome"), property(i)) {
+            let Some((classes, end)) = over(i).filter(|_| tokens[p].1 >= last) else {
+                i += 1;
+                continue;
+            };
+            let property = on_one_line(p, i);
+            let classes: Vec<String> = classes
+                .into_iter()
+                .map(|(from, to)| {
+                    let class = on_one_line(from, to);
+                    format!("({})", in_words_of_the_parser(&class))
+                })
+                .collect();
+            out.push_str(&text[last..tokens[p].1]);
+            out.push('(');
+            for class in &classes {
+                out.push_str(&format!("{property} some {class} and "));
+            }
+            out.push_str(&format!("{property} only ({}))", classes.join(" or ")));
+            last = tokens[end - 1].2;
+            out.extend(text[tokens[p].1..last].chars().filter(|&c| c == '\n'));
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&text[last..tokens.last().map_or(0, |t| t.2)]);
     out
 }
 
@@ -665,15 +800,70 @@ fn remint_node_ids(text: &str) -> String {
     out
 }
 
-/// `ont` with the members of every n-ary axiom in natural order, each once.
+/// `ce` with what each `and` and `or` in it is over read as the set it is: `B and B` is
+/// `B`.
+fn over_sets(ce: &mut CE<RcStr>) {
+    match ce {
+        CE::ObjectIntersectionOf(of) | CE::ObjectUnionOf(of) => of.iter_mut().for_each(over_sets),
+        CE::ObjectComplementOf(of)
+        | CE::ObjectSomeValuesFrom { bce: of, .. }
+        | CE::ObjectAllValuesFrom { bce: of, .. }
+        | CE::ObjectMinCardinality { bce: of, .. }
+        | CE::ObjectMaxCardinality { bce: of, .. }
+        | CE::ObjectExactCardinality { bce: of, .. } => over_sets(of),
+        CE::DataSomeValuesFrom { dr, .. }
+        | CE::DataAllValuesFrom { dr, .. }
+        | CE::DataMinCardinality { dr, .. }
+        | CE::DataMaxCardinality { dr, .. }
+        | CE::DataExactCardinality { dr, .. } => ranges_over_sets(dr),
+        _ => {}
+    }
+    match ce {
+        CE::ObjectIntersectionOf(of) => *ce = super::of_the_set(std::mem::take(of), CE::ObjectIntersectionOf),
+        CE::ObjectUnionOf(of) => *ce = super::of_the_set(std::mem::take(of), CE::ObjectUnionOf),
+        _ => {}
+    }
+}
+
+/// [`over_sets`], of a data range.
+fn ranges_over_sets(dr: &mut DataRange<RcStr>) {
+    match dr {
+        DataRange::DataIntersectionOf(of) | DataRange::DataUnionOf(of) => of.iter_mut().for_each(ranges_over_sets),
+        DataRange::DataComplementOf(of) => ranges_over_sets(of),
+        _ => {}
+    }
+    match dr {
+        DataRange::DataIntersectionOf(of) => {
+            *dr = super::of_the_ranges(std::mem::take(of), DataRange::DataIntersectionOf)
+        }
+        DataRange::DataUnionOf(of) => *dr = super::of_the_ranges(std::mem::take(of), DataRange::DataUnionOf),
+        _ => {}
+    }
+}
+
+/// `ont` with the members of every n-ary axiom in natural order, each once, and what each
+/// `and` and `or` is over as a set ([`over_sets`]).
 fn normalise(ont: Onto) -> Onto {
+    use horned_owl::visitor::mutable::{VisitMut, WalkMut};
     use Component as C;
     let order = NaturalOrder::default();
     fn members<T: Clone>(v: &[T], cmp: impl Fn(&T, &T) -> std::cmp::Ordering) -> Vec<T> {
         crate::io::natural_order::sorted_set(v, cmp).into_iter().cloned().collect()
     }
+    struct Sets;
+    impl VisitMut<RcStr> for Sets {
+        fn visit_class_expression(&mut self, ce: &mut CE<RcStr>) {
+            over_sets(ce);
+        }
+        fn visit_data_range(&mut self, dr: &mut DataRange<RcStr>) {
+            ranges_over_sets(dr);
+        }
+    }
+    let mut sets = WalkMut::new(Sets);
     let mut out: Onto = SetOntology::new();
-    for AnnotatedComponent { component, ann } in ont {
+    for mut ac in ont {
+        sets.annotated_component(&mut ac);
+        let AnnotatedComponent { component, ann } = ac;
         let component = match component {
             C::EquivalentClasses(x) => C::EquivalentClasses(EquivalentClasses(members(&x.0, |a, b| order.ce(a, b)))),
             C::DisjointClasses(x) => C::DisjointClasses(DisjointClasses(members(&x.0, |a, b| order.ce(a, b)))),

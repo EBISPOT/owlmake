@@ -9701,19 +9701,15 @@ fn run_op(
                     resolve_import(iri, &repo.dir, catalog).map(Some)
                 })?;
             }
+            // Under `--tdb` the queries are of the document the pipeline read, and not of
+            // the ontology it hands over.
+            let document = pipeline_input.filter(|_| *tdb).map(Path::to_path_buf);
             // Updates (transform the model), SELECTs (write result tables) and
             // the queries that name no output in one pass; owlmake's query engine
             // handles them all.
             if !updates.is_empty() || !selects.is_empty() || !queries.is_empty() {
-                // Under `--tdb`, row order is each term's first appearance in the
-                // INPUT DOCUMENT, so the query step needs the file the pipeline
-                // read — not to load from (the model is already threaded in) but
-                // to scan. Left `None`, that ordering would hold for a bare
-                // `om query -i mondo-base.owl` and not on the build path, where
-                // `reports/mondo_base_current_release-report.tsv` would come out as
-                // the same 36,080 rows permuted.
                 let qargs = cmd::query::Args {
-                    input: if *tdb { pipeline_input.map(|p| p.to_path_buf()) } else { None },
+                    input: document.clone(),
                     query: vec![],
                     query_string: None,
                     construct: vec![],
@@ -9743,7 +9739,7 @@ fn run_op(
             // CONSTRUCTs (write an RDF graph each); model is unchanged.
             for (f, o) in constructs {
                 let qargs = cmd::query::Args {
-                    input: None,
+                    input: document.clone(),
                     query: vec![],
                     query_string: None,
                     construct: vec![rp(f)],
@@ -9755,7 +9751,7 @@ fn run_op(
                     output_dir: None,
                     format: format.clone().unwrap_or_else(|| "ttl".into()),
                     use_graphs: Some((*use_graphs).into()),
-                    tdb: None,
+                    tdb: Some((*tdb).into()),
                     keep_tdb_mappings: None,
                     tdb_directory: None,
                     create_tdb: None,

@@ -2284,7 +2284,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // that is on `--tdb`, then `--keep-tdb-mappings` on disk (`--tdb` or
             // a `--tdb-directory`) or `--use-graphs` in memory. A switch it does
             // not read is left alone, whatever it says. `tdb` records any
-            // on-disk dataset, which decides an unordered `SELECT`'s row order
+            // on-disk dataset, which is of the document as it stands
             // (see `Op::Query::tdb`).
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             let ignored = |keys: &[&str]| {

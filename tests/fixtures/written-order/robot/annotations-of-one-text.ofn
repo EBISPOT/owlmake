@@ -1,0 +1,65 @@
+Prefix(:=<http://example.org/annotations#>)
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/annotations>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:u))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:s))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+TransitiveObjectProperty(Annotation(ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Annotation(Annotation(ex:r "n") ex:s "a") ex:p)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (a)
+
+AnnotationAssertion(Annotation(ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Annotation(Annotation(ex:r "n") ex:s "a") rdfs:label ex:A "a")
+SubClassOf(Annotation(ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Annotation(Annotation(ex:r "n") ex:s "a") ex:A ex:B)
+
+# Class: ex:B (ex:B)
+
+SubClassOf(Annotation(Annotation(Annotation(ex:r "m") ex:s "a") Annotation(Annotation(ex:r "n") ex:s "a") ex:s "b") ex:B ex:C)
+
+# Class: ex:C (ex:C)
+
+EquivalentClasses(Annotation(ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Annotation(Annotation(ex:r "n") ex:s "a") ex:C ObjectSomeValuesFrom(ex:q ex:D))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+ClassAssertion(Annotation(ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Annotation(Annotation(ex:r "n") ex:s "a") ex:A ex:i)
+
+
+DisjointClasses(Annotation(ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Annotation(Annotation(ex:r "n") ex:s "a") ex:A ex:B ex:C)
+)

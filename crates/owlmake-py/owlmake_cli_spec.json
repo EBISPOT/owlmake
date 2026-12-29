@@ -13157,7 +13157,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Give the rows of a SELECT with no ORDER BY in the order the --input file first has their terms. The query is evaluated in memory either way"
+          "help": "Query the --input document as an on-disk dataset holds it: its statements as they stand, the rows of a SELECT with no ORDER BY in the order of the dataset's indexes, numbers and dates by their value. A dataset that is in the folder already is queried in its place. The next command is not given the ontology"
         },
         {
           "id": "keep_tdb_mappings",
@@ -13202,7 +13202,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is queried where no --input is given. What it holds is removed when the queries are done, unless --keep-tdb-mappings is given. For those two, the folder to make"
+          "help": "A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is queried in the place of the --input. What it holds is removed when the queries are done, unless --keep-tdb-mappings is given. For those two, the folder to make"
         },
         {
           "id": "create_tdb",
