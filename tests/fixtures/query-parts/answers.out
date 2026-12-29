@@ -1,0 +1,449 @@
+==> 1 <==
+?s	?l	?m
+<http://example.org/C9>	"a"	<http://example.org/C7>
+<http://example.org/C9>	"c"	<http://example.org/C6>
+<http://example.org/C9>	"b"	<http://example.org/C6>
+<http://example.org/C9>	"c"	<http://example.org/C5>
+<http://example.org/C9>	"a"	<http://example.org/C4>
+<http://example.org/C9>	"b"	<http://example.org/C3>
+<http://example.org/C9>	"b"	<http://example.org/C2>
+<http://example.org/C9>	"d"	<http://example.org/C1>
+<http://example.org/C9>	"a"	<http://example.org/C1>
+<http://example.org/C8>	"a"	<http://example.org/C7>
+<http://example.org/C8>	"c"	<http://example.org/C6>
+<http://example.org/C8>	"b"	<http://example.org/C6>
+<http://example.org/C8>	"c"	<http://example.org/C5>
+<http://example.org/C8>	"a"	<http://example.org/C4>
+<http://example.org/C8>	"b"	<http://example.org/C3>
+<http://example.org/C8>	"b"	<http://example.org/C2>
+<http://example.org/C8>	"d"	<http://example.org/C1>
+<http://example.org/C8>	"a"	<http://example.org/C1>
+<http://example.org/C7>	"a"	<http://example.org/C7>
+<http://example.org/C7>	"a"	<http://example.org/C4>
+<http://example.org/C7>	"a"	<http://example.org/C1>
+<http://example.org/C6>	"c"	<http://example.org/C6>
+<http://example.org/C6>	"c"	<http://example.org/C5>
+<http://example.org/C6>	"b"	<http://example.org/C6>
+<http://example.org/C6>	"b"	<http://example.org/C3>
+<http://example.org/C6>	"b"	<http://example.org/C2>
+<http://example.org/C5>	"c"	<http://example.org/C6>
+<http://example.org/C5>	"c"	<http://example.org/C5>
+<http://example.org/C4>	"a"	<http://example.org/C7>
+<http://example.org/C4>	"a"	<http://example.org/C4>
+<http://example.org/C4>	"a"	<http://example.org/C1>
+<http://example.org/C3>	"b"	<http://example.org/C6>
+<http://example.org/C3>	"b"	<http://example.org/C3>
+<http://example.org/C3>	"b"	<http://example.org/C2>
+<http://example.org/C2>	"b"	<http://example.org/C6>
+<http://example.org/C2>	"b"	<http://example.org/C3>
+<http://example.org/C2>	"b"	<http://example.org/C2>
+<http://example.org/C1>	"d"	<http://example.org/C1>
+<http://example.org/C1>	"a"	<http://example.org/C7>
+<http://example.org/C1>	"a"	<http://example.org/C4>
+<http://example.org/C1>	"a"	<http://example.org/C1>
+==> 2 <==
+?s	?l	?m
+<http://example.org/C9>	"a"	<http://example.org/C7>
+<http://example.org/C9>	"c"	<http://example.org/C6>
+<http://example.org/C9>	"b"	<http://example.org/C6>
+<http://example.org/C9>	"c"	<http://example.org/C5>
+<http://example.org/C9>	"a"	<http://example.org/C4>
+<http://example.org/C9>	"b"	<http://example.org/C3>
+<http://example.org/C9>	"b"	<http://example.org/C2>
+<http://example.org/C9>	"d"	<http://example.org/C1>
+<http://example.org/C9>	"a"	<http://example.org/C1>
+<http://example.org/C8>	"a"	<http://example.org/C7>
+<http://example.org/C8>	"c"	<http://example.org/C6>
+<http://example.org/C8>	"b"	<http://example.org/C6>
+<http://example.org/C8>	"c"	<http://example.org/C5>
+<http://example.org/C8>	"a"	<http://example.org/C4>
+<http://example.org/C8>	"b"	<http://example.org/C3>
+<http://example.org/C8>	"b"	<http://example.org/C2>
+<http://example.org/C8>	"d"	<http://example.org/C1>
+<http://example.org/C8>	"a"	<http://example.org/C1>
+<http://example.org/C7>	"a"	<http://example.org/C7>
+<http://example.org/C7>	"a"	<http://example.org/C4>
+<http://example.org/C7>	"a"	<http://example.org/C1>
+<http://example.org/C6>	"c"	<http://example.org/C6>
+<http://example.org/C6>	"c"	<http://example.org/C5>
+<http://example.org/C6>	"b"	<http://example.org/C6>
+<http://example.org/C6>	"b"	<http://example.org/C3>
+<http://example.org/C6>	"b"	<http://example.org/C2>
+<http://example.org/C5>	"c"	<http://example.org/C6>
+<http://example.org/C5>	"c"	<http://example.org/C5>
+<http://example.org/C4>	"a"	<http://example.org/C7>
+<http://example.org/C4>	"a"	<http://example.org/C4>
+<http://example.org/C4>	"a"	<http://example.org/C1>
+<http://example.org/C3>	"b"	<http://example.org/C6>
+<http://example.org/C3>	"b"	<http://example.org/C3>
+<http://example.org/C3>	"b"	<http://example.org/C2>
+<http://example.org/C2>	"b"	<http://example.org/C6>
+<http://example.org/C2>	"b"	<http://example.org/C3>
+<http://example.org/C2>	"b"	<http://example.org/C2>
+<http://example.org/C1>	"d"	<http://example.org/C1>
+<http://example.org/C1>	"a"	<http://example.org/C7>
+<http://example.org/C1>	"a"	<http://example.org/C4>
+<http://example.org/C1>	"a"	<http://example.org/C1>
+==> 3 <==
+?s	?l	?m
+<http://example.org/C9>	"c"	<http://example.org/C6>
+<http://example.org/C9>	"c"	<http://example.org/C5>
+<http://example.org/C8>	"a"	<http://example.org/C7>
+<http://example.org/C8>	"c"	<http://example.org/C6>
+<http://example.org/C8>	"b"	<http://example.org/C6>
+<http://example.org/C8>	"c"	<http://example.org/C5>
+<http://example.org/C8>	"a"	<http://example.org/C4>
+<http://example.org/C8>	"b"	<http://example.org/C3>
+<http://example.org/C8>	"b"	<http://example.org/C2>
+<http://example.org/C8>	"d"	<http://example.org/C1>
+<http://example.org/C8>	"a"	<http://example.org/C1>
+<http://example.org/C7>	"a"	<http://example.org/C7>
+<http://example.org/C7>	"c"	<http://example.org/C6>
+<http://example.org/C7>	"b"	<http://example.org/C6>
+<http://example.org/C7>	"c"	<http://example.org/C5>
+<http://example.org/C7>	"a"	<http://example.org/C4>
+<http://example.org/C7>	"b"	<http://example.org/C3>
+<http://example.org/C7>	"b"	<http://example.org/C2>
+<http://example.org/C7>	"d"	<http://example.org/C1>
+<http://example.org/C7>	"a"	<http://example.org/C1>
+<http://example.org/C6>	"a"	<http://example.org/C7>
+<http://example.org/C6>	"c"	<http://example.org/C6>
+<http://example.org/C6>	"b"	<http://example.org/C6>
+<http://example.org/C6>	"c"	<http://example.org/C5>
+<http://example.org/C6>	"a"	<http://example.org/C4>
+<http://example.org/C6>	"b"	<http://example.org/C3>
+<http://example.org/C6>	"b"	<http://example.org/C2>
+<http://example.org/C6>	"d"	<http://example.org/C1>
+<http://example.org/C6>	"a"	<http://example.org/C1>
+<http://example.org/C5>	"b"	<http://example.org/C6>
+<http://example.org/C5>	"b"	<http://example.org/C3>
+<http://example.org/C5>	"b"	<http://example.org/C2>
+<http://example.org/C4>	"a"	<http://example.org/C7>
+<http://example.org/C4>	"a"	<http://example.org/C4>
+<http://example.org/C4>	"a"	<http://example.org/C1>
+<http://example.org/C3>	"a"	<http://example.org/C7>
+<http://example.org/C3>	"a"	<http://example.org/C4>
+<http://example.org/C3>	"a"	<http://example.org/C1>
+<http://example.org/C2>	"a"	<http://example.org/C7>
+<http://example.org/C2>	"c"	<http://example.org/C6>
+<http://example.org/C2>	"b"	<http://example.org/C6>
+<http://example.org/C2>	"c"	<http://example.org/C5>
+<http://example.org/C2>	"a"	<http://example.org/C4>
+<http://example.org/C2>	"b"	<http://example.org/C3>
+<http://example.org/C2>	"b"	<http://example.org/C2>
+<http://example.org/C2>	"d"	<http://example.org/C1>
+<http://example.org/C2>	"a"	<http://example.org/C1>
+<http://example.org/C1>	"a"	<http://example.org/C7>
+<http://example.org/C1>	"c"	<http://example.org/C6>
+<http://example.org/C1>	"b"	<http://example.org/C6>
+<http://example.org/C1>	"c"	<http://example.org/C5>
+<http://example.org/C1>	"a"	<http://example.org/C4>
+<http://example.org/C1>	"b"	<http://example.org/C3>
+<http://example.org/C1>	"b"	<http://example.org/C2>
+<http://example.org/C1>	"d"	<http://example.org/C1>
+<http://example.org/C1>	"a"	<http://example.org/C1>
+==> 4 <==
+?s	?u	?m
+<http://example.org/C9>	<http://example.org/C3>	<http://example.org/C9>
+<http://example.org/C8>	<http://example.org/C3>	<http://example.org/C9>
+<http://example.org/C8>	<http://example.org/C2>	<http://example.org/C7>
+<http://example.org/C8>	<http://example.org/C1>	<http://example.org/C4>
+<http://example.org/C8>	<http://example.org/C7>	<http://example.org/C2>
+<http://example.org/C7>	<http://example.org/C2>	<http://example.org/C7>
+<http://example.org/C6>	<http://example.org/C3>	<http://example.org/C9>
+<http://example.org/C6>	<http://example.org/C2>	<http://example.org/C7>
+<http://example.org/C6>	<http://example.org/C1>	<http://example.org/C4>
+<http://example.org/C6>	<http://example.org/C7>	<http://example.org/C2>
+<http://example.org/C5>	<http://example.org/C3>	<http://example.org/C9>
+<http://example.org/C5>	<http://example.org/C2>	<http://example.org/C7>
+<http://example.org/C5>	<http://example.org/C1>	<http://example.org/C4>
+<http://example.org/C5>	<http://example.org/C7>	<http://example.org/C2>
+<http://example.org/C4>	<http://example.org/C1>	<http://example.org/C4>
+<http://example.org/C3>	<http://example.org/C3>	<http://example.org/C9>
+<http://example.org/C3>	<http://example.org/C2>	<http://example.org/C7>
+<http://example.org/C3>	<http://example.org/C1>	<http://example.org/C4>
+<http://example.org/C3>	<http://example.org/C7>	<http://example.org/C2>
+<http://example.org/C2>	<http://example.org/C7>	<http://example.org/C2>
+<http://example.org/C1>	<http://example.org/C3>	<http://example.org/C9>
+<http://example.org/C1>	<http://example.org/C2>	<http://example.org/C7>
+<http://example.org/C1>	<http://example.org/C1>	<http://example.org/C4>
+<http://example.org/C1>	<http://example.org/C7>	<http://example.org/C2>
+==> 5 <==
+?s	?u	?q
+<http://example.org/C9>	<http://example.org/C7>	"a"
+<http://example.org/C9>	<http://example.org/C6>	"c"
+<http://example.org/C9>	<http://example.org/C6>	"b"
+<http://example.org/C9>	<http://example.org/C5>	"c"
+<http://example.org/C9>	<http://example.org/C4>	"a"
+<http://example.org/C9>	<http://example.org/C3>	"b"
+<http://example.org/C9>	<http://example.org/C2>	"b"
+<http://example.org/C9>	<http://example.org/C1>	"d"
+<http://example.org/C9>	<http://example.org/C1>	"a"
+<http://example.org/C8>	<http://example.org/C7>	"a"
+<http://example.org/C8>	<http://example.org/C6>	"c"
+<http://example.org/C8>	<http://example.org/C6>	"b"
+<http://example.org/C8>	<http://example.org/C5>	"c"
+<http://example.org/C8>	<http://example.org/C4>	"a"
+<http://example.org/C8>	<http://example.org/C3>	"b"
+<http://example.org/C8>	<http://example.org/C2>	"b"
+<http://example.org/C8>	<http://example.org/C1>	"d"
+<http://example.org/C8>	<http://example.org/C1>	"a"
+<http://example.org/C7>	<http://example.org/C7>	"a"
+<http://example.org/C7>	<http://example.org/C6>	"c"
+<http://example.org/C7>	<http://example.org/C6>	"b"
+<http://example.org/C7>	<http://example.org/C5>	"c"
+<http://example.org/C7>	<http://example.org/C4>	"a"
+<http://example.org/C7>	<http://example.org/C3>	"b"
+<http://example.org/C7>	<http://example.org/C2>	"b"
+<http://example.org/C7>	<http://example.org/C1>	"d"
+<http://example.org/C7>	<http://example.org/C1>	"a"
+<http://example.org/C6>	<http://example.org/C7>	"a"
+<http://example.org/C5>	<http://example.org/C7>	"a"
+<http://example.org/C5>	<http://example.org/C6>	"c"
+<http://example.org/C5>	<http://example.org/C6>	"b"
+<http://example.org/C5>	<http://example.org/C5>	"c"
+<http://example.org/C5>	<http://example.org/C4>	"a"
+<http://example.org/C5>	<http://example.org/C3>	"b"
+<http://example.org/C5>	<http://example.org/C2>	"b"
+<http://example.org/C5>	<http://example.org/C1>	"d"
+<http://example.org/C5>	<http://example.org/C1>	"a"
+<http://example.org/C4>	<http://example.org/C3>	"b"
+<http://example.org/C3>	<http://example.org/C7>	"a"
+<http://example.org/C1>	<http://example.org/C3>	"b"
+==> 6 <==
+?s	?u	?w
+<http://example.org/C9>	<http://example.org/C7>	<http://example.org/C6>
+<http://example.org/C9>	<http://example.org/C3>	<http://example.org/C4>
+<http://example.org/C9>	<http://example.org/C7>	<http://example.org/C3>
+<http://example.org/C9>	<http://example.org/C9>	<http://example.org/C2>
+<http://example.org/C9>	<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C8>	<http://example.org/C7>	<http://example.org/C6>
+<http://example.org/C8>	<http://example.org/C3>	<http://example.org/C4>
+<http://example.org/C8>	<http://example.org/C7>	<http://example.org/C3>
+<http://example.org/C8>	<http://example.org/C9>	<http://example.org/C2>
+<http://example.org/C8>	<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C7>	<http://example.org/C7>	<http://example.org/C6>
+<http://example.org/C7>	<http://example.org/C3>	<http://example.org/C4>
+<http://example.org/C7>	<http://example.org/C7>	<http://example.org/C3>
+<http://example.org/C7>	<http://example.org/C9>	<http://example.org/C2>
+<http://example.org/C7>	<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C6>	<http://example.org/C7>	<http://example.org/C6>
+<http://example.org/C6>	<http://example.org/C7>	<http://example.org/C3>
+<http://example.org/C5>	<http://example.org/C7>	<http://example.org/C6>
+<http://example.org/C5>	<http://example.org/C3>	<http://example.org/C4>
+<http://example.org/C5>	<http://example.org/C7>	<http://example.org/C3>
+<http://example.org/C5>	<http://example.org/C9>	<http://example.org/C2>
+<http://example.org/C5>	<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C4>	<http://example.org/C3>	<http://example.org/C4>
+<http://example.org/C4>	<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C3>	<http://example.org/C7>	<http://example.org/C6>
+<http://example.org/C3>	<http://example.org/C7>	<http://example.org/C3>
+<http://example.org/C2>	<http://example.org/C9>	<http://example.org/C2>
+<http://example.org/C1>	<http://example.org/C3>	<http://example.org/C4>
+<http://example.org/C1>	<http://example.org/C3>	<http://example.org/C1>
+==> 7 <==
+?s	?l	?u	?m
+<http://example.org/C9>	"a"	<http://example.org/C3>	<http://example.org/C7>
+<http://example.org/C9>	"c"	<http://example.org/C3>	<http://example.org/C6>
+<http://example.org/C9>	"b"	<http://example.org/C3>	<http://example.org/C6>
+<http://example.org/C9>	"c"	<http://example.org/C3>	<http://example.org/C5>
+<http://example.org/C9>	"a"	<http://example.org/C3>	<http://example.org/C4>
+<http://example.org/C9>	"b"	<http://example.org/C3>	<http://example.org/C3>
+<http://example.org/C9>	"b"	<http://example.org/C3>	<http://example.org/C2>
+<http://example.org/C9>	"d"	<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C9>	"a"	<http://example.org/C3>	<http://example.org/C1>
+<http://example.org/C8>	"a"		<http://example.org/C7>
+<http://example.org/C8>	"c"		<http://example.org/C6>
+<http://example.org/C8>	"b"		<http://example.org/C6>
+<http://example.org/C8>	"c"		<http://example.org/C5>
+<http://example.org/C8>	"a"		<http://example.org/C4>
+<http://example.org/C8>	"b"		<http://example.org/C3>
+<http://example.org/C8>	"b"		<http://example.org/C2>
+<http://example.org/C8>	"d"		<http://example.org/C1>
+<http://example.org/C8>	"a"		<http://example.org/C1>
+<http://example.org/C7>	"a"	<http://example.org/C2>	<http://example.org/C7>
+<http://example.org/C7>	"a"	<http://example.org/C2>	<http://example.org/C4>
+<http://example.org/C7>	"a"	<http://example.org/C2>	<http://example.org/C1>
+<http://example.org/C6>	"c"		<http://example.org/C6>
+<http://example.org/C6>	"c"		<http://example.org/C5>
+<http://example.org/C6>	"b"		<http://example.org/C6>
+<http://example.org/C6>	"b"		<http://example.org/C3>
+<http://example.org/C6>	"b"		<http://example.org/C2>
+<http://example.org/C5>	"c"		<http://example.org/C6>
+<http://example.org/C5>	"c"		<http://example.org/C5>
+<http://example.org/C4>	"a"	<http://example.org/C1>	<http://example.org/C7>
+<http://example.org/C4>	"a"	<http://example.org/C1>	<http://example.org/C4>
+<http://example.org/C4>	"a"	<http://example.org/C1>	<http://example.org/C1>
+<http://example.org/C3>	"b"		<http://example.org/C6>
+<http://example.org/C3>	"b"		<http://example.org/C3>
+<http://example.org/C3>	"b"		<http://example.org/C2>
+<http://example.org/C2>	"b"	<http://example.org/C7>	<http://example.org/C6>
+<http://example.org/C2>	"b"	<http://example.org/C7>	<http://example.org/C3>
+<http://example.org/C2>	"b"	<http://example.org/C7>	<http://example.org/C2>
+<http://example.org/C1>	"d"		<http://example.org/C1>
+<http://example.org/C1>	"a"		<http://example.org/C7>
+<http://example.org/C1>	"a"		<http://example.org/C4>
+<http://example.org/C1>	"a"		<http://example.org/C1>
+==> 8 <==
+?s	?l	?m
+<http://example.org/C9>	"c"	<http://example.org/C6>
+<http://example.org/C9>	"c"	<http://example.org/C5>
+<http://example.org/C9>	"c"	<http://example.org/C9>
+<http://example.org/C8>	"a"	<http://example.org/C7>
+<http://example.org/C8>	"c"	<http://example.org/C6>
+<http://example.org/C8>	"b"	<http://example.org/C6>
+<http://example.org/C8>	"c"	<http://example.org/C5>
+<http://example.org/C8>	"a"	<http://example.org/C4>
+<http://example.org/C8>	"b"	<http://example.org/C3>
+<http://example.org/C8>	"b"	<http://example.org/C2>
+<http://example.org/C8>	"d"	<http://example.org/C1>
+<http://example.org/C8>	"a"	<http://example.org/C1>
+<http://example.org/C8>	"c"	<http://example.org/C9>
+<http://example.org/C8>	"b"	<http://example.org/C5>
+<http://example.org/C8>	"a"	<http://example.org/C4>
+<http://example.org/C8>	"a"	<http://example.org/C3>
+<http://example.org/C7>	"a"	<http://example.org/C7>
+<http://example.org/C7>	"c"	<http://example.org/C6>
+<http://example.org/C7>	"b"	<http://example.org/C6>
+<http://example.org/C7>	"c"	<http://example.org/C5>
+<http://example.org/C7>	"a"	<http://example.org/C4>
+<http://example.org/C7>	"b"	<http://example.org/C3>
+<http://example.org/C7>	"b"	<http://example.org/C2>
+<http://example.org/C7>	"d"	<http://example.org/C1>
+<http://example.org/C7>	"a"	<http://example.org/C1>
+<http://example.org/C7>	"c"	<http://example.org/C9>
+<http://example.org/C7>	"b"	<http://example.org/C5>
+<http://example.org/C7>	"a"	<http://example.org/C4>
+<http://example.org/C7>	"a"	<http://example.org/C3>
+<http://example.org/C6>	"a"	<http://example.org/C7>
+<http://example.org/C6>	"c"	<http://example.org/C6>
+<http://example.org/C6>	"b"	<http://example.org/C6>
+<http://example.org/C6>	"c"	<http://example.org/C5>
+<http://example.org/C6>	"a"	<http://example.org/C4>
+<http://example.org/C6>	"b"	<http://example.org/C3>
+<http://example.org/C6>	"b"	<http://example.org/C2>
+<http://example.org/C6>	"d"	<http://example.org/C1>
+<http://example.org/C6>	"a"	<http://example.org/C1>
+<http://example.org/C6>	"c"	<http://example.org/C9>
+<http://example.org/C6>	"b"	<http://example.org/C5>
+<http://example.org/C6>	"a"	<http://example.org/C4>
+<http://example.org/C6>	"a"	<http://example.org/C3>
+<http://example.org/C5>	"b"	<http://example.org/C6>
+<http://example.org/C5>	"b"	<http://example.org/C3>
+<http://example.org/C5>	"b"	<http://example.org/C2>
+<http://example.org/C5>	"b"	<http://example.org/C5>
+<http://example.org/C4>	"a"	<http://example.org/C7>
+<http://example.org/C4>	"a"	<http://example.org/C4>
+<http://example.org/C4>	"a"	<http://example.org/C1>
+<http://example.org/C4>	"a"	<http://example.org/C4>
+<http://example.org/C4>	"a"	<http://example.org/C3>
+<http://example.org/C3>	"a"	<http://example.org/C7>
+<http://example.org/C3>	"a"	<http://example.org/C4>
+<http://example.org/C3>	"a"	<http://example.org/C1>
+<http://example.org/C3>	"a"	<http://example.org/C4>
+<http://example.org/C3>	"a"	<http://example.org/C3>
+<http://example.org/C2>	"a"	<http://example.org/C7>
+<http://example.org/C2>	"c"	<http://example.org/C6>
+<http://example.org/C2>	"b"	<http://example.org/C6>
+<http://example.org/C2>	"c"	<http://example.org/C5>
+<http://example.org/C2>	"a"	<http://example.org/C4>
+<http://example.org/C2>	"b"	<http://example.org/C3>
+<http://example.org/C2>	"b"	<http://example.org/C2>
+<http://example.org/C2>	"d"	<http://example.org/C1>
+<http://example.org/C2>	"a"	<http://example.org/C1>
+<http://example.org/C2>	"c"	<http://example.org/C9>
+<http://example.org/C2>	"b"	<http://example.org/C5>
+<http://example.org/C2>	"a"	<http://example.org/C4>
+<http://example.org/C2>	"a"	<http://example.org/C3>
+<http://example.org/C1>	"a"	<http://example.org/C7>
+<http://example.org/C1>	"c"	<http://example.org/C6>
+<http://example.org/C1>	"b"	<http://example.org/C6>
+<http://example.org/C1>	"c"	<http://example.org/C5>
+<http://example.org/C1>	"a"	<http://example.org/C4>
+<http://example.org/C1>	"b"	<http://example.org/C3>
+<http://example.org/C1>	"b"	<http://example.org/C2>
+<http://example.org/C1>	"d"	<http://example.org/C1>
+<http://example.org/C1>	"a"	<http://example.org/C1>
+<http://example.org/C1>	"c"	<http://example.org/C9>
+<http://example.org/C1>	"b"	<http://example.org/C5>
+<http://example.org/C1>	"a"	<http://example.org/C4>
+<http://example.org/C1>	"a"	<http://example.org/C3>
+==> 9 <==
+?m	?l
+<http://example.org/C6>	"c"
+<http://example.org/C5>	"c"
+<http://example.org/C7>	"a"
+<http://example.org/C6>	"b"
+<http://example.org/C4>	"a"
+<http://example.org/C3>	"b"
+<http://example.org/C2>	"b"
+<http://example.org/C1>	"d"
+<http://example.org/C1>	"a"
+==> 10 <==
+?l
+"a"
+"c"
+"b"
+"c"
+"a"
+"b"
+"d"
+"a"
+==> 11 <==
+?s
+<http://example.org/C7>
+<http://example.org/C6>
+<http://example.org/C5>
+<http://example.org/C4>
+<http://example.org/C3>
+<http://example.org/C2>
+<http://example.org/C1>
+==> 12 <==
+?l
+
+"a"
+"c"
+"b"
+"c"
+"a"
+"b"
+"d"
+"a"
+==> 13 <==
+?l
+"b"
+"c"
+"a"
+"b"
+"d"
+"a"
+==> 14 <==
+?l
+"a"
+"c"
+"b"
+==> 15 <==
+?s
+<http://example.org/C1>
+<http://example.org/C4>
+<http://example.org/C7>
+<http://example.org/C2>
+<http://example.org/C3>
+<http://example.org/C6>
+<http://example.org/C5>
+<http://example.org/C6>
+<http://example.org/C1>
+==> 16 <==
+?s
+<http://example.org/C7>
+<http://example.org/C6>
+<http://example.org/C5>
+<http://example.org/C4>
+<http://example.org/C3>
+<http://example.org/C2>
+<http://example.org/C1>
+==> 17 <==
+?s	?n
+<http://example.org/C5>	"b"
+<http://example.org/C4>	"a"
+<http://example.org/C3>	"a"

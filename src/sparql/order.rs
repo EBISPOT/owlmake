@@ -35,7 +35,7 @@ use spargebra::term::{GroundTerm, NamedNodePattern, TermPattern, TriplePattern};
 
 use super::jena_order as jo;
 use super::{
-    any_part, groups, modifiers_of, own_group, scope, selects_all, subqueries_select_all, term_to_string, term_to_tsv,
+    any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, term_to_string, term_to_tsv,
     Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
 };
 
@@ -299,9 +299,13 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
     }
     let own = select.columns.len();
     found.iter_mut().for_each(|(_, row)| row.truncate(own));
-    if select.distinct {
-        let mut seen: std::collections::HashSet<Vec<Option<Term>>> = Default::default();
-        found.retain(|(_, row)| seen.insert(row.clone()));
+    match select.repeats {
+        Repeats::Kept => {}
+        Repeats::Dropped => {
+            let mut seen: std::collections::HashSet<Vec<Option<Term>>> = Default::default();
+            found.retain(|(_, row)| seen.insert(row.clone()));
+        }
+        Repeats::Reduced => found.dedup_by(|(_, row), (_, before)| row == before),
     }
     let rows = found
         .into_iter()
@@ -319,7 +323,7 @@ struct Select {
     /// after the query's own, that tell it for each `DISTINCT` subquery.
     others: Vec<String>,
     told_by: Vec<Vec<usize>>,
-    distinct: bool,
+    repeats: Repeats,
     offset: usize,
     limit: Option<usize>,
     plan: Plan,
@@ -329,17 +333,19 @@ impl Select {
     /// The query of a pattern, and the pattern that shows every variable of every
     /// solution, one row for each.
     fn read(asked: &Asked, pattern: GraphPattern) -> Option<(Select, GraphPattern)> {
-        let (mut offset, mut limit, mut distinct) = (0, None, false);
+        let (mut offset, mut limit, mut repeats) = (0, None, Repeats::Kept);
         let mut pattern = pattern;
         if let GraphPattern::Slice { inner, start, length } = pattern {
             (offset, limit, pattern) = (start, length, *inner);
         }
         if let GraphPattern::Distinct { inner } = pattern {
-            (distinct, pattern) = (true, *inner);
+            (repeats, pattern) = (Repeats::Dropped, *inner);
+        } else if let GraphPattern::Reduced { inner } = pattern {
+            (repeats, pattern) = (Repeats::Reduced, *inner);
         }
         let GraphPattern::Project { inner, variables } = pattern else { return None };
         let columns: Vec<String> = variables.iter().map(|v| v.as_str().to_string()).collect();
-        let subquery = matches!(*inner, GraphPattern::Project { .. } | GraphPattern::Distinct { .. } | GraphPattern::Slice { .. });
+        let subquery = is_subquery(&inner);
         let mut reader = Reader {
             asked,
             variables,
@@ -349,16 +355,17 @@ impl Select {
             shown: asked.shown.clone(),
             subqueries: 0,
             distinct: Vec::new(),
+            told: HashMap::new(),
         };
         let (inner, op) = reader.read(*inner)?;
         let op = merge_blocks(place_equalities(place_filters(join_strategy(split_disjunctions(op)?))));
-        let plan = plan(&op, &mut Bindings::default())?;
+        let plan = plan(&op, &mut Bindings { told: std::rc::Rc::new(reader.told), ..Default::default() })?;
         let every: Vec<String> = reader.variables.iter().map(|v| v.as_str().to_string()).collect();
         let others = if reader.distinct.is_empty() { Vec::new() } else { every[columns.len()..].to_vec() };
         let tells = |hides: &Vars| (0..every.len()).filter(|&at| !hides.contains(&every[at])).collect();
         let told_by = reader.distinct.iter().map(tells).collect();
         let every_variable = GraphPattern::Project { inner: Box::new(inner), variables: reader.variables };
-        Some((Select { columns, others, told_by, distinct, offset, limit, plan }, every_variable))
+        Some((Select { columns, others, told_by, repeats, offset, limit, plan }, every_variable))
     }
 }
 
@@ -505,6 +512,15 @@ struct Reader<'a> {
     subqueries: usize,
     /// The variables each `DISTINCT` one of them hides, the inner ones first.
     distinct: Vec<Vars>,
+    /// For a variable that a part binds in some of its solutions, the mark that says of
+    /// each whether it does, where a part after it reads the variable too.
+    told: HashMap<String, String>,
+}
+
+/// Whether a part of a pattern is a subquery.
+fn is_subquery(pattern: &GraphPattern) -> bool {
+    use GraphPattern as P;
+    matches!(pattern, P::Project { .. } | P::Distinct { .. } | P::Reduced { .. } | P::Slice { .. })
 }
 
 impl Reader<'_> {
@@ -520,6 +536,24 @@ impl Reader<'_> {
         self.marks += 1;
         self.show(&name);
         name
+    }
+
+    /// `left`, read as `l`, with a mark for each variable it binds in some solutions only
+    /// and `r`, which comes after it, reads.
+    fn telling(&mut self, left: GraphPattern, l: &Op, r: &Op) -> GraphPattern {
+        let (some, read) = (Usage::of(l).optional, Usage::of(r).visible());
+        some.intersection(&read).fold(left, |left, v| {
+            if self.told.contains_key(v) {
+                return left;
+            }
+            let mark = self.mark();
+            self.told.insert(v.clone(), mark.clone());
+            GraphPattern::Extend {
+                inner: Box::new(left),
+                variable: Variable::new_unchecked(mark),
+                expression: Expression::Bound(Variable::new_unchecked(v)),
+            }
+        })
     }
 
     fn read(&mut self, pattern: GraphPattern) -> Option<(GraphPattern, Op)> {
@@ -556,6 +590,7 @@ impl Reader<'_> {
             }
             GraphPattern::Join { left, right } => {
                 let ((left, l), (right, r)) = (self.read(*left)?, self.read(*right)?);
+                let left = self.telling(left, &l, &r);
                 let op = match (l, r) {
                     (Op::Block(mut l), Op::Block(r)) => {
                         l.extend(r);
@@ -573,6 +608,7 @@ impl Reader<'_> {
                 if tests.iter().any(|t| t.says == Says::SameAs) {
                     return None;
                 }
+                let left = self.telling(left, &l, &r);
                 let op = Op::LeftJoin(Box::new(l), Box::new(r), tests);
                 (GraphPattern::LeftJoin { left: Box::new(left), right: Box::new(right), expression }, op)
             }
@@ -582,6 +618,7 @@ impl Reader<'_> {
                     marks: 0,
                     shown: self.shown.clone(),
                     distinct: Vec::new(),
+                    told: HashMap::new(),
                     ..*self
                 };
                 let ((left, l), (_, r)) = (self.read(*left)?, own.read((*right).clone())?);
@@ -635,9 +672,7 @@ impl Reader<'_> {
                 }
                 (GraphPattern::Filter { expr, inner: Box::new(inner) }, Op::Filter(tests, Box::new(op)))
             }
-            subquery @ (GraphPattern::Project { .. } | GraphPattern::Distinct { .. } | GraphPattern::Slice { .. }) => {
-                self.subquery(subquery)?
-            }
+            subquery if is_subquery(&subquery) => self.subquery(subquery)?,
             _ => return None,
         })
     }
@@ -648,7 +683,7 @@ impl Reader<'_> {
         let modifiers = modifiers_of(&pattern);
         let sliced = modifiers.offset > 0 || modifiers.limit.is_some();
         let mut read = pattern;
-        if !modifiers.groups && !modifiers.sorts && !sliced {
+        if !modifiers.groups && !modifiers.sorts && !modifiers.reduced && !sliced {
             let distinct = matches!(read, GraphPattern::Distinct { .. });
             if let GraphPattern::Distinct { inner } = read {
                 read = *inner;
@@ -699,7 +734,10 @@ impl Reader<'_> {
         }
         let minus = any_part(&pattern, &|p| matches!(p, GraphPattern::Minus { .. }));
         let mut read = &pattern;
-        while let GraphPattern::Slice { inner, .. } | GraphPattern::Distinct { inner } = read {
+        while let GraphPattern::Slice { inner, .. }
+        | GraphPattern::Distinct { inner }
+        | GraphPattern::Reduced { inner } = read
+        {
             read = inner;
         }
         let GraphPattern::Project { inner, variables } = read else { return None };
@@ -1444,10 +1482,25 @@ enum Plan {
     Each(Vec<Plan>),
     /// The side a variable numbers, then the place that side gives.
     Side(String, Vec<Plan>),
+    /// The place the first gives where the mark says a variable is bound, and the one the
+    /// second does where it is not.
+    Told(String, Box<[Plan; 2]>),
     /// The first of these nodes the variable has, then the place its part gives.
     OneOf(String, Vec<(OrderObject, Plan)>),
     /// The place of the graph, then the place in it.
     Graph(Name, Box<Plan>),
+}
+
+impl Plan {
+    /// The patterns of a block, in the order they are asked.
+    fn asked(&self) -> impl Iterator<Item = &[Node; 3]> {
+        let mut plan = self;
+        while let Plan::Told(_, plans) = plan {
+            plan = &plans[0];
+        }
+        let lookups = if let Plan::Statements(lookups) = plan { lookups.as_slice() } else { &[] };
+        lookups.iter().map(|(pattern, _)| pattern)
+    }
 }
 
 #[derive(Debug)]
@@ -1463,6 +1516,8 @@ struct PathPlan {
 struct Bindings {
     fixed: Vars,
     maybe: Vars,
+    /// [`Reader::told`].
+    told: std::rc::Rc<HashMap<String, String>>,
 }
 
 impl Bindings {
@@ -1481,7 +1536,7 @@ impl Bindings {
     fn after(sides: Vec<Bindings>) -> Bindings {
         let every: Vars = sides.iter().flat_map(|b| b.fixed.iter().chain(&b.maybe)).cloned().collect();
         let (fixed, maybe) = every.into_iter().partition(|v| sides.iter().all(|b| b.fixed.contains(v)));
-        Bindings { fixed, maybe }
+        Bindings { fixed, maybe, told: sides.first().map(|b| b.told.clone()).unwrap_or_default() }
     }
 }
 
@@ -1490,6 +1545,22 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
     Some(match op {
         Op::Unit => Plan::Each(Vec::new()),
         Op::Block(patterns) => {
+            // A pattern is looked up by a variable where a solution so far binds it, and
+            // without it where it does not. The first solution decides the order of the
+            // patterns, which is known where it is the same either way.
+            let vars = || patterns.iter().flatten().filter_map(var);
+            let some = vars().find(|v| bound.maybe.contains(v) && !bound.fixed.contains(v));
+            if let Some((v, mark)) = some.and_then(|v| bound.told.get(&v).cloned().map(|mark| (v, mark))) {
+                let (mut with, mut without) = (bound.clone(), bound.clone());
+                with.fixed.insert(v.clone());
+                without.maybe.remove(&v);
+                let plans = [plan(op, &mut with)?, plan(op, &mut without)?];
+                if !plans[0].asked().eq(plans[1].asked()) {
+                    return None;
+                }
+                bound.fixed.extend(vars());
+                return Some(Plan::Told(mark, Box::new(plans)));
+            }
             let mut left: Vec<&[Node; 3]> = patterns.iter().collect();
             let mut lookups = Vec::new();
             while !left.is_empty() {
@@ -1710,6 +1781,10 @@ impl<'a> Places<'a> {
                     place.push(side);
                     self.of(&sides[side as usize], solution, place);
                 }
+            }
+            Plan::Told(mark, plans) => {
+                let bound = matches!(solution.get(mark.as_str()), Some(Term::Literal(l)) if l.value() == "true");
+                self.of(&plans[usize::from(!bound)], solution, place);
             }
             Plan::OneOf(v, parts) => {
                 let node = self.value(&Node::Var(v.clone()), solution);

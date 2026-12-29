@@ -1960,7 +1960,7 @@ fn modifiers_of(pattern: &GraphPattern) -> SolutionModifiers {
         out.reduced = !out.distinct;
         p = inner;
     }
-    out.cut_inside = any_part(p, &|p| matches!(p, GraphPattern::Slice { .. }));
+    out.cut_inside = any_part(p, &|p| matches!(p, GraphPattern::Slice { .. } | GraphPattern::Reduced { .. }));
     let GraphPattern::Project { inner, .. } = p else { return out };
     p = inner;
     if let GraphPattern::OrderBy { inner, .. } = p {

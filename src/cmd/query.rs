@@ -440,7 +440,8 @@ pub(crate) fn ordered_table(
         // the graph answers the pattern in.
         None => {
             let ordered = crate::sparql::rows_in_order(q, plain).ok().flatten();
-            if let Some(ordered) = ordered.filter(|t| modifiers.cut_inside || t.rows.len() == table.rows.len()) {
+            let by_order = modifiers.cut_inside || modifiers.reduced;
+            if let Some(ordered) = ordered.filter(|t| by_order || t.rows.len() == table.rows.len()) {
                 table = ordered;
             }
         }

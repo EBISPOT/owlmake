@@ -1,0 +1,15 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/classes> a owl:Ontology .
+:note a owl:AnnotationProperty .
+:see a owl:AnnotationProperty .
+:C7 a owl:Class ; rdfs:label "a" ; :see :C2 .
+:C3 a owl:Class ; rdfs:label "b" ; rdfs:subClassOf :C7 ; :note "a" .
+:C9 a owl:Class ; :note "c" ; :see :C3 .
+:C1 a owl:Class ; rdfs:label "a" , "d" ; rdfs:subClassOf :C3 .
+:C5 a owl:Class ; rdfs:label "c" ; :note "b" .
+:C2 a owl:Class ; rdfs:label "b" ; rdfs:subClassOf :C9 ; :see :C7 .
+:C8 a owl:Class .
+:C4 a owl:Class ; rdfs:label "a" ; rdfs:subClassOf :C3 ; :note "a" ; :see :C1 .
+:C6 a owl:Class ; rdfs:label "c" , "b" ; rdfs:subClassOf :C7 .

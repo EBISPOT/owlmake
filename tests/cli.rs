@@ -15286,30 +15286,27 @@ PREFIX o: <http://other.org/>
     }
 }
 
-/// Which terms of two sides of a query join. A side that is looked up in the graph finds
-/// the literals of a number's value and a language tag in any letters, and has the term it
-/// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
-/// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
-/// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
-#[test]
-fn query_joins_terms_by_value_only_where_it_looks_one_up() {
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-joins");
+/// Asks `document` each query of `queries.txt` in a folder of `tests/fixtures`, after what
+/// `prefixes.sparql` declares, and holds the answers to the ones `answers.out` records: the
+/// header and the rows, in their order or, where the script that records them says so
+/// (`sorted`), in the order of their text.
+fn assert_queries_answered(folder: &str, document: &str, sorted: bool) {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
     let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
     let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
     assert_eq!(answers.len(), queries.lines().count());
     let ask = |at: usize, query: &str| -> Option<String> {
-        let (asked, written) = (tmp(&format!("join-{at}.rq")), tmp(&format!("join-{at}.tsv")));
+        let (asked, written) = (tmp(&format!("{folder}-{at}.rq")), tmp(&format!("{folder}-{at}.tsv")));
         std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
         let mut om = bin();
-        om.args(["query", "-i"]).arg(fixtures.join("values.ttl")).arg("--query").args([&asked, &written]);
+        om.args(["query", "-i"]).arg(fixtures.join(document)).arg("--query").args([&asked, &written]);
         let out = om.output().unwrap();
         assert!(out.status.success(), "{query}\n{}", String::from_utf8_lossy(&out.stderr));
         let given = std::fs::read_to_string(&written).unwrap();
-        // The solutions in the order of their text, below their header.
         let mut lines: Vec<&str> = given.lines().collect();
-        if let Some(solutions) = lines.get_mut(1..) {
-            solutions.sort_unstable();
+        if let Some(rows) = lines.get_mut(1..).filter(|_| sorted) {
+            rows.sort_unstable();
         }
         let given: String = lines.iter().map(|line| format!("{line}\n")).collect();
         (given != answers[at]).then(|| format!("{}: {query}\n--- recorded\n{}--- given\n{given}", at + 1, answers[at]))
@@ -15324,6 +15321,25 @@ fn query_joins_terms_by_value_only_where_it_looks_one_up() {
         parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} differ\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Which terms of two sides of a query join. A side that is looked up in the graph finds
+/// the literals of a number's value and a language tag in any letters, and has the term it
+/// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
+/// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
+/// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
+#[test]
+fn query_joins_terms_by_value_only_where_it_looks_one_up() {
+    assert_queries_answered("query-joins", "values.ttl", true);
+}
+
+/// A part of a query after an `OPTIONAL` is looked up by a variable of it in the rows
+/// that bind the variable, and without it in the others, so the rows of the two kinds come
+/// in different orders. A `REDUCED` drops a row like the one before it and no other, of a
+/// query and of a subquery. scripts/gen_query_parts_fixture.sh records the rows.
+#[test]
+fn a_part_after_an_optional_is_looked_up_by_what_each_row_binds_and_reduced_drops_neighbours() {
+    assert_queries_answered("query-parts", "classes.ttl", false);
 }
 
 /// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the

@@ -22,7 +22,7 @@ use super::order::{in_order_written, mentioned, Ordered};
 
 /// What a query says of the rows that are equal in every column.
 #[derive(Clone, Copy, PartialEq)]
-enum Repeats {
+pub(super) enum Repeats {
     Kept,
     /// `DISTINCT`: the first of them stays.
     Dropped,
