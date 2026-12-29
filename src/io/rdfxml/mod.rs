@@ -630,6 +630,33 @@ impl Statements {
         left.into_iter().filter(|(s, p, _)| read.contains(&(*s, *p))).collect()
     }
 
+    /// What is said of each node with an IRI that is typed as one that states an axiom or an
+    /// annotation and has none of what that is about: its type, and those statements about
+    /// it that are among `unread`. The node is no individual of a class that is called as
+    /// the type is. An axiom is read from each of `blocks`.
+    fn blocks_left(
+        &self,
+        unread: &[(Term, Term, Result<Term, Lit>)],
+        blocks: &FxHashSet<Term>,
+    ) -> Vec<(Term, Term, Result<Term, Lit>)> {
+        let of_a_block = || {
+            let named = self.statements.iter().filter(|(s, p, o)| {
+                self.order.states_an_axiom(*p, o.filed().ok()) && !self.order.blank(*s)
+            });
+            named.map(|(s, p, o)| ((*s, *p, o.filed()), self.order.name(*p) == RDF_TYPE))
+        };
+        let with_parts: FxHashSet<Term> = of_a_block().filter(|(_, is_type)| !is_type).map(|((s, ..), _)| s).collect();
+        let mut left: Vec<(Term, Term, Result<Term, Lit>)> = of_a_block()
+            .filter(|((s, ..), is_type)| *is_type && !with_parts.contains(s) && !blocks.contains(s))
+            .map(|(statement, _)| statement)
+            .collect();
+        if !left.is_empty() {
+            let nodes: FxHashSet<Term> = left.iter().map(|(s, ..)| *s).collect();
+            left.extend(unread.iter().filter(|(s, ..)| nodes.contains(s)));
+        }
+        left
+    }
+
     /// Have each axiom node that annotates that something is an `rdfs:Class`
     /// annotate that it is a class, as the statement itself says.
     fn annotate_classes(&mut self) {
@@ -1020,6 +1047,7 @@ impl Statements {
             .filter(|(s, p, o)| !crate::io::run_options().strict && self.order.is_in_the_way(*s, *p, *o))
             .copied()
             .chain(self.parts_left(&names.unread))
+            .chain(self.blocks_left(&names.unread, &names.named_blocks))
             .collect();
         let unread = self.unread(std::mem::take(&mut names.unread));
         // Under `--strict` a restriction on an annotation property is an error, so

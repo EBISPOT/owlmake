@@ -6970,6 +6970,36 @@ fn an_axiom_of_an_inverse_keeps_its_annotation_where_the_node_has_a_copy() {
     assert_rdf_nodes_as_robot("copied-inverses.ttl");
 }
 
+/// A node with an IRI that is typed as one that states an axiom or an annotation, and has
+/// none of what that is about, is no individual of a class of that name: nothing is read
+/// from what is said of it, and the log names each statement.
+#[test]
+fn an_axiom_node_with_an_iri_and_no_parts_is_no_individual() {
+    assert_rdf_nodes_as_robot("blocks-without-parts.ttl");
+}
+
+/// A document that says that properties are disjoint and lists none for it is refused, also
+/// where the node's list is the one of classes that it says are disjoint.
+#[test]
+fn disjoint_properties_without_a_list_are_refused() {
+    let head = "@prefix ex: <http://example.org/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\nex:o a owl:Ontology .\n";
+    for said_of in [
+        "a owl:AllDisjointClasses , owl:AllDisjointProperties ; owl:members ( ex:p ex:q ) .",
+        "a owl:AllDisjointProperties .",
+    ] {
+        let source = tmp("no-list-of-properties.ttl");
+        std::fs::write(&source, format!("{head}ex:n {said_of}\n")).unwrap();
+        let out = tmp("no-list-of-properties.ofn");
+        let run = bin().args(["convert", "-i"]).arg(&source).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{said_of}: {said}");
+        assert!(
+            said.contains("the owl:AllDisjointProperties http://example.org/n has no owl:members for them"),
+            "{said_of}: {said}"
+        );
+    }
+}
+
 /// Two axioms that differ only in whether they restrict an object or a data property are
 /// written alike in RDF, and each is written.
 #[test]
