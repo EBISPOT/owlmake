@@ -1,9 +1,10 @@
 exit 0
-mkdir -p got
-if [ true = true ] && [ false = true ]; then cp a.txt got/a.nt; fi
+if [ true = true ] && [ false = true ]; then cp a.txt mirror/a.nt; fi
 sed s/TERMS/terms/ a.rq.template > a.rq
+mkdir -p got
+if [ true = true ] && [ false = true ]; then cp b.txt got/b.nt; fi
 mkdir -p tmp
-if [ true = true ] && [ false = true ]; then cat got/a.nt a.rq > tmp/mirror-a.owl; fi
+if [ true = true ] && [ false = true ]; then cat mirror/a.nt a.rq got/b.nt > tmp/mirror-a.owl; fi
 if [ false = true ] && [ true = true ] && [ -f tmp/mirror-a.owl ]; then cp tmp/mirror-a.owl mirror/a.owl; fi
 if [ true = true ] && [ false = true ]; then cp b.txt tmp/mirror-b.owl; fi
 if [ false = true ] && [ true = true ] && [ -f tmp/mirror-b.owl ]; then cp tmp/mirror-b.owl mirror/b.owl; fi

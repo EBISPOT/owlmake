@@ -1546,6 +1546,7 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
+    plan.leave_to_their_recipes(&|flag| on.get(flag) == Some(&false));
     // And it stops under those its lines stop it under.
     plan.stops.retain(|stop| stop.under.iter().all(|(flag, value)| on.get(flag) == Some(&crate::plan::is_on(value))));
     // Where a run gives what a recipe of the build does, a default is the one it has then.

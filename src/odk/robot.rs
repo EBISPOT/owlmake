@@ -4621,13 +4621,17 @@ mod tests {
             })
             .expect("the tolerated command is a step that may fail");
         match cmd {
-            [Step::Op(Op::Query { selects, .. })] => assert_eq!(
-                selects,
-                &[(
-                    "../sparql/hgnc_terms.sparql".to_string(),
-                    "imports/mondo_import.owl.hgnc.tsv".to_string()
-                )]
-            ),
+            // The line names no catalog, and its file is in another folder.
+            [Step::Boundary { input: Some(input), catalog: Some(catalog) }, Step::Op(Op::Query { selects, .. })] => {
+                assert_eq!((input.as_str(), catalog.as_str()), ("imports/mondo_import.owl.tmp.owl", CATALOG_BESIDE_EACH));
+                assert_eq!(
+                    selects,
+                    &[(
+                        "../sparql/hgnc_terms.sparql".to_string(),
+                        "imports/mondo_import.owl.hgnc.tsv".to_string()
+                    )]
+                );
+            }
             other => panic!("expected a native query, got {other:?}"),
         }
         assert!(

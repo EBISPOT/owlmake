@@ -680,6 +680,25 @@ impl Plan {
         }
     }
 
+    /// Take out of the mirrors, in a run that turns their switch off (`off`), each file the
+    /// plan has a rule for whose recipe tests the switch itself (`if [ $(MIR) = true ];
+    /// then curl …`). The rule stands under either value, and its recipe says what is done:
+    /// it is no file the run has nothing to make by. A run that keeps the group by its name
+    /// leaves the switch alone, and one that has the group made again reaches every member.
+    ///
+    /// Asked of the plan before a run's values are given to its steps.
+    pub fn leave_to_their_recipes(&mut self, off: &dyn Fn(&str) -> bool) {
+        let (artefacts, prerequisites) = (&self.artefacts, &self.prerequisites);
+        for group in self.refresh_groups.iter_mut().filter(|g| g.name == "mirrors" && off(&g.flag)) {
+            let tests_it = |target: &String| {
+                let rule = artefacts.iter().chain(prerequisites).find(|a| a.target == *target && !a.missing_rule);
+                let refers = |text: &str| param_refs(text).into_iter().any(|name| name.trim_end() == group.flag);
+                rule.is_some_and(|a| crate::spec::step_texts(&a.steps).iter().any(|(_, _, text)| refers(text)))
+            };
+            group.targets.retain(|target| !tests_it(target));
+        }
+    }
+
     /// Take the variables of the configuration as they are in a run that turns
     /// on the switches `on` says ([`Plan::switch_variables`]). Each case is left with the
     /// switches it is of and nothing more: a run may give those either value still.
