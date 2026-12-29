@@ -1,0 +1,11 @@
+exit 0
+mkdir -p tmp
+cp res/map.txt tmp/map.txt
+cat tmp/map.txt res/lists/terms.txt > out.txt
+echo "by res, with res/map.txt" >> out.txt
+(echo x; cat res/map.txt) > pair.x
+(echo y; cat res/map.txt) > pair.y
+if [ -f res/lists/none.txt ]; then echo there; else echo none; fi > sub.txt
+cp res/lists/terms.txt own.txt
+make other.txt RESOURCES=other
+cp other/map.txt other.txt

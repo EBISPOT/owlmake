@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+mod folders;
 mod included;
 pub(super) use included::including_line;
 
@@ -1975,7 +1976,7 @@ impl MakeModel {
                     false => self.list_left_to_a_run(&rest, &targets),
                 };
                 let mut needs = left_to_a_run.unwrap_or_else(|| {
-                    self.expand_words_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
+                    self.expand_needs_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
                 });
                 // A variable among the prerequisites may bring the `;` and the
                 // recipe line after it.
@@ -1993,7 +1994,11 @@ impl MakeModel {
                     true => name,
                     false => self.files_named(&name, &targets.join(" ")),
                 };
-                let all: Vec<String> = prerequisite_words(&needs).into_iter().map(name_written).map(of_the_files).collect();
+                let all: Vec<String> = prerequisite_words(&needs)
+                    .into_iter()
+                    .map(|word| self.path_stated(&name_written(word)))
+                    .map(of_the_files)
+                    .collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -5907,7 +5912,7 @@ impl Autos {
                 last.push(name);
             }
         }
-        autos.set("|", &last.join(" "));
+        autos.set("|", &folders::as_a_recipe_reads(&last.join(" ")));
         if let Some(stem) = stem {
             autos.set("*", &crate::plan::stem_values::given_by_the_stem(stem, target));
         }
@@ -5917,10 +5922,11 @@ impl Autos {
     /// order-only: `$^` has each name once, `$+` every name its rule gives, and `$?` is
     /// the build's to say ([`HeldKind::Newer`]).
     fn set_needs(&mut self, needs: &Needed) {
-        self.set("<", needs.once.first().map_or("", String::as_str));
-        self.set("^", &needs.once.join(" "));
-        self.set("+", &needs.every.join(" "));
-        let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &needs.once.join(" ")) };
+        let once = folders::as_a_recipe_reads(&needs.once.join(" "));
+        self.set("<", &folders::as_a_recipe_reads(needs.once.first().map_or("", String::as_str)));
+        self.set("^", &once);
+        self.set("+", &folders::as_a_recipe_reads(&needs.every.join(" ")));
+        let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &once) };
         self.set("?", &newer);
     }
     pub fn set(&mut self, k: &str, v: &str) {
@@ -6015,19 +6021,18 @@ fn looks_like_function_call(name: &str) -> bool {
 ///
 /// They are about the tooling that generated the file, not about the ontology:
 /// a banner naming the generator's version, a check that the file is in step
-/// with the configuration it was generated from, a notice about the report
-/// profile, the generator's help text, its own updater, and the provisioning of
-/// reasoner-tool plugins owlmake does not load (every command such a plugin
-/// supplies is one of owlmake's own). None of them builds, checks or groups
-/// anything, so the standard build has no such targets, and the reader keeps
-/// no rule of theirs: nothing such a rule names is read by the build.
+/// with the configuration it was generated from, the generator's help text,
+/// its own updater, and the provisioning of reasoner-tool plugins owlmake does
+/// not load (every command such a plugin supplies is one of owlmake's own).
+/// None of them builds, checks or groups anything, so the standard build has
+/// no such targets, and the reader keeps no rule of theirs: nothing such a
+/// rule names is read by the build.
 ///
 /// Named, not inferred: a repository's OWN rule that only prints is that
 /// repository's decision, and stays.
 pub(super) const SELF_MANAGEMENT: &[&str] = &[
     "odkversion",
     "config_check",
-    "check_for_robot_updates",
     "help",
     "update_repo",
     "all_robot_plugins",
@@ -8233,6 +8238,11 @@ impl MakeModel {
                     (StepText::Other, kind) if kind.is_the_runs() && field == "requires" => {
                         out.push_str(&self.capture(held, Quoting::Quoted, captures, target))
                     }
+                    // A file of a folder of the run is stated with the reference, as it is
+                    // among what the target needs.
+                    (StepText::Other, HeldKind::Param) if open == 0 && out.is_empty() && self.is_a_path_stated(held, rest) => {
+                        out.push_str(&self.capture(held, Quoting::Quoted, captures, target))
+                    }
                     (StepText::Other, _) => {
                         let why = || super::gate::Structural::step_path(target, field);
                         out.push_str(&self.settle(&hold(held.kind_settled(), &held.key, &held.command), &why));
@@ -10252,7 +10262,7 @@ impl MakeModel {
         let mut needs = crate::plan::Each::of_parameter(name).stand_in(self.next_reading());
         if let Some(order_only) = order_only {
             let why = || super::gate::Structural::prerequisites(target);
-            needs.push_str(&format!(" | {}", self.expand_words_for(order_only, &why)));
+            needs.push_str(&format!(" | {}", self.expand_needs_for(order_only, &why)));
         }
         Some(needs)
     }

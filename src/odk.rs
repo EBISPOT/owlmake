@@ -1542,6 +1542,7 @@ impl OdkRepo {
             }
             built => built?,
         };
+        crate::spec::hold_folders_it_cannot_leave(&mut plan, &self.dir)?;
         // The rules have been resolved with the file's targets, imports and
         // switches in them; what the file states beyond those is laid over the
         // result.

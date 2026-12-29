@@ -1,0 +1,4 @@
+RESOURCES=/none :: no rule to make target `/none/map.txt`, needed by `tmp/map.txt`
+env RESOURCES= :: no rule to make target `/map.txt`, needed by `tmp/map.txt`
+env RESOURCES=other :: no rule to make target `other/lists/terms.txt`, needed by `out.txt`
+RESOURCES=res other :: `RESOURCES=res other` names the folder of `{param:RESOURCES}/map.txt`

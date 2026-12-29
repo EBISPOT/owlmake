@@ -1607,18 +1607,27 @@ impl Build<'_> {
         self.m.as_a_line(|| self.m.expand_words_for(line, why)).split_whitespace().map(str::to_string).collect()
     }
 
+    /// The names a rule's line gives of what its `targets` need. A file of a folder
+    /// outside the repository that a run may name is stated with the reference to its
+    /// parameter ([`MakeModel::path_stated`]).
+    fn needed(&self, line: &str, targets: &str) -> Vec<String> {
+        let why = || super::gate::Structural::prerequisites(targets);
+        let named = self.m.as_a_line(|| self.m.expand_needs_for(line, &why));
+        named.split_whitespace().map(|name| self.m.path_stated(name)).collect()
+    }
+
     /// `targets: needs | order_only`, built by `recipe`, existing only while every
     /// switch in `guards` is on.
     fn rule(&mut self, targets: &str, needs: &str, order_only: &str, recipe: &[&str], guards: &[&str]) {
         let made = self.names(targets, &|| super::gate::Structural::target_names(targets));
         let prereqs = match self.m.list_left_to_a_run(needs, &made) {
-            Some(list) => list.split_whitespace().map(str::to_string).collect(),
-            None => self.names(needs, &|| super::gate::Structural::prerequisites(targets)),
+            Some(list) => list.split_whitespace().map(|name| self.m.path_stated(name)).collect(),
+            None => self.needed(needs, targets),
         };
         let rule = Rule {
             targets: made,
             prereqs,
-            order_only: self.names(order_only, &|| super::gate::Structural::prerequisites(targets)),
+            order_only: self.needed(order_only, targets),
             recipe: recipe.iter().map(|l| l.to_string()).collect(),
             guards: guards.iter().map(|g| g.to_string()).collect(),
             ..Default::default()
@@ -2293,6 +2302,28 @@ fn reports(b: &mut Build, c: &Config) {
     }
     b.phony("robot_reports", "$(REPORT_FILES)", "", &[], &[]);
     b.phony("all_reports", "custom_reports robot_reports", "", &[], &[]);
+
+    // Which checks of the standard report the repository's own profile leaves out, for
+    // whoever asks. The standard profile is a file of the image, which owlmake has the
+    // bytes of ([`crate::build::image`]).
+    let missing: &[&str] = match (since_1_7, c.report.custom_profile) {
+        (true, true) => &["@odk-helper check-robot-profile"],
+        (true, false) => &[],
+        (false, true) => &[
+            "@cut -f2 \"/tools/templates/src/ontology/profile.txt\" | sort > $(TMPDIR)/sorted_tsv2.txt",
+            "@cut -f2 \"$(ROBOT_PROFILE)\" | sort > $(TMPDIR)/sorted_tsv1.txt",
+            "@comm -23 $(TMPDIR)/sorted_tsv2.txt $(TMPDIR)/sorted_tsv1.txt > $(TMPDIR)/missing.txt",
+            "@echo \"Missing tests:\"",
+            "@cat $(TMPDIR)/missing.txt",
+            "@rm $(TMPDIR)/sorted_tsv1.txt $(TMPDIR)/sorted_tsv2.txt $(TMPDIR)/missing.txt $(TMPDIR)/report_profile_robot.txt",
+        ],
+        (false, false) => {
+            &["echo \"You are not using a custom profile, so you are getting the joy of the latest ROBOT report!\""]
+        }
+    };
+    if !missing.is_empty() {
+        b.rule("check_for_robot_updates", "", "", missing, &[]);
+    }
 
     let (list, query) = if since_1_7 {
         (
