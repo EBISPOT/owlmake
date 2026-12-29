@@ -1,0 +1,217 @@
+@prefix : <http://example.org/o#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix example: <http://example.org/> .
+@base <http://example.org/o> .
+
+<http://example.org/o> rdf:type owl:Ontology .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/r
+example:r rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/s
+example:s rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/t
+example:t rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/u
+example:u rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/v
+example:v rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/w
+example:w rdf:type owl:AnnotationProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/A1
+example:A1 rdf:type owl:Class ;
+           rdfs:subClassOf example:B ,
+                           example:C .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource _:genid1 ;
+                         owl:annotatedProperty example:s ;
+                         owl:annotatedTarget "a" ;
+                         example:r "n"
+                       ] ;
+   owl:annotatedProperty example:r ;
+   owl:annotatedTarget "n" ;
+   example:t "d"
+ ] .
+
+_:genid1 rdf:type owl:Axiom ;
+          owl:annotatedSource example:A1 ;
+          owl:annotatedProperty rdfs:subClassOf ;
+          owl:annotatedTarget example:B ;
+          example:s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid4 ;
+   owl:annotatedProperty example:u ;
+   owl:annotatedTarget "b" ;
+   example:r "n"
+ ] .
+
+_:genid4 rdf:type owl:Axiom ;
+          owl:annotatedSource example:A1 ;
+          owl:annotatedProperty rdfs:subClassOf ;
+          owl:annotatedTarget example:C ;
+          example:u "b" .
+
+
+###  http://example.org/A2
+example:A2 rdf:type owl:Class ;
+           rdfs:subClassOf example:B ,
+                           example:C .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid10 ;
+   owl:annotatedProperty example:u ;
+   owl:annotatedTarget "b" ;
+   example:r "n"
+ ] .
+
+_:genid10 rdf:type owl:Axiom ;
+           owl:annotatedSource example:A2 ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget example:C ;
+           example:u "b" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource [ rdf:type owl:Annotation ;
+                                               owl:annotatedSource _:genid6 ;
+                                               owl:annotatedProperty example:s ;
+                                               owl:annotatedTarget "a" ;
+                                               example:r "n"
+                                             ] ;
+                         owl:annotatedProperty example:r ;
+                         owl:annotatedTarget "n" ;
+                         example:t "d"
+                       ] ;
+   owl:annotatedProperty example:t ;
+   owl:annotatedTarget "d" ;
+   example:v "e"
+ ] .
+
+_:genid6 rdf:type owl:Axiom ;
+          owl:annotatedSource example:A2 ;
+          owl:annotatedProperty rdfs:subClassOf ;
+          owl:annotatedTarget example:B ;
+          example:s "a" .
+
+
+###  http://example.org/A3
+example:A3 rdf:type owl:Class ;
+           rdfs:subClassOf example:B ,
+                           example:C ,
+                           example:D .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid12 ;
+   owl:annotatedProperty example:s ;
+   owl:annotatedTarget "a" ;
+   example:r "n"
+ ] .
+
+_:genid12 rdf:type owl:Axiom ;
+           owl:annotatedSource example:A3 ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget example:B ;
+           example:s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid14 ;
+   owl:annotatedProperty example:u ;
+   owl:annotatedTarget "b" ;
+   example:r "n"
+ ] .
+
+_:genid14 rdf:type owl:Axiom ;
+           owl:annotatedSource example:A3 ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget example:C ;
+           example:u "b" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource _:genid16 ;
+                         owl:annotatedProperty example:w ;
+                         owl:annotatedTarget "c" ;
+                         example:r "n"
+                       ] ;
+   owl:annotatedProperty example:r ;
+   owl:annotatedTarget "n" ;
+   example:t "d"
+ ] .
+
+_:genid16 rdf:type owl:Axiom ;
+           owl:annotatedSource example:A3 ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget example:D ;
+           example:w "c" .
+
+
+###  http://example.org/A4
+example:A4 rdf:type owl:Class ;
+           rdfs:subClassOf example:B ,
+                           example:C .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource _:genid19 ;
+                         owl:annotatedProperty example:s ;
+                         owl:annotatedTarget "a" ;
+                         example:r "n"
+                       ] ;
+   owl:annotatedProperty example:r ;
+   owl:annotatedTarget "n" ;
+   example:t "d"
+ ] .
+
+_:genid19 rdf:type owl:Axiom ;
+           owl:annotatedSource example:A4 ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget example:B ;
+           example:s "a" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource example:A4 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget example:C ;
+   example:s "a"
+ ] .
+
+
+###  http://example.org/B
+example:B rdf:type owl:Class .
+
+
+###  http://example.org/C
+example:C rdf:type owl:Class .
+
+
+###  http://example.org/D
+example:D rdf:type owl:Class .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi
