@@ -1156,11 +1156,8 @@ fn sniff(bytes: &[u8]) -> Option<Format> {
         return Some(Format::Turtle);
     }
     if trimmed.starts_with("<?xml") || trimmed.starts_with("<rdf:") || trimmed.starts_with('<') {
-        // Could be RDF/XML or OWL/XML; distinguish by the root element.
-        if trimmed.contains("<Ontology") && !trimmed.contains("rdf:RDF") {
-            return Some(Format::OwlXml);
-        }
-        return Some(Format::RdfXml);
+        // An RDF/XML document may call `owl:Ontology` plain `Ontology` too, inside its root.
+        return Some(if root_element(trimmed) == Some("Ontology") { Format::OwlXml } else { Format::RdfXml });
     }
     if trimmed.starts_with("Prefix(") || trimmed.starts_with("Ontology(") {
         return Some(Format::Functional);
@@ -1184,6 +1181,20 @@ fn sniff(bytes: &[u8]) -> Option<Format> {
         return Some(Format::Turtle);
     }
     None
+}
+
+/// The name of the first element of the XML document `text` starts, past its declaration,
+/// comments and document type.
+fn root_element(text: &str) -> Option<&str> {
+    let mut rest = text;
+    loop {
+        rest = &rest[rest.find('<')? + 1..];
+        if let Some(comment) = rest.strip_prefix("!--") {
+            rest = &comment[comment.find("-->")?..];
+        } else if !rest.starts_with(['!', '?']) {
+            return rest.split(|c: char| c.is_whitespace() || c == '>' || c == '/').next();
+        }
+    }
 }
 
 /// `text` from its first line that is neither blank nor a `#` comment, the

@@ -4775,6 +4775,20 @@ fn rdfxml_is_written_with_the_prefixes_of_its_source() {
     assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
 }
 
+/// RDF/XML may call `owl:Ontology` plain `Ontology` and `rdf:RDF` by another prefix, and is
+/// not OWL/XML for that. Each of these is written back as it is, as ROBOT 1.9.11 does.
+#[test]
+fn rdfxml_that_names_rdf_by_another_prefix_is_read_as_rdfxml() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/source-prefixes");
+    for source in ["own-names-no-iri.out.owl", "own-names.out.owl"] {
+        let out = tmp(&format!("read-back.{source}"));
+        let run = bin().args(["convert", "-i"]).arg(fixture.join(source)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{source}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), std::fs::read_to_string(fixture.join(source)).unwrap());
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// What an ontology says of `owl:Thing` is in the graph a query reads, whether the
 /// document declares the class or not, and so is in what an update writes. The rows and
 /// the lines are ROBOT's.
