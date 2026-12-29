@@ -97,6 +97,30 @@ pub trait QueryableDataset<'a>: Sized + 'a {
         Ok(a == b)
     }
 
+    /// Whether two terms are one to `sameTerm`: the letter case of a language tag does
+    /// not tell a literal from another.
+    fn is_same_term(
+        &self,
+        a: &Self::InternalTerm,
+        b: &Self::InternalTerm,
+    ) -> Result<bool, Self::Error> {
+        Ok(a == b
+            || self
+                .externalize_expression_term(a.clone())?
+                .is_same_term(&self.externalize_expression_term(b.clone())?))
+    }
+
+    /// The one term that stands for every spelling of `term` where solutions are joined:
+    /// the literal whose language tag is in lower case, for a literal that has one.
+    /// `None` for any other term, which joins itself alone.
+    fn term_joined_by(
+        &self,
+        term: &Self::InternalTerm,
+    ) -> Result<Option<Self::InternalTerm>, Self::Error> {
+        let _ = term;
+        Ok(None)
+    }
+
     // Optional methods that can be overridden for better performances
 
     /// Builds an [`ExpressionTerm`] from an internal term
@@ -367,6 +391,25 @@ impl PartialEq for ExpressionTerm {
 }
 
 impl Eq for ExpressionTerm {}
+
+impl ExpressionTerm {
+    /// Whether two terms are equal, the letter case of a language tag aside.
+    pub fn is_same_term(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::LangStringLiteral {
+                    value: lv,
+                    language: ll,
+                },
+                Self::LangStringLiteral {
+                    value: rv,
+                    language: rl,
+                },
+            ) => lv == rv && ll.eq_ignore_ascii_case(rl),
+            _ => self == other,
+        }
+    }
+}
 
 impl Hash for ExpressionTerm {
     #[inline]

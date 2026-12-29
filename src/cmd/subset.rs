@@ -7,14 +7,14 @@
 //!   of each expression, plus its ancestors with `--ancestors true`, plus the
 //!   named query class itself. Used by UBERON's `life-stages-minimal.owl` etc.
 //!
-//! Either way the complement is removed; with `--fill-gaps` the hierarchy is
-//! bridged across dropped classes (owlmake's `remove --preserve-structure true`),
-//! otherwise it is a plain signature filter (`--preserve-structure false`).
+//! Either way the result is a new ontology of those classes, their axioms and the
+//! properties those use; `--fill-gaps true` adds every class they refer to, directly
+//! or not.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use clap::Args as ClapArgs;
 use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
 
@@ -52,9 +52,9 @@ pub struct Args {
     /// File(s) of seed terms (repeatable).
     #[arg(short = 'T', long = "term-file")]
     pub term_file: Vec<PathBuf>,
-    /// Bridge the hierarchy across dropped classes (`<bool>`). Defaults to true in
-    /// inSubset mode, false in query mode.
-    #[arg(long = "fill-gaps", num_args = 1, default_missing_value = "true")]
+    /// Add the classes the subset refers to, directly or not (`<bool>`, false by
+    /// default).
+    #[arg(short = 'f', long = "fill-gaps", num_args = 1, default_missing_value = "true")]
     pub fill_gaps: Option<bool>,
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
@@ -69,7 +69,6 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
     let query_mode = !args.query.is_empty() || !args.term.is_empty() || !args.term_file.is_empty();
-    let mut filled_gaps = false;
     let mut model = if query_mode {
         query_subset(model, args)?
     } else {
@@ -77,9 +76,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             .subset
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("subset requires --subset NAME (or --query/--term)"))?;
-        let fg = args.fill_gaps.unwrap_or(true);
-        filled_gaps = fg;
-        subset(model, name, fg)?
+        subset(model, name, args.fill_gaps.unwrap_or(false))?
     };
     // `odk:subset` builds a NEW ontology, so it carries none of the input's
     // ontology header — no ontology IRI, no version IRI, no ontology annotations.
@@ -110,212 +107,11 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         model.ont.remove(&ac);
     }
 
-    // The gap-filling closure already decides exactly which declarations belong
-    // (one per included class and property, used or not), so the prune below
-    // must not second-guess it.
-    if !filled_gaps {
-        // The subset is built from CLASSES and the properties its axioms use — no
-        // individuals. `merged-partonomy` declares 49 ORCID contributors as named
-        // individuals, and carrying them (plus the assertions about them) also kept
-        // `terms:description`/`terms:source` alive as orphaned declarations, which
-        // is how it surfaced.
-        {
-            use horned_owl::model::MutableOntology;
-            let inds: HashSet<String> = model
-                .ont
-                .iter()
-                .filter_map(|ac| match &ac.component {
-                    Component::DeclareNamedIndividual(d) => Some(d.0 .0.as_ref().to_string()),
-                    _ => None,
-                })
-                .collect();
-            if !inds.is_empty() {
-                let doomed: Vec<_> = model
-                    .ont
-                    .iter()
-                    .filter(|ac| match &ac.component {
-                        Component::DeclareNamedIndividual(d) => {
-                            inds.contains(d.0 .0.as_ref())
-                        }
-                        Component::AnnotationAssertion(aa) => match &aa.subject {
-                            AnnotationSubject::IRI(sub) => inds.contains(sub.as_ref()),
-                            _ => false,
-                        },
-                        _ => false,
-                    })
-                    .cloned()
-                    .collect();
-                for ac in doomed {
-                    model.ont.remove(&ac);
-                }
-            }
-        }
-        // A property is kept only when the retained CONTENT uses it. Everything
-        // about an unused property goes: its declaration, its hierarchy and
-        // characteristics, its domains and ranges, its annotations. `uberon.owl`
-        // carries 268 object properties; the life-stages subset's class axioms use
-        // SIX, and the reference keeps exactly those six — with their whole frames,
-        // labels and examples included.
-        {
-            use horned_owl::model::MutableOntology;
-            let props = crate::cmd::extract::property_signature(&model);
-            // Properties named by axioms that are not themselves ABOUT a property.
-            let mut used: HashSet<String> = HashSet::new();
-            for ac in model.ont.iter() {
-                let about_prop = match &ac.component {
-                    Component::AnnotationAssertion(aa) => match &aa.subject {
-                        AnnotationSubject::IRI(sub) => props.contains(sub.as_ref()),
-                        _ => false,
-                    },
-                    Component::DeclareObjectProperty(_)
-                    | Component::DeclareDataProperty(_)
-                    | Component::DeclareAnnotationProperty(_)
-                    | Component::SubObjectPropertyOf(_)
-                    | Component::SubDataPropertyOf(_)
-                    | Component::SubAnnotationPropertyOf(_)
-                    | Component::InverseObjectProperties(_)
-                    | Component::TransitiveObjectProperty(_)
-                    | Component::ReflexiveObjectProperty(_)
-                    | Component::IrreflexiveObjectProperty(_)
-                    | Component::SymmetricObjectProperty(_)
-                    | Component::AsymmetricObjectProperty(_)
-                    | Component::FunctionalObjectProperty(_)
-                    | Component::InverseFunctionalObjectProperty(_)
-                    | Component::ObjectPropertyDomain(_)
-                    | Component::ObjectPropertyRange(_)
-                    | Component::DataPropertyDomain(_)
-                    | Component::DataPropertyRange(_)
-                    | Component::AnnotationPropertyDomain(_)
-                    | Component::AnnotationPropertyRange(_) => true,
-                    _ => false,
-                };
-                if about_prop {
-                    continue;
-                }
-                if let Component::AnnotationAssertion(aa) = &ac.component {
-                    used.insert(aa.ann.ap.0.as_ref().to_string());
-                } else {
-                    used.extend(crate::sig::signature(&ac.component));
-                }
-                for a in &ac.ann {
-                    used.insert(a.ap.0.as_ref().to_string());
-                }
-            }
-            // The SUBJECT property of a property axiom decides that axiom's fate.
-            let subject_prop = |c: &Component<horned_owl::model::RcStr>| -> Option<String> {
-                use horned_owl::model::ObjectPropertyExpression as OPE;
-                let ope = |o: &OPE<horned_owl::model::RcStr>| match o {
-                    OPE::ObjectProperty(p) => Some(p.0.as_ref().to_string()),
-                    OPE::InverseObjectProperty(p) => Some(p.0.as_ref().to_string()),
-                };
-                match c {
-                    Component::DeclareObjectProperty(d) => Some(d.0 .0.as_ref().to_string()),
-                    Component::DeclareDataProperty(d) => Some(d.0 .0.as_ref().to_string()),
-                    Component::DeclareAnnotationProperty(d) => Some(d.0 .0.as_ref().to_string()),
-                    Component::TransitiveObjectProperty(a) => ope(&a.0),
-                    Component::ReflexiveObjectProperty(a) => ope(&a.0),
-                    Component::IrreflexiveObjectProperty(a) => ope(&a.0),
-                    Component::SymmetricObjectProperty(a) => ope(&a.0),
-                    Component::AsymmetricObjectProperty(a) => ope(&a.0),
-                    Component::FunctionalObjectProperty(a) => ope(&a.0),
-                    Component::InverseFunctionalObjectProperty(a) => ope(&a.0),
-                    Component::ObjectPropertyDomain(a) => ope(&a.ope),
-                    Component::ObjectPropertyRange(a) => ope(&a.ope),
-                    Component::InverseObjectProperties(a) => ope(&a.0),
-                    Component::SubObjectPropertyOf(a) => match &a.sub {
-                        horned_owl::model::SubObjectPropertyExpression::ObjectPropertyExpression(o) => ope(o),
-                        horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(v) => {
-                            v.first().and_then(ope)
-                        }
-                    },
-                    Component::SubAnnotationPropertyOf(a) => Some(a.sub.0.as_ref().to_string()),
-                    Component::AnnotationPropertyDomain(a) => Some(a.ap.0.as_ref().to_string()),
-                    Component::AnnotationPropertyRange(a) => Some(a.ap.0.as_ref().to_string()),
-                    Component::AnnotationAssertion(aa) => match &aa.subject {
-                        AnnotationSubject::IRI(sub) if props.contains(sub.as_ref()) => {
-                            Some(sub.as_ref().to_string())
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                }
-            };
-            let doomed: Vec<_> = model
-                .ont
-                .iter()
-                .filter(|ac| {
-                    subject_prop(&ac.component)
-                        .is_some_and(|p| props.contains(&p) && !used.contains(&p))
-                })
-                .cloned()
-                .collect();
-            for ac in doomed {
-                model.ont.remove(&ac);
-            }
-        }
-        // A property keeps its own frame only when the retained CONTENT uses it.
-        // One level, not a fixpoint: `IAO_0000112` is used on retained classes so
-        // its whole frame comes along; `oboInOwl:shorthand` is used only INSIDE
-        // that frame, so it is declared bare; `UBPROP_0000100` is used nowhere and
-        // disappears entirely (the prune below takes it once its frame is gone).
-        {
-            use horned_owl::model::MutableOntology;
-            let props = crate::cmd::extract::property_signature(&model);
-            let is_about_prop = |ac: &horned_owl::model::AnnotatedComponent<
-                horned_owl::model::RcStr,
-            >| match &ac.component {
-                Component::AnnotationAssertion(aa) => match &aa.subject {
-                    AnnotationSubject::IRI(s) => props.contains(s.as_ref()),
-                    _ => false,
-                },
-                _ => false,
-            };
-            let mut used_by_content: HashSet<String> = HashSet::new();
-            for ac in model.ont.iter() {
-                if is_about_prop(ac) || matches!(&ac.component, Component::DeclareAnnotationProperty(_) | Component::DeclareObjectProperty(_) | Component::DeclareDataProperty(_)) {
-                    continue;
-                }
-                if let Component::AnnotationAssertion(aa) = &ac.component {
-                    used_by_content.insert(aa.ann.ap.0.to_string());
-                } else {
-                    used_by_content.extend(crate::sig::signature(&ac.component));
-                }
-                for a in &ac.ann {
-                    used_by_content.insert(a.ap.0.to_string());
-                }
-            }
-            let doomed: Vec<_> = model
-                .ont
-                .iter()
-                .filter(|ac| {
-                    is_about_prop(ac)
-                        && match &ac.component {
-                            Component::AnnotationAssertion(aa) => match &aa.subject {
-                                AnnotationSubject::IRI(s) => {
-                                    !used_by_content.contains(s.as_ref())
-                                }
-                                _ => false,
-                            },
-                            _ => false,
-                        }
-                })
-                .cloned()
-                .collect();
-            for ac in doomed {
-                model.ont.remove(&ac);
-            }
-        }
-        prune_dangling_declarations(&mut model);
-        // The other paths reach the result by removing the complement, which
-        // leaves the INPUT document's state attached. The op builds a new
-        // ontology, so it takes neither the input's namespace declarations nor
-        // the order its document happened to write reification blocks in.
-        model.new_document_format();
-        // Nor does it inherit the source's import-closure evidence: that is what
-        // decides which signature entities get a bare declaration stub, and the
-        // subset's signature is its own.
-        model.imports_closure = None;
-    }
+    // Nor has it the namespace declarations of the input's document, the order that
+    // wrote its reification blocks in, or the import closure that says which entities of
+    // the signature are declared there.
+    model.new_document_format();
+    model.imports_closure = None;
 
     // The slice is a new ontology built out of whatever the closure offered, so
     // the terms it kept are its own content and it imports nothing.
@@ -333,10 +129,11 @@ fn query_subset(model: Model, args: &Args) -> Result<Model> {
     let mut seed: HashSet<String> = HashSet::new();
 
     for q in &args.query {
-        // A bare named class (no Manchester operators) is itself a member — the
-        // reasoner's Descendants/Equivalent sets never include the query class.
-        if !q.trim().contains(char::is_whitespace) {
-            seed.insert(select::expand_with_document_prefixes(&model, q));
+        let expression = crate::api::dl_expression(&model, q).map_err(|e| anyhow::anyhow!("subset --query `{q}`: {e}"))?;
+        // A query that is a class has it for a member: the reasoner's sets never hold
+        // the class that is asked about.
+        if let horned_owl::model::ClassExpression::Class(class) = &expression {
+            seed.insert(class.0.as_ref().to_string());
         }
         for kind in ["descendants", "equivalent"] {
             seed.extend(
@@ -358,10 +155,6 @@ fn query_subset(model: Model, args: &Args) -> Result<Model> {
     }
     seed.remove(OWL_THING);
     seed.remove(OWL_NOTHING);
-    if seed.is_empty() {
-        bail!("subset --query matched no classes");
-    }
-
     Ok(fill_gaps_subset(&model, &seed, args.fill_gaps.unwrap_or(false)))
 }
 
@@ -397,102 +190,11 @@ fn local_name(iri: &str) -> &str {
     iri.rsplit(['#', '/']).next().unwrap_or(iri)
 }
 
-/// Extract the `subset_name` subset. Classes carrying `oboInOwl:inSubset` with a
-/// value naming the subset are kept; every other class is removed (bridging the
-/// hierarchy when `fill_gaps`).
+/// Extract the `subset_name` subset: the classes carrying `oboInOwl:inSubset` with a
+/// value naming the subset, and under `fill_gaps` every class those refer to.
 pub fn subset(model: Model, subset_name: &str, fill_gaps: bool) -> Result<Model> {
     let seed = inset_seed(&model, subset_name);
-
-    // Gap filling builds a NEW ontology from the closure of the seed — every
-    // class the seed refers to, directly or not, plus the axioms and properties
-    // that hold the result together (UBERON's `common-anatomy.owl`: 42 tagged
-    // classes close over 325). Without it the extraction is a plain removal of
-    // the complement, bridging the hierarchy so retained members keep their
-    // (now-direct) subsumptions.
     Ok(fill_gaps_subset(&model, &seed, fill_gaps))
-}
-
-/// Drop the declaration of any entity no OTHER retained component mentions.
-///
-/// A subset removes the classes outside its seed and every axiom that named them,
-/// which leaves behind the declarations of entities those axioms were the only
-/// users of. The reference prunes them; owlmake kept them, so
-/// `subsets/immune-minimal.owl` carried 67 `NamedIndividual` declarations against
-/// the reference's 0 and 264 `AnnotationProperty` against its 52 — and those 52
-/// are EXACTLY the properties its surviving annotations use, with none left over.
-///
-/// "Mentions" excludes the entity's own declaration, and deliberately also its own
-/// annotation assertions: an unused property with a label would otherwise keep
-/// itself alive through that label, and the reference drops both together.
-fn prune_dangling_declarations(model: &mut crate::model::Model) {
-    use horned_owl::model::MutableOntology;
-
-    let declared_iri = |c: &Component<horned_owl::model::RcStr>| -> Option<String> {
-        Some(match c {
-            Component::DeclareClass(d) => d.0 .0.to_string(),
-            Component::DeclareObjectProperty(d) => d.0 .0.to_string(),
-            Component::DeclareAnnotationProperty(d) => d.0 .0.to_string(),
-            Component::DeclareDataProperty(d) => d.0 .0.to_string(),
-            Component::DeclareNamedIndividual(d) => d.0 .0.to_string(),
-            Component::DeclareDatatype(d) => d.0 .0.to_string(),
-            _ => return None,
-        })
-    };
-
-    let mut used: HashSet<String> = HashSet::new();
-    for ac in model.ont.iter() {
-        if declared_iri(&ac.component).is_some() {
-            continue;
-        }
-        // An annotation assertion is ABOUT its subject, so the subject does not
-        // count as a use — but the PROPERTY does, which is what keeps the 52.
-        if let Component::AnnotationAssertion(aa) = &ac.component {
-            used.insert(aa.ann.ap.0.to_string());
-            // The VALUE does not count either. An annotation pointing at an
-            // entity is not a use of it: `IAO_0000700` naming a term editor, or a
-            // `seeAlso` naming an individual, must not keep that entity's
-            // declaration alive once the axioms that used it logically are gone.
-            for a in &ac.ann {
-                used.insert(a.ap.0.to_string());
-            }
-            continue;
-        }
-        used.extend(crate::sig::signature(&ac.component));
-        for a in &ac.ann {
-            used.insert(a.ap.0.to_string());
-        }
-    }
-
-    // Removing the declaration alone is not enough: an axiom that is merely ABOUT
-    // the dead entity keeps it in the signature, and the RDF writer re-declares
-    // anything the signature holds. `SubAnnotationPropertyOf(chebi/1_STAR,
-    // oboInOwl:SubsetProperty)` — subsetdef scaffolding, one of 112 such — put the
-    // declaration straight back. So the entity's own axioms go with it, which is
-    // what leaves the reference's file with no mention of it at all.
-    let dead: HashSet<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| declared_iri(&ac.component))
-        .filter(|i| !used.contains(i))
-        .collect();
-    if dead.is_empty() {
-        return;
-    }
-    let about_dead = |c: &Component<horned_owl::model::RcStr>| -> bool {
-        match c {
-            Component::AnnotationAssertion(aa) => match &aa.subject {
-                AnnotationSubject::IRI(i) => dead.contains(i.as_ref()),
-                AnnotationSubject::AnonymousIndividual(_) => false,
-            },
-            Component::SubAnnotationPropertyOf(sp) => dead.contains(sp.sub.0.as_ref()),
-            _ => declared_iri(c).is_some_and(|i| dead.contains(&i)),
-        }
-    };
-    let doomed: Vec<_> =
-        model.ont.iter().filter(|ac| about_dead(&ac.component)).cloned().collect();
-    for ac in doomed {
-        model.ont.remove(&ac);
-    }
 }
 
 /// The gap-filling subset closure: expand the seed to every class it refers to,

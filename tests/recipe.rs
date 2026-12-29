@@ -710,6 +710,40 @@ fn a_recipe_measures_what_a_merge_left_of_an_import() {
     assert_eq!(compared(dir.join("measured.csv")), expected);
 }
 
+/// The unnamed individuals of an ontology keep their numbers through a command a build runs
+/// in a process of its own, and what a later command reads is numbered on from them. So do
+/// those of an import, which such a command reads again. As ROBOT 1.9.10 numbers them with
+/// UBERON's plugin (`scripts/gen_uberon_plugin_fixture.sh`).
+#[test]
+fn unnamed_individuals_keep_their_numbers_through_a_recipe() {
+    let dir = workdir("unnamed-through-a-recipe");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["unnamed.ofn", "unnamed-leaf.owl", "unnamed-more.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let makefile = "\
+APART = --collapse-import-closure false
+SUBSET = robot merge -i $< $(APART) uberon:create-species-subset --taxon NCBITaxon:9606 --reasoner ELK \\
+\t--root http://example.org/Root merge --input unnamed-more.ofn
+unnamed.out.ofn: unnamed.ofn
+\t$(SUBSET) $(APART) convert -o $@
+unnamed.merged.out.ofn: unnamed.ofn
+\t$(SUBSET) uberon:merge-equivalent-sets -s CL=9 merge --input unnamed-more.ofn convert -o $@
+unnamed.opened.out.ofn: unnamed.ofn
+\trobot uberon:merge-equivalent-sets -i $< -s CL=9 uberon:create-species-subset --taxon NCBITaxon:9606 \\
+\t--reasoner ELK --root http://example.org/Root merge --input unnamed-more.ofn convert -o $@
+";
+    let names = ["unnamed", "unnamed.merged", "unnamed.opened"];
+    let goals = names.map(|name| format!("{name}.out.ofn"));
+    let (built, said) = make_from_makefile(&dir, makefile, &goals.each_ref().map(String::as_str));
+    assert!(built, "{said}");
+    for name in names {
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.ofn"))).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{name}.out.ofn"))).unwrap(), expected, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// make's options for how it reports and when it starts a job change nothing of a build,
 /// and a line that has one builds what it builds without it. What a recipe starts is told
 /// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which
@@ -954,10 +988,11 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     }
     std::fs::copy(fixtures.join("input-order-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
     let iri = "http://example.org/input-order/a.owl";
+    let by_catalog = "robot --catalog catalog-v001.xml";
     let commands = [
-        ("merge", format!("robot merge -I {iri} -i input-order-b.ofn -o $@")),
-        ("unmerge", format!("robot unmerge -I {iri} --input=input-order-b.ofn -o $@")),
-        ("chain", format!("robot merge -I {iri} merge -i input-order-b.ofn -o $@")),
+        ("merge", format!("{by_catalog} merge -I {iri} -i input-order-b.ofn -o $@")),
+        ("unmerge", format!("{by_catalog} unmerge -I {iri} --input=input-order-b.ofn -o $@")),
+        ("chain", format!("{by_catalog} merge -I {iri} merge -i input-order-b.ofn -o $@")),
     ];
     let before = "robot convert -i input-order-b.ofn -o before.ofn";
     let mut makefile = String::from("all:");
@@ -2048,11 +2083,12 @@ fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
     std::fs::copy(fixtures.join("merge-mentions-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
     let iri = |name: &str| format!("http://example.org/merge-mentions/{name}.owl");
     let file = "merge-mentions-b.owl";
+    let by_catalog = "robot --catalog catalog-v001.xml";
     let commands = [
-        ("iri", format!("robot merge -I {} -o $@", iri("b"))),
-        ("iri-twice", format!("robot merge -I {0} -I {0} -o $@", iri("b"))),
+        ("iri", format!("{by_catalog} merge -I {} -o $@", iri("b"))),
+        ("iri-twice", format!("{by_catalog} merge -I {0} -I {0} -o $@", iri("b"))),
         ("file-twice", format!("robot merge -i {file} -i {file} -o $@")),
-        ("imported", format!("robot merge -I {} -i {file} -o $@", iri("a"))),
+        ("imported", format!("{by_catalog} merge -I {} -i {file} -o $@", iri("a"))),
         ("after-remove", format!("robot merge -i {file} remove --term http://example.org/B merge -i {file} -o $@")),
         ("after-template", format!("robot template --template merge-mentions.tsv merge -i {file} -o $@")),
     ];
@@ -5755,6 +5791,53 @@ fn a_planned_json_conversion_writes_a_graph_for_each_ontology_of_the_closure() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A recipe has a `query` leave the ontology in a folder, and a later one query it
+/// there; a query beside an `--update` or `--create-tdb true` is not run. And a `query`
+/// writes no ontology to its `-o`, so a recipe that moves that file on fails at the `mv`.
+/// What is made is what make and ROBOT 1.9.11 make, the plan alone left in the tree.
+#[test]
+fn a_recipe_queries_an_ontology_an_earlier_one_left_in_a_folder() {
+    let makefile = "\
+all: out.tsv kept.tsv upd.ofn
+db: in.ttl
+\trobot query -i $< --create-tdb true --tdb-directory $@ --query q.rq never.tsv
+out.tsv: db
+\trobot query --tdb-directory $< --keep-tdb-mappings true --query q.rq $@
+kept.tsv: in.ttl
+\trobot query -i $< --tdb-directory db2 --query q.rq $@.tmp && mv $@.tmp $@
+upd.ofn: in.ttl
+\trobot query -i $< --update u.ru --query q.rq never.tsv -o $@
+moved.ofn: in.ttl
+\trobot query -i $< --query q.rq q.tsv -o moved.tmp.ofn && mv moved.tmp.ofn $@
+moved-later.ofn: in.ttl
+\trobot query -i $< --query q.rq q.tsv -o later.tmp.ofn
+\tmv later.tmp.ofn $@
+";
+    for alone in [false, true] {
+        let dir = workdir(&format!("query-folder-{alone}"));
+        let ontology = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://x.org/o> a owl:Ontology .\n\
+                        <http://x.org/A> a owl:Class .\n";
+        std::fs::write(dir.join("in.ttl"), ontology).unwrap();
+        std::fs::write(dir.join("q.rq"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }").unwrap();
+        let update = "INSERT DATA { <http://x.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"new\" }";
+        std::fs::write(dir.join("u.ru"), update).unwrap();
+        let (built, said) = make_from(&dir, makefile, alone, &["all"]);
+        assert!(built, "{said}");
+        // The one is written to a file whose extension is no format, which gives CSV.
+        for (table, rows) in [("out.tsv", "?s\n<http://x.org/A>\n"), ("kept.tsv", "s\r\nhttp://x.org/A\r\n")] {
+            assert_eq!(std::fs::read_to_string(dir.join(table)).unwrap(), rows, "{table}");
+        }
+        assert!(std::fs::read_to_string(dir.join("upd.ofn")).unwrap().contains("\"new\""));
+        assert!(dir.join("db").is_dir() && !dir.join("db2").exists() && !dir.join("never.tsv").exists());
+        for target in ["moved.ofn", "moved-later.ofn"] {
+            let (built, said) = make_from(&dir, makefile, alone, &[target]);
+            assert!(!built && said.contains("mv ") && said.contains("tmp.ofn"), "{target}: {said}");
+            assert!(!dir.join(target).exists(), "{target} was made");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A planned `query --use-graphs` reads its input's imports as every step of a
 /// build does: through the catalog the plan names, else the IRI itself. A
 /// document in the repository that merely shares an import's name is a path
@@ -6338,6 +6421,60 @@ fn serve_coded() -> (u16, Vec<u8>, std::sync::Arc<std::sync::Mutex<Vec<String>>>
         }
     });
     (port, gz, asked)
+}
+
+/// An IRI a command opens is found by the catalog its line names. A line that names none
+/// fetches it, in a build as by hand, though the repository's other lines name a catalog
+/// that has a file for it. As ROBOT 1.9.7, 1.9.10 and 1.9.11 read them.
+#[test]
+fn an_iri_opened_by_no_catalog_is_fetched() {
+    let (port, _, _) = serve_coded();
+    let dir = workdir("iri_without_a_catalog");
+    let url = format!("http://127.0.0.1:{port}/plain/up.owl");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    let ontology = |iri: &str, class: &str| {
+        format!("Ontology(<http://example.org/{iri}>\nDeclaration(Class(<http://example.org/{class}>))\n)\n")
+    };
+    write("found.ofn", ontology("found", "InTheCatalog"));
+    write("other.ofn", ontology("other", "InTheOther"));
+    write(
+        "catalog-v001.xml",
+        format!(
+            "<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+             <uri name=\"{url}\" uri=\"found.ofn\"/>\n</catalog>\n"
+        ),
+    );
+    let lines = [
+        ("opened", format!("robot convert -I {url}"), false),
+        ("merged", format!("robot merge -i other.ofn -I {url}"), false),
+        ("in-a-chain", format!("robot relax -i other.ofn merge -I {url}"), false),
+        ("ahead", format!("robot --catalog catalog-v001.xml convert -I {url}"), true),
+        ("its-own", format!("robot convert --catalog catalog-v001.xml -I {url}"), true),
+    ];
+    let mut makefile = String::from("ROBOT = robot --catalog catalog-v001.xml\n");
+    makefile += &format!("all: variable.ofn {}\n", lines.each_ref().map(|(name, ..)| format!("{name}.ofn")).join(" "));
+    makefile += &format!("variable.ofn:\n\t$(ROBOT) convert -I {url} -o $@\n");
+    for (name, line, _) in &lines {
+        makefile += &format!("{name}.ofn:\n\t{line} -o $@\n");
+    }
+    write("Makefile", makefile);
+    let found = |file: String| std::fs::read_to_string(dir.join(file)).unwrap().contains("InTheCatalog");
+    for (name, line, by_catalog) in &lines {
+        run(&format!("{line} -o by-hand-{name}.ofn"), &dir);
+        assert_eq!(found(format!("by-hand-{name}.ofn")), *by_catalog, "by hand: {line}");
+    }
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["make", "--plan-only", "--regenerate"]);
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    om(&["make", "all"]);
+    assert!(found("variable.ofn".to_string()));
+    for (name, line, by_catalog) in &lines {
+        assert_eq!(found(format!("{name}.ofn")), *by_catalog, "in a build: {line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A fetch to a file keeps the bytes the server sent. A `.gz` served with

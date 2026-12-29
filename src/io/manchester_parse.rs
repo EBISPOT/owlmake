@@ -13,12 +13,14 @@
 //! ```text
 //! expr        := or
 //! or          := and ('or' and)*
-//! and         := unary ('and' unary)*
+//! and         := unary (('and' | 'that') unary)*
 //! unary       := 'not' unary | postfix
 //! postfix     := '(' or ')' | '{' IND (',' IND)* '}' | restriction | ENTITY
-//! restriction := ['inverse'] PROP 'some' unary | PROP 'only' unary
-//!              | PROP 'value' IND | PROP 'Self'
-//!              | PROP ('min'|'max'|'exactly') N [unary]
+//! property    := PROP | 'inverse' PROP | 'inverse' '(' PROP ')'
+//! restriction := property 'some' unary | property 'only' unary
+//!              | property 'value' IND | property ['some'] 'Self'
+//!              | property 'onlysome' unary | property 'onlysome' '[' or (',' or)* ']'
+//!              | property ('min'|'max'|'exactly') N [unary]
 //!              | DPROP 'some' range | DPROP 'only' range
 //!              | DPROP 'value' literal
 //!              | DPROP ('min'|'max'|'exactly') N [range]
@@ -26,7 +28,20 @@
 //! conj        := primary ('and' primary)*
 //! primary     := 'not' primary | '(' range ')' | '{' literal (',' literal)* '}'
 //!              | DATATYPE ['[' facet literal (',' facet literal)* ']']
+//! axiom       := or ('SubClassOf' | 'EquivalentTo' | 'DisjointWith') or
+//!              | property ('SubPropertyOf' | 'EquivalentTo' | 'DisjointWith' | 'InverseOf') property
+//!              | property ('o' property)+ 'SubPropertyOf' property
+//!              | property ('Domain' | 'Range') or
+//!              | DPROP ('SubPropertyOf' | 'EquivalentTo' | 'DisjointWith') DPROP
+//!              | DPROP 'Domain' or | DPROP 'Range' range
+//!              | IND 'Type' or
+//!              | ('Functional' | 'InverseFunctional' | 'Symmetric' | 'Asymmetric' | 'Transitive'
+//!                 | 'Reflexive' | 'Irreflexive') property
+//!              | 'Functional' DPROP
 //! ```
+//!
+//! Every keyword is read in any mix of capitals and small letters, and one that
+//! stands between the two sides of an axiom has a colon after it or not.
 //!
 //! A restriction's property is a data property when the lookup knows the name
 //! as one — asked first, so a name no lookup knows but a CURIE or IRI can be
@@ -43,8 +58,13 @@
 //! none of the template's resolve it.
 
 use horned_owl::model::{
-    Build, ClassExpression as CE, DataProperty, DataRange, Datatype, FacetRestriction, Individual, Literal,
-    ObjectPropertyExpression as OPE, RcStr,
+    AsymmetricObjectProperty, Build, ClassAssertion, ClassExpression as CE, Component, DataProperty, DataPropertyDomain,
+    DataPropertyRange, DataRange, Datatype, DisjointClasses, DisjointDataProperties, DisjointObjectProperties,
+    EquivalentClasses, EquivalentDataProperties, EquivalentObjectProperties, FacetRestriction, FunctionalDataProperty,
+    FunctionalObjectProperty, Individual, InverseFunctionalObjectProperty, InverseObjectProperties,
+    IrreflexiveObjectProperty, Literal, ObjectPropertyDomain, ObjectPropertyExpression as OPE, ObjectPropertyRange,
+    RcStr, ReflexiveObjectProperty, SubClassOf, SubDataPropertyOf, SubObjectPropertyExpression, SubObjectPropertyOf,
+    SymmetricObjectProperty, TransitiveObjectProperty,
 };
 use horned_owl::vocab::Facet;
 
@@ -107,6 +127,21 @@ pub fn parse_class_expression(
     Ok(ce)
 }
 
+/// Parse a Manchester axiom `s`: what one side says of the other, or the kind of
+/// property one is. An axiom begins with an expression of the kind its first name
+/// has, asked of the class names first, then of the object properties, the data
+/// properties and the individuals.
+pub fn parse_axiom(b: &Build<RcStr>, s: &str, names: &dyn Lookup) -> Result<Component<RcStr>, String> {
+    let toks = tokenize(s)?;
+    if toks.is_empty() {
+        return Err("empty axiom".to_string());
+    }
+    let mut p = Parser { toks, pos: 0, b, names };
+    let axiom = p.parse_axiom()?;
+    p.finish()?;
+    Ok(axiom)
+}
+
 /// The object property expressions a property cell names: a comma-separated
 /// list, each `[inverse] NAME`.
 pub fn parse_object_property_list(
@@ -118,16 +153,7 @@ pub fn parse_object_property_list(
     let mut p = Parser { toks, pos: 0, b, names };
     let mut out = Vec::new();
     loop {
-        let inverse = p.peek_kw().as_deref() == Some("inverse");
-        if inverse {
-            p.advance();
-        }
-        let tok = p.name_token("an object property name")?;
-        let iri = names
-            .object_property(&tok.text)
-            .ok_or_else(|| format!("could not resolve property '{}'", tok.text))?;
-        let op = b.object_property(iri);
-        out.push(if inverse { OPE::InverseObjectProperty(op) } else { OPE::ObjectProperty(op) });
+        out.push(p.parse_property()?);
         if p.peek().map(|t| t.kind) == Some(Kind::Comma) {
             p.advance();
             continue;
@@ -148,11 +174,7 @@ pub fn parse_data_property_list(
     let mut p = Parser { toks, pos: 0, b, names };
     let mut out = Vec::new();
     loop {
-        let tok = p.name_token("a data property name")?;
-        let iri = names
-            .data_property(&tok.text)
-            .ok_or_else(|| format!("could not resolve data property '{}'", tok.text))?;
-        out.push(b.data_property(iri));
+        out.push(p.parse_data_property()?);
         if p.peek().map(|t| t.kind) == Some(Kind::Comma) {
             p.advance();
             continue;
@@ -236,13 +258,14 @@ impl Parser<'_> {
     fn finish(&self) -> Result<(), String> {
         match self.peek() {
             None => Ok(()),
-            Some(t) => Err(format!("unexpected trailing token '{}' in class expression", t.text)),
+            Some(t) => Err(format!("unexpected trailing token '{}'", t.text)),
         }
     }
-    /// The next token, which must be able to name an entity.
+    /// The next token, which must be able to name an entity: a word, or a name in quotes
+    /// of either kind.
     fn name_token(&mut self, what: &str) -> Result<Token, String> {
         match self.advance() {
-            Some(t) if matches!(t.kind, Kind::Word | Kind::Quoted | Kind::Iri) => {
+            Some(t) if matches!(t.kind, Kind::Word | Kind::Quoted | Kind::Str | Kind::Iri) => {
                 if t.kind == Kind::Word && is_keyword(&t.text) {
                     return Err(format!("unexpected keyword '{}'", t.text));
                 }
@@ -271,7 +294,7 @@ impl Parser<'_> {
 
     fn parse_and(&mut self) -> Result<CE<RcStr>, String> {
         let mut parts = vec![self.parse_unary()?];
-        while self.peek_kw().as_deref() == Some("and") {
+        while matches!(self.peek_kw().as_deref(), Some("and" | "that")) {
             self.advance();
             parts.push(self.parse_unary()?);
         }
@@ -304,39 +327,206 @@ impl Parser<'_> {
         }
 
         // `inverse PROP <restriction>` or a bare property/class atom.
-        let inverse = self.peek_kw().as_deref() == Some("inverse");
-        if inverse {
-            self.advance();
-        }
-        let head = self.name_token("a class or property name")?;
-
-        let restriction = matches!(
-            self.peek_kw().as_deref(),
-            Some("some" | "only" | "value" | "self" | "min" | "max" | "exactly")
-        );
-        if !restriction {
-            if inverse {
+        if self.peek_kw().as_deref() == Some("inverse") {
+            let ope = self.parse_property()?;
+            if !self.restricts() {
                 return Err("'inverse' must be followed by a property restriction".to_string());
             }
+            return self.parse_object_restriction(ope);
+        }
+        let start = self.pos;
+        let head = self.name_token("a class or property name")?;
+        if !self.restricts() {
             let iri = self
                 .names
                 .class(&head.text, true)
                 .ok_or_else(|| format!("could not resolve entity '{}'", head.text))?;
             return Ok(CE::Class(self.b.class(iri)));
         }
-        if !inverse {
-            if let Some(dp) = self.names.data_property(&head.text) {
-                let dp = self.b.data_property(dp);
-                return self.parse_data_restriction(dp);
-            }
+        if let Some(dp) = self.names.data_property(&head.text) {
+            let dp = self.b.data_property(dp);
+            return self.parse_data_restriction(dp);
         }
+        self.pos = start;
+        let ope = self.parse_property()?;
+        self.parse_object_restriction(ope)
+    }
+
+    /// Whether the next token makes a restriction of the property before it.
+    fn restricts(&self) -> bool {
+        matches!(self.peek_kw().as_deref(), Some("some" | "only" | "onlysome" | "value" | "self" | "min" | "max" | "exactly"))
+    }
+
+    /// An object property, or the inverse of one, whose name may stand in brackets.
+    fn parse_property(&mut self) -> Result<OPE<RcStr>, String> {
+        let inverse = self.peek_kw().as_deref() == Some("inverse");
+        if inverse {
+            self.advance();
+        }
+        let bracketed = inverse && self.peek().map(|t| t.kind) == Some(Kind::Open);
+        if bracketed {
+            self.advance();
+        }
+        let tok = self.name_token("an object property name")?;
         let iri = self
             .names
-            .object_property(&head.text)
-            .ok_or_else(|| format!("could not resolve property '{}'", head.text))?;
+            .object_property(&tok.text)
+            .ok_or_else(|| format!("could not resolve property '{}'", tok.text))?;
+        if bracketed {
+            self.expect(Kind::Close, "')'")?;
+        }
         let op = self.b.object_property(iri);
-        let ope = if inverse { OPE::InverseObjectProperty(op) } else { OPE::ObjectProperty(op) };
-        self.parse_object_restriction(ope)
+        Ok(if inverse { OPE::InverseObjectProperty(op) } else { OPE::ObjectProperty(op) })
+    }
+
+    fn parse_data_property(&mut self) -> Result<DataProperty<RcStr>, String> {
+        let tok = self.name_token("a data property name")?;
+        let iri = self
+            .names
+            .data_property(&tok.text)
+            .ok_or_else(|| format!("could not resolve data property '{}'", tok.text))?;
+        Ok(self.b.data_property(iri))
+    }
+
+    fn parse_axiom(&mut self) -> Result<Component<RcStr>, String> {
+        let first = self.peek().cloned().ok_or_else(|| "empty axiom".to_string())?;
+        if let Some(axiom) = self.parse_characteristic(&first)? {
+            return Ok(axiom);
+        }
+        let start = self.pos;
+        let inverse = self.peek_kw().as_deref() == Some("inverse");
+        let names = matches!(first.kind, Kind::Word | Kind::Quoted | Kind::Str | Kind::Iri);
+        // A property a restriction follows begins a class expression.
+        if inverse || (names && self.names.class(&first.text, false).is_none()) {
+            if inverse || self.names.object_property(&first.text).is_some() {
+                let property = self.parse_property()?;
+                if !self.restricts() {
+                    return self.parse_object_property_axiom(property);
+                }
+            } else if self.names.data_property(&first.text).is_some() {
+                let property = self.parse_data_property()?;
+                if !self.restricts() {
+                    return self.parse_data_property_axiom(property);
+                }
+            } else if self.names.individual(&first.text).is_some() {
+                let i = self.parse_individual()?;
+                self.expect_relation(&["Type"])?;
+                return Ok(Component::ClassAssertion(ClassAssertion { ce: self.parse_or()?, i }));
+            }
+        }
+        self.pos = start;
+        let sub = self.parse_or()?;
+        let relation = self.expect_relation(&["SubClassOf", "EquivalentTo", "DisjointWith"])?;
+        let sup = self.parse_or()?;
+        Ok(match relation {
+            "SubClassOf" => Component::SubClassOf(SubClassOf { sub, sup }),
+            // Neither side of these is the first: the operands stand in the order of
+            // the expressions, whichever way round the axiom is written.
+            relation => {
+                let mut both = vec![sub, sup];
+                both.sort_by(crate::io::owlfunc::cmp_ce);
+                if relation == "EquivalentTo" {
+                    Component::EquivalentClasses(EquivalentClasses(both))
+                } else {
+                    Component::DisjointClasses(DisjointClasses(both))
+                }
+            }
+        })
+    }
+
+    /// The word that says what one side of an axiom is to the other: one of
+    /// `relations`, with a colon after it or without.
+    fn expect_relation(&mut self, relations: &[&'static str]) -> Result<&'static str, String> {
+        let token = self.advance();
+        let word = token.as_ref().filter(|t| t.kind == Kind::Word).map(|t| t.text.strip_suffix(':').unwrap_or(&t.text));
+        let is = |relation: &&&'static str| word.is_some_and(|w| w.eq_ignore_ascii_case(relation));
+        match relations.iter().find(is) {
+            Some(relation) => Ok(relation),
+            None => {
+                let found = token.map_or("the end of the axiom".to_string(), |t| format!("'{}'", t.text));
+                Err(format!("expected {}:, found {found}", relations.join(":, ")))
+            }
+        }
+    }
+
+    /// `Transitive PROP` and its like: the kind of property one is.
+    fn parse_characteristic(&mut self, first: &Token) -> Result<Option<Component<RcStr>>, String> {
+        let kind = first.text.to_ascii_lowercase();
+        let characteristics =
+            ["functional", "inversefunctional", "symmetric", "asymmetric", "transitive", "reflexive", "irreflexive"];
+        if first.kind != Kind::Word || !characteristics.contains(&kind.as_str()) {
+            return Ok(None);
+        }
+        self.advance();
+        if kind == "functional" {
+            let named = self.peek().filter(|t| self.names.object_property(&t.text).is_none());
+            if named.is_some_and(|t| self.names.data_property(&t.text).is_some()) {
+                let property = self.parse_data_property()?;
+                return Ok(Some(Component::FunctionalDataProperty(FunctionalDataProperty(property))));
+            }
+        }
+        let property = self.parse_property()?;
+        Ok(Some(match kind.as_str() {
+            "functional" => Component::FunctionalObjectProperty(FunctionalObjectProperty(property)),
+            "inversefunctional" => Component::InverseFunctionalObjectProperty(InverseFunctionalObjectProperty(property)),
+            "symmetric" => Component::SymmetricObjectProperty(SymmetricObjectProperty(property)),
+            "asymmetric" => Component::AsymmetricObjectProperty(AsymmetricObjectProperty(property)),
+            "transitive" => Component::TransitiveObjectProperty(TransitiveObjectProperty(property)),
+            "reflexive" => Component::ReflexiveObjectProperty(ReflexiveObjectProperty(property)),
+            _ => Component::IrreflexiveObjectProperty(IrreflexiveObjectProperty(property)),
+        }))
+    }
+
+    /// The rest of an axiom that begins with the object property `ope`.
+    fn parse_object_property_axiom(&mut self, ope: OPE<RcStr>) -> Result<Component<RcStr>, String> {
+        let mut chain = vec![ope];
+        while self.peek_kw().as_deref() == Some("o") {
+            self.advance();
+            chain.push(self.parse_property()?);
+        }
+        if chain.len() > 1 {
+            self.expect_relation(&["SubPropertyOf"])?;
+            let sub = SubObjectPropertyExpression::ObjectPropertyChain(chain);
+            return Ok(Component::SubObjectPropertyOf(SubObjectPropertyOf { sub, sup: self.parse_property()? }));
+        }
+        let ope = chain.remove(0);
+        let relation =
+            self.expect_relation(&["SubPropertyOf", "EquivalentTo", "DisjointWith", "InverseOf", "Domain", "Range"])?;
+        Ok(match relation {
+            "Domain" => Component::ObjectPropertyDomain(ObjectPropertyDomain { ope, ce: self.parse_or()? }),
+            "Range" => Component::ObjectPropertyRange(ObjectPropertyRange { ope, ce: self.parse_or()? }),
+            _ => {
+                let other = self.parse_property()?;
+                match relation {
+                    "SubPropertyOf" => Component::SubObjectPropertyOf(SubObjectPropertyOf {
+                        sub: SubObjectPropertyExpression::ObjectPropertyExpression(ope),
+                        sup: other,
+                    }),
+                    "EquivalentTo" => {
+                        Component::EquivalentObjectProperties(EquivalentObjectProperties(vec![ope, other]))
+                    }
+                    "DisjointWith" => Component::DisjointObjectProperties(DisjointObjectProperties(vec![ope, other])),
+                    _ => Component::InverseObjectProperties(InverseObjectProperties(ope, other)),
+                }
+            }
+        })
+    }
+
+    /// The rest of an axiom that begins with the data property `dp`.
+    fn parse_data_property_axiom(&mut self, dp: DataProperty<RcStr>) -> Result<Component<RcStr>, String> {
+        let relation = self.expect_relation(&["SubPropertyOf", "EquivalentTo", "DisjointWith", "Domain", "Range"])?;
+        Ok(match relation {
+            "Domain" => Component::DataPropertyDomain(DataPropertyDomain { dp, ce: self.parse_or()? }),
+            "Range" => Component::DataPropertyRange(DataPropertyRange { dp, dr: self.parse_data_range()? }),
+            _ => {
+                let other = self.parse_data_property()?;
+                match relation {
+                    "SubPropertyOf" => Component::SubDataPropertyOf(SubDataPropertyOf { sub: dp, sup: other }),
+                    "EquivalentTo" => Component::EquivalentDataProperties(EquivalentDataProperties(vec![dp, other])),
+                    _ => Component::DisjointDataProperties(DisjointDataProperties(vec![dp, other])),
+                }
+            }
+        })
     }
 
     /// `{ a, b }`: the class of those individuals.
@@ -367,8 +557,13 @@ impl Parser<'_> {
     fn parse_object_restriction(&mut self, ope: OPE<RcStr>) -> Result<CE<RcStr>, String> {
         let kw = self.advance().map(|t| t.text.to_ascii_lowercase()).unwrap_or_default();
         Ok(match kw.as_str() {
+            "some" if self.peek_kw().as_deref() == Some("self") => {
+                self.advance();
+                CE::ObjectHasSelf(ope)
+            }
             "some" => CE::ObjectSomeValuesFrom { ope, bce: Box::new(self.parse_unary()?) },
             "only" => CE::ObjectAllValuesFrom { ope, bce: Box::new(self.parse_unary()?) },
+            "onlysome" => self.parse_only_some(ope)?,
             "value" => CE::ObjectHasValue { ope, i: self.parse_individual()? },
             "self" => CE::ObjectHasSelf(ope),
             k @ ("min" | "max" | "exactly") => {
@@ -387,6 +582,29 @@ impl Parser<'_> {
             }
             other => return Err(format!("unexpected '{other}' after a property")),
         })
+    }
+
+    /// `PROP onlysome [A, B]`: a relation to an A, one to a B, and none to what is neither.
+    fn parse_only_some(&mut self, ope: OPE<RcStr>) -> Result<CE<RcStr>, String> {
+        let mut fillers = Vec::new();
+        if self.peek().map(|t| t.kind) == Some(Kind::BracketOpen) {
+            self.advance();
+            loop {
+                fillers.push(self.parse_or()?);
+                if self.peek().map(|t| t.kind) != Some(Kind::Comma) {
+                    break;
+                }
+                self.advance();
+            }
+            self.expect(Kind::BracketClose, "']'")?;
+        } else {
+            fillers.push(self.parse_unary()?);
+        }
+        let some = |filler: &CE<RcStr>| CE::ObjectSomeValuesFrom { ope: ope.clone(), bce: Box::new(filler.clone()) };
+        let mut parts: Vec<_> = fillers.iter().map(some).collect();
+        let any = if fillers.len() == 1 { fillers.remove(0) } else { CE::ObjectUnionOf(fillers) };
+        parts.push(CE::ObjectAllValuesFrom { ope, bce: Box::new(any) });
+        Ok(CE::ObjectIntersectionOf(parts))
     }
 
     fn parse_data_restriction(&mut self, dp: DataProperty<RcStr>) -> Result<CE<RcStr>, String> {
@@ -425,14 +643,17 @@ impl Parser<'_> {
     }
 
     /// Whether the upcoming token can begin a filler (i.e. it is not a closing
-    /// bracket, a binary operator, a comma, or end-of-input). Used to decide if
-    /// a cardinality restriction has a qualifying filler.
+    /// bracket, a binary operator, a comma, what an axiom has between its sides,
+    /// or end-of-input). Used to decide if a cardinality restriction has a
+    /// qualifying filler.
     fn starts_filler(&self) -> bool {
         match self.peek() {
             None => false,
             Some(t) if matches!(t.kind, Kind::Close | Kind::BraceClose | Kind::BracketClose | Kind::Comma) => false,
             Some(t) if t.kind == Kind::Word => {
-                !matches!(t.text.to_ascii_lowercase().as_str(), "and" | "or")
+                let word = t.text.to_ascii_lowercase();
+                let word = word.strip_suffix(':').unwrap_or(&word);
+                !matches!(word, "and" | "that" | "or" | "subclassof" | "equivalentto" | "disjointwith")
             }
             _ => true,
         }
@@ -598,7 +819,7 @@ fn is_keyword(w: &str) -> bool {
     matches!(
         w.to_ascii_lowercase().as_str(),
         "and" | "or" | "not" | "some" | "only" | "value" | "self" | "min" | "max" | "exactly"
-            | "inverse"
+            | "inverse" | "onlysome"
     )
 }
 

@@ -1,0 +1,25 @@
+big_import.owl has no rule
+merged.owl was not made
+mirror:
+
+tmp:
+fetching small
+cut imports/small_import.owl
+imports:
+big_import.owl
+small_import.owl
+
+mirror:
+small.owl
+
+tmp:
+download-mirror-small.owl
+fetching small
+big, as it was fetched once
+small, as it is upstream
+fetching big
+cut imports/big_import.owl
+fetching small
+cut imports/small_import.owl
+big, as it is upstream
+small, as it is upstream

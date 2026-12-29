@@ -1,0 +1,17 @@
+name,long_column
+http://x.org/a,"two
+lines	and ""quotes"" \ back"
+http://y.org/q,""
+"x,y",
+,it's
+,
+5,-05
++5.50,5
+1e3,true
+7,2020-01-01
+abc,z
+<&>é😀,""
+plain,tag
+x,x
+^^<not a type>,1^^<x>
+</b> a/b, 1–2

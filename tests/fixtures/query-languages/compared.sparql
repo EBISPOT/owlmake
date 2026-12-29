@@ -1,0 +1,3 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ("x"@en-GB = "x"@en-gb AS ?a) (sameTerm("x"@en-GB, "x"@en-gb) AS ?b) ("x"@en-GB != "x"@en-gb AS ?c) ("x"@en-GB IN ("x"@en-gb) AS ?d) ("x"@en-GB < "y"@en-gb AS ?e) ("x"@en-GB = "x"@en AS ?f) (LANGMATCHES(LANG("x"@en-GB), "EN") AS ?g) (CONCAT("x"@en-GB, "y"@en-GB) AS ?h) (CONCAT("x"@en-GB, "y"@en-gb) AS ?i) (STRBEFORE("xyz"@en-GB, "y"@en-gb) AS ?j) (STRSTARTS("xyz"@en-GB, "x"@en-gb) AS ?k) WHERE { }

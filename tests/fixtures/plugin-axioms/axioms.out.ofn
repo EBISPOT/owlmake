@@ -1,0 +1,206 @@
+Prefix(:=<http://x.org/terms.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/terms.owl>
+
+Declaration(Class(obo:S_1))
+Declaration(Class(obo:S_2))
+Declaration(Class(obo:S_3))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_76>))
+Declaration(Class(<http://x.org/EX_77>))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/EX_a*b>))
+Declaration(Class(<http://x.org/EX_o'neil>))
+Declaration(ObjectProperty(<http://x.org/EX_78>))
+Declaration(ObjectProperty(ex:part_of))
+Declaration(ObjectProperty(ex:q))
+Declaration(DataProperty(<http://x.org/EX_79>))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(NamedIndividual(ex:ann))
+Declaration(NamedIndividual(ex:bob))
+Declaration(AnnotationProperty(<http://purl.org/dc/terms/created>))
+Declaration(AnnotationProperty(<http://purl.org/pav/authoredBy>))
+Declaration(AnnotationProperty(oio:inSubset))
+Declaration(AnnotationProperty(owl:annotatedProperty))
+Declaration(AnnotationProperty(owl:annotatedSource))
+Declaration(AnnotationProperty(owl:annotatedTarget))
+Declaration(AnnotationProperty(ex:note))
+Declaration(AnnotationProperty(ex:unused))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/author_id>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/author_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/comment>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/confidence>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_cardinality>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_date>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_provider>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_tool>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_source>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_type>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/see_also>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_type>))
+Declaration(Datatype(xsd:date))
+Declaration(Datatype(<http://x.org/EX_80>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:part_of (part of)
+
+AnnotationAssertion(rdfs:label ex:part_of "part of")
+EquivalentObjectProperties(ex:part_of ex:q)
+SubObjectPropertyOf(ex:part_of <http://x.org/EX_78>)
+SubObjectPropertyOf(ex:part_of ex:q)
+SubObjectPropertyOf(ex:part_of ObjectInverseOf(ex:q))
+InverseObjectProperties(ex:part_of ex:q)
+FunctionalObjectProperty(ex:part_of)
+InverseFunctionalObjectProperty(ex:part_of)
+SymmetricObjectProperty(ex:part_of)
+AsymmetricObjectProperty(ex:part_of)
+TransitiveObjectProperty(ex:part_of)
+ReflexiveObjectProperty(ex:part_of)
+IrreflexiveObjectProperty(ex:part_of)
+ObjectPropertyDomain(ex:part_of <http://x.org/EX_2>)
+ObjectPropertyRange(ex:part_of ObjectUnionOf(<http://x.org/EX_2> <http://x.org/EX_3>))
+DisjointObjectProperties(ex:part_of ex:q)
+
+# Object Property: ex:q (ex:q)
+
+ObjectPropertyDomain(ex:q <http://x.org/EX_2>)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+EquivalentDataProperties(ex:d ex:e)
+FunctionalDataProperty(ex:d)
+DataPropertyDomain(ex:d <http://x.org/EX_2>)
+DataPropertyRange(ex:d DatatypeRestriction(xsd:integer xsd:minInclusive "5"^^xsd:integer xsd:maxExclusive "10"^^xsd:integer))
+DisjointDataProperties(ex:d ex:e)
+
+# Data Property: ex:e (ex:e)
+
+SubDataPropertyOf(ex:e ex:d)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:S_1 (liver)
+
+AnnotationAssertion(rdfs:label obo:S_1 "liver")
+SubClassOf(obo:S_1 <http://x.org/EX_1>)
+
+# Class: obo:S_2 (obo:S_2)
+
+AnnotationAssertion(oio:inSubset obo:S_2 <http://x.org/subsets#slim>)
+EquivalentClasses(obo:S_2 ObjectIntersectionOf(<http://x.org/EX_2> ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_1>)))
+
+# Class: obo:S_3 (obo:S_3)
+
+SubClassOf(obo:S_3 <http://x.org/EX_a*b>)
+
+# Class: <http://x.org/EX_1> (organ)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "organ")
+AnnotationAssertion(Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0000>) Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0001>) Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) ex:note <http://x.org/EX_1> "XA:1 say \"yes\", 'no' \\ ")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/0000>) Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/0001>) ex:note <http://x.org/EX_1> "text of \"two\" words, # and more; ")
+EquivalentClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_3>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_a*b>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_o'neil>)
+SubClassOf(<http://x.org/EX_1> ObjectIntersectionOf(<http://x.org/EX_76> <http://x.org/EX_77>))
+SubClassOf(<http://x.org/EX_1> ObjectIntersectionOf(<http://x.org/XA_1> ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_2>)))
+SubClassOf(<http://x.org/EX_1> ObjectIntersectionOf(ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_2>) ObjectSomeValuesFrom(ex:part_of <http://x.org/XA_1>) ObjectAllValuesFrom(ex:part_of ObjectUnionOf(<http://x.org/EX_2> <http://x.org/XA_1>))))
+SubClassOf(<http://x.org/EX_1> ObjectIntersectionOf(ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_2>) ObjectAllValuesFrom(ex:part_of <http://x.org/EX_2>)))
+SubClassOf(<http://x.org/EX_1> ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_77>))
+SubClassOf(<http://x.org/EX_1> ObjectSomeValuesFrom(ObjectInverseOf(ex:part_of) <http://x.org/XA_1>))
+SubClassOf(<http://x.org/EX_1> ObjectAllValuesFrom(ex:part_of <http://x.org/EX_77>))
+SubClassOf(<http://x.org/EX_1> ObjectExactCardinality(1 ex:part_of))
+SubClassOf(<http://x.org/EX_1> ObjectHasSelf(ex:part_of))
+SubClassOf(<http://x.org/EX_1> ObjectHasSelf(ex:q))
+SubClassOf(<http://x.org/EX_1> DataSomeValuesFrom(<http://x.org/EX_79> <http://x.org/EX_80>))
+SubClassOf(<http://x.org/EX_1> DataSomeValuesFrom(ex:d DataOneOf("a" "b")))
+SubClassOf(<http://x.org/EX_1> DataHasValue(ex:d "it's"@en))
+SubClassOf(<http://x.org/EX_1> DataHasValue(ex:d "5"^^xsd:integer))
+DisjointClasses(<http://x.org/EX_1> <http://x.org/XA_1>)
+DisjointClasses(<http://x.org/EX_1> ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_2>))
+
+# Class: <http://x.org/EX_2> (body part)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "body part")
+EquivalentClasses(<http://x.org/EX_2> <http://x.org/XA_1>)
+SubClassOf(Annotation(<http://purl.org/dc/terms/created> "2024-01-02"^^xsd:date) Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0000>) Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0001>) Annotation(rdfs:seeAlso "http://x.org/a"^^xsd:anyURI) Annotation(rdfs:seeAlso "http://x.org/b"^^xsd:anyURI) Annotation(<https://w3id.org/sssom/confidence> "0.95"^^xsd:double) Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/mapping_provider> "http://x.org/provider"^^xsd:anyURI) Annotation(<https://w3id.org/sssom/mapping_tool> "a tool") Annotation(<https://w3id.org/sssom/subject_type> owl:Class) <http://x.org/EX_2> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_3> (liver lobe)
+
+AnnotationAssertion(oio:inSubset <http://x.org/EX_3> <http://x.org/subsets#slim>)
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "liver lobe")
+AnnotationAssertion(ex:note <http://x.org/EX_3> "http://x.org/EX_part_of http://x.org/EX_part_of a tool")
+SubClassOf(Annotation(<http://purl.org/dc/terms/created> "2024-01-02"^^xsd:date) Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0000>) Annotation(<http://purl.org/pav/authoredBy> <https://orcid.org/0001>) Annotation(rdfs:seeAlso "http://x.org/a"^^xsd:anyURI) Annotation(rdfs:seeAlso "http://x.org/b"^^xsd:anyURI) Annotation(<https://w3id.org/sssom/author_label> "Ann") Annotation(<https://w3id.org/sssom/author_label> "Bob") Annotation(<https://w3id.org/sssom/confidence> "0.95"^^xsd:double) Annotation(<https://w3id.org/sssom/mapping_cardinality> "1:1") Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/mapping_provider> "http://x.org/provider"^^xsd:anyURI) Annotation(<https://w3id.org/sssom/mapping_tool> "a tool") Annotation(<https://w3id.org/sssom/object_source> <http://x.org/XA_source>) Annotation(<https://w3id.org/sssom/object_type> owl:Class) Annotation(<https://w3id.org/sssom/subject_label> "organ") Annotation(<https://w3id.org/sssom/subject_type> owl:Class) <http://x.org/EX_3> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_3> ObjectSomeValuesFrom(ex:part_of obo:S_1))
+SubClassOf(<http://x.org/EX_3> ObjectSomeValuesFrom(ex:q <http://x.org/EX_o'neil>))
+
+# Class: <http://x.org/EX_76> (<http://x.org/EX_76>)
+
+SubClassOf(Annotation(owl:annotatedProperty <http://www.w3.org/2004/02/skos/core#exactMatch>) Annotation(owl:annotatedSource <http://x.org/EX_1>) Annotation(owl:annotatedTarget <http://x.org/XA_1>) Annotation(<https://w3id.org/sssom/confidence> "0.95"^^xsd:double) <http://x.org/EX_76> <http://x.org/XA_1>)
+
+# Class: <http://x.org/EX_77> (<http://x.org/EX_77>)
+
+SubClassOf(Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/0000>) Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/0001>) Annotation(<https://w3id.org/sssom/author_label> "Ann") Annotation(<https://w3id.org/sssom/author_label> "Bob") Annotation(<https://w3id.org/sssom/comment> "say \"yes\"") Annotation(<https://w3id.org/sssom/confidence> "0.95"^^xsd:double) Annotation(<https://w3id.org/sssom/mapping_cardinality> "1:1") Annotation(<https://w3id.org/sssom/mapping_date> "2024-01-02"^^xsd:date) Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/mapping_provider> "http://x.org/provider"^^xsd:anyURI) Annotation(<https://w3id.org/sssom/mapping_tool> "a tool") Annotation(<https://w3id.org/sssom/object_source> <http://x.org/XA_source>) Annotation(<https://w3id.org/sssom/object_type> owl:Class) Annotation(<https://w3id.org/sssom/see_also> "http://x.org/a"^^xsd:anyURI) Annotation(<https://w3id.org/sssom/see_also> "http://x.org/b"^^xsd:anyURI) Annotation(<https://w3id.org/sssom/subject_label> "organ") Annotation(<https://w3id.org/sssom/subject_type> owl:Class) <http://x.org/EX_77> <http://x.org/XA_1>)
+
+# Class: <http://x.org/XA_1> (<http://x.org/XA_1>)
+
+SubClassOf(<http://x.org/XA_1> <http://x.org/EX_2>)
+SubClassOf(<http://x.org/XA_1> <http://x.org/EX_3>)
+SubClassOf(<http://x.org/XA_1> <http://x.org/EX_o'neil>)
+
+# Class: <http://x.org/EX_a*b> (a\b)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_a*b> "a\\b")
+
+# Class: <http://x.org/EX_o'neil> (o'neil)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_o'neil> "o'neil")
+SubClassOf(<http://x.org/EX_o'neil> <http://x.org/EX_1>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:bob (bob)
+
+AnnotationAssertion(rdfs:label ex:bob "bob")
+AnnotationAssertion(ex:unused ex:bob "nobody")
+ClassAssertion(<http://x.org/EX_1> ex:bob)
+ClassAssertion(ObjectIntersectionOf(<http://x.org/EX_2> <http://x.org/EX_3>) ex:bob)
+
+
+SubClassOf(ObjectIntersectionOf(<http://x.org/XA_1> ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_2>)) <http://x.org/EX_1>)
+SubClassOf(ObjectOneOf(ex:bob) <http://x.org/EX_1>)
+SubClassOf(ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_2>) <http://x.org/EX_1>)
+SubClassOf(DataSomeValuesFrom(ex:d xsd:integer) <http://x.org/EX_1>)
+SubObjectPropertyOf(ObjectPropertyChain(ex:part_of ex:q ex:q) ex:q)
+)

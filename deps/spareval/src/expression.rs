@@ -56,6 +56,8 @@ pub trait ExpressionEvaluatorContext<'a> {
         &mut self,
     ) -> impl Fn(Self::Term) -> Option<ExpressionTerm> + 'a; // TODO: return result
     fn build_externalize_term(&mut self) -> impl Fn(Self::Term) -> Option<Term> + 'a; // TODO: return result
+    /// Whether two terms are one, the letter case of a language tag aside.
+    fn build_is_same_term(&mut self) -> impl Fn(&Self::Term, &Self::Term) -> Option<bool> + 'a;
     fn now(&mut self) -> DateTime;
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>>;
     fn custom_functions(&mut self) -> &CustomFunctionRegistry;
@@ -153,21 +155,30 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 try_build_internal_expression_evaluator(a, context)?,
                 try_build_internal_expression_evaluator(b, context)?,
             ) {
-                (Some(a), Some(b)) => Rc::new(move |tuple| Some((a(tuple)? == b(tuple)?).into())),
+                (Some(a), Some(b)) => {
+                    let is_same = context.build_is_same_term();
+                    Rc::new(move |tuple| Some(is_same(&a(tuple)?, &b(tuple)?)?.into()))
+                }
                 (Some(a), None) => {
                     let b = build_expression_evaluator(b, context)?;
                     let internalize = context.build_internalize_expression_term();
-                    Rc::new(move |tuple| Some((a(tuple)? == internalize(b(tuple)?)?).into()))
+                    let is_same = context.build_is_same_term();
+                    Rc::new(move |tuple| {
+                        Some(is_same(&a(tuple)?, &internalize(b(tuple)?)?)?.into())
+                    })
                 }
                 (None, Some(b)) => {
                     let a = build_expression_evaluator(a, context)?;
                     let internalize = context.build_internalize_expression_term();
-                    Rc::new(move |tuple| Some((internalize(a(tuple)?)? == b(tuple)?).into()))
+                    let is_same = context.build_is_same_term();
+                    Rc::new(move |tuple| {
+                        Some(is_same(&internalize(a(tuple)?)?, &b(tuple)?)?.into())
+                    })
                 }
                 (None, None) => {
                     let a = build_expression_evaluator(a, context)?;
                     let b = build_expression_evaluator(b, context)?;
-                    Rc::new(move |tuple| Some((a(tuple)? == b(tuple)?).into()))
+                    Rc::new(move |tuple| Some(a(tuple)?.is_same_term(&b(tuple)?).into()))
                 }
             }
         }
@@ -690,42 +701,23 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 Rc::new(move |tuple| {
                     let (source, language) = to_string_and_language(source(tuple)?)?;
 
-                    let starting_location: usize =
-                        if let ExpressionTerm::IntegerLiteral(v) = starting_loc(tuple)? {
-                            v.as_count()?
-                        } else {
-                            return None;
-                        };
-                    let length = if let Some(length) = &length {
-                        if let ExpressionTerm::IntegerLiteral(v) = length(tuple)? {
-                            Some(v.as_count()?)
-                        } else {
-                            return None;
-                        }
-                    } else {
-                        None
+                    let start = text_position(&starting_loc(tuple)?)?;
+                    let characters = source.chars().count() as f64;
+                    let length = match &length {
+                        Some(length) => text_position(&length(tuple)?)?,
+                        None => characters,
                     };
-
-                    // We want to slice on char indices, not byte indices
-                    let mut start_iter = source
-                        .char_indices()
-                        .skip(starting_location.checked_sub(1)?)
-                        .peekable();
-                    let result = if let Some((start_position, _)) = start_iter.peek().copied() {
-                        if let Some(length) = length {
-                            let mut end_iter = start_iter.skip(length).peekable();
-                            if let Some((end_position, _)) = end_iter.peek() {
-                                &source[start_position..*end_position]
-                            } else {
-                                &source[start_position..]
-                            }
-                        } else {
-                            &source[start_position..]
-                        }
+                    // The characters from `start`, the first being 1, to the one before
+                    // `end`: a start before the first counts towards the length.
+                    let end = start + length;
+                    let (from, to) = (start.max(1.0), end.min(characters + 1.0));
+                    let result: String = if end.is_nan() || from >= to {
+                        String::new()
                     } else {
-                        ""
+                        let (skipped, kept) = (from as usize - 1, (to - from) as usize);
+                        source.chars().skip(skipped).take(kept).collect()
                     };
-                    Some(build_plain_literal(result.into(), language))
+                    Some(build_plain_literal(result, language))
                 })
             }
             Function::StrLen => {
@@ -1124,10 +1116,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     let ExpressionTerm::StringLiteral(language) = lang_tag(tuple)? else {
                         return None;
                     };
-                    Some(
-                        Term::from(Literal::new_language_tagged_literal(value, language).ok()?)
-                            .into(),
-                    )
+                    // Any text but an empty one is a tag, and is one as it is written.
+                    (!language.is_empty())
+                        .then_some(ExpressionTerm::LangStringLiteral { value, language })
                 })
             }
             #[cfg(feature = "sparql-12")]
@@ -1783,13 +1774,31 @@ fn build_plain_literal(
     }
 }
 
+/// Whether two strings are in one language, and written in one direction. The letter
+/// case of a tag does not tell a language from another.
+fn is_same_language(a: &LanguageWithMaybeBaseDirection, b: &LanguageWithMaybeBaseDirection) -> bool {
+    #[cfg(feature = "sparql-12")]
+    {
+        a.0.eq_ignore_ascii_case(&b.0) && a.1 == b.1
+    }
+    #[cfg(not(feature = "sparql-12"))]
+    {
+        a.eq_ignore_ascii_case(b)
+    }
+}
+
 fn to_argument_compatible_strings(
     arg1: ExpressionTerm,
     arg2: ExpressionTerm,
 ) -> Option<(String, String, Option<LanguageWithMaybeBaseDirection>)> {
     let (value1, language1) = to_string_and_language(arg1)?;
     let (value2, language2) = to_string_and_language(arg2)?;
-    (language2.is_none() || language1 == language2).then_some((value1, value2, language1))
+    let is_one_language = match (&language1, &language2) {
+        (_, None) => true,
+        (Some(a), Some(b)) => is_same_language(a, b),
+        (None, Some(_)) => false,
+    };
+    is_one_language.then_some((value1, value2, language1))
 }
 
 fn compile_static_pattern_if_exists(
@@ -1846,12 +1855,24 @@ fn compile_pattern(pattern: &str, flags: Option<&str>) -> Option<Regex> {
     regex_builder.build().ok()
 }
 
+/// A place in a text, or a number of its characters: the nearest whole number, the
+/// greater of two as near. `None` for a term that is no number.
+fn text_position(term: &ExpressionTerm) -> Option<f64> {
+    Some(match term {
+        ExpressionTerm::IntegerLiteral(value) => Double::from(value).into(),
+        ExpressionTerm::DecimalLiteral(value) => Double::from(&value.round()).into(),
+        ExpressionTerm::FloatLiteral(value) => number::round(f64::from(f32::from(*value))),
+        ExpressionTerm::DoubleLiteral(value) => number::round((*value).into()),
+        _ => return None,
+    })
+}
+
 /// Equality operator (=)
 fn equals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<bool> {
     match a {
         ExpressionTerm::NamedNode(_)
         | ExpressionTerm::BlankNode(_)
-        | ExpressionTerm::LangStringLiteral { .. } => Some(a == b),
+        | ExpressionTerm::LangStringLiteral { .. } => Some(a.is_same_term(b)),
         #[cfg(feature = "sparql-12")]
         ExpressionTerm::DirLangStringLiteral { .. } => Some(a == b),
         ExpressionTerm::StringLiteral(a) => match b {
@@ -2028,7 +2049,7 @@ pub fn partial_cmp_literals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Or
                 language: lb,
             } = b
             {
-                if la == lb { va.partial_cmp(vb) } else { None }
+                if la.eq_ignore_ascii_case(lb) { va.partial_cmp(vb) } else { None }
             } else {
                 None
             }

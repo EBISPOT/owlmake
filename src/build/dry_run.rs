@@ -415,12 +415,9 @@ pub(super) fn say_merged_import(
     repo: &Repo,
     plan: &Plan,
     products: &[crate::odk::ImportProduct],
-    exclude_large: bool,
     refresh_mirrors: bool,
 ) -> Result<()> {
-    let products: Vec<crate::odk::ImportProduct> =
-        products.iter().filter(|p| !(exclude_large && p.is_large)).cloned().collect();
-    let (inputs, term_files) = merged_import_inputs(repo, plan, &products, refresh_mirrors)?;
+    let (inputs, term_files) = merged_import_inputs(repo, plan, products, refresh_mirrors)?;
     let inputs: Vec<String> = inputs.iter().map(|input| repo.named(input)).collect();
     let merged = merged_import_of(plan);
     let dir_rel = repo.dir.strip_prefix(&repo.root).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
@@ -621,14 +618,6 @@ pub(super) fn say_all_terms(repo: &Repo, lists: &[String], target: &str) {
     let lists: Vec<String> = lists.iter().map(|list| command::word(list)).collect();
     say(&format!("cat {} | sort | uniq > {}", lists.join(" "), command::word(target)));
     repo.pretend_file(target);
-}
-
-/// Print the make that a refresh of the imports is: what it is `given`, and the goals
-/// it builds `ahead` of them.
-pub(super) fn say_refresh(given: &[String], ahead: &[String]) {
-    let words = given.iter().chain(ahead).map(|w| command::word(w));
-    let words = std::iter::once("make".to_string()).chain(words).chain(["all_imports".to_string()]);
-    say(&words.collect::<Vec<_>>().join(" "));
 }
 
 /// Print that a build would remove `files`, which it made on its way to something

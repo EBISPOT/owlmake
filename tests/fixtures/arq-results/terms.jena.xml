@@ -1,0 +1,117 @@
+<?xml version="1.0"?>
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+  <head>
+    <variable name="name"/>
+    <variable name="long_column"/>
+  </head>
+  <results>
+    <result>
+      <binding name="name">
+        <uri>http://x.org/a</uri>
+      </binding>
+      <binding name="long_column">
+        <literal>two&#x000A;lines&#x0009;and "quotes" \ back</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <uri>http://y.org/q</uri>
+      </binding>
+      <binding name="long_column">
+        <literal></literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal>x,y</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="long_column">
+        <literal>it's</literal>
+      </binding>
+    </result>
+    <result>
+    </result>
+    <result>
+      <binding name="name">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#integer">5</literal>
+      </binding>
+      <binding name="long_column">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#integer">-05</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#decimal">+5.50</literal>
+      </binding>
+      <binding name="long_column">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#decimal">5</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#double">1e3</literal>
+      </binding>
+      <binding name="long_column">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#boolean">true</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#int">7</literal>
+      </binding>
+      <binding name="long_column">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#date">2020-01-01</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#integer">abc</literal>
+      </binding>
+      <binding name="long_column">
+        <literal datatype="http://x.org/dt">z</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal>&lt;&amp;&gt;é😀</literal>
+      </binding>
+      <binding name="long_column">
+        <literal>&#x000D;&#x0001;&#x000C;&#x0008;</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal xml:lang="en-GB">plain</literal>
+      </binding>
+      <binding name="long_column">
+        <literal xml:lang="zh-Hans-CN">tag</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal xml:lang="en-CA-x-ca">x</literal>
+      </binding>
+      <binding name="long_column">
+        <literal xml:lang="de-CH-1901">x</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal>^^&lt;not a type&gt;</literal>
+      </binding>
+      <binding name="long_column">
+        <literal xml:lang="en">1^^&lt;x&gt;</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="name">
+        <literal>&lt;/b&gt; a/b</literal>
+      </binding>
+      <binding name="long_column">
+        <literal> 1–2</literal>
+      </binding>
+    </result>
+  </results>
+</sparql>

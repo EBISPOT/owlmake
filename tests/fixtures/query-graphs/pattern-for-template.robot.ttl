@@ -1,0 +1,11 @@
+@prefix :      <http://x.org/> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/B>
+        a           owl:Class ;
+        rdfs:label  "b\ntwo\ttab" , "le b"@fr .
+
+<http://example.org/A>
+        a           owl:Class ;
+        rdfs:label  "a & <b> \"q\" 'x'" .

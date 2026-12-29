@@ -1233,7 +1233,7 @@ impl Order {
     }
 
     /// Whether an imported ontology has `t` in its signature as a `kind`.
-    fn imports_have(&self, t: Term, kind: Kind) -> bool {
+    pub(super) fn imports_have(&self, t: Term, kind: Kind) -> bool {
         self.lent.iter().any(|kinds| kinds.get(self.name(t)).is_some_and(|k| k.has(kind)))
     }
 
@@ -2118,6 +2118,16 @@ impl Order {
             && !(self.data_properties.contains(&s) && self.data_properties.contains(&o))
     }
 
+    /// Whether `p` is one of the annotation properties no document has to declare.
+    pub(super) fn annotates_by_itself(&self, p: Term) -> bool {
+        self.builtin_annotation_properties.contains(&p)
+    }
+
+    /// Whether `t` is of the OWL, RDF, RDFS, XSD or SWRL vocabulary.
+    pub(super) fn is_of_the_vocabulary(&self, t: Term) -> bool {
+        self.reserved(t) || self.name(t).starts_with(SWRL) || self.name(t).starts_with(SWRLB)
+    }
+
     fn class_lax(&self, t: Term) -> bool {
         self.class_expressions.contains(&t) || (self.parsed_all && !self.data_ranges.contains(&t))
     }
@@ -2939,6 +2949,12 @@ impl Order {
                         self.related.push(Related { disjoint: true, properties, object, data: !object });
                     }
                     self.translate_list(list, if object { Item::ObjectProperty } else { Item::DataProperty });
+                } else {
+                    // One that lists classes that are disjoint has given its list to that.
+                    let what = self.called(s);
+                    self.refused.get_or_insert_with(|| {
+                        format!("Don't know which properties are disjoint: the owl:AllDisjointProperties {what} has no owl:members for them")
+                    });
                 }
             }
             AxiomKind::NegativePropertyAssertion => {

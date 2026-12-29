@@ -13044,7 +13044,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output"
+          "help": "Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output. No query is run beside an update"
         },
         {
           "id": "output",
@@ -13065,7 +13065,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it"
+          "help": "Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, with --queries and with --create-tdb, nothing is written to it"
         },
         {
           "id": "output_dir",
@@ -13157,7 +13157,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory"
+          "help": "Give the rows of a SELECT with no ORDER BY in the order the --input file first has their terms. The query is evaluated in memory either way"
         },
         {
           "id": "keep_tdb_mappings",
@@ -13181,7 +13181,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Keep the TDB directory. No-op (no TDB)"
+          "help": "With --tdb or --tdb-directory, leave the ontology in the folder when the queries are done, for a later --tdb-directory to read"
         },
         {
           "id": "tdb_directory",
@@ -13202,7 +13202,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "TDB directory. No-op (no TDB)"
+          "help": "A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is queried where no --input is given. What it holds is removed when the queries are done, unless --keep-tdb-mappings is given. For those two, the folder to make"
         },
         {
           "id": "create_tdb",
@@ -13226,7 +13226,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Create a TDB directory without querying. Accepted for compatibility; owlmake always evaluates in memory and never creates a TDB store, so this is a no-op"
+          "help": "Leave the ontology in the folder --tdb-directory names (.tdb without it), and run no query"
         },
         {
           "id": "temporary_file",
@@ -13250,7 +13250,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Store intermediate --update results in a temporary file to reduce heap usage. TDB-only; accepted for compatibility and a no-op in the in- memory engine"
+          "help": "Accepted for compatibility: an --update is applied in memory"
         },
         {
           "id": "input_iri",
@@ -14058,7 +14058,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "TDB directory. No-op (no TDB)"
+          "help": "The folder `--keep-tdb-mappings` leaves a dataset in (`.tdb` without it)"
         },
         {
           "id": "keep_tdb_mappings",
@@ -14079,7 +14079,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Keep the TDB directory (`true` or `yes` in any case). No-op (no TDB)"
+          "help": "With `--tdb`, leave the ontology in a folder for a later `query --tdb-directory` (`true` or `yes` in any case)"
         },
         {
           "id": "standalone",
@@ -17942,7 +17942,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Skip imports flagged `is_large_import` (`refresh-imports-excluding-large`)"
+          "help": "Leave the mirrors of imports marked `is_large` as they are (`refresh-imports-excluding-large`)"
         },
         {
           "id": "assignments",
@@ -21041,7 +21041,9 @@
           "longs": [
             "fill-gaps"
           ],
-          "shorts": [],
+          "shorts": [
+            "f"
+          ],
           "action": "set",
           "value_names": [
             "FILL_GAPS"
@@ -21056,7 +21058,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Bridge the hierarchy across dropped classes (`<bool>`). Defaults to true in inSubset mode, false in query mode"
+          "help": "Add the classes the subset refers to, directly or not (`<bool>`, false by default)"
         },
         {
           "id": "input_iri",

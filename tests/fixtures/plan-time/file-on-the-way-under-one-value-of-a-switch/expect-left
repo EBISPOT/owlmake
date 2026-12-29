@@ -1,0 +1,11 @@
+Makefile
+a.src
+b.src
+d.src
+out.txt
+parts/a.txt
+parts/b.txt
+parts/c.txt
+parts/d.txt
+stamps/b.txt
+stamps/d.txt

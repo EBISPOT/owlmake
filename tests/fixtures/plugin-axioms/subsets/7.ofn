@@ -1,0 +1,34 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/S_1>))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(AnnotationProperty(rdfs:label))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/S_1> (liver)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/S_1> "liver")
+SubClassOf(<http://purl.obolibrary.org/obo/S_1> <http://x.org/EX_1>)
+
+# Class: <http://x.org/EX_1> (organ)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "organ")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (body part)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_2> "body part")
+
+
+)

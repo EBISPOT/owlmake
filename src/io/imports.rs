@@ -408,6 +408,21 @@ pub(crate) fn named_first(iris: impl IntoIterator<Item = String>) -> Vec<Named> 
         .collect()
 }
 
+/// Name each of `iris` for a document that holds an ontology the run has read before, as a
+/// file one command of a build hands another does. An import that has numbers set aside
+/// keeps them, and any other is given some that are none of the run's
+/// ([`super::numbered_aside`]).
+pub(crate) fn named_again(iris: impl IntoIterator<Item = String>) {
+    for iri in iris {
+        let has_numbers = origin_of(&iri)
+            .and_then(|origin| origin.settled())
+            .is_some_and(|key| STATE.with(|s| s.borrow().set_aside.contains_key(&key)));
+        if !has_numbers {
+            super::numbered_aside(|| named_first([iri]));
+        }
+    }
+}
+
 /// Read the import `iri` and set its numbers aside from `first` on. One that is
 /// numbered already takes none, and one that is found nowhere is not numbered.
 fn number(iri: &str, first: u64) -> Option<Named> {
