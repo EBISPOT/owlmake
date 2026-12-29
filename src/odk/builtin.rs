@@ -1632,7 +1632,7 @@ impl Build<'_> {
     /// parameter ([`MakeModel::path_stated`]).
     fn needed(&self, line: &str, targets: &str) -> Vec<String> {
         let why = || super::gate::Structural::prerequisites(targets);
-        let named = self.m.as_a_line(|| self.m.expand_needs_for(line, &why));
+        let named = self.m.as_a_line(|| self.m.expand_needs_for(line, true, &why));
         named.split_whitespace().map(|name| self.m.path_stated(name)).collect()
     }
 
@@ -4476,7 +4476,7 @@ mod tests {
         let pattern = |need: &str, command: &str| {
             let mut t = crate::spec::ArtefactSpec::named("{stem}.res").into_plan();
             t.needs = vec![need.to_string()];
-            t.steps = vec![crate::plan::step::Step::Shell { command: command.to_string(), requires: Vec::new() }];
+            t.steps = vec![crate::plan::step::Step::Shell { command: command.to_string(), requires: Vec::new(), not_started_in_dry_run: false }];
             t
         };
         let plan = |first: &str| crate::plan::Plan {

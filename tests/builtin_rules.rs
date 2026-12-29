@@ -707,12 +707,11 @@ fn a_build_asked_for_the_plugins_says_whose_commands_they_have() {
     }
 }
 
-/// A mirror is made by an engine of owlmake's and not by the steps of a target, so one
-/// made from a file of a folder a run may name is made from that of the default folder.
-/// The plan says that it was written under it, and names no other folder in place of it: a
-/// run that names one is refused, and one that names none is built.
+/// A mirror is made by an engine of owlmake's and not by the steps of a target. One made
+/// from a file of a folder a run may name is made from that of the folder the run names, as
+/// what a target makes is.
 #[test]
-fn a_mirror_made_from_a_folder_a_run_may_name_is_held_to_the_default() {
+fn a_mirror_made_from_a_folder_a_run_may_name_is_made_from_that_of_the_run() {
     let root = repository_for(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7/helper"), "held-folder");
     let ont = root.join("src/ontology");
     let own = std::fs::read_dir(&ont).unwrap().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with(".Makefile"));
@@ -721,12 +720,16 @@ fn a_mirror_made_from_a_folder_a_run_may_name_is_held_to_the_default() {
     let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
     assert!(out.status.success(), "{said}");
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    assert!(file.contains("/tools/resources/ro.owl") && !file.contains("{param:ODK_RESOURCES_DIR}"), "{file}");
+    assert!(file.contains("{param:ODK_RESOURCES_DIR}/ro.owl") && !file.contains("/tools/resources/ro.owl"), "{file}");
     remove_build_files(&root);
-    let (out, said) = om_in(&root, &["make", "-n", "tmp/obo.epm.json"]);
-    assert!(out.status.success(), "{said}");
-    let (out, said) = om_in(&root, &["make", "-n", "tmp/obo.epm.json", "ODK_RESOURCES_DIR=/odk/resources"]);
-    assert!(!out.status.success() && said.contains("the plan was written with `ODK_RESOURCES_DIR` as `/tools/resources`"), "{said}");
+    let folder = root.join("resources");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("ro.owl"), "").unwrap();
+    let (out, said) = om_in(&root, &["make", "-n", "mirror/ro.owl", &format!("ODK_RESOURCES_DIR={}", folder.display())]);
+    let says = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success() && says.contains(&format!("{}/ro.owl", folder.display())), "{says}{said}");
+    let (out, said) = om_in(&root, &["make", "-n", "mirror/ro.owl"]);
+    assert!(!out.status.success() && said.contains("no rule to make target `/tools/resources/ro.owl`"), "{said}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -84,7 +84,7 @@ pub(crate) fn may_write(step: &Step, file: &str) -> bool {
                 || steps.iter().any(|s| may_write(s, file))
                 || may_write(&crate::odk::robot::answering_step(command), file)
         }
-        Step::Shell { command, requires } if !requires.is_empty() || runs_a_script(command) => true,
+        Step::Shell { command, requires, .. } if !requires.is_empty() || runs_a_script(command) => true,
         // A copy into a folder leaves a file of its source's name there.
         Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. })
             if dst == "." || file.strip_prefix(dst.trim_end_matches('/')).is_some_and(|f| f.starts_with('/')) =>
@@ -272,8 +272,8 @@ pub fn absent_prerequisites(
         if phony.contains(n) {
             continue;
         }
-        // Whether a file of a folder the run names is there is for the run to find out.
-        if crate::plan::in_a_folder(n).is_some() {
+        // Whether a file the run names is there is for the run to find out.
+        if n.contains(crate::plan::PARAM_REF_OPEN) {
             continue;
         }
         // A file of the image that owlmake has the bytes of is not a missing input.
@@ -375,6 +375,7 @@ mod tests {
             branches: vec![],
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),

@@ -1,0 +1,2 @@
+env OTHER=1 :: exit 2 :: Makefile:7: *** X is unset.  Stop.
+X= ; MIR=true :: exit 2 :: Makefile:7: *** X is unset.  Stop.

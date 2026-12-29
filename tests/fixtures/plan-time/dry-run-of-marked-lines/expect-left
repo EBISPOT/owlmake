@@ -1,4 +1,6 @@
 Makefile
+copy.txt
 kept.txt
+other.txt
 out.txt
 two.txt

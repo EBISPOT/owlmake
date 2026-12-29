@@ -135,19 +135,28 @@ takes its value from the command line or the environment, so the plan declares i
 value is taken when the build runs — command line, else environment, else the
 default. Ingest is never handed a caller's assignment or environment, so
 `--regenerate WHO=bob` and `--regenerate` write the same bytes. Where the plan's
-*shape* depends on such a variable — a target's name, a prerequisite, a
-conditional, a path — the plan is written under the default and says so
+*shape* depends on such a variable — a target's name, a
+conditional, a path no rule needs — the plan is written under the default and says so
 (`fixed`), and a run that gives another value is refused by name.
+
+A file a rule needs may be a run's to name: `$(DIR)/a.txt` with `DIR ?= data`, or
+`$(X).tsv`. The plan states the target twice, for a run that names no value with the file
+the default gives (`data/a.txt`), and for one that does with the reference
+(`{param:DIR}/a.txt`), and the run then looks for the file it names among the targets and
+the pattern targets as for any other. So it is in a name with a `%`, and a function that
+makes the same of the name for every value is stated by what it makes: `$(notdir $<)` is
+`a.txt`. One that does not (`$(notdir $(X).tsv)`) holds the variable to its default. Each such
+name is one word, so a value that is none (`DIR='a b'`) is refused by name for the targets that
+need the file, and is nothing to the others. A variable the configuration goes on to assign
+below the rule is held to its default.
 
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
 nothing (`$(ODK_RESOURCES_DIR)/obo.epm.json`), no rule of the build makes the file, so the
 plan states the path with the reference (`{param:ODK_RESOURCES_DIR}/obo.epm.json`): among
 the prerequisites of a target, and where a step names it. The run puts the folder in place,
-and the file is looked for there. It is so for the targets of the build. A mirror or an
-import module made from such a file is written under the default, as anything else is that
-reads the variable where it decides the plan's shape: a pattern over file names, a name with
-a `%` in it, a function that takes the path apart.
+and the file is looked for there. A mirror made from such a file is stated so as well. A
+pattern over file names that reads the variable is written under the default.
 
 A default may be made of something else: another variable (`NAME ?= $(OTHER)`),
 what a command prints, the files a pattern names, the target. Or it may be one
@@ -167,11 +176,10 @@ read when the plan is resolved, as a pattern's names are, and a pattern among th
 are the first of them and all of them. The environment gives them only to a
 variable that is never assigned, as for any parameter. It is so only where the
 plan can state what the recipe makes of the names, as it does for a pattern's.
-Elsewhere a run that gives a value is refused by name, and the plan is written
-with the list as the configuration has it: beside another prerequisite, for several
-names, for a
-variable a conditional tests or decides, and for one given a default (`?=`) or
-assigned below the rule.
+Elsewhere a run that gives several names is refused by name, and the plan is written
+with the list as the configuration has it: beside another prerequisite, for a
+variable a conditional tests or decides, and for one given a default (`?=`). There a run
+may give one name. One assigned below the rule takes none.
 
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
@@ -305,6 +313,12 @@ switch and compares it with a boolean word: `ifeq ($(DEEP),true)` inside
 conditionals, in the same half of a block, and a build that no plan can state with it
 as a switch holds it to its default.
 
+A rule for any name at all (`%: %.sh`) makes a name that is asked for, or that a rule of its own
+names, and none that a pattern rule needs, and no pattern rule is used twice on the way to a
+name. Nor does it make one whose name says what kind of file it is: one that fits another
+pattern, or ends in a suffix make knows. The plan states the ones it knows by neither a rule nor
+a file (`not_for`).
+
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
 more together where they have a part in one thing: two variables of one
@@ -363,7 +377,9 @@ configuration's: under `ifdef VERSION` that is every one but an empty one. So it
 the conditional compares a text made of one: `v$(VERSION)` is `v4` for the version `4` alone,
 is `release` for none, and is itself for every one. The plan states the texts under
 `switch_words` as it does a switch's, and `defined` where the version is made of something
-else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text.
+else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text. Where a conditional
+compares a parameter with a text made of either (`ifeq ($(MODE),v$(VERSION))`), it is the
+parameter that is told apart, by that text for the version of the run (`cases: ['v{version}']`).
 
 A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
 version and the day may be given with a blank in them, which a line a shell reads has as it is,
@@ -375,10 +391,12 @@ A line of the configuration may stop a build itself: `$(error …)` inside `ifnd
 `$(if $(WHO),,$(error WHO is unset))`. Which runs it stops is a case of the parameters it
 asks about. The plan is then the build of a run it does not stop, and `stops` states each
 case it does stop with the text it says, and the values of the switches it stops it under
-(`under`) where it is some alone. A default may stop a build too (`WHO ?= $(error set WHO)`):
-each target that reads it stops, in a run that names no value. A build one stops for every
-value of its parameters is refused when the plan is written, and so is one whose half for
-another value of a switch a line stops in a run the plan is written for.
+(`under`) where it is some alone, or the values of the switches alone where no parameter
+decides it. The configuration is read on past such a line, so what the runs it does not stop
+build is told as for any other. A default may stop a build too (`WHO ?= $(error set WHO)`):
+each target that reads it stops, in a run that names no value, and where a rule needs a file
+by it every target does. A build that one stops for every value of its parameters and its
+switches is refused when the plan is written.
 
 One the configuration marks `override` has the assigned value whatever a run gives it,
 below the line that does; a run may name it with any value, and no process a step starts
