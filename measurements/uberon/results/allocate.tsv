@@ -1,0 +1,6 @@
+state	path	odk_size	om_size	odk_sha256	om_sha256
+only_odk	src/ontology/tmp/plugins/kgcl.jar	993190		616abf6e1f652a610bd82685412558afb8a6d2225b8a878a96e70ee4665a3192	
+only_odk	src/ontology/tmp/plugins/odk.jar	44770		6fec5d1aa7b5c674244fd3c9e201703e50eab8802209ae0fedd3aab5c9bc126f	
+only_odk	src/ontology/tmp/plugins/sssom.jar	1047927		055d60660db1782053641f6369add276e4aa9c25a59e9187b2306253dc439168	
+only_odk	src/ontology/tmp/plugins/uberon.jar	39638		428c03c8c0ee309178d5a5d32f128eb18ac2d7699b84c023a5c3ca15f73251b3	
+same	src/ontology/uberon-edit.obo	12375695	12375695	845e9171845094fe1fc3fa1ef1cc98ef51beb61c3c48ceecfce2981f9a23d9ae	845e9171845094fe1fc3fa1ef1cc98ef51beb61c3c48ceecfce2981f9a23d9ae
