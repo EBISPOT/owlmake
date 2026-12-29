@@ -1,0 +1,5 @@
+exit 0
+echo "a own" > a.txt
+cat a.txt > out.md
+echo "run" >> out.md
+echo "b own" > b.txt

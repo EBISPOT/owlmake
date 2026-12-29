@@ -1,0 +1,2 @@
+exit 0
+if [ "true " = true ] && [ "a " = a ]; then echo "both on" > out.txt; else echo "neither on" > out.txt; fi

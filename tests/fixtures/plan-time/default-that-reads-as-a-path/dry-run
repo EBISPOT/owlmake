@@ -1,0 +1,2 @@
+exit 0
+echo ./plain/../x.tmp ../up/./y.tmp > out.txt
