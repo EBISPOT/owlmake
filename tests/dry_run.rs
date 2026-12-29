@@ -96,7 +96,7 @@ fn the_pattern_products_are_said_in_the_commands_that_make_them() {
         said,
         "robot --catalog catalog-v001.xml convert --input pats-edit.owl --format ofn --output tmp/pats-preprocess.owl\n\
          dosdp-tools generate --catalog=catalog-v001.xml --infile=../patterns/data/default/ \
-         --template=../patterns/dosdp-patterns --ontology=pats-edit.owl --obo-prefixes=true \
+         --template=../patterns/dosdp-patterns --ontology=tmp/pats-preprocess.owl --obo-prefixes=true \
          --outfile=../patterns/data/default --batch-patterns=\"alpha beta\"\n\
          robot --catalog catalog-v001.xml merge --input ../patterns/data/default/alpha.ofn \
          --input ../patterns/data/default/beta.ofn annotate \
@@ -147,7 +147,7 @@ fn each_pattern_product_is_said_by_its_own_name() {
         dry_run(&ont, &["../patterns/data/default/alpha.ofn"]),
         "robot --catalog catalog-v001.xml convert --input pats-edit.owl --format ofn --output tmp/pats-preprocess.owl\n\
          dosdp-tools generate --catalog=catalog-v001.xml --infile=../patterns/data/default/ \
-         --template=../patterns/dosdp-patterns --ontology=pats-edit.owl --obo-prefixes=true \
+         --template=../patterns/dosdp-patterns --ontology=tmp/pats-preprocess.owl --obo-prefixes=true \
          --outfile=../patterns/data/default --batch-patterns=alpha\n"
     );
     assert_eq!(
