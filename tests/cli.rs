@@ -14346,19 +14346,21 @@ PREFIX o: <http://other.org/>
 /// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
 /// grouping hash table hands them back in: by the slot of the key's hash, and
 /// within a slot in the order the groups were first reached in, whatever the key
-/// is. The groups a `HAVING` leaves out count towards the table's size, and
+/// is, or that of a tree over their hashes where many share it (`crowded-slots`). The
+/// groups a `HAVING` leaves out count towards the table's size, and
 /// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. A key without a
 /// name is hashed under the one the query numbers it by, and a subquery's groups
 /// come out of a table of their own, wherever the subquery stands. A subquery that
 /// does not group (`plain-subquery…`) is asked for each solution before it, a filter
 /// on what it shows tried inside it, and a `DISTINCT` one gives each solution once. The
-/// expected files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT
-/// 1.9.11's, the same three times over.
+/// expected files are ROBOT 1.9.10's (ODK v1.6.1), and from `large-integers` on and of
+/// `crowded-slots` ROBOT 1.9.11's, the same three times over.
 #[test]
 fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
     for name in [
         "types",
+        "crowded-slots",
         "parents",
         "joined",
         "of-classes",
