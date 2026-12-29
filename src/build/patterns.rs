@@ -207,13 +207,16 @@ fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result
     }
 }
 
-/// Whether the file at `path` is made again from `needs`, each a path of the plan:
-/// it is not there, one of them is newer than it, or the run makes it again whatever
-/// its age ([`made_again_anyway`]).
+/// Whether the file at `path` is made again from `needs`, each a target or a path of the
+/// plan: it is not there, one of them is newer than it or phony, or the run makes it again
+/// whatever its age ([`made_again_anyway`]).
 fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n str>) -> bool {
+    let needs: Vec<&str> = needs.into_iter().collect();
     let files: Vec<PathBuf> =
-        needs.into_iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
-    made_again_anyway(repo, path) || !is_newer_than_all(repo, &repo.dir.join(path), &files)
+        needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
+    made_again_anyway(repo, path)
+        || needs.iter().any(|need| repo.plan.is_phony(need))
+        || !is_newer_than_all(repo, &repo.dir.join(path), &files)
 }
 
 /// The patterns by the folder their tables are in, each folder one run of the

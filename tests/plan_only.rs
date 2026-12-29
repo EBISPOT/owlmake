@@ -11980,9 +11980,9 @@ fn a_phony_name_nothing_makes_has_the_pattern_modules_made_in_every_run() {
     std::fs::remove_file(root.join("owlmake.yaml")).unwrap();
     write(
         &ont.join("Makefile"),
-        "PATTERNDIR = ../patterns\n.PHONY: .FORCE\n\
+        "PATTERNDIR = ../patterns\n.PHONY: .FORCE\nhello:\n\techo hello\n\
          $(PATTERNDIR)/definitions.owl: $(PATTERNDIR)/data/default/part_of_x.ofn\n\
-         \trobot merge -i $< -o $@\n\
+         \trobot merge $(addprefix -i , $^) -o $@\n\
          $(PATTERNDIR)/data/default/%.ofn: $(PATTERNDIR)/data/default/%.tsv $(PATTERNDIR)/dosdp-patterns/%.yaml cl-edit.owl .FORCE\n\
          \tdosdp-tools generate --infile=$< --template=$(PATTERNDIR)/dosdp-patterns/$*.yaml --ontology=cl-edit.owl \
          --obo-prefixes=true --outfile=$@\n",
