@@ -1,0 +1,3 @@
+prefix EX: <http://x.org/EX_>
+prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>
+subject==* -> annotate(%{subject_id}, oboInOwl:note, "%{subject_label} / %{object_label}");
