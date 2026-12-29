@@ -1605,15 +1605,27 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // beside a file are for a line that names the first and an input that is a file.
         // Such a line runs as it is written.
         of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
-        // A command that names no catalog and opens files of several folders finds the
-        // imports of each by the one beside that file.
-        let files = opts.iter().filter(|(k, _)| matches!(k.as_str(), "--input" | "-i" | "--inputs")).filter_map(|(_, v)| v.first());
-        let beside: std::collections::BTreeSet<Option<String>> = files.map(|file| catalog_beside(file)).collect();
-        let beside_each = ahead.is_none() && own.is_none() && beside.len() > 1;
-        let own_document = opened_by(own.clone(), opens.clone().or_else(|| named(["--inputs", "--inputs"])).as_deref());
+        // A command that names no catalog finds the imports of each file by the one beside
+        // that file. `merge` and `unmerge` say so themselves where their files are of
+        // several folders, and where they are the ones a listing names: which file is the
+        // first is known when the command runs, and there may be none.
+        let files = || {
+            let given = opts.iter().filter(|(k, _)| matches!(k.as_str(), "--input" | "-i" | "--inputs"));
+            given.filter_map(|(_, v)| v.first()).map(String::as_str)
+        };
+        let beside: std::collections::BTreeSet<Option<String>> = files().map(catalog_beside).collect();
+        let listed = files().any(|file| crate::plan::listing::holds_stand_in(file) && catalog_beside(file).is_some());
+        let beside_each = ahead.is_none() && own.is_none() && (beside.len() > 1 || listed);
+        // The step that opens the chain names a file, or leaves it to the command.
+        let named_file = opens.clone().filter(|file| !beside_each || !crate::plan::listing::holds_stand_in(file));
+        let first = match beside_each && named_file.is_none() {
+            true => None,
+            false => opens.clone().or_else(|| named(["--inputs", "--inputs"])),
+        };
+        let own_document = opened_by(own.clone(), first.as_deref());
         if first_command {
             chain_catalog = own_document.clone();
-            if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
+            if let (Some(catalog), Some(input)) = (&chain_catalog, &named_file) {
                 steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
             }
         }

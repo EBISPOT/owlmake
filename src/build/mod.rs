@@ -9035,7 +9035,11 @@ fn run_op(
                 None => None,
             };
             if let Some(opened) = opened {
-                sources.remove(opened);
+                let first = sources.remove(opened);
+                // The file the pipeline opened finds its imports as the others do.
+                if own_catalog.as_deref() == Some(crate::plan::CATALOG_BESIDE_EACH) && opened_first.is_none() {
+                    opened_first = by_its_own(&first);
+                }
             }
             let catalog = opened_first.as_ref().map_or(catalog, |by| &by.catalog);
             // The files `doc` imports, at every depth, each with the IRI that names it.
