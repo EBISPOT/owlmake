@@ -959,8 +959,10 @@ fn ingest_reads_of_the_tree_are_counted() {
         ("odk/gate.rs", 1),
         // The Makefile.
         ("odk/makefile.rs", 1),
-        // The files it includes, and whether one named under `$(wildcard …)` is there.
-        ("odk/makefile/included.rs", 2),
+        // The files it includes, and whether one named under `$(wildcard …)` is there. And
+        // whether a file is there that a pattern rule would make one of those from: the
+        // configuration is refused then, and says the same otherwise.
+        ("odk/makefile/included.rs", 3),
         ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first, and
         // each component to tell a placeholder.

@@ -1565,8 +1565,14 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let differing = differing_assignments(&plan, &run.all);
     plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
     make_defaults(&mut plan, &run.all)?;
+    // Each input of every run is what its command line says, and else what its environment
+    // does where the plan has it read there, but for one no run gives another value.
+    let at_the_release = |plan: &Plan| {
+        let (version, today) = inputs_of_the_run(plan, run);
+        bind_run_version(repo, plan, version.as_deref(), today.as_deref(), run.clock.as_deref())
+    };
     // The version and the day of the run, where a parameter is told by a text made of one.
-    let release = release_of_the_run(repo, &plan, run)?;
+    let release = release_of_the_run(repo, &plan, &at_the_release)?;
     let bound = |text: &str| release.iter().fold(text.to_string(), |text, (reference, value)| text.replace(reference, value));
     let (values, named) = run_parameters(&plan, &run.all, &bound)?;
     // Which recipe a target has is settled by the case of each value before
@@ -1576,10 +1582,7 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let left: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
     plan.gating_flags.retain(|flag, _| !on.contains_key(flag) || left.contains(flag));
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
-    // Each input of every run is what its command line says, and else what its environment
-    // does where the plan has it read there, but for one no run gives another value.
-    let (version, today) = inputs_of_the_run(&plan, run);
-    let plan = bind_run_version(repo, &plan, version.as_deref(), today.as_deref(), run.clock.as_deref())?;
+    let plan = at_the_release(&plan)?;
     // A value the environment gives stands where no command line names another, and where
     // the build assigns none.
     let stands = |name: &str| !plan.assigned.contains_key(name);
@@ -1602,10 +1605,15 @@ fn inputs_of_the_run(plan: &Plan, run: &MakeVars) -> (Option<String>, Option<Str
     (input("VERSION", &run.version), input("TODAY", &run.today))
 }
 
-/// What each reference to the release version and to the day is in `run` of `plan`, where a
+/// What each reference to the release version and to the day is in a run of `plan`, where a
 /// parameter of the plan is told by a text that holds one
-/// ([`crate::plan::Parameter::is_told_by_the_release`]).
-fn release_of_the_run(repo: &OdkRepo, plan: &Plan, run: &MakeVars) -> Result<Vec<(&'static str, String)>> {
+/// ([`crate::plan::Parameter::is_told_by_the_release`]). `at_the_release` gives a plan those
+/// of the run.
+fn release_of_the_run(
+    repo: &OdkRepo,
+    plan: &Plan,
+    at_the_release: &dyn Fn(&Plan) -> Result<Plan>,
+) -> Result<Vec<(&'static str, String)>> {
     use crate::plan::{VERSION_REF, VERSION_TODAY};
     if !plan.parameters.values().any(crate::plan::Parameter::is_told_by_the_release) {
         return Ok(Vec::new());
@@ -1617,8 +1625,7 @@ fn release_of_the_run(repo: &OdkRepo, plan: &Plan, run: &MakeVars) -> Result<Vec
         let parameter = crate::plan::Parameter { default: reference.to_string(), ..Default::default() };
         asked.parameters.insert(format!("{READ_BACK} {n}"), parameter);
     }
-    let (version, today) = inputs_of_the_run(plan, run);
-    let bound = bind_run_version(repo, &asked, version.as_deref(), today.as_deref(), run.clock.as_deref())?;
+    let bound = at_the_release(&asked)?;
     let value = |n: usize| bound.parameters[&format!("{READ_BACK} {n}")].default.clone();
     Ok(vec![(VERSION_REF, value(0)), (VERSION_TODAY, value(1))])
 }
