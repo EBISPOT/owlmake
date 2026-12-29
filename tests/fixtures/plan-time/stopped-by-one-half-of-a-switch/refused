@@ -1,1 +1,1 @@
-stops a build by the value of the switch `MIR` beside that of `X`
+stops a build by the value of `MIR` beside that of a parameter

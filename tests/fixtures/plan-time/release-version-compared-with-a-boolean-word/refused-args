@@ -1,0 +1,2 @@
+VERSION=true :: VERSION=true
+env VERSION=true :: VERSION=true

@@ -1,0 +1,4 @@
+exit 0
+echo made a > a
+echo made .txt > .txt
+cat a .txt > out.txt
