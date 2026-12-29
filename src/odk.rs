@@ -143,6 +143,8 @@ pub struct OdkRepo {
     /// for the first rather than racing it or taking a half-written file for a
     /// finished one. See [`crate::build::Claims`].
     pub claims: crate::build::Claims,
+    /// The folders the run has read. See [`crate::build::Folders`].
+    pub folders: crate::build::Folders,
     /// What a run that only says what it would do has taken for made.
     pub pretended: crate::build::Pretended,
     /// The `src/ontology` directory.
@@ -603,6 +605,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             failed: Default::default(),
             dir,
@@ -682,6 +685,7 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -724,6 +728,7 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -798,6 +803,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             failed: Default::default(),
             dir: dir.clone(),
@@ -912,6 +918,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             failed: Default::default(),
             dir,
@@ -1272,6 +1279,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),

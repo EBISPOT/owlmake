@@ -2631,6 +2631,18 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
+    /// Whether a run of this plan reads each folder once, and goes to its end by the files
+    /// it found there ([`crate::build::Folders`]): in a build that follows no ODK release,
+    /// or one before 1.7.
+    pub fn folders_read_once(&self) -> bool {
+        !self.follows_odk_1_7()
+    }
+
+    /// Whether this build runs as the image of ODK 1.7 runs one.
+    fn follows_odk_1_7(&self) -> bool {
+        self.emulate_odk_version.is_some_and(|release| release >= (1, 7, 0))
+    }
+
     /// All gaps that block the requested release: the components' and those of the
     /// release path.
     pub fn blocking_gaps(&self) -> Vec<String> {

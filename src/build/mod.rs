@@ -18,6 +18,7 @@ use crate::io::spool::Spool;
 mod claims;
 mod dry_run;
 pub mod fetch;
+mod folders;
 pub mod held_fetch;
 pub mod image;
 mod patterns;
@@ -29,6 +30,7 @@ pub mod unfinished;
 pub use claims::Claims;
 pub use dry_run::{say_published, Pretended};
 use claims::{circular, claim, Claimed, OnTheWay};
+pub use folders::Folders;
 pub(crate) use run_dirs::{is_work_file, RunDirs};
 pub use patterns::{build_pattern_product, PatternSeed};
 use run_dirs::{made_work_dir, shared_file, StepFile};
@@ -131,6 +133,8 @@ pub struct Repo<'a> {
     pub captured: &'a std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
     /// The targets being built right now — see [`Claims`].
     pub claims: &'a Claims,
+    /// The folders this run has read — see [`Folders`].
+    folders: &'a Folders,
     /// Where this run only says what it would do (`-n`): what it takes for made
     /// ([`dry_run`]). Whatever asks the walk of a build whether a file is there, or
     /// how old it is, asks [`Repo::there`] and [`Repo::modified`].
@@ -218,6 +222,7 @@ impl<'a> Repo<'a> {
             failed: &repo.failed,
             captured: &repo.captured,
             claims: &repo.claims,
+            folders: &repo.folders,
             dry_run: opts.dry_run.then_some(&repo.pretended),
             // What a run would do is said in the order one job does it.
             jobs: if opts.dry_run { 1 } else { opts.jobs.max(1) },
@@ -1129,7 +1134,7 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
 /// What makes a target again whatever its age overrides this like every other
 /// up-to-date rule ([`made_again_anyway`]).
 fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
-    !repo.there(&repo.dir.join(need)) && is_past_intermediate(repo, target, need)
+    !repo.is_a_file_of_its_own(need) && is_past_intermediate(repo, target, need)
 }
 
 /// Whether `need` is an intermediate that is no reason to make `target`: it is no newer
@@ -1177,7 +1182,7 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
                     };
                     // One that is an intermediate is made again only where what it
                     // is made from is newer than the target.
-                    let than = if repo.is_intermediate(pa) { tm } else { m };
+                    let than = if repo.is_intermediate(pa) && !stands_behind(repo, p) { tm } else { m };
                     let has_a_rule = pinned_by(repo, p).is_none() && matches!(repo.missing_for(p), Ok(None));
                     if has_a_rule && out_of_date(repo, than, &pa.dating_needs().collect::<Vec<_>>(), depth, once) {
                         return true;
@@ -1203,8 +1208,15 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
 /// Whether `need` is on the way to others and no more, and is not there: one a run makes
 /// for a target only once it is known that the target is made again.
 fn is_missing_on_the_way(repo: &Repo, need: &str) -> bool {
-    !repo.there(&repo.dir.join(need))
+    !repo.is_a_file_of_its_own(need)
         && repo.target(need).is_some_and(|rule| repo.is_intermediate(rule) && !repo.plan.phony.contains(&rule.target))
+}
+
+/// Whether `need`, which something on the way to a target is made from, is there as a file
+/// like any other, made again where it is older than what it is made from. One that a line
+/// of the build says is on the way to others is so while it is there too.
+fn stands_behind(repo: &Repo, need: &str) -> bool {
+    repo.is_named_by_patterns_alone(need) && repo.is_a_file_of_its_own(need)
 }
 
 /// Something a target needs, or that something on the way to it does.
@@ -1219,9 +1231,9 @@ struct Looked<'r> {
 
 /// What is brought up to date before `target` is looked at: each of `needs`, what
 /// its rule needs, in order, and in the place of a missing intermediate the files that
-/// intermediate is made from, through any further one of its kind, and through one
-/// that is there and older than what it is made from while the target is not
-/// ([`is_past_intermediate`]). Those files may be made by this run, and until they
+/// intermediate is made from, through any further one of its kind, and through one that
+/// a line of the build says is on the way to others, that is there, and that is older than
+/// what it is made from while the target is not ([`is_past_intermediate`]). Those files may be made by this run, and until they
 /// are nothing says whether the target is out of date by them: `a.out` needs a
 /// missing `a.mid`, made from `a.src`, which is made again when `raw.txt` is newer.
 ///
@@ -1243,7 +1255,7 @@ fn looked_at_before<'r>(repo: &Repo<'r>, target: &'r str, needs: &'r [String]) -
         let is_past = is_missing_on_the_way(repo, need)
             || match own {
                 true => skip_missing_intermediate(repo, target, need),
-                false => is_past_intermediate(repo, target, need),
+                false => !stands_behind(repo, need) && is_past_intermediate(repo, target, need),
             };
         if !is_past {
             if own || !first.iter().any(|there| there.need == need) {
@@ -3475,6 +3487,9 @@ fn make_by_a_rule(
         } else if patterns::is_product(repo, pre) {
             patterns::ensure_product(repo, pre)
                 .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
+        } else {
+            // Whether a file with no rule has one after all is looked up in its folder.
+            repo.read_folder_of(pre);
         }
         // `imports/<id>_import.owl: mirror/<id>.owl` is what an import rule looks like,
         // and the import's own `source` and `mirror_steps` ARE that mirror.
@@ -4547,8 +4562,9 @@ fn remove_transient(repo: &Repo, path: &str) {
 /// put there, and the other may be a file the repository holds.
 ///
 /// One that a recipe of the run left there before its own turn came, as a make the
-/// recipe starts does, stays too, unless a pattern target makes it and the run used it
-/// on the way to another ([`used_on_the_way`]).
+/// recipe starts does, stays too ([`Repo::is_a_file_of_its_own`]), unless a line of the
+/// build says that it goes (`.INTERMEDIATE: mid.txt`), a pattern target makes it and the
+/// run used it on the way to another ([`used_on_the_way`]).
 pub fn sweep_transients(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
@@ -4561,9 +4577,12 @@ pub fn sweep_transients(
     let mut pattern_made = None;
     let mut stays = |target: &str| {
         let by_pattern = || crate::plan::stems::PatternMade::of(plan, Default::default(), goals).ok();
+        let mut made_by_a_pattern = |target| {
+            let made = pattern_made.get_or_insert_with(by_pattern).as_ref();
+            made.is_none_or(|made| made.maker(target).is_some())
+        };
         repo.claims.found(target)
-            && (pattern_made.get_or_insert_with(by_pattern).as_ref().is_some_and(|made| made.maker(target).is_none())
-                || !used_on_the_way(repo, plan, &built, target))
+            && (only_patterns_name(plan, target) || !made_by_a_pattern(target) || !used_on_the_way(repo, plan, &built, target))
     };
     // A mirror is claimed as its import's, under a name no file has.
     let mirrors: Vec<String> = plan
@@ -4595,23 +4614,27 @@ pub fn sweep_transients(
     dry_run::say_removed(&removed);
 }
 
-/// Whether the run made something from `file`, which a pattern target makes, on the way to
-/// another: a target that needs it, where only patterns give the name of the file, and
-/// where the build configuration spells that name out, a target that needs it and that the
-/// build does not keep either. `built` are the targets the run is done with. One it left
-/// as it was is not made.
+/// Whether nothing but patterns gives the name of `file`, one the build does not keep.
+fn only_patterns_name(plan: &Plan, file: &str) -> bool {
+    plan.prerequisites.iter().chain(&plan.artefacts).any(|a| a.intermediate && same_path(&a.target, file))
+}
+
+/// Whether the run made something from `file`, which a pattern target makes and a line of
+/// the build says is on the way to others, on the way to another: a target that needs it and
+/// that the build does not keep either. `built` are the targets the run is done with. One
+/// it left as it was is not made.
 fn used_on_the_way(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
     built: &std::collections::HashSet<String>,
     file: &str,
 ) -> bool {
-    let targets = || plan.prerequisites.iter().chain(&plan.artefacts);
-    let only_patterns_name_it = targets().any(|a| a.intermediate && same_path(&a.target, file));
-    targets()
+    plan.prerequisites
+        .iter()
+        .chain(&plan.artefacts)
         .filter(|a| a.needs.iter().any(|need| same_path(need, file)))
         .filter(|a| built.iter().any(|name| same_path(name, &a.target)))
-        .filter(|a| only_patterns_name_it || plan.transient_targets.iter().any(|t| same_path(t, &a.target)))
+        .filter(|a| plan.transient_targets.iter().any(|t| same_path(t, &a.target)))
         .any(|a| !repo.claims.has_left(&a.target))
 }
 
@@ -5140,6 +5163,7 @@ impl Repo<'_> {
 /// through are the ones a process a step starts would find in its environment.
 fn started<'a>(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Repo<'a>> {
     let repo = Repo::of_with(repo, plan, opts);
+    repo.read_folder_of(crate::spec::PLAN_FILE);
     plan_captures(&repo)?;
     if plan.exported.values().all(|exported| exported.commands().is_empty()) {
         crate::io::net::set_run_assignments(&repo.environment()?.variables);

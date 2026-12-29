@@ -51,7 +51,7 @@ fn newest() -> SystemTime {
 
 /// `path` without the steps that lead nowhere: `src/ontology/../patterns/x` and
 /// `./x` are two ways to write a path.
-fn plain(path: &Path) -> PathBuf {
+pub(super) fn plain(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
@@ -77,7 +77,7 @@ impl Repo<'_> {
 
     /// Whether the run takes the file at `path` as new (`--assume-new`): it is then
     /// there, whatever is on disk, and newer than any other.
-    fn is_assumed_new(&self, path: &Path) -> bool {
+    pub(super) fn is_assumed_new(&self, path: &Path) -> bool {
         !self.assume_new.is_empty() && {
             let path = plain(path);
             self.assume_new.iter().any(|file| [&self.dir, &self.root].iter().any(|from| plain(&from.join(file)) == path))
