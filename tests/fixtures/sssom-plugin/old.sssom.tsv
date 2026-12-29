@@ -1,0 +1,9 @@
+#curie_map:
+#  GO: http://purl.obolibrary.org/obo/GO_
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#mapping_set_id: http://x.org/old
+#mapping_set_title: Old title
+#license: http://x.org/l
+subject_id	predicate_id	object_id	mapping_justification
+UBERON:9	skos:exactMatch	GO:9	semapv:LexicalMatching
+UBERON:1	skos:exactMatch	GO:0000002	semapv:LexicalMatching

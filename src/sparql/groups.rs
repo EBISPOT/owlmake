@@ -1,14 +1,12 @@
 //! The order a query that groups gives its rows in.
 //!
 //! The groups are put in a hash table keyed by the values the solutions of a group
-//! share, and are read back out of it slot by slot, those of one slot in the order
-//! they were first reached in. The table holds every group, those a `HAVING`
-//! leaves out among them. A `VALUES` after the query looks its rows up among them,
-//! one after another. The query's `DISTINCT`, `OFFSET` and `LIMIT` are of the rows
-//! in that order. (A slot more than eight groups share is kept as a tree, whose
-//! order this does not reproduce.)
+//! share, in the order they are first reached in, and are read back out of it
+//! ([`crate::hash_table`]). The table holds every group, those a `HAVING` leaves out
+//! among them. A `VALUES` after the query looks its rows up among them, one after
+//! another. The query's `DISTINCT`, `OFFSET` and `LIMIT` are of the rows in that order.
 
-use std::collections::{HashSet};
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{bail, Result};
 use oxigraph::model::{Term, Variable};
@@ -98,30 +96,41 @@ fn by_slot(
         return Ok(None);
     }
 
-    let hash = |row: &Vec<Option<Term>>| -> Option<i32> {
+    // The values each group shares, in the order of `keys`: of every group, and of the
+    // group of each row.
+    let own_keys: Vec<Vec<Option<Term>>> =
+        rows.iter().map(|row| cols.iter().map(|&c| row[c].clone()).collect()).collect();
+    let mut groups = match count {
+        Some(every_group) => answered(asked, every_group)?.rows,
+        None => {
+            let mut seen = HashSet::new();
+            own_keys.iter().filter(|key| seen.insert(*key)).cloned().collect()
+        }
+    };
+    let hash = |key: &Vec<Option<Term>>| -> Option<i32> {
         // An unbound value is not in the key at all.
-        let bound = names.iter().zip(&cols).filter_map(|(name, &c)| Some((name.as_str(), row[c].as_ref()?)));
+        let bound = names.iter().zip(key).filter_map(|(name, term)| Some((name.as_str(), term.as_ref()?)));
         let entries: Option<Vec<(&str, i32)>> = bound.map(|(name, term)| Some((name, term_hash(term)?))).collect();
         Some(jo::binding_hash(&entries?))
     };
-    let Some(hashes) = rows.iter().map(hash).collect::<Option<Vec<i32>>>() else { return Ok(None) };
-    let groups = match count {
-        Some(every_group) => answered(asked, every_group)?.rows.len(),
-        None => rows.len(),
-    };
-    let capacity = jo::group_table_capacity(groups);
-    let slots: Vec<usize> = hashes.iter().map(|h| jo::group_slot(*h, capacity)).collect();
+    let Some(mut hashes) = groups.iter().map(hash).collect::<Option<Vec<i32>>>() else { return Ok(None) };
 
     // The order the groups are first reached in is only worth its cost when a slot
     // is shared.
+    let slots = crate::owlapi_hash::java_hashset_capacity(groups.len());
     let mut seen = HashSet::new();
-    let shared = slots.iter().any(|s| !seen.insert(*s));
-    let scanned = if shared && in_order.is_none() { grouped(asked).ok().flatten() } else { None };
-    let reached = in_order.or(scanned.as_ref()).map(|g| &g.first_reached);
-    let rank = |row: &[Option<Term>]| -> usize {
-        let key: Vec<String> = cols.iter().map(|&c| row[c].as_ref().map(term_to_tsv).unwrap_or_default()).collect();
-        reached.and_then(|r| r.get(&key)).copied().unwrap_or(usize::MAX)
-    };
+    if hashes.iter().any(|h| !seen.insert(jo::group_slot(*h, slots))) {
+        let scanned = if in_order.is_none() { grouped(asked).ok().flatten() } else { None };
+        if let Some(reached) = in_order.or(scanned.as_ref()).map(|g| &g.first_reached) {
+            groups.sort_by_cached_key(|key| {
+                let key: Vec<String> = key.iter().map(|t| t.as_ref().map(term_to_tsv).unwrap_or_default()).collect();
+                reached.get(&key).copied().unwrap_or(usize::MAX)
+            });
+            hashes = groups.iter().filter_map(hash).collect();
+        }
+    }
+    let place: HashMap<&Vec<Option<Term>>, usize> =
+        jo::map_order(&hashes).into_iter().enumerate().map(|(place, group)| (&groups[group], place)).collect();
     let values = columns.iter().position(|c| c == VALUES_ROW);
     let values_row = |row: &[Option<Term>]| -> Option<usize> {
         match row[values?].as_ref()? {
@@ -129,8 +138,9 @@ fn by_slot(
             _ => None,
         }
     };
-    let mut placed: Vec<(usize, Vec<Option<Term>>)> = slots.into_iter().zip(rows).collect();
-    placed.sort_by_cached_key(|(slot, row)| (values_row(row), *slot, rank(row)));
+    let mut placed: Vec<(Option<usize>, Vec<Option<Term>>)> =
+        own_keys.iter().map(|key| place.get(key).copied()).zip(rows).collect();
+    placed.sort_by_cached_key(|(place, row)| (values_row(row), *place));
 
     // Back to the query's own columns, and to the rows it keeps.
     columns.truncate(own);
