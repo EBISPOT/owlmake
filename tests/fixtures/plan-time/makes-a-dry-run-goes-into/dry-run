@@ -1,0 +1,26 @@
+exit 0
+make X=1 sub-a.txt
+cp sub-a.txt a.txt
+make X=1 QUICK=yes sub-b.txt
+cp sub-b.txt b.txt
+make sub-c.txt
+cp sub-c.txt c.txt
+make sub-d.txt
+if [ -n "" ]; then echo named; else make sub-e.txt; fi
+cat sub-d.txt sub-e.txt > d.txt
+make sub-f.txt
+echo f   > sub-f.txt
+cp sub-f.txt e.txt
+make X=2 sub-g.txt
+echo g 2  > sub-g.txt
+cp sub-g.txt f.txt
+make sub-h.txt
+echo h   > sub-h.txt
+cp sub-h.txt g.txt
+make sub-i.txt
+echo i   > sub-i.txt
+cp sub-i.txt h.txt
+make i-by-its-name
+make k-by-its-name
+echo k > k.txt
+cat a.txt b.txt c.txt d.txt e.txt f.txt g.txt h.txt i.txt k.txt > out.txt

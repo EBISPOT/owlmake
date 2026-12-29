@@ -4713,7 +4713,7 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
             args_run(args, &[]).with_context(|| format!("step: {}", args.join(" ")))
         }
         // A `OwlmakeCli` outside a model pipeline (no ontology to thread) just runs.
-        Step::OwlmakeCli { name, args, environment } => {
+        Step::OwlmakeCli { name, args, environment, .. } => {
             let mut argv = vec![name.clone()];
             // What a make is given are the names of targets, wherever their files are.
             argv.extend(match is_sub_make(name) {
@@ -5776,7 +5776,7 @@ fn run_shell_step_in_pipeline(
 ) -> Result<crate::model::Model> {
     let mut model = model;
     // A chained command step threads the model rather than touching files.
-    if let Step::OwlmakeCli { name, args, environment } = step {
+    if let Step::OwlmakeCli { name, args, environment, .. } = step {
         return run_cli_robot_step(repo, name, args, environment, model, work, pipeline_input, kept);
     }
     // A `test`/`[` command asks whether the target is there; handing it the

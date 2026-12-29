@@ -272,7 +272,7 @@ impl<'a> Lines<'a, '_> {
                 self.chain = Some(Chain { opens: input.clone(), catalog: catalog.clone(), ..Chain::default() });
             }
             Step::Op(op) | Step::Partial { op, .. } => self.op(op, step),
-            Step::OwlmakeCli { name, args, environment } if name == "make" => {
+            Step::OwlmakeCli { name, args, environment, .. } if name == "make" => {
                 let given = environment.iter().filter_map(|given| given.split_once('='));
                 let given: String = given.map(|(name, value)| format!("{name}={} ", word(value))).collect();
                 self.line(given + &joined("make", args), step);
