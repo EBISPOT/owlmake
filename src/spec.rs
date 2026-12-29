@@ -8079,6 +8079,13 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
+        //
+        // A template step names the table that holds the template strings of its tables
+        // (`external_template`). 0.5.0, which lists that table among the others, takes the
+        // first row of data of each for its strings. As for `netrc`, no released build reads
+        // the field, so the floor stays, and the release that ships it is the version to
+        // raise it to.
+        //
         // The default of a parameter is the text the configuration gives it, as a value of
         // `assigned` is, and no path of the repository. 0.5.0 takes one that reads as a path
         // to be named from the root, and writes it so: it reads the default of such a file as
@@ -8093,12 +8100,6 @@ mod format_floor_tests {
         // does with the file it writes itself, which says nothing of the second. As for
         // `netrc`, the floor stays, and the release that ships it is the version to raise it
         // to.
-        //
-        // A template step names the table that holds the template strings of its tables
-        // (`external_template`). 0.5.0, which lists that table among the others, takes the
-        // first row of data of each for its strings. As for `netrc`, no released build reads
-        // the field, so the floor stays, and the release that ships it is the version to
-        // raise it to.
         const PLAN_SCHEMA_DIGEST: &str = "c8968996589a015f";
         let actual = super::schema_digest();
         assert_eq!(
