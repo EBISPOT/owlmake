@@ -1,0 +1,38 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://example.org/a>))
+Declaration(Class(<http://example.org/b>))
+Declaration(Class(<http://example.org/p>))
+Declaration(Class(<http://example.org/top>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/a> (A)
+
+AnnotationAssertion(rdfs:comment <http://example.org/a> "one")
+AnnotationAssertion(rdfs:comment <http://example.org/a> "two")
+AnnotationAssertion(rdfs:label <http://example.org/a> "A")
+SubClassOf(<http://example.org/a> <http://example.org/top>)
+
+# Class: <http://example.org/b> (B)
+
+AnnotationAssertion(rdfs:label <http://example.org/b> "B")
+SubClassOf(<http://example.org/b> <http://example.org/a>)
+
+# Class: <http://example.org/p> (P)
+
+AnnotationAssertion(rdfs:comment <http://example.org/p> "with, comma")
+AnnotationAssertion(rdfs:label <http://example.org/p> "P")
+SubClassOf(<http://example.org/p> <http://example.org/top>)
+
+
+)

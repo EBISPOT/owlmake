@@ -27,12 +27,8 @@ pub fn separator(serialisation: &str) -> char {
 
 // ───────────────────────────── TSV/CSV reading ──────────────────────────────
 
-/// Parse a SSSOM table (TSV or CSV) from `text`. An external metadata YAML may be
-/// supplied (used when the table has no embedded `# ` header, or to override it).
-/// A cell whose text is one of the table reader's null markers holds no value:
-/// the string `None` in an object_label column is an absent label, not a label
-/// spelled "None", and it round-trips to an empty cell. The marker set is the
-/// dataframe convention this table dialect inherits.
+/// Whether a cell's text is one of the null markers of a table: the text `None` in an
+/// `object_label` column is an absent label, not a label spelled "None".
 fn is_na_cell(val: &str) -> bool {
     matches!(
         val,
@@ -41,22 +37,32 @@ fn is_na_cell(val: &str) -> bool {
     )
 }
 
+/// The slots `yaml` gives a date, written as one and not as a text in quotes.
+fn dates_in(yaml: &str) -> impl Iterator<Item = String> + '_ {
+    static DATE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?m)^([a-z_]+): +[0-9]{4}-[0-9]{2}-[0-9]{2} *(?: #.*)?\r?$").unwrap());
+    DATE.captures_iter(yaml).map(|c| c[1].to_string())
+}
+
+/// Parse a SSSOM table (TSV or CSV) from `text`. An external metadata YAML may be
+/// supplied (used when the table has no embedded `# ` header, or to override it).
 pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<MappingSet> {
     let mut header_yaml = String::new();
-    let mut body_start = 0usize;
-    let lines: Vec<&str> = text.lines().collect();
-    for (i, line) in lines.iter().enumerate() {
-        if let Some(rest) = line.strip_prefix('#') {
-            // Drop exactly one leading space: a header line is `#` or `# ` followed
-            // by the YAML line, and further indentation is part of the YAML.
-            let rest = rest.strip_prefix(' ').unwrap_or(rest);
-            header_yaml.push_str(rest);
-            header_yaml.push('\n');
-            body_start = i + 1;
-        } else {
-            body_start = i;
-            break;
-        }
+    let mut body = text;
+    while let Some(line) = body.strip_prefix('#') {
+        let (line, after) = line.split_once('\n').unwrap_or((line, ""));
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        header_yaml.push_str(line);
+        header_yaml.push('\n');
+        body = after;
+    }
+
+    // A header line is `#` or `# ` followed by the YAML line. Where some have the space and
+    // some have not, the space belongs to the YAML; and where that makes none, to neither.
+    let unspaced: String = header_yaml.lines().map(|line| line.strip_prefix(' ').unwrap_or(line).to_string() + "\n").collect();
+    let all_spaced = header_yaml.lines().all(|line| line.is_empty() || line.starts_with(' '));
+    if all_spaced || serde_yaml::from_str::<serde_yaml::Value>(&header_yaml).is_err() {
+        header_yaml = unspaced;
     }
 
     let mut ms = MappingSet::new();
@@ -80,65 +86,73 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
         }
     }
     apply_metadata(&mut ms, meta_map);
+    ms.dates.extend(dates_in(&header_yaml).chain(external_meta.into_iter().flat_map(dates_in)));
 
     // Body: first non-comment line is the column header.
-    if body_start < lines.len() {
-        let columns: Vec<String> =
-            split_row(lines[body_start], sep).into_iter().map(|s| s.to_string()).collect();
-        ms.columns = columns.clone();
-        for line in &lines[body_start + 1..] {
-            if line.is_empty() {
-                continue;
-            }
-            let cells = split_row(line, sep);
-            let mut rec = BTreeMap::new();
-            for (j, col) in columns.iter().enumerate() {
-                if let Some(val) = cells.get(j) {
-                    if !val.is_empty() && !is_na_cell(val) {
-                        rec.insert(col.clone(), val.clone());
-                    }
-                }
-            }
-            if !rec.is_empty() {
-                ms.mappings.push(rec);
+    let mut rows = rows_of(body, sep).into_iter();
+    if let Some(columns) = rows.next() {
+        for cells in rows {
+            let given = columns.iter().cloned().zip(cells).filter(|(_, cell)| !cell.is_empty());
+            let mapping: BTreeMap<String, String> = given.collect();
+            if !mapping.is_empty() {
+                ms.mappings.push(mapping);
             }
         }
+        ms.columns = columns;
     }
     Ok(ms)
 }
 
-/// Split a delimited row, supporting minimal CSV quoting for the `csv` flavour.
-fn split_row(line: &str, sep: char) -> Vec<String> {
-    if sep == '\t' {
-        return line.split('\t').map(|s| s.to_string()).collect();
-    }
-    // Minimal RFC-4180-ish CSV parsing.
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        if in_quotes {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
-                    cur.push('"');
-                    chars.next();
-                } else {
-                    in_quotes = false;
-                }
-            } else {
-                cur.push(c);
+/// The rows of a table and their cells. A cell that opens with a quotation mark goes on to
+/// the one that closes it, over separators and line breaks, with two of them for one of its
+/// text; a mark that nothing closes, and one inside a cell, is text. A line with nothing on
+/// it is no row.
+fn rows_of(text: &str, sep: char) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut cell = String::new();
+        if let Some((quoted, after)) = rest.strip_prefix('"').and_then(quoted_text) {
+            cell = quoted;
+            rest = after;
+        }
+        let end = rest.find([sep, '\n']).unwrap_or(rest.len());
+        let ends_row = !rest[end..].starts_with(sep);
+        let text = &rest[..end];
+        cell.push_str(if ends_row { text.strip_suffix('\r').unwrap_or(text) } else { text });
+        rest = rest[end..].strip_prefix([sep, '\n']).unwrap_or("");
+        row.push(cell);
+        if ends_row {
+            if row.iter().any(|cell| !cell.is_empty()) || row.len() > 1 {
+                rows.push(std::mem::take(&mut row));
             }
-        } else if c == '"' {
-            in_quotes = true;
-        } else if c == sep {
-            out.push(std::mem::take(&mut cur));
-        } else {
-            cur.push(c);
+            row.clear();
         }
     }
-    out.push(cur);
-    out
+    if !row.is_empty() {
+        // The text ends behind a separator, which has an empty cell after it.
+        row.push(String::new());
+        rows.push(row);
+    }
+    rows
+}
+
+/// The text up to the quotation mark that closes it, and what follows that.
+fn quoted_text(text: &str) -> Option<(String, &str)> {
+    let mut quoted = String::new();
+    let mut rest = text;
+    loop {
+        let (part, after) = rest.split_once('"')?;
+        quoted.push_str(part);
+        match after.strip_prefix('"') {
+            Some(after) => {
+                quoted.push('"');
+                rest = after;
+            }
+            None => return Some((quoted, after)),
+        }
+    }
 }
 
 /// Distribute a parsed metadata YAML mapping into `curie_map` and `metadata`.
@@ -213,7 +227,9 @@ fn java_meta_rank(k: &str) -> usize {
 }
 
 /// Serialize a mapping set as a SSSOM table (embedded YAML header + TSV/CSV
-/// body). `condense` lifts constant propagatable columns; `sort` canonicalizes.
+/// body). `condense` lifts constant propagatable columns; `sort` puts the columns and
+/// the rows in order. A [`MetaStyle::Java`] table has the columns of
+/// [`MappingSet::recompute_columns`], any other the ones the set lists.
 pub fn write_table(ms: &MappingSet, sep: char, condense: bool, sort: bool) -> Result<String> {
     write_table_styled(ms, sep, condense, sort, MetaStyle::Python)
 }
@@ -229,9 +245,11 @@ pub fn write_table_styled(
     if condense {
         ms.condense();
     }
+    if style == MetaStyle::Java {
+        ms.recompute_columns();
+    }
     if sort {
-        ms.sort_columns();
-        ms.sort_rows();
+        crate::sssom::table::Table::read(&ms).into_set(&mut ms);
     }
     // A set written in the Java convention always states a licence: one the set
     // does not carry is written as all rights reserved.
@@ -268,10 +286,13 @@ pub fn write_table_styled(
     let mut out = String::new();
     if !meta.is_empty() {
         let yaml = match style {
-            MetaStyle::Python => python_header_yaml(meta),
-            MetaStyle::Java => serde_yaml::to_string(&serde_yaml::Value::Mapping(meta)),
-        }
-        .context("serializing SSSOM metadata header")?;
+            MetaStyle::Python => {
+                let unicode = super::release::Release::current().writes_unicode();
+                super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode)
+            }
+            MetaStyle::Java => serde_yaml::to_string(&serde_yaml::Value::Mapping(meta))
+                .context("serializing SSSOM metadata header")?,
+        };
         for line in yaml.lines() {
             if line == "---" || line.is_empty() {
                 continue;
@@ -322,39 +343,11 @@ pub fn write_table_styled(
     Ok(out)
 }
 
-/// The metadata header as the Python convention writes it: laid out as
-/// `serde_yaml` lays it out, with every text that a YAML 1.1 reader takes for
-/// another value (see [`reads_as_a_value_in_yaml_1_1`]) in single quotes —
-/// `mapping_date: '2026-12-19'`, `mapping_set_title: 'yes'`. A value that is
-/// not a text (a number, a truth value) is written as it is.
-fn python_header_yaml(meta: serde_yaml::Mapping) -> Result<String, serde_yaml::Error> {
-    use serde_yaml::Value;
-    // Each such text stands in the layout as a word that is written as it is,
-    // and is put back, quoted, once the layout is done.
-    fn mark(value: Value, texts: &mut Vec<String>) -> Value {
-        match value {
-            Value::String(s) if reads_as_a_value_in_yaml_1_1(&s) => {
-                texts.push(s);
-                Value::String(format!("owlmakeyamltext{}end", texts.len() - 1))
-            }
-            Value::Sequence(items) => Value::Sequence(items.into_iter().map(|v| mark(v, texts)).collect()),
-            Value::Mapping(m) => Value::Mapping(m.into_iter().map(|(k, v)| (mark(k, texts), mark(v, texts))).collect()),
-            other => other,
-        }
-    }
-    let mut texts = Vec::new();
-    let mut yaml = serde_yaml::to_string(&mark(Value::Mapping(meta), &mut texts))?;
-    for (i, text) in texts.iter().enumerate() {
-        yaml = yaml.replace(&format!("owlmakeyamltext{i}end"), &format!("'{}'", text.replace('\'', "''")));
-    }
-    Ok(yaml)
-}
-
 /// Whether a text written plain would be read by a YAML 1.1 reader as a value
 /// of another kind: a truth value, a number (an integer in any base, with
 /// underscores or sexagesimal, a float, an infinity or not-a-number), a date
 /// or a time, nothing, a merge key or `=`.
-fn reads_as_a_value_in_yaml_1_1(text: &str) -> bool {
+pub(super) fn reads_as_a_value_in_yaml_1_1(text: &str) -> bool {
     static KINDS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(concat!(
             "^(?:",
@@ -402,7 +395,7 @@ fn render_numeric(v: &str) -> String {
 }
 
 fn escape_cell(v: &str, sep: char) -> String {
-    if sep == ',' && (v.contains(',') || v.contains('"') || v.contains('\n')) {
+    if v.contains([sep, '"', '\n', '\r']) {
         format!("\"{}\"", v.replace('"', "\"\""))
     } else {
         v.to_string()
@@ -435,7 +428,7 @@ pub fn to_json(ms: &MappingSet, condense: bool) -> Result<String> {
         .iter()
         .map(|m| {
             let mut row = serde_json::Map::new();
-            for (k, v) in m {
+            for (k, v) in m.iter().filter(|(_, v)| !v.is_empty()) {
                 if super::is_multivalued(k) {
                     row.insert(
                         k.clone(),
@@ -634,7 +627,7 @@ pub fn to_turtle(ms: &MappingSet, owl: bool) -> Result<String> {
             ));
         }
         for (k, v) in m {
-            if matches!(k.as_str(), "subject_id" | "predicate_id" | "object_id") {
+            if v.is_empty() || matches!(k.as_str(), "subject_id" | "predicate_id" | "object_id") {
                 continue;
             }
             for s in v.split('|') {
@@ -808,8 +801,9 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         if let serde_yaml::Value::Mapping(m) = y {
             apply_metadata(&mut ms, m);
         }
+        ms.dates.extend(dates_in(ext));
     }
-    let converter = Converter::merged_with_metadata(&ms.curie_map);
+    let converter = Converter::merged_with_metadata(&ms.curie_map, super::release::Release::current());
 
     let Some(graphs) = v.get("graphs").and_then(|g| g.as_array()) else {
         bail!("obographs-json: no `graphs` array found");
@@ -1000,15 +994,38 @@ fn tag_text(s: &str, tag: &str) -> Option<String> {
 
 // ─────────────────────────── file convenience ──────────────────────────────
 
+/// The format a mapping set at `path` is read as: the one named, else the one its
+/// extension names, else a table.
+fn format_of(path: &Path, format: Option<&str>) -> String {
+    format
+        .or_else(|| path.extension().and_then(|e| e.to_str()))
+        .unwrap_or("tsv")
+        .to_string()
+}
+
+/// Read a mapping set as [`read_path`] does, and where it is a table take the null
+/// markers (see [`is_na_cell`]) out of its cells, as the set commands read one.
+pub fn read_path_without_null_markers(
+    path: &Path,
+    format: Option<&str>,
+    metadata: Option<&Path>,
+) -> Result<MappingSet> {
+    let mut ms = read_path(path, format, metadata)?;
+    if matches!(format_of(path, format).as_str(), "tsv" | "csv") {
+        for mapping in &mut ms.mappings {
+            mapping.retain(|_, cell| !is_na_cell(cell));
+        }
+        ms.mappings.retain(|mapping| !mapping.is_empty());
+    }
+    Ok(ms)
+}
+
 /// Read a mapping set from a path, dispatching on the (optional) input format,
 /// else the file extension.
 pub fn read_path(path: &Path, format: Option<&str>, metadata: Option<&Path>) -> Result<MappingSet> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading {}", path.display()))?;
-    let fmt = format
-        .map(str::to_string)
-        .or_else(|| path.extension().and_then(|e| e.to_str()).map(str::to_string))
-        .unwrap_or_else(|| "tsv".to_string());
+    let fmt = format_of(path, format);
     let ext_meta = match metadata {
         Some(p) => Some(
             std::fs::read_to_string(p).with_context(|| format!("reading metadata {}", p.display()))?,

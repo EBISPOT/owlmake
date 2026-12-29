@@ -1998,8 +1998,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             reasoner: val2("--reasoner", "-r"),
         }),
         "template" => {
-            let mut templates = all2("--template", "-t");
-            templates.extend(all("--external-template"));
+            let templates = all2("--template", "-t");
+            // Only the first is read.
+            let external_template = all("--external-template").into_iter().next();
             let (before, after) = (has("--merge-before"), has("--merge-after"));
             let merge = before || after;
             let force = lenient("--force", true, false).unwrap_or(false);
@@ -2015,7 +2016,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             if before && after {
                 Step::Refused { message: "MERGE ERROR merge-before and merge-after cannot be combined".into() }
             } else {
-                Step::Op(Op::Template { templates, merge, collapse_import_closure, ancestors, force })
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
             }
         }
         "rename" => Step::Op(Op::Rename {

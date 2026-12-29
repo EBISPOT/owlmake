@@ -1,0 +1,31 @@
+# comment: 'yes'
+# creator_id:
+# - orcid:7
+# creator_label:
+# - Jane
+# - Joe
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   orcid: https://orcid.org/
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://example.org/lic
+# mapping_date: '2020-01-02'
+# mapping_set_confidence: 0.9
+# mapping_set_description: 'A long description of a mapping set that goes on and on,
+#   beyond eighty columns, so that a writer that folds its lines folds this one: here
+#   and there.'
+# mapping_set_id: https://example.org/v
+# mapping_set_title: Café — the set
+# mapping_set_version: 1.1
+# other: 'a: b # c'
+# see_also:
+# - https://example.org/see
+subject_id	predicate_id	object_id	mapping_justification
+X:1	skos:exactMatch	Y:1	semapv:LexicalMatching
+X:2	skos:exactMatch	Y:2	semapv:LexicalMatching

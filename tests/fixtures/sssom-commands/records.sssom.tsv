@@ -1,0 +1,9 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#license: https://example.org/lic
+#mapping_set_id: https://example.org/s
+#sssom_version: "1.1"
+record_id	subject_id	predicate_id	object_id	mapping_justification	mapping_tool_id
+X:r2	X:3	skos:exactMatch	Y:3	semapv:ManualMappingCuration	X:t
+X:r1	X:1	skos:exactMatch	Y:1	semapv:ManualMappingCuration	X:t
