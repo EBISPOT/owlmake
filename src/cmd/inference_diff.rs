@@ -68,7 +68,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             let catalog = args.base_catalog.as_deref();
             let mut base = crate::cmd::load_before_imports(catalog, Some(file), || crate::io::load(file))?;
             match catalog {
-                Some(catalog) => crate::cmd::merge_import_closure(&mut base, catalog, Some(file))?,
+                Some(catalog) => crate::cmd::merge_import_closure(&mut base, catalog)?,
                 None => args.common.apply_catalog(&mut base, Some(file))?,
             }
             let report = report(&base, &head, &within, kind)?;
