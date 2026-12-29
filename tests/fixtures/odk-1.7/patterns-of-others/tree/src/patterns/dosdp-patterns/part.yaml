@@ -1,0 +1,18 @@
+pattern_name: part
+pattern_iri: http://purl.obolibrary.org/obo/pmap/part.yaml
+description: "A thing in another."
+classes:
+  thing: PMAP:0000001
+relations:
+  part_of: BFO:0000050
+vars:
+  x: "'thing'"
+name:
+  text: "part of %s"
+  vars: [x]
+def:
+  text: "A thing that is the part of %s."
+  vars: [x]
+equivalentTo:
+  text: "'thing' and ('part_of' some %s)"
+  vars: [x]

@@ -1363,6 +1363,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
 
 /// Result of running a reasoner, normalized across the EL/whelk/DL/structural
 /// backends.
+#[derive(Default)]
 struct Classification {
     consistent: bool,
     unsat: Vec<String>,
@@ -1547,6 +1548,73 @@ fn classify(
             }
         }
     })
+}
+
+/// The class hierarchy a reasoner infers, for a command that asks what is below a class.
+pub(crate) struct Hierarchy {
+    classified: Classification,
+    /// The classification by the built-in EL engine, which answers for one class at a
+    /// time; of the other reasoners `classified` holds every pair.
+    el: Option<Reasoner>,
+    pairs: HashSet<(String, String)>,
+}
+
+impl Hierarchy {
+    pub(crate) fn of(model: &Model, kind: ReasonerKind) -> Result<Hierarchy> {
+        let by_pairs = !kind.is_builtin_el();
+        if !by_pairs {
+            let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
+            let el = Reasoner::classify(model);
+            let classified = Classification {
+                consistent: el.is_consistent(),
+                unsat: el.unsatisfiable(),
+                top: el.top_equivalents(),
+                holds_thing: true,
+                ..Default::default()
+            };
+            return Ok(Hierarchy { classified, el: Some(el), pairs: HashSet::new() });
+        }
+        let none = HashSet::new();
+        let mut classified = classify(
+            model,
+            kind,
+            true,
+            false,
+            Types::None,
+            false,
+            &none,
+            PropertyCheck::None,
+            kind.datatypes(false),
+        )?;
+        let pairs = std::mem::take(&mut classified.all).into_iter().collect();
+        Ok(Hierarchy { classified, el: None, pairs })
+    }
+
+    pub(crate) fn is_consistent(&self) -> bool {
+        self.classified.consistent
+    }
+
+    /// The unsatisfiable named classes.
+    pub(crate) fn unsatisfiable(&self) -> &[String] {
+        &self.classified.unsat
+    }
+
+    /// The named classes equivalent to `owl:Thing`.
+    pub(crate) fn top(&self) -> &[String] {
+        &self.classified.top
+    }
+
+    /// The named classes below `class` and not equivalent to it.
+    pub(crate) fn strictly_below(&self, class: &str) -> Vec<String> {
+        match &self.el {
+            Some(el) => el.subclasses(class).into_iter().filter(|sub| !el.is_subsumed(class, sub)).collect(),
+            None => {
+                let above = |sub: &str| self.pairs.contains(&(class.to_string(), sub.to_string()));
+                let below = self.pairs.iter().filter(|(_, sup)| sup == class);
+                below.filter(|(sub, _)| sub != class && !above(sub)).map(|(sub, _)| sub.clone()).collect()
+            }
+        }
+    }
 }
 
 /// The unsatisfiable object properties of an EL classification under `check`:
@@ -2498,7 +2566,7 @@ fn own_declared_classes(model: &Model) -> HashSet<String> {
 }
 
 /// The classes of the signature of `model` and its imports ([`naming_axioms`]).
-fn signature_classes(model: &Model) -> HashSet<String> {
+pub(crate) fn signature_classes(model: &Model) -> HashSet<String> {
     in_signature(model, crate::sig::kind::CLASS)
 }
 

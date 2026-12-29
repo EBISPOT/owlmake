@@ -246,10 +246,18 @@ fn document_iri(path: Option<&std::path::Path>, iri: Option<&str>) -> String {
 
 /// The root of the repository the file at `path` is in, where its plan emulates an ODK
 /// release. A report names what is in it by the path it has inside the ODK container,
-/// where the repository is mounted at `/work`.
+/// where the repository is mounted at `/work`. A directory of the repository that has a
+/// build of its own has a plan file too, and is none.
 fn odk_repository_of(path: &std::path::Path) -> Option<std::path::PathBuf> {
     let file = std::fs::canonicalize(path).ok()?;
-    let root = file.ancestors().skip(1).find(|dir| dir.join("owlmake.yaml").is_file())?;
+    let mut root = None;
+    for dir in file.ancestors().skip(1) {
+        root = Some(dir).filter(|dir| dir.join("owlmake.yaml").is_file()).or(root);
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
+    let root = root?;
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).ok()?;
     plan.lines().any(|l| l.starts_with("emulate_odk_version:")).then(|| root.to_path_buf())
 }

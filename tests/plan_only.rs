@@ -9787,6 +9787,42 @@ fn serve_proxy(files: Vec<(String, &'static [u8])>) -> (u16, std::sync::Arc<std:
     (port, asked)
 }
 
+/// An import that no catalog maps and only the web has is read before the steps of a build
+/// say what the ontology's own statements are: the property it alone declares is the one the
+/// cardinalities are on, and its unnamed individual is numbered where it is named. A run
+/// fetches it once, however many recipes open an ontology that imports it. As ROBOT 1.9.11
+/// has it (`scripts/gen_imports_on_the_web_fixture.sh`).
+#[test]
+fn a_build_reads_an_import_only_the_web_has_before_what_imports_it() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/imports-on-the-web");
+    const LEAF: &[u8] = include_bytes!("fixtures/imports-on-the-web/leaf.owl");
+    let import = "http://ontology.invalid/leaf.owl";
+    let (port, asked) = serve_proxy(vec![(import.to_string(), LEAF)]);
+    let root = scratch("import-on-the-web");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::copy(fixtures.join("in.owl"), root.join("in.owl")).unwrap();
+    let makefile = "all: converted.ofn merged.ofn alone.ofn tested.ofn\n\
+         converted.ofn: in.owl\n\trobot convert -i $< -f ofn -o $@\n\
+         merged.ofn: in.owl\n\trobot merge -i $< -o $@\n\
+         alone.ofn: in.owl\n\trobot remove -i $< --select imports --trim false convert -f ofn -o $@\n\
+         tested.ofn: in.owl\n\tif [ -f in.owl ]; then robot convert --input in.owl --format ofn --output $@ ; fi\n";
+    std::fs::write(root.join("Makefile"), makefile).unwrap();
+    let planned = bin().args(["make", "--regenerate", "--plan-only", "-C"]).arg(&root).output().unwrap();
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let proxy = format!("http://127.0.0.1:{port}");
+    let built = make_with_proxies(&root, &["all"], &[("http_proxy", &proxy)]);
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    for (made, recorded) in [("converted", "converted"), ("merged", "merged"), ("alone", "alone"), ("tested", "converted")] {
+        let text = std::fs::read_to_string(root.join(format!("{made}.ofn"))).unwrap();
+        let robot = std::fs::read_to_string(fixtures.join(format!("{recorded}.robot.ofn"))).unwrap();
+        assert_eq!(text, robot, "{made}.ofn");
+    }
+    assert_eq!(*asked.lock().unwrap(), [format!("GET {import}")]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A build that exports its proxy (`export http_proxy = …`) downloads through
 /// it with the build configuration gone, whatever proxy the machine names, and
 /// one a run assigns stands in its place: a fetch step, a fetch in a shell
@@ -11770,6 +11806,96 @@ fn the_files_of_queries_are_every_word_up_to_the_next_option() {
         }
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe may start a make in a directory that has a Makefile of its own (`cd diffs &&
+/// make all`). That is a build of its own, with a plan file of its own beside it, which is
+/// written with the plan of the build that starts it: each builds what its directory says,
+/// with its Makefile in the tree and without it, as GNU Make does. Where such a directory
+/// says nothing, a make started there is refused, and does not build the repository's plan.
+#[test]
+fn a_make_started_in_another_directory_builds_what_that_directory_says() {
+    let repository = |name: &str| {
+        let root = scratch(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let ont = root.join("src/ontology");
+        write(&ont.join("a.ref"), "a\n");
+        write(
+            &ont.join("Makefile"),
+            "ODK_VERSION_MAKEFILE = v1.7\n\
+             .PHONY: all report\n\
+             all: report\n\
+             x.txt:\n\techo x > $@\n\
+             report: x.txt\n\tcd diffs && make all\n\t$(MAKE) -C ../../tables WHO=me totals.txt\n",
+        );
+        write(
+            &ont.join("diffs/Makefile"),
+            "FROM = ..\n\
+             all: diff.txt\n\
+             diff.txt: $(FROM)/x.txt $(wildcard ../*.ref)\n\tcat $^ > $@\n\tcd ../../../tables && $(MAKE) deep.txt\n",
+        );
+        // A release a workflow installs for something else is none of the build's.
+        let installs = "run: curl -L https://raw.githubusercontent.com/ontodev/robot/v1.9.7/bin/robot -o robot\n";
+        write(&root.join(".github/workflows/agent.yml"), installs);
+        write(&root.join("tables/Makefile"), "WHO = none\n%.txt:\n\techo $* of $(WHO) > $@\n");
+        root
+    };
+    let made = ["src/ontology/x.txt", "src/ontology/diffs/diff.txt", "tables/totals.txt", "tables/deep.txt"];
+    let read = |root: &Path| made.map(|file| std::fs::read_to_string(root.join(file)).unwrap_or_default());
+    let clean = |root: &Path| made.iter().for_each(|file| std::fs::remove_file(root.join(file)).unwrap_or(()));
+    let run = |root: &Path, args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(root.join("src/ontology")).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+
+    let by_make = repository("elsewhere-make");
+    let out = Command::new("make").current_dir(by_make.join("src/ontology")).env_remove("MAKEFLAGS").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let expected = read(&by_make);
+    assert_eq!(expected, ["x\n", "x\na\n", "totals of me\n", "deep of none\n"]);
+
+    let root = repository("elsewhere-om");
+    let (ok, said) = run(&root, &["--regenerate", "--plan-only"]);
+    assert!(ok, "{said}");
+    for dir in ["", "src/ontology/diffs", "tables"] {
+        assert!(root.join(dir).join("owlmake.yaml").is_file(), "`{dir}` has no plan file:\n{said}");
+    }
+    // It follows the release the repository's own build does, whose recipe starts it.
+    let of_diffs = || std::fs::read_to_string(root.join("src/ontology/diffs/owlmake.yaml")).unwrap();
+    let written = of_diffs();
+    assert!(written.contains("emulate_odk_version: 1.7.0") && !written.contains("1.9.7"), "{written}");
+    let (ok, said) = run(&root, &[]);
+    assert!(ok && read(&root) == expected, "with the Makefiles: {:?}\n{said}", read(&root));
+
+    clean(&root);
+    std::fs::remove_file(root.join("src/ontology/Makefile")).unwrap();
+    let again = bin().args(["make", "--regenerate", "--plan-only"]).current_dir(root.join("src/ontology/diffs")).output().unwrap();
+    assert!(again.status.success() && of_diffs() == written, "{}\n{}", String::from_utf8_lossy(&again.stderr), of_diffs());
+    for dir in ["src/ontology/diffs", "tables"] {
+        std::fs::remove_file(root.join(dir).join("Makefile")).unwrap();
+    }
+    let (ok, said) = run(&root, &[]);
+    assert!(ok && read(&root) == expected, "without them: {:?}\n{said}", read(&root));
+
+    clean(&root);
+    std::fs::remove_file(root.join("src/ontology/diffs/owlmake.yaml")).unwrap();
+    let (ok, said) = run(&root, &[]);
+    assert!(!ok && said.contains("a make a recipe starts builds what its own directory says"), "{said}");
+    // A person may still name a target of the repository from any folder of it.
+    for from in ["src/ontology/diffs", ""] {
+        let out = bin().args(["make", "x.txt"]).current_dir(root.join(from)).output().unwrap();
+        assert!(out.status.success(), "{from}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    // The plan file at the root is that of `src/ontology`, so none states a Makefile there,
+    // and what it makes is not taken for a target of the other's name.
+    let root = scratch("elsewhere-root");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    write(&root.join("Makefile"), "x.txt:\n\techo root > $@\n");
+    write(&root.join("src/ontology/Makefile"), "all:\n\tcd ../.. && make x.txt\nx.txt:\n\techo ontology > $@\n");
+    let (ok, said) = run(&root, &[]);
+    assert!(!ok && said.contains("no plan states a build of"), "{said}");
+    assert!(!root.join("src/ontology/x.txt").exists(), "{said}");
 }
 
 /// **The acceptance test applied to a build that is not at the top of its checkout.**

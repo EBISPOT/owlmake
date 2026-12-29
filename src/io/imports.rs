@@ -22,9 +22,10 @@
 //! its node has.
 //!
 //! An import is found where the run finds it ([`Places`]). One that only the
-//! network has is fetched for a document whose imports are all read next, as a
-//! command's are. A build fetches nothing to number it: there such an import is
-//! numbered when it is read, after its importer, and tells its importer nothing.
+//! network has is fetched where a document names it: by a command, whose
+//! document has all its imports read next, and by a build, which keeps the file
+//! for whatever reads the import after that. One that cannot be fetched is not
+//! numbered and tells its importer nothing, and what goes on to read it says so.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -206,9 +207,20 @@ enum Role {
 #[derive(Default)]
 pub(crate) struct Places {
     pub(crate) catalog: Catalog,
-    /// An import the catalog does not map, whose IRI names no file, is fetched from its IRI where a document
-    /// names it. Every import of the document is to be read after it.
-    pub(crate) web: bool,
+    pub(crate) web: Web,
+}
+
+/// What becomes of an import the catalog does not map, whose IRI names no file.
+#[derive(Default)]
+pub(crate) enum Web {
+    /// It is found nowhere.
+    #[default]
+    Never,
+    /// It is fetched from its IRI where a document names it. Every import of the
+    /// document is to be read after it.
+    Fetched,
+    /// It is the file this gives for its IRI, if it can be had.
+    Kept(Box<dyn Fn(&str) -> Option<PathBuf>>),
 }
 
 #[derive(Default)]
@@ -465,7 +477,7 @@ fn origin_of(iri: &str) -> Option<Origin> {
                 true => crate::cmd::parse_catalog(&beside).ok()?,
                 false => Catalog::new(),
             };
-            s.beside = Some(Rc::new(Places { catalog, web: false }));
+            s.beside = Some(Rc::new(Places { catalog, web: Web::Never }));
         }
         s.beside.clone()
     })?;
@@ -473,7 +485,11 @@ fn origin_of(iri: &str) -> Option<Origin> {
         .or_else(|| super::file_iri_path(iri));
     match path {
         Some(path) => path.is_file().then_some(Origin::File(path)),
-        None => places.web.then(|| Origin::Web(iri.to_string())),
+        None => match &places.web {
+            Web::Never => None,
+            Web::Fetched => Some(Origin::Web(iri.to_string())),
+            Web::Kept(file) => file(iri).map(Origin::File),
+        },
     }
 }
 

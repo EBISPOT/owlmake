@@ -1,0 +1,11 @@
+id: pmap
+use_dosdps: true
+use_mappings: true
+import_group:
+  products:
+    - id: ro
+sssom_mappingset_group:
+  products:
+    - id: hand
+      maintenance: manual
+      release_mappings: true

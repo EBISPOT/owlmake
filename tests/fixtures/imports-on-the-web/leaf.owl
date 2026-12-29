@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://ontology.invalid/leaf.owl#" xml:base="http://ontology.invalid/leaf.owl"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:x="http://ontology.invalid/">
+    <owl:Ontology rdf:about="http://ontology.invalid/leaf.owl"/>
+    <owl:ObjectProperty rdf:about="http://ontology.invalid/p"><rdfs:label>part</rdfs:label></owl:ObjectProperty>
+    <owl:Class rdf:about="http://ontology.invalid/B"><rdfs:label>b</rdfs:label></owl:Class>
+    <owl:NamedIndividual rdf:about="http://ontology.invalid/j">
+        <x:p><rdf:Description><rdf:type rdf:resource="http://ontology.invalid/B"/></rdf:Description></x:p>
+    </owl:NamedIndividual>
+</rdf:RDF>

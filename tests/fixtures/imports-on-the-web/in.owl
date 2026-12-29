@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://ontology.invalid/in.owl#" xml:base="http://ontology.invalid/in.owl"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:x="http://ontology.invalid/">
+    <owl:Ontology rdf:about="http://ontology.invalid/in.owl">
+        <owl:imports rdf:resource="http://ontology.invalid/leaf.owl"/>
+    </owl:Ontology>
+    <owl:Class rdf:about="http://ontology.invalid/A">
+        <rdfs:label>a</rdfs:label>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://ontology.invalid/p"/>
+                <owl:qualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">0</owl:qualifiedCardinality>
+                <owl:onClass>
+                    <owl:Class>
+                        <owl:intersectionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://ontology.invalid/B"/>
+                            <owl:Class><owl:complementOf rdf:resource="http://ontology.invalid/A"/></owl:Class>
+                        </owl:intersectionOf>
+                    </owl:Class>
+                </owl:onClass>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://ontology.invalid/p"/>
+                <owl:maxCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">3</owl:maxCardinality>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Class rdf:about="http://ontology.invalid/B"/>
+    <owl:NamedIndividual rdf:about="http://ontology.invalid/i">
+        <rdf:type rdf:resource="http://ontology.invalid/A"/>
+        <x:p><rdf:Description><rdf:type rdf:resource="http://ontology.invalid/B"/></rdf:Description></x:p>
+    </owl:NamedIndividual>
+</rdf:RDF>

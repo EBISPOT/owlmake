@@ -1,5 +1,5 @@
 //! The targets a build says something of itself under: `odkversion`, `config_check`,
-//! `help` and `update_repo`.
+//! `help`, `update_repo` and those that provide plugins.
 //!
 //! None of them makes a file of the ontology, and a workflow or a person runs each by name.
 //!
@@ -12,6 +12,10 @@
 //! - `help` prints the targets a repository of this configuration has, and what each is for.
 //! - `update_repo` brings the files of the repository into step with its options, which is
 //!   owlmake's `update-repo` ([`crate::odk::update`]).
+//! - `all_robot_plugins` says which plugins of the ontology command owlmake runs the commands
+//!   of itself ([`crate::cmd::plugins`]). It needs `extra_robot_plugins`, which
+//!   names those the repository's options do, and `custom_robot_plugins`, for the rules the
+//!   repository writes.
 
 use super::{Build, Config};
 
@@ -30,6 +34,19 @@ pub(super) fn versions(b: &mut Build, c: &Config) {
 /// `update_repo`.
 pub(super) fn update(b: &mut Build) {
     b.phony("update_repo", "", "", &[crate::odk::makefile::managed::UPDATE], &[]);
+}
+
+/// `custom_robot_plugins`, `extra_robot_plugins` and `all_robot_plugins`. The second is one
+/// of the `odk-1.7` build only where the repository names a plugin.
+pub(super) fn plugins(b: &mut Build, c: &Config) {
+    let named: Vec<String> = c.robot_plugins.iter().map(|name| format!("$(ROBOT_PLUGINS_DIRECTORY)/{name}.jar")).collect();
+    b.phony("custom_robot_plugins", "", "", &[], &[]);
+    let mut needs = "custom_robot_plugins".to_string();
+    if !c.is_1_7() || !named.is_empty() {
+        b.phony("extra_robot_plugins", &named.join(" "), "", &[], &[]);
+        needs.push_str(" extra_robot_plugins");
+    }
+    b.phony("all_robot_plugins", &needs, "", &[crate::odk::makefile::managed::PROVIDE_ALL], &[]);
 }
 
 /// `help`, and the variable it prints, which every process a step starts finds in its

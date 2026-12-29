@@ -19019,6 +19019,50 @@
       ]
     },
     {
+      "name": "plugins",
+      "aliases": [],
+      "about": "Say which ROBOT plugins' commands owlmake runs itself, and fail for a plugin it does not know (`all_robot_plugins`)",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "plugins",
+          "longs": [],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PLUGINS"
+          ],
+          "min_values": 1,
+          "max_values": 18446744073709551615,
+          "variadic": true,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The files of the plugins, each named as its commands are (`uberon.jar`): every one owlmake knows where neither a file nor a folder is given"
+        },
+        {
+          "id": "folder",
+          "longs": [
+            "folder"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "DIR"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "A folder of plugins, each `.jar` file in it one. One that is not there holds none"
+        }
+      ]
+    },
+    {
       "name": "seed",
       "aliases": [],
       "about": "Scaffold a starter `owlmake.json` for a new ontology",
@@ -22814,6 +22858,408 @@
           "defaults": [],
           "hidden": false,
           "help": null
+        },
+        {
+          "id": "input_iri",
+          "longs": [
+            "input-iri"
+          ],
+          "shorts": [
+            "I"
+          ],
+          "action": "append",
+          "value_names": [
+            "IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files"
+        },
+        {
+          "id": "input_format",
+          "longs": [
+            "input-format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Override the input parser format"
+        },
+        {
+          "id": "prefixes",
+          "longs": [
+            "prefixes"
+          ],
+          "shorts": [
+            "P"
+          ],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind the prefixes of a JSON-LD context file for reading CURIEs"
+        },
+        {
+          "id": "prefix",
+          "longs": [
+            "prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix `\"foo: http://bar\"` for reading CURIEs (repeatable). The `-p` short is bound per-command, where it is free"
+        },
+        {
+          "id": "add_prefix",
+          "longs": [
+            "add-prefix"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "PREFIX"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Bind a prefix as `--prefix` does, and declare it in the output as well (repeatable)"
+        },
+        {
+          "id": "add_prefixes",
+          "longs": [
+            "add-prefixes"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Add prefixes from a JSON-LD context file (repeatable)"
+        },
+        {
+          "id": "noprefixes",
+          "longs": [
+            "noprefixes"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "NOPREFIXES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Drop the standard built-in prefixes, keeping only those given explicitly"
+        },
+        {
+          "id": "xml_entities",
+          "longs": [
+            "xml-entities"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "XML_ENTITIES"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Emit `&prefix;` XML entities in RDF/XML output"
+        },
+        {
+          "id": "catalog",
+          "longs": [
+            "catalog"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "XML catalog used to resolve imports"
+        },
+        {
+          "id": "strict",
+          "longs": [
+            "strict"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRICT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Use strict parsing when loading"
+        },
+        {
+          "id": "verbose",
+          "longs": [
+            "verbose",
+            "very-verbose",
+            "very-very-verbose"
+          ],
+          "shorts": [
+            "v"
+          ],
+          "action": "count",
+          "value_names": [
+            "VERBOSE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Increase logging verbosity (`-v`/`-vv`/`-vvv`); repeatable"
+        }
+      ]
+    },
+    {
+      "name": "inference-diff",
+      "aliases": [],
+      "about": "Report what a change to logical definitions does to the inferred hierarchy (`uberon:inference-diff`)",
+      "passthrough": false,
+      "args": [
+        {
+          "id": "input",
+          "longs": [
+            "input"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set",
+          "value_names": [
+            "INPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The ontology as it is with the change"
+        },
+        {
+          "id": "output",
+          "longs": [
+            "output"
+          ],
+          "shorts": [
+            "o"
+          ],
+          "action": "set",
+          "value_names": [
+            "OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write the ontology, which is left as it is, to this file"
+        },
+        {
+          "id": "format",
+          "longs": [
+            "format"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FORMAT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": null
+        },
+        {
+          "id": "base_file",
+          "longs": [
+            "base-file"
+          ],
+          "shorts": [
+            "b"
+          ],
+          "action": "set",
+          "value_names": [
+            "BASE_FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The version of the ontology to compare it with. Without one nothing is compared"
+        },
+        {
+          "id": "base_catalog",
+          "longs": [
+            "base-catalog"
+          ],
+          "shorts": [
+            "B"
+          ],
+          "action": "set",
+          "value_names": [
+            "BASE_CATALOG"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Catalog for resolving the imports of the base version (defaults to the one beside it)"
+        },
+        {
+          "id": "reasoner",
+          "longs": [
+            "reasoner"
+          ],
+          "shorts": [
+            "r"
+          ],
+          "action": "set",
+          "value_names": [
+            "REASONER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [
+            "elk"
+          ],
+          "hidden": false,
+          "help": "The reasoner that infers both hierarchies"
+        },
+        {
+          "id": "base_iri",
+          "longs": [
+            "base-iri"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "BASE_IRI"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Report only on classes whose IRI starts with this (CURIE/IRI, repeatable)"
+        },
+        {
+          "id": "diff_output",
+          "longs": [
+            "diff-output"
+          ],
+          "shorts": [
+            "d"
+          ],
+          "action": "set",
+          "value_names": [
+            "DIFF_OUTPUT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [
+            "inference-diff.md"
+          ],
+          "hidden": false,
+          "help": "The report to write"
         },
         {
           "id": "input_iri",

@@ -1904,6 +1904,10 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     let modules = match opts.imports_mode {
         _ if plan.merged_import.is_some() => Vec::new(),
         ImportsMode::Fresh if !stated => {
+            // Their seed is made from the merged edit file, which the pattern definitions
+            // are part of. Everything else has them made where it needs them
+            // ([`patterns::ensure_product`]).
+            patterns::ensure_definitions_read_unnamed(repo).with_context(|| "building the pattern definitions")?;
             prepare_imports(repo, plan, opts)?;
             Vec::new()
         }
@@ -3507,9 +3511,11 @@ fn import_rule_prerequisites(
 
 /// Whether `need`, a prerequisite, is there or something makes it. What owlmake
 /// makes by its own engines and serves from its own bytes is made, a phony name
-/// needs no file, and one the run takes as given (`--assume-new`) counts as there.
+/// needs no file, and one the run takes as given (`--assume-new`) counts as there. So does
+/// the plan's own file: a run that writes nothing may hold a plan that is in none.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
     repo.there(&repo.dir.join(need))
+        || Path::new(need).file_name().is_some_and(|name| name == crate::spec::PLAN_FILE)
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
         || image::is_served(need)
@@ -4660,15 +4666,18 @@ fn cut_one_import(
     if made_by_its_rule(repo, imp, &imp.output) {
         return run_target_recipe_inner(repo, &imp.output, &mut Default::default());
     }
-    crate::io::imports::through(planned_places(catalog), || {
+    crate::io::imports::through(planned_places(repo, catalog), || {
         as_the_recipe_of(None, || build_import_module_steps(repo, plan, imp, catalog, work))
     })
 }
 
 /// Where the documents a step reads find their imports: in the plan's catalog, or
-/// the one its invocation names.
-fn planned_places(catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
-    crate::io::imports::Places { catalog: catalog.clone(), ..Default::default() }
+/// the one its invocation names, and on the network, in the file the run keeps of
+/// each it fetches from there ([`fetch_import_iri`]).
+fn planned_places(repo: &Repo, catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
+    let dir = repo.dir.clone();
+    let kept = move |iri: &str| fetch_import_iri(iri, &dir).ok();
+    crate::io::imports::Places { catalog: catalog.clone(), web: crate::io::imports::Web::Kept(Box::new(kept)) }
 }
 
 fn build_import_module_steps(
@@ -6188,7 +6197,7 @@ impl OpenedBy {
             status!("catalog {file} is not a file: imports are read without a catalog");
         }
         let catalog = read_catalog(path.parent().unwrap_or(&repo.dir), &path);
-        let _through = crate::io::imports::read_through(planned_places(&catalog));
+        let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
         OpenedBy { catalog, _through }
     }
 }
@@ -7693,7 +7702,7 @@ fn run_artefact(
     // The plan's catalog is where every document these steps read finds its
     // imports, when it names them as much as when they are read.
     repo.making(&a.target, out, || {
-        crate::io::imports::through(planned_places(catalog), || {
+        crate::io::imports::through(planned_places(repo, catalog), || {
             as_the_recipe_of(Some(a), || run_artefact_steps(repo, a, catalog, work, out_dir, out))
         })
     })
