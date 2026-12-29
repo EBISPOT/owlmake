@@ -11475,12 +11475,17 @@ impl MakeModel {
             let may_be_read = |name: &String| {
                 self.reads_from_an_environment(name) || (starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name)))
             };
+            // A target's own value that a command line gives is in its processes, though a line
+            // for the targets has the variable exported no more.
+            let of_a_command_line = |name: &String| {
+                self.command_line_vars.contains(name) || matches!(self.assumed.get(name), Some(crate::plan::Case::Replaced(_)))
+            };
             let stated = |name: &String, own: &OwnVariable| {
                 own.how.exported
                     || exports(name)
                     || (may_be_read(name)
                         && self.exports.get(name) != Some(&false)
-                        && !self.own_defaults.given_alone.contains(name))
+                        && (!self.own_defaults.given_alone.contains(name) || of_a_command_line(name)))
             };
             names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
         }
