@@ -7680,7 +7680,7 @@ fn run_read_steps(
             Some(p) if read_by_the_commands(repo, &a.steps, Some(&a.target), writes_model_after, p) => {
                 crate::model::Model::unopened()
             }
-            Some(p) if input_is_ontology && for_a_template => names_for_a_template(repo, catalog, || crate::io::load(p)),
+            Some(p) if input_is_ontology && for_a_template => names_for_a_template(repo, catalog, || open_file(p)),
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
             _ => crate::model::Model::unopened(),
         };
@@ -7704,9 +7704,6 @@ fn run_read_steps(
             model.banner_labels = crate::cmd::fold_banner_docs(&model.banner_docs, &root);
             crate::io::set_anon_counter(mark);
         }
-        // A file a step writes in functional syntax on the way is bannered from
-        // the same documents.
-        prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
         // Named the way `Op::Merge` will name it, so `merge -i $<` recognises the
         // file the model already holds however either side spelled the token.
         let threaded_from = input_path
@@ -7719,6 +7716,9 @@ fn run_read_steps(
         if let Some(read_from) = model.read_from.clone() {
             model.opened_from(read_from);
         }
+        // A file a step writes in functional syntax on the way is bannered from
+        // the same documents.
+        prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
         let mut model = run_steps(
             repo,
             &a.steps,
@@ -7763,7 +7763,7 @@ fn run_read_steps(
         // step in memory — no temp-file re-parsing between steps.
         let input = resolve_input(repo, a.input.as_deref(), out_dir, work, &a.target)?;
         let mut m = match for_a_template {
-            true => names_for_a_template(repo, catalog, || crate::io::load(&input)),
+            true => names_for_a_template(repo, catalog, || open_file(&input)),
             false if read_by_the_commands(repo, &a.steps, Some(&a.target), model_written, &input) => {
                 crate::model::Model::unopened()
             }
@@ -7797,14 +7797,14 @@ fn run_read_steps(
             m.banner_labels = crate::cmd::fold_banner_docs(&m.banner_docs, &root);
             crate::io::set_anon_counter(mark);
         }
-        // A file a step writes in functional syntax on the way is bannered from
-        // the same documents.
-        prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         threaded_from = a.input.as_deref().and_then(|t| repo.target_file(t)).or(Some(input));
         m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         if let Some(read_from) = m.read_from.clone() {
             m.opened_from(read_from);
         }
+        // A file a step writes in functional syntax on the way is bannered from
+        // the same documents.
+        prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         m
     };
 
@@ -8927,8 +8927,8 @@ fn run_op(
                 sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
             }
             let read = |(path, inp): &(Option<PathBuf>, &String), catalog: &BTreeMap<String, PathBuf>| match path {
-                Some(p) => crate::io::load(p),
-                None => crate::cmd::load_iri_via_catalog(inp, None, catalog),
+                Some(p) => open_file(p),
+                None => open_iri(inp, catalog),
             };
             // One input may BE this model: the pipeline read it to open the
             // command, and no command has worked on it since. `merge -i $<` is one
@@ -8974,17 +8974,24 @@ fn run_op(
                 // Inputs may import one ontology between them. Reading it again
                 // adds nothing but its anonymous individuals, so one without any is
                 // read once.
-                let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+                let named = |m: &crate::model::Model| (m.syntax, model_ontology_id(m).0.is_none());
+                let mut settled: BTreeMap<PathBuf, (Option<crate::io::Format>, bool)> = BTreeMap::new();
+                // The ontology each file is read for counts it among its imports,
+                // read once or not.
                 let mut read_closure = |mut opened_with: Option<&mut crate::model::Model>,
+                                        opened: &mut crate::model::Opened,
                                         files: Vec<(String, PathBuf)>,
                                         changed: &crate::model::ImportsChanged|
                  -> Result<Vec<crate::model::Model>> {
                     let mut closure = Vec::new();
+                    let mut read = Vec::new();
                     for (iri, f) in files {
-                        if settled.contains(&f) {
+                        if let Some(before) = settled.get(&f) {
+                            read.push(*before);
                             continue;
                         }
                         let mut import = crate::io::load_import(&f)?;
+                        read.push(named(&import));
                         let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
                         changed.give(&source, &mut import);
                         // An import of the model is opened with it, and is one more the
@@ -8993,10 +9000,11 @@ fn run_op(
                             model.banner_docs.push(crate::cmd::banner_doc_of_import(&import, &source.iri));
                         }
                         if import.ont.iter().all(|ac| crate::io::genid::referenced_anonymous(ac).is_empty()) {
-                            settled.insert(f);
+                            settled.insert(f, named(&import));
                         }
                         closure.push(import);
                     }
+                    opened.read_imports(read.into_iter());
                     Ok(closure)
                 };
                 let mut held = Held::of(model.ont.iter());
@@ -9004,19 +9012,21 @@ fn run_op(
                 // What the steps before did to the model's imports is of those
                 // alone: another input is read with its imports as they are written.
                 let changed = std::mem::take(&mut model.imports_changed);
-                let imports = read_closure(Some(&mut model), files, &changed)?;
-                let named = |m: &crate::model::Model| (m.syntax, model_ontology_id(m).0.is_none());
-                model.opened.read_imports(imports.iter().map(named));
+                let mut opened = std::mem::take(&mut model.opened);
+                let imports = read_closure(Some(&mut model), &mut opened, files, &changed)?;
                 crate::cmd::merge::merge_imports(&mut model, &mut held, imports);
                 let own = by_its_own();
                 let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
-                    let other = read(source, catalog)?;
+                    let mut other = read(source, catalog)?;
                     let files = closure_of(&other, catalog)?;
+                    let imports = read_closure(None, &mut other.opened, files, &Default::default())?;
+                    opened.others_are_named(other.opened.named);
                     let mut closure = vec![other];
-                    closure.extend(read_closure(None, files, &Default::default())?);
+                    closure.extend(imports);
                     crate::cmd::merge::merge_closure(&mut model, &mut held, closure);
                 }
+                model.opened = opened;
                 drop_imports(model)
             } else {
                 // Every input is read with its own imports closure, and the
@@ -9039,20 +9049,26 @@ fn run_op(
                     true => Vec::new(),
                     false => read_closure(&model, catalog)?,
                 };
+                let named = |imports: &[(crate::model::ImportSource, crate::model::Model)]| -> Vec<_> {
+                    imports.iter().map(|(_, m)| (m.syntax, model_ontology_id(m).0.is_none())).collect()
+                };
+                model.opened.read_imports(named(&imports).into_iter());
                 // Nothing is attributed to the ontologies of a closure that outlives the
                 // model's imports: they are merged in as the axioms they lend.
                 if model.outlives_imports() && opts.collapse_import_closure {
                     lend_closure(repo, &mut model, catalog)?;
                 }
-                let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
                 let own = by_its_own();
                 let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
-                    let doc = read(source, catalog)?;
+                    let mut doc = read(source, catalog)?;
                     let imports = read_closure(&doc, catalog)?;
+                    doc.opened.read_imports(named(&imports).into_iter());
+                    model.opened.others_are_named(doc.opened.named);
                     rest.push(crate::cmd::merge::Input::new(doc, imports, true));
                 }
+                let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 crate::cmd::merge::merge_inputs(target, rest, &opts)?.0
             };
             if opts.collapse_import_closure {
@@ -9073,9 +9089,9 @@ fn run_op(
             let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
             if model.unopened {
                 let Some(first) = files.next() else { bail!("MISSING INPUT ERROR at least one --input is required") };
-                model = crate::io::load(&first)?;
+                model = open_file(&first)?;
             }
-            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, crate::io::load(&file)?))?
+            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, open_file(&file)?))?
         }
         Op::Unmerge { second_input, matching: None, .. } => {
             match second_input.as_deref() {
@@ -9083,8 +9099,7 @@ fn run_op(
                 // `-I/--input-iri`: the ontology to subtract is fetched, not
                 // opened — CL removes the taxon disjointness axioms this way.
                 Some(si) if si.starts_with("http://") || si.starts_with("https://") => {
-                    let other = crate::cmd::load_iri_via_catalog(si, None, catalog)?;
-                    unmerge_model(repo, catalog, model, other)?
+                    unmerge_model(repo, catalog, model, open_iri(si, catalog)?)?
                 }
                 Some(si) => {
                     // An input that cannot be resolved is a HARD error, as for
@@ -9093,8 +9108,7 @@ fn run_op(
                     let Some(p) = step_input(repo, si, "unmerge input")? else {
                         bail!("unmerge input `{si}` does not exist");
                     };
-                    let other = crate::io::load(&p)?;
-                    unmerge_model(repo, catalog, model, other)?
+                    unmerge_model(repo, catalog, model, open_file(&p)?)?
                 }
             }
         }
@@ -9455,7 +9469,14 @@ fn run_op(
             };
             cmd::collapse::step(Some(model), &cargs)?.unwrap_or_else(crate::model::Model::new)
         }
-        Op::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files } => {
+        Op::Expand {
+            expand_terms,
+            expand_term_files,
+            no_expand_terms,
+            no_expand_term_files,
+            create_new_ontology,
+            annotate_expansion_axioms,
+        } => {
             let rp = |s: &String| repo.dir.join(s).to_string_lossy().into_owned();
             let eargs = cmd::expand::Args {
                 input: None,
@@ -9465,8 +9486,8 @@ fn run_op(
                 expand_term_file: expand_term_files.iter().map(|f| rp(f).into()).collect(),
                 no_expand_term: no_expand_terms.clone(),
                 no_expand_term_file: no_expand_term_files.iter().map(|f| rp(f).into()).collect(),
-                create_new_ontology: None,
-                annotate_expansion_axioms: None,
+                create_new_ontology: *create_new_ontology,
+                annotate_expansion_axioms: *annotate_expansion_axioms,
                 common: Default::default(),
             };
             let mut model = model;
@@ -9825,6 +9846,18 @@ fn names_by_labels(steps: &[Step]) -> bool {
     })
 }
 
+/// Does a step of this recipe compare the ontology it is handed with another?
+fn compares(steps: &[Step]) -> bool {
+    Step::flattened(steps).any(|step| match step {
+        Step::Branch { then_steps, else_steps, .. } => compares(then_steps) || compares(else_steps),
+        Step::OwlmakeCli { name, args, .. } => {
+            let named = |side: &str| args.iter().any(|arg| *arg == format!("--{side}") || *arg == format!("--{side}-iri"));
+            name == "diff" && !(named("left") && named("right"))
+        }
+        _ => false,
+    })
+}
+
 /// Give a model the documents its banners draw on — itself and its import
 /// closure — when the recipe writes functional syntax, at its target or on the
 /// way, or names entities by their labels, and it does not have them yet.
@@ -9841,6 +9874,25 @@ fn prime_banner_docs(
         model.banner_docs = closure_banner_docs(model, &repo.dir, catalog)?;
         crate::io::set_anon_counter(mark);
     }
+    count_imports(repo, model, catalog, steps)
+}
+
+/// Count the documents of a model's import closure among those that were read, where a
+/// step of the recipe compares it: a report calls an ontology without an IRI by how many
+/// were read before it.
+fn count_imports(
+    repo: &Repo,
+    model: &mut crate::model::Model,
+    catalog: &BTreeMap<String, PathBuf>,
+    steps: &[Step],
+) -> Result<()> {
+    if model.opened == Default::default() || model.opened.imports_named || !compares(steps) {
+        return Ok(());
+    }
+    let mark = crate::io::anon_counter();
+    let docs = closure_banner_docs(model, &repo.dir, catalog)?;
+    crate::io::set_anon_counter(mark);
+    model.opened.read_imports(docs.iter().filter(|d| !d.root).map(|d| (d.syntax, d.iri.is_none())));
     Ok(())
 }
 
@@ -9867,6 +9919,8 @@ impl BannerDocs {
         target: Option<&str>,
         steps: &[Step],
     ) -> Result<()> {
+        // What an update wrote is read back with the imports it names.
+        count_imports(repo, model, catalog, steps)?;
         if !model.banner_docs.is_empty() {
             return Ok(());
         }
@@ -9942,10 +9996,7 @@ fn import_closure_of_model(
 /// Where the build reads the ontology an `owl:imports` IRI names, at any depth
 /// of a closure.
 ///
-/// The plan's catalog map is the answer. `default_local` — a bare basename
-/// probe of the sibling directory — is a filesystem convention that matches
-/// neither the catalog nor the `/obo/` PURL rule, i.e. a third resolution policy
-/// discovered at build time. A catalog entry whose file is missing fails.
+/// The plan's catalog map is the answer. A catalog entry whose file is missing fails.
 ///
 /// Not in the catalog, the next move is the IRI itself: the file a `file:` IRI
 /// names, else the IRI fetched. A fetch is not hypothetical: `mirror/mfomd.owl`
@@ -9992,9 +10043,11 @@ fn unmerge_model(
     repo: &Repo,
     catalog: &BTreeMap<String, PathBuf>,
     model: crate::model::Model,
-    other: crate::model::Model,
+    mut other: crate::model::Model,
 ) -> Result<crate::model::Model> {
     let closure = load_closure(repo, &other, catalog)?;
+    other.imports_closure = closure.as_ref().and_then(|closure| closure.imports_closure.clone());
+    other.imports_are_read();
     let mut to_remove = crate::cmd::unmerge::Subtrahends::default();
     to_remove.add(other, closure);
     Ok(crate::cmd::unmerge::subtract(model, &to_remove).0)
@@ -10475,15 +10528,6 @@ fn import_closure(
         }
     }
     Ok(out)
-}
-
-#[allow(dead_code)]
-fn default_local(iri: &str, dir: &Path) -> Option<PathBuf> {
-    // e.g. http://purl.obolibrary.org/obo/oba/imports/merged_import.owl
-    //   →  imports/merged_import.owl  under the ontology dir.
-    iri.rsplit_once("/obo/").and_then(|(_, tail)| {
-        tail.split_once('/').map(|(_, rel)| dir.join(rel))
-    })
 }
 
 #[cfg(test)]
