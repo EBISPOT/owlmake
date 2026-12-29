@@ -1,0 +1,3 @@
+MODE=other :: MODE is fast or slow, and not other
+env MODE=x y :: and not x y
+MODE= :: MODE is fast or slow

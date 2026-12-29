@@ -1,0 +1,7 @@
+exit 0
+make sub.txt F=b
+echo "[two] [three] [$X]" > sub.txt
+make other.txt F=b X=four Y=five
+echo "[four] [five] [$X]" > other.txt
+cat sub.txt other.txt > out.txt
+echo "[two] [run]" >> out.txt

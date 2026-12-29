@@ -138,9 +138,14 @@ impl MakeModel {
             ));
             return String::new();
         }
-        let stopped = self.stops_with.take();
+        let before = (self.stops_with.take(), self.stopped.take());
         let (then, other) = (then(), other());
-        if self.stops_with.replace(stopped).is_some() {
+        let (recipe_stops, line_stops) = (self.stops_with.replace(before.0), self.stopped.replace(before.1));
+        if line_stops.is_some() {
+            self.refuse(format!("whether `{call}` stops the build with its `$(error …)`, which is known only when the build runs"));
+            return String::new();
+        }
+        if recipe_stops.is_some() {
             self.undecided.borrow_mut().insert(format!(
                 "whether `{call}` stops the build with its `$(error …)` is known only when the build runs"
             ));
@@ -226,13 +231,17 @@ impl MakeModel {
     }
 
     /// `$(error TEXT)`: the recipe that reads it is not run, and its target fails with
-    /// `text`. Read anywhere else, it stops every build of the configuration.
+    /// `text`. A line of the configuration that comes to one stops the build, and nothing
+    /// below the line is read ([`MakeModel::stops`]).
     pub(super) fn stop(&self, text: &str, autos: &Autos) -> String {
         match autos.target() {
             Some(_) => {
                 self.stops_with.borrow_mut().get_or_insert_with(|| super::shown(text).trim().to_string());
             }
-            None => self.refuse(format!("the configuration stops every build itself: {}", super::shown(text).trim())),
+            None if self.reads_its_lines.get() => {
+                self.stopped.borrow_mut().get_or_insert_with(|| text.trim().to_string());
+            }
+            None => self.refuse(super::stops_every_build(&super::shown(text))),
         }
         String::new()
     }
@@ -334,11 +343,6 @@ pub(super) fn joined(first: &str, second: &str) -> String {
 pub(super) fn extension(word: &str) -> Option<&str> {
     let own = word.rfind('/').map_or(0, |slash| slash + 1);
     word[own..].rfind('.').map(|dot| &word[own + dot..])
-}
-
-/// Whether `line` calls `$(error …)` itself.
-pub(super) fn calls_error(line: &str) -> bool {
-    ["$(error ", "${error "].iter().any(|call| line.contains(call))
 }
 
 /// `text` as words a shell reads as they are: a backslash before each character it would

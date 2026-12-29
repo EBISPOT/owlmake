@@ -2337,6 +2337,12 @@ fn mirrors(b: &mut Build, c: &Config) {
     for p in &g.products {
         let id = p.id.as_str();
         let large = p.is_large;
+        let mirror = format!("mirror-{id}");
+        // What the switch of the large imports turns off is the fetching alone.
+        if p.mirror_type.as_deref() != Some("no_mirror") {
+            b.m.phony.insert(mirror.clone());
+            b.precious(&format!("$(MIRRORDIR)/{id}.owl"));
+        }
         if large && !b.switch_within("MIR", "IMP_LARGE") {
             continue;
         }
@@ -2354,7 +2360,6 @@ fn mirrors(b: &mut Build, c: &Config) {
             }
         };
         let fetch = |url: &str, to: &str| format!("curl -L {url} --create-dirs -o {to} {curl}");
-        let mirror = format!("mirror-{id}");
         let recipe = if let Some(from) = &p.mirror_from {
             Some(keep(&format!("-I {from}")))
         } else if p.use_base && p.use_gzipped {
@@ -2404,10 +2409,6 @@ fn mirrors(b: &mut Build, c: &Config) {
                 }
             }
         };
-        if p.mirror_type.as_deref() != Some("no_mirror") {
-            b.m.phony.insert(mirror.clone());
-            b.precious(&format!("$(MIRRORDIR)/{id}.owl"));
-        }
         if let Some(recipe) = recipe {
             b.rule(&mirror, "", "$(TMPDIR)", &[&recipe], guards);
         }

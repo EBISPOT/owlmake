@@ -1,0 +1,4 @@
+REPORT_FAIL_ON= :: exit 2 :: error: a value is required for '--fail-on <FAIL_ON>' but none was supplied  For more information, try '--help'. make: *** [Makefile:12: report.tsv] Error 1
+REPORT_FAIL_ON=none ; LIMIT=1 2 :: exit 2 :: error: UNKNOWN ARG ERROR unknown command or option: 2  Usage: owlmake report [OPTIONS]  For more information, try '--help'.  make: *** [Makefile:12: report.tsv] Error 1
+REPORT_FAIL_ON=--labels :: exit 2 :: error: a value is required for '--fail-on <FAIL_ON>' but none was supplied  For more information, try '--help'. make: *** [Makefile:12: report.tsv] Error 1
+REPORT_FAIL_ON=none ; REPORT_LABEL=-l true :: exit 0 :: 

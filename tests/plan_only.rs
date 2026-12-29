@@ -6310,7 +6310,7 @@ fn what_a_pattern_target_is_made_with_is_a_pattern_target() {
     write(&file, &text.replace(said, "made_with: [f.h]"));
     let out = om(&["x"]);
     let told = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(!out.status.success() && told.contains("target `{stem}.g` has `f.h` for one of the pattern targets"), "{told}");
+    assert!(!out.status.success() && told.contains("target `{stem}.g` is a pattern target and has `f.h`, a target of one name"), "{told}");
     write(&file, &text);
     let out = om(&["x"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -6462,8 +6462,7 @@ fn a_release_made_from_a_target_of_the_other_value_stops_without_it() {
 /// A target only `ifeq ($(IMP),true)` has a rule for is of the imports, also
 /// where the build has other files made from a mirror: `IMP=false` keeps it
 /// however old it is. It is made by an ordinary rule of its own, though, so a run
-/// that says nothing of `IMP` makes it again when what it is made from is newer,
-/// where one made from the mirror is kept unless the run asks for the imports.
+/// that says nothing of `IMP` makes it again when what it is made from is newer.
 /// With the Makefile and from the file alone.
 #[test]
 fn a_target_the_imports_switch_guards_is_kept_only_when_the_run_says_so() {
@@ -6527,6 +6526,58 @@ fn a_target_the_imports_switch_guards_is_kept_only_when_the_run_says_so() {
         }
     }
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `IMP=false` takes away the rules that stand under the switch, so a module whose rule
+/// stands outside it is made again when its mirror is newer, as make makes it. `--keep
+/// imports` names the group and keeps every module, whatever its rule stands under, and
+/// `--rebuild imports` makes every one again. The same where nothing reads `IMP`, with the
+/// Makefile and from the file alone.
+#[test]
+fn keeping_the_imports_by_name_keeps_a_module_the_switch_does_not_cover() {
+    let root = scratch("kept_by_name");
+    let rules = "IMPORTS = a\n\
+                 out.txt: imports/a_import.owl\n\
+                 \tcat $< > $@\n\
+                 imports/a_import.owl: mirror/a.owl\n\
+                 \tcat $< > $@\n\
+                 mirror/a.owl: a.ofn\n\
+                 \tcat $< > $@\n";
+    let reads_the_switch = format!("IMP = true\n{rules}ifeq ($(IMP),true)\nother.txt: a.ofn\n\tcp $< $@\nendif\n");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    for (makefile, how) in [(rules, "nothing reads IMP"), (&reads_the_switch, "another rule stands under IMP")] {
+        for from_the_file in [false, true] {
+            for (args, newer, made) in [
+                (&["out.txt", "IMP=false"][..], true, true),
+                (&["out.txt", "--keep", "imports"], true, false),
+                (&["out.txt"], true, true),
+                (&["out.txt", "--rebuild", "imports"], false, true),
+                (&["out.txt"], false, false),
+            ] {
+                let _ = std::fs::remove_dir_all(&root);
+                write(&root.join("Makefile"), makefile);
+                let ages = [("a.ofn", 5), ("mirror/a.owl", if newer { 1 } else { 4 }), ("imports/a_import.owl", 3), ("out.txt", 2)];
+                for (file, hours) in ages {
+                    let text = format!("Ontology(<http://example.org/{file}>)\n");
+                    write(&root.join(file), &text);
+                    let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+                    let file = std::fs::OpenOptions::new().write(true).open(root.join(file)).unwrap();
+                    file.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
+                }
+                if from_the_file {
+                    let planned = om(&["--plan-only", "--regenerate"]);
+                    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+                    std::fs::remove_file(root.join("Makefile")).unwrap();
+                }
+                let out = om(args);
+                let told = format!("{how}, from the file: {from_the_file}, {args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+                assert!(out.status.success(), "{told}");
+                let module = std::fs::read_to_string(root.join("imports/a_import.owl")).unwrap();
+                assert_eq!(module.contains("mirror/a.owl"), made, "{told}");
+            }
+        }
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -8269,7 +8320,7 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
     for (args, reports) in [
         (&["mirror/x.owl"][..], "mirror: x is up to date"),
         (&["MIR=false", "mirror/x.owl"][..], "mirror: x is up to date"),
-        (&["--keep", "mirrors", "mirror/x.owl"][..], "mirror: x pinned (MIR=false)"),
+        (&["--keep", "mirrors", "mirror/x.owl"][..], "mirror: x pinned (--keep mirrors)"),
     ] {
         let said = ok(args);
         assert!(said.contains(reports), "`om make {}` does not say `{reports}`:\n{said}", args.join(" "));
@@ -9988,11 +10039,11 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
 }
 
 /// A file says a target exists under a switch (`when`) where the repository put
-/// its rule under one. A module is of the `imports` group because it is an
-/// import's, and a file made from a mirror because it is made from one, whether
-/// or not the repository has such a switch; that is not the repository's to
-/// say, and the file does not hold it. The plan is the same from the Makefile
-/// and from the file alone, groups and all.
+/// its rule under one. Where nothing reads `IMP`, a module is of the `imports` group
+/// because it is an import's; that is not the repository's to say, and the file does
+/// not hold it. Where the switch guards another rule, a module and a file made from a
+/// mirror have rules that stand whatever it is, and neither is of its group. The plan is
+/// the same from the Makefile and from the file alone, groups and all.
 #[test]
 fn a_file_says_when_only_where_the_repository_has_the_switch() {
     let modules = "imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
@@ -10039,7 +10090,8 @@ fn a_file_says_when_only_where_the_repository_has_the_switch() {
             with_makefile.keys().chain(alone.keys()).filter(|k| with_makefile.get(*k) != alone.get(*k)).collect();
         assert!(differ.is_empty(), "{name}: the file alone gives another plan: {differ:?}\n{file}");
         let groups = with_makefile["field refresh_groups"].to_string();
-        assert!(groups.contains("imports/x_import.owl"), "{name}: the module is in no group: {groups}");
+        assert_eq!(groups.contains("imports/x_import.owl"), said.is_empty(), "{name}: the groups are {groups}");
+        assert!(!groups.contains("imports/local.txt"), "{name}: the groups are {groups}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

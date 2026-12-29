@@ -673,6 +673,37 @@ pub(crate) struct Names {
     /// What each statement that properties are equivalent or disjoint is read as, where
     /// it names them all.
     pub related: Vec<Related>,
+    /// The axiom nodes that have an IRI, and the statements about one that are the
+    /// annotations of its axiom, or of an annotation.
+    pub named_blocks: HashSet<Term>,
+    pub block_annotations: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// The statements about a blank axiom node that say something of an individual: the
+    /// values it has of object and data properties.
+    pub block_assertions: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// The statements that an `owl:Axiom` node annotates and whose subject is a blank node
+    /// that is an expression or the inverse of a property.
+    pub annotated_expressions: Vec<(Term, Term, Term)>,
+    /// The cells of lists that have an IRI.
+    pub named_cells: HashSet<Term>,
+    /// The data properties an `owl:AllDisjointProperties` node lists with the inverse of
+    /// a property, which makes all of them object properties, each with the cell it is in.
+    pub object_members: HashSet<(Term, Term)>,
+    /// The statements that define a name by a connective.
+    pub named_definitions: Vec<NamedDefinition>,
+}
+
+/// A statement that defines a name by a connective, as `owl:unionOf` of a list.
+pub(crate) struct NamedDefinition {
+    pub name: Term,
+    pub connective: Term,
+    pub object: Term,
+    /// The `owl:Axiom` node that annotates it, where one does.
+    pub block: Option<Term>,
+    /// Whether it lists a literal.
+    pub literals: bool,
+    /// Whether the definition is of a datatype, by what only a data range is made of. Any
+    /// other says that a class is equivalent to an expression.
+    pub data: bool,
 }
 
 /// One of the kinds a property is.
@@ -838,6 +869,16 @@ pub(crate) struct Order {
     /// [`Names::data_ranges`].
     data_range_expressions: HashSet<Term>,
     equivalent_as_classes: HashSet<(Term, Term)>,
+    /// [`Names::named_blocks`], [`Names::block_annotations`], [`Names::block_assertions`],
+    /// [`Names::annotated_expressions`], [`Names::named_cells`], [`Names::object_members`]
+    /// and [`Names::named_definitions`].
+    named_blocks: HashSet<Term>,
+    block_annotations: HashSet<(Term, Term, Result<Term, Lit>)>,
+    block_assertions: HashSet<(Term, Term, Result<Term, Lit>)>,
+    annotated_expressions: Vec<(Term, Term, Term)>,
+    named_cells: HashSet<Term>,
+    object_members: HashSet<(Term, Term)>,
+    named_definitions: Vec<NamedDefinition>,
     trace: bool,
 }
 
@@ -931,6 +972,13 @@ impl Order {
             definitions: Vec::new(),
             data_range_expressions: HashSet::default(),
             equivalent_as_classes: HashSet::default(),
+            named_blocks: HashSet::default(),
+            block_annotations: HashSet::default(),
+            block_assertions: HashSet::default(),
+            annotated_expressions: Vec::new(),
+            named_cells: HashSet::default(),
+            object_members: HashSet::default(),
+            named_definitions: Vec::new(),
             trace,
         };
         o.setup();
@@ -1906,6 +1954,19 @@ impl Order {
             })
     }
 
+    /// Whether the statement `p` of `o` says something of a class or a property that its
+    /// subject may be as an expression, and is no part of the expression.
+    fn relates_expressions(&self, p: Term, o: Term) -> bool {
+        use {PredKind::*, TypeKind::*};
+        if p == self.v.rdf_type {
+            return self.builtin_types.get(&o).is_some_and(|kind| {
+                matches!(kind, Functional | InverseFunctional | Transitive | Symmetric | Asymmetric | Reflexive | Irreflexive)
+            });
+        }
+        self.relates_properties(p)
+            || matches!(self.predicates.get(&p), Some(SubClassOf | EquivalentClass | DisjointWith | Domain | Range))
+    }
+
     /// Whether a statement under `p` relates its subject to its object as properties.
     pub(crate) fn relates_properties(&self, p: Term) -> bool {
         use PredKind::*;
@@ -1937,6 +1998,57 @@ impl Order {
     /// Whether the statement `s p` names a part of an axiom node, and `s` is none.
     pub(crate) fn is_a_part_of_no_block(&self, s: Term, p: Term) -> bool {
         matches!(self.predicates.get(&p), Some(PredKind::Annotated)) && !self.is_a_block(s)
+    }
+
+    /// Whether the statement `p` of `o` says of an axiom node what axiom it states, or
+    /// that it states one.
+    pub(crate) fn states_an_axiom(&self, p: Term, o: Option<Term>) -> bool {
+        let v = &self.v;
+        if p == v.rdf_type {
+            return o.is_some_and(|o| self.axiom_types.contains_key(&o) || o == v.owl_annotation);
+        }
+        [
+            v.owl_annotatedsource,
+            v.owl_annotatedproperty,
+            v.owl_annotatedtarget,
+            v.owl_sourceindividual,
+            v.owl_assertionproperty,
+            v.owl_targetindividual,
+            v.owl_targetvalue,
+            v.owl_members,
+            v.owl_distinctmembers,
+        ]
+        .contains(&p)
+    }
+
+    /// Whether the statement `p` of `o` says that its subject is a cell of a list.
+    pub(crate) fn describes_a_cell(&self, p: Term, o: Option<Term>) -> bool {
+        [self.v.rdf_first, self.v.rdf_rest].contains(&p) || p == self.v.rdf_type && o == Some(self.v.rdf_list)
+    }
+
+    /// Whether the object of a statement under `p` is a list.
+    pub(crate) fn has_a_list(&self, p: Term) -> bool {
+        let v = &self.v;
+        [
+            v.rdf_rest,
+            v.owl_members,
+            v.owl_distinctmembers,
+            v.owl_intersectionof,
+            v.owl_unionof,
+            v.owl_oneof,
+            v.owl_disjointunionof,
+            v.owl_haskey,
+            v.owl_propertychainaxiom,
+            v.owl_propertychain,
+            v.owl_withrestrictions,
+        ]
+        .contains(&p)
+    }
+
+    /// Whether a statement under `p` states an axiom of the members of the list that is its
+    /// object, and of no expression that the list is of.
+    pub(crate) fn is_of_a_list(&self, p: Term) -> bool {
+        [self.v.owl_propertychainaxiom, self.v.owl_disjointunionof, self.v.owl_haskey].contains(&p)
     }
 
     /// Whether the document types `t` as a node that states an axiom or an annotation, as
@@ -2080,6 +2192,7 @@ impl Order {
             self.translate_property(p);
             self.individual(s);
             self.individual(o);
+            self.assert_of_a_block(s, p, Ok(o));
             self.assert(s, p, Kind::ObjectProperty, Ok(o));
         }
     }
@@ -2165,8 +2278,16 @@ impl Order {
         .any(|atoms| atoms.contains(&t))
     }
 
+    /// Take down the assertion `s p` of `value`, if it is about a blank axiom node.
+    fn assert_of_a_block(&mut self, s: Term, p: Term, value: Result<Term, Lit>) {
+        if self.blank(s) && self.is_a_block(s) {
+            self.block_assertions.insert((s, p, value));
+        }
+    }
+
     fn data_assertion(&mut self, s: Term, p: Term, l: Lit) {
         self.individual(s);
+        self.assert_of_a_block(s, p, Err(l));
         self.assert(s, p, Kind::DataProperty, Err(l));
         self.consume_literal(s, p, l);
     }
@@ -2332,11 +2453,18 @@ impl Order {
             }
             PredKind::IntersectionOf | PredKind::UnionOf | PredKind::ComplementOf | PredKind::OneOf => {
                 self.consume(s, p, o);
+                let data = self.defines_a_datatype(s, p, o);
+                let literals = kind == PredKind::OneOf && self.cells(o).iter().any(|cell| self.first_lit.contains_key(cell));
+                let block = self.block;
+                self.named_definitions.push(NamedDefinition { name: s, connective: p, object: o, block, literals, data });
                 self.translate_class(s);
-                match kind {
-                    PredKind::IntersectionOf | PredKind::UnionOf => self.translate_class_list(o),
-                    PredKind::ComplementOf => self.translate_class(o),
-                    _ => self.translate_individual_list(o),
+                match (kind, data) {
+                    (PredKind::IntersectionOf | PredKind::UnionOf, true) => self.translate_list(o, Item::DataRange),
+                    (PredKind::ComplementOf, true) => self.translate_data_range(o),
+                    (_, true) => self.translate_list(o, Item::Ignore),
+                    (PredKind::IntersectionOf | PredKind::UnionOf, false) => self.translate_class_list(o),
+                    (PredKind::ComplementOf, false) => self.translate_class(o),
+                    (_, false) => self.translate_individual_list(o),
                 }
             }
             PredKind::SomeValuesFrom => self.some_values_from(s, o),
@@ -2389,6 +2517,45 @@ impl Order {
             | PredKind::OnDataRange
             | PredKind::DatatypeComplementOf => {}
         }
+    }
+
+    /// Whether the statement `s p o`, which defines the name `s` by a connective, defines a
+    /// datatype: the document does not have `s` as a class alone, and the definition holds
+    /// a literal or another thing that only a data range holds.
+    fn defines_a_datatype(&mut self, s: Term, p: Term, o: Term) -> bool {
+        if self.class_expressions.contains(&s) && !self.data_ranges.contains(&s) {
+            return false;
+        }
+        let v = &self.v;
+        let (complement, one_of) = (v.owl_complementof, v.owl_oneof);
+        let lists = [v.owl_intersectionof, v.owl_unionof, one_of];
+        let of_data = [v.owl_ondatatype, v.owl_datatypecomplementof];
+        let on_property = v.owl_onproperty;
+        let mut seen = HashSet::default();
+        let mut within = vec![(p, o)];
+        let mut data = false;
+        while let Some((connective, object)) = within.pop() {
+            let members = if connective == complement {
+                vec![object]
+            } else {
+                let cells = self.cells(object);
+                data |= connective == one_of && cells.iter().any(|cell| self.first_lit.contains_key(cell));
+                cells.iter().filter_map(|cell| self.first_res.get(cell)).copied().collect()
+            };
+            for member in members {
+                if connective == one_of || !self.blank(member) || !seen.insert(member) {
+                    continue;
+                }
+                if self.has_predicate(member, on_property) {
+                    return false;
+                }
+                data |= of_data.iter().any(|p| self.has_predicate(member, *p));
+                for connective in lists.into_iter().chain([complement]) {
+                    within.extend(self.resource_object(member, connective, false).map(|object| (connective, object)));
+                }
+            }
+        }
+        data
     }
 
     fn range(&mut self, s: Term, p: Term, o: Term) {
@@ -2615,6 +2782,13 @@ impl Order {
             definitions: std::mem::take(&mut self.definitions),
             data_ranges: std::mem::take(&mut self.data_range_expressions),
             equivalent_as_classes: std::mem::take(&mut self.equivalent_as_classes),
+            named_blocks: std::mem::take(&mut self.named_blocks),
+            block_annotations: std::mem::take(&mut self.block_annotations),
+            block_assertions: std::mem::take(&mut self.block_assertions),
+            annotated_expressions: std::mem::take(&mut self.annotated_expressions),
+            named_cells: std::mem::take(&mut self.named_cells),
+            object_members: std::mem::take(&mut self.object_members),
+            named_definitions: std::mem::take(&mut self.named_definitions),
             next: self.next,
         }
     }
@@ -2687,8 +2861,21 @@ impl Order {
                 };
                 if let (Some(source), Some(property)) = (source, property) {
                     self.axiom_nodes.push(s);
-                    if self.is_a_block(source) {
+                    // What annotates the type of a node, or a value it has as an individual,
+                    // annotates that and no annotation.
+                    let of_an_individual = property == self.v.rdf_type
+                        || target.is_some() && self.object_assertion_applies(property)
+                        || target_literal.is_some() && self.data_assertion_applies(property);
+                    if self.is_a_block(source) && !of_an_individual {
                         self.nested_blocks.insert(s);
+                    }
+                    if let Some(target) = target.filter(|_| self.blank(source)) {
+                        if self.relates_expressions(property, target) {
+                            self.annotated_expressions.push((source, property, target));
+                        }
+                    }
+                    if target.is_some() || target_literal.is_some() {
+                        self.name_block(s);
                     }
                     self.pending = self.translate_annotations(s);
                     self.block = Some(s);
@@ -2713,6 +2900,7 @@ impl Order {
                 let list = self.resource_object(s, members, true).or_else(|| self.resource_object(s, distinct, true));
                 if let Some(list) = list {
                     self.axiom_nodes.push(s);
+                    self.name_block(s);
                     self.translate_individual_list(list);
                     self.translate_annotations(s);
                     self.consume(s, p, o);
@@ -2725,6 +2913,7 @@ impl Order {
                 }
                 if let Some(list) = self.resource_object(s, members, true) {
                     self.axiom_nodes.push(s);
+                    self.name_block(s);
                     self.translate_class_list(list);
                     self.translate_annotations(s);
                     self.consume(s, p, o);
@@ -2735,16 +2924,18 @@ impl Order {
                 self.axiom_nodes.push(s);
                 self.consume(s, p, o);
                 if let Some(list) = self.resource_object(s, members, true) {
-                    let first = self.first_res.get(&list).copied();
-                    let object = first.is_some_and(|f| self.object_properties.contains(&f));
+                    self.name_block(s);
                     self.translate_annotations(s);
-                    let mut properties = Vec::new();
-                    let (mut cells, mut cell) = (HashSet::default(), Some(list));
-                    while let Some(at) = cell.filter(|cell| cells.insert(*cell)) {
-                        properties.extend(self.first_res.get(&at));
-                        cell = self.rest.get(&at).copied();
-                    }
-                    if !properties.is_empty() && !properties.iter().any(|t| self.blank(*t)) {
+                    let properties = self.cells(list).into_iter().filter_map(|at| Some((at, *self.first_res.get(&at)?)));
+                    let properties: Vec<(Term, Term)> = properties.collect();
+                    let is_object = |t: Term| self.object_properties.contains(&t);
+                    // The inverse of a property is that of an object property wherever it stands.
+                    let inverse = properties.iter().any(|(_, t)| self.blank(*t) && is_object(*t));
+                    let object = inverse || properties.first().is_some_and(|(_, first)| is_object(*first));
+                    if inverse {
+                        self.object_members.extend(properties.iter().filter(|(_, t)| self.data_properties.contains(t)));
+                    } else if !properties.is_empty() && !properties.iter().any(|(_, t)| self.blank(*t)) {
+                        let properties = properties.into_iter().map(|(_, t)| t).collect();
                         self.related.push(Related { disjoint: true, properties, object, data: !object });
                     }
                     self.translate_list(list, if object { Item::ObjectProperty } else { Item::DataProperty });
@@ -2771,6 +2962,9 @@ impl Order {
                 };
                 let (Some(source), Some(property)) = (source, property) else { return };
                 self.axiom_nodes.push(s);
+                if target.is_some() || target_literal.is_some() {
+                    self.name_block(s);
+                }
                 self.translate_annotations(s);
                 if target_literal.is_some() {
                     self.individual(source);
@@ -2782,6 +2976,13 @@ impl Order {
                     self.consume(s, p, o);
                 }
             }
+        }
+    }
+
+    /// Take down the axiom node `s`, which an axiom is read from, if it has an IRI.
+    fn name_block(&mut self, s: Term) {
+        if !self.blank(s) {
+            self.named_blocks.insert(s);
         }
     }
 
@@ -2820,6 +3021,9 @@ impl Order {
             if self.annotation_seen.insert(a) {
                 self.annotation_order.push(a);
             }
+            if self.is_a_block(a) {
+                self.name_block(a);
+            }
             nested.push((a, self.translate_annotations(a)));
         }
         let mut own = Vec::new();
@@ -2851,6 +3055,9 @@ impl Order {
                         }
                 };
                 let annotations = nested.iter().find(|(a, _)| names(self, *a)).map(|(_, of)| of.clone());
+                if self.named_blocks.contains(&node) {
+                    self.block_annotations.insert((node, p, value));
+                }
                 own.push(Annotation { property: p, value, annotations: annotations.unwrap_or_default() });
             }
         }
@@ -3087,6 +3294,7 @@ impl Order {
         let mut members = Vec::new();
         let mut current = Some(list);
         while let Some(cell) = current {
+            self.name_cell(cell);
             let member = self.first_res.remove(&cell);
             if member.is_some() || self.first_lit.contains_key(&cell) {
                 members.push(member.and_then(|member| {
@@ -3105,6 +3313,25 @@ impl Order {
         self.name(node).contains("_:genid-nodeid-")
     }
 
+    /// The cells of the list `list` that no other reading of it took.
+    fn cells(&self, list: Term) -> Vec<Term> {
+        let mut seen = HashSet::default();
+        let mut cells = Vec::new();
+        let mut cell = Some(list);
+        while let Some(at) = cell.filter(|cell| seen.insert(*cell)) {
+            cells.push(at);
+            cell = self.rest.get(&at).copied();
+        }
+        cells
+    }
+
+    /// Take down the cell `cell` of a list, if it has an IRI.
+    fn name_cell(&mut self, cell: Term) {
+        if !self.blank(cell) && cell != self.v.rdf_nil {
+            self.named_cells.insert(cell);
+        }
+    }
+
     fn translate_class_list(&mut self, list: Term) {
         self.translate_list(list, Item::Class);
     }
@@ -3121,6 +3348,7 @@ impl Order {
         }
         let mut current = Some(list);
         while let Some(cell) = current {
+            self.name_cell(cell);
             if let Some(first) = self.first_res.remove(&cell) {
                 match item {
                     Item::Class => {

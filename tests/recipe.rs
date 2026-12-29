@@ -1276,6 +1276,132 @@ fn the_structural_reasoner_has_the_classes_equal_to_thing_and_nothing() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Why a class that has no members is below another is why it has none, and why every
+/// class is below one that `owl:Thing` is below is why `owl:Thing` is. As ROBOT 1.9.11
+/// writes them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn explain_gives_the_reason_a_class_has_no_members() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reasoner-readings");
+    let dir = workdir("reasons-for-no-members");
+    for name in ["unsatisfiable", "disjoint", "above-thing"] {
+        for reasoner in ["elk", "emr", "whelk"] {
+            let report = dir.join(format!("{name}.{reasoner}.md"));
+            let out = std::process::Command::new(BIN)
+                .args(["explain", "--reasoner", reasoner, "--axiom"])
+                .arg("http://example.org/C SubClassOf http://example.org/D")
+                .arg("-i")
+                .arg(files.join(format!("{name}.ofn")))
+                .arg("--explanation")
+                .arg(&report)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{name}, {reasoner}: {}", String::from_utf8_lossy(&out.stderr));
+            let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+            let robot = files.join("robot").join(report.file_name().unwrap());
+            assert_eq!(read(report), read(robot), "{name}, {reasoner}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// `materialize` leaves out a term that names no IRI, and says which. With no term left it
+/// materializes every object property, and with one that is no property of the ontology
+/// none. As ROBOT 1.9.11 writes them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn materialize_leaves_out_a_term_it_cannot_read() {
+    let commands = [
+        ("--term nope:x", "unread-term.ofn"),
+        ("--term-file unread-terms.txt", "unread-terms.ofn"),
+        ("--term nope:x --term http://example.org/r", "read-term.ofn"),
+        ("--term nope:x --term http://example.org/other", "other-term.ofn"),
+    ];
+    let commands = commands
+        .map(|(terms, name)| (format!("materialize -i properties.ofn --reasoner elk {terms}"), name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("reasoner-readings", &commands);
+    let args = format!("{} -o out.ofn", commands[0].0);
+    let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("term `nope:x` is left out"), "{said}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// jfact takes `owl:topDataProperty` in every axiom but a disjointness: every individual
+/// has a value of it and none has all its values in one range. It reads past a key, and it
+/// refuses an ontology that states a number too large for its datatype, naming the number.
+/// As ROBOT 1.9.11 writes and refuses them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn jfact_reads_the_top_data_property_keys_and_numbers_in_its_own_way() {
+    let dir = workdir("jfact-readings");
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reasoner-readings");
+    let reason = |input: &Path, reasoner: &str| {
+        let output = dir.join("out.ofn");
+        let _ = std::fs::remove_file(&output);
+        let out = std::process::Command::new(BIN)
+            .args(["reason", "--reasoner", reasoner, "--include-indirect", "true"])
+            .args(["--equivalent-classes-allowed", "all"])
+            .args(["--axiom-generators", "SubClass EquivalentClass ClassAssertion PropertyAssertion"])
+            .arg("-i")
+            .arg(input)
+            .arg("-o")
+            .arg(&output)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        std::fs::read_to_string(output).map_err(|_| said)
+    };
+    for name in ["top-data.ofn", "numbers.ofn"] {
+        let robot = std::fs::read_to_string(files.join("robot").join(name)).unwrap();
+        assert_eq!(reason(&files.join(name), "jfact").unwrap(), robot, "{name}");
+    }
+    let refused = reason(&files.join("top-data.ofn"), "hermit").unwrap_err();
+    assert!(refused.contains("owl:topDataProperty is only allowed to occur"), "{refused}");
+
+    let inconsistent = "ontology is inconsistent";
+    let below = "SubDataPropertyOf(owl:topDataProperty :g) SubDataPropertyOf(:g :h)";
+    for (axioms, refusal) in [
+        ("FunctionalDataProperty(owl:topDataProperty)".to_string(), inconsistent),
+        ("NegativeDataPropertyAssertion(owl:topDataProperty :a \"1\")".to_string(), inconsistent),
+        (format!("{below} FunctionalDataProperty(:h)"), inconsistent),
+        (format!("{below} NegativeDataPropertyAssertion(:h :a \"1\")"), inconsistent),
+        (format!("{below} SubDataPropertyOf(:h owl:bottomDataProperty)"), inconsistent),
+        ("EquivalentDataProperties(owl:topDataProperty :g) FunctionalDataProperty(:g)".to_string(), inconsistent),
+        ("SubClassOf(:C DataExactCardinality(0 owl:topDataProperty))".to_string(), "ontology is incoherent"),
+        ("DisjointDataProperties(:g owl:topDataProperty)".to_string(), "owl:topDataProperty is only allowed to occur"),
+        ("DataPropertyAssertion(:g :a \"70000\"^^xsd:short)".to_string(), "\"70000\" is no value of datatype"),
+        ("SubClassOf(:C DataHasValue(:g \"-1\"^^xsd:unsignedInt))".to_string(), "\"-1\" is no value of datatype"),
+        ("DataPropertyRange(:g DataOneOf(\"0\"^^xsd:positiveInteger))".to_string(), "\"0\" is no value of datatype"),
+    ] {
+        let input = dir.join("in.ofn");
+        let prefixes = "Prefix(:=<http://example.org/>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+                        Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n";
+        std::fs::write(&input, format!("{prefixes}Ontology(<http://example.org/t.owl>\n{axioms}\n)\n")).unwrap();
+        let said = reason(&input, "jfact").expect_err(&axioms);
+        assert!(said.contains(refusal), "{axioms}: {said}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// `diff` compares what the ontology handed to it states itself, not what its imports
+/// do. After `reason --create-new-ontology true`, which takes its imports out, `measure`
+/// still counts what they state, but for the metrics of logical axioms alone. As ROBOT
+/// 1.9.11 writes them (`scripts/gen_former_imports_fixture.sh`).
+#[test]
+fn a_command_is_handed_an_ontology_with_the_imports_robot_gives_it() {
+    let reasoned = "reason -i edit.ofn --reasoner ELK";
+    let new = format!("{reasoned} --create-new-ontology true");
+    let commands = [
+        (format!("{new} diff --right edit.ofn"), "new.txt"),
+        (format!("{new} diff --right edit.ofn --labels true"), "new-labels.txt"),
+        (format!("{reasoned} diff --right edit.ofn"), "reasoned.txt"),
+        ("merge -i edit.ofn --collapse-import-closure false diff --right edit.ofn".to_string(), "merged.txt"),
+        (format!("{new} measure --metrics all"), "new.tsv"),
+        (format!("{reasoned} measure --metrics all"), "reasoned.tsv"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("former-imports", &commands);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// An ontology `reason` or `materialize` asserts nothing in is written as it was read, with
 /// a declaration of each entity only an import names. One the command changes is written
 /// without them, and so is one that `elk` or `whelk` probes an object property of. A
@@ -1469,6 +1595,45 @@ fn axioms_that_differ_in_the_order_of_a_set_are_one() {
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("set-order", &commands));
+}
+
+/// `odk:normalize` makes the normalizations its options ask for and no other: with
+/// `--add-source true` alone, as the ODK's import modules and the ChEBI slim open, it
+/// declares no subset and no synonym type. `--all` is every one but `--add-source`, less
+/// what a switch beside it turns off. What an import states is neither declared nor merged.
+/// As ROBOT 1.9.10 and the plugin of `odkfull:v1.6.1` write them
+/// (`scripts/gen_normalize_fixture.sh`).
+#[test]
+fn normalize_makes_the_normalizations_it_is_asked_for() {
+    let lines = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/normalize/lines.txt");
+    let lines = std::fs::read_to_string(lines).unwrap();
+    let commands: Vec<(String, String, String)> = lines
+        .lines()
+        .map(|line| {
+            let (name, command) = line.split_once('\t').unwrap();
+            (command.to_string(), format!("{name}.ofn"), format!("{name}.ofn"))
+        })
+        .collect();
+    assert_eq!(commands.len(), 13);
+    let dir = written_as_robot_writes("normalize", &commands);
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+    for step in [
+        "- {op: normalize, add_source: true}",
+        "- {op: normalize, merge_axioms: true, synonym_decls: true}",
+    ] {
+        assert!(plan.contains(step), "the plan does not say `{step}`:\n{plan}");
+    }
+    for (options, said) in [
+        ("--subset-decls yes", "arg for subset-decls must be true or false"),
+        ("--subset-decls true --base-iri foo", "INVALID IRI ERROR base-iri \"foo\" is not a valid CURIE or IRI"),
+    ] {
+        let args = format!("odk:normalize -i edit.ofn {options} -o refused.ofn");
+        let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains(said), "{options}: {stderr}");
+        assert!(!dir.join("refused.ofn").exists(), "{options}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An ontology that is subtracted takes out what it imports states too, at any depth, and
@@ -4412,6 +4577,65 @@ fn a_plan_states_the_robot_version_the_workflows_install() {
         let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
         let line = plan.lines().find_map(|l| l.strip_prefix("emulate_robot_version: "));
         assert_eq!(line, stated, "installed {installed:?}:\n{plan}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// A hand-written Makefile whose recipes run plain `robot` runs the one of the image the
+/// repository is built in, which its wrapper script or its workflow names, so the plan states
+/// that image's release and a build from the plan alone writes as it does: the OBO of
+/// `named-individuals.robot.obo` is what ROBOT 1.9.10 of `odkfull:v1.6.1` wrote for the
+/// recipe here, without an `[Instance]` frame. The image provides no program a recipe names
+/// another way, and none where a workflow installs one.
+#[test]
+fn a_plan_states_the_release_of_the_image_whose_robot_its_recipes_run() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let wrapper = "docker run -v $PWD/:/work -w /work --rm -ti obolibrary/odkfull:v1.6.1 \"$@\"\n";
+    let in_image = "jobs:\n  build:\n    container: obolibrary/odklite:v1.6\n    steps:\n    - run: make all\n";
+    let installs = "jobs:\n  build:\n    container: obolibrary/odkfull:v1.6.1\n    steps:\n    \
+                    - run: curl -L https://github.com/ontodev/robot/releases/download/v1.9.7/robot.jar -o robot.jar\n";
+    let command = "$(ROBOT) convert --check false -i $< -f obo -o $@";
+    let cases = [
+        ("ROBOT = robot\n", command, Some(wrapper), None, "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot --catalog catalog-v001.xml\n", command, None, Some(in_image), "emulate_odk_version: 1.6.0"),
+        ("", "robot convert --check false -i $< -f obo -o $@", Some(wrapper), Some(in_image), "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot\n", command, Some(wrapper), Some(installs), "emulate_robot_version: 1.9.7"),
+        ("ROBOT = ../bin/robot\n", command, Some(wrapper), None, ""),
+        ("ROBOT = java -jar ../robot.jar\n", command, Some(wrapper), None, ""),
+    ];
+    for (robot, recipe, script, workflow, stated) in cases {
+        let root = workdir("image-robot");
+        let write = |file: &str, text: &str| {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), text).unwrap();
+        };
+        write("Makefile", &format!("{robot}x.obo: x.ofn\n\t{recipe}\n"));
+        write("x.ofn", &recorded("named-individuals.ofn"));
+        if let Some(text) = script {
+            write("odk.sh", text);
+        }
+        if let Some(text) = workflow {
+            write(".github/workflows/build.yaml", text);
+        }
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "{robot}{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--plan-only", "--regenerate"]);
+        let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        let says: Vec<&str> = plan.lines().filter(|l| l.starts_with("emulate_")).collect();
+        assert_eq!(says.join("\n"), stated, "{robot}{script:?} {workflow:?}:\n{plan}");
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        let _ = std::fs::remove_file(root.join("odk.sh"));
+        let _ = std::fs::remove_dir_all(root.join(".github"));
+        om(&["x.obo"]);
+        let made = std::fs::read_to_string(root.join("x.obo")).unwrap();
+        if stated.is_empty() {
+            assert!(made.contains("[Instance]"), "{robot}:\n{made}");
+        } else {
+            assert_eq!(made, recorded("named-individuals.robot.obo"), "{robot}{script:?} {workflow:?}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

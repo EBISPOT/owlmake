@@ -1,0 +1,43 @@
+Prefix(:=<http://example.org/lists-with-an-inverse#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/lists-with-an-inverse>
+
+Declaration(ObjectProperty(ex:both))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(DataProperty(ex:both))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(AnnotationProperty(ex:a))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:a (ex:a)
+
+DisjointObjectProperties(Annotation(rdfs:comment "a named node") ex:a ex:e ex:q ObjectInverseOf(ex:p))
+
+# Object Property: ex:both (ex:both)
+
+DisjointObjectProperties(ex:both ex:d ex:q ObjectInverseOf(ex:q))
+
+# Object Property: ex:d (ex:d)
+
+DisjointObjectProperties(ex:d ex:p ObjectInverseOf(ex:p))
+
+# Object Property: ex:e (ex:e)
+
+DisjointObjectProperties(Annotation(rdfs:comment "an inverse first") ex:e ObjectInverseOf(ex:p))
+
+
+
+
+)

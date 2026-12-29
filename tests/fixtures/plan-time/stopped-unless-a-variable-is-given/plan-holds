@@ -1,0 +1,3 @@
+stops:
+WHO is unset: say who runs the build
+{param:WHO} runs the build, and WHERE is unset

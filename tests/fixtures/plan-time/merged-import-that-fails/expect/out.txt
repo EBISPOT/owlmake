@@ -1,0 +1,22 @@
+made x.owl
+made mirror/a.owl
+made mirror/b.owl
+made mirror/merged.owl
+cutting imports/merged_import.owl
+# under -k
+cutting imports/merged_import.owl
+made z.owl
+# one that can be made
+cutting imports/merged_import.owl
+made y.owl
+# a new source
+made mirror/a.owl
+made mirror/merged.owl
+cutting imports/merged_import.owl
+made y.owl
+# a new source, the switch off
+Ontology(<http://example.org/x.owl>)
+Ontology(<http://example.org/x.owl>)
+Ontology(<http://example.org/a.owl>)
+Ontology(<http://example.org/b.owl>)
+Ontology(<http://example.org/x.owl>)
