@@ -392,16 +392,17 @@ fn is_artefact(plan: &Plan, target: &str) -> bool {
     artefact_named(plan, target).is_some()
 }
 
-/// The release artefact `target` names ([`is_artefact`]), as the plan names it.
+/// The release artefact `target` names ([`is_artefact`]), as the plan names it. A target of
+/// the plan is what its whole name says: in a build with one called `json`, that is no short
+/// name of `<id>.json`.
 fn artefact_named<'a>(plan: &'a Plan, target: &str) -> Option<&'a str> {
-    let id = &plan.id;
-    let mut forms = vec![target.to_string()];
+    let artefact = |name: &str| plan.artefacts.iter().map(|a| a.target.as_str()).find(|a| *a == name);
     // A build with no ontology id has no products named after one.
-    if !id.is_empty() {
-        forms.push(format!("{id}-{target}.owl"));
-        forms.push(format!("{id}.{target}"));
-    }
-    plan.artefacts.iter().map(|a| a.target.as_str()).find(|a| forms.iter().any(|f| f == a))
+    let id = Some(&plan.id).filter(|id| !id.is_empty() && plan_entry(plan, target).is_none());
+    artefact(target).or_else(|| {
+        let id = id?;
+        artefact(&format!("{id}-{target}.owl")).or_else(|| artefact(&format!("{id}.{target}")))
+    })
 }
 
 /// The one target the plan defines that the goal `t` names, as the plan names it: that

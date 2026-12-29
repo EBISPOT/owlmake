@@ -12006,3 +12006,28 @@ fn a_phony_name_nothing_makes_has_the_pattern_modules_made_in_every_run() {
     assert!(made() > first, "the module was not made again");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A release artefact may be asked for in short, by what it is or by its format (`base`,
+/// `json`). A target of the repository's own that is called so is that target, as in GENO,
+/// which has one called `json`.
+#[test]
+fn a_target_called_as_an_artefact_is_in_short_is_that_target() {
+    let root = scratch("target_called_as_a_format");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    write(&root.join("src/sparql/terms.sparql"), "SELECT ?term WHERE { ?term a ?kind }\n");
+    let om = |goal: &str| {
+        let out = bin().args(["make", goal, "IMP=false", "MIR=false", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{goal}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    let options = "id: tiny\nrelease_artefacts: [base]\nexport_formats: [owl, json]\n";
+    let own = "targets:\n- target: json\n  steps:\n  - {op: print, message: own, dst: src/ontology/out.txt}\n";
+    write(&root.join("owlmake.yaml"), &format!("{options}{own}"));
+    om("json");
+    assert_eq!(std::fs::read_to_string(ont.join("out.txt")).unwrap(), "own\n");
+    assert!(!ont.join("tiny.json").exists(), "a release artefact was made in place of the target asked for");
+    write(&root.join("owlmake.yaml"), options);
+    om("json");
+    assert!(ont.join("tiny.json").is_file(), "with no target of that name it is the artefact");
+    let _ = std::fs::remove_dir_all(&root);
+}
