@@ -88,15 +88,12 @@ pub fn is_a_plugin(path: &str) -> bool {
     path.ends_with(".jar") && ["/robot-plugins/", "/robot/plugins/"].iter().any(|folder| path.contains(folder))
 }
 
-/// The targets of a generated configuration that install plugins of the ontology command.
-const INSTALLS_PLUGINS: [&str; 3] = ["all_robot_plugins", "custom_robot_plugins", "extra_robot_plugins"];
-
-/// Why nothing makes `target`, where it is a plugin or installs plugins.
+/// Why nothing makes `target`, where it is a plugin.
 pub fn why_no_rule(target: &str) -> Option<&'static str> {
     let path = plain(target);
     let is_installed = path.ends_with(".jar") && path.rsplit('/').nth(1) == Some("plugins");
-    (is_installed || is_a_plugin(target) || INSTALLS_PLUGINS.contains(&target)).then_some(
-        "owlmake installs no ROBOT plugin and loads none: it has the commands of ODK's plugins as its own",
+    (is_installed || is_a_plugin(target)).then_some(
+        "owlmake installs no ROBOT plugin and loads none: `om plugins` names those whose commands it has as its own",
     )
 }
 
@@ -156,9 +153,7 @@ mod tests {
         for path in ["/tools/robot-plugins/odk.jar", "/odk/resources/robot/plugins/kgcl.jar"] {
             assert!(is_a_plugin(path) && why_no_rule(path).is_some(), "{path}");
         }
-        for name in ["all_robot_plugins", "tmp/plugins/odk.jar"] {
-            assert!(why_no_rule(name).is_some(), "{name}");
-        }
+        assert!(why_no_rule("tmp/plugins/odk.jar").is_some() && why_no_rule("all_robot_plugins").is_none());
         assert!(why_no_rule("bin/x.jar").is_none() && why_no_rule("out.txt").is_none());
     }
 

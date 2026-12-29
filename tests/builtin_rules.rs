@@ -568,11 +568,8 @@ fn a_build_has_what_its_rules_read_out_of_the_image() {
         assert!(ok && matches!(missing[..], [one] if one.ends_with("missing_label")), "{release}: {says}{said}");
 
         // No bytes of owlmake's stand in for a plugin.
-        for target in ["all_robot_plugins", "tmp/plugins/odk.jar"] {
-            let (ok, _, said) = om(&root, &[], &["make", target]);
-            let refused = format!("no rule to make target `{target}`: owlmake installs no ROBOT plugin");
-            assert!(!ok && said.contains(&refused), "{release}: {said}");
-        }
+        let (ok, _, said) = om(&root, &[], &["make", "tmp/plugins/odk.jar"]);
+        assert!(!ok && said.contains("no rule to make target `tmp/plugins/odk.jar`: owlmake installs no ROBOT plugin"), "{release}: {said}");
 
         if release == "odk-1.7" {
             std::fs::create_dir_all(ont.join("here")).unwrap();
@@ -641,6 +638,71 @@ fn a_jar_a_repository_has_a_rule_for_is_a_target_of_its_build() {
             let (out, said) = om_in(&root, &["make", target]);
             assert!(!out.status.success() && said.contains(why), "{release}, {target}: {said}");
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// `make all_robot_plugins`, which a workflow runs ahead of a command of a plugin's: a build
+/// from the file alone says which plugins' commands are owlmake's own and writes no jar. A
+/// plugin whose commands it has not is refused by its name, whether the configuration names
+/// it or the repository keeps its jar, and a jar the repository has a rule for is made as
+/// GNU Make makes it.
+#[test]
+fn a_build_asked_for_the_plugins_says_whose_commands_they_have() {
+    let runs = |named: &str| format!("owlmake installs no plugin: it runs the commands of {named} itself");
+    const WITHOUT: &str = ", but for `kgcl:apply`, `kgcl:extract`, `kgcl:store`, `odk:check`, `odk:import` and \
+                           `odk:obsolete-replace`, which it does not have.\n";
+    let jars = |root: &Path| -> Vec<String> {
+        let files = std::fs::read_dir(root.join("src/ontology/tmp/plugins")).into_iter().flatten().flatten();
+        files.map(|file| file.file_name().to_string_lossy().into_owned()).collect()
+    };
+    let run = |root: &Path, target: &str| {
+        let (out, said) = om_in(root, &["make", target]);
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned(), said)
+    };
+    let planned = |release: &str, name: &str| {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release).join(name);
+        let root = repository_for(&fixture, &format!("asked-{name}"));
+        let (out, said) = om_in(&root, &["make", "--regenerate", "--plan-only"]);
+        assert!(out.status.success(), "{release}, {name}: {said}");
+        root
+    };
+    for release in ["odk-1.6.1", "odk-1.7"] {
+        let all = runs("`kgcl`, `odk` and `sssom`") + WITHOUT;
+        let root = planned(release, "plugins-known");
+        remove_build_files(&root);
+        let (ok, says, said) = run(&root, "all_robot_plugins");
+        let named = runs("`flybase` and `uberon`") + ".\n";
+        assert!(ok && says == format!("{named}{all}"), "{release}: {says}{said}");
+        assert_eq!(run(&root, "extra_robot_plugins").1, named, "{release}");
+        // One the repository keeps the jar of.
+        std::fs::create_dir_all(root.join("plugins")).unwrap();
+        std::fs::write(root.join("plugins/uberon.jar"), "").unwrap();
+        let (ok, says, said) = run(&root, "all_robot_plugins");
+        assert!(ok && says.ends_with(&(runs("`kgcl`, `odk`, `sssom` and `uberon`") + WITHOUT)), "{release}: {says}{said}");
+        std::fs::write(root.join("plugins/other.jar"), "").unwrap();
+        let (ok, _, said) = run(&root, "all_robot_plugins");
+        assert!(!ok && said.contains("does not have the commands of `other`"), "{release}: {said}");
+        assert!(jars(&root).is_empty(), "{release}: {:?}", jars(&root));
+        let _ = std::fs::remove_dir_all(&root);
+
+        let root = planned(release, "plugins");
+        remove_build_files(&root);
+        for target in ["all_robot_plugins", "extra_robot_plugins"] {
+            let (ok, _, said) = run(&root, target);
+            assert!(!ok && said.contains("does not have the commands of `local`"), "{release}: {said}");
+        }
+        assert!(jars(&root).is_empty(), "{release}: {:?}", jars(&root));
+        let _ = std::fs::remove_dir_all(&root);
+
+        let root = planned(release, "own-jars");
+        gnu_make(&root.join("src/ontology"), &["all_robot_plugins"]);
+        let of_make = jars(&root);
+        std::fs::remove_dir_all(root.join("src/ontology/tmp")).unwrap();
+        remove_build_files(&root);
+        let (ok, says, said) = run(&root, "all_robot_plugins");
+        assert!(ok && says == all, "{release}: {says}{said}");
+        assert!(jars(&root) == of_make && of_make == ["own.jar"], "{release}: {:?} {of_make:?}", jars(&root));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
@@ -1749,12 +1811,9 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
 }
 
 /// Why no plan holds `target`, which a Makefile has a rule for, where there is
-/// a reason: a plugin, or what installs them.
+/// a reason: a plugin.
 fn left_out_of_plans(target: &str) -> Option<&'static str> {
     match target {
-        "all_robot_plugins" | "custom_robot_plugins" | "extra_robot_plugins" => {
-            Some("installs plugins of a program no build runs")
-        }
         _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
         _ => None,
     }

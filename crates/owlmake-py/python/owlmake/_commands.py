@@ -4676,6 +4676,35 @@ def _chain_update_repo(self, *, directory: Optional[StrOrPath] = None, assignmen
 Chain.update_repo = _chain_update_repo
 
 
+def plugins(*, plugins: Optional[Sequence[StrOrPath]] = None, folder: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Say which ROBOT plugins' commands owlmake runs itself, and fail for a plugin it does not know (`all_robot_plugins`)
+
+    Flags:
+    plugins: The files of the plugins, each named as its commands are (`uberon.jar`): every one owlmake knows where neither a file nor a folder is given
+    folder: (--folder) A folder of plugins, each `.jar` file in it one. One that is not there holds none
+    """
+    return _rt.run_command('plugins', {
+        "plugins": plugins,
+        "folder": folder,
+    }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_plugins(self, *, plugins: Optional[Sequence[StrOrPath]] = None, folder: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
+    """Say which ROBOT plugins' commands owlmake runs itself, and fail for a plugin it does not know (`all_robot_plugins`)
+
+    Flags:
+    plugins: The files of the plugins, each named as its commands are (`uberon.jar`): every one owlmake knows where neither a file nor a folder is given
+    folder: (--folder) A folder of plugins, each `.jar` file in it one. One that is not there holds none
+    """
+    return self._add('plugins', {
+        "plugins": plugins,
+        "folder": folder,
+    })
+
+
+Chain.plugins = _chain_plugins
+
+
 def seed(*, id: Optional[StrOrPath] = None, edit: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, force: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Scaffold a starter `owlmake.json` for a new ontology
 
@@ -6157,6 +6186,7 @@ __all__ = [
     'normalize',
     'odk_info',
     'ogrep',
+    'plugins',
     'prepare_release',
     'query',
     'reason',

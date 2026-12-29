@@ -292,6 +292,7 @@ fn parse_configuration_under(
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_plugins();
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();
@@ -527,6 +528,7 @@ fn configuration_under(
     }
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_plugins();
     make.state_additions(under.first);
     make.bind_release_version();
     make.hold_what_defaults_say();

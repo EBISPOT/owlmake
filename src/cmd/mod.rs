@@ -1450,6 +1450,7 @@ pub mod context2csv;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod odk_helper;
 pub mod pattern_tester;
+pub mod plugins;
 pub mod config_check;
 pub mod convert;
 pub mod diff;

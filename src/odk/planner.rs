@@ -2635,16 +2635,16 @@ fn native_patterns(
     out
 }
 
-/// Drop every mention of the targets a generated build configuration carries
-/// for managing ITSELF ([`MakeModel::is_left_out`]): the reader keeps
-/// no rule of theirs, and a rule of the build may still name one. A repository's
-/// own rule may wait on `all_robot_plugins`, and that wait means nothing here
-/// however the standard rules were obtained.
+/// Drop every wait for plugins of the ontology command ([`MakeModel::is_left_out`]):
+/// owlmake loads none, and a step that runs a command it does not have is refused by the
+/// command's name. A plugin is no target of the build either. Those that provide plugins
+/// are, and wait for one another as their rules say.
 fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
     let keep = |t: &String| !make.is_left_out(t);
-    plan.prerequisites.retain(|a| keep(&a.target));
-    plan.artefacts.retain(|a| keep(&a.target));
-    plan.pattern_targets.retain(|a| keep(&a.target));
+    let is_a_target = |t: &String| !make.is_a_plugin(t);
+    plan.prerequisites.retain(|a| is_a_target(&a.target));
+    plan.artefacts.retain(|a| is_a_target(&a.target));
+    plan.pattern_targets.retain(|a| is_a_target(&a.target));
     let of_rules = |steps: &mut Vec<Step>| {
         for step in steps {
             if let Step::Rule { needs, order_only, input, .. } = step {
@@ -2656,7 +2656,8 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
             }
         }
     };
-    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
+    let every = plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut());
+    for a in every.filter(|a| !MakeModel::provides_plugins(&a.target)) {
         a.needs.retain(keep);
         a.order_only.retain(keep);
         of_rules(&mut a.steps);
@@ -2675,7 +2676,7 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
     }
     plan.default_targets.retain(keep);
     plan.default_target_cases.iter_mut().for_each(|g| g.targets.retain(keep));
-    plan.phony.retain(keep);
+    plan.phony.retain(is_a_target);
     plan.transient_targets.retain(keep);
     plan.native_targets.retain(keep);
     for g in &mut plan.refresh_groups {
@@ -8661,7 +8662,7 @@ pub(super) fn expanded_prereqs_opt(
     match crate::plan::listing::prerequisites(&named, target) {
         Ok(named) => named,
         // A target no plan keeps has its prerequisites stated by none.
-        Err(_) if repo.make.is_left_out(target) => named,
+        Err(_) if repo.make.is_a_plugin(target) => named,
         Err(e) => {
             repo.make.refuse(e.to_string());
             named

@@ -186,6 +186,9 @@ pub enum Command {
     /// build reads (`update_repo`).
     #[command(visible_alias = "update_repo")]
     UpdateRepo(cmd::make::RepoArgs),
+    /// Say which ROBOT plugins' commands owlmake runs itself, and fail for a plugin it does
+    /// not know (`all_robot_plugins`).
+    Plugins(cmd::plugins::Args),
     /// Scaffold a starter `owlmake.json` for a new ontology.
     Seed(cmd::seed::Args),
     /// Print the JSON Schema for `owlmake.json` (for editor/CI validation).
@@ -679,8 +682,7 @@ fn answer_robot(args: &[String]) -> Option<i32> {
     let rest = args.get(at..).unwrap_or_default();
     let known = |word: &String| {
         let (names, _) = introspect();
-        let bare = word.split_once(':').filter(|(plugin, _)| COMMAND_PLUGINS.contains(plugin));
-        names.contains_key(bare.map_or(word.as_str(), |(_, bare)| bare)) || is_sssom_command(word)
+        names.contains_key(crate::cmd::plugins::bare_name(word).unwrap_or(word)) || is_sssom_command(word)
     };
     let unknown = |word: &String| {
         println!("`{word}` is no ontology command (`om robot help` lists them)");
@@ -715,10 +717,6 @@ fn answer_robot(args: &[String]) -> Option<i32> {
     Some(0)
 }
 
-/// The plugins whose commands owlmake has under their bare names: `odk:subset`
-/// is `subset`.
-const COMMAND_PLUGINS: [&str; 4] = ["odk", "uberon", "kgcl", "upheno"];
-
 /// Entry point: split `argv` (without the program name) into chained commands and
 /// execute them, threading one `Model`.
 pub fn run_chain(argv: &[String]) -> Result<()> {
@@ -727,21 +725,16 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // Plugin-style commands arrive written `prefix:command` (`odk:subset`,
     // `uberon:create-species-subset`, `kgcl:mint`, `upheno:extract-upheno-relations`);
     // owlmake exposes them un-prefixed (the bare command). Rewrite such a command
-    // token to its bare form when the bare name is a real subcommand, so a chained
+    // token to its bare form when it is one owlmake has, so a chained
     // recipe line like `uberon:create-species-subset … reason … convert …`
-    // segments correctly. The "must be a known command" guard keeps values such as
+    // segments correctly. The "one owlmake has" guard keeps values such as
     // `--prefix 'uberon: …'` or `--subset-name uberon:human_subset` untouched.
     // (`sssom:` keeps its prefix — it routes to the bundled SSSOM engine, handled
     // separately.)
     let normalized: Vec<String> = argv
         .iter()
         .map(|tok| {
-            tok.split_once(':')
-                .filter(|(p, bare)| {
-                    COMMAND_PLUGINS.contains(p) && names.contains_key(*bare)
-                })
-                .map(|(_, bare)| bare.to_string())
-                .unwrap_or_else(|| tok.clone())
+            crate::cmd::plugins::bare_name(tok).map_or_else(|| tok.clone(), str::to_string)
         })
         .collect();
     let argv: &[String] = &normalized;
@@ -1508,6 +1501,10 @@ fn dispatch(state: Option<Model>, command: Command) -> Result<Option<Model>> {
         }
         Command::UpdateRepo(a) => {
             cmd::make::update_repo(&a)?;
+            None
+        }
+        Command::Plugins(a) => {
+            cmd::plugins::run(&a)?;
             None
         }
         Command::Seed(a) => cmd::seed::step(state, &a)?,

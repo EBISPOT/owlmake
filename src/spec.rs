@@ -8319,7 +8319,10 @@ mod format_floor_tests {
         // A capture of the plan's own may say the cases of the parameters it runs under
         // (`given`). An older build knows no such key there and refuses the file, so the
         // floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "ee6b4577e810c5eb";
+        //
+        // A repository's plugins are an option (`robot_plugins`), which `all_robot_plugins`
+        // reads. An older build refuses the key by its name, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "e737956587d6fd6c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
