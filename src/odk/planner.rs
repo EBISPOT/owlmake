@@ -1677,6 +1677,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
+                mirror_tests_imports: mirror_tests_imports(repo, &p.id),
+                by_its_rule: false,
             });
         }
     }
@@ -4167,15 +4169,16 @@ fn refresh_groups(
     // Grouped under MIR only when the rule actually tests MIR (in an `ifeq`
     // frame or in the recipe itself); otherwise the imports sweep below picks it
     // up as a target built from the mirrors.
-    let tests_mir = |name: &str| -> Option<bool> {
-        if guarded_there.iter().any(|(flag, target)| flag == "MIR" && target == name) {
+    let tests = |switch: &str, name: &str| -> Option<bool> {
+        if guarded_there.iter().any(|(flag, target)| flag == switch && target == name) {
             return Some(true);
         }
         make.rule_for(name).map(|(r, _)| {
-            r.guards.iter().any(|g| g == "MIR")
-                || r.recipe.iter().any(|l| l.contains("$(MIR)"))
+            r.guards.iter().any(|g| g == switch)
+                || r.recipe.iter().any(|l| l.contains(&format!("$({switch})")))
         })
     };
+    let tests_mir = |name: &str| tests("MIR", name);
     let merged_mirror = format!("{mirrordir}/merged.owl");
     if tests_mir(&merged_mirror) == Some(true) {
         mirrors.push(merged_mirror);
@@ -4237,6 +4240,16 @@ fn refresh_groups(
     // `IMP=false` takes away the rules a conditional of the switch holds, and
     // [`join_switch_groups`] adds those. OBA's `tmp/mirror-all.owl: mirror/merged.owl …`
     // is made under `IMP=false MIR=false` as well, from the mirrors that are there.
+    //
+    // Nor is a module one where the configuration reads `IMP` and the module's rule stands
+    // whatever it is: neither an `ifeq` around the rule nor a test in its recipe asks. The
+    // mirrors whose recipes test `IMP` beside `MIR` are the switch's too. `--rebuild
+    // imports` and `--keep imports` reach every module all the same.
+    if make.reads_variable("IMP") {
+        import_targets.retain(|target| tests("IMP", target) != Some(false));
+        let mirrors = imports.iter().filter(|i| i.mirror_tests_imports).map(|i| format!("{mirrordir}/{}.owl", i.id));
+        import_targets.extend(mirrors);
+    }
 
     // Whether an ORDINARY build re-fetches the mirrors — a different question
     // from whether owlmake CAN, which is what membership above answers.
@@ -6870,6 +6883,14 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
+/// Whether a recipe of the mirror of `id` tests the switch of the imports — see
+/// `ImportPlan::mirror_tests_imports`.
+fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
+    let of_the_mirror = [format!("{}/{id}.owl", mirror_dir(&repo.make)), format!("mirror-{id}")];
+    let rules = of_the_mirror.iter().filter_map(|name| repo.make.rule_for(name));
+    rules.into_iter().any(|(rule, _)| rule.recipe.iter().any(|line| line.contains("$(IMP)")))
+}
+
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
 /// it writes any, under another name.
 fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
@@ -7056,6 +7077,8 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
+        mirror_tests_imports: mirror_tests_imports(repo, id),
+        by_its_rule: false,
     }
 }
 
