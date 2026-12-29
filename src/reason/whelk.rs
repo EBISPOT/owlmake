@@ -28,13 +28,12 @@ use whelk::whelk::model::{ConceptData, ConceptId, Interner};
 use whelk::whelk::reasoner::ReasonerState;
 
 use crate::model::Model;
+use crate::hash_trie::{PersistentSet, SMALL_SET};
+use crate::reason::whelk_axioms::{self, HeldAxioms};
 use crate::reason::whelk_order;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 
-/// The most members a set of the reasoner's has while it keeps them in the order
-/// they came to it; one with more is a hash trie.
-const SMALL_SET: usize = 4;
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 /// The namespace of the probe concepts [`WhelkClassification::unsatisfiable_properties`]
@@ -52,14 +51,21 @@ pub(crate) fn is_atom(iri: &str) -> bool {
 
 /// Whether `id` is a named class: an atomic concept that is not one the
 /// reasoner reads a restriction as.
-fn is_class(interner: &Interner, id: ConceptId) -> bool {
+pub(super) fn is_class(interner: &Interner, id: ConceptId) -> bool {
     matches!(interner.concept_data(id), ConceptData::AtomicConcept(name) if !is_atom(name))
 }
 
-/// `model`'s axioms in whelk's normal form, each as the reasoner reads it
-/// ([`as_read`]), with the fillers of the restrictions they read as classes
-/// ([`read_fillers`]).
+/// `model`'s axioms in whelk's normal form ([`translate_stated`]), with the
+/// fillers of the restrictions they read as classes ([`read_fillers`]).
 pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntology {
+    let mut translated = translate_stated(model);
+    read_fillers(model, &mut translated);
+    translated
+}
+
+/// `model`'s axioms in whelk's normal form, each as the reasoner reads it
+/// ([`as_read`]).
+fn translate_stated(model: &Model) -> whelk::whelk::model::TranslatedOntology {
     let axioms = crate::reason::owl_axioms(model);
     let read: Vec<Option<Cow<'_, Component<RcStr>>>> = axioms.iter().map(|ac| as_read(&ac.component)).collect();
     if read.iter().all(|r| matches!(r, Some(Cow::Borrowed(_)))) {
@@ -70,9 +76,12 @@ pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntolog
         .flatten()
         .map(|c| AnnotatedComponent { component: c.into_owned(), ann: Default::default() })
         .collect();
-    let mut translated = whelk::whelk::owl::translate_ontology(&read);
-    read_fillers(model, &mut translated);
-    translated
+    whelk::whelk::owl::translate_ontology(&read)
+}
+
+/// The concept the reasoner reads `ce` as, or `None` for one it does not read.
+pub(super) fn convert(ce: &CE<RcStr>, interner: &mut Interner) -> Option<ConceptId> {
+    whelk::whelk::owl::convert_expression(&read(ce), interner)
 }
 
 /// `model`'s axioms as the reasoner reads them ([`as_read`]), and its declarations. A
@@ -610,10 +619,13 @@ pub struct WhelkClassification {
     in_clique: HashSet<String>,
     /// Concept hashes, shared across the classes whose order gets reconstructed.
     hashes: RefCell<HashMap<ConceptId, i32>>,
-    /// The axioms `sub ⊑ sup` the reasoner was told: each `sub` with its `sup`s.
-    told: HashMap<ConceptId, Vec<ConceptId>>,
-    /// [`Self::told_order`], once it has been asked for.
-    told_order: OnceCell<HashMap<ConceptId, Vec<ConceptId>>>,
+    /// The axioms the reasoner was told.
+    held: HeldAxioms,
+    /// The inclusions among them, in the order the reasoner goes through them, once
+    /// that has been asked for.
+    inclusions: OnceCell<PersistentSet<(ConceptId, ConceptId)>>,
+    /// [`Self::told`], once it has been asked for.
+    told: OnceCell<HashMap<ConceptId, Vec<ConceptId>>>,
     /// [`Self::concept_ranks`], once they have been asked for.
     concept_ranks: OnceCell<HashMap<ConceptId, usize>>,
     /// Whether an axiom the reasoner reads names `owl:Thing`: in a class
@@ -639,17 +651,15 @@ impl WhelkClassification {
     pub fn classify(model: &Model) -> anyhow::Result<WhelkClassification> {
         anyhow::ensure!(!names_anonymous_equality(model), "an implementation is missing");
         anyhow::ensure!(!reaches_empty_union(model), "empty.reduceLeft");
-        let translated = translate(model);
+        let mut translated = translate_stated(model);
+        let held = HeldAxioms::read(model, &mut translated);
+        read_fillers(model, &mut translated);
         let top = translated.interner.top();
         let told_top = !translated.role_ranges.is_empty()
             || translated.concept_inclusions.iter().any(|ci| {
                 translated.interner.concept_signature(ci.subclass).contains(&top)
                     || translated.interner.concept_signature(ci.superclass).contains(&top)
             });
-        let mut told: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
-        for ci in &translated.concept_inclusions {
-            told.entry(ci.subclass).or_default().push(ci.superclass);
-        }
         let closed = super::whelk_individuals::close(model, saturate(&translated))?;
         let (state, property_values) = (closed.state, closed.property_values);
         let top_named = told_top || closed.names_top;
@@ -683,8 +693,9 @@ impl WhelkClassification {
             state,
             in_clique,
             hashes,
-            told,
-            told_order: OnceCell::new(),
+            held,
+            inclusions: OnceCell::new(),
+            told: OnceCell::new(),
             concept_ranks: OnceCell::new(),
             top_named,
             property_values,
@@ -718,36 +729,38 @@ impl WhelkClassification {
             return order;
         }
         let top = interner.top();
-        let stated = self.told.get(&concept).map_or(&[][..], Vec::as_slice);
-        let held = if stated.len() < 2 { stated } else { &self.told_order()[&concept] };
-        order.sort_by_key(|id| match held.iter().position(|h| h == id) {
+        let stated = self.told().get(&concept).map_or(&[][..], Vec::as_slice);
+        order.sort_by_key(|id| match stated.iter().position(|h| h == id) {
             _ if *id == top => if self.top_named { 0 } else { usize::MAX },
             Some(at) => 1 + at,
-            None => 1 + held.len(),
+            None => 1 + stated.len(),
         });
         order
     }
 
-    /// What each concept was told to be below, in the order the reasoner holds
-    /// those axioms in.
-    fn told_order(&self) -> &HashMap<ConceptId, Vec<ConceptId>> {
-        self.told_order.get_or_init(|| {
-            let told: Vec<(ConceptId, ConceptId)> =
-                self.told.iter().flat_map(|(&sub, sups)| sups.iter().map(move |&sup| (sub, sup))).collect();
-            let mut held: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
-            for (sub, sup) in whelk_order::told_order(&self.state.interner, &told, &mut self.hashes.borrow_mut()) {
-                held.entry(sub).or_default().push(sup);
+    /// The inclusions the reasoner was told, in the order it goes through them.
+    fn inclusions(&self) -> &PersistentSet<(ConceptId, ConceptId)> {
+        self.inclusions.get_or_init(|| self.held.inclusions(&self.state.interner, &mut self.hashes.borrow_mut()))
+    }
+
+    /// What each concept was told to be below, in the order the reasoner goes
+    /// through those axioms.
+    fn told(&self) -> &HashMap<ConceptId, Vec<ConceptId>> {
+        self.told.get_or_init(|| {
+            let mut told: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
+            for &(sub, sup) in self.inclusions().members() {
+                told.entry(sub).or_default().push(sup);
             }
-            held
+            told
         })
     }
 
-    /// Where each concept stands among those the reasoner starts from, which it
-    /// goes through one after another.
+    /// Where each named class and each nominal stands among those the reasoner
+    /// starts from, which it goes through one after another.
     fn concept_ranks(&self) -> &HashMap<ConceptId, usize> {
         self.concept_ranks.get_or_init(|| {
-            let ids: Vec<ConceptId> = self.state.closure_subs_by_subclass.keys().copied().collect();
-            let order = whelk_order::visit_order(&self.state.interner, &ids, &mut self.hashes.borrow_mut());
+            let inclusions = self.inclusions();
+            let order = whelk_axioms::concepts(&self.state.interner, inclusions, &mut self.hashes.borrow_mut());
             order.into_iter().enumerate().map(|(at, id)| (id, at)).collect()
         })
     }
@@ -1098,7 +1111,7 @@ impl WhelkClassification {
                     equivalents.into_iter().map(|d| (d.clone(), crate::owlapi_hash::class_hash(&d))).collect();
                 equivalents = crate::hash_trie::order(&items);
             } else if equivalents.len() == 2 {
-                let supers = id(c).and_then(|c| self.told_order().get(&c)).into_iter().flatten();
+                let supers = id(c).and_then(|c| self.told().get(&c)).into_iter().flatten();
                 let first = supers.copied().find(|&sup| equivalents.iter().any(|d| id(d) == Some(sup)));
                 if first.is_some() && first == id(&equivalents[1]) {
                     equivalents.swap(0, 1);

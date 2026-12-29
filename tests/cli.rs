@@ -11434,6 +11434,8 @@ fn whelk_follows_the_expressions_among_the_members_of_a_union() {
 /// fewer superclasses the one a class is stated to be below, or `owl:Thing` where an
 /// axiom names it, and with more the first in the order of its hash trie, `owl:Thing` or
 /// not. Of a class's few subclasses it is the first of the concepts it goes through.
+/// It goes through the axioms of an ontology of a few in the order of the hash table it
+/// gathers them in, and through those of a larger one in the order of a hash trie.
 /// ROBOT 1.9.11 wrote `whelk-small-sets/robot`
 /// (`scripts/gen_whelk_small_sets_fixture.sh`).
 #[test]
@@ -11461,6 +11463,14 @@ fn whelk_names_the_class_of_a_clique_that_it_came_to_first() {
     }
     let reduced = written(&["reduce", "--named-classes-only", "true"], "subclasses.ofn");
     assert_eq!(reduced, robot("subclasses.ofn"), "subclasses");
+    for name in
+        ["three-axioms", "three-other-axioms", "with-an-inverse", "with-a-functional-property", "with-a-range"]
+    {
+        let input = format!("{name}.ofn");
+        assert_eq!(written(&["reason"], &input), robot(&input), "{name}");
+        let reduced = written(&["reduce", "--named-classes-only", "true"], &input);
+        assert_eq!(reduced, robot(&format!("{name}.reduced.ofn")), "{name}, reduced");
+    }
 }
 
 /// Under whelk a class's direct superclass is the member of an equivalence clique
