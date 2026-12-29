@@ -4974,9 +4974,9 @@ fn exported_by(steps: &[Step]) -> ExportedVariables {
     exported.flatten().collect()
 }
 
-/// The environment of one target's recipe, and which of the target's own values in
-/// it stand over what the run's command line gives.
-type TargetExports = (Vec<(String, Option<String>)>, Vec<String>);
+/// The environment of one target's recipe, and the variables the target exports itself, each
+/// with whether what it says of it stands over what the run's command line gives.
+type TargetExports = (Vec<(String, Option<String>)>, BTreeMap<String, bool>);
 
 /// Holds what is exported to one target's recipe for as long as it lives.
 struct ExportsHeld(Option<TargetExports>);
@@ -4995,10 +4995,14 @@ impl Repo<'_> {
     fn environment(&self) -> Result<recipe::Environment> {
         let (mut environment, own) = match EXPORTS.with(|held| held.borrow().clone()) {
             Some(made) => made,
-            None => (self.exports("", &Default::default())?, Vec::new()),
+            None => (self.exports("", &Default::default())?, Default::default()),
         };
+        // What the plan leaves out of every process is in those of a target that exports it.
         let stands = |name: &String| {
-            own.contains(name) || self.plan.exported.get(name).is_some_and(|e| e.overrides() || e.is_withheld())
+            let of_the_target = own.get(name);
+            let of_the_plan = self.plan.exported.get(name);
+            of_the_target == Some(&true)
+                || of_the_plan.is_some_and(|e| e.overrides() || (e.is_withheld() && of_the_target.is_none()))
         };
         let given = self.run_env.iter().filter(|(name, _)| !stands(name));
         environment.extend(given.map(|(name, value)| (name.clone(), Some(value.clone()))));
@@ -5077,8 +5081,8 @@ impl Repo<'_> {
         }
         let made = self.exports(target, own)?;
         let stands = |exported: &crate::plan::Exported| exported.overrides() || exported.is_withheld();
-        let overriding = own.iter().filter(|(_, exported)| stands(exported)).map(|(name, _)| name.clone());
-        let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, overriding.collect()))));
+        let own = own.iter().map(|(name, exported)| (name.clone(), stands(exported))).collect();
+        let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, own))));
         crate::io::net::set_run_assignments(&self.environment()?.variables);
         Ok(Some(held))
     }

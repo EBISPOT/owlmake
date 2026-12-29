@@ -1,0 +1,9 @@
+exit 0
+echo "[second][$AGAIN]" > again.two
+make own.one HIDDEN=given
+echo "[given][$HIDDEN]" > own.one
+make both.env SEEN=given
+echo "[given][$SEEN]" > both.env
+make told.own TOLD=given
+echo "[given][$TOLD]" > told.own
+cat own.one both.env told.own again.two > out.txt
