@@ -9646,6 +9646,8 @@ fn diff_names_each_document_by_the_path_it_was_given() {
     for (plan, at) in [("", root.to_str().unwrap()), ("emulate_odk_version: 1.6.1\n", "/work")] {
         if !plan.is_empty() {
             std::fs::write(root.join("owlmake.yaml"), plan).unwrap();
+            // That of a build a recipe starts there.
+            std::fs::write(ontology.join("sub dir/owlmake.yaml"), plan).unwrap();
         }
         for (file, named) in cases {
             assert_eq!(named_as(file, "markdown"), format!("- Loaded from: `file:{at}{named}`"), "{file}");
