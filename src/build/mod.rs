@@ -2822,8 +2822,9 @@ fn run_target_recipe_planned(repo: &Repo, target: &str) -> Result<()> {
 /// Whether the per-run memo already holds `target`, allowing for the two SPELLINGS
 /// the same file has: from the repository's root (`src/ontology/hp.owl`), and from the
 /// build directory, as the plan has it (`hp.owl`). Matching the strings verbatim would
-/// make the two different keys, so the recipe would run twice — putting `hp.owl` NEWER than the `hp.obo` that
-/// `test_obo` wrote, so the release rule replaces the file the release ships.
+/// make the two different keys, so the recipe would run twice — putting `hp.owl` NEWER
+/// than the `hp.obo` that `test_obo` wrote, so the release rule replaces the file the
+/// release ships.
 ///
 /// Suffix equality rather than file-name equality, so `subsets/hp.obo` and `hp.obo`
 /// stay distinct.

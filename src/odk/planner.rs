@@ -8192,9 +8192,9 @@ fn is_intermediate(make: &MakeModel, target: &str, by_pattern: bool) -> bool {
 /// by the OBA module's own rule, so those two survive a release while the other
 /// nine ⊥-modules do not.
 ///
-/// The plan writes a path from the repository root and the build configuration
-/// from its own directory, so paths are compared on whole trailing components. A path
-/// made from the names of a pattern is the same whichever reading of the pattern it is of.
+/// A path may be named from the repository root or from the build's own directory, so
+/// paths are compared on whole trailing components. A path made from the names of a
+/// pattern is the same whichever reading of the pattern it is of.
 #[derive(Default)]
 struct LeftBehind {
     /// The names the special targets keep, and the patterns.
