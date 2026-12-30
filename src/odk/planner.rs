@@ -311,6 +311,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             break;
         }
         let names: Vec<&String> = tested.keys().collect();
+        // Whether a run that names no value is a case of its own for each, and one whose command
+        // line does.
+        let told = |make: &MakeModel| -> Vec<(bool, bool)> {
+            names.iter().map(|name| (make.computed(name), make.replaced_by_command_line(name))).collect()
+        };
+        let told_before = told(make);
         // The cases of each parameter, the one of its default first.
         let cases: Vec<Vec<Case>> = names
             .iter()
@@ -407,7 +413,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             readings.iter_mut().zip(places).for_each(|(reading, places)| reading.stand(places));
             // A resolution under another case may read a conditional none read
             // before, or decide part of the plan's shape under a parameter.
-            if make.tested_parameters() != tested {
+            if make.tested_parameters() != tested || told(make) != told_before {
                 continue 'cases;
             }
             readings.sort_by(|a, b| a.choice.iter().rev().cmp(b.choice.iter().rev()));
@@ -416,7 +422,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             let parameters = make.parameters();
             // So it may have read a variable that they did not.
             readings.iter_mut().for_each(|reading| reading.assigned = reading.make.as_ref().unwrap_or(make).assigned());
-            let told_apart = ToldApart::by(&readings, names.len(), &|name| parameters.contains_key(name));
+            let told_apart = ToldApart::by(&readings, names.len(), &parameters);
             // What depends on several parameters is built some way under each choice of
             // their cases.
             wanted = Vec::new();
@@ -798,7 +804,14 @@ struct ToldApart {
 }
 
 impl ToldApart {
-    fn by(readings: &[Reading], parameters: usize, is_parameter: &dyn Fn(&String) -> bool) -> ToldApart {
+    /// `parameters` is how many there are, and `stated` those the plan comes to state.
+    fn by(
+        readings: &[Reading],
+        parameters: usize,
+        stated: &std::collections::BTreeMap<String, crate::plan::Parameter>,
+    ) -> ToldApart {
+        let is_parameter = |name: &String| stated.contains_key(name);
+        let is_held = |name: &String| stated.get(name).is_some_and(|parameter| parameter.fixed);
         // The pairs of readings that differ in the case of one parameter alone.
         let mut pairs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); parameters];
         for (i, one) in readings.iter().enumerate() {
@@ -831,13 +844,17 @@ impl ToldApart {
             variables: among(
                 readings
                     .iter()
-                    .flat_map(|r| r.variables().names().chain(r.assigns.iter().filter(|name| is_parameter(name))))
+                    .flat_map(|r| {
+                        let left = r.assigns.iter().filter(|name| is_parameter(name));
+                        r.variables().names().chain(left).chain(r.switches.keys().filter(|name| is_held(name)))
+                    })
                     .collect(),
                 &depends,
                 &|name, a, b| {
                     let is_told = is_parameter(name)
                         && (a.assigns.contains(name) != b.assigns.contains(name) || a.alone.contains(name) != b.alone.contains(name));
-                    !is_told && a.variables().gives_as(b.variables(), name)
+                    let is_a_switch = is_held(name) && a.switches.contains_key(name) != b.switches.contains_key(name);
+                    !is_told && !is_a_switch && a.variables().gives_as(b.variables(), name)
                 },
             ),
         }

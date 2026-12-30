@@ -161,7 +161,13 @@ pub(super) fn state_by_case(
             // conditional tests, whose value the plan states as a switch's.
             let is_said = |name: &String| reading.assigned.contains_key(name) || reading.switches.contains_key(name);
             let unsaid = names.iter().filter(|name| left.contains(**name) && reading.assigns.contains(**name) && !is_said(name));
-            let unsaid: Assigned = unsaid.filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
+            // Nor does one that is a switch in other runs and read here at the default the plan
+            // holds it to: what its values build is stated for those runs.
+            let is_held = |name: &str| plan.parameters.get(name).is_some_and(|parameter| parameter.fixed);
+            let is_a_default = |name: &str| is_held(name) && !reading.switches.contains_key(name) && make.looks_up(name);
+            let is_a_switch = |name: &str| readings.iter().any(|reading| reading.switches.contains_key(name));
+            let defaults = names.iter().filter(|name| is_a_switch(name) && is_a_default(name) && !reading.alone.contains(**name));
+            let unsaid: Assigned = unsaid.chain(defaults).filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
             if !unsaid.is_empty() {
                 match stated.iter_mut().find(|case| case.of == of) {
                     Some(case) => case.assigned.extend(unsaid),

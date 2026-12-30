@@ -11751,6 +11751,11 @@ impl MakeModel {
         self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")))
     }
 
+    /// Whether something of this resolution reads the variable `name`.
+    pub(super) fn looks_up(&self, name: &str) -> bool {
+        self.looked_up.borrow().contains(name)
+    }
+
     /// Whether this resolution reads the variable `name` where nothing assigns it.
     pub(super) fn reads_unassigned(&self, name: &str) -> bool {
         self.read_unassigned.borrow().contains(name)
