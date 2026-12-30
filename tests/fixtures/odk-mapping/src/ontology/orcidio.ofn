@@ -1,0 +1,14 @@
+Prefix(foaf:=<http://xmlns.com/foaf/0.1/>)
+Prefix(orcid:=<https://orcid.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+Ontology(<https://w3id.org/orcidio/orcidio.owl>
+Declaration(Class(foaf:Person))
+Declaration(NamedIndividual(orcid:0000-0000-0000-0001))
+Declaration(NamedIndividual(orcid:0000-0000-0000-0002))
+AnnotationAssertion(rdfs:label orcid:0000-0000-0000-0001 "One")
+AnnotationAssertion(rdfs:label orcid:0000-0000-0000-0002 "Two")
+ClassAssertion(foaf:Person orcid:0000-0000-0000-0001)
+ClassAssertion(foaf:Person orcid:0000-0000-0000-0002)
+)

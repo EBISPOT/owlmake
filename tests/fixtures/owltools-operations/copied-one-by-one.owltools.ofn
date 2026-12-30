@@ -1,0 +1,33 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://purl.obolibrary.org/obo/X_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_5>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_8>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#source>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/X_5> (lower part)
+
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "Z:6"^^xsd:string) <http://purl.obolibrary.org/obo/X_5> <http://purl.obolibrary.org/obo/X_8>)
+
+# Class: <http://purl.obolibrary.org/obo/X_8> (without a genus)
+
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "Z:8"^^xsd:string) <http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/X_8> "EC:1")
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> "Z:8"^^xsd:string) <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> <http://purl.obolibrary.org/obo/X_8> "genusless")
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "Z:8"^^xsd:string) <http://purl.obolibrary.org/obo/X_8> <http://purl.obolibrary.org/obo/X_2>)
+
+
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "Z:4"^^xsd:string) rdfs:label <http://purl.obolibrary.org/obo/X_4> "a lower one")
+)

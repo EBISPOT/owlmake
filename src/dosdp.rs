@@ -1265,8 +1265,14 @@ pub fn cli_main(args: &[String]) -> i32 {
 /// flag grammar with the rest. Repos spell it on the same command line, so one
 /// shim serves both.
 pub fn is_subcommand(s: &str) -> bool {
-    matches!(s, "generate" | "terms" | "query" | "prototype" | "docs" | "validate")
+    s == VALIDATE || GENERATING.contains(&s)
 }
+
+/// The commands that work with one pattern, which `dosdp-tools` has.
+pub(crate) const GENERATING: &[&str] = &["generate", "terms", "query", "prototype", "docs"];
+
+/// The command that checks patterns, which `dosdp` has.
+pub(crate) const VALIDATE: &str = "validate";
 
 fn run_cli(args: &[String]) -> Result<i32> {
     let Some((sub, rest)) = args.split_first() else {

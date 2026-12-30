@@ -1,0 +1,22 @@
+pattern_name: partOfThing
+pattern_iri: http://purl.obolibrary.org/obo/x/partOfThing.yaml
+description: A part of something.
+classes:
+  body part: X:0000001
+  body: X:0000004
+relations:
+  part of: BFO:0000050
+vars:
+  whole: "'body'"
+name:
+  text: "%s part"
+  vars:
+    - whole
+def:
+  text: "A part of the %s."
+  vars:
+    - whole
+equivalentTo:
+  text: "'body part' and ('part of' some %s)"
+  vars:
+    - whole

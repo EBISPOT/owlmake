@@ -1469,6 +1469,10 @@ pub mod odk_check;
 // `odk-helper download` fetches files, and there is no HTTP client on wasm.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod odk_helper;
+// `odk-mapping` prints how lines typed at a shell are typed for `om`, and is made of the
+// command line, which the wasm build does not have.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod odk_mapping;
 pub mod odk_import;
 pub mod odk_obsolete_replace;
 pub mod pattern_tester;
@@ -1523,10 +1527,13 @@ pub mod mirror;
 pub mod make;
 pub mod make_options;
 pub mod oort;
+mod owltools_entailed;
+mod owltools_entities;
 mod owltools_files;
 pub(crate) mod owltools_graph;
 mod owltools_markdown;
 pub mod owltools_ops;
+mod owltools_reasoned;
 pub(crate) mod owltools_subset;
 mod owltools_view;
 pub mod query;

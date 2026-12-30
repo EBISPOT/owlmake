@@ -1719,7 +1719,11 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
     let status = "s=$1; shift\n[ $# -gt 0 ] || exit 0\n";
     let by_path = named_in(dir, BY_PATH);
     let own = named_in(dir, "");
-    let shims: [(&str, String); 41] = [
+    let of_owlmake = PROGRAMS.iter().map(|(name, given)| {
+        let given = if given.is_empty() { String::new() } else { format!(" {given}") };
+        (*name, format!("#!/bin/sh\nexec {exe}{given} \"$@\"\n"))
+    });
+    let of_a_line = [
         // The words themselves, run.
         (
             BY_PATH,
@@ -1735,70 +1739,8 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
                 served(&format!("{{ n='{own}'${{1##*/}}; shift; set -- \"$n\" \"$@\"; }}"))
             ),
         ),
-        ("java", java),
-        ("perl", perl),
-        ("amm", amm),
-        // A recipe's fetches, which owlmake makes itself.
-        ("curl", format!("#!/bin/sh\nexec {exe} curl \"$@\"\n")),
-        ("wget", format!("#!/bin/sh\nexec {exe} wget \"$@\"\n")),
-        ("robot", format!("#!/bin/sh\nexec {exe} robot \"$@\"\n")),
-        ("jq", format!("#!/bin/sh\nexec {exe} jq \"$@\"\n")),
-        // A command-line SPARQL runner: MONDO's `mirror-ncbigene` is the only
-        // recipe that calls one, and owlmake answers it with its own engine so
-        // the refreshed-imports chain needs nothing installed.
-        ("arq", format!("#!/bin/sh\nexec {exe} arq \"$@\"\n")),
-        ("sssom", format!("#!/bin/sh\nexec {exe} sssom \"$@\"\n")),
-        // KGX: the `<ont>_nodes.tsv`/`_edges.tsv` release artefacts.
-        // owlmake itself: a recipe that spells `om …` runs THIS binary, wherever it
-        // is installed and whatever it is called there.
-        ("om", format!("#!/bin/sh\nexec {exe} \"$@\"\n")),
-        // A recipe that recurses (`$(MAKE) …`, or `make …` inside an `if … fi`)
-        // builds the target from this repository's plan: there is no Makefile for
-        // any other `make` to read.
-        ("make", format!("#!/bin/sh\nexec {exe} make \"$@\"\n")),
-        ("kgx", format!("#!/bin/sh\nexec {exe} kgx \"$@\"\n")),
-        ("dosdp-tools", format!("#!/bin/sh\nexec {exe} dosdp \"$@\"\n")),
-        ("sssom-cli", format!("#!/bin/sh\nexec {exe} sssom transform \"$@\"\n")),
-        ("owltools", format!("#!/bin/sh\nexec {exe} owltools \"$@\"\n")),
-        ("ontology-release-runner", format!("#!/bin/sh\nexec {exe} ontology-release-runner \"$@\"\n")),
-        ("sed", format!("#!/bin/sh\nexec {exe} sed \"$@\"\n")),
-        ("grep", format!("#!/bin/sh\nexec {exe} grep \"$@\"\n")),
-        ("egrep", format!("#!/bin/sh\nexec {exe} grep -E \"$@\"\n")),
-        ("fgrep", format!("#!/bin/sh\nexec {exe} grep -F \"$@\"\n")),
-        ("comm", format!("#!/bin/sh\nexec {exe} comm \"$@\"\n")),
-        // gzip: a release asset is published compressed, and the header a system
-        // gzip writes carries the clock — so two builds of one database would
-        // differ in their first bytes.
-        ("gzip", format!("#!/bin/sh\nexec {exe} gzip \"$@\"\n")),
-        ("gunzip", format!("#!/bin/sh\nexec {exe} gunzip \"$@\"\n")),
-        ("zcat", format!("#!/bin/sh\nexec {exe} zcat \"$@\"\n")),
-        // Helper commands a repo's recipes call by name, implemented natively.
-        // Nothing else on the box provides them, so without these an `om make
-        // test` dies with exit 127 on its first prerequisite.
-        ("dicer-cli", format!("#!/bin/sh\nexec {exe} dicer-cli \"$@\"\n")),
-        ("fastobo-validator", format!("#!/bin/sh\nexec {exe} fastobo-validator \"$@\"\n")),
-        ("runoak", format!("#!/bin/sh\nexec {exe} runoak \"$@\"\n")),
-        ("dosdp", format!("#!/bin/sh\nexec {exe} dosdp \"$@\"\n")),
-        ("check-rdfxml", format!("#!/bin/sh\nexec {exe} check-rdfxml \"$@\"\n")),
-        (
-            "simple_pattern_tester.py",
-            format!("#!/bin/sh\nexec {exe} simple_pattern_tester.py \"$@\"\n"),
-        ),
-        ("odk-info", format!("#!/bin/sh\nexec {exe} odk-info \"$@\"\n")),
-        ("obo-grep.pl", format!("#!/bin/sh\nexec {exe} obo-grep \"$@\"\n")),
-        ("sha256sum", format!("#!/bin/sh\nexec {exe} sha256sum \"$@\"\n")),
-        // The ontology SQL database (`semsql make <name>.db`), a release asset
-        // for repos that publish one.
-        ("semsql", format!("#!/bin/sh\nexec {exe} semsql \"$@\"\n")),
-        // Helpers of ODK's own that the standard build's recipes name.
-        ("tsvalid", format!("#!/bin/sh\nexec {exe} tsvalid \"$@\"\n")),
-        ("context2csv", format!("#!/bin/sh\nexec {exe} context2csv \"$@\"\n")),
-        ("odk-helper", format!("#!/bin/sh\nexec {exe} odk-helper \"$@\"\n")),
-        (
-            "make-release-assets.py",
-            format!("#!/bin/sh\nexec {exe} make-release-assets.py \"$@\"\n"),
-        ),
     ];
+    let shims = [("java", java), ("perl", perl), ("amm", amm)].into_iter().chain(of_a_line).chain(of_owlmake);
     for (name, body) in shims {
         let path = dir.join(name);
         std::fs::write(&path, body)?;
@@ -1821,6 +1763,70 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
         }
     }
     Ok(())
+}
+
+/// The programs owlmake serves to a step by their names, each with what this binary is
+/// given ahead of the program's arguments to be it.
+///
+/// A step finds each one ahead of any the machine has ([`install_shims`]), so a plan asks
+/// the machine for none of them, and `om odk-mapping` prints them for a person to type.
+pub(crate) const PROGRAMS: &[(&str, &str)] = &[
+    // owlmake itself: a recipe that spells `om …` runs THIS binary, wherever it is
+    // installed and whatever it is called there.
+    ("om", ""),
+    // A recipe that recurses (`$(MAKE) …`, or `make …` inside an `if … fi`) builds the
+    // target from this repository's plan: there is no Makefile for any other `make` to read.
+    ("make", "make"),
+    ("robot", "robot"),
+    ("owltools", "owltools"),
+    (crate::cmd::release_runner::NAME, "ontology-release-runner"),
+    ("dosdp-tools", "dosdp"),
+    ("dosdp", "dosdp"),
+    ("sssom", "sssom"),
+    ("sssom-cli", "sssom transform"),
+    // The `<ont>_nodes.tsv`/`_edges.tsv` release artefacts.
+    ("kgx", "kgx"),
+    // The ontology SQL database (`semsql make <name>.db`), a release asset for repos
+    // that publish one.
+    ("semsql", "semsql"),
+    // A command-line SPARQL runner, which MONDO's `mirror-ncbigene` calls.
+    ("arq", "arq"),
+    // Helper commands a repo's recipes call by name. Nothing else on the machine
+    // provides them, so without these a `test` ends with exit 127 on its first
+    // prerequisite.
+    ("dicer-cli", "dicer-cli"),
+    ("fastobo-validator", "fastobo-validator"),
+    ("runoak", "runoak"),
+    ("check-rdfxml", "check-rdfxml"),
+    ("simple_pattern_tester.py", "simple_pattern_tester.py"),
+    ("odk-info", "odk-info"),
+    ("odk-helper", "odk-helper"),
+    ("tsvalid", "tsvalid"),
+    ("context2csv", "context2csv"),
+    ("make-release-assets.py", "make-release-assets.py"),
+    // The OBO stanza filter, under the name of the script repositories call.
+    ("obo-grep.pl", "obo-grep"),
+    ("obo-grep", "obo-grep"),
+    ("jq", "jq"),
+    ("sed", "sed"),
+    ("grep", "grep"),
+    ("egrep", "grep -E"),
+    ("fgrep", "grep -F"),
+    ("comm", "comm"),
+    // A release asset is published compressed, and the header a system gzip writes
+    // carries the clock — so two builds of one database would differ in their first bytes.
+    ("gzip", "gzip"),
+    ("gunzip", "gunzip"),
+    ("zcat", "zcat"),
+    ("sha256sum", "sha256sum"),
+    // A recipe's fetches, which owlmake makes itself.
+    ("curl", "curl"),
+    ("wget", "wget"),
+];
+
+/// Whether owlmake serves the program `name` to a step ([`PROGRAMS`]).
+pub(crate) fn serves(name: &str) -> bool {
+    PROGRAMS.iter().any(|(served, _)| *served == name)
 }
 
 /// The shims that [`told_as_it_runs`] puts into a line.
@@ -2521,11 +2527,10 @@ mod tests {
         }
     }
 
-    /// Every command word the shim directory serves is one a plan's `requires`
-    /// counts as served, so a shell step that names one asks the machine for
-    /// nothing.
+    /// Every command word the shim directory serves is one of [`PROGRAMS`], so a
+    /// shell step that names one asks the machine for nothing.
     #[test]
-    fn every_shimmed_tool_is_bundled() {
+    fn every_shimmed_tool_is_served() {
         let dir = crate::scratch::dir().join("shims_served");
         std::fs::create_dir_all(&dir).unwrap();
         install_shims(&dir, Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
@@ -2542,9 +2547,9 @@ mod tests {
         let missing: Vec<&String> = names
             .iter()
             .filter(|n| !of_its_own.contains(&n.as_str()))
-            .filter(|n| !robot::BUNDLED.contains(&n.as_str()) && !matches!(n.as_str(), "java" | "perl" | "amm"))
+            .filter(|n| !serves(n) && !matches!(n.as_str(), "java" | "perl" | "amm"))
             .collect();
-        assert!(missing.is_empty(), "shimmed but not bundled: {missing:?}");
+        assert!(missing.is_empty(), "shimmed and not served: {missing:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3162,7 +3167,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "egrep", "fgrep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
+        for tool in PROGRAMS.iter().map(|(name, _)| *name).chain(["java", "perl", "amm"]) {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }
