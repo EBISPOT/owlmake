@@ -1,0 +1,108 @@
+{
+  "translations": [
+    {
+      "subject_id": "HP:0000001",
+      "predicate_id": "rdfs:label",
+      "source_value": "All",
+      "source_language": "en",
+      "translation_value": "Alle",
+      "translation_language": "nl",
+      "translation_type": "TRANSLATION",
+      "translator": "orcid:0000-0002-1373-1705",
+      "translation_confidence": 1.0,
+      "translation_status": "OFFICIAL"
+    },
+    {
+      "subject_id": "HP:0000001",
+      "predicate_id": "rdfs:label",
+      "source_value": "All",
+      "source_language": "en",
+      "translation_value": "Todos",
+      "translation_language": "pt-BR",
+      "translation_confidence": 0.5,
+      "translation_status": "CANDIDATE"
+    },
+    {
+      "subject_id": "HP:0000001",
+      "predicate_id": "rdfs:label",
+      "source_value": "All",
+      "source_language": "en",
+      "translation_value": "Alle",
+      "translation_language": "de",
+      "translation_status": "CANDIDATE"
+    },
+    {
+      "subject_id": "HP:0000001",
+      "predicate_id": "IAO:0000115",
+      "source_value": "\"The \"\"root\"\"\"",
+      "source_language": "en",
+      "translation_value": "\"De \"\"wortel\"\" (alles)\"",
+      "translation_language": "nl",
+      "translation_type": "CORRECTION",
+      "translation_confidence": 1e-05,
+      "translation_status": "CANDIDATE"
+    },
+    {
+      "subject_id": "HP:0000001",
+      "predicate_id": "oboInOwl:hasExactSynonym",
+      "source_value": "Root",
+      "source_language": "en",
+      "translation_value": "Wortel ",
+      "translation_language": "nl",
+      "translation_status": "CANDIDATE"
+    },
+    {
+      "subject_id": "HP:0000001",
+      "predicate_id": "oboInOwl:hasRelatedSynonym",
+      "source_value": "Root",
+      "source_language": "en",
+      "translation_value": "\u6839",
+      "translation_language": "ja",
+      "translation_status": "CANDIDATE"
+    },
+    {
+      "subject_id": "HP:0000002",
+      "predicate_id": "rdfs:label",
+      "source_value": "No language",
+      "source_language": "en",
+      "translation_value": "Zonder taal",
+      "translation_status": "OFFICIAL"
+    },
+    {
+      "subject_id": "hp:0000004",
+      "predicate_id": "rdfs:label",
+      "source_value": "Small letters",
+      "source_language": "en",
+      "translation_value": "Kleine letters",
+      "translation_language": "nl",
+      "translation_status": "OFFICIAL"
+    },
+    {
+      "subject_id": "MESH:D004194",
+      "predicate_id": "skos:altLabel",
+      "source_value": "Of others",
+      "source_language": "en",
+      "translation_value": "maladie",
+      "translation_language": "fr",
+      "translation_status": "OFFICIAL"
+    },
+    {
+      "subject_id": "http://example.org/a#b",
+      "predicate_id": "http://example.org/p#q",
+      "source_value": "An address",
+      "source_language": "en",
+      "translation_value": "adresse",
+      "translation_language": "fr",
+      "translation_status": "UNDER_REVIEW"
+    },
+    {
+      "subject_id": "OMIM:100100",
+      "predicate_id": "MONDO:note",
+      "source_value": "None by it",
+      "source_language": "en",
+      "translation_value": "l'une",
+      "translation_language": "fr",
+      "translation_status": "OFFICIAL"
+    }
+  ]
+}
