@@ -8699,6 +8699,147 @@ fn serve(body: &'static str) -> u16 {
     port
 }
 
+/// The files a local server has by their paths, which a test may change, and the paths
+/// asked of it.
+#[derive(Clone, Default)]
+struct Served {
+    files: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+    asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Served {
+    /// Serve them on a local port, and return the port. A path that is none of them has a
+    /// 404 and a page that says so.
+    fn start(&self) -> u16 {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let served = self.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                let _ = reader.read_line(&mut request);
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                        break;
+                    }
+                }
+                let path = request.split(' ').nth(1).unwrap_or_default().to_string();
+                let file = served.files.lock().unwrap().get(&path).cloned();
+                served.asked.lock().unwrap().push(path);
+                let (status, body) = match file {
+                    Some(body) => ("200 OK", body),
+                    None => ("404 Not Found", "not found\n".to_string()),
+                };
+                let length = body.len();
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}");
+            }
+        });
+        port
+    }
+
+    fn put(&self, path: &str, body: &str) {
+        self.files.lock().unwrap().insert(path.to_string(), body.to_string());
+    }
+}
+
+/// A catalog may map an import to an address of the web, as LSDAO's maps Dublin Core's
+/// terms. Every step that reads the import, and what it imports in turn, reads what the
+/// address gives as the step runs: a document changed there, and another address in the
+/// catalog, are in the next build of the same plan. An address that answers with an error
+/// fails the target by name and leaves no file.
+#[test]
+fn an_import_the_catalog_maps_to_an_address_is_read_from_there() {
+    let root = scratch("import_from_an_address");
+    let served = Served::default();
+    let port = served.start();
+    let document = |iri: &str, class: &str, more: &str| {
+        format!(
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<{iri}>\n{more}\
+             Declaration(Class(<http://x/{class}>))\nAnnotationAssertion(rdfs:label <http://x/{class}> \"{class}\")\n\
+             SubClassOf(<http://x/{class}> ObjectSomeValuesFrom(<http://x/p> <http://x/Top>))\n)\n"
+        )
+    };
+    let nested = "Import(<http://x/second.owl>)\n";
+    let targets = ["merged.ofn", "reasoned.ofn", "labels.csv", "report.tsv", "by_iri.ofn", "chain.ofn"];
+    let makefile = "ONT = x\nROBOT = robot --catalog catalog-v001.xml\n\
+         all: merged.ofn reasoned.ofn labels.csv report.tsv by_iri.ofn chain.ofn\n\
+         merged.ofn: x-edit.ofn catalog-v001.xml\n\t$(ROBOT) merge -i $< -o $@\n\
+         reasoned.ofn: x-edit.ofn catalog-v001.xml\n\t$(ROBOT) reason -i $< --reasoner ELK annotate --version-iri http://x/v -o $@\n\
+         labels.csv: x-edit.ofn catalog-v001.xml labels.rq\n\t$(ROBOT) query -i $< --use-graphs true --query labels.rq $@\n\
+         report.tsv: x-edit.ofn catalog-v001.xml\n\t$(ROBOT) report -i $< --fail-on none --labels true -o $@\n\
+         by_iri.ofn: catalog-v001.xml\n\t$(ROBOT) merge -I http://x/imp.owl -o $@\n\
+         chain.ofn: x-edit.ofn catalog-v001.xml\n\t$(ROBOT) merge -i $< remove --term http://x/X relax -o $@.tmp.ofn && mv $@.tmp.ofn $@\n";
+    // The tree with a catalog of `entries`, planned, and its Makefile gone.
+    let lay = |name: &str, catalog: &str| {
+        let ont = root.join(name);
+        let _ = std::fs::remove_dir_all(&ont);
+        write(&ont.join("Makefile"), makefile);
+        write(&ont.join("x-edit.ofn"), &document("http://x/x.owl", "X", "Import(<http://x/imp.owl>)\n"));
+        write(&ont.join("labels.rq"), "SELECT ?s ?l WHERE { GRAPH ?g { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?l } } ORDER BY ?s\n");
+        write(&ont.join("catalog-v001.xml"), catalog);
+        let out = bin().args(["make", "--regenerate", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+        ont
+    };
+    let catalog = |first: &str, second: &str| {
+        format!(
+            "<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+             <!-- <uri name=\"http://x/imp.owl\" uri=\"nowhere.ofn\"/> -->\n\
+             <uri name=\"http://x/imp.owl\" uri=\"{first}\"/>\n<uri name=\"http://x/second.owl\" uri=\"{second}\"/>\n</catalog>\n"
+        )
+    };
+    let build = |ont: &Path| {
+        let out = bin().args(["make", "-B", "all", "-C"]).arg(ont).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let made = |ont: &Path| targets.map(|t| std::fs::read_to_string(ont.join(t)).unwrap_or_else(|e| panic!("{t}: {e}")));
+
+    // The same documents out of files are the measure.
+    let from_files = |class: &str| {
+        let ont = lay("files", &catalog("imp.ofn", "second.ofn"));
+        write(&ont.join("imp.ofn"), &document("http://x/imp.owl", class, nested));
+        write(&ont.join("second.ofn"), &document("http://x/second.owl", "Second", ""));
+        let (went, said) = build(&ont);
+        assert!(went, "{said}");
+        made(&ont)
+    };
+
+    let ont = lay("web", &catalog(&format!("http://127.0.0.1:{port}/imp.ofn"), &format!("http://127.0.0.1:{port}/second.ofn")));
+    let plan = std::fs::read_to_string(ont.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("127.0.0.1"), "the plan states an address of the catalog:\n{plan}");
+    assert_eq!(*served.asked.lock().unwrap(), Vec::<String>::new(), "writing the plan fetched something");
+    served.put("/second.ofn", &document("http://x/second.owl", "Second", ""));
+    for (class, path) in [("One", "/imp.ofn"), ("Two", "/imp.ofn"), ("Three", "/moved/imp.ofn")] {
+        served.put(path, &document("http://x/imp.owl", class, nested));
+        write(&ont.join("catalog-v001.xml"), &catalog(&format!("http://127.0.0.1:{port}{path}"), &format!("http://127.0.0.1:{port}/second.ofn")));
+        let (went, said) = build(&ont);
+        assert!(went, "{class}: {said}");
+        for (target, (web, file)) in targets.iter().zip(made(&ont).into_iter().zip(from_files(class))) {
+            assert_eq!(web, file, "{class}: {target}");
+            assert!(web.contains(class) || *target == "report.tsv", "{class}: {target}:\n{web}");
+        }
+    }
+
+    for target in targets {
+        std::fs::remove_file(ont.join(target)).unwrap();
+    }
+    write(&ont.join("catalog-v001.xml"), &catalog("imp.ofn", &format!("http://127.0.0.1:{port}/gone.ofn")));
+    write(&ont.join("imp.ofn"), &document("http://x/imp.owl", "One", nested));
+    for target in targets {
+        let out = bin().args(["make", target, "-C"]).arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success(), "{target} was made without what it imports");
+        assert!(said.contains("http://x/second.owl") && said.contains("/gone.ofn"), "{target}: {said}");
+        assert!(!ont.join(target).exists(), "{target} is there");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A configuration may keep its mirrors by default and say so of each in the half of `else`
 /// (`MIR=false`, as LSDAO's has it). A run that turns them on, on its command line or by the
 /// make a recipe starts, fetches each mirror and cuts its module from what came; one that does

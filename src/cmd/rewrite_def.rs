@@ -168,9 +168,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let mut maps = Maps::default();
     maps.collect(&model);
     for source in model.imports_closure.iter().flat_map(|closure| &closure.documents) {
-        if let Some(path) = &source.path {
-            maps.collect(&crate::io::load_import(path)?);
-        }
+        maps.collect(&source.read()?);
     }
     let mut model = rewrite_with_maps(model, &maps, &args.options());
     crate::cmd::maybe_save(&mut model, args.output.as_deref(), args.format.as_deref())?;

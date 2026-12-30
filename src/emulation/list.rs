@@ -89,6 +89,9 @@ behaviours! {
     QueryHasNoFlagX("The flag `x` of `REGEX()` and `REPLACE()` in a query"): Fault(Refuses), Robot, EVERY;
         "Refuses the query.";
         "Leaves the blanks of the pattern out.";
+    CatalogOfUriEntriesAlone("What a catalog says beside its `<uri>` entries"): Fault(Changes), Robot, EVERY;
+        "Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>` and `xml:base`, and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.";
+        "Reads the import where the catalog says it is, and `%20` in a path as a blank.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

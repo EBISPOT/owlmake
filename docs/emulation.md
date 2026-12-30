@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 68 entries, 38 faults and 30 conventions.
+The list has 69 entries, 39 faults and 30 conventions.
 
 ## ROBOT
 
@@ -92,6 +92,13 @@ The list has 68 entries, 38 faults and 30 conventions.
 
 - The tool: Refuses the query.
 - owlmake: Leaves the blanks of the pattern out.
+
+### What a catalog says beside its `<uri>` entries
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>` and `xml:base`, and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.
+- owlmake: Reads the import where the catalog says it is, and `%20` in a path as a blank.
 
 ### Prefixes after `query --update`
 

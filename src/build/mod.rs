@@ -13,6 +13,8 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd;
 use crate::identity::Held;
+use crate::io::catalog::Catalog;
+use crate::io::imports::Origin;
 use crate::io::spool::Spool;
 
 mod claims;
@@ -2064,7 +2066,7 @@ impl<'r> Ways<'r> {
 struct Release<'r> {
     repo: &'r Repo<'r>,
     opts: &'r ExecOpts,
-    catalog: BTreeMap<String, PathBuf>,
+    catalog: Catalog,
     work: PathBuf,
     /// Every target of the plan with a rule, artefacts among them, by name.
     by_target: std::collections::HashMap<&'r str, &'r ArtefactPlan>,
@@ -4747,7 +4749,7 @@ fn build_one_import(
     repo: &Repo,
     plan: &Plan,
     imp: &crate::plan::ImportPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
 ) -> Result<()> {
     passed_over(repo, &imp.output, cut_one_import(repo, plan, imp, catalog, work))
@@ -4757,7 +4759,7 @@ fn cut_one_import(
     repo: &Repo,
     plan: &Plan,
     imp: &crate::plan::ImportPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
 ) -> Result<()> {
     if made_by_its_rule(repo, imp, &imp.output)? {
@@ -4771,7 +4773,7 @@ fn cut_one_import(
 /// Where the documents a step reads find their imports: in the plan's catalog, or
 /// the one its invocation names, and on the network, in the file the run keeps of
 /// each it fetches from there ([`fetch_import_iri`]).
-fn planned_places(repo: &Repo, catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
+fn planned_places(repo: &Repo, catalog: &Catalog) -> crate::io::imports::Places {
     let dir = repo.dir.clone();
     let kept = move |iri: &str| fetch_import_iri(iri, &dir).ok();
     crate::io::imports::Places { catalog: catalog.clone(), web: crate::io::imports::Web::Kept(Box::new(kept)) }
@@ -4781,7 +4783,7 @@ fn build_import_module_steps(
     repo: &Repo,
     plan: &Plan,
     imp: &crate::plan::ImportPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
 ) -> Result<()> {
     refuse_steps_without_a_version(repo, &imp.output, &imp.steps)?;
@@ -4830,7 +4832,7 @@ fn build_import_module_steps(
 fn cut_import_module(
     repo: &Repo,
     imp: &crate::plan::ImportPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     src_path: &Path,
     out: &Path,
@@ -6264,29 +6266,26 @@ impl ChangedImports {
         }
         let named = argv.iter().position(|a| a == "--catalog").and_then(|i| argv.get(i + 1)).map(|c| repo.dir.join(c));
         let mut catalog = match &named {
-            Some(file) => read_catalog(file.parent().unwrap_or(&repo.dir), file),
+            Some(file) => Catalog::at(file),
             None => load_catalog_planned(repo),
         };
+        let mapped = catalog.named()?;
         let mut documents = Vec::new();
         for source in sources {
-            let mut import = match &source.path {
-                Some(path) => crate::io::load_import(path)?,
-                None => crate::io::load_import_iri(&source.iri)?,
-            };
+            let mut import = source.read()?;
             model.imports_changed.give(source, &mut import);
             let file = StepFile::new(work, "import.ofn");
             crate::io::save_as(&mut import, &file, crate::io::Format::Functional)?;
-            for path in catalog.values_mut().filter(|path| crate::model::ImportSource::file(path).is_of(source)) {
-                *path = file.to_path_buf();
-            }
+            let is_mapped_to_it = |origin: &Origin| crate::model::ImportSource::unnamed(origin.clone()).is_of(source);
+            let names = mapped.iter().filter(|(_, origin)| is_mapped_to_it(origin)).map(|(iri, _)| iri.clone());
             let (iri, version) = crate::cmd::annotate::ontology_iris(&import);
-            for iri in iri.into_iter().chain(version).chain([source.iri.clone()]) {
-                catalog.insert(iri, file.to_path_buf());
+            for iri in names.chain(iri).chain(version).chain([source.iri.clone()]) {
+                catalog.state(&iri, Origin::File(file.to_path_buf()));
             }
             documents.push((source.clone(), file));
         }
         let file = StepFile::new(work, "catalog.xml");
-        std::fs::write(&*file, crate::cmd::catalog_text(&catalog)?)?;
+        std::fs::write(&*file, catalog.text()?)?;
         Ok(Some(ChangedImports { catalog: file, documents }))
     }
 
@@ -6298,7 +6297,7 @@ impl ChangedImports {
         let named = closure.documents.clone();
         for document in &mut closure.documents {
             if let Some((_, file)) = self.documents.iter().find(|(source, _)| source.is_of(document)) {
-                document.path = Some(file.to_path_buf());
+                document.origin = Origin::File(file.to_path_buf());
             }
         }
         Some(named)
@@ -6600,7 +6599,7 @@ fn dump_step(target: &str, model: &crate::model::Model) {
 /// The catalog an invocation that names one finds its documents' imports by, as
 /// long as the invocation lasts.
 struct OpenedBy {
-    catalog: BTreeMap<String, PathBuf>,
+    catalog: Catalog,
     _through: crate::io::imports::Given,
 }
 
@@ -6611,7 +6610,7 @@ impl OpenedBy {
         if !repo.is_file(&path) {
             status!("catalog {file} is not a file: imports are read without a catalog");
         }
-        let catalog = read_catalog(path.parent().unwrap_or(&repo.dir), &path);
+        let catalog = Catalog::at(&path);
         let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
         OpenedBy { catalog, _through }
     }
@@ -6625,10 +6624,7 @@ impl OpenedBy {
         }
         let folder = file.and_then(Path::parent).filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(&repo.dir);
         let path = folder.join(crate::plan::CONVENTIONAL_CATALOG);
-        let catalog = match repo.is_file(&path) {
-            true => read_catalog(folder, &path),
-            false => BTreeMap::new(),
-        };
+        let catalog = Catalog::at(&path);
         let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
         OpenedBy { catalog, _through }
     }
@@ -6651,7 +6647,7 @@ impl Closure {
         &mut self,
         repo: &Repo,
         model: &crate::model::Model,
-        catalog: &BTreeMap<String, PathBuf>,
+        catalog: &Catalog,
     ) -> Result<Option<&crate::model::Model>> {
         match &mut self.read {
             None => self.read = Some(load_closure(repo, model, catalog)?),
@@ -6670,7 +6666,7 @@ impl Closure {
         repo: &Repo,
         op: &Op,
         model: &crate::model::Model,
-        catalog: &BTreeMap<String, PathBuf>,
+        catalog: &Catalog,
     ) -> Result<Option<&crate::model::Model>> {
         match op {
             Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } | Op::Repair { invalid_references: true, .. }
@@ -6691,7 +6687,7 @@ fn run_steps(
     repo: &Repo,
     steps: &[Step],
     model: crate::model::Model,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     target: Option<&str>,
     // Whether the caller serializes the returned model to the target afterwards,
@@ -7480,7 +7476,7 @@ pub fn mirror_writes(steps: &[Step]) -> Vec<String> {
 }
 
 /// Run a step that works on no ontology, outside any pipeline.
-fn run_on_its_own(repo: &Repo, step: &Step, catalog: &BTreeMap<String, PathBuf>, work: &Path) -> Result<()> {
+fn run_on_its_own(repo: &Repo, step: &Step, catalog: &Catalog, work: &Path) -> Result<()> {
     match step {
         Step::File(op) => run_file_op(repo, op),
         Step::MayFail(_) | Step::OrElse { .. } => {
@@ -8169,7 +8165,7 @@ fn works_on_the_input(steps: &[Step], input: &str) -> bool {
 fn run_artefact(
     repo: &Repo,
     a: &crate::plan::ArtefactPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     out_dir: &Path,
     out: &Path,
@@ -8189,7 +8185,7 @@ fn run_artefact(
 fn run_artefact_steps(
     repo: &Repo,
     a: &crate::plan::ArtefactPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     out_dir: &Path,
     out: &Path,
@@ -8242,7 +8238,7 @@ fn run_artefact_steps(
 fn run_read_steps(
     repo: &Repo,
     a: &crate::plan::ArtefactPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     out_dir: &Path,
     out: &Path,
@@ -8836,7 +8832,7 @@ fn complete_document(
     model: &mut crate::model::Model,
     format: Option<crate::io::Format>,
     closure: &mut Closure,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
 ) -> Result<()> {
     // Resolve the import closure before writing: the writer needs the closure's
     // entities to decide what a document that imports states of an entity it only
@@ -8888,7 +8884,7 @@ fn write_artefact(
     a: &crate::plan::ArtefactPlan,
     mut model: crate::model::Model,
     closure: &mut Closure,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     out: &Path,
     made: Made,
     no_model_op: bool,
@@ -9053,7 +9049,7 @@ fn newer_than(repo: &Repo, need: &str, made: std::time::SystemTime) -> bool {
 fn build_prerequisite(
     repo: &Repo,
     p: &crate::plan::ArtefactPlan,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     output_dir: &Path,
 ) -> Result<()> {
@@ -9238,7 +9234,7 @@ fn model_has_closure(model: &crate::model::Model) -> bool {
 fn closure_for_rendering(
     repo: &Repo,
     model: &mut crate::model::Model,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     closure: Option<&crate::model::Model>,
 ) -> Result<()> {
     if model.imports_closure.is_some() || !model_has_imports(model) {
@@ -9290,7 +9286,7 @@ fn closure_labels(
 pub(crate) fn load_closure(
     repo: &Repo,
     model: &crate::model::Model,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
 ) -> Result<Option<crate::model::Model>> {
     let dir = &repo.dir;
     // The build reaches the closure here rather than through
@@ -9315,7 +9311,7 @@ pub(crate) fn load_closure(
         let mut imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
-        let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
+        let source = crate::model::ImportSource::file(iri, f);
         model.imports_changed.give(&source, &mut imported);
         let labels = crate::cmd::banner_doc_of_import(&imported, &source.iri);
         closure.import_sources.push(source.clone());
@@ -9332,14 +9328,14 @@ pub(crate) fn load_closure(
 
 /// Lend `model` the content of everything it imports, resolved via the catalog,
 /// for a command that works on the closure as a whole.
-fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap<String, PathBuf>) -> Result<()> {
+fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &Catalog) -> Result<()> {
     if model.closure_lent || !model_has_closure(model) {
         return Ok(());
     }
     let mut held = Held::of(model.ont.iter());
     for (iri, file) in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
         let mut imported = crate::io::load_import(&file)?;
-        let source = crate::model::ImportSource { iri, path: Some(file), direct: false };
+        let source = crate::model::ImportSource::file(iri, file);
         model.imports_changed.give(&source, &mut imported);
         cmd::lend_import(model, &mut held, source, &imported);
     }
@@ -9358,7 +9354,7 @@ fn over_closure(
     let mut model = root;
     let outlives_imports = model.outlives_imports();
     if !model.closure_lent {
-        let whole = crate::model::ImportSource { iri: String::new(), path: None, direct: false };
+        let whole = crate::model::ImportSource::unnamed(Origin::Web(String::new()));
         let mut held = Held::of(model.ont.iter());
         cmd::lend_import(&mut model, &mut held, whole, closure);
         model.import_sources = closure.import_sources.clone();
@@ -9571,7 +9567,7 @@ fn open_file(path: &Path) -> Result<crate::model::Model> {
 }
 
 /// Read the IRI a pipeline opens on, where the plan's catalog finds it.
-fn open_iri(iri: &str, catalog: &BTreeMap<String, PathBuf>) -> Result<crate::model::Model> {
+fn open_iri(iri: &str, catalog: &Catalog) -> Result<crate::model::Model> {
     let mut model = crate::cmd::load_iri_via_catalog(iri, None, catalog)?;
     let read_from = crate::model::ReadFrom::Iri(iri.to_string());
     model.opened_from(read_from.clone());
@@ -9590,7 +9586,7 @@ fn open_invocation(
     named: &str,
     found: Option<&Path>,
     steps: &[Step],
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
 ) -> Result<crate::model::Model> {
     let open = || match found {
         _ if is_url(named) => open_iri(named, catalog),
@@ -9625,7 +9621,7 @@ fn opens_with_a_template(steps: &[Step]) -> bool {
 /// ontology that cannot, is no ontology at all: the template is built without it.
 fn names_for_a_template(
     repo: &Repo,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     read: impl FnOnce() -> Result<crate::model::Model>,
 ) -> crate::model::Model {
     let read = || -> Result<_> {
@@ -9655,7 +9651,7 @@ fn apply_op(
     repo: &Repo,
     op: &Op,
     model: crate::model::Model,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     closure: Option<&crate::model::Model>,
     pipeline_input: Option<&Path>,
@@ -9703,7 +9699,7 @@ fn run_op(
     repo: &Repo,
     op: &Op,
     model: crate::model::Model,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     work: &Path,
     closure: Option<&crate::model::Model>,
     // The file the threaded model was loaded from, if any.
@@ -9763,7 +9759,7 @@ fn run_op(
                 let files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?;
                 sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
             }
-            let read = |(path, inp): &(Option<PathBuf>, &String), catalog: &BTreeMap<String, PathBuf>| match path {
+            let read = |(path, inp): &(Option<PathBuf>, &String), catalog: &Catalog| match path {
                 Some(p) => open_file(p),
                 None => open_iri(inp, catalog),
             };
@@ -9804,7 +9800,7 @@ fn run_op(
             }
             let catalog = opened_first.as_ref().map_or(catalog, |by| &by.catalog);
             // The files `doc` imports, at every depth, each with the IRI that names it.
-            let closure_of = |doc: &crate::model::Model, catalog: &BTreeMap<String, PathBuf>| {
+            let closure_of = |doc: &crate::model::Model, catalog: &Catalog| {
                 import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
             };
             let plain = opts.collapse_import_closure
@@ -9836,7 +9832,7 @@ fn run_op(
                         }
                         let mut import = crate::io::load_import(&f)?;
                         read.push(named(&import));
-                        let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
+                        let source = crate::model::ImportSource::file(iri, f.clone());
                         changed.give(&source, &mut import);
                         // An import of the model is opened with it, and is one more the
                         // banners draw from. Another input is opened on its own.
@@ -9877,13 +9873,13 @@ fn run_op(
                 // model's own closure is read too, as the merge attributes and
                 // collapses them input by input.
                 let read_closure = |doc: &crate::model::Model,
-                                    catalog: &BTreeMap<String, PathBuf>|
+                                    catalog: &Catalog|
                  -> Result<Vec<(crate::model::ImportSource, crate::model::Model)>> {
                     closure_of(doc, catalog)?
                         .into_iter()
                         .map(|(iri, f)| {
                             let mut m = crate::io::load_import(&f)?;
-                            let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
+                            let source = crate::model::ImportSource::file(iri, f);
                             doc.imports_changed.give(&source, &mut m);
                             Ok((source, m))
                         })
@@ -10513,7 +10509,7 @@ fn run_op(
             // of its own.
             if *use_graphs {
                 crate::cmd::resolve_import_closure(&mut m, &|iri: &str| {
-                    resolve_import(iri, &repo.dir, catalog).map(Some)
+                    resolve_import(iri, &repo.dir, catalog).map(Origin::File)
                 })?;
             }
             // Under `--tdb` the queries are of the document the pipeline read, and not of
@@ -10640,9 +10636,9 @@ fn step_input(repo: &Repo, name: &str, what: &str) -> Result<Option<PathBuf>> {
     }
 }
 
-/// Fetch an `owl:imports` IRI the catalog does not cover into the run's working
-/// directory, and return the local path. A run fetches each IRI once, and every
-/// run fetches it. Announced, because resolving an import off the network rather
+/// Fetch an import from its address — the one the catalog maps it to, or its own IRI
+/// where the catalog says nothing of it — into the run's working directory, and return the
+/// local path. A run fetches each address once, and every run fetches it. Announced, because resolving an import off the network rather
 /// than out of the repo is worth seeing in a log. The file holds the ontology the
 /// import names, so a coded answer is decoded.
 fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
@@ -10657,7 +10653,7 @@ fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
         })
         .collect();
     shared_file(dir, &name, |file| {
-        status!("import: owl:imports <{iri}> (network — not in the catalog)");
+        status!("import: owl:imports <{iri}> (network)");
         let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
         Ok(std::fs::write(file, &bytes)?)
     })
@@ -10722,7 +10718,7 @@ fn compares(steps: &[Step]) -> bool {
 fn prime_banner_docs(
     repo: &Repo,
     model: &mut crate::model::Model,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     target: &str,
     steps: &[Step],
 ) -> Result<()> {
@@ -10741,7 +10737,7 @@ fn prime_banner_docs(
 fn count_imports(
     repo: &Repo,
     model: &mut crate::model::Model,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     steps: &[Step],
 ) -> Result<()> {
     if model.opened == Default::default() || model.opened.imports_named || !compares(steps) {
@@ -10773,7 +10769,7 @@ impl BannerDocs {
         self,
         repo: &Repo,
         model: &mut crate::model::Model,
-        catalog: &BTreeMap<String, PathBuf>,
+        catalog: &Catalog,
         target: Option<&str>,
         steps: &[Step],
     ) -> Result<()> {
@@ -10799,7 +10795,7 @@ impl BannerDocs {
 fn closure_banner_docs(
     model: &crate::model::Model,
     dir: &Path,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
 ) -> Result<Vec<crate::model::BannerDoc>> {
     let mut docs = vec![crate::cmd::banner_doc_of(model, true)];
     let mut seen = std::collections::HashSet::new();
@@ -10832,13 +10828,22 @@ pub(crate) fn model_ontology_id(model: &crate::model::Model) -> (Option<String>,
 fn import_closure_of_model(
     model: &crate::model::Model,
     dir: &Path,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     seen: &mut std::collections::HashSet<PathBuf>,
 ) -> Result<Vec<(String, PathBuf)>> {
     // Its import declarations no longer say what the closure is of.
     if let Some(closure) = model.imports_closure.as_ref().filter(|closure| closure.outlives_imports) {
-        let files = closure.documents.iter().filter_map(|source| Some((source.iri.clone(), source.path.clone()?)));
-        return Ok(files.filter(|(_, file)| seen.insert(file.clone())).collect());
+        let mut files = Vec::new();
+        for source in &closure.documents {
+            let file = match &source.origin {
+                Origin::File(path) => path.clone(),
+                Origin::Web(address) => fetch_import_iri(address, dir)?,
+            };
+            if seen.insert(file.clone()) {
+                files.push((source.iri.clone(), file));
+            }
+        }
+        return Ok(files);
     }
     let mut out = Vec::new();
     for iri in crate::cmd::imports_of(model) {
@@ -10854,7 +10859,8 @@ fn import_closure_of_model(
 /// Where the build reads the ontology an `owl:imports` IRI names, at any depth
 /// of a closure.
 ///
-/// The plan's catalog map is the answer. A catalog entry whose file is missing fails.
+/// The plan's catalog is the answer: the file it maps the IRI to, or the address, which is
+/// fetched. A catalog entry whose file is missing fails.
 ///
 /// Not in the catalog, the next move is the IRI itself: the file a `file:` IRI
 /// names, else the IRI fetched. A fetch is not hypothetical: `mirror/mfomd.owl`
@@ -10867,13 +10873,16 @@ fn import_closure_of_model(
 /// and every QC check running over a smaller ontology than the repo declares —
 /// the one difference no downstream check can detect. A fetch is announced, and a
 /// fetch that fails is fatal.
-fn resolve_import(iri: &str, dir: &Path, catalog: &BTreeMap<String, PathBuf>) -> Result<PathBuf> {
-    match crate::cmd::catalog_resolve(catalog, iri) {
-        Some(p) if p.exists() => Ok(p),
-        Some(p) => bail!(
+fn resolve_import(iri: &str, dir: &Path, catalog: &Catalog) -> Result<PathBuf> {
+    match catalog.find(iri).with_context(|| format!("looking for `owl:imports <{iri}>`"))? {
+        Some(Origin::File(p)) if p.exists() => Ok(p),
+        Some(Origin::File(p)) => bail!(
             "`owl:imports <{iri}>` maps to {} in the catalog, which does not exist",
             p.display()
         ),
+        Some(Origin::Web(address)) => fetch_import_iri(&address, dir).with_context(|| {
+            format!("`owl:imports <{iri}>` maps to <{address}> in the catalog, which could not be fetched")
+        }),
         None => match crate::io::file_iri_path(iri) {
             Some(p) if p.exists() => Ok(p),
             Some(p) => bail!("`owl:imports <{iri}>` names {}, which does not exist", p.display()),
@@ -10899,7 +10908,7 @@ fn drop_imports(model: crate::model::Model) -> crate::model::Model {
 /// drift apart.
 fn unmerge_model(
     repo: &Repo,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     model: crate::model::Model,
     mut other: crate::model::Model,
 ) -> Result<crate::model::Model> {
@@ -10987,7 +10996,7 @@ fn resolve_input(
                 Claimed::Circular(c) => bail!("input `{inp}` of `{target}` does not exist: {}", c.unmade()),
             };
             held.succeed();
-            let catalog = load_catalog(&repo.dir);
+            let catalog = load_catalog_planned(repo);
             held.settle(build_prerequisite(repo, planned, &catalog, work, out_dir))
                 .with_context(|| format!("building pipeline input `{inp}`"))?;
             if let Some(p) = found() {
@@ -11270,37 +11279,19 @@ fn extract_echo_iris(line: &str) -> Vec<String> {
 /// modules are not written at all, so their `output` paths name files that never
 /// exist; overlaying those would answer `owl:imports <source>` with a missing
 /// file and stop the build, where the source IRI's own resolution is the answer.
-pub(crate) fn load_catalog_planned(repo: &Repo) -> BTreeMap<String, PathBuf> {
-    let mut map = match repo.plan.catalog_file.as_deref() {
-        Some(rel) => read_catalog(&repo.dir, &repo.dir.join(rel)),
-        None => BTreeMap::new(),
+pub(crate) fn load_catalog_planned(repo: &Repo) -> Catalog {
+    let mut catalog = match repo.plan.catalog_file.as_deref() {
+        Some(rel) => Catalog::at(&repo.dir.join(rel)),
+        None => Catalog::default(),
     };
     if repo.plan.merged_import.is_none() {
-        for imp in &repo.plan.imports {
-            if !imp.output.is_empty() {
-                map.entry(imp.source.clone()).or_insert_with(|| repo.dir.join(&imp.output));
-            }
+        let mut modules = Catalog::default();
+        for imp in repo.plan.imports.iter().rev().filter(|imp| !imp.output.is_empty()) {
+            modules.state(&imp.source, Origin::File(repo.dir.join(&imp.output)));
         }
+        catalog.then(modules);
     }
-    map
-}
-
-pub(crate) fn load_catalog(dir: &Path) -> BTreeMap<String, PathBuf> {
-    read_catalog(dir, &dir.join("catalog-v001.xml"))
-}
-
-fn read_catalog(dir: &Path, path: &Path) -> BTreeMap<String, PathBuf> {
-    let mut map: BTreeMap<String, PathBuf> = BTreeMap::new();
-    let Ok(text) = std::fs::read_to_string(path) else { return map };
-    for (iri, path) in crate::cmd::catalog_entries(&text) {
-        let path = dir.join(path);
-        // A messy catalog (Protégé's "Imports Wizard") can map the same IRI to
-        // several files; prefer one that actually exists on disk.
-        if path.exists() || !map.get(&iri).is_some_and(|p| p.exists()) {
-            map.insert(iri, path);
-        }
-    }
-    map
+    catalog
 }
 
 /// Decode `%XX` percent-escapes in a URI path — a catalog's, a `file:` URL's — to
@@ -11336,7 +11327,7 @@ pub(crate) fn percent_decode(s: &str) -> String {
 fn import_closure(
     file: &Path,
     dir: &Path,
-    catalog: &BTreeMap<String, PathBuf>,
+    catalog: &Catalog,
     seen: &mut std::collections::HashSet<PathBuf>,
 ) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();

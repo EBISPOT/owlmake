@@ -17,6 +17,7 @@ use horned_owl::model::{
 
 use crate::cmd::owltools_ops::{entities_of, owltools_labels, text_of, write_ontology};
 use crate::cmd::owltools_subset::{extract_ontology_subset, Gaps, Subset};
+use crate::io::imports::Origin;
 use crate::io::obo::iri_identifier;
 use crate::io::Format;
 use crate::model::{Model, Str};
@@ -154,7 +155,7 @@ pub(crate) fn taxon_disjoints(model: &Model, taxa: &Taxa) -> Result<Model> {
     match crate::build::model_ontology_id(model).0.filter(|iri| crate::cmd::imports_of(&out).contains(iri)) {
         Some(iri) => {
             let mut held = crate::identity::Held::of(out.ont.iter());
-            let source = crate::model::ImportSource { iri, path: None, direct: true };
+            let source = crate::model::ImportSource { origin: Origin::Web(iri.clone()), iri, direct: true };
             crate::cmd::lend_import(&mut out, &mut held, source, model);
             crate::cmd::finish_lending(&mut out);
         }

@@ -1232,7 +1232,6 @@ fn the_walk_of_a_build_asks_after_files_in_one_way() {
         "install_staged_mirror",
         "leave_also_at",
         "other_src",
-        "read_catalog",
         "resolve_import",
         "resolve_published_targets",
         "resolve_published_token",

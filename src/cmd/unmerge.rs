@@ -155,7 +155,7 @@ pub fn step(
     }
     if !iris.is_empty() {
         let catalog = match args.common.catalog.as_deref() {
-            Some(c) => crate::cmd::parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
+            Some(c) => crate::io::catalog::Catalog::read(c)?,
             None => Default::default(),
         };
         for iri in iris {

@@ -25,7 +25,6 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use anyhow::{Context as _, Result};
 use clap::Args as ClapArgs;
@@ -50,6 +49,8 @@ use crate::cmd::owltools_subset::{
     remove_dangling, remove_tbox, remove_unlabelled_types,
     AnnotationsKept, AxiomKind, ByProperties, Dangling, Gaps, Subset, DEFINITION, SYNONYMS,
 };
+use crate::io::catalog::Catalog;
+use crate::io::imports::Origin;
 use crate::model::{Model, Str};
 
 /// `owltools --extract-ontology-subset [--fill-gaps] --subset NAME`.
@@ -332,25 +333,14 @@ struct Support {
     /// What it is called ([`ontology_names`]).
     name: String,
     /// Where it was read from.
-    from: Option<PathBuf>,
-}
-
-/// The file each IRI stands for.
-type Catalog = std::collections::BTreeMap<String, PathBuf>;
-
-/// Add what `read` maps to `catalog`, but for what it maps already.
-fn add_to_catalog(catalog: &mut Rc<Catalog>, read: Catalog) {
-    let mapped = Rc::make_mut(catalog);
-    for (iri, file) in read {
-        mapped.entry(iri).or_insert(file);
-    }
+    from: Option<Origin>,
 }
 
 /// An ontology a command line names, by its file or its IRI, and what the catalogs
 /// named ahead of it map: the ontology itself where it is an IRI, and what it imports.
 struct Input {
     name: String,
-    catalog: Rc<Catalog>,
+    catalog: Catalog,
     /// `--create-ontology`: it is read from nowhere, and is an empty ontology with this
     /// IRI and version IRI.
     made: Option<(String, Option<String>)>,
@@ -366,19 +356,19 @@ impl Input {
         }
         use crate::io::imports::{through, Places, Web};
         let is_iri = ["http:", "https:", "file:"].iter().any(|scheme| self.name.starts_with(scheme));
-        through(Places { catalog: self.catalog.as_ref().clone(), web: Web::Fetched }, || match is_iri {
+        through(Places { catalog: self.catalog.clone(), web: Web::Fetched }, || match is_iri {
             true => crate::cmd::load_iri_via_catalog(&self.name, None, &self.catalog),
             false => crate::io::load(std::path::Path::new(&self.name)),
         })
         .with_context(|| format!("owltools: loading {}", self.name))
     }
 
-    /// The file it is read from, where it is one.
-    fn file(&self) -> Option<PathBuf> {
+    /// Where it is read from.
+    fn origin(&self) -> Result<Origin> {
         if ["http:", "https:"].iter().any(|scheme| self.name.starts_with(scheme)) {
-            return crate::cmd::catalog_resolve(&self.catalog, &self.name);
+            return crate::cmd::command_import_rule(&self.catalog)(&self.name);
         }
-        Some(crate::io::file_iri_path(&self.name).unwrap_or_else(|| PathBuf::from(&self.name)))
+        Ok(Origin::File(crate::io::file_iri_path(&self.name).unwrap_or_else(|| PathBuf::from(&self.name))))
     }
 
     /// Lend `model`, read from here, what it imports.
@@ -409,7 +399,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     // three (`mondo-edit.obo disjoint_sibs.owl imports/equivalencies.owl`).
     let mut inputs: Vec<Input> = Vec::new();
     // What the catalogs named so far map. Of two that map an IRI the first counts.
-    let mut catalog: Rc<Catalog> = Default::default();
+    let mut catalog = Catalog::default();
     let mut acts: Vec<OwltoolsAct> = Vec::new();
     // `--no-check` holds for every OBO file written after it.
     let mut checked = true;
@@ -428,8 +418,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             | "--monitor-memory" => {}
             "--use-catalog" | "--use-catalog-xml" => {
                 let file = std::path::Path::new("catalog-v001.xml");
-                let read = crate::cmd::parse_catalog(file).context("owltools: reading catalog-v001.xml")?;
-                add_to_catalog(&mut catalog, read);
+                catalog.then(Catalog::read(file).context("owltools: --use-catalog")?);
             }
             "--catalog-xml" => {
                 i += 1;
@@ -437,14 +426,15 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 if !file.is_file() {
                     anyhow::bail!("owltools --catalog-xml: there is no file {}", file.display());
                 }
-                let read = crate::cmd::parse_catalog(file);
-                add_to_catalog(&mut catalog, read.with_context(|| format!("owltools: reading {}", file.display()))?);
+                catalog.then(Catalog::read(file).context("owltools: --catalog-xml")?);
             }
             "--map-ontology-iri" => {
                 let (Some(iri), Some(file)) = (args.get(i + 1), args.get(i + 2)) else {
                     anyhow::bail!("owltools --map-ontology-iri takes an IRI and a file");
                 };
-                add_to_catalog(&mut catalog, Catalog::from([(iri.clone(), PathBuf::from(file))]));
+                let mut one = Catalog::default();
+                one.state(iri, Origin::File(PathBuf::from(file)));
+                catalog.then(one);
                 i += 2;
             }
             "--merge" => {
@@ -1213,13 +1203,13 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     // What the input imports is loaded too: a reasoner and a module are of the whole
     // closure, while a save still writes the ontology's own components alone.
     first.read_imports(&mut model)?;
-    let mut named: std::collections::VecDeque<(Model, Option<PathBuf>)> = Default::default();
+    let mut named: std::collections::VecDeque<(Model, Option<Origin>)> = Default::default();
     for other in rest {
         let mut read = other.open()?;
         // What it imports is read with it, and is not part of it.
         other.read_imports(&mut read)?;
         crate::cmd::set_imports_apart(&mut read);
-        named.push_back((read, other.file()));
+        named.push_back((read, Some(other.origin()?)));
     }
     let names = if named.is_empty() { Vec::new() } else { ontology_names(std::iter::once(&model).chain(named.iter().map(|(read, _)| read))) };
     let mut names = names.into_iter().skip(1);
@@ -1500,7 +1490,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     crate::cmd::set_imports_apart(&mut imported);
                     let (iri, version) = crate::build::model_ontology_id(&imported);
                     let name = ontology_name(iri.as_deref().unwrap_or(&source.iri), version.as_deref());
-                    support.push(Support { model: imported, name, from: source.path });
+                    support.push(Support { model: imported, name, from: Some(source.origin) });
                 }
                 model
             }
@@ -1833,20 +1823,16 @@ fn with_its_imports(mut model: Model, catalog: &Catalog, opened: &[Support]) -> 
             continue;
         }
         let known = opened.iter().find(|other| crate::build::model_ontology_id(&other.model).0.as_ref() == Some(&iri));
-        let path = match known {
-            Some(other) => other.from.clone(),
+        let origin = match known {
+            Some(other) => other.from.clone().unwrap_or_else(|| Origin::Web(iri.clone())),
             None => crate::cmd::command_import_rule(catalog)(&iri)?,
         };
-        let source = crate::model::ImportSource { iri: iri.clone(), path, direct: direct.contains(&iri) };
+        let source = crate::model::ImportSource { iri: iri.clone(), origin, direct: direct.contains(&iri) };
         let read;
-        let imported = match (known, &source.path) {
-            (Some(other), _) => &other.model,
-            (None, path) => {
-                read = match path {
-                    Some(path) => crate::io::load_import(path),
-                    None => crate::io::load_import_iri(&iri),
-                }
-                .with_context(|| format!("owltools: reading the import <{iri}>"))?;
+        let imported = match known {
+            Some(other) => &other.model,
+            None => {
+                read = source.read().context("owltools: following the imports")?;
                 &read
             }
         };
@@ -1869,10 +1855,7 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
     }
     let mut comments: Vec<String> = Vec::new();
     for source in std::mem::take(&mut model.import_sources) {
-        let mut imported = match &source.path {
-            Some(path) => crate::io::load_import(path)?,
-            None => crate::io::load_import_iri(&source.iri)?,
-        };
+        let mut imported = source.read()?;
         model.imports_changed.give(&source, &mut imported);
         let (iri, version) = crate::cmd::annotate::ontology_iris(&imported);
         let iri = iri.with_context(|| {
@@ -2938,10 +2921,9 @@ fn property_view(
 /// The ontology read from `source`, or the one of `opened` that it is.
 fn read_import(source: &crate::model::ImportSource, opened: &[Support]) -> Result<Model> {
     let known = opened.iter().find(|other| crate::build::model_ontology_id(&other.model).0.as_ref() == Some(&source.iri));
-    match (known, &source.path) {
-        (Some(other), _) => Ok(other.model.clone()),
-        (None, Some(path)) => crate::io::load_import(path),
-        (None, None) => crate::io::load_import_iri(&source.iri),
+    match known {
+        Some(other) => Ok(other.model.clone()),
+        None => source.read(),
     }
 }
 

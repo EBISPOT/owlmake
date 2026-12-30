@@ -13,6 +13,8 @@ use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
 
 use crate::cmd::merge::Input;
+use crate::io::catalog::Catalog;
+use crate::io::imports::Origin;
 use crate::model::{ImportsClosure, Model};
 
 #[derive(ClapArgs)]
@@ -40,12 +42,18 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     args.common.apply(&mut read.doc)?;
     stand_among_their_imports(&mut read);
 
-    // The IRIs a copy is found by, each once, with its path under the directory.
+    // Where the command read the ontology an IRI names, which it asked its catalog.
+    let found = match (&given_iri, &args.common.catalog) {
+        (Some(iri), Some(catalog)) => Some(crate::cmd::command_import_rule(&Catalog::read(catalog)?)(iri)?),
+        (iri, _) => iri.as_deref().map(Origin::of_iri),
+    };
+    // The IRIs a copy is found by, each once, with its path under the directory: the one
+    // it was asked for by, the ontology's own, and the address it was fetched from.
     let mut catalog: Vec<(String, String)> = Vec::new();
-    let mut documents = vec![(given_iri, &read.doc)];
-    documents.extend(read.imports.iter().map(|import| (Some(import.source.iri.clone()), &import.doc)));
-    documents.sort_by_cached_key(|(_, doc)| crate::cmd::annotate::ontology_iris(doc));
-    for (asked_for, doc) in documents {
+    let mut documents = vec![(given_iri, found.as_ref(), &read.doc)];
+    documents.extend(read.imports.iter().map(|import| (Some(import.source.iri.clone()), Some(&import.source.origin), &import.doc)));
+    documents.sort_by_cached_key(|(_, _, doc)| crate::cmd::annotate::ontology_iris(doc));
+    for (asked_for, origin, doc) in documents {
         let named = crate::cmd::annotate::ontology_iris(doc).0;
         // An ontology without an IRI is named by the one it was read by, and one
         // read by none is a copy no catalog can name.
@@ -64,7 +72,11 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let mut copy = doc.clone();
         copy.default_namespace = own_default_namespace(doc);
         crate::io::save_as(&mut copy, &file, doc.syntax.unwrap_or(crate::io::Format::RdfXml))?;
-        for iri in named.into_iter().chain(asked_for) {
+        let address = match origin {
+            Some(Origin::Web(address)) => Some(address.clone()),
+            _ => None,
+        };
+        for iri in named.into_iter().chain(asked_for).chain(address) {
             if !catalog.iter().any(|(known, _)| *known == iri) {
                 catalog.push((iri, path.clone()));
             }

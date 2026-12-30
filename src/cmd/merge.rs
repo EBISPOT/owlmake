@@ -14,6 +14,7 @@ use horned_owl::model::{
 
 use crate::identity::Held;
 use crate::io;
+use crate::io::catalog::Catalog;
 use crate::model::Model;
 use crate::strings;
 
@@ -132,8 +133,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
     let fmt = args.common.input_format.as_deref();
     let catalog = args.common.catalog.as_deref();
     let iri_catalog = match catalog {
-        Some(c) if !args.common.input_iri.is_empty() => crate::cmd::parse_catalog(c)
-            .map_err(|e| e.context(format!("reading catalog {}", c.display())))?,
+        Some(c) if !args.common.input_iri.is_empty() => Catalog::read(c)?,
         _ => Default::default(),
     };
     let opts = args.options();
@@ -201,7 +201,7 @@ impl Source {
     fn load(
         &self,
         format: Option<&str>,
-        catalog: &std::collections::BTreeMap<String, PathBuf>,
+        catalog: &Catalog,
     ) -> anyhow::Result<Model> {
         match self {
             Source::File(path) => io::load_with(path, format),
@@ -214,7 +214,7 @@ impl Source {
     fn read(
         &self,
         format: Option<&str>,
-        iri_catalog: &std::collections::BTreeMap<String, PathBuf>,
+        iri_catalog: &Catalog,
         catalog: Option<&std::path::Path>,
     ) -> anyhow::Result<Input> {
         let path = match self {
@@ -355,10 +355,7 @@ impl Input {
             doc.banner_docs.truncate(1);
             let mut read = Vec::new();
             for source in sources {
-                let mut m = match &source.path {
-                    Some(p) => io::load_import(p)?,
-                    None => io::load_import_iri(&source.iri)?,
-                };
+                let mut m = source.read()?;
                 gained.give(&source, &mut m);
                 read.push((source, m));
             }
