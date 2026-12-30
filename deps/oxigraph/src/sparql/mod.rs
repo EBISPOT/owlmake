@@ -310,11 +310,11 @@ impl SparqlEvaluator {
         self
     }
 
-    /// How `ORDER BY`, `MIN` and `MAX` tell literals of several kinds apart.
+    /// The rules a query is evaluated by.
     #[inline]
     #[must_use]
-    pub fn with_literal_order(mut self, order: spareval::LiteralOrder) -> Self {
-        self.inner = self.inner.with_literal_order(order);
+    pub fn with_rules(mut self, rules: spareval::Rules) -> Self {
+        self.inner = self.inner.with_rules(rules);
         self
     }
 

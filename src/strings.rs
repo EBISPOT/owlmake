@@ -6,7 +6,7 @@
 //! axioms that differ in nothing else are one axiom. The order of literals tells them
 //! apart: that of the datatypes comes before that of the texts. The members of a set,
 //! such as an axiom's annotations, are compared in that order, so where the typing of
-//! a string moves one of them ([`reorders`]) there are two axioms. When two axioms are
+//! a string moves one of them ([`placed`]) there are two axioms. When two axioms are
 //! one is for [`crate::identity`] to say.
 //!
 //! An ontology that holds strings of both states the `xsd:string` ones, and its untyped
@@ -132,47 +132,84 @@ impl VisitMut<RcStr> for Type {
     }
 }
 
-/// Whether a walk came to a set whose members come in another order where the untyped
-/// strings are `xsd:string` than where they are not.
-struct Reordered(bool);
+/// Puts [`PLACED`] for the datatype of the strings of each member of a set that would stand
+/// in another place of it untyped.
+struct Place;
 
-impl Reordered {
-    fn look<'a, T: 'a>(
-        &mut self,
-        members: impl IntoIterator<Item = &'a T>,
+/// The datatype of a string whose typing says where a member of a set stands. It sorts
+/// where `xsd:string` does.
+const PLACED: &str = "http://www.w3.org/2001/XMLSchema#string.placed";
+
+impl Place {
+    fn mark<T: Clone>(
+        members: &mut [T],
         cmp: fn(&NaturalOrder, &T, &T) -> std::cmp::Ordering,
+        untype: fn(&mut WalkMut<RcStr, Untype>, &mut T),
+        retype: fn(&mut WalkMut<RcStr, Retype>, &mut T),
     ) {
-        let mut members: Vec<&T> = members.into_iter().collect();
-        members.sort_by(|a, b| cmp(&NaturalOrder::new(false), a, b));
-        self.0 |= members.windows(2).any(|pair| cmp(&NaturalOrder::new(true), pair[0], pair[1]).is_gt());
+        if members.len() < 2 {
+            return;
+        }
+        let order = |members: &[T]| {
+            let mut order: Vec<usize> = (0..members.len()).collect();
+            order.sort_by(|&a, &b| cmp(&NaturalOrder::new(false), &members[a], &members[b]));
+            order
+        };
+        let stated = order(members);
+        let mut untyped = members.to_vec();
+        untyped.iter_mut().for_each(|member| untype(&mut WalkMut::new(Untype), member));
+        let from_the_first = order(&untyped);
+        if from_the_first == stated {
+            return;
+        }
+        // One after the other, from the first untyped: of the strings of one property the
+        // typed ones stand last, so those that have none untyped behind them stay in place.
+        let mut form = members.to_vec();
+        for at in from_the_first {
+            let typed = std::mem::replace(&mut form[at], untyped[at].clone());
+            if order(&form) != stated {
+                form[at] = typed;
+                retype(&mut WalkMut::new(Retype(XSD_STRING, Build::new().iri(PLACED))), &mut members[at]);
+            }
+        }
     }
 }
 
-impl Visit<RcStr> for Reordered {
-    fn visit_annotation_set(&mut self, set: &std::collections::BTreeSet<Annotation<RcStr>>) {
-        self.look(set, NaturalOrder::annotation);
+impl VisitMut<RcStr> for Place {
+    fn visit_annotation_vec(&mut self, members: &mut Vec<Annotation<RcStr>>) {
+        Place::mark(members, NaturalOrder::annotation, WalkMut::annotation, WalkMut::annotation);
     }
-    fn visit_annotation(&mut self, a: &Annotation<RcStr>) {
-        self.look(&a.ann, NaturalOrder::annotation);
+    fn visit_annotation(&mut self, a: &mut Annotation<RcStr>) {
+        let mut nested: Vec<_> = std::mem::take(&mut a.ann).into_iter().collect();
+        Place::mark(&mut nested, NaturalOrder::annotation, WalkMut::annotation, WalkMut::annotation);
+        a.ann = nested.into_iter().collect();
     }
-    fn visit_class_expression_vec(&mut self, members: &Vec<ClassExpression<RcStr>>) {
-        self.look(members, NaturalOrder::ce);
+    fn visit_class_expression_vec(&mut self, members: &mut Vec<ClassExpression<RcStr>>) {
+        Place::mark(members, NaturalOrder::ce, WalkMut::class_expression, WalkMut::class_expression);
     }
-    fn visit_data_range_vec(&mut self, members: &Vec<DataRange<RcStr>>) {
-        self.look(members, NaturalOrder::dr);
+    fn visit_data_range_vec(&mut self, members: &mut Vec<DataRange<RcStr>>) {
+        Place::mark(members, NaturalOrder::dr, WalkMut::data_range, WalkMut::data_range);
     }
-    fn visit_literal_vec(&mut self, members: &Vec<Literal<RcStr>>) {
-        self.look(members, NaturalOrder::literal);
+    fn visit_literal_vec(&mut self, members: &mut Vec<Literal<RcStr>>) {
+        Place::mark(members, NaturalOrder::literal, WalkMut::literal, WalkMut::literal);
     }
 }
 
-/// Whether the typing of its strings puts the members of a set of `ac` in another
-/// order, so that `ac` is one axiom under one typing and another under the other. The
-/// atoms of a rule are compared in no order.
-pub(crate) fn reorders(ac: &Axiom) -> bool {
-    let mut walk = Walk::new(Reordered(false));
-    walk.annotated_component(&untyped(ac));
-    walk.into_visit().0
+/// The form `ac` is compared in as far as the typing of its strings goes: each is untyped
+/// but where its typing puts a member of a set in another place. The atoms of a rule are
+/// compared in no order.
+pub(crate) fn placed(ac: &Axiom) -> Cow<'_, Axiom> {
+    if !any(ac, states_string) {
+        return Cow::Borrowed(ac);
+    }
+    let mut form = ac.clone();
+    WalkMut::new(Place).annotated_component(&mut form);
+    WalkMut::new(Untype).annotated_component(&mut form);
+    WalkMut::new(Retype(PLACED, Build::new().iri(XSD_STRING))).annotated_component(&mut form);
+    match form == *ac {
+        true => Cow::Borrowed(ac),
+        false => Cow::Owned(form),
+    }
 }
 
 /// Puts a member of a set in the form it is compared in: the members of its own sets
@@ -290,7 +327,7 @@ pub(crate) fn state(model: &mut Model) {
     }
     model.imported_components.restate(|ac| typed(ac).into_owned());
     let apart = model.imports_apart.as_mut().map(|apart| &mut apart.components);
-    for lent in std::iter::once(&mut model.also_imported).chain(apart) {
+    for lent in [&mut model.also_imported, &mut model.made_of_one].into_iter().chain(apart) {
         *lent = lent.drain().map(|ac| typed(&ac).into_owned()).collect();
     }
 }

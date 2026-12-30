@@ -3130,10 +3130,10 @@ impl Genids {
                     }
                 }
             }
-            // A property equivalent to itself alone is no statement, and what annotates
-            // the axiom has none to be about.
-            Component::EquivalentObjectProperties(ax) if ordered_opes(&ax.0).len() < 2 => {}
-            Component::EquivalentDataProperties(ax) if ax.0.iter().all(|d| *d == ax.0[0]) => {}
+            // An equivalence that a command made one of one property is no statement, and
+            // what annotates the axiom has none to be about.
+            Component::EquivalentObjectProperties(ax) if ax.0.len() < 2 => {}
+            Component::EquivalentDataProperties(ax) if ax.0.len() < 2 => {}
             // Three or more equivalent data properties are their consecutive
             // pairs, taken in the order of a hash set of those pairs.
             Component::EquivalentDataProperties(ax)
@@ -3593,7 +3593,9 @@ impl Genids {
             // and an annotated one is one node, however many pairs it reifies.
             Component::SameIndividual(ax) if self.nodes_of_one_graph => {
                 const SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
-                let members = ordered_individuals(&ax.0);
+                let mut members: Vec<&Individual<RcStr>> = ax.0.iter().collect();
+                members.sort_by(|a, b| cmp_individual(a, b));
+                crate::io::lone_members::each_once(&mut members);
                 let mut reified = None;
                 for (i, a) in members.iter().enumerate() {
                     for b in &members[i + 1..] {
@@ -3888,7 +3890,7 @@ impl Genids {
         let pair = |g: &mut Self, members: &[horned_owl::model::DataProperty<RcStr>], pred: &'static str| {
             let mut sorted: Vec<&horned_owl::model::DataProperty<RcStr>> = members.iter().collect();
             sorted.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a.0.as_ref(), b.0.as_ref()));
-            sorted.dedup();
+            crate::io::lone_members::each_once(&mut sorted);
             let [a, b] = sorted[..] else { return None };
             Some((g.entity(Kind::DataProperty, &a.0), pred, g.entity(Kind::DataProperty, &b.0)))
         };
@@ -5036,7 +5038,7 @@ pub(crate) fn individual_pair_list<'a>(
 ) -> Vec<(&'a Individual<RcStr>, &'a Individual<RcStr>)> {
     let mut sorted: Vec<&Individual<RcStr>> = members.iter().collect();
     sorted.sort_by(|a, b| cmp_individual(a, b));
-    sorted.dedup();
+    crate::io::lone_members::each_once(&mut sorted);
     let mut pairs: Vec<(&Individual<RcStr>, &Individual<RcStr>)> = if consecutive || sorted.len() == 2 {
         sorted.windows(2).map(|w| (w[0], w[1])).collect()
     } else {

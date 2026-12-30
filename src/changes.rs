@@ -22,32 +22,52 @@ type Axiom = AnnotatedComponent<RcStr>;
 pub(crate) enum Change {
     Add(Axiom),
     Remove(Axiom),
+    /// Add `is`, which is what `was` becomes with one entity in the place of another
+    /// ([`in_place_of`], [`annotated_in_place_of`]).
+    Become { was: Axiom, is: Axiom },
+}
+
+impl Change {
+    fn axiom(&self) -> &Axiom {
+        match self {
+            Change::Add(ac) | Change::Remove(ac) | Change::Become { is: ac, .. } => ac,
+        }
+    }
 }
 
 /// Make `changes` to the axioms `model` itself states, in their order.
 pub(crate) fn make(model: &mut Model, changes: Vec<Change>) {
-    let axioms: Vec<Axiom> = changes.iter().map(|(Change::Add(ac) | Change::Remove(ac))| ac.clone()).collect();
+    let axioms: Vec<Axiom> = changes.iter().map(|change| change.axiom().clone()).collect();
     let mut held = Held::beside(&model.ont, &axioms);
     let mut came = Vec::new();
     for change in changes {
-        match change {
+        let there = held.find(change.axiom(), |ac| model.ont.i().contains(ac)).map(std::borrow::Cow::into_owned);
+        let (was, ac) = match change {
             Change::Remove(ac) => {
-                let there = held.find(&ac, |ac| model.ont.i().contains(ac)).map(std::borrow::Cow::into_owned);
                 if there.is_some_and(|there| !model.imported_components.contains(&there)) {
                     held.remove(&mut model.ont, &ac);
                 }
+                continue;
             }
-            Change::Add(ac) => match held.find(&ac, |ac| model.ont.i().contains(ac)).map(std::borrow::Cow::into_owned) {
-                Some(there) => {
-                    if model.imported_components.remove(&there) {
-                        model.also_imported.insert(there);
-                    }
+            Change::Add(ac) => (None, ac),
+            Change::Become { was, is } => (Some(was), is),
+        };
+        let is_new = match there {
+            Some(there) => {
+                let imported = model.imported_components.remove(&there);
+                if imported {
+                    model.also_imported.insert(there);
                 }
-                None => {
-                    held.insert(&mut model.ont, ac.clone());
-                    came.push(ac);
-                }
-            },
+                imported
+            }
+            None => {
+                held.insert(&mut model.ont, ac.clone());
+                came.push(ac.clone());
+                true
+            }
+        };
+        if let Some(was) = was {
+            crate::io::lone_members::note_made(&mut model.made_of_one, &was, &ac, is_new);
         }
     }
     model.is_given_axioms(None);

@@ -1,0 +1,29 @@
+id: twice
+title: Keys given more than once
+export_formats:
+  - owl
+  - obo
+  - json
+release_artefacts:
+  - base
+  - full
+  - simple
+# A second mention of a key, at the top level: this one stands.
+export_formats:
+  - owl
+import_group:
+  products:
+    - id: bfo
+    - id: chebi
+# The whole group again, as OGMS has it, with a key given twice inside a mapping
+# and a mapping merged into another.
+import_group:
+  products:
+    - &standard
+      id: ro
+      is_large: false
+      is_large: true
+    - <<: *standard
+      id: pato
+    - id: omo
+      make_base: true

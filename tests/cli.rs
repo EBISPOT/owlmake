@@ -398,7 +398,8 @@ fn template_individual_types_and_property_assertions() {
 /// and literals, annotation pairs, and annotations on axioms and on those
 /// annotations. Each expected file is what ROBOT 1.9.11 writes over
 /// `template-property-rows.ofn`; ROBOT 1.9.10 (ODK v1.6.1) and 1.9.8 (ODK v1.6)
-/// write the same bytes.
+/// write the same bytes. ROBOT writes a blank line for an individual that a row
+/// says is the same as itself, or different from itself; the axiom is there.
 #[test]
 fn template_builds_property_rows_and_data_restrictions_as_robot_does() {
     let tables = [
@@ -420,9 +421,18 @@ fn template_builds_property_rows_and_data_restrictions_as_robot_does() {
             .output()
             .unwrap();
         assert!(run.status.success(), "{rule} ({table}): {}", String::from_utf8_lossy(&run.stderr));
+        let (i2, i3) = ("<http://example.org/x#I2>", "<http://example.org/x#I3>");
+        let same = format!("SameIndividual({i2} <http://purl.obolibrary.org/obo/i5>)");
+        let different = format!("DifferentIndividuals({i3} <http://purl.obolibrary.org/obo/i6>)");
+        let stated = [
+            (format!("\n\n{same}"), format!("\nSameIndividual({i2} {i2})\n{same}")),
+            (format!("\n\n{different}"), format!("\nDifferentIndividuals({i3} {i3})\n{different}")),
+        ];
+        let stated: Vec<(&str, &str)> =
+            stated.iter().filter(|_| table == "more").map(|(from, to)| (from.as_str(), to.as_str())).collect();
         assert_eq!(
             std::fs::read_to_string(&out).unwrap(),
-            fixture_text(&format!("template-property-rows.{table}.robot.ofn")),
+            fixture_text_with(&format!("template-property-rows.{table}.robot.ofn"), &stated),
             "{rule} ({table})"
         );
         let _ = std::fs::remove_file(&out);
@@ -5100,6 +5110,15 @@ fn fixture_text(name: &str) -> String {
     std::fs::read_to_string(robot_fixture(name)).unwrap()
 }
 
+/// What ROBOT was recorded to write, `name`, with what it leaves out of it: each `(from, to)`
+/// is a place of it, which it has once, and what stands there.
+fn fixture_text_with(name: &str, places: &[(&str, &str)]) -> String {
+    places.iter().fold(fixture_text(name), |text, (from, to)| {
+        assert_eq!(text.matches(from).count(), 1, "{name}: {from:?}");
+        text.replacen(from, to, 1)
+    })
+}
+
 /// In RDF/XML the element of an individual, named or anonymous, is named after the last
 /// of its types that may name one: a class of OWL's own such as `owl:Thing`, or
 /// `rdfs:Datatype`, and not `rdf:Statement`, `rdfs:Resource` or `xsd:string`. The
@@ -6604,7 +6623,7 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
     assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
 }
 
-/// Ten things of an OBO frame, as ROBOT 1.9.11 writes them
+/// Twelve things of an OBO frame, as ROBOT 1.9.11 writes them
 /// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
 /// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other,
 /// and so is a tag of a property that a class has (`is_transitive`); of two such tags in
@@ -6615,9 +6634,13 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
 /// comment; an `IAO_id` with the frame's id is no clause; the clauses of an intersection
 /// that differ in their qualifiers alone come in the order of its operands; two texts that
 /// differ only by a language or a datatype are one clause, but for a `property_value:`, and
-/// those that differ in their qualifiers as well come in the order of their axioms' set; and
-/// a merged class or property is an `alt_id:` in the frame of the id its replacement is
-/// stated by, with a frame of its own for the axioms about it alone.
+/// those that differ in their qualifiers as well come in the order of their axioms' set; a
+/// merged class or property is an `alt_id:` in the frame of the id its replacement is
+/// stated by, with a frame of its own for the axioms about it alone; a chain that holds both
+/// ways names its second property in a comment, and the first too where its id is a number;
+/// and the qualifiers of a clause are in the order of a hash set made for all the annotations
+/// of its axiom, those among them that have another place in the clause. The ODK releases
+/// before 1.7 make that set with room for one more.
 #[test]
 fn a_frame_has_the_clauses_of_every_tag_in_order() {
     assert_fixture_writes(
@@ -6635,6 +6658,14 @@ fn a_frame_has_the_clauses_of_every_tag_in_order() {
             ("convert --check false", "pointers-to-properties.ofn", "pointers-to-properties.robot.obo"),
             ("convert --check false", "definitions-by-language.ofn", "definitions-by-language.robot.obo"),
             ("convert --check false", "merged-terms.ofn", "merged-terms.robot.obo"),
+            ("convert --check false", "chains.ofn", "chains.robot.obo"),
+            ("convert --check false", "annotations-of-an-axiom.ofn", "annotations-of-an-axiom.robot.obo"),
+            (
+                "__emulate-robot-version= __emulate-odk-version=1.6.1 convert --check false",
+                "annotations-of-an-axiom.ofn",
+                "annotations-of-an-axiom.odk-1.6.1.obo",
+            ),
+            ("convert --check false", "addresses-with-a-shorthand.ofn", "addresses-with-a-shorthand.robot.obo"),
         ],
     );
 }
@@ -6717,6 +6748,23 @@ fn a_rewritten_definition_keeps_the_annotations_it_had() {
     }
 }
 
+/// Two axioms that differ in which of their strings are typed are two where that puts an
+/// annotation in another place among the others, and one where it does not. As ROBOT
+/// 1.9.10 merges the two documents of `typed-in-part`
+/// (`scripts/gen_typed_in_part_fixture.sh`).
+#[test]
+fn a_string_typed_in_one_axiom_alone_makes_two_where_it_moves_an_annotation() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/typed-in-part");
+    let merge = format!("merge -i {}", dir.join("one.owl").display());
+    assert_fixture_writes(
+        "typed-in-part",
+        &[
+            (&merge, "other.owl", "merged.robot.owl"),
+            (&merge, "other.owl", "merged.robot.ofn"),
+        ],
+    );
+}
+
 /// A label that two classes have, or two properties, one of the ontology and one of its
 /// import, names the one that comes last in the order a hash set holds the entities of both.
 /// As ROBOT 1.9.10 builds `template-labels` (`scripts/gen_template_labels_fixture.sh`).
@@ -6740,6 +6788,32 @@ fn a_label_of_two_entities_names_the_last_of_them_in_a_template() {
     assert_eq!(
         std::fs::read_to_string(&out).unwrap(),
         std::fs::read_to_string(dir.join("rows.robot.ofn")).unwrap()
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A cell names an entity that an earlier table made by the end of its IRI as well, whether
+/// or not that table gives it a label, and a name that two tables give is the one's its own
+/// table gives it. As ROBOT 1.9.7 and 1.9.10 build `template-tables`:
+/// `robot template --template first.tsv --template second.tsv --ontology-iri
+/// http://purl.obolibrary.org/obo/t.owl convert -f ofn -o tables.robot.ofn`.
+#[test]
+fn a_cell_names_what_an_earlier_table_made_by_the_end_of_its_iri() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/template-tables");
+    let out = tmp("template-tables.ofn");
+    let run = bin()
+        .args(["template", "--ontology-iri", "http://purl.obolibrary.org/obo/t.owl", "--template"])
+        .arg(dir.join("first.tsv"))
+        .arg("--template")
+        .arg(dir.join("second.tsv"))
+        .args(["convert", "-f", "ofn", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(dir.join("tables.robot.ofn")).unwrap()
     );
     let _ = std::fs::remove_file(&out);
 }
@@ -7616,9 +7690,9 @@ fn what_is_equivalent_is_of_the_kind_the_other_is() {
 
 /// Two names of which nothing says that they are classes are classes where they are said to
 /// be equivalent, and a property is of the kind of the one it is equivalent to or disjoint
-/// with. The statement is read, so it is none of those that are named as left out: two
-/// properties of no known kind, and what is said to be equivalent to itself. `--strict`
-/// reads none of them.
+/// with. So is a name that is said to be equivalent to itself. The statement is read, so it
+/// is none of those that are named as left out: two properties of no known kind are.
+/// `--strict` reads none of them.
 #[test]
 fn equivalents_that_nothing_declares_are_read_and_not_named_as_left_out() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rdf-nodes");
@@ -7634,11 +7708,9 @@ fn equivalents_that_nothing_declares_are_read_and_not_named_as_left_out() {
     assert!(read, "{said}");
     let expected = std::fs::read_to_string(dir.join("undeclared-equivalents.ofn")).unwrap();
     assert_eq!(std::fs::read_to_string(&out).unwrap(), expected);
-    assert!(said.contains("contains 2 triple(s) that could not be parsed"), "{said}");
-    for left in ["ex/g1> <owl#equivalentProperty> <ex/g2>", "ex/h1> <owl#equivalentClass> <ex/h1>"] {
-        let left = left.replace("ex/", "http://example.org/").replace("owl#", "http://www.w3.org/2002/07/owl#");
-        assert!(said.contains(&left), "{left}: {said}");
-    }
+    assert!(said.contains("contains 1 triple(s) that could not be parsed"), "{said}");
+    let left = "<http://example.org/g1> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/g2>";
+    assert!(said.contains(left), "{said}");
     let (read, said) = convert(&["--strict"]);
     assert!(!read && !out.exists(), "{said}");
 }
@@ -7728,6 +7800,11 @@ fn assert_written_in_order(tool: &str, input: &str, formats: &[&str]) {
 /// The document `input` of the folder `fixtures` beside what `tool` converts it to, in each
 /// of `formats`: the file of its name in the folder of the tool's.
 fn assert_written_as(fixtures: &str, tool: &str, input: &str, formats: &[&str]) {
+    assert_written_after(&[], fixtures, tool, input, formats);
+}
+
+/// [`assert_written_as`], by commands that have `ahead` before their names.
+fn assert_written_after(ahead: &[&str], fixtures: &str, tool: &str, input: &str, formats: &[&str]) {
     let name = std::path::Path::new(input).file_stem().unwrap().to_str().unwrap();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixtures);
     let mut wrong = Vec::new();
@@ -7735,6 +7812,7 @@ fn assert_written_as(fixtures: &str, tool: &str, input: &str, formats: &[&str]) 
         let expected = format!("{tool}/{name}.{format}");
         let out = tmp(&format!("{fixtures}-{}", expected.replace('/', "-")));
         let mut run = bin();
+        run.args(ahead);
         match (tool, *format) {
             ("robot", _) => run.args(["convert", "-i"]).arg(dir.join(input)).arg("-o"),
             (_, "owl") => run.arg("owltools").arg(dir.join(input)).arg("-o"),
@@ -8229,11 +8307,12 @@ fn the_pairs_of_equivalences_with_members_in_common_are_in_the_order_of_their_no
 }
 
 /// A general axiom's frame in Manchester syntax stands where a hash table of the classes
-/// they are about has it, and the class that fills the table does not make it grow.
+/// they are about has it, and the class that fills the table does not make it grow. ODK
+/// 1.7, which this follows, has none for two classes that have no name.
 #[test]
 fn the_frames_of_general_axioms_are_in_the_order_of_their_table() {
-    assert_written_in_order("robot", "general-classes.ofn", &["omn"]);
-    assert_written_in_order("owltools", "general-classes.ofn", &["omn"]);
+    assert_written_after(&ODK_1_7, "written-order", "robot", "general-classes.ofn", &["omn"]);
+    assert_written_after(&ODK_1_7, "written-order", "owltools", "general-classes.ofn", &["omn"]);
 }
 
 /// A property or a class that an imported ontology has as one kind and this one uses as
@@ -8707,42 +8786,306 @@ fn a_difference_of_one_individual_is_an_all_different_node() {
     }
 }
 
-/// A set axiom whose members come to one, or to none, is written as ROBOT
-/// writes it: a disjoint union of one class, or of none, in its class's frame,
-/// its empty list `rdf:nil`; a disjointness of one property as an
+/// A set axiom whose members come to one, or to none, is written where one of
+/// two is: a disjoint union of one class, or of none, in its class's frame, its
+/// empty list `rdf:nil`; a disjointness of one property as an
 /// `owl:AllDisjointProperties` node in that property's frame, numbered among
-/// the frame's other nodes; an equivalence of one property not at all. As
-/// ROBOT 1.9.11 converts `set-axioms-of-one` and `disjoint-union-of-none`, in
-/// functional syntax, RDF/XML, Turtle and OBO, where its release is emulated:
-/// functional syntax has no such disjoint union.
+/// the frame's other nodes; an equivalence of one property as a statement of it
+/// and itself. Functional syntax names the one member twice, in the
+/// `owl-axioms:` of OBO too, and OBO has a clause for a named one. Manchester
+/// syntax has no union of none, which a warning names. In RDF the nodes are those
+/// ROBOT 1.9.11 writes of the same documents; it writes the equivalence nowhere,
+/// and the others in RDF alone.
 #[test]
-fn set_axioms_of_one_member_are_written_as_robot_writes_them() {
-    for source in ["set-axioms-of-one.ofn", "disjoint-union-of-none.owl"] {
-        let name = source.rsplit_once('.').unwrap().0;
-        for ext in ["ofn", "owl", "ttl", "obo"] {
-            let out = tmp(&format!("{name}.{ext}"));
-            let run = bin()
-                .args(["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0", "convert", "-i"])
-                .arg(robot_fixture(source))
-                .arg("-o")
-                .arg(&out)
-                .output()
-                .unwrap();
-            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-            assert_eq!(
-                std::fs::read_to_string(&out).unwrap(),
-                fixture_text(&format!("{name}.robot.{ext}")),
-                "{name}.{ext}"
-            );
-            let _ = std::fs::remove_file(&out);
+fn set_axioms_of_one_member_are_stated() {
+    for (source, ext, expected) in [
+        ("set-axioms-of-one.ofn", "ofn", "set-axioms-of-one.stated.ofn"),
+        ("set-axioms-of-one.ofn", "owl", "set-axioms-of-one.stated.owl"),
+        ("set-axioms-of-one.ofn", "ttl", "set-axioms-of-one.stated.ttl"),
+        ("set-axioms-of-one.ofn", "obo", "set-axioms-of-one.stated.obo"),
+        ("disjoint-union-of-none.owl", "ofn", "disjoint-union-of-none.stated.ofn"),
+        ("disjoint-union-of-none.owl", "owl", "disjoint-union-of-none.robot.owl"),
+        ("disjoint-union-of-none.owl", "ttl", "disjoint-union-of-none.robot.ttl"),
+        ("disjoint-union-of-none.owl", "obo", "disjoint-union-of-none.stated.obo"),
+    ] {
+        assert_eq!(convert_fixture(source, &format!("set-axioms.{ext}"), &[]), fixture_text(expected), "{expected}");
+    }
+    let out = tmp("disjoint-union-of-none.omn");
+    let run = bin().args(["convert", "-i"]).arg(robot_fixture("disjoint-union-of-none.owl")).arg("-o").arg(&out).output().unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    let left_out = "cannot hold 1 axiom(s); they are not written (first: DisjointUnion(<http://example.org/disjoint-union-of-none#U> ))";
+    assert!(run.status.success() && said.contains(left_out), "{said}");
+}
+
+/// The axioms about a set whose members come to one, over entities `:A` to `:i`.
+const OF_ONE_MEMBER: &str = r#"DisjointClasses(:A :A)
+DisjointClasses(Annotation(rdfs:comment "an expression") ObjectSomeValuesFrom(:p :B) ObjectSomeValuesFrom(:p :B))
+EquivalentClasses(:B :B)
+EquivalentClasses(Annotation(rdfs:comment "noted") :C :C)
+EquivalentClasses(ObjectSomeValuesFrom(:p :C) ObjectSomeValuesFrom(:p :C))
+DisjointUnion(:U :C :C)
+DisjointObjectProperties(:p :p)
+DisjointObjectProperties(ObjectInverseOf(:q) ObjectInverseOf(:q))
+EquivalentObjectProperties(Annotation(rdfs:comment "noted") :q :q)
+DisjointDataProperties(:d :d)
+EquivalentDataProperties(:e :e)
+EquivalentDataProperties(Annotation(rdfs:comment "noted") :d :d)
+SameIndividual(:i :i)
+SameIndividual(_:x _:x)
+DifferentIndividuals(:i :i)
+DifferentIndividuals(Annotation(rdfs:comment "noted") :j :j)
+"#;
+
+/// A document in functional syntax of `axioms` and the declarations of what [`OF_ONE_MEMBER`]
+/// names.
+fn of_one_member(name: &str, axioms: &str) -> std::path::PathBuf {
+    let path = tmp(name);
+    let declared = "Class(:A) Class(:B) Class(:C) Class(:U) ObjectProperty(:p) ObjectProperty(:q) DataProperty(:d) \
+                    DataProperty(:e) NamedIndividual(:i) NamedIndividual(:j)";
+    let declarations: String = declared.split(' ').map(|entity| format!("Declaration({entity})\n")).collect();
+    let prefixes = "Prefix(:=<http://purl.obolibrary.org/obo/X_>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+                    Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n";
+    std::fs::write(&path, format!("{prefixes}Ontology(<http://example.org/one>\n{declarations}{axioms})\n")).unwrap();
+    path
+}
+
+/// The axioms of [`OF_ONE_MEMBER`]'s kinds in the document at `path`, as functional syntax
+/// states them, in order.
+fn axioms_of_one_member(path: &std::path::Path) -> Vec<String> {
+    let read = path.with_extension("read.ofn");
+    let run = bin().args(["convert", "-i"]).arg(path).arg("-o").arg(&read).output().unwrap();
+    assert!(run.status.success(), "{}: {}", path.display(), String::from_utf8_lossy(&run.stderr));
+    let kinds = ["Disjoint", "Equivalent", "SameIndividual", "DifferentIndividuals"];
+    let text = std::fs::read_to_string(&read).unwrap();
+    // An anonymous individual has another name in each document, and one that declares no
+    // prefix for an IRI has it in full.
+    let line = |l: &str| match l.contains("(_:") {
+        true => "SameIndividual(_:x _:x)".to_string(),
+        false => l.replace("<http://purl.obolibrary.org/obo/X_", ":").replace('>', ""),
+    };
+    let mut axioms: Vec<String> =
+        text.lines().filter(|l| kinds.iter().any(|kind| l.starts_with(kind))).map(line).collect();
+    axioms.sort();
+    axioms
+}
+
+/// An axiom about a set of one member is in every document that is written of the ontology,
+/// by `om convert`, by `om owltools`, and by a command that changes something else: each
+/// syntax reads back to the axioms the ontology has. A query's graph has it too, so an update
+/// keeps it. OBO has a clause for a named class or object property, and `owl-axioms:` for
+/// the rest.
+#[test]
+fn an_axiom_of_one_member_is_in_every_document_written_of_it() {
+    let source = of_one_member("of-one.ofn", OF_ONE_MEMBER);
+    let mut stated: Vec<String> = OF_ONE_MEMBER.lines().map(str::to_string).collect();
+    stated.sort();
+    let source = source.to_str().unwrap();
+    let written = |args: &[&str], out: &std::path::Path| {
+        let run = bin().args(args).arg(out).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!said.contains("they are not written"), "{args:?}: {said}");
+        axioms_of_one_member(out)
+    };
+    for ext in ["ofn", "owl", "ttl", "nt", "owx", "omn", "obo"] {
+        let out = tmp(&format!("of-one-converted.{ext}"));
+        assert_eq!(written(&["convert", "-i", source, "--check", "false", "-o"], &out), stated, "{ext}");
+    }
+    let obo = std::fs::read_to_string(tmp("of-one-converted.obo")).unwrap();
+    for clause in ["disjoint_from: X:A", "equivalent_to: X:B", "disjoint_from: X:p"] {
+        assert!(obo.lines().any(|l| l == clause), "{clause}: {obo}");
+    }
+    for ext in ["ofn", "owl", "ttl", "owx", "omn", "obo"] {
+        let out = tmp(&format!("of-one-by-owltools.{ext}"));
+        let mut expected = stated.clone();
+        if ext == "omn" {
+            // Here no difference of named individuals has annotations, however many there are.
+            let noted = expected.iter_mut().filter(|a| a.starts_with("DifferentIndividuals"));
+            noted.for_each(|a| *a = a.replace("Annotation(rdfs:comment \"noted\") ", ""));
+            expected.sort();
+        }
+        assert_eq!(written(&["owltools", source, "-o", "-f", ext], &out), expected, "owltools {ext}");
+    }
+    let update = tmp("of-one.ru");
+    std::fs::write(&update, "INSERT DATA { <http://purl.obolibrary.org/obo/X_A> <http://www.w3.org/2000/01/rdf-schema#comment> \"a\" }")
+        .unwrap();
+    let out = tmp("of-one-updated.ofn");
+    assert_eq!(written(&["query", "-i", source, "--update", update.to_str().unwrap(), "-o"], &out), stated, "query");
+    let out = tmp("of-one-annotated.obo");
+    let annotate = ["annotate", "-i", source, "--ontology-iri", "http://example.org/other", "convert", "--check", "false", "-o"];
+    assert_eq!(written(&annotate, &out), stated, "annotate");
+}
+
+/// A class disjoint with itself has no members, and `om reason` says so of every document
+/// written of the ontology as it does of the ontology.
+#[test]
+fn a_class_disjoint_with_itself_is_unsatisfiable_in_every_document() {
+    let source = of_one_member("empty.ofn", "DisjointClasses(:A :A)\n");
+    let unsatisfiable = |path: &std::path::Path| {
+        let out = tmp("empty-reasoned.ofn");
+        let run = bin().args(["reason", "-r", "hermit", "-i"]).arg(path).arg("-o").arg(&out).output().unwrap();
+        assert_eq!(run.status.code(), Some(1), "{}: {}", path.display(), String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout).into_owned();
+        assert!(said.contains("There are 1 unsatisfiable classes in the ontology."), "{}: {said}", path.display());
+    };
+    unsatisfiable(&source);
+    for ext in ["ofn", "owl", "ttl", "owx", "omn", "obo"] {
+        let out = tmp(&format!("empty-converted.{ext}"));
+        let run = bin().args(["convert", "-i"]).arg(&source).args(["--check", "false", "-o"]).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{ext}: {}", String::from_utf8_lossy(&run.stderr));
+        unsatisfiable(&out);
+    }
+}
+
+/// Several axioms that give a data property one expression as its range, and differ only in
+/// their annotations, share its node in RDF: a statement has the node, and each axiom node
+/// names it. Read back, they are all there, each with the range, the one without annotations
+/// too, which the document shows nowhere else. An axiom node that names a node of its own,
+/// or a named datatype, annotates the statement, which is then no axiom beside. ROBOT 1.9.11
+/// wrote `shared-data-range.robot.owl` of the axioms of `shared-data-range.ofn`, and reads
+/// the same number of them back, with a datatype it makes up in each annotated one.
+#[test]
+fn a_data_range_that_axioms_share_is_stated_without_annotations_too() {
+    let ranges = |text: &str| -> Vec<String> {
+        let mut ranges: Vec<String> = text.lines().filter(|l| l.contains("PropertyRange(")).map(str::to_string).collect();
+        ranges.sort();
+        ranges
+    };
+    let stated = ranges(&fixture_text("shared-data-range.ofn"));
+    let text = convert_fixture("shared-data-range.robot.owl", "shared-data-range.ofn", &[]);
+    assert_eq!(ranges(&text), stated, "as ROBOT writes them");
+    let written = convert_fixture("shared-data-range.ofn", "shared-data-range.owl", &[]);
+    assert_eq!(written, fixture_text("shared-data-range.robot.owl"));
+    let ttl = tmp("shared-data-range.ttl");
+    std::fs::write(&ttl, convert_fixture("shared-data-range.ofn", "shared-data-range-out.ttl", &[])).unwrap();
+    let out = tmp("shared-data-range-back.ofn");
+    let mut read = |ttl: &std::path::Path| {
+        let run = bin().args(["convert", "-i"]).arg(ttl).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        ranges(&std::fs::read_to_string(&out).unwrap())
+    };
+    assert_eq!(read(&ttl), stated, "in Turtle");
+
+    let apart = "@prefix : <http://example.org/t#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n<http://example.org/t> a owl:Ontology .\n\
+                 :d a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:oneOf ( \"x\" ) ] .\n\
+                 [] a owl:Axiom ; owl:annotatedSource :d ; owl:annotatedProperty rdfs:range ; rdfs:comment \"a\" ;\n\
+                 owl:annotatedTarget [ a rdfs:Datatype ; owl:oneOf ( \"x\" ) ] .\n";
+    std::fs::write(&ttl, apart).unwrap();
+    assert_eq!(read(&ttl), ["DataPropertyRange(Annotation(rdfs:comment \"a\") :d DataOneOf(\"x\"))"], "on two nodes");
+}
+
+/// Two names that were said to be equivalent, or the same, are one once a command gives both
+/// one name. That says nothing, and nobody stated it, so no document has it, where one that
+/// was stated of a name and itself is kept, under the name it has then. As ROBOT 1.9.11 has
+/// neither of the first.
+#[test]
+fn an_equivalence_a_rename_makes_of_one_name_is_not_stated() {
+    let equivalents = "EquivalentClasses(:B :C)\nEquivalentObjectProperties(:p :q)\nEquivalentDataProperties(:d :e)\n\
+                       SameIndividual(:i :j)\n";
+    let source = of_one_member("renamed.ofn", &format!("{equivalents}EquivalentClasses(:A :A)\nDisjointClasses(:B :B)\n"));
+    let mappings = tmp("renamed.tsv");
+    let row = |(from, to): &(&str, &str)| {
+        format!("http://purl.obolibrary.org/obo/X_{from}\thttp://purl.obolibrary.org/obo/X_{to}\n")
+    };
+    let rows: String = [("C", "B"), ("q", "p"), ("e", "d"), ("j", "i"), ("A", "Z")].iter().map(row).collect();
+    std::fs::write(&mappings, format!("Old IRI\tNew IRI\n{rows}")).unwrap();
+    for ext in ["ofn", "owl", "ttl", "omn", "obo"] {
+        let out = tmp(&format!("renamed-out.{ext}"));
+        let run = bin()
+            .args(["rename", "-i"])
+            .arg(&source)
+            .arg("--mappings")
+            .arg(&mappings)
+            .args(["--allow-duplicates", "true", "convert", "--check", "false", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{ext}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(axioms_of_one_member(&out), ["DisjointClasses(:B :B)", "EquivalentClasses(:Z :Z)"], "{ext}");
+    }
+
+    // Each command that puts one class in the place of another.
+    let expressions = "EquivalentClasses(ObjectSomeValuesFrom(:p :B) ObjectSomeValuesFrom(:p :C))\nEquivalentClasses(:A :A)\n";
+    let labels = "AnnotationAssertion(rdfs:label :B \"b\")\nAnnotationAssertion(rdfs:label :C \"c\")\n";
+    let deprecated = "AnnotationAssertion(owl:deprecated :C \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>)\n\
+                      AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> :C :B)\n";
+    let source = of_one_member("replaced.ofn", &format!("{expressions}{labels}"));
+    let to_repair = of_one_member("repaired.ofn", &format!("{expressions}{deprecated}"));
+    let [old, new] = ["C", "B"].map(|class| format!("<http://purl.obolibrary.org/obo/X_{class}>"));
+    let obsoletion = format!("obsolete {old} with replacement {new}");
+    for (source, args) in [
+        (&source, &["odk:obsolete-replace", "--obsolete", "obo:X_C", "--replacement", "obo:X_B"][..]),
+        (&source, &["kgcl:apply", "-k", &obsoletion]),
+        (&to_repair, &["repair"]),
+    ] {
+        let out = tmp("replaced-out.ofn");
+        let run = bin().args(args).arg("-i").arg(source).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(axioms_of_one_member(&out), ["EquivalentClasses(:A :A)"], "{args:?}");
+    }
+    let out = tmp("replaced-out.ofn");
+    let args = ["--obsolete-replace", "X:C", "X:B", "-o", "-f", "ofn"];
+    let run = bin().arg("owltools").arg(&source).args(args).arg(&out).output().unwrap();
+    assert!(run.status.success(), "owltools: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(axioms_of_one_member(&out), ["EquivalentClasses(:A :A)"], "owltools");
+
+    // What annotates the one a rename made may be renamed as well.
+    let annotated = "EquivalentClasses(Annotation(:note \"n\") :B :C)\nEquivalentClasses(Annotation(:note \"n\") :A :A)\n\
+                     Declaration(AnnotationProperty(:note))\nDeclaration(AnnotationProperty(:remark))\n";
+    let source = of_one_member("annotated.ofn", annotated);
+    let run = bin()
+        .args(["rename", "--allow-duplicates", "true", "--mappings"])
+        .arg(&mappings)
+        .arg("-i")
+        .arg(&source)
+        .args(["odk:obsolete-replace", "--obsolete", "obo:X_note", "--replacement", "obo:X_remark", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "an annotation property: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(axioms_of_one_member(&out), ["EquivalentClasses(Annotation(:remark \"n\") :Z :Z)"], "an annotation property");
+}
+
+/// A module has the disjointness of a class, or of a property, with itself, which says that
+/// it is empty, whether the document it is cut from has the member once, as OWL/XML and an
+/// RDF list do, or twice. It has no equivalence of a thing with itself, which says nothing.
+#[test]
+fn a_module_has_what_is_disjoint_with_itself() {
+    let source = of_one_member("module-of-one.ofn", OF_ONE_MEMBER);
+    let terms = ["A", "B", "p", "q", "d", "e"].map(|term| format!("http://purl.obolibrary.org/obo/X_{term}"));
+    for ext in ["ofn", "owx", "owl"] {
+        let from = tmp(&format!("module-from.{ext}"));
+        let run = bin().args(["convert", "-i"]).arg(&source).arg("-o").arg(&from).output().unwrap();
+        assert!(run.status.success(), "{ext}: {}", String::from_utf8_lossy(&run.stderr));
+        for method in ["BOT", "STAR", "TOP"] {
+            let out = tmp("module-of-one-out.ofn");
+            let mut run = bin();
+            run.args(["extract", "-m", method, "-i"]).arg(&from).args(["--individuals", "exclude"]);
+            for term in &terms {
+                run.args(["--term", term]);
+            }
+            let run = run.arg("-o").arg(&out).output().unwrap();
+            assert!(run.status.success(), "{ext} {method}: {}", String::from_utf8_lossy(&run.stderr));
+            let mut axioms = axioms_of_one_member(&out);
+            // `:C` is no term, so what says that an expression of it is empty is in the
+            // module where the others are read as everything.
+            axioms.retain(|a| !a.contains("Annotation(") && !a.starts_with("DisjointUnion"));
+            let expected = [
+                "DisjointClasses(:A :A)",
+                "DisjointDataProperties(:d :d)",
+                "DisjointObjectProperties(:p :p)",
+                "DisjointObjectProperties(ObjectInverseOf(:q) ObjectInverseOf(:q))",
+            ];
+            assert_eq!(axioms, expected, "{ext} {method}");
         }
     }
 }
 
-/// A class that is the disjoint union of no classes, or of one, is written in
-/// functional syntax, and in the `owl-axioms:` of an OBO file, as what it is
-/// equivalent to, so the file is read again. The command says which axiom it
-/// wrote so.
+/// A class that is the disjoint union of no classes is written in functional
+/// syntax, and in the `owl-axioms:` of an OBO file, as what it is equivalent to,
+/// and one of one class has the class twice, so the file is read again. The
+/// command says which axiom it wrote otherwise.
 #[test]
 fn a_disjoint_union_of_none_is_read_back() {
     for ext in ["ofn", "obo"] {
@@ -8756,8 +9099,8 @@ fn a_disjoint_union_of_none_is_read_back() {
         let run = bin().args(["convert", "-i"]).arg(&written).arg("-o").arg(&read).output().unwrap();
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         let text = std::fs::read_to_string(&read).unwrap();
-        for equivalence in ["EquivalentClasses(:U owl:Nothing)", "EquivalentClasses(:B :V)"] {
-            assert!(text.lines().any(|line| line == equivalence), "{equivalence} from {ext}:\n{text}");
+        for axiom in ["EquivalentClasses(:U owl:Nothing)", "DisjointUnion(:V :B :B)"] {
+            assert!(text.lines().any(|line| line == axiom), "{axiom} from {ext}:\n{text}");
         }
         let _ = (std::fs::remove_file(&written), std::fs::remove_file(&read));
     }
@@ -10092,11 +10435,25 @@ fn diff_writes_each_report_as_robot_does() {
             let loaded = |l: &str| l.starts_with("- Loaded from: ") || l.starts_with("  <li>Loaded from: ");
             text.lines().filter(|l| !loaded(l)).map(|l| format!("{l}\n")).collect()
         };
-        assert_eq!(
-            comparable(std::fs::read_to_string(&out).unwrap()),
-            comparable(fixture_text(expected)),
-            "{expected}"
-        );
+        // The pretty report names each axiom about a set of one member, for which ROBOT
+        // has an empty line, one for all of them.
+        let recorded = match expected {
+            "diff-styles.pretty.robot.txt" => fixture_text_with(
+                expected,
+                &[
+                    ("14 axioms in right", "15 axioms in right"),
+                    ("ontology:\n+ \n", "ontology:\n"),
+                    (
+                        "+ OntologyID(OntologyIRI(<http://example.org/diff-styles>)",
+                        "+ DifferentIndividuals(<http://example.org/diff-styles#j> <http://example.org/diff-styles#j>)\n\
+                         + DisjointObjectProperties(<http://example.org/diff-styles#p> <http://example.org/diff-styles#p>)\n\
+                         + OntologyID(OntologyIRI(<http://example.org/diff-styles>)",
+                    ),
+                ],
+            ),
+            _ => fixture_text(expected),
+        };
+        assert_eq!(comparable(std::fs::read_to_string(&out).unwrap()), comparable(recorded), "{expected}");
         let _ = std::fs::remove_file(&out);
     };
     let run = |right: &str, args: &[&str], expected: &str| between("diff-render-left.ofn", right, args, expected);
@@ -10112,8 +10469,7 @@ fn diff_writes_each_report_as_robot_does() {
     // The plain report writes a cardinality's `owl:Thing` or `rdfs:Literal`
     // filler, an annotation property's range in full, a one-member set axiom
     // and a one-operand union as they stand; the pretty one names the entities
-    // a declaration's annotation names by their entity types, and writes no
-    // one-member set axiom.
+    // a declaration's annotation names by their entity types.
     run("diff-styles.ofn", &[], "diff-styles.plain.robot.txt");
     run("diff-styles.ofn", &["-f", "pretty"], "diff-styles.pretty.robot.txt");
     run("rdf-connective-members.owl", &[], "rdf-connective-members.diff.plain.robot.txt");
@@ -12831,7 +13187,9 @@ fn reason_and_materialize_check_the_ontology_as_robot_does() {
 /// leaves an instance of `:A` consistent, and `DisjointUnion(:U :C :C)` makes
 /// `:U` and `:C` equivalent without emptying `:C` (whelk reads no disjoint
 /// union, and the structural reasoner no equivalence). As ROBOT 1.9.11
-/// reasons over `repeated-operands` and `repeated-union`.
+/// reasons over `repeated-operands` and `repeated-union`. The axioms are
+/// written as they are stated, each member of a set of one twice, where ROBOT
+/// writes a blank line, and once for the disjoint union.
 #[test]
 fn every_reasoner_counts_a_repeated_member_once() {
     for r in ["elk", "hermit", "jfact", "whelk", "structural"] {
@@ -12844,7 +13202,15 @@ fn every_reasoner_counts_a_repeated_member_once() {
             let run =
                 bin().args(["reason", "-r", r, "-i"]).arg(robot_fixture(&format!("{src}.ofn"))).arg("-o").arg(&out).output().unwrap();
             assert!(run.status.success(), "{src} {r}: {}", String::from_utf8_lossy(&run.stderr));
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(expected), "{src} {r}");
+            let places: &[(&str, &str)] = match src {
+                "repeated-operands" => &[
+                    ("# Object Property: :p (:p)\n\n\n", "# Object Property: :p (:p)\n\nDisjointObjectProperties(:p :p)\n"),
+                    ("# Data Property: :d (:d)\n\n\n", "# Data Property: :d (:d)\n\nDisjointDataProperties(:d :d)\n"),
+                    ("\n\nDifferentIndividuals(:j :k)", "\nDifferentIndividuals(:j :j)\nDifferentIndividuals(:j :k)"),
+                ],
+                _ => &[("DisjointUnion(:U :C)", "DisjointUnion(:U :C :C)")],
+            };
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text_with(expected, places), "{src} {r}");
             let _ = std::fs::remove_file(&out);
         }
     }
@@ -12967,7 +13333,9 @@ fn whelk_reads_class_expressions_as_it_does() {
 /// individuals is empty. A same- or different-individuals axiom pairing an
 /// anonymous individual fails, as does a rule that fires with a head variable
 /// its body does not bind. As ROBOT 1.9.11 reasons with whelk over each source,
-/// with and without `--include-indirect`, and over each case written here.
+/// with and without `--include-indirect`, and over each case written here. It
+/// writes a blank line for the sameness of an individual and itself, which is
+/// there.
 #[test]
 fn whelk_reasons_over_individuals_as_robot_does() {
     let out = tmp("whelk-individuals-out.ofn");
@@ -12993,7 +13361,13 @@ fn whelk_reasons_over_individuals_as_robot_does() {
         for (indirect, robot) in [("false", format!("{src}.whelk.robot.ofn")), ("true", format!("{src}.whelk.indirect.robot.ofn"))] {
             let run = reason(&robot_fixture(&format!("{src}.ofn")), indirect);
             assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(&robot), "{robot}");
+            let anonymous = "SameIndividual(_:genid2147483652 _:genid2147483652)";
+            let stated = format!("\n{anonymous}\nDifferentIndividuals(:diff_only_a :diff_only_c)");
+            let places: &[(&str, &str)] = match src {
+                "whelk-individuals" => &[("\n\nDifferentIndividuals(:diff_only_a :diff_only_c)", &stated)],
+                _ => &[],
+            };
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text_with(&robot, places), "{robot}");
         }
     }
 
@@ -15547,6 +15921,71 @@ fn expand_runs_construct_macros_alone() {
     assert!(!out.exists(), "a failed expand wrote its output");
 }
 
+/// A module extracted with `--individuals exclude` declares no individual itself: what is
+/// written declares those its axioms name, in every format, and a later command of the chain
+/// that takes such an axiom out leaves nothing of them. As ROBOT 1.9.11 writes them, by
+/// `scripts/gen_module_individuals_fixture.sh`.
+#[test]
+fn a_module_without_individuals_declares_none_to_a_later_command() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/module-individuals");
+    let gone = ["remove", "--term", "http://example.org/m#Status", "--select", "self descendants"];
+    let mut other = Vec::new();
+    for (file, method, individuals, then) in [
+        ("module.ofn", "BOT", "exclude", &[][..]),
+        ("module.owl", "BOT", "exclude", &[]),
+        ("module.ttl", "BOT", "exclude", &[]),
+        ("module.owx", "BOT", "exclude", &[]),
+        ("module.omn", "BOT", "exclude", &[]),
+        ("module.obo", "BOT", "exclude", &[]),
+        ("star.ofn", "STAR", "exclude", &[]),
+        ("removed.ofn", "BOT", "exclude", &gone),
+        ("removed.owl", "BOT", "exclude", &gone),
+        ("removed.ttl", "BOT", "exclude", &gone),
+        ("removed.obo", "BOT", "exclude", &gone),
+        ("included.ofn", "BOT", "include", &gone),
+    ] {
+        let out = tmp(&format!("module-individuals-{file}"));
+        let run = bin()
+            .args(["extract", "-i"])
+            .arg(dir.join("members.ofn"))
+            .args(["--method", method, "--term", "http://example.org/m#Final", "--term", "http://example.org/m#Report"])
+            .args(["--individuals", individuals])
+            .args(then)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read(&out).unwrap() != std::fs::read(dir.join("robot").join(file)).unwrap() {
+            other.push(file);
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    assert!(other.is_empty(), "other bytes than ROBOT's: {other:?}");
+}
+
+/// The blank nodes a macro's query makes have the same numbers each time `expand` runs,
+/// and in one of the orders ROBOT 1.9.11 gives them, which are chance there.
+/// `scripts/gen_expanded_nodes_fixture.sh` records those.
+#[test]
+fn an_ontology_expands_to_the_same_blank_nodes_each_time() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expanded-nodes");
+    let of_robot: Vec<String> = std::fs::read_dir(dir.join("robot"))
+        .unwrap()
+        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect();
+    let out = tmp("expanded-nodes.ofn");
+    let mut first: Option<String> = None;
+    for _ in 0..12 {
+        let run = bin().args(["expand", "-i"]).arg(dir.join("nodes.ofn")).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        assert!(of_robot.contains(&written), "no file ROBOT writes: {written}");
+        assert_eq!(first.get_or_insert_with(|| written.clone()), &written, "two runs of one command differ");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
 /// A command that reads its input without merging the imports banners each
 /// entity with the label the imports give it: `annotate`, alone and chained
 /// into `convert`, and `query --update` write `diff-imports.ofn`'s `:A` as
@@ -16086,6 +16525,57 @@ fn patterns_after_several_optional_parts_are_asked_as_the_first_row_has_them() {
     assert_queries_answered("query-optionals", "classes.ttl", false, false);
 }
 
+/// Triple patterns that are joined, alone and in an `EXISTS`, an `OPTIONAL`, a `UNION` and a
+/// `MINUS`, give the same rows whichever of them is evaluated first: which it is follows from
+/// how many triples each may match with the terms a row has by then.
+/// scripts/gen_query_joins_fixture.sh records the rows.
+#[test]
+fn query_joins_patterns_of_common_and_rare_terms() {
+    assert_queries_answered("query-sizes", "terms.ttl", false, true);
+}
+
+/// Each of 6,000 terms has a synonym and an axiom about it, and the one of three terms is
+/// marked. To find the terms without a marked synonym is to look at the axioms of each: to
+/// look at those of its property, which has 6,000, takes the time of 36 million.
+#[test]
+fn a_term_is_looked_up_by_its_own_axioms_and_not_by_those_of_a_property() {
+    let mut document = String::from(
+        "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <http://ex/o> a owl:Ontology .\n:synonym a owl:AnnotationProperty .\n:mark a owl:AnnotationProperty .\n",
+    );
+    for i in 0..6000 {
+        let mark = if i % 2000 == 7 { ":marked" } else { ":plain" };
+        document.push_str(&format!(
+            ":t{i} a owl:Class ; rdfs:label \"term {i}\" ; :synonym \"synonym {i}\" .\n\
+             [] a owl:Axiom ; owl:annotatedSource :t{i} ; owl:annotatedProperty :synonym ; \
+             owl:annotatedTarget \"synonym {i}\" ; :mark {mark} .\n",
+        ));
+    }
+    let query = "PREFIX : <http://ex/>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\
+        SELECT ?label { ?term rdfs:label ?label FILTER NOT EXISTS { \
+        ?term ?prop ?value . ?axiom owl:annotatedSource ?term . ?axiom owl:annotatedProperty ?prop . \
+        ?axiom owl:annotatedTarget ?value . ?axiom :mark :marked } }";
+    let (terms, asked, written) = (tmp("own-axioms.ttl"), tmp("own-axioms.rq"), tmp("own-axioms.csv"));
+    std::fs::write(&terms, document).unwrap();
+    std::fs::write(&asked, query).unwrap();
+    let mut om = bin();
+    let mut run = om.args(["query", "-i"]).arg(&terms).arg("--query").args([&asked, &written]).spawn().unwrap();
+    let start = std::time::Instant::now();
+    while run.try_wait().unwrap().is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(60) {
+            run.kill().unwrap();
+            panic!("the terms without a marked synonym are not found in a minute");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let rows = std::fs::read_to_string(&written).unwrap();
+    let labels: std::collections::BTreeSet<&str> = rows.lines().skip(1).collect();
+    assert_eq!(labels.len(), 5997);
+    assert!(["term 7", "term 2007", "term 4007"].iter().all(|marked| !labels.contains(marked)));
+}
+
 /// Texts of no language, texts in several, and numbers beside texts compare in a circle:
 /// `"b"@de` before `"a"@en`, that before `"a b"`, and that before `"b"@de`. The rows of an
 /// `ORDER BY` over them are sorted from the order the graph finds them in, those a
@@ -16290,7 +16780,8 @@ fn query_writes_a_graph_with_the_prefixes_the_query_declares() {
 /// takes them for one language, and so does a triple pattern, which finds a text of the
 /// ontology by any spelling. The ontology's tags are in lower case, but for one that an
 /// `rdf:PlainLiteral` gives in its text (`plain-literals.ofn`). The `.robot.*` files are
-/// ROBOT 1.9.11's, the same three times over.
+/// ROBOT 1.9.11's, the same three times over. It takes `en_GB` for a tag in `written`, which
+/// owlmake does in a build that follows it.
 #[test]
 fn query_writes_a_language_tag_as_the_query_spells_it() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-languages");
@@ -16305,6 +16796,7 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         let input = if name.starts_with("of-plain-literals") { "plain-literals.ofn" } else { "languages.ofn" };
         let out = tmp(&format!("languages-{name}.{format}"));
         let run = bin()
+            .args(if name == "written" { &ODK_1_7[..] } else { &[] })
             .args(["query", "-i"])
             .arg(fixtures.join(input))
             .arg("--query")
@@ -16476,8 +16968,10 @@ fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
         let (name, form) = answer.split_once(".jena.").unwrap();
         let jena = std::fs::read_to_string(fixtures.join(answer)).unwrap();
         let of_1_6 = match (name, form) {
-            // 4.9.0 leaves a tag as it is written, and so finds no solution here.
+            // 4.9.0 leaves a tag as it is written: the one `STRLANG` gives here too, but not the
+            // one of the data, with which it finds no solution.
             ("tags", "count") => Some("Count = 1\n".to_string()),
+            ("tags", _) => Some(jena.replace("en-US", "en-us")),
             _ => std::fs::read_to_string(fixtures.join(format!("{name}.odk-1.6.{form}"))).ok(),
         };
         early += usize::from(of_1_6.is_some());
@@ -16488,14 +16982,16 @@ fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
             _ => {}
         }
         for results in spelled {
-            for (follows, answer) in [(&[][..], &jena), (&ODK_1_6, of_1_6.as_ref().unwrap_or(&jena))] {
+            // `en_US` is a tag to `arq` alone.
+            let latest = if name == "tags" { &ODK_1_7[..] } else { &[] };
+            for (follows, answer) in [(latest, &jena), (&ODK_1_6, of_1_6.as_ref().unwrap_or(&jena))] {
                 let run = run(follows, name, &results);
                 assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
                 assert_eq!(&String::from_utf8_lossy(&run.stdout), answer, "{name} {results:?} {follows:?}");
             }
         }
     }
-    assert_eq!(early, 9);
+    assert_eq!(early, 15);
     for (name, results, message) in [
         ("terms", "table", "Unrecognized output format: table"),
         ("holds", "table", "Unrecognized output format: table"),
@@ -16657,7 +17153,8 @@ fn query_keeps_the_spelling_of_a_number() {
 /// number among it, and a part of a date is as the date has it. A sign right ahead of
 /// a number is part of it, operators of one kind are worked out from the left, and
 /// `SUBSTR` counts places before the first character. As ROBOT 1.9.11 answers each
-/// query over `numbers.ttl`.
+/// query over `numbers.ttl`, in a build that follows it for the query it gets wrong:
+/// part-of-a-text, where a text from before its first character ends too early.
 #[test]
 fn a_computed_number_is_written_with_its_fraction_and_exponent() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/computed-numbers");
@@ -16672,6 +17169,7 @@ fn a_computed_number_is_written_with_its_fraction_and_exponent() {
         let ext = if name == "constructed" { "ttl" } else { "tsv" };
         let out = tmp(&format!("computed-{name}.{ext}"));
         let run = bin()
+            .args(if name == "part-of-a-text" { &ODK_1_7[..] } else { &[] })
             .args(["query", "-i"])
             .arg(fixtures.join("numbers.ttl"))
             .arg("--query")
@@ -19505,10 +20003,12 @@ WHERE {{
 }
 
 /// `query`, `query --update` and `arq` read a `REGEX` or `REPLACE` pattern
-/// alike: a lookahead is evaluated, and the flag `x` fails the command, which
-/// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them.
+/// alike: a lookahead is evaluated, and under the flag `x` the blanks of the pattern are
+/// left out, but for one between `[` and `]`. In a build that follows an ODK the flag fails
+/// `query`, which writes nothing, as it does ROBOT 1.9.8 to 1.9.11, and `arq` before ODK 1.7,
+/// as it does Jena 4.9.0; to 6.2.0 a `#` in the pattern opens a comment.
 #[test]
-fn every_way_of_running_sparql_reads_a_lookahead_and_refuses_the_flag_x() {
+fn every_way_of_running_sparql_reads_a_lookahead_and_the_flag_x() {
     const RDFS: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
     let input = tmp("regex-lookahead.ofn");
     std::fs::write(
@@ -19555,14 +20055,17 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
         ("replace-x.rq", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
     ] {
         std::fs::remove_file(&out).unwrap_or_default();
-        let run = bin()
-            .args(["query", "-i"])
-            .arg(&input)
-            .arg("--query")
-            .arg(file(name, select(filter, replaced)))
-            .arg(&out)
-            .output()
-            .unwrap();
+        let asked = file(name, select(filter, replaced));
+        let run = |follows: &[&str]| {
+            let mut om = bin();
+            om.args(follows).args(["query", "-i"]).arg(&input).arg("--query").args([&asked, &out]).output().unwrap()
+        };
+        assert!(run(&[]).status.success());
+        let rows = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(rows.lines().count(), 3, "{rows}");
+        assert_eq!(rows.contains("X -unt"), name == "replace-x.rq", "{rows}");
+        std::fs::remove_file(&out).unwrap();
+        let run = run(&ODK_1_7);
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(!run.status.success(), "{name} ran: {stderr}");
         assert!(stderr.contains("`x` is not a flag"), "{stderr}");
@@ -19598,6 +20101,7 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
     ] {
         std::fs::remove_file(&out).unwrap_or_default();
         let run = bin()
+            .args(ODK_1_7)
             .args(["query", "-i"])
             .arg(&input)
             .arg("--update")
@@ -19616,13 +20120,20 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
     let run = bin().args(["arq", "--results=tsv", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?c\t?r\n{rows}"));
-    for (filter, replaced) in [(r#"REGEX(?l, "a m o", "x")"#, "?l"), ("true", r#"REPLACE(?l, "a m o", "-", "x")"#)] {
-        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &select(filter, replaced)]).output().unwrap();
-        let stderr = String::from_utf8_lossy(&run.stderr);
-        assert!(!run.status.success(), "{filter} {replaced} ran: {stderr}");
-        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
-        assert!(run.stdout.is_empty(), "{}", String::from_utf8_lossy(&run.stdout));
-    }
+    let pattern = r##"SELECT (REGEX("xamox", "a m o", "x") AS ?a) (REPLACE("xamox", "a m # o", "-", "x") AS ?b)
+        (REGEX("a b", "a [ ] b", "x") AS ?c) {}"##;
+    let run = |follows: &[&str]| {
+        let mut om = bin();
+        om.args(follows).args(["arq", "--results=csv", "--data"]).arg(&data).args(["-e", pattern]).output().unwrap()
+    };
+    assert_eq!(String::from_utf8_lossy(&run(&[]).stdout).replace('\r', ""), "a,b,c\ntrue,xamox,true\n");
+    let refused = run(&ODK_1_6);
+    assert!(!refused.status.success() && refused.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("`x` is not a flag"));
+    let comment = r##"SELECT (REPLACE("xamox", "a m # o", "-", "x") AS ?b) {}"##;
+    let mut om = bin();
+    let run = om.args(ODK_1_7).args(["arq", "--results=csv", "--data"]).arg(&data).args(["-e", comment]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout).replace('\r', ""), "b\nx-ox\n");
 }
 
 /// `arq` reads a `REPLACE` replacement as `query` does.
@@ -19746,6 +20257,143 @@ fn arq_answers_in_the_order_of_its_tables_and_writes_a_graph_in_blocks() {
             if given != answer {
                 wrong.push(format!("{answers} {at} {follows:?}: {query}\n--- recorded\n{answer}--- given\n{given}"));
             }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A function, an operator or a cast in a build that follows an ODK gives what that ODK's
+/// ROBOT gives in `om query`, and what its Jena `arq` gives in `om arq`, of values that are no
+/// value of what they take too (scripts/gen_query_functions_fixture.sh). Where no build says
+/// so, the calls the tools get wrong are answered as SPARQL has it: by-itself.txt has the
+/// command, the call and its answer for each of those, and every other one is as the tools of
+/// ODK 1.7 give it.
+#[test]
+fn a_call_answers_as_its_dialect_has_it_whatever_it_is_given() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-functions");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let calls = read("calls.txt");
+    let columns = calls.lines().enumerate().map(|(at, call)| format!("({call} AS ?x{at})")).collect::<Vec<_>>();
+    let prefix = "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>";
+    let (empty, asked, table) = (tmp("calls.ttl"), tmp("calls.rq"), tmp("calls.tsv"));
+    std::fs::write(&empty, "<http://ex/o> a <http://www.w3.org/2002/07/owl#Ontology> .\n").unwrap();
+    std::fs::write(&asked, format!("{prefix} SELECT {} {{}}", columns.join("\n"))).unwrap();
+    let answers = |command: &str, follows: &[&str]| -> Vec<String> {
+        let mut om = bin();
+        om.args(follows).arg(command);
+        if command == "query" {
+            om.arg("-i").arg(&empty).arg("--query").args([&asked, &table]);
+        } else {
+            om.args(["--results=tsv", "--data"]).arg(&empty).arg("--query").arg(&asked);
+        }
+        let run = om.output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let given = String::from_utf8(run.stdout).unwrap();
+        let given = if command == "query" { std::fs::read_to_string(&table).unwrap() } else { given };
+        given.lines().nth(1).unwrap().split('\t').map(str::to_owned).collect()
+    };
+    let by_itself = read("by-itself.txt");
+    let mut by_itself: std::collections::HashMap<(&str, &str), &str> = by_itself
+        .lines()
+        .map(|line| {
+            let [command, call, answer] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            ((command, call), answer)
+        })
+        .collect();
+    let mut wrong = Vec::new();
+    for (command, recorded, follows) in [
+        ("query", "robot.txt", &ODK_1_6[..]),
+        ("query", "robot.txt", &ODK_1_7),
+        ("query", "robot.txt", &[]),
+        ("arq", "arq-odk-1.6.txt", &ODK_1_6),
+        ("arq", "arq.txt", &ODK_1_7),
+        ("arq", "arq.txt", &[]),
+    ] {
+        let (recorded, given) = (read(recorded), answers(command, follows));
+        assert_eq!(given.len(), recorded.lines().count());
+        for (call, (recorded, given)) in calls.lines().zip(recorded.lines().zip(given)) {
+            // 4.9.0 leaves the tag of a literal in the query as it is written.
+            if command == "arq" && follows == ODK_1_6 && call.contains("@EN-gb") {
+                continue;
+            }
+            let own = if follows.is_empty() { by_itself.remove(&(command, call)) } else { None };
+            if own.is_some_and(|own| own == recorded) {
+                wrong.push(format!("by-itself.txt states what the tool gives: om {command}: {call}"));
+            }
+            let expected = own.unwrap_or(recorded);
+            if given != expected {
+                wrong.push(format!("om {} {command}: {call}: {given}, not {expected}", follows.join(" ")));
+            }
+        }
+    }
+    assert!(by_itself.is_empty(), "calls.txt has no {:?}", by_itself.keys());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A relative IRI, in a query and in `IRI()`, is under the working directory, or under the
+/// `BASE` where the query has one. A variable that `IRI()` gives an IRI joins as that IRI does,
+/// and one it gives none, for a text with a blank, joins with every one. In a build that
+/// follows an ODK it is given an IRI with the blank, as ROBOT has it, which joins with none.
+/// A function there is none of leaves its variable unbound and is named, and an IRI with a
+/// blank is refused.
+#[test]
+fn iris_in_a_query_are_resolved_and_an_unknown_function_is_named() {
+    let dir = tmp("iris in a query");
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = "@prefix : <http://ex/> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                <http://ex/o> a owl:Ontology . :n a owl:AnnotationProperty . :gone a owl:Class .\n\
+                :a a owl:Class ; :n \"gone\", \"gone is not here\" .\n";
+    std::fs::write(dir.join("data.ttl"), data).unwrap();
+    let ask_as = |follows: &[&str], query: &str| {
+        std::fs::write(dir.join("asked.rq"), query).unwrap();
+        let args = ["query", "-i", "data.ttl", "--query", "asked.rq", "rows.csv"];
+        let run = bin().current_dir(&dir).args(follows).args(args).output().unwrap();
+        let rows = std::fs::read_to_string(dir.join("rows.csv")).unwrap_or_default();
+        let _ = std::fs::remove_file(dir.join("rows.csv"));
+        (rows.replace('\r', ""), String::from_utf8_lossy(&run.stderr).into_owned(), run.status.success())
+    };
+    let ask = |query: &str| ask_as(&[], query);
+    let here = dir.canonicalize().unwrap();
+    let here = format!("file://{}", here.to_str().unwrap().replace(' ', "%20"));
+    let relative = "SELECT (STR(<b/../c>) AS ?x) (IRI(\"#d\") AS ?y) (IRI(\"#d e\") AS ?z) {}";
+    assert_eq!(ask(relative).0, format!("x,y,z\n{here}/c,{here}/#d,\n"));
+    assert_eq!(ask_as(&ODK_1_7, relative).0, format!("x,y,z\n{here}/c,{here}/#d,{here}/#d e\n"));
+    let (rows, _, _) = ask("BASE <http://b/c/d> SELECT (STR(<e>) AS ?x) (IRI(\"../f\") AS ?y) {}");
+    assert_eq!(rows, "x,y\nhttp://b/c/e,http://b/f\n");
+    let joined = "PREFIX : <http://ex/> SELECT ?t { ?s :n ?t BIND(IRI(CONCAT(\"http://ex/\", ?t)) AS ?c) ?c a ?k }";
+    assert_eq!(ask_as(&ODK_1_7, joined).0, "t\ngone\n");
+    let rows = ask(joined).0;
+    assert_eq!(rows.matches("gone is not here\n").count(), 4, "{rows}");
+    assert_eq!(rows.lines().count(), 6, "{rows}");
+    let (rows, said, _) = ask("PREFIX : <http://ex/> SELECT ?s (:none(?s) AS ?x) { ?s :n \"gone\" }");
+    assert_eq!(rows, "s,x\nhttp://ex/a,\n");
+    assert!(said.contains("there is no function <http://ex/none>"), "{said}");
+    let (_, said, answered) = ask("SELECT * { ?s ?p <http://ex/a b> }");
+    assert!(!answered && said.contains("parse error"), "{said}");
+}
+
+/// An update changes the ontology's own header as it changes any other statement: its IRI, its
+/// version IRI, what it imports and its annotations are those of the graph after it. As ROBOT
+/// writes them (scripts/gen_update_header_fixture.sh).
+#[test]
+fn an_update_changes_every_part_of_the_ontology_s_header() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/update-header");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let (prefixes, updates, answers) = (read("prefixes.sparql"), read("updates.txt"), read("answers.out"));
+    let mut wrong = Vec::new();
+    for answer in answers.split("==> ").skip(1) {
+        let (title, recorded) = answer.split_once(" <==\n").unwrap();
+        let (document, name) = title.split_once(' ').unwrap();
+        let update = updates.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')).unwrap();
+        let (asked, out) = (tmp(&format!("header-{document}-{name}.ru")), tmp(&format!("header-{document}-{name}.ofn")));
+        std::fs::write(&asked, format!("{prefixes}{update}\n")).unwrap();
+        let mut om = bin();
+        let run = om.args(["query", "-i"]).arg(fixtures.join(format!("{document}.ttl")));
+        let run = run.arg("--update").arg(&asked).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{title}: {}", String::from_utf8_lossy(&run.stderr));
+        let given = std::fs::read_to_string(&out).unwrap();
+        if given != recorded {
+            wrong.push(format!("{title}\n--- recorded\n{recorded}--- given\n{given}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

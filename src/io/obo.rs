@@ -5283,7 +5283,7 @@ fn header_annotation_clause(
     let clause = match tag {
         // A definition's xrefs are its bracket list.
         "def" => {
-            let text = format!("{}{}{}", escape_name(&val), bracket(&dbxrefs), render_quals(&quals_with_xrefs_hashset(&[], &pieces)));
+            let text = format!("{}{}{}", escape_name(&val), bracket(&dbxrefs), render_quals(&quals_with_xrefs_hashset(quals.len(), &[], &pieces)));
             HeaderClause::new(tag, &val, None, text)
         }
         // A synonym is its text and scope, then its type; its xrefs are its
@@ -5295,7 +5295,7 @@ fn header_annotation_clause(
                 values.push(scope.clone());
                 values.extend(syn_type.map(|t| escape_name(&t)));
             }
-            let text = format!("{}{}{}", values.join(" "), bracket(&dbxrefs), render_quals(&quals_with_xrefs_hashset(&[], &pieces)));
+            let text = format!("{}{}{}", values.join(" "), bracket(&dbxrefs), render_quals(&quals_with_xrefs_hashset(quals.len(), &[], &pieces)));
             HeaderClause::new("synonym", &val, scope.as_ref(), text)
         }
         // An xref's literal label is its description: `<ID "description">`.
@@ -5313,11 +5313,11 @@ fn header_annotation_clause(
                 Some(l) => format!("<{} \"{l}\">", val.trim()),
                 None => val.trim().to_string(),
             };
-            let text = format!("{}{}", escape_name(&xref), render_quals(&quals_with_xrefs_hashset(&dbxrefs, &pieces)));
+            let text = format!("{}{}", escape_name(&xref), render_quals(&quals_with_xrefs_hashset(quals.len(), &dbxrefs, &pieces)));
             HeaderClause::new(tag, &val, None, text)
         }
         _ => {
-            let text = format!("{}{}", escape_name(&val), render_quals(&quals_with_xrefs_hashset(&dbxrefs, &pieces)));
+            let text = format!("{}{}", escape_name(&val), render_quals(&quals_with_xrefs_hashset(quals.len(), &dbxrefs, &pieces)));
             HeaderClause::new(tag, &val, None, text)
         }
     };
@@ -7056,8 +7056,9 @@ pub(crate) fn owlapi_set_cap(n: usize) -> usize {
 /// hashes. A synthetic qualifier (a writer-invented
 /// `gci_*`/`all_some`/`cardinality`, marked by a `\u{FFFF}` sentinel in its IRI
 /// slot) is not a real annotation; those are appended after, in name
-/// order, since a clause never carries more than one and their order is moot.
-fn owlapi_hashset_order(quals: Vec<Qual>) -> Vec<Qual> {
+/// order, since a clause never carries more than one and their order is moot. The set was
+/// made to hold `held` annotations.
+fn owlapi_hashset_order(held: usize, quals: Vec<Qual>) -> Vec<Qual> {
     let (mut synthetic, real): (Vec<Qual>, Vec<Qual>) =
         quals.into_iter().partition(|q| q.0.starts_with('\u{FFFF}'));
     synthetic.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
@@ -7068,13 +7069,7 @@ fn owlapi_hashset_order(quals: Vec<Qual>) -> Vec<Qual> {
     let mut items: Vec<Qual> = real;
     items.sort_by_key(|q| q.7);
 
-    // A set built from a collection pre-sizes to hold it at load factor
-    // 0.75, minimum table 16, rounded up to a power of two.
-    let need = ((items.len() as f64 / 0.75) as usize + 1).max(16);
-    let mut cap = 16usize;
-    while cap < need {
-        cap <<= 1;
-    }
+    let cap = crate::owlapi_hash::copy_capacity(held);
     let mut buckets: Vec<Vec<Qual>> = vec![Vec::new(); cap];
     for q in items {
         let h = owlapi_annotation_hash_full(&q.0, &q.6, q.4.as_deref(), q.5.as_deref(), q.3) as u32;
@@ -7101,13 +7096,14 @@ fn quals_with_xrefs(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)>
 /// Like [`quals_with_xrefs`], but ordering the `{…}` block by hash bucket rather
 /// than by name. Used by the tags whose qualifiers pass through a hash set on the
 /// way out: `xref`, `comment`, `def`, `synonym`, `subset`, and the tags of a
-/// property chain.
-fn quals_with_xrefs_hashset(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)> {
+/// property chain. The set is made of all the `held` annotations the axiom has: those the
+/// clause has another place for are taken out of it afterwards.
+fn quals_with_xrefs_hashset(held: usize, dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)> {
     let mut out: Vec<Qual> = quals.to_vec();
     for (raw, is_iri, spelled, rank) in dbxrefs {
         out.push((format!("{OIO}hasDbXref"), "xref".to_string(), spelled.clone(), *is_iri, None, None, raw.clone(), *rank));
     }
-    plain(&owlapi_hashset_order(out))
+    plain(&owlapi_hashset_order(held, out))
 }
 
 /// Order a `relationship:`/`is_a:`/`intersection_of:` clause's `{…}` qualifiers
@@ -7125,11 +7121,7 @@ fn qualifier_value_hashset_order(pairs: &[(String, String)]) -> Vec<(String, Str
     // `{gci_relation="part_of", gci_filler="NCBITaxon:9443"}` (both bucket 6). Keep
     // `pairs` in caller order; do NOT sort.
     let items: Vec<(String, String)> = pairs.to_vec();
-    let need = ((items.len() as f64 / 0.75) as usize + 1).max(16);
-    let mut cap = 16usize;
-    while cap < need {
-        cap <<= 1;
-    }
+    let cap = crate::owlapi_hash::copy_capacity(items.len());
     let mut buckets: Vec<Vec<(String, String)>> = vec![Vec::new(); cap];
     for (k, v) in items {
         let hc = 31i32
@@ -7452,7 +7444,7 @@ fn write_stanza<W: Write>(
                 .and_then(|(_, l, _)| l.clone());
             let bucket = aa_set_key(
                 owlapi_label_axiom_hash(iri, text, lang.as_deref(), coll), aa_cap);
-            let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
+            let quals = quals_with_xrefs_hashset(anns.len(), &dbxrefs, &quals);
             (
                 format!("{}\u{0}{}\u{1}{bucket:020}", fold(text), text),
                 format!("{}{}", escape_name(text), render_quals(&quals)),
@@ -7484,7 +7476,7 @@ fn write_stanza<W: Write>(
         let bucket = aa_set_key(*hash, aa_cap);
         (
             format!("{}\u{0}{text}\u{1}{bucket:020}", fold(text)),
-            format!("\"{}\" {}{}", escape(text), render_bracket(&dbxrefs), render_quals(&plain(&owlapi_hashset_order(quals)))),
+            format!("\"{}\" {}{}", escape(text), render_bracket(&dbxrefs), render_quals(&plain(&owlapi_hashset_order(anns.len(), quals)))),
         )
     }).collect())?;
     // One `comment:` line per `rdfs:comment` axiom, each carrying its
@@ -7498,7 +7490,7 @@ fn write_stanza<W: Write>(
         .filter(|(text, ..)| !text.is_empty())
         .map(|(text, anns, hash)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
+            let quals = quals_with_xrefs_hashset(anns.len(), &dbxrefs, &quals);
             let bucket = aa_set_key(*hash, aa_cap);
             (
                 format!("{}\u{0}{text}\u{1}{bucket:020}", fold(text)),
@@ -7520,7 +7512,7 @@ fn write_stanza<W: Write>(
         let bucket = aa_set_key(*hash, aa_cap);
         (
             format!("{}\u{1}{bucket:020}", fold(s)),
-            format!("{}{}", escape_name(s), render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals))),
+            format!("{}{}", escape_name(s), render_quals(&quals_with_xrefs_hashset(anns.len(), &dbxrefs, &quals))),
         )
     }).collect())?;
     write_sorted_dedup(writer, "synonym", sd.synonyms.iter().filter(|(_, t, _, _)| !t.is_empty()).map(|(scope, text, anns, hash)| {
@@ -7539,7 +7531,7 @@ fn write_stanza<W: Write>(
         let bucket = aa_set_key(*hash, aa_cap);
         (
             format!("{}\u{0}{}\u{0}{}\u{1}{bucket:020}", fold(text), text, scope),
-            format!("\"{}\" {} {}{}{}", escape(text), scope, type_tok, render_bracket(&dbxrefs), render_quals(&plain(&owlapi_hashset_order(quals)))),
+            format!("\"{}\" {} {}{}{}", escape(text), scope, type_tok, render_bracket(&dbxrefs), render_quals(&plain(&owlapi_hashset_order(anns.len(), quals)))),
         )
     }).collect())?;
     // `xref:` clauses that share a value merge, unioning their axiom annotations: a
@@ -7604,7 +7596,7 @@ fn write_stanza<W: Write>(
             Some(d) => format!(" \"{}\"", escape(d)),
             None => label_tok,
         };
-        let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
+        let quals = quals_with_xrefs_hashset(anns.len(), &dbxrefs, &quals);
         // An xref sorts on `idref + ' ' + description`, compared case-INsensitively
         // with a case-sensitive tie-break. The two ways an xref carries a
         // description end up on opposite sides of that space:
@@ -7814,6 +7806,7 @@ fn write_stanza<W: Write>(
             let [first, second] = chain.as_slice() else { continue };
             let transitive = *first == id;
             // The annotation that says a chain holds both ways is the clause's tag.
+            let held = anns.len();
             let mut anns = anns.clone();
             let reversible =
                 anns.iter().find(|a| !transitive && a.ap.0.as_ref() == REVERSIBLE_CHAIN).cloned();
@@ -7821,7 +7814,7 @@ fn write_stanza<W: Write>(
                 anns.remove(reversible);
             }
             let (dbxrefs, quals) = ax_ann_pieces(ctx, &anns);
-            let quals = render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals));
+            let quals = render_quals(&quals_with_xrefs_hashset(held, &dbxrefs, &quals));
             let bucket = owlapi_aa_bucket(*hash, chain_cap);
             if transitive {
                 transitive_over.push((
@@ -7830,8 +7823,15 @@ fn write_stanza<W: Write>(
                 ));
             } else {
                 let value = format!("{first} {second}");
-                let clauses = if reversible.is_some() { &mut equivalent_to_chain } else { &mut chains };
-                clauses.push((format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)), format!("{}{quals}", escape_name(&value))));
+                // Of the two, a chain that holds both ways names its properties in a comment.
+                let (clauses, comment) = match reversible {
+                    Some(_) => (&mut equivalent_to_chain, label_comment_pred(labels, &declared_prefixes, &[first, second])),
+                    None => (&mut chains, String::new()),
+                };
+                clauses.push((
+                    format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)),
+                    format!("{}{quals}{comment}", escape_name(&value)),
+                ));
             }
         }
         chains.extend(tag_value_clauses(ctx, labels, sd, "holds_over_chain"));
@@ -7901,7 +7901,7 @@ fn write_stanza<W: Write>(
             // The `{source=…}` qualifiers of the two route through the annotation hash
             // set like xref/def/synonym (not the ascending property/value sort), so
             // their block order is hash-bucket order, not alphabetical.
-            let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
+            let quals = quals_with_xrefs_hashset(anns.len(), &dbxrefs, &quals);
             (fold(v), format!("{}{}", escape_name(v), render_quals(&quals)))
         }).collect())?;
     }
@@ -7922,7 +7922,7 @@ fn write_stanza<W: Write>(
     // The bracket list of an expansion is always empty: an xref is a qualifier.
     let expansion = |v: &str, anns: &BTreeSet<Annotation<RcStr>>| {
         let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-        format!("\"{}\" []{}", escape(v), render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals)))
+        format!("\"{}\" []{}", escape(v), render_quals(&quals_with_xrefs_hashset(anns.len(), &dbxrefs, &quals)))
     };
     if typedef {
         for (v, anns) in &sd.expand_assertion_to {
@@ -8252,7 +8252,7 @@ fn escape_name(s: &str) -> String {
 /// with axiom annotations `anns`.
 fn clause_quals(ctx: &Ctx, anns: &BTreeSet<Annotation<RcStr>>) -> String {
     let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-    render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals))
+    render_quals(&quals_with_xrefs_hashset(anns.len(), &dbxrefs, &quals))
 }
 
 /// Escaping for an xref id, in an `xref:` tag or inside a `[…]` list. `:`

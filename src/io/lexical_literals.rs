@@ -154,9 +154,7 @@ pub(crate) fn stand_in(of: &Onto, prefixes: &PrefixMapping) -> (Onto, Spelling) 
             }));
             put.annotated_component(&mut made);
             // The operands of a set are in the order of the literals they hold.
-            if let Some(component) = crate::io::canonical_component(&made.component) {
-                made.component = component;
-            }
+            made.component = crate::io::lone_members::in_canonical_order(&made.component);
             made
         };
         let made = stand_ins(false);

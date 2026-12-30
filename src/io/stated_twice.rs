@@ -7,9 +7,15 @@
 //! `owl:NegativePropertyAssertion`. Two such nodes, one with annotations and one without,
 //! are two axioms. The translation gives the axioms and not the nodes they were stated on,
 //! so each of these nodes is given an annotation that says so ([`Twins::mark`]).
+//!
+//! The range of a data property that is an expression, such as a list of values, is stated
+//! without annotations too where an axiom node names the very node of the statement as what
+//! it annotates. A document has one node for the expression that several axioms share, and it
+//! is the same document whether one of them has no annotations or each of them has some: read
+//! as all of them, it loses none. Such an axiom node is given an annotation as well.
 
 use horned_owl::model::{AnnotatedComponent, Component, MutableOntology, RcStr};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::rdfxml::{order::Term, Object, Read};
 use crate::model::Onto;
@@ -18,6 +24,11 @@ use crate::model::Onto;
 /// is read, and the value it has.
 const ON_A_NODE: &str = "urn:owlmake:stated-on-a-node";
 
+/// The one that an axiom has whose axiom node names the node of the range that a statement
+/// gives a property.
+const OF_THE_RANGE: &str = "urn:owlmake:annotates-the-range";
+
+const RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const NODES: [&str; 4] = [
     "http://www.w3.org/2002/07/owl#AllDisjointClasses",
@@ -48,6 +59,8 @@ pub(crate) struct Twins {
     /// other nodes ([`super::shared_key::Sharing::twice`]).
     over_nodes: bool,
     marked: bool,
+    /// Whether an axiom node names the node of a range.
+    of_a_range: bool,
 }
 
 impl Twins {
@@ -83,23 +96,29 @@ impl Twins {
             nodes.sort_unstable();
             read.state_of_each(&nodes, ON_A_NODE);
         }
-        Twins { over_nodes, marked }
+        let of_ranges = annotating_ranges(read);
+        if !of_ranges.is_empty() {
+            read.state_of_each(&of_ranges, OF_THE_RANGE);
+        }
+        Twins { over_nodes, marked, of_a_range: !of_ranges.is_empty() }
     }
 
     /// Leave each axiom of `ont` the statements it is, and none marked.
     pub fn settle(self, ont: &mut Onto) {
-        if !self.marked && !self.over_nodes {
-            return;
+        let of_ranges = if self.of_a_range { take_marked(ont, OF_THE_RANGE) } else { Vec::new() };
+        ont.extend(of_ranges.iter().cloned());
+        if self.marked || self.over_nodes {
+            self.settle_nodes(ont);
         }
-        let mut on_nodes: Vec<AnnotatedComponent<RcStr>> = Vec::new();
-        if self.marked {
-            let is_mark = |a: &horned_owl::model::Annotation<RcStr>| a.ap.0.as_ref() == ON_A_NODE;
-            on_nodes.extend(ont.iter().filter(|ac| ac.ann.iter().any(is_mark)).cloned());
-            for ac in &mut on_nodes {
-                ont.remove(ac);
-                ac.ann.retain(|a| !is_mark(a));
+        for ac in of_ranges {
+            if matches!(ac.component, Component::DataPropertyRange(_)) {
+                ont.insert(ac.component);
             }
         }
+    }
+
+    fn settle_nodes(self, ont: &mut Onto) {
+        let on_nodes = if self.marked { take_marked(ont, ON_A_NODE) } else { Vec::new() };
         let canonical = |c: &Component<RcStr>| super::canonical_component(c).unwrap_or_else(|| c.clone());
         let may_be_twice = |c: &Component<RcStr>| if self.over_nodes { is_logical(c) } else { is_of_members(c) };
         let annotated = ont.iter().filter(|ac| !ac.ann.is_empty() && may_be_twice(&ac.component));
@@ -118,6 +137,55 @@ impl Twins {
             }
         }
     }
+}
+
+/// Take the axioms that have the annotation `mark` out of `ont`, and it out of them.
+fn take_marked(ont: &mut Onto, mark: &str) -> Vec<AnnotatedComponent<RcStr>> {
+    let is_mark = |a: &horned_owl::model::Annotation<RcStr>| a.ap.0.as_ref() == mark;
+    let mut marked: Vec<_> = ont.iter().filter(|ac| ac.ann.iter().any(is_mark)).cloned().collect();
+    for ac in &mut marked {
+        ont.remove(ac);
+        ac.ann.retain(|a| !is_mark(a));
+    }
+    marked
+}
+
+/// The axiom nodes of `read` that annotate the range a statement gives a property and name
+/// the same blank node for it.
+fn annotating_ranges(read: &Read) -> Vec<Term> {
+    let statements = &read.statements;
+    let part = |name: &str| statements.term(&format!("http://www.w3.org/2002/07/owl#{name}"));
+    let (Some(range), Some(source), Some(property), Some(target)) =
+        (statements.term(RANGE), part("annotatedSource"), part("annotatedProperty"), part("annotatedTarget"))
+    else {
+        return Vec::new();
+    };
+    let mut ranges: FxHashSet<(Term, Term)> = FxHashSet::default();
+    let mut of_ranges: FxHashSet<Term> = FxHashSet::default();
+    for (s, p, o) in statements.stated() {
+        match o {
+            Object::Node(o) if p == range && statements.is_blank(o) => _ = ranges.insert((s, o)),
+            Object::Node(o) if p == property && o == range => _ = of_ranges.insert(s),
+            _ => {}
+        }
+    }
+    if ranges.is_empty() || of_ranges.is_empty() {
+        return Vec::new();
+    }
+    let mut parts: FxHashMap<Term, (Option<Term>, Option<Term>)> = FxHashMap::default();
+    for (s, p, o) in statements.stated().filter(|(s, ..)| of_ranges.contains(s)) {
+        let Object::Node(o) = o else { continue };
+        if p == source {
+            parts.entry(s).or_default().0 = Some(o);
+        } else if p == target {
+            parts.entry(s).or_default().1 = Some(o);
+        }
+    }
+    let names_it = |parts: (Option<Term>, Option<Term>)| Some(ranges.contains(&(parts.0?, parts.1?)));
+    let mut nodes: Vec<Term> =
+        parts.into_iter().filter(|(_, parts)| names_it(*parts) == Some(true)).map(|(node, _)| node).collect();
+    nodes.sort_unstable();
+    nodes
 }
 
 /// Whether a component is an axiom that one of [`PAIRS`] states, and one of [`NODES`] too.

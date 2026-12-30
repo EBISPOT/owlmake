@@ -268,6 +268,21 @@ impl<'a> StorageReader<'a> {
         }
     }
 
+    /// No fewer than the quads there are of these terms, where that is known without reading
+    /// them.
+    pub fn at_most(
+        &self,
+        subject: Option<&EncodedTerm>,
+        predicate: Option<&EncodedTerm>,
+        object: Option<&EncodedTerm>,
+    ) -> Option<usize> {
+        match &self.kind {
+            #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
+            StorageReaderKind::RocksDb(_) => None,
+            StorageReaderKind::Memory(reader) => Some(reader.at_most(subject, predicate, object)),
+        }
+    }
+
     /// The value `term` is found by, where triple patterns find it by one.
     pub fn value(
         &self,

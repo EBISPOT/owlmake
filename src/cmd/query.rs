@@ -69,7 +69,8 @@ pub struct Args {
     pub output_dir: Option<PathBuf>,
     /// Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld
     /// for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it
-    /// is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent
+    /// is. Any other name is csv for a SELECT and ttl for the triples of the others. With
+    /// --update it names the format of the ontology that is saved. The default is EMPTY, meaning "not given": an absent
     /// `--format` means "derive it", from the OUTPUT file's extension and then from
     /// the query form (see [`format_name`]). A hard `tsv` default would silently write TSV
     /// into every `.csv` output. `allow_hyphen_values`, because the next token is
@@ -206,6 +207,7 @@ fn answer(
     sparql: &str,
     name: &str,
 ) -> anyhow::Result<Vec<u8>> {
+    q.explain_if_asked(sparql);
     match crate::sparql::query_form(sparql) {
         QueryForm::Ask => {
             let table = q.query_table(sparql)?;
@@ -222,7 +224,6 @@ fn answer(
             render_solutions(&table, syntax).map(String::into_bytes)
         }
         QueryForm::Construct | QueryForm::Describe => {
-            q.explain_if_asked(sparql);
             let graph = result_graph(q, sparql)?;
             if graph.as_ref().is_some_and(crate::io::jena_ttl::JenaGraph::is_empty) {
                 return Ok(Vec::new());
@@ -601,52 +602,6 @@ pub fn step(
         if crate::emulation::Behaviour::UpdateDropsPrefixes.is_reproduced() {
             out.new_document_format();
         }
-        // Restore the ontology's identity. A round-trip through triples loses the
-        // distinction between the ontology's `owl:versionIRI` and an ordinary
-        // annotation on the ontology node, so the reparse hands back the version IRI
-        // as an `OntologyAnnotation`. Drop that stray annotation: left in place it
-        // writes a second, stale `<owl:versionIRI>` into `mondo-simple.owl` and a
-        // wrong `data-version:` into its OBO.
-        {
-            use horned_owl::model::{Component, MutableOntology};
-            const VERSION_IRI: &str = "http://www.w3.org/2002/07/owl#versionIRI";
-            let stray: Vec<_> = out
-                .ont
-                .iter()
-                .filter(|ac| match &ac.component {
-                    Component::OntologyAnnotation(oa) => oa.0.ap.0.as_ref() == VERSION_IRI,
-                    _ => false,
-                })
-                .cloned()
-                .collect();
-            for ac in stray {
-                out.ont.remove(&ac);
-            }
-            // An update does not change the ontology's identity, so the ID before
-            // it is the ID after it. Take the input's WHOLE `OntologyID` rather
-            // than only filling in a missing one: the round trip rebuilds an ID
-            // from the `<ont> a owl:Ontology` triple alone, which carries the
-            // ontology IRI but no VERSION IRI, and a present-but-incomplete ID
-            // would leave uPheno's `mirror/merged.owl` without the
-            // `…/bfo/2019-08-26/bfo.owl` version IRI its first input declares.
-            let input_id = model
-                .ont
-                .iter()
-                .find(|ac| matches!(ac.component, Component::OntologyID(_)))
-                .cloned();
-            if let Some(id) = input_id {
-                let stale: Vec<_> = out
-                    .ont
-                    .iter()
-                    .filter(|ac| matches!(ac.component, Component::OntologyID(_)))
-                    .cloned()
-                    .collect();
-                for ac in stale {
-                    out.ont.remove(&ac);
-                }
-                out.ont.insert(id);
-            }
-        }
         // Read back with no imports, it has no closure from before, nor the
         // names that one gave.
         if out.outlives_imports() {
@@ -671,7 +626,8 @@ pub fn step(
     }
 
     if !args.update.is_empty() {
-        crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
+        let format = Some(args.format.as_str()).filter(|name| !name.is_empty());
+        crate::cmd::maybe_save(&mut model, args.output.as_deref(), format)?;
     }
 
     Ok(Some(model))

@@ -21,7 +21,7 @@ EquivalentClasses(:U owl:Nothing)
 
 # Class: :V (:V)
 
-EquivalentClasses(:V :B)
+DisjointUnion(:V :B :B)
 
 
 )

@@ -330,7 +330,7 @@ spargebra = { path = "deps/spargebra" }
 # literal, as written across kinds (a plain string before a language-tagged one
 # before a typed one), sorted by a merge sort that takes a comparison which is
 # not a total order. `om arq` asks for the other order it has, in which the kind of a
-# literal comes first (`LiteralOrder::ByKind`). `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
+# literal comes first (`Dialect::Arq`). `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
 # joins the text of an IRI or of any literal. And the spelling of a literal,
 # which whatever hands a term on unchanged keeps (`build_term_evaluator` in
 # deps/spareval/src/expression.rs). And the numbers a query computes: integers and decimals of

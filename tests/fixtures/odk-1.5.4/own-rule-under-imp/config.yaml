@@ -1,0 +1,4 @@
+id: tests
+title: A test of a switch of its own
+release_artefacts: [base, full]
+export_formats: [owl, obo]

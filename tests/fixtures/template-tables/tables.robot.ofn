@@ -1,0 +1,52 @@
+Prefix(:=<http://purl.obolibrary.org/obo/t.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/t.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/A_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/B_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/Y_1>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/P_1>))
+Declaration(AnnotationProperty(rdfs:comment))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/A_1> (same)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/A_1> "same")
+
+# Class: <http://purl.obolibrary.org/obo/B_1> (same)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/P_1> <http://purl.obolibrary.org/obo/B_1> "one")
+AnnotationAssertion(rdfs:comment <http://purl.obolibrary.org/obo/B_1> "ends its IRI"@en)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/B_1> "same")
+SubClassOf(<http://purl.obolibrary.org/obo/B_1> <http://purl.obolibrary.org/obo/Y_1>)
+
+# Class: <http://purl.obolibrary.org/obo/X_1> (part)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_1> "part")
+SubClassOf(<http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/B_1>)
+
+# Class: <http://purl.obolibrary.org/obo/X_2> (other)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/P_1> <http://purl.obolibrary.org/obo/X_2> "two")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_2> "other")
+SubClassOf(<http://purl.obolibrary.org/obo/X_2> <http://purl.obolibrary.org/obo/Y_1>)
+
+# Class: <http://purl.obolibrary.org/obo/Y_1> (whole)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/Y_1> "whole")
+SubClassOf(<http://purl.obolibrary.org/obo/Y_1> <http://purl.obolibrary.org/obo/A_1>)
+
+
+)

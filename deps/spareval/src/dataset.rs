@@ -6,7 +6,7 @@ use oxrdf::{
 };
 #[cfg(feature = "sparql-12")]
 use oxrdf::{NamedOrBlankNode, Triple};
-use crate::number::{Decimal, Integer, decimal_literal, double_literal, float_literal, integer_literal, is_integer};
+use crate::number::{is_floating, Decimal, Integer, decimal_literal, double_literal, float_literal, integer_literal, is_integer};
 use oxsdatatypes::{Boolean, DateTime, Double, Float};
 #[cfg(feature = "sep-0002")]
 use oxsdatatypes::{Date, DayTimeDuration, Duration, Time, YearMonthDuration};
@@ -41,6 +41,19 @@ pub trait QueryableDataset<'a>: Sized + 'a {
         object: Option<&Self::InternalTerm>,
         graph_name: Option<Option<&Self::InternalTerm>>,
     ) -> impl Iterator<Item = Result<InternalQuad<Self::InternalTerm>, Self::Error>> + use<'a, Self>;
+
+    /// No fewer than the quads there are of these terms, in whichever graph, where a dataset
+    /// can say it without reading them. The patterns of a join are evaluated in the order of
+    /// this.
+    fn at_most(
+        &self,
+        subject: Option<&Self::InternalTerm>,
+        predicate: Option<&Self::InternalTerm>,
+        object: Option<&Self::InternalTerm>,
+    ) -> Option<usize> {
+        let _ = (subject, predicate, object);
+        None
+    }
 
     /// Fetches the list of dataset named graphs
     fn internal_named_graphs(
@@ -576,7 +589,8 @@ impl ExpressionTerm {
     pub(crate) fn effective_boolean_value(&self) -> Option<bool> {
         match self {
             ExpressionTerm::BooleanLiteral(value) => Some((*value).into()),
-            ExpressionTerm::StringLiteral(value) => Some(!value.is_empty()),
+            ExpressionTerm::StringLiteral(value)
+            | ExpressionTerm::LangStringLiteral { value, .. } => Some(!value.is_empty()),
             ExpressionTerm::FloatLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::DoubleLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::IntegerLiteral(value) => Some(!value.is_zero()),
@@ -593,10 +607,10 @@ fn parse_typed_literal(value: &str, datatype: &str) -> Option<ExpressionTerm> {
         }
         "http://www.w3.org/2001/XMLSchema#string" => ExpressionTerm::StringLiteral(value.into()),
         "http://www.w3.org/2001/XMLSchema#float" => {
-            ExpressionTerm::FloatLiteral(value.parse().ok()?)
+            ExpressionTerm::FloatLiteral(value.parse().ok().filter(|_| is_floating(value))?)
         }
         "http://www.w3.org/2001/XMLSchema#double" => {
-            ExpressionTerm::DoubleLiteral(value.parse().ok()?)
+            ExpressionTerm::DoubleLiteral(value.parse().ok().filter(|_| is_floating(value))?)
         }
         "http://www.w3.org/2001/XMLSchema#decimal" => {
             ExpressionTerm::DecimalLiteral(value.parse().ok()?)

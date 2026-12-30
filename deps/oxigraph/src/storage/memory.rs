@@ -226,6 +226,25 @@ impl<'a> MemoryStorageReader<'a> {
         }
     }
 
+    /// How many quads are read to find those of these terms: all that have the rarest of them.
+    pub fn at_most(
+        &self,
+        subject: Option<&EncodedTerm>,
+        predicate: Option<&EncodedTerm>,
+        object: Option<&EncodedTerm>,
+    ) -> usize {
+        let content = &self.storage.content;
+        [
+            (&content.last_quad_by_subject, subject),
+            (&content.last_quad_by_predicate, predicate),
+            (&content.last_quad_by_object, object),
+        ]
+        .into_iter()
+        .filter_map(|(quads, term)| Some(quads.view(term?, |_, (_, n)| *n).unwrap_or(0)))
+        .min()
+        .map_or_else(|| content.quad_set.len(), |n| n as usize)
+    }
+
     /// The value `term` is found by, where triple patterns find it by one.
     pub fn value(
         &self,

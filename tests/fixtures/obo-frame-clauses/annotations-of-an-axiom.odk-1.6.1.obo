@@ -1,0 +1,18 @@
+format-version: 1.2
+synonymtypedef: T:1 ""
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+def: "Nine and three references." [Y:1, Y:2, Y:3] {source="https://example.org/352", source="https://example.org/595", source="https://example.org/433", source="https://example.org/676", source="https://example.org/514", source="https://example.org/757", source="https://example.org/838", source="https://example.org/919", source="https://example.org/271"}
+comment: Twelve. {source="https://example.org/352", source="https://example.org/595", source="https://example.org/433", source="https://example.org/676", source="https://example.org/514", source="https://example.org/109", source="https://example.org/757", source="https://example.org/838", source="https://example.org/28", source="https://example.org/919", source="https://example.org/190", source="https://example.org/271"}
+synonym: "eleven" EXACT [] {source="https://example.org/352", source="https://example.org/595", source="https://example.org/919", source="https://example.org/433", source="https://example.org/676", source="https://example.org/190", source="https://example.org/514", source="https://example.org/109", source="https://example.org/757", source="https://example.org/271", source="https://example.org/838"}
+synonym: "eleven and a type" EXACT T:1 [] {source="https://example.org/352", source="https://example.org/595", source="https://example.org/433", source="https://example.org/676", source="https://example.org/514", source="https://example.org/109", source="https://example.org/757", source="https://example.org/838", source="https://example.org/919", source="https://example.org/190", source="https://example.org/271"}
+synonym: "nine and three references" EXACT [Y:1, Y:2, Y:3] {source="https://example.org/352", source="https://example.org/595", source="https://example.org/433", source="https://example.org/676", source="https://example.org/514", source="https://example.org/757", source="https://example.org/838", source="https://example.org/919", source="https://example.org/271"}
+xref: Z:1 "eleven and a label" {source="https://example.org/352", source="https://example.org/595", source="https://example.org/433", source="https://example.org/676", source="https://example.org/514", source="https://example.org/109", source="https://example.org/757", source="https://example.org/838", source="https://example.org/919", source="https://example.org/190", source="https://example.org/271"}
+
+[Typedef]
+id: R:1
+equivalent_to_chain: R:2 R:3 {source="https://example.org/352", source="https://example.org/595", source="https://example.org/433", source="https://example.org/676", source="https://example.org/514", source="https://example.org/109", source="https://example.org/757", source="https://example.org/838", source="https://example.org/919", source="https://example.org/190", source="https://example.org/271"}
+

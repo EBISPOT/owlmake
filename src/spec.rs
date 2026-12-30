@@ -247,8 +247,9 @@ pub struct OwlmakeSpec {
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub use_builtin_rules: bool,
     /// The standard build this file is written against: `odk-1.7`, the build ODK
-    /// 1.7 generates for a configuration, or `odk-1.6`, the one ODK 1.6 and 1.6.1
-    /// generate, which is what a file that states none has. It decides the
+    /// 1.7 generates for a configuration, `odk-1.6`, the one ODK 1.6 and 1.6.1
+    /// generate, which is what a file that states none has, or `odk-1.5`, the one
+    /// ODK 1.5, 1.5.1, 1.5.2 and 1.5.4 generate. It decides the
     /// options there are and the rules they resolve to, and nothing else: what
     /// the artefacts are written like is [`Self::emulate_odk_version`]'s.
     ///
@@ -7054,10 +7055,13 @@ impl OwlmakeSpec {
                 None => {}
             }
             own.artefact = artefact;
-            // One that only releases a standard target exists under the switches
-            // that target does.
-            let released_alone = own.extends && own.needs.is_empty();
-            own.when = if released_alone { Vec::new() } else { switches(&t.target) };
+            // One that extends a standard target exists under the switches that target
+            // does, which goes without saying.
+            own.when = switches(&t.target);
+            if own.extends {
+                let standard = groups_of(base, &t.target);
+                own.when.retain(|group| !standard.contains(group));
+            }
             self.targets.push(own);
         }
         // A pattern target the base does not have, or has built otherwise, is
@@ -7266,6 +7270,19 @@ impl OwlmakeSpec {
                 self.parameters.insert(name.clone(), parameter.clone());
             }
         }
+        // And of a switch that only the recipes of the imports test: a file that states
+        // each import holds the steps of those recipes, and no test of the switch.
+        for (flag, value) in &mine.gating_flags {
+            if derived.gating_flags.get(flag) != Some(value) {
+                self.gating_flags.insert(flag.clone(), value.clone());
+            }
+            if derived.gating_flags.contains_key(flag) && matches!(&**flag, "VERSION" | "TODAY") {
+                continue;
+            }
+            if derived.words_of(flag) != mine.words_of(flag) {
+                self.switch_words.insert(flag.clone(), mine.words_of(flag).into_owned());
+            }
+        }
         if (&mine.version, &mine.version_file) != (&derived.version, &derived.version_file) {
             self.version = mine.version.clone();
             self.version_file = mine.version_file.clone();
@@ -7282,8 +7299,22 @@ impl OwlmakeSpec {
             .map(format_version);
     }
 
-    /// State each target `mine` has that `resolved`, the plan this file resolves to,
-    /// has otherwise, though the file says nothing of it. What the file states
+    /// Whether a target of the file exists, or is built another way, under the switch
+    /// `flag` alone or with others: a conditional on it stands around a rule of the
+    /// repository's own. A module is under the switch of the imports by what it is, so that
+    /// says nothing of its rule.
+    pub(crate) fn has_a_rule_under(&self, flag: &str) -> bool {
+        let group = crate::plan::switch_group_name(flag);
+        let is_a_module = |target: &str| self.imports.iter().any(|import| import.output == target);
+        self.targets.iter().any(|t| {
+            let of_branch = |b: &BranchSpec| b.group.as_deref() == Some(&*group) || b.groups.contains_key(&*group);
+            t.when.iter().any(|name| *name == *group) && !is_a_module(&t.target) || t.branches.iter().any(of_branch)
+        })
+    }
+
+    /// State each target and each import `mine` has that `resolved`, the plan this file
+    /// resolves to, has otherwise, though the file says nothing of it, and each target
+    /// that `mine` has only on the way to others and `resolved` keeps. What the file states
     /// beside a standard target can make it another: `components/x.owl`, stated
     /// for a pattern rule of the repository's own, names the stamp it needs, and a
     /// file a rule names is no intermediate. Returns whether there was any.
@@ -7299,8 +7330,24 @@ impl OwlmakeSpec {
             .filter(|t| there.get(t.target.as_str()).is_some_and(|had| spelled(had) != spelled(t)))
             .map(|t| ArtefactSpec { when: groups_of(mine, &t.target), ..ArtefactSpec::from_plan(t) })
             .collect();
-        let any = !otherwise.is_empty();
+        // A module whose target is stated has no rule here that the steps of its import
+        // are read from.
+        let of = |plan: &Plan, id: &str| {
+            let import = plan.imports.iter().find(|import| import.id == id)?;
+            serde_json::to_value(ImportSpec::from_plan(import)).ok()
+        };
+        let is_stated = |id: &str| self.imports.iter().any(|import| import.id == id);
+        let is_otherwise = |id: &str| of(resolved, id).is_some_and(|had| Some(had) != of(mine, id));
+        let imports = mine.imports.iter().filter(|import| !is_stated(&import.id) && is_otherwise(&import.id));
+        let imports: Vec<ImportSpec> = imports.map(ImportSpec::from_plan).collect();
+        // Nor does a target stay on the way to others that the file states whole, unless it
+        // says so.
+        let is_kept = |t: &&String| !resolved.transient_targets.contains(*t) && !self.transient_targets.contains(*t);
+        let on_the_way: Vec<String> = mine.transient_targets.iter().filter(is_kept).cloned().collect();
+        let any = !otherwise.is_empty() || !imports.is_empty() || !on_the_way.is_empty();
+        self.transient_targets.extend(on_the_way);
         self.targets.extend(otherwise);
+        self.imports.extend(imports);
         any
     }
 
@@ -9439,11 +9486,15 @@ mod format_floor_tests {
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
         //
+        // A file may say `standard_build: odk-1.5`, and name the folder of a group of
+        // components, mapping sets or translations (`directory`) there. An older build
+        // knows no such standard build and refuses the file, so the floor stays.
+        //
         // What is made of a name may be made of what the pattern's `*` stands for in it
         // (`{each:match}`). An older build takes the word for text, and a command that prints
         // it does not say so. As for `netrc`, the floor stays, and the release that ships it
         // is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "01a8c26a8e03ae17";
+        const PLAN_SCHEMA_DIGEST: &str = "6efca969c1401fe9";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

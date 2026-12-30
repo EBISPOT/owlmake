@@ -8,7 +8,11 @@ W=/home/user/small-odk; REPO=$1 SIDE=$2 CASE=$3 LINE=$4 PREP=${5:-}
 [ $SIDE = om ] && FROM=$W/prist-om/$REPO || FROM=$W/prist/$REPO
 T=$W/trees/$REPO/$CASE.$SIDE; R=$W/results/$REPO/$CASE.$SIDE; mkdir -p "$W/results/$REPO"
 [ -e "$R.meta" ] && { echo "$R is there already"; exit 0; }
-[ $(df --output=avail -m / | tail -1) -gt 4000 ] || { echo "less than 4 GB of disk"; exit 8; }
+# a run that is put off, or not needed
+[ -e "$W/skip/$REPO.$CASE.$SIDE" ] && { echo "$R is skipped"; exit 0; }
+# room on the disk is waited for: what is explained is dropped between two looks
+while [ $(df --output=avail -m / | tail -1) -lt 5000 ]; do python3 -I $W/bin/slim.py >/dev/null; [ $(df --output=avail -m / | tail -1) -ge 5000 ] && break; echo "$REPO $CASE $SIDE waits for disk" >&2; sleep 60; done
+$W/bin/room.sh $$ $REPO $SIDE $CASE
 if [ -e "$T" ] || [ -e "$T.up" ]; then umount "$T" 2>/dev/null; rm -rf "$T" "$T.up" "$T.wk"; fi
 mkdir -p "$T" "$T.up" "$T.wk" && mount -t overlay overlay -o lowerdir="$FROM",upperdir="$T.up",workdir="$T.wk" "$T" || exit 7
 if [ -n "$PREP" ]; then (cd "$T" && bash "$PREP") > "$R.prep" 2>&1; python3 -I $W/bin/snap.py "$T" "$R.before"

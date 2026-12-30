@@ -1136,6 +1136,25 @@ fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("repair-with-imports", &commands));
 }
 
+/// `query --update` writes the ontology in the format `--format` names, whatever its file is
+/// called, and the command after it writes in the format of its own file. As ROBOT 1.9.10
+/// writes them (`scripts/gen_updated_ontologies_fixture.sh`).
+#[test]
+fn an_updated_ontology_is_written_in_the_format_the_query_names() {
+    let update = "query -i edit.ofn --update namespace.ru";
+    let commands = [
+        (&format!("{update} --format ofn"), "functional.tmp"),
+        (&format!("{update} -f ttl"), "turtle.owl"),
+        (&format!("{update} --format obo"), "tagged.txt"),
+        (
+            &format!("{update} --format ofn -o part-way.tmp annotate --ontology-iri http://purl.obolibrary.org/obo/y.owl"),
+            "goes-on.owl",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("updated-ontologies", &commands));
+}
+
 /// `explain` names every ontology that states an axiom: the examined one, where a `reason`
 /// before it asserted what an import states as well, and each import that does. After
 /// `reason --create-new-ontology true` the ontology has no import, so none is named; its
@@ -1855,6 +1874,36 @@ fn an_import_keeps_its_axioms_through_a_chain() {
     ];
     let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
+/// An equivalence that a rename makes of one name is the ontology's after a command that is
+/// given it as a file too: OWL/XML has the set of one, and functional syntax only the axiom
+/// that the source states of a name and itself, as after the rename alone.
+#[test]
+fn an_equivalence_a_rename_makes_of_one_name_is_handed_on_as_one_nobody_stated() {
+    let dir = workdir("made-of-one");
+    let source = "Prefix(:=<http://example.org/t/>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+                  Ontology(<http://example.org/t>\nDeclaration(Class(:A))\nDeclaration(Class(:B))\n\
+                  Declaration(Class(:C))\nAnnotationAssertion(rdfs:label :A \"a\")\n\
+                  EquivalentClasses(:A :A)\nEquivalentClasses(:B :C)\n)\n";
+    std::fs::write(dir.join("in.ofn"), source).unwrap();
+    std::fs::write(dir.join("names.tsv"), "Old IRI\tNew IRI\nhttp://example.org/t/C\thttp://example.org/t/B\n").unwrap();
+    let makefile = "ROBOT=robot\n\
+                    RENAME=$(ROBOT) rename -i $< --mappings names.tsv --allow-duplicates true\n\
+                    CHANGE=kgcl:apply -k 'create synonym \"b\" for <http://example.org/t/A>'\n\
+                    all: alone.owx alone.ofn handed.owx handed.ofn\n\n\
+                    alone.%: in.ofn\n\t$(RENAME) convert -o $@\n\n\
+                    handed.%: in.ofn\n\t$(RENAME) $(CHANGE) convert -o $@\n";
+    let (done, said) = make_from_makefile(&dir, makefile, &["all"]);
+    assert!(done, "{said}");
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    for name in ["alone", "handed"] {
+        assert_eq!(read(&format!("{name}.owx")).matches("<EquivalentClasses>").count(), 2, "{name}.owx");
+        let ofn = read(&format!("{name}.ofn"));
+        let stated: Vec<&str> = ofn.lines().filter(|l| l.starts_with("EquivalentClasses")).collect();
+        assert_eq!(stated, ["EquivalentClasses(<http://example.org/t/A> <http://example.org/t/A>)"], "{name}.ofn");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Of an axiom that two imports state in two ways, a merge has the copy of the import whose

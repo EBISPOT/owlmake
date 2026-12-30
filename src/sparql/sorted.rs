@@ -15,7 +15,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use oxigraph::model::{vocab::xsd, Term, Variable};
-use spareval::{cmp_as_written, cmp_terms, cmp_text, stable_sort_by, LiteralOrder, SortedTerm};
+use spareval::{cmp_as_written, cmp_terms, cmp_text, stable_sort_by, Dialect, SortedTerm};
 use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
 use spargebra::term::{NamedNodePattern, TermPattern, TriplePattern};
 
@@ -51,7 +51,7 @@ pub(super) struct Sorting {
     offset: usize,
     limit: Option<usize>,
     /// How literals of several kinds are told apart.
-    literals: LiteralOrder,
+    literals: Dialect,
 }
 
 /// The most rows a `LIMIT` picks out as they are found ([`least`]). More are cut off the
@@ -65,7 +65,7 @@ impl Sorting {
     pub(super) fn read(
         pattern: GraphPattern,
         sparql: &str,
-        literals: LiteralOrder,
+        literals: Dialect,
     ) -> Result<(Sorting, GraphPattern), GraphPattern> {
         let mut own = &pattern;
         if let GraphPattern::Slice { inner, .. } = own {
@@ -405,7 +405,7 @@ fn of_one_kind<'a>(values: impl Iterator<Item = &'a Term>) -> bool {
 }
 
 /// Two terms, of a solution each, by what they are and how they are written.
-fn as_written(a: Option<&Term>, b: Option<&Term>, literals: LiteralOrder) -> Ordering {
+fn as_written(a: Option<&Term>, b: Option<&Term>, literals: Dialect) -> Ordering {
     let kind = |t: &Term| match t {
         Term::BlankNode(_) => 0,
         Term::NamedNode(_) => 1,

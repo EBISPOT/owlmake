@@ -28,3 +28,6 @@
 1.6 1.6.1 1.7|jfact.ofn|robot reduce -i hierarchy.ofn --reasoner jfact --named-classes-only true -o jfact.ofn
 1.6 1.6.1 1.7|lengths.tsv|robot query -i numbers.ofn --query lengths.rq lengths.tsv
 1.6 1.6.1 1.7|lengths.ofn|robot query -i numbers.ofn --update lengths.ru -o lengths.ofn
+1.6 1.6.1 1.7|twice.tsv|sssom-cli twice.sssom.tsv -o twice.tsv
+1.6 1.6.1 1.7|twice-own.tsv|sssom-cli --accept-extra-metadata undefined twice-own.sssom.tsv -o twice-own.tsv
+1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv

@@ -264,7 +264,7 @@ fn json(text: &str, options: &Options) -> Result<Set> {
 
 /// The slots a header in YAML states.
 fn yaml(text: &str) -> Result<BTreeMap<String, Raw>> {
-    let stated: serde_yaml::Value = serde_yaml::from_str(text).context("Invalid YAML metadata")?;
+    let stated = crate::sssom::io::yaml_value(text, crate::emulation::Behaviour::KeyStatedTwiceIsLost).context("Invalid YAML metadata")?;
     let serde_yaml::Value::Mapping(stated) = stated else { bail!("Invalid YAML metadata") };
     let slots = stated.into_iter().map(|(name, value)| Ok((yaml_text(&name)?, crate::sssom::io::yaml_to_json(&value))));
     slots.collect()

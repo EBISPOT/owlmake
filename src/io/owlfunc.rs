@@ -589,31 +589,32 @@ fn cmp_sope(a: &SOPE<RcStr>, b: &SOPE<RcStr>) -> Ordering {
 }
 
 /// One component in functional syntax, on one line: its set-valued operands
-/// in canonical order, and every IRI in full but those of the five built-in
-/// namespaces, which are CURIEs.
+/// in canonical order, the member of a set of one twice, and every IRI in full
+/// but those of the five built-in namespaces, which are CURIEs.
 pub(crate) fn render_component_line(ac: &AnnotatedComponent<RcStr>) -> String {
     use horned_owl::io::ofn::writer::AsFunctional;
-    let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-    let ac = AnnotatedComponent { component, ann: ac.ann.clone() };
-    ac.as_functional_with_prefixes(&crate::io::ofn_prefix_block(&Default::default(), None)).to_string()
+    in_canonical_order(ac, true).as_functional_with_prefixes(&crate::io::ofn_prefix_block(&Default::default(), None)).to_string()
+}
+
+/// `ac` with its set-valued operands in canonical order, and the member of a set of one
+/// twice where the syntax asks for two.
+fn in_canonical_order(ac: &AnnotatedComponent<RcStr>, two: bool) -> AnnotatedComponent<RcStr> {
+    let ordered = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
+    let twice = if two { crate::io::lone_members::twice(&ordered) } else { None };
+    AnnotatedComponent { component: twice.unwrap_or(ordered), ann: ac.ann.clone() }
 }
 
 /// One component in the functional writer's simple style, on one line: its
-/// set-valued operands in canonical order, and every IRI in full but those of
-/// the five built-in namespaces, which are CURIEs.
+/// set-valued operands in canonical order, a set of one with its one member, and
+/// every IRI in full but those of the five built-in namespaces, which are CURIEs.
 pub(crate) fn render_component_simple(ac: &AnnotatedComponent<RcStr>) -> String {
-    render_component_styled(ac, horned_owl::io::ofn::writer::Style::Simple)
+    render_styled(&in_canonical_order(ac, false), horned_owl::io::ofn::writer::Style::Simple)
 }
 
 /// One component as the functional writer writes it outside any frame, every
 /// entity, and every IRI it names as an object, written by `names`.
 pub(crate) fn render_component_named(ac: &AnnotatedComponent<RcStr>, names: &dyn Fn(&str) -> String) -> String {
-    render_component_styled(ac, horned_owl::io::ofn::writer::Style::Named(names))
-}
-
-fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::writer::Style<'_>) -> String {
-    let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-    render_styled(&AnnotatedComponent { component, ann: ac.ann.clone() }, style)
+    render_styled(&in_canonical_order(ac, true), horned_owl::io::ofn::writer::Style::Named(names))
 }
 
 /// [`render_component_simple`], with the operands in the order `ac` has them in.
@@ -626,34 +627,40 @@ fn render_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::wri
     ac.as_functional_styled(&crate::io::ofn_prefix_block(&Default::default(), None), style).to_string()
 }
 
-/// Functional syntax has a disjoint union of two classes and more. State each union in `ont`
-/// of one class, or of none, as the equivalence it is, to that class or to `owl:Nothing`.
+/// Functional syntax has a disjoint union of two classes and more. One of one class has it
+/// twice in `ont`. State each union of none as the equivalence it is, to `owl:Nothing`. A
+/// file one command of a build hands another is to be read again, whatever is emulated.
 fn state_small_unions(ont: &mut crate::model::Onto) {
-    use horned_owl::model::{EquivalentClasses, MutableOntology};
-    if Behaviour::SmallUnionsAreNotReadable.is_reproduced() {
-        return;
-    }
-    let small = |ac: &&AnnotatedComponent<RcStr>| {
-        matches!(&ac.component, Component::DisjointUnion(union) if union.1.iter().all(|member| *member == union.1[0]))
+    use horned_owl::model::{DisjointUnion, EquivalentClasses, MutableOntology};
+    let as_it_is = Behaviour::SmallUnionsAreNotReadable.is_reproduced() && !crate::io::ofn_cache();
+    let small = |ac: &&AnnotatedComponent<RcStr>| match &ac.component {
+        Component::DisjointUnion(union) if as_it_is => crate::io::lone_members::is_of_one(&union.1),
+        Component::DisjointUnion(union) => union.1.is_empty(),
+        _ => false,
     };
     let small: Vec<AnnotatedComponent<RcStr>> = ont.iter().filter(small).cloned().collect();
     for ac in small {
         let Component::DisjointUnion(union) = &ac.component else { continue };
-        let nothing = || CE::Class(horned_owl::model::Build::new().class(OWL_NOTHING));
-        let member = union.1.first().cloned().unwrap_or_else(nothing);
-        let equivalence = EquivalentClasses(vec![CE::Class(union.0.clone()), member]);
+        ont.take(&ac);
+        if as_it_is {
+            let component = DisjointUnion(union.0.clone(), vec![union.1[0].clone()]).into();
+            ont.insert(AnnotatedComponent { component, ann: ac.ann });
+            continue;
+        }
+        let nothing = CE::Class(horned_owl::model::Build::new().class(OWL_NOTHING));
+        let equivalence = EquivalentClasses(vec![CE::Class(union.0.clone()), nothing]);
         let stated = AnnotatedComponent { component: equivalence.into(), ann: ac.ann.clone() };
         status!(
-            "WARN: functional syntax has no disjoint union of fewer than two classes; {} is written as {}",
+            "WARN: functional syntax has no disjoint union of no classes; {} is written as {}",
             render_component_line(&ac),
             render_component_line(&stated)
         );
-        ont.take(&ac);
         ont.insert(stated);
     }
 }
 
-/// Write `ont` as a functional document. `declare` holds the entities the document
+/// Write `ont` as a functional document. An axiom about a set of one member has it twice
+/// in `ont`, since the syntax asks for two. `declare` holds the entities the document
 /// declares although the ontology does not, or `None` where it declares every one of
 /// its signature, and `leading` the entities whose section the assertions about their
 /// IRI go to ([`leading_entities`](crate::io::entities::leading_entities)). `order` is that
@@ -732,7 +739,7 @@ pub fn render_owl_axioms(
     }
     let mut ont = crate::model::Onto::new();
     for ac in untranslatable {
-        let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
+        let component = crate::io::lone_members::in_canonical_order(&ac.component);
         ont.insert(AnnotatedComponent { component, ann: ac.ann.clone() });
     }
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);

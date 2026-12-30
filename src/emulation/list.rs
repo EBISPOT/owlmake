@@ -7,7 +7,7 @@
 //! of the two a behaviour is stays a word to change here and nothing in the code.
 
 use super::Kind::{Convention, Fault};
-use super::Release::{self, Before1_6, V1_6, V1_6_1, V1_7};
+use super::Release::{self, V1_5, V1_5_1, V1_6, V1_6_1, V1_7};
 use super::Tool::{self, *};
 use super::Wrong::*;
 use super::Kind;
@@ -28,6 +28,11 @@ pub struct Entry {
 const EVERY: &[Release] = &[V1_6, V1_6_1, V1_7];
 const SINCE_1_6_1: &[Release] = &[V1_6_1, V1_7];
 const UP_TO_1_6_1: &[Release] = &[V1_6, V1_6_1];
+const BEFORE_1_6: &[Release] = &[V1_5, V1_5_1];
+
+/// What ODK 1.6 has and no release before it, each of which has an entry of its own beside
+/// it.
+pub(super) const OF_1_6_ALONE: &[Behaviour] = &[Behaviour::OboContextOf1_6];
 
 macro_rules! behaviours {
     ($($behaviour:ident($name:literal): $kind:expr, $tool:expr, $releases:expr; $tool_does:literal; $owlmake_does:literal;)*) => {
@@ -74,7 +79,7 @@ behaviours! {
         "Fails and names the character and where it stands, since no XML document can hold it.";
     SmallUnionsAreNotReadable("A disjoint union of one class or of none, in functional syntax and in the `owl-axioms` of an OBO file"): Fault(Invalid), Robot, EVERY;
         "Writes `DisjointUnion(:V :B)` and `DisjointUnion(:U )`. The syntax asks for two classes, and no reader takes the file, its own included.";
-        "Writes what they say, `EquivalentClasses(:V :B)` and `EquivalentClasses(:U owl:Nothing)`, and says so.";
+        "Names the one class twice, `DisjointUnion(:V :B :B)`. States the union of none as what it says, `EquivalentClasses(:U owl:Nothing)`, and says so.";
     UnnamedPairsAreLost("Two expressions that are disjoint or equivalent, in Manchester syntax"): Fault(Loses), Robot, EVERY;
         "Leaves the axiom out where neither of the two is a named class.";
         "Writes it in a `DisjointClasses:` or an `EquivalentClasses:` section of its own.";
@@ -84,18 +89,39 @@ behaviours! {
     QueriesFindNumbersByValue("Numbers and dates written in two ways, in a query"): Fault(Changes), Robot, EVERY;
         "Finds `2.50` and `2.500` where a pattern asks for `2.5`, and joins two patterns by them. An `OPTIONAL` or a `MINUS` that is answered on its own, and a `VALUES` after a pattern, join a number as it is written.";
         "Joins a number, a date or a boolean as it is written in every part of a query, as SPARQL does. A `FILTER` compares them by value.";
+    QueryMakesAnyIri("`IRI()` of a text that is no IRI, in a query"): Fault(Invalid), Robot, EVERY;
+        "Makes an IRI of any text, such as `http://ex/a b`, which no reader of the answer takes.";
+        "Makes none, so the variable stays unbound, as SPARQL has it.";
+    QueryTakesAnyLanguage("`STRLANG()` with a text that is no language tag, in a query"): Fault(Invalid), Robot, EVERY;
+        "Writes the text as the tag, `\"a\"@x y`, which no reader of the answer takes.";
+        "Gives nothing.";
+    QueryComputesOtherValues("Values a query of ROBOT gets wrong"): Fault(Changes), Robot, EVERY;
+        "`ROUND()` gives 9.2E18 for infinity and for any greater number, and 0 for `NaN`; `YEAR()` gives 44 for the year -44; `xsd:long(true)` is an `xsd:integer`; `SUBSTR(\"abc\", 0)` leaves the last character out.";
+        "Gives the number rounded, the year with its sign, a value of the datatype that is asked for, and the text to its end.";
+    QueryHasNoFlagX("The flag `x` of `REGEX()` and `REPLACE()` in a query"): Fault(Refuses), Robot, EVERY;
+        "Refuses the query.";
+        "Leaves the blanks of the pattern out.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";
-    DiffListsByKind("The layout of a Markdown or an HTML diff"): Convention, Robot, &[Before1_6];
+    DiffListsByKind("The layout of a Markdown or an HTML diff"): Convention, Robot, BEFORE_1_6;
         "Lists the changes of a frame by the kind of their axioms alone.";
         "Lists them by the axioms as they are written.";
+    OboContextOf1_5("The built-in prefix map of ROBOT 1.9.5"): Convention, Robot, &[V1_5];
+        "Shortens and expands CURIEs by the map ROBOT 1.9.5 has, without `AfPO`, `GALLONT`, `OCCO` and `SLSO`.";
+        "Uses the map of ROBOT 1.9.11.";
+    OboContextOf1_5_1("The built-in prefix map of ROBOT 1.9.6 and 1.9.7"): Convention, Robot, &[V1_5_1];
+        "Shortens and expands CURIEs by the map ROBOT 1.9.6 and 1.9.7 have, without `BMONT`.";
+        "Uses the map of ROBOT 1.9.11.";
     OboContextOf1_6("The built-in prefix map of ROBOT 1.9.8"): Convention, Robot, &[V1_6];
         "Shortens and expands CURIEs by the map ROBOT 1.9.8 has.";
         "Uses the map of ROBOT 1.9.11.";
     OboContextOf1_6_1("The built-in prefix map of ROBOT 1.9.9 and 1.9.10"): Convention, Robot, &[V1_6_1];
         "Shortens and expands CURIEs by the map ROBOT 1.9.9 and 1.9.10 have, where `CHEMINF`, `FMA`, `MAMO` and `SWO` are OBO namespaces.";
         "Uses the map of ROBOT 1.9.11.";
+    CopiedSetsHaveRoom("The order of what a set holds, such as the qualifiers of an OBO clause"): Convention, Robot, UP_TO_1_6_1;
+        "Runs on Java 11, which makes the copy of a hash set with room for one more, so 12, 24 or 48 members come in another order.";
+        "Has the order of Java 21, on which ODK 1.7 runs.";
 
     // The plugins of ROBOT.
     MintOverlooksImports("IDs `kgcl:mint` takes for free"): Fault(Changes), RobotPlugins, UP_TO_1_6_1;
@@ -162,8 +188,14 @@ behaviours! {
     SssomJavaOf1_6_1("The options, rules and formats SSSOM-Java has up to ODK 1.6.1"): Convention, SssomJava, UP_TO_1_6_1;
         "Knows the options, functions, slots and formats of its version: `edit()`, the long `%{hash}`, a quoted `sssom_version`, and no compressed file, `confidence()` filter or `review_date`. It knows the inverse of fewer predicates.";
         "Knows those of SSSOM-Java 1.13.5.";
+    KeyStatedTwiceIsLost("A key that the header of a mapping set states twice"): Fault(Loses), SssomJava, EVERY;
+        "Takes the last of its values, the address of a prefix among them, and says nothing of the others.";
+        "Refuses the set and names the key.";
 
     // sssom.
+    KeyStatedTwiceIsLostInParse("A key that the header of a mapping set states twice, in the `sssom` commands"): Fault(Loses), Sssom, EVERY;
+        "Takes the last of its values, the address of a prefix among them, and says nothing of the others.";
+        "Refuses the set and names the key.";
     TurtleSaysNaN("A mapping with no confidence, in Turtle"): Fault(Changes), Sssom, &[V1_6_1];
         "Says that its confidence is `NaN` where another mapping of the set has one.";
         "Says nothing of it.";
@@ -236,9 +268,24 @@ behaviours! {
         "Passes over the range of a property, and over an axiom with an `only` or an at-most restriction in it, so the relations that follow from them are missing.";
         "Reads them.";
     ArqOfJena4_9("The answers of `arq`"): Convention, Arq, UP_TO_1_6_1;
-        "Orders rows that nothing sorts, and the subjects of a graph, by the hashes of Jena 4.9.0, and a token or a name as a string. A graph opens with `@prefix`, a count is `Count = 4` and an `ASK` answers `Ask => Yes`.";
-        "Orders them by those of Jena 6.2.0, which ODK 1.7 has. A graph opens with `PREFIX`, a count is `4` and an `ASK` answers `yes`.";
-    TsvalidWritesToStdout("Where `tsvalid` writes what it finds"): Convention, Tsvalid, &[Before1_6];
+        "Orders rows that nothing sorts, and the subjects of a graph, by the hashes of Jena 4.9.0, and a token or a name as a string. A graph opens with `@prefix`, a count is `Count = 4` and an `ASK` answers `Ask => Yes`. A duration is not divided, and a date is added to a duration as a duration is to a date. `IRI()` gives nothing for `http:` without a host, and `STRLANG()` keeps a tag as it is written.";
+        "Does as Jena 6.2.0, which ODK 1.7 has: it orders them by its hashes, a graph opens with `PREFIX`, a count is `4` and an `ASK` answers `yes`. A duration is divided, and is added to a date from the right alone. `IRI()` gives `http:`, and a tag is spelled as it usually is.";
+    ArqMakesOtherTerms("Values `arq` makes that are none"): Fault(Invalid), Arq, EVERY;
+        "`STRLANG()` writes any text as a language tag; a year and a duration give `\"2021\"^^xsd:dateTime`; `xsd:positiveInteger(false)` is `\"0\"^^xsd:positiveInteger`.";
+        "Gives nothing.";
+    ArqComputesOtherValues("Values `arq` gets wrong"): Fault(Changes), Arq, EVERY;
+        "`xsd:boolean()` of `NaN` is true, `ROUND(1e300)` is 9.2E18, the greatest integer of 64 bits, and `SUBSTR(\"abc\", 0)` leaves the last character out.";
+        "`NaN` is false, a number is rounded whatever its size, and a text goes to its end.";
+    ArqRoundsInfinity("`ROUND()` of infinity in `arq`"): Fault(Changes), Arq, UP_TO_1_6_1;
+        "Gives 9.2E18, and 0 for `NaN`.";
+        "Gives infinity, and `NaN`.";
+    ArqHasNoFlagX("The flag `x` of `REGEX()` and `REPLACE()` in `arq`"): Fault(Refuses), Arq, UP_TO_1_6_1;
+        "Refuses the query.";
+        "Leaves the blanks of the pattern out.";
+    ArqReadsCommentsInAPattern("A `#` under the flag `x` in `arq`"): Fault(Changes), Arq, &[V1_7];
+        "Takes a `#` in the pattern, and all that follows it, for a comment, and a blank between `[` and `]` for nothing.";
+        "Looks for the `#`, and for the blank.";
+    TsvalidWritesToStdout("Where `tsvalid` writes what it finds"): Convention, Tsvalid, BEFORE_1_6;
         "Writes it to standard output.";
         "Writes it to standard error.";
     CapturesHaveTheRecipesEnvironment("The environment of a `$(shell …)`"): Convention, Make, &[V1_7];
