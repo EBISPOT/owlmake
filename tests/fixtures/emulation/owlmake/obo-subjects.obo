@@ -1,0 +1,9 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(DataProperty(<http://purl.obolibrary.org/obo/D_1>))\nDeclaration(AnnotationProperty(<http://purl.obolibrary.org/obo/A_1>))\nDeclaration(Datatype(<http://purl.obolibrary.org/obo/T_1>))\n############################\n#   Annotation Properties\n############################\n\n# Annotation Property: <http://purl.obolibrary.org/obo/A_1> (ap)\n\nAnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/A_1> \"ap\")\n\n\n############################\n#   Data Properties\n############################\n\n# Data Property: <http://purl.obolibrary.org/obo/D_1> (dp)\n\nAnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/D_1> \"dp\")\n\n\n############################\n#   Datatypes\n############################\n\n# Datatype: <http://purl.obolibrary.org/obo/T_1> (dt)\n\nAnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/T_1> \"dt\")\n\n\nAnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/N_1> \"no entity\")\nAnnotationAssertion(rdfs:label _:genid2147483648 \"unnamed\")\n)
+
+[Term]
+id: X:1
+name: x1
+

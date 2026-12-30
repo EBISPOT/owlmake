@@ -71,6 +71,43 @@ fn any(ac: &Axiom, holds: fn(&Literal<RcStr>) -> bool) -> bool {
     walk.into_visit().1
 }
 
+/// Puts a line feed in the place of each carriage return, alone or with a line feed after it.
+struct LineBreaks;
+
+impl VisitMut<RcStr> for LineBreaks {
+    fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
+        match l {
+            Literal::Simple { literal } | Literal::Language { literal, .. } | Literal::Datatype { literal, .. } => {
+                *literal = line_breaks(literal).into_owned();
+            }
+        }
+    }
+}
+
+/// `text` with one kind of line break: a line feed for each carriage return, alone or with a
+/// line feed after it.
+pub(crate) fn line_breaks(text: &str) -> Cow<'_, str> {
+    match text.contains('\r') {
+        true => Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n")),
+        false => Cow::Borrowed(text),
+    }
+}
+
+/// Whether a text of `ac` has a carriage return.
+pub(crate) fn has_return(ac: &Axiom) -> bool {
+    any(ac, |l| l.literal().contains('\r'))
+}
+
+/// `ac` with the [`line_breaks`] of its texts.
+pub(crate) fn with_line_breaks(ac: &Axiom) -> Cow<'_, Axiom> {
+    if !has_return(ac) {
+        return Cow::Borrowed(ac);
+    }
+    let mut ac = ac.clone();
+    WalkMut::new(LineBreaks).annotated_component(&mut ac);
+    Cow::Owned(ac)
+}
+
 /// Puts the second datatype in the place of the first.
 struct Retype(&'static str, IRI<RcStr>);
 

@@ -1,0 +1,13 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Annotation(oio:date "yesterday")
+Declaration(Class(:X_1))
+AnnotationAssertion(rdfs:label :X_1 "x1")
+AnnotationAssertion(owl:deprecated :X_1 "false"^^xsd:boolean)
+AnnotationAssertion(oio:id :X_1 "Y:7")
+)

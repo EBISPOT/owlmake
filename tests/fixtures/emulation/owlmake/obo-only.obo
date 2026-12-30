@@ -1,0 +1,22 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+name: x1
+
+[Term]
+id: X:2
+name: x2
+relationship: R:1 X:1 ! r1 x1
+relationship: R:1 X:3 {all_only="true"} ! r1 x3
+
+[Term]
+id: X:3
+name: x3
+
+[Typedef]
+id: R:1
+name: r1
+

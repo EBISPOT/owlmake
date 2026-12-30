@@ -19,3 +19,34 @@
 1.6 1.6.1 1.7|twice.tsv|sssom-cli twice.sssom.tsv -o twice.tsv
 1.6 1.6.1 1.7|twice-own.tsv|sssom-cli --accept-extra-metadata undefined twice-own.sssom.tsv -o twice-own.tsv
 1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv
+1.6 1.6.1 1.7|obo-definitions.obo|robot convert -i obo-definitions.ofn -o obo-definitions.obo
+1.6 1.6.1 1.7|obo-genus.obo|robot convert -i obo-genus.ofn -o obo-genus.obo
+1.6 1.6.1 1.7|obo-inverse-range.obo|robot convert -i obo-inverse-range.ofn -o obo-inverse-range.obo
+1.6 1.6.1 1.7|obo-inverse.obo|robot convert -i obo-inverse.ofn -o obo-inverse.obo
+1.6 1.6.1 1.7|obo-equal-relations.obo|robot convert -i obo-equal-relations.ofn -o obo-equal-relations.obo
+1.6 1.6.1 1.7|obo-disjoint-relations.obo|robot convert -i obo-disjoint-relations.ofn -o obo-disjoint-relations.obo
+1.6 1.6.1 1.7|obo-domain.obo|robot convert -i obo-domain.ofn -o obo-domain.obo
+1.6 1.6.1 1.7|obo-view.obo|robot convert -i obo-view.ofn -o obo-view.obo
+1.6 1.6.1 1.7|obo-two-classes.obo|robot convert -i obo-two-classes.ofn -o obo-two-classes.obo
+1.6 1.6.1 1.7|obo-shorthand.obo|robot convert -i obo-shorthand.ofn -o obo-shorthand.obo
+1.6 1.6.1 1.7|obo-subsets.obo|robot convert -i obo-subsets.ofn -o obo-subsets.obo
+1.6 1.6.1 1.7|obo-see-also.obo|robot convert -i obo-see-also.ofn -o obo-see-also.obo
+1.6 1.6.1 1.7|obo-comment.obo|robot convert -i obo-comment.ofn -o obo-comment.obo
+1.6 1.6.1 1.7|obo-subjects.obo|robot convert -i obo-subjects.ofn -o obo-subjects.obo
+1.6 1.6.1 1.7|obo-unnamed-value.obo|robot convert -i obo-unnamed-value.ofn -o obo-unnamed-value.obo
+1.6 1.6.1 1.7|obo-nested.obo|robot convert -i obo-nested.ofn -o obo-nested.obo
+1.6 1.6.1 1.7|obo-language.obo|robot convert -i obo-language.ofn -o obo-language.obo
+1.6 1.6.1 1.7|obo-address.obo|robot convert -i obo-address.ofn -o obo-address.obo
+1.6 1.6.1 1.7|obo-values.obo|robot convert -i obo-values.ofn -o obo-values.obo
+1.6 1.6.1 1.7|obo-declared.obo|robot convert -i obo-declared.ofn -o obo-declared.obo
+1.6 1.6.1 1.7|obo-refused.obo|robot convert -i obo-refused.ofn -o obo-refused.obo
+1.6 1.6.1 1.7|obo-only.obo|robot convert -i obo-only.ofn -o obo-only.obo
+1.6 1.6.1 1.7|obo-words.obo|robot convert -i obo-words.ofn -o obo-words.obo
+1.6 1.6.1 1.7|obo-quotes.obo|robot convert -i obo-quotes.ofn -o obo-quotes.obo
+1.6 1.6.1 1.7|obo-return.obo|robot convert -i obo-return.ofn -o obo-return.obo
+1.6 1.6.1 1.7|obo-disjoint-classes.obo|robot convert -i obo-disjoint-classes.ofn -o obo-disjoint-classes.obo
+1.6 1.6.1 1.7|read-descriptions.ofn|robot convert -i read-descriptions.obo -o read-descriptions.ofn
+1.6 1.6.1 1.7|read-relation.ofn|robot convert -i read-relation.obo -o read-relation.ofn
+1.6 1.6.1 1.7|read-metadata.ofn|robot convert -i read-metadata.obo -o read-metadata.ofn
+1.6 1.6.1 1.7|read-date.ofn|robot convert -i read-date.obo -o read-date.ofn
+1.6 1.6.1 1.7|read-no-description.ofn|robot convert -i read-no-description.obo -o read-no-description.ofn

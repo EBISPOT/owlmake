@@ -90,15 +90,21 @@ fn an_emulated_release_has_the_faults_of_its_tools() {
 }
 
 /// Without emulation each command writes the correct result, which is none of the tools'.
-/// The two files with a character XML has not are refused, by the character, and so is a
-/// mapping set whose header states a key twice, by the key.
+/// The two files with a character XML has not are refused, by the character, a mapping set
+/// whose header states a key twice, by the key, an OBO file of a class with two names, by the
+/// class, and one with a date there is not, by the date.
 #[test]
 fn nothing_emulated_has_none_of_the_faults() {
     let mut wrong = Vec::new();
     for case in cases() {
         let written = written(&case, "none", "");
         if let Err(said) = &written {
-            let named = ["no XML document can hold the character U+0001", "duplicate entry with key \"A\""];
+            let named = [
+                "no XML document can hold the character U+0001",
+                "duplicate entry with key \"A\"",
+                "multiple name tags not allowed. in frame: http://purl.obolibrary.org/obo/X_1",
+                "the header date is no date of the form dd:MM:yyyy HH:mm: 32:13:2020 10:11",
+            ];
             assert!(named.iter().any(|named| said.contains(named)), "`{}`: {said}", case.command);
         }
         let written = written.ok();
@@ -109,4 +115,105 @@ fn nothing_emulated_has_none_of_the_faults() {
         wrong.extend(case.releases.iter().filter(faulty).map(|of| format!("{}, which is what ODK {of} writes", case.file)));
     }
     assert!(wrong.is_empty(), "not the correct result:\n{}", wrong.join("\n"));
+}
+
+fn om(arguments: &str, dir: &Path) -> std::process::Output {
+    let om = env!("CARGO_BIN_EXE_om");
+    Command::new("bash").args(["-c", &format!("{om} {arguments}")]).current_dir(dir).output().unwrap()
+}
+
+/// The differences `om diff` finds between the ontology `from` and the OBO file `obo` read
+/// back, but for what the reader of any OBO file states of its own accord: the id of each
+/// frame, the version of the format, the labels of the format's own properties, and
+/// declarations. An unnamed individual has another label in each document.
+fn differences(from: &Path, obo: &Path) -> Vec<String> {
+    let compared = om(&format!("diff --left {} --right {}", from.display(), obo.display()), from.parent().unwrap());
+    let said = String::from_utf8(compared.stdout).unwrap().replace("^^xsd:string", "").replace("http://purl.obolibrary.org/obo/", "");
+    assert!(said.contains("axioms in left ontology") || said.contains("identical"), "{said}");
+    let label = |line: &str| match line.find("_:genid") {
+        Some(at) => {
+            let after = line[at + 7..].trim_start_matches(|c: char| c.is_ascii_digit());
+            format!("{}_:x{after}", &line[..at])
+        }
+        None => line.to_string(),
+    };
+    let (mut lost, mut added): (Vec<String>, Vec<String>) = Default::default();
+    for line in said.lines() {
+        match line.split_at(line.len().min(2)) {
+            ("- ", axiom) => lost.push(label(axiom)),
+            ("+ ", axiom) => added.push(label(axiom)),
+            _ => {}
+        }
+    }
+    let of_the_reader = |axiom: &String| {
+        axiom.starts_with("Declaration(")
+            || axiom.contains("#hasOBOFormatVersion> \"1.2\"")
+            || axiom.starts_with("AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> ")
+            || axiom.starts_with("AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#")
+            || axiom.starts_with("AnnotationAssertion(rdfs:label <IAO_0")
+    };
+    let kept: Vec<String> = lost.iter().filter(|axiom| added.contains(axiom)).cloned().collect();
+    let lost = lost.into_iter().filter(|axiom| !kept.contains(axiom)).map(|axiom| format!("- {axiom}"));
+    let added = added.into_iter().filter(|axiom| !kept.contains(axiom) && !of_the_reader(axiom)).map(|axiom| format!("+ {axiom}"));
+    lost.chain(added).collect()
+}
+
+/// Without emulation an OBO file reads back as the ontology it was written from. An `and` a
+/// class is below is there as the statements of its parts.
+#[test]
+fn an_obo_file_reads_back_as_what_it_was_written_from() {
+    let mut wrong = Vec::new();
+    for case in cases().iter().filter(|case| case.file.starts_with("obo-")) {
+        if written(case, "back", "").is_err() {
+            continue;
+        }
+        let dir = scratch::dir().join("emulation-back").join(&case.file);
+        let from = fixture().join("inputs").join(case.file.replace(".obo", ".ofn"));
+        let expected: &[&str] = match case.file.as_str() {
+            "obo-only.obo" => &[
+                "- SubClassOf(<X_2> ObjectIntersectionOf(ObjectSomeValuesFrom(<R_1> <X_1>) ObjectAllValuesFrom(<R_1> <X_3>)))",
+                "+ SubClassOf(<X_2> ObjectSomeValuesFrom(<R_1> <X_1>))",
+                "+ SubClassOf(<X_2> ObjectAllValuesFrom(<R_1> <X_3>))",
+            ],
+            _ => &[],
+        };
+        let differences = differences(&from, &dir.join(&case.file));
+        if differences != expected {
+            wrong.push(format!("{}:\n{}", case.file, differences.join("\n")));
+        }
+    }
+    assert!(wrong.is_empty(), "what is read back is another ontology:\n{}", wrong.join("\n"));
+}
+
+/// Without emulation every line of an OBO file is in the ontology read from it, and so in the
+/// file that is written again.
+#[test]
+fn an_obo_file_keeps_its_lines() {
+    let dir = scratch::dir().join("emulation-lines");
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["read-descriptions.obo", "read-relation.obo", "read-metadata.obo", "read-no-description.obo"] {
+        let input = fixture().join("inputs").join(name);
+        let ran = om(&format!("convert -i {} -o {name}", input.display()), &dir);
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        let again = std::fs::read_to_string(dir.join(name)).unwrap();
+        let again: Vec<&str> = again.lines().map(|line| line.split(" ! ").next().unwrap()).collect();
+        for line in std::fs::read_to_string(&input).unwrap().lines() {
+            assert!(again.contains(&line), "{name} has lost `{line}`:\n{}", again.join("\n"));
+        }
+    }
+}
+
+/// An ontology that OBO refuses leaves no file, and the empty one its tool leaves where the
+/// run emulates that.
+#[test]
+fn a_refused_obo_file_is_not_there() {
+    let dir = scratch::dir().join("emulation-refused");
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = fixture().join("inputs/obo-refused.ofn");
+    let releases = RELEASES.iter().map(|(_, emulated)| (*emulated, Some(0)));
+    for (emulated, left) in std::iter::once(("", None)).chain(releases) {
+        let ran = om(&format!("{emulated} convert -i {} -o refused.obo", input.display()), &dir);
+        assert!(!ran.status.success());
+        assert_eq!(std::fs::metadata(dir.join("refused.obo")).ok().map(|file| file.len()), left, "{emulated}");
+    }
 }

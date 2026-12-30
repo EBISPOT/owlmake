@@ -2902,9 +2902,11 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     // carries.
     PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
     if let Err(refused) = write_file(model, &mut pw, fmt) {
-        // The part of a document ahead of a character it cannot hold is no document.
+        // The part of a document ahead of a character it cannot hold is no document, and
+        // nor is the empty file of an ontology that OBO refuses.
         let is_file = std::fs::symlink_metadata(path).is_ok_and(|found| found.is_file());
-        if is_file && refused.downcast_ref().is_some_and(xml_characters::is_refusal) {
+        let empty = fmt == Format::Obo && !Behaviour::OboRefusalLeavesAnEmptyFile.is_reproduced();
+        if is_file && (empty || refused.downcast_ref().is_some_and(xml_characters::is_refusal)) {
             let _ = std::fs::remove_file(path);
         }
         return Err(refused.context(format!("writing {}", path.display())));

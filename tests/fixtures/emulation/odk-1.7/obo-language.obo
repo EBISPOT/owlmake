@@ -1,0 +1,13 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+remark: header
+ontology: x
+property_value: http://purl.org/dc/terms/title "title" xsd:string
+
+[Term]
+id: X:1
+name: one
+def: "a definition" []
+synonym: "uno" EXACT []
+property_value: A:1 "value" xsd:string
+

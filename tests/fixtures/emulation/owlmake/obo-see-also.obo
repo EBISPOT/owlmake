@@ -1,0 +1,12 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+property_value: rdfs:seeAlso "http://example.org/h" xsd:string
+property_value: rdfs:seeAlso http://example.org/i
+
+[Term]
+id: X:1
+name: x1
+synonym: "ex" EXACT [] {rdfs:seeAlso="http://example.org/s"}
+property_value: rdfs:seeAlso "http://example.org/f" xsd:string
+
