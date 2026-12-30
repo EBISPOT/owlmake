@@ -1,5 +1,41 @@
 # OBA measured against ODK
 
+## 30 December 2026: only the plan was measured
+
+OBA was to be measured again on `dev` of 30 December. The work was ended before any build of it
+had started, so **whether OBA builds with today's owlmake as ODK builds it was not measured**.
+Everything below this section, the counts among them, is the measurement of 19 December with
+owlmake `4fe29fe`, on another commit of OBA.
+
+What was measured, with `dev` at `5caa938aa19a6d9a19781f1b2d88fe26256ce765` and OBA at
+`e316892c8ff596fbf4002e6b92ebfc12091dd4ae`, the head of its default branch:
+
+| | 19 Dec | 30 Dec |
+|---|---:|---:|
+| Lines of `owlmake.yaml` | 657 | 544 |
+| Targets that `om make --list-targets` prints | 239 | 249 |
+| Files that `om make --list-files` prints | 144 | 125 |
+
+- The plan is written without an error, and is the same bytes in three clones.
+- With the `Makefile`, `oba.Makefile` and `oba-odk.yaml` moved out, the plan alone lists the same
+  targets and files as with them in the tree.
+- It says which release it follows: `emulate_odk_version: 1.6.0`.
+- OBA changed too. `oba-base.owl` and `reports/release-diff.md` are no longer in the repository,
+  and `public_release` and `help` have other rules.
+
+Not measured on 30 December, on either side: the release (`prepare_release -B`), the CI line
+(`test IMP=false PAT=false MIR=false`), a pattern table added after the plan was written, any of
+OBA's own targets, and whether the nine files that differed on 19 December still do.
+
+**Tools that some of OBA's own targets call and owlmake does not have.** This was read off the
+plan and `om odk-mapping`; the targets were not run. `documentation` needs `runoak statistics` and
+`j2`; `oak_match` needs `runoak annotate` and `runoak lexmatch`; `protein-matches` needs `runoak
+annotate`; `oak_diff` needs `runoak diff-via-mappings`; `phenotype_mappings` needs
+`relation-graph`. owlmake's `runoak` has `ontology-metadata` and `diff` alone. On 19 December the
+release and the CI line ran without any of these.
+
+# The measurement of 19 December
+
 Ontology of Biological Attributes (`obophenotype/bio-attribute-ontology`),
 built the way its release workflow and CI build it, once with ODK and once
 with `om make` from `owlmake.yaml` alone, with the `Makefile`, `oba.Makefile`
