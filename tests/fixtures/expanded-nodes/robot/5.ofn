@@ -1,0 +1,60 @@
+Prefix(:=<http://example.org/n.owl#>)
+Prefix(omo:=<http://purl.obolibrary.org/obo/OMO_>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/n.owl>
+
+Declaration(Class(<http://example.org/n#A>))
+Declaration(Class(<http://example.org/n#B>))
+Declaration(Class(<http://example.org/n#C>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error1>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error2>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error3>))
+Declaration(ObjectProperty(<http://example.org/n#part_of>))
+Declaration(AnnotationProperty(<http://example.org/n#within>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/OMO_0002000>))
+Declaration(AnnotationProperty(owl:someValuesFrom))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://example.org/n#within> (<http://example.org/n#within>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/OMO_0002000> <http://example.org/n#within> "PREFIX owl: <http://www.w3.org/2002/07/owl#> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> CONSTRUCT { ?x rdfs:subClassOf [ a owl:Restriction ; owl:onProperty <http://example.org/n#part_of> ; owl:someValuesFrom ?y ] } WHERE { ?x <http://example.org/n#within> ?y }")
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/n#A> (<http://example.org/n#A>)
+
+AnnotationAssertion(<http://example.org/n#within> <http://example.org/n#A> "one")
+SubClassOf(<http://example.org/n#A> <http://org.semanticweb.owlapi/error#Error3>)
+
+# Class: <http://example.org/n#B> (<http://example.org/n#B>)
+
+AnnotationAssertion(<http://example.org/n#within> <http://example.org/n#B> <http://example.org/n#A>)
+AnnotationAssertion(<http://example.org/n#within> <http://example.org/n#B> "two")
+SubClassOf(<http://example.org/n#B> <http://org.semanticweb.owlapi/error#Error2>)
+SubClassOf(<http://example.org/n#B> ObjectSomeValuesFrom(<http://example.org/n#part_of> <http://example.org/n#A>))
+
+# Class: <http://example.org/n#C> (<http://example.org/n#C>)
+
+AnnotationAssertion(<http://example.org/n#within> <http://example.org/n#C> <http://example.org/n#B>)
+AnnotationAssertion(<http://example.org/n#within> <http://example.org/n#C> "three")
+SubClassOf(<http://example.org/n#C> <http://org.semanticweb.owlapi/error#Error1>)
+SubClassOf(<http://example.org/n#C> ObjectSomeValuesFrom(<http://example.org/n#part_of> <http://example.org/n#B>))
+
+
+AnnotationAssertion(owl:someValuesFrom _:genid2147483648 "three")
+AnnotationAssertion(owl:someValuesFrom _:genid2147483649 "two")
+AnnotationAssertion(owl:someValuesFrom _:genid2147483650 "one")
+)

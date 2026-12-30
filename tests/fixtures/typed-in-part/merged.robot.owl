@@ -1,0 +1,194 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/one.owl#"
+     xml:base="http://purl.obolibrary.org/obo/one.owl"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/one.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/IAO_0000115 -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000115"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasDbXref -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#source -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#source"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_1 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_1">
+        <obo:IAO_0000115>Text 1.</obo:IAO_0000115>
+        <rdfs:label>the first of two strings is typed in one</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_1"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 1.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_1"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 1.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_2 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_2">
+        <obo:IAO_0000115>Text 2.</obo:IAO_0000115>
+        <rdfs:label>the last of two strings is typed in one</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 2.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_3 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_3">
+        <obo:IAO_0000115>Text 3.</obo:IAO_0000115>
+        <rdfs:label>the first is typed in both and a string of another property in one</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_3"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 3.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+        <oboInOwl:source>c</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_4 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_4">
+        <obo:IAO_0000115>Text 4.</obo:IAO_0000115>
+        <rdfs:label>the first is typed in both and the text in one</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_4"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 4.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_5 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_5">
+        <obo:IAO_0000115>Text 5.</obo:IAO_0000115>
+        <rdfs:label>another of three strings is typed in each</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_5"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 5.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>C:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_5"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 5.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>C:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_6 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_6">
+        <obo:IAO_0000115>Text 6.</obo:IAO_0000115>
+        <rdfs:label>the last two of three strings are typed in one and the last in the other</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_6"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 6.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>B:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>C:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_7 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_7">
+        <obo:IAO_0000115>Text 7.</obo:IAO_0000115>
+        <rdfs:label>a string beside an address is typed in one</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_7"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 7.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref rdf:datatype="http://www.w3.org/2001/XMLSchema#anyURI">B:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_7"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>Text 7.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>A:1</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref rdf:datatype="http://www.w3.org/2001/XMLSchema#anyURI">B:1</oboInOwl:hasDbXref>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

@@ -738,8 +738,13 @@ pub fn trove_set_order<K: Clone + PartialEq>(batches: &[Vec<(i32, K)>]) -> Vec<K
 }
 
 /// The table size of a hash set copied from `n` members: the smallest power of two, and
-/// no less than 16, that they fill to three quarters or less.
+/// no less than 16, that they fill to three quarters or less, or, where a copy is made with
+/// room for one more, to less than that. The two differ where the members fill a table to
+/// three quarters exactly: at 12, at 24 and so on.
 pub(crate) fn copy_capacity(n: usize) -> usize {
+    if crate::emulation::Behaviour::CopiedSetsHaveRoom.is_reproduced() {
+        return (n * 4 / 3 + 1).max(16).next_power_of_two();
+    }
     (n.max(12) * 4).div_ceil(3).next_power_of_two()
 }
 

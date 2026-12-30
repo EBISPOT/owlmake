@@ -1,0 +1,46 @@
+format-version: 1.2
+subsetdef: a_subset ""
+idspace: dc http://purl.org/dc/elements/1.1/ 
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+property_value: seeAlso dc:creator
+property_value: seeAlso R:1
+
+[Term]
+id: X:1
+def: "Text." [http://purl.obolibrary.org/obo/R_1, http://purl.org/dc/elements/1.1/creator]
+subset: S:1
+synonym: "synonym" EXACT [] {seeAlso="dc:creator", dc:creator="c", seeAlso="R:1"}
+xref: dc:creator
+xref: R:1
+property_value: dc-creator R:1
+property_value: seeAlso dc:creator
+property_value: seeAlso R:1
+
+[Term]
+id: X:2
+is_obsolete: true
+replaced_by: R:1
+consider: dc:creator
+consider: R:1
+
+[Term]
+id: X:3
+alt_id: R:1
+relationship: relates_to X:1 {seeAlso="R:1"}
+created_by: R:1
+
+[Typedef]
+id: R:2
+is_obsolete: true
+replaced_by: R:1
+consider: R:1
+
+[Typedef]
+id: R:3
+is_a: relates_to ! relates
+
+[Typedef]
+id: relates_to
+name: relates
+

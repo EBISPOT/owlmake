@@ -1,0 +1,11 @@
+#curie_map:
+#  A: http://example.org/other/
+#  B: http://example.org/b/
+#  ORCID: https://orcid.org/
+#mapping_set_id: http://example.org/set
+#mapping_set_version: 2
+#creator_id:
+#  - ORCID:0000-0002-0000-0001
+#license: https://creativecommons.org/licenses/by/4.0/
+subject_id	predicate_id	object_id	mapping_justification
+A:1	skos:exactMatch	B:1	semapv:ManualMappingCuration
