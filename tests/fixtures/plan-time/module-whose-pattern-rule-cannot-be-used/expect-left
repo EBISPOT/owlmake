@@ -1,0 +1,8 @@
+Makefile
+a.ofn
+b.ofn
+imports/a_import.owl
+imports/b_import.owl
+imports/b_terms.txt
+out.txt
+runs.txt

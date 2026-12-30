@@ -1,0 +1,7 @@
+exit 0
+mkdir -p mirror
+cp b.ofn mirror/b.owl
+echo mirror of b >> runs.txt
+cat mirror/b.owl imports/b_terms.txt > imports/b_import.owl
+cat imports/a_import.owl imports/b_import.owl > out.txt
+rm mirror/b.owl

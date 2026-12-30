@@ -198,7 +198,8 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
 /// plan handed out of ingest passes (`OdkRepo::plan`, and `OdkRepo::plan_for` and
 /// `OdkRepo::plan_from` a run, whose values fill the lists left to it). Which files a pattern
 /// names is read there and where a recipe that lists files runs
-/// (`Capture::listed`), and nowhere else: nothing of ingest reads it, so a
+/// (`Capture::listed`), as the words of a file are that a step is made of
+/// (`spec::step_with_words`), and nowhere else: nothing of ingest reads it, so a
 /// plan is written the same whatever files there are, and nothing of the
 /// executor finds a path the plan does not name.
 #[test]

@@ -1,0 +1,2 @@
+exit 0
+echo two.txt "a" > two.txt

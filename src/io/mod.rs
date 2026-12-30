@@ -1919,10 +1919,13 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let classes_apart = read.statements.declare_properties_last();
     let iris_stood_for = read.ontologies_apart || read.entities_apart || !classes_apart.is_empty();
     lent.extend(classes_apart);
+    several.state(&mut read);
+    let annotations = read.take_annotations(&b);
+    let order = read.statement_order();
     let ordinary = read.ordinary;
-    let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));
+    let statements = read.statements.into_iter().map(|t| ordinary.named(t));
     let (rdfo, left): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
-        horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
+        horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
     if run_options().strict && kinds_said {
         UNREAD.with(|u| u.borrow_mut().extend(untranslated(left)));
@@ -1930,6 +1933,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
+    ont.extend(annotations);
     if !ordinary.is_empty() {
         name_iris(&mut ont, rdfxml::property_stood_for);
     }
@@ -3871,5 +3875,35 @@ mod statements_tests {
             compared += 1;
         }
         assert!(compared > 100, "{compared} fixtures compared");
+    }
+
+    /// A text and an `xsd:string` that a thing has of one property are written text first,
+    /// where the document has a property of two kinds as well: which of the texts states
+    /// its datatype is told by the statements that are left once each kind has its own.
+    #[test]
+    fn a_text_comes_ahead_of_an_xsd_string_beside_a_property_of_two_kinds() {
+        let doc = r#"<?xml version="1.0"?>
+<rdf:RDF xmlns:ex="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/o"/>
+    <owl:AnnotationProperty rdf:about="http://example.org/note"/>
+    <owl:ObjectProperty rdf:about="http://example.org/p"/>
+    <owl:DatatypeProperty rdf:about="http://example.org/p"/>
+    <owl:Class rdf:about="http://example.org/a">
+        <ex:note rdf:datatype="http://www.w3.org/2001/XMLSchema#string">typed one</ex:note>
+        <ex:note>plain</ex:note>
+        <ex:note rdf:datatype="http://www.w3.org/2001/XMLSchema#string">typed two</ex:note>
+        <rdfs:label>label</rdfs:label>
+    </owl:Class>
+</rdf:RDF>
+"#;
+        let one_kind = doc.replace("owl:DatatypeProperty", "owl:ObjectProperty");
+        for doc in [doc, &one_kind] {
+            let written = written(&mut load_bytes(doc.as_bytes().to_vec(), Format::RdfXml).unwrap()).unwrap();
+            let at = |text: &str| written.find(&format!(">{text}</ex:note>")).unwrap_or_else(|| panic!("{text}:\n{written}"));
+            assert!(at("plain") < at("typed one") && at("typed one") < at("typed two"), "{written}");
+        }
     }
 }

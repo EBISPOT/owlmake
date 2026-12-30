@@ -1,2 +1,2 @@
 exit 0
-echo fresh > out.txt
+echo "kept for bob" > out.txt

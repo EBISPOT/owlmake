@@ -24,6 +24,7 @@ mod patterns;
 pub mod recipe;
 mod run_dirs;
 pub mod schedule;
+mod terminal;
 pub mod unfinished;
 
 pub use claims::Claims;
@@ -3309,7 +3310,9 @@ fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String
 /// by the rule the plan states for it, and not by its product's pipeline. The
 /// pipeline begins with the mirror, so this is so where its first command opens
 /// another file ([`crate::plan::ImportPlan::opens`]), and where the mirror is not
-/// there and nothing makes it. It is so too where the switches of the run select another
+/// there and nothing makes it, or any other file the pattern rule of the module needs
+/// (`imports/%_import.owl: mirror/%.owl imports/%_terms.txt`). It is so too where the switches
+/// of the run select another
 /// recipe ([`crate::plan::ImportPlan::by_its_rule`]), and with `IMP` off where the rule
 /// stands all the same: its recipe may test the switch, and the pipeline is what it does
 /// with the switch on. The rule then says what comes of the module: EFO's
@@ -3317,9 +3320,12 @@ fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String
 /// module without `mirror/hp.owl`, and stands where it is on disk; its
 /// `imports/pr_import.owl` has a rule of its own that names `mirror/pr.owl`, and
 /// fails for want of it.
-fn made_by_its_rule(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> bool {
+fn made_by_its_rule(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> Result<bool> {
     let whatever_imp_is = repo.imports_off && !decided_by_imp(repo, name);
-    repo.target(name).is_some() && (imp.by_its_rule || whatever_imp_is || imp.opens().is_some() || mirror_not_there(repo, imp).is_some())
+    if repo.target(name).is_none() || imp.by_its_rule || whatever_imp_is || imp.opens().is_some() || mirror_not_there(repo, imp).is_some() {
+        return Ok(repo.target(name).is_some());
+    }
+    Ok(repo.missing_for(name)?.is_some_and(|missing| !can_be_had(repo, &missing)))
 }
 
 /// Bring the import module `name` into being for a build that reads it, and say
@@ -3349,7 +3355,7 @@ fn visit_import_module(
     name: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<bool> {
-    if made_by_its_rule(repo, imp, name) {
+    if made_by_its_rule(repo, imp, name)? {
         let before = repo.made_at(name);
         run_target_recipe_inner(repo, name, seen)?;
         return Ok(repo.made_at(name) != before);
@@ -3569,8 +3575,10 @@ fn visit_target_recipe(
     // once however many callers reach it.
     // An import module is built by its own pipeline, whichever path reaches it,
     // while there is a mirror for the pipeline to begin with.
-    if let Some(imp) = import_module_for(repo.plan, target).filter(|imp| !made_by_its_rule(repo, imp, target)) {
-        return ensure_import_module(repo, imp, target, seen).map(|_| ());
+    if let Some(imp) = import_module_for(repo.plan, target) {
+        if !made_by_its_rule(repo, imp, target)? {
+            return ensure_import_module(repo, imp, target, seen).map(|_| ());
+        }
     }
     if !seen.insert(target.to_string()) {
         // Under `-k` a target that failed may be needed again by one made after it.
@@ -4672,7 +4680,7 @@ fn cut_one_import(
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
 ) -> Result<()> {
-    if made_by_its_rule(repo, imp, &imp.output) {
+    if made_by_its_rule(repo, imp, &imp.output)? {
         return run_target_recipe_inner(repo, &imp.output, &mut Default::default());
     }
     crate::io::imports::through(planned_places(repo, catalog), || {
@@ -4764,10 +4772,16 @@ fn cut_import_module(
 
     // What the module is made of is what its steps make of the source. The plan's
     // `exclude_iri_patterns` are what the MERGED import leaves out.
-    let mut model = crate::io::load(src_path)?;
-    let read_from = crate::model::ReadFrom::File(src_path.to_path_buf());
-    model.opened_from(read_from.clone());
-    model.read_from = Some(read_from);
+    // A module none of whose steps is an ontology command is whatever they leave of it, and
+    // its mirror is opened by none of them.
+    let has_a_pipeline = steps.iter().any(works_on_model);
+    let mut model = crate::model::Model::new();
+    if has_a_pipeline {
+        model = crate::io::load(src_path)?;
+        let read_from = crate::model::ReadFrom::File(src_path.to_path_buf());
+        model.opened_from(read_from.clone());
+        model.read_from = Some(read_from);
+    }
     let mut made = Made::Nowhere;
     model = run_steps(repo, steps, model, catalog, work, Some(&imp.output), true, false, true, Some(src_path), &mut made)
         .with_context(|| format!("building import {}", imp.id))?;
@@ -4789,7 +4803,7 @@ fn cut_import_module(
             remove_transient(repo, path);
         }
     }
-    if !crate::progress::stage_active() {
+    if has_a_pipeline && !crate::progress::stage_active() {
         status!(
             "import: built {} → {} ({} components)",
             imp.id,
@@ -5521,6 +5535,13 @@ fn steps_with_captures(
         }
         for name in names {
             let Some((value, capture)) = lookup(name) else { return Err(no_such(name)) };
+            // A recipe line ends where the text of a file put in it has a newline.
+            if value.contains('\n') && repo.builds() {
+                bail!(
+                    "target `{target}`: {} is several lines, and stands in one line of the recipe",
+                    capture.map_or_else(|| format!("`{name}`"), Capture::shown)
+                );
+            }
             if position == crate::spec::StepText::ShellLine || !repo.builds() {
                 continue;
             }
@@ -5556,8 +5577,9 @@ fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>
 }
 
 /// The steps of a recipe as they run, once each file whose contents they refer to
-/// ([`crate::plan::file_ref`]) is read and each text that only reads as a reference
-/// ([`crate::plan::text`]) is as the recipe writes it: `None` when they have neither.
+/// ([`crate::plan::file_ref`]), or whose words they are made of
+/// ([`crate::plan::Each::of_words`]), is read, and each text that only reads as a reference
+/// ([`crate::plan::text`]) is as the recipe writes it: `None` when they have none of these.
 ///
 /// The files are read here, as the recipe is about to run and what its target
 /// needs is made. A step that refers to one that is not there, or that holds no
@@ -5567,7 +5589,7 @@ fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>
 fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     let (mut refers, mut is_stated) = (false, false);
     crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
-        refers |= !crate::plan::file_refs(text).is_empty();
+        refers |= crate::plan::reads_a_file(text);
         is_stated |= matches!(crate::plan::text::read(text), std::borrow::Cow::Owned(_));
         Ok(None)
     })?;
@@ -5578,7 +5600,24 @@ fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
         return is_stated.then(|| as_text(steps)).transpose();
     }
     fn read(repo: &Repo, steps: &[Step]) -> Vec<Step> {
-        steps.iter().map(|step| read_one(repo, step)).collect()
+        steps.iter().flat_map(|step| with_words(repo, step)).map(|step| read_one(repo, &step)).collect()
+    }
+    // A step that holds others is read with nothing of theirs in it.
+    fn with_words(repo: &Repo, step: &Step) -> Vec<Step> {
+        if matches!(step, Step::MayFail(_) | Step::OrElse { .. } | Step::Branch { .. }) {
+            return vec![step.clone()];
+        }
+        let is_plain = |word: &str| {
+            let read = |c: &char| "$`\"'\\&;|<>()".contains(*c);
+            match word.chars().find(read) {
+                Some(c) => Some(format!("hold a `{c}` (`{word}`)")),
+                None => no_plain_word(word, word, false).map(|why| why.replacen("holds", "hold", 1)),
+            }
+        };
+        match crate::spec::step_with_words(step, &repo.dir, &is_plain) {
+            Ok(steps) => steps,
+            Err(e) => vec![Step::Refused { message: format!("{e:#}") }],
+        }
     }
     fn read_one(repo: &Repo, step: &Step) -> Step {
         // The steps a step holds are each read, and refused, by themselves.
@@ -7899,12 +7938,12 @@ fn run_read_steps(
             let undeclared = undeclared(repo, i);
             let mirror = mirror_import_for(repo, i).is_some();
             let buildable = undeclared.is_none() && (repo.target(i).is_some() || mirror);
-            // Any other target the input names has been brought up to date and is
-            // no file: a grouping of other targets, which has no recipe, or a check
+            // Any other target the input names, and a mirror whose recipe has run and
+            // written none, has been brought up to date and is no file: a grouping of other targets, which has no recipe, or a check
             // whose recipe writes none. Only a recipe whose first ontology command
             // works on the input wants the file. One that stamps, copies or starts a
             // make goes on, and so does one that lets that command fail (`|| true`).
-            let wanted = if mirror {
+            let wanted = if mirror && !repo.leaves_no_file(i) {
                 is_an_ontology(i)
             } else {
                 let tolerated = matches!(a.steps.iter().find(|s| works_on_model(s)), Some(Step::MayFail(_)));
@@ -9657,7 +9696,7 @@ fn run_op(
                 None => repair(model)?,
             }
         }
-        Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
+        Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors } => {
             // The names a cell can use, and the ancestors of the generated terms,
             // are those of the input's imports closure too.
             let mut model = model;
@@ -9665,11 +9704,12 @@ fn run_op(
             let rp = |s: &str| repo.dir.join(s);
             let targs = cmd::template::Args {
                 template: templates.iter().map(|t| rp(t)).collect(),
+                names_from: repo.dir.clone(),
                 input: None,
                 output: vec![],
                 format: None,
                 force: Some(*force),
-                errors: None,
+                errors: errors.as_ref().map(|file| rp(file)),
                 external_template: external_template.iter().map(|t| rp(t)).collect(),
                 ontology_iri: None,
                 version_iri: None,

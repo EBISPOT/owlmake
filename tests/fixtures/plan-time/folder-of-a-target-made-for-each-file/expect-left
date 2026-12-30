@@ -1,0 +1,6 @@
+Makefile
+in/a.tsv
+in/b.c.tsv
+made/a.txt
+made/b.c.txt
+out.txt

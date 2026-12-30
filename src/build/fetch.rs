@@ -211,8 +211,12 @@ pub(crate) struct FetchLine {
     data: Vec<Data>,
     /// curl's `-F` and `--form-string`: the parts of a form, which is the request's body.
     form: Vec<FormPart>,
-    /// curl's `-u USER:PASSWORD`, sent as basic authorization.
+    /// curl's `-u USER:PASSWORD`, sent as basic authorization. The password of a `USER` alone
+    /// is asked for when the line runs ([`password_of`]).
     user: Option<String>,
+    /// What the request says it comes from: curl's `-A` and wget's `-U`. A header of the line
+    /// that says so too stands in its place, and an empty one names nothing.
+    agent: Option<String>,
     /// curl's `-n`, `--netrc` or `--netrc-optional`. See [`FetchLine::netrc`].
     netrc: bool,
     compression: Compression,
@@ -279,6 +283,7 @@ impl FetchLine {
             data: Vec::new(),
             form: Vec::new(),
             user: None,
+            agent: None,
             netrc: false,
             compression: Compression::No,
             server_time: tool == Tool::Wget,
@@ -417,11 +422,11 @@ impl FetchLine {
         let valued = match (self.tool, option) {
             (_, "-o" | "--output") if self.tool == Tool::Curl => true,
             (Tool::Wget, "-O" | "--output-document") => true,
-            (Tool::Curl, "-X" | "--request" | "-H" | "--header" | "-u" | "--user") => true,
+            (Tool::Curl, "-X" | "--request" | "-H" | "--header" | "-u" | "--user" | "-A" | "--user-agent") => true,
             (Tool::Curl, "-F" | "--form" | "--form-string") => true,
             (Tool::Curl, "-d" | "--data" | "--data-ascii" | "--data-binary" | "--data-raw" | "--data-urlencode") => true,
             (Tool::Wget, "-i" | "--input-file" | "-P" | "--directory-prefix" | "--backups" | "--compression") => true,
-            (Tool::Wget, "--read-timeout" | "--header") => true,
+            (Tool::Wget, "--read-timeout" | "--header" | "-U" | "--user-agent") => true,
             (Tool::Wget, "-c" | "--continue") => false,
             // The limits of a transfer: never what is fetched or where it lands.
             (Tool::Curl, "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time" | "-m" | "--connect-timeout" | "--limit-rate") => true,
@@ -525,13 +530,8 @@ impl FetchLine {
                 }
                 self.headers.push(value.to_string());
             }
-            "-u" | "--user" => {
-                // A user with no password is one curl asks the terminal for.
-                if !is_late(value) && !value.contains(':') {
-                    return refused();
-                }
-                self.user = Some(value.to_string());
-            }
+            "-u" | "--user" => self.user = Some(value.to_string()).filter(|user| !user.is_empty()),
+            "-A" | "-U" | "--user-agent" => self.agent = Some(value.to_string()),
             "--data-urlencode" => match FormField::from_curl(value) {
                 Some(field) => self.data.push(Data::Form(field)),
                 None => return refused(),
@@ -602,6 +602,13 @@ impl FetchLine {
         Ok(())
     }
 
+    /// The headers of its requests, what they come from among them.
+    fn all_headers(&self) -> Vec<String> {
+        let says_so = |header: &String| header_parts(header).is_some_and(|(name, _)| name.eq_ignore_ascii_case("user-agent"));
+        let agent = self.agent.iter().filter(|_| !self.headers.iter().any(says_so));
+        agent.map(|agent| format!("User-Agent: {agent}").trim_end().to_string()).chain(self.headers.iter().cloned()).collect()
+    }
+
     fn coding(&self) -> Coding {
         match (self.tool, self.compression) {
             (Tool::Curl, Compression::No) => Coding::AsSent,
@@ -637,7 +644,7 @@ impl FetchLine {
     /// other line runs as the command it is.
     pub(crate) fn as_file_op(&self, redirect: Option<&str>) -> Option<FileOp> {
         let [url] = self.urls.as_slice() else { return None };
-        let written = [&self.outputs, &self.headers].into_iter().flatten().chain([url]);
+        let written = [&self.outputs, &self.headers].into_iter().flatten().chain([url]).chain(&self.agent);
         if written.into_iter().any(|w| is_dynamic(w))
             || self.method.is_some()
             || self.user.is_some()
@@ -673,7 +680,7 @@ impl FetchLine {
             url: url.clone(),
             dst: dst.to_string(),
             coding: if ftp { Coding::AsSent } else { self.coding() },
-            headers: if ftp { Vec::new() } else { self.headers.clone() },
+            headers: if ftp { Vec::new() } else { self.all_headers() },
             form: if ftp { Vec::new() } else { form },
             server_time,
             create_dirs,
@@ -701,13 +708,14 @@ impl FetchLine {
             }
         }
         let mut headers: Vec<(String, String)> = Vec::new();
-        if let Some(user) = &self.user {
-            if !user.contains(':') {
-                bail!("`-u {user}` gives no password, and there is no terminal to ask for one");
-            }
+        let user = self.user.as_ref().map(|user| match user.contains(':') {
+            true => user.clone(),
+            false => format!("{user}:{}", password_of(user)),
+        });
+        if let Some(user) = &user {
             headers.push(("Authorization".to_string(), crate::io::net::basic_authorization(user.as_bytes())));
         }
-        for h in &self.headers {
+        for h in &self.all_headers() {
             let (name, value) =
                 header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)"))?;
             headers.push((name.to_string(), value.to_string()));
@@ -738,7 +746,7 @@ impl FetchLine {
             }
         }
         for (i, url) in urls.iter().enumerate() {
-            let login = self.user.as_deref().map_or(Login::Netrc(self.netrc()), Login::Given);
+            let login = user.as_deref().map_or(Login::Netrc(self.netrc()), Login::Given);
             let dated = self.dated_by_server(url);
             // The file a fetch goes on with, by what of the document is in it
             // and in hand.
@@ -842,6 +850,25 @@ impl FetchLine {
         std::fs::rename(&target, numbered(1)).with_context(|| format!("keeping {}", target.display()))?;
         Ok(target)
     }
+}
+
+/// The password of `user`, which a line names with none: what is typed where the build has a
+/// terminal, and else the first line of its standard input, which is mostly nothing.
+fn password_of(user: &str) -> String {
+    use std::io::{BufRead, Write as _};
+    let terminal = std::fs::File::open("/dev/tty").ok();
+    let hidden = terminal.as_ref().and_then(super::terminal::Unechoed::of);
+    eprint!("Enter host password for user '{user}':");
+    let _ = std::io::stderr().flush();
+    let mut line = Vec::new();
+    let _ = match terminal {
+        Some(terminal) => std::io::BufReader::new(terminal).read_until(b'\n', &mut line),
+        None => std::io::stdin().lock().read_until(b'\n', &mut line),
+    };
+    if hidden.is_some() {
+        eprintln!();
+    }
+    String::from_utf8_lossy(line.strip_suffix(b"\n").unwrap_or(&line)).into_owned()
 }
 
 /// The length of `file`, which is nothing where there is none.
@@ -1215,7 +1242,6 @@ mod tests {
         assert_eq!(unread("wget 'ftp://x/pub/*.obo'"), ["ftp://x/pub/*.obo"]);
         assert_eq!(unread("wget ftp://someone@x/pub/x.obo"), ["ftp://someone@x/pub/x.obo"]);
         assert_eq!(unread("curl --data-binary @- http://x/q"), ["--data-binary @-"]);
-        assert_eq!(unread("curl -u me http://x/q"), ["-u me"]);
         assert_eq!(unread("curl -H 'Accept:' http://x/q -o q"), ["-H Accept:"]);
         // A form curl reads in a way of its own, and two bodies for one request.
         assert_eq!(unread("curl -F a http://x/q"), ["-F a"]);

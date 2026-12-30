@@ -2018,6 +2018,63 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fetch says what it comes from where its line does (`curl -A`, `wget -U`), a header of the
+/// line that says so taking its place, and sends the user a line names with no password
+/// (`curl -u me`) with an empty one where nobody is there to be asked for it.
+#[test]
+#[cfg(unix)]
+fn a_fetch_says_what_it_comes_from_and_names_a_user_without_a_password() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::process::CommandExt as _;
+    let dir = workdir("fetch-agent-and-user");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let mut said = Vec::new();
+            for line in BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok) {
+                if line.is_empty() {
+                    break;
+                }
+                let of_interest = ["user-agent:", "authorization:"].iter().any(|name| line.to_ascii_lowercase().starts_with(name));
+                said.extend(of_interest.then(|| line.split_once(':').unwrap().1.trim().to_string()));
+            }
+            let said = said.join(" | ");
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}", said.len());
+        }
+    });
+    let lines = [
+        ("agent", "curl -s -A 'Mozilla 5' ADDRESS -o $@", "Mozilla 5"),
+        ("long", "curl -s --user-agent $(AGENT) ADDRESS -o $@", "of-the-run"),
+        ("wget", "wget -q -U wanted ADDRESS -O $@", "wanted"),
+        ("header", "curl -s -A not-this -H 'User-Agent: this' ADDRESS -o $@", "this"),
+        // `me:` in base 64.
+        ("user", "curl -s -A x -u me ADDRESS -o $@", "x | Basic bWU6"),
+        ("both", "curl -s -A x -u me:pw ADDRESS -o $@", "x | Basic bWU6cHc="),
+    ];
+    let rules: String = lines.iter().map(|(name, line, _)| format!("{name}:\n\t{}\n", line.replace("ADDRESS", &address))).collect();
+    std::fs::write(dir.join("Makefile"), format!("AGENT ?= default\n{rules}")).unwrap();
+    let mut om = std::process::Command::new(BIN);
+    om.args(["make", "AGENT=of-the-run"]).args(lines.iter().map(|(name, ..)| name)).current_dir(&dir);
+    om.env("no_proxy", "127.0.0.1").env("NO_PROXY", "127.0.0.1").stdin(std::process::Stdio::null());
+    // The password is asked for at the terminal of the session, and this one has none.
+    unsafe {
+        om.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let run = om.output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for (name, line, said) in lines {
+        // The two headers in either order.
+        let mut sent: Vec<String> = std::fs::read_to_string(dir.join(name)).unwrap().split(" | ").map(str::to_string).collect();
+        sent.sort_by_key(|header| header.starts_with("Basic"));
+        assert_eq!(sent.join(" | "), said, "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The `diff` of a recipe reads what the ontology it is handed imports where the build's
 /// catalog says, and asks no server for it: the import stands at an address that hangs up
 /// on whoever asks, and nobody does.
@@ -6026,6 +6083,50 @@ moved-later.ofn: in.ttl
         for target in ["moved.ofn", "moved-later.ofn"] {
             let (built, said) = make_from(&dir, makefile, alone, &[target]);
             assert!(!built && said.contains("mv ") && said.contains("tmp.ofn"), "{target}: {said}");
+            assert!(!dir.join(target).exists(), "{target} was made");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A `query --create-tdb true` hands no ontology on, so the command after it on the line
+/// opens one of its own, as the first of a line does, and is refused where it names none.
+/// One that is handed an ontology, or that makes no folder, is followed as any other is.
+/// Each target is made, or fails, as it is and does with make and ROBOT 1.9.11.
+#[test]
+fn a_command_after_a_query_that_makes_a_folder_opens_its_own_input() {
+    let makefile = "\
+other.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db convert -i other.ttl -o $@
+named.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db2 query -i $< --create-tdb true --tdb-directory db3 \\
+\t\tmerge -i other.ttl -i $< annotate --ontology-iri http://x.org/named -o $@
+none.owl: in.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db4 convert -o $@
+off.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb false --query q.rq q.tsv convert -i other.ttl -o $@
+";
+    let ontology = |name: &str| {
+        format!(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://x.org/{name}> a owl:Ontology .\n\
+             <http://x.org/{name}/A> a owl:Class .\n"
+        )
+    };
+    for alone in [false, true] {
+        let dir = workdir(&format!("query-folder-then-{alone}"));
+        std::fs::write(dir.join("in.ttl"), ontology("in")).unwrap();
+        std::fs::write(dir.join("other.ttl"), ontology("other")).unwrap();
+        std::fs::write(dir.join("q.rq"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }").unwrap();
+        let (built, said) = make_from(&dir, makefile, alone, &["other.owl", "named.owl"]);
+        assert!(built, "{said}");
+        let made = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        let has = |file: &str, name: &str| made(file).contains(&format!("rdf:about=\"http://x.org/{name}\""));
+        assert!(has("other.owl", "other/A") && !has("other.owl", "in/A"), "{}", made("other.owl"));
+        assert!(has("named.owl", "other/A") && has("named.owl", "in/A") && has("named.owl", "named"), "{}", made("named.owl"));
+        assert!(["db", "db2", "db3"].iter().all(|folder| dir.join(folder).is_dir()));
+        for (target, message) in [("none.owl", "MISSING INPUT ERROR"), ("off.owl", "CHAINED INPUT ERROR")] {
+            let (built, said) = make_from(&dir, makefile, alone, &[target]);
+            assert!(!built && said.contains(message), "{target}: {said}");
             assert!(!dir.join(target).exists(), "{target} was made");
         }
         let _ = std::fs::remove_dir_all(&dir);
