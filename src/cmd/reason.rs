@@ -1604,6 +1604,24 @@ impl Hierarchy {
         &self.classified.top
     }
 
+    /// The nodes of the hierarchy of `model`, which this was worked out of, as the EL
+    /// reasoner numbers them; `None` of another reasoner. `numbers` is the numbering of the
+    /// reasoners of one run, and `nth` which of them this is.
+    pub(crate) fn nodes(
+        &self,
+        model: &Model,
+        numbers: &mut crate::reason::elk_order::Numbers,
+        nth: u32,
+    ) -> Result<Option<crate::reason::elk_order::Nodes>> {
+        let Some(el) = self.el.as_ref() else { return Ok(None) };
+        let (root, imports) = crate::cmd::closure_documents(model)?;
+        let closure: Vec<&Model> = std::iter::once(&root).chain(imports.iter().map(|(_, import)| import)).collect();
+        let queue = crate::reason::elk_order::class_queue_of_closure(&closure);
+        let (direct, mut equivalent) = (el.direct_subsumptions(), el.equivalent_class_pairs());
+        equivalent.extend(self.top().iter().map(|class| (OWL_THING.to_string(), class.clone())));
+        Ok(Some(crate::reason::elk_order::Nodes::of(&queue, &direct, &equivalent, &self.classified.unsat, numbers, nth)))
+    }
+
     /// The named classes below `class` and not equivalent to it.
     pub(crate) fn strictly_below(&self, class: &str) -> Vec<String> {
         match &self.el {

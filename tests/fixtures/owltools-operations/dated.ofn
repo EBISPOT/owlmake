@@ -1,0 +1,12 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(dc:=<http://purl.org/dc/terms/>)
+Ontology(<http://purl.obolibrary.org/obo/dated.owl>
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+Declaration(AnnotationProperty(dc:date))
+AnnotationAssertion(rdfs:label obo:X_1 "one")
+DisjointUnion(Annotation(dc:date "2020-01-01"^^xsd:date) Annotation(rdfs:comment "3"^^xsd:integer) obo:X_1 obo:X_2 obo:X_3)
+)

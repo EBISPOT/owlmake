@@ -9595,7 +9595,8 @@ fn changes_model(step: &Step) -> bool {
 /// target once; the staging file is how it avoids leaving a half-written target
 /// behind, which the pipeline's closing write already guarantees. So a closing
 /// write to a staging file followed by the move of that file onto the target is
-/// recorded as the write alone: a `convert` keeps its format and loses its
+/// recorded as the write alone: a `convert` keeps its format, which the staging file's
+/// name gives where it states none and the target's name gives another, and loses its
 /// `output`, and a `write` — a write with no format of its own — goes
 /// entirely. Where the steps before them left the target on disk there is no
 /// closing write to stand for them ([`drop_target_write`]), and they stay as they
@@ -9653,7 +9654,12 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
             };
             let target_ext = staged_ext(target);
             match steps.last_mut() {
-                Some(Step::Op(robot::Op::Convert { output, .. })) => *output = None,
+                Some(Step::Op(robot::Op::Convert { output, format, .. })) => {
+                    let staged = output.take().and_then(|path| staged_ext(&path));
+                    if format.is_none() && staged != target_ext {
+                        *format = staged;
+                    }
+                }
                 Some(Step::Op(robot::Op::Write { path })) if staged_ext(path) != target_ext => {
                     let format = staged_ext(path);
                     *steps.last_mut().unwrap() = Step::Op(robot::Op::Convert {

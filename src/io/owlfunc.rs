@@ -705,15 +705,22 @@ pub fn render_owl_axioms(
         ont.insert(AnnotatedComponent { component, ann: ac.ann.clone() });
     }
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
+    let signature = crate::io::entities::signature_of(model.plain_literals_typed, ont.iter());
+    let stated = ont.iter().filter_map(|ac| crate::io::entities::declaration(&ac.component));
+    let leading = crate::io::entities::leading_entities(&signature, stated);
     let spelling = model.owlapi_456.then(|| {
+        // The stand-ins for the literals have none of their datatypes.
+        let build = horned_owl::model::Build::new();
+        for (kind, iri) in &signature {
+            if *kind == crate::io::entities::Kind::Datatype && !crate::io::entities::is_builtin(*kind, iri) {
+                ont.insert(crate::io::entities::declaration_of(&build, *kind, iri));
+            }
+        }
         let (stand_ins, spelling) = crate::io::lexical_literals::stand_in(&ont, &prefixes);
         ont = stand_ins;
         spelling
     });
     horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
-    let stated = ont.iter().filter_map(|ac| crate::io::entities::declaration(&ac.component));
-    let signature = crate::io::entities::signature_of(model.plain_literals_typed, ont.iter());
-    let leading = crate::io::entities::leading_entities(&signature, stated);
     let mut out: Vec<u8> = Vec::new();
     write_document(&mut out, ont, &model.stated_order, &prefixes, labels, None, None, &leading)?;
     let out = String::from_utf8(out)?;
