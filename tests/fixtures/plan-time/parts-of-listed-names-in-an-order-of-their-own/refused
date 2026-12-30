@@ -1,0 +1,2 @@
+what `$(sort $(patsubst tables/hp-%.tsv,%,$(TABLES)))` makes of a listing: the order of what is made of the names depends on the names
+what `$(sort $(patsubst tables/%.tsv,%,$(TABLES)))` makes of a listing: the order of what is made of the names depends on the names

@@ -730,6 +730,15 @@ pub fn stands_for_each(word: &str) -> bool {
     marks(word).iter().any(|m| !m.first)
 }
 
+/// Whether the words `word` stands for are in the order of the names each is made of: the text
+/// behind what the pattern's wildcards stand for is the text the pattern closes with. Behind
+/// another, `a-x` and `a` are made of `a-x.tsv` and `a.tsv`, in the order of those.
+pub fn is_in_the_order_of_its_names(word: &str) -> bool {
+    let marks = marks(word);
+    let behind = literal_ends(word).1;
+    marks.iter().all(|mark| mark.first || (marks.len() == 1 && mark.each.literal_parts().2 == behind))
+}
+
 /// `text` as it reads where every pattern it holds a stand-in of names a
 /// file: each stand-in as the pattern, which is one word that is not empty.
 pub fn where_named(text: &str) -> String {

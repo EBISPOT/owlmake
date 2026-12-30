@@ -6340,6 +6340,9 @@ impl MakeModel {
                 if listing::holds_words(eargs) {
                     self.refuse_of_listing(&call, "a file gives its words in an order of its own");
                 }
+                if words.iter().any(|w| !listing::is_in_the_order_of_its_names(w)) {
+                    self.refuse_of_listing(&call, "the order of what is made of the names depends on the names");
+                }
                 // The names a stand-in will give sort among the other words
                 // where it does only if no other word could fall between them.
                 let head = |w: &str| listing::literal_ends(w).0.to_string();
