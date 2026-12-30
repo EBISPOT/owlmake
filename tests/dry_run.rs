@@ -284,9 +284,9 @@ fn the_merged_import_is_said_as_what_makes_it() {
     );
 }
 
-/// A release is said to the last of it: the artefacts, each once, and their copy to where
-/// they are published. Once the release is made a dry run has nothing to say, and where a
-/// source is newer it says what a build makes again.
+/// A release is said to the last of it: the artefacts, each once. Once it is made a dry run
+/// has nothing to say, and where a source is newer it says what a build makes again. A name
+/// the plan has no target of is refused, as a build refuses it.
 #[test]
 fn a_dry_run_says_what_is_left_to_do() {
     let root = scratch("release");
@@ -313,7 +313,11 @@ fn a_dry_run_says_what_is_left_to_do() {
     );
     let owl = "robot reason --input x-edit.ofn --reasoner ELK --output x.owl\n";
     let obo = "robot convert --input x.owl --format obo --check false --output x.obo\n";
-    assert_eq!(dry_run(&ont, &["all"]), format!("{owl}{obo}cp x.obo x.owl ../..\n"));
+    assert_eq!(dry_run(&ont, &[]), format!("{owl}{obo}"));
+    let refused = om(&ont, &["make", "-n", "all"]);
+    assert!(!refused.status.success());
+    assert!(err(&refused).contains("no rule to make target `all`"), "{}", err(&refused));
+    assert_eq!(out(&refused), "");
     assert_eq!(dry_run(&ont, &["x.obo"]), format!("{owl}{obo}"));
 
     let built = om(&ont, &["make", "x.obo"]);
