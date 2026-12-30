@@ -1,0 +1,601 @@
+@prefix : <http://example.org/t#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/t> .
+
+<http://example.org/t> rdf:type owl:Ontology ;
+                        :s "ontology" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource <http://example.org/t> ;
+                         owl:annotatedProperty :s ;
+                         owl:annotatedTarget "ontology" ;
+                         :s "a"
+                       ] ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource <http://example.org/t> ;
+                         owl:annotatedProperty :s ;
+                         owl:annotatedTarget "ontology" ;
+                         :s "a"
+                       ] ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/t#r
+:r rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/t#s
+:s rdf:type owl:AnnotationProperty .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/t#p
+:p rdf:type owl:ObjectProperty ;
+   rdfs:subPropertyOf :q ;
+   rdf:type owl:FunctionalProperty ;
+   rdfs:domain :A .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid10 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+_:genid10 rdf:type owl:Axiom ;
+           owl:annotatedSource :p ;
+           owl:annotatedProperty rdfs:domain ;
+           owl:annotatedTarget :A ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid10 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid4 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid4 rdf:type owl:Axiom ;
+          owl:annotatedSource :p ;
+          owl:annotatedProperty rdfs:subPropertyOf ;
+          owl:annotatedTarget :q ;
+          :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid4 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid7 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid7 rdf:type owl:Axiom ;
+          owl:annotatedSource :p ;
+          owl:annotatedProperty rdf:type ;
+          owl:annotatedTarget owl:FunctionalProperty ;
+          :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid7 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+
+###  http://example.org/t#q
+:q rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/t#d
+:d rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/t#A
+:A rdf:type owl:Class ;
+   rdfs:subClassOf :B ,
+                   :C ,
+                   _:genid19 ;
+   owl:disjointWith :B ;
+   rdfs:label "first" .
+
+_:genid19 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :B .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid13 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+_:genid13 rdf:type owl:Axiom ;
+           owl:annotatedSource :A ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget :B ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid13 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid16 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid16 rdf:type owl:Axiom ;
+           owl:annotatedSource :A ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget :C ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid16 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid20 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+_:genid20 rdf:type owl:Axiom ;
+           owl:annotatedSource :A ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget _:genid19 ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid20 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid23 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid23 rdf:type owl:Axiom ;
+           owl:annotatedSource :A ;
+           owl:annotatedProperty owl:disjointWith ;
+           owl:annotatedTarget :B ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid23 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid26 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid26 rdf:type owl:Axiom ;
+           owl:annotatedSource :A ;
+           owl:annotatedProperty rdfs:label ;
+           owl:annotatedTarget "first" ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid26 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+
+###  http://example.org/t#B
+:B rdf:type owl:Class ;
+   owl:equivalentClass _:genid29 ;
+   rdfs:label "second" .
+
+_:genid29 rdf:type owl:Restriction ;
+           owl:onProperty :q ;
+           owl:someValuesFrom :C .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid30 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid30 rdf:type owl:Axiom ;
+           owl:annotatedSource :B ;
+           owl:annotatedProperty owl:equivalentClass ;
+           owl:annotatedTarget _:genid29 ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid30 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid33 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+_:genid33 rdf:type owl:Axiom ;
+           owl:annotatedSource :B ;
+           owl:annotatedProperty rdfs:label ;
+           owl:annotatedTarget "second" ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid33 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+
+###  http://example.org/t#C
+:C rdf:type owl:Class ;
+   rdfs:subClassOf :B ,
+                   :D ;
+   rdfs:label "third" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource _:genid36 ;
+                         owl:annotatedProperty :s ;
+                         owl:annotatedTarget "a" ;
+                         :s "n"
+                       ] ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "n" ;
+   :r "4"
+ ] .
+
+_:genid36 rdf:type owl:Axiom ;
+           owl:annotatedSource :C ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget :B ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource _:genid36 ;
+                         owl:annotatedProperty :s ;
+                         owl:annotatedTarget "a" ;
+                         :s "n"
+                       ] ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "n" ;
+   :r "3"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource _:genid40 ;
+                         owl:annotatedProperty :s ;
+                         owl:annotatedTarget "a" ;
+                         :s "n"
+                       ] ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "n" ;
+   :r "3"
+ ] .
+
+_:genid40 rdf:type owl:Axiom ;
+           owl:annotatedSource :C ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget :D ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource [ rdf:type owl:Annotation ;
+                         owl:annotatedSource _:genid40 ;
+                         owl:annotatedProperty :s ;
+                         owl:annotatedTarget "a" ;
+                         :s "n"
+                       ] ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "n" ;
+   :r "4"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid44 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid44 rdf:type owl:Axiom ;
+           owl:annotatedSource :C ;
+           owl:annotatedProperty rdfs:label ;
+           owl:annotatedTarget "third" ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid44 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+
+###  http://example.org/t#D
+:D rdf:type owl:Class .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid47 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+_:genid47 rdf:type owl:Axiom ;
+           owl:annotatedSource :D ;
+           owl:annotatedProperty rdf:type ;
+           owl:annotatedTarget owl:Class ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid47 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+
+###  http://example.org/t#E
+:E rdf:type owl:Class .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid50 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid50 rdf:type owl:Axiom ;
+           owl:annotatedSource :E ;
+           owl:annotatedProperty rdf:type ;
+           owl:annotatedTarget owl:Class ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid50 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/t#i
+:i rdf:type owl:NamedIndividual ,
+            :A ;
+   :p :j ;
+   :d "1" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid53 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid53 rdf:type owl:Axiom ;
+           owl:annotatedSource :i ;
+           owl:annotatedProperty rdf:type ;
+           owl:annotatedTarget :A ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid53 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid56 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid56 rdf:type owl:Axiom ;
+           owl:annotatedSource :i ;
+           owl:annotatedProperty :p ;
+           owl:annotatedTarget :j ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid56 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid59 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+_:genid59 rdf:type owl:Axiom ;
+           owl:annotatedSource :i ;
+           owl:annotatedProperty :d ;
+           owl:annotatedTarget "1" ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid59 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+
+###  http://example.org/t#j
+:j rdf:type owl:NamedIndividual ,
+            :A ;
+   :p :i .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid62 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+_:genid62 rdf:type owl:Axiom ;
+           owl:annotatedSource :j ;
+           owl:annotatedProperty rdf:type ;
+           owl:annotatedTarget :A ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid62 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid65 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+_:genid65 rdf:type owl:Axiom ;
+           owl:annotatedSource :j ;
+           owl:annotatedProperty :p ;
+           owl:annotatedTarget :i ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid65 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:Annotation ;
+  owl:annotatedSource _:genid69 ;
+  owl:annotatedProperty :s ;
+  owl:annotatedTarget "a" ;
+  :r "1"
+] .
+
+_:genid69 rdf:type owl:Axiom ;
+           owl:annotatedSource [ rdf:type owl:Restriction ;
+                                 owl:onProperty :p ;
+                                 owl:someValuesFrom :C ;
+                                 rdfs:subClassOf :B
+                               ] ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget :B ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid69 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "2"
+ ] .
+
+
+[ rdf:type owl:Annotation ;
+  owl:annotatedSource _:genid72 ;
+  owl:annotatedProperty :s ;
+  owl:annotatedTarget "a" ;
+  :r "2"
+] .
+
+_:genid72 rdf:type owl:AllDisjointClasses ;
+           owl:members ( :A
+                         :D
+                         :E
+                       ) ;
+           :s "a" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid72 ;
+   owl:annotatedProperty :s ;
+   owl:annotatedTarget "a" ;
+   :r "1"
+ ] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

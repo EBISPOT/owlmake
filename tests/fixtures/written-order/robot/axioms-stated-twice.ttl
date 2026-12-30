@@ -1,0 +1,372 @@
+@prefix : <http://example.org/t#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/t> .
+
+<http://example.org/t> rdf:type owl:Ontology .
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/t#p
+:p rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/t#q
+:q rdf:type owl:ObjectProperty ;
+   owl:propertyDisjointWith :r .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :q ;
+   owl:annotatedProperty owl:propertyDisjointWith ;
+   owl:annotatedTarget :r ;
+   rdfs:comment "propertyDisjointWith"
+ ] .
+
+
+###  http://example.org/t#r
+:r rdf:type owl:ObjectProperty ;
+   rdfs:domain _:genid2 ;
+   rdfs:range _:genid4 .
+
+_:genid2 rdf:type owl:Restriction ;
+          owl:onProperty :p ;
+          owl:someValuesFrom :A .
+
+_:genid4 rdf:type owl:Restriction ;
+          owl:onProperty :p ;
+          owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :r ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget _:genid2 ;
+   rdfs:comment "a domain"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :r ;
+   owl:annotatedProperty rdfs:range ;
+   owl:annotatedTarget _:genid4 ;
+   rdfs:comment "a range"
+ ] .
+
+
+###  http://example.org/t#s
+:s rdf:type owl:ObjectProperty ;
+   owl:equivalentProperty :t .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :s ;
+   owl:annotatedProperty owl:equivalentProperty ;
+   owl:annotatedTarget :t ;
+   rdfs:comment "equivalentProperty"
+ ] .
+
+
+###  http://example.org/t#t
+:t rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/t#A
+:A rdf:type owl:Class .
+
+
+###  http://example.org/t#B
+:B rdf:type owl:Class .
+
+
+###  http://example.org/t#C10
+:C10 rdf:type owl:Class ;
+     rdfs:subClassOf _:genid7 .
+
+_:genid7 rdf:type owl:Restriction ;
+          owl:onProperty :p ;
+          owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C10 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid7 ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/t#C11
+:C11 rdf:type owl:Class ;
+     rdfs:subClassOf _:genid9 .
+
+_:genid9 rdf:type owl:Restriction ;
+          owl:onProperty :p ;
+          owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C11 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid9 ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/t#C12
+:C12 rdf:type owl:Class ;
+     owl:equivalentClass [ rdf:type owl:Restriction ;
+                           owl:onProperty :p ;
+                           owl:someValuesFrom :A
+                         ] .
+
+
+###  http://example.org/t#C20
+:C20 rdf:type owl:Class ;
+     owl:equivalentClass [ rdf:type owl:Restriction ;
+                           owl:onProperty :p ;
+                           owl:someValuesFrom :A
+                         ] ;
+     rdfs:subClassOf _:genid12 ,
+                     [ rdf:type owl:Restriction ;
+                       owl:onProperty :q ;
+                       owl:someValuesFrom :B
+                     ] ;
+     owl:disjointWith [ rdf:type owl:Restriction ;
+                        owl:onProperty :p ;
+                        owl:someValuesFrom :A
+                      ] .
+
+_:genid12 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C20 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid12 ;
+   rdfs:comment "b"
+ ] .
+
+
+###  http://example.org/t#C30
+:C30 rdf:type owl:Class ;
+     owl:equivalentClass _:genid16 ;
+     rdfs:subClassOf _:genid18 ;
+     owl:disjointWith [ rdf:type owl:Restriction ;
+                        owl:onProperty :p ;
+                        owl:someValuesFrom :A
+                      ] .
+
+_:genid16 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+_:genid18 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C30 ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid16 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C30 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid18 ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/t#C40
+:C40 rdf:type owl:Class ;
+     owl:equivalentClass _:genid21 ;
+     rdfs:subClassOf _:genid21 ;
+     owl:disjointWith _:genid23 .
+
+_:genid21 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+_:genid23 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C40 ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid21 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C40 ;
+   owl:annotatedProperty owl:disjointWith ;
+   owl:annotatedTarget _:genid23 ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/t#C41
+:C41 rdf:type owl:Class ;
+     owl:equivalentClass [ rdf:type owl:Restriction ;
+                           owl:onProperty :p ;
+                           owl:someValuesFrom :A
+                         ] ;
+     rdfs:subClassOf _:genid25 .
+
+_:genid25 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C41 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid25 ;
+   rdfs:comment "b"
+ ] .
+
+
+###  http://example.org/t#C50
+:C50 rdf:type owl:Class ;
+     owl:equivalentClass _:genid27 ;
+     rdfs:subClassOf _:genid29 ;
+     owl:disjointWith [ rdf:type owl:Restriction ;
+                        owl:onProperty :p ;
+                        owl:someValuesFrom :A
+                      ] .
+
+_:genid27 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+_:genid29 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C50 ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid27 ;
+   rdfs:comment "a"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C50 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid29 ;
+   rdfs:comment "b"
+ ] .
+
+
+###  http://example.org/t#C51
+:C51 rdf:type owl:Class ;
+     owl:disjointWith [ rdf:type owl:Restriction ;
+                        owl:onProperty :p ;
+                        owl:someValuesFrom :A
+                      ] .
+
+
+###  http://example.org/t#D
+:D rdf:type owl:Class .
+
+
+###  http://example.org/t#E
+:E rdf:type owl:Class ;
+   owl:equivalentClass :F ;
+   owl:disjointWith :G .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :E ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget :F ;
+   rdfs:comment "equivalentClass"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :E ;
+   owl:annotatedProperty owl:disjointWith ;
+   owl:annotatedTarget :G ;
+   rdfs:comment "disjointWith"
+ ] .
+
+
+###  http://example.org/t#F
+:F rdf:type owl:Class .
+
+
+###  http://example.org/t#G
+:G rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/t#i
+:i rdf:type owl:NamedIndividual ,
+            _:genid35 ;
+   owl:sameAs :j .
+
+_:genid35 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :i ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget _:genid35 ;
+   rdfs:comment "a type"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :i ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget :j ;
+   rdfs:comment "sameAs"
+ ] .
+
+
+###  http://example.org/t#j
+[ rdf:type owl:Axiom ;
+  owl:annotatedSource :i ;
+  owl:annotatedProperty rdf:type ;
+  owl:annotatedTarget _:genid35 ;
+  rdfs:comment "a type"
+] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :i ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget :j ;
+   rdfs:comment "sameAs"
+ ] .
+
+
+###  http://example.org/t#j
+:j rdf:type owl:NamedIndividual .
+
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:Axiom ;
+  owl:annotatedSource [ rdf:type owl:Restriction ;
+                        owl:onProperty :p ;
+                        owl:someValuesFrom :A ;
+                        rdfs:subClassOf :D
+                      ] ;
+  owl:annotatedProperty rdfs:subClassOf ;
+  owl:annotatedTarget :D ;
+  rdfs:comment "general"
+] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

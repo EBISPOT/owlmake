@@ -1904,7 +1904,13 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         read.lent.iter().copied().chain(undeclared).filter(|k| several.lends(*k)).collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
-    let mut sharing = shared_key::sharing(&read.statements);
+    let mut sharing = shared_key::sharing(&read.statements, &read.of_expressions);
+    if !sharing.bare_again.is_empty() {
+        let again = |(s, p, o): (_, _, rdfxml::Object)| o.node().is_some_and(|o| sharing.bare_again.contains(&(s, p, o)));
+        let places: Vec<usize> =
+            read.statements.stated().enumerate().filter(|(_, statement)| again(*statement)).map(|(at, _)| at).collect();
+        read.leave_out(&places);
+    }
     read.statements.lend(&lent);
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();

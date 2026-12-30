@@ -1,0 +1,102 @@
+Prefix(:=<http://example.org/t#>)
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/t>
+
+Declaration(Annotation(Annotation(ex:r "nested") ex:s ex:B) Annotation(ex:s "of its Class") Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Annotation(Annotation(ex:r "nested") ex:s ex:B) Annotation(ex:s "of its ObjectProperty") ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:u))
+Declaration(ObjectProperty(ex:v))
+Declaration(Annotation(ex:s "beside a bare one") ObjectProperty(ex:v))
+Declaration(Annotation(Annotation(ex:r "nested") ex:s ex:B) Annotation(ex:s "of its DataProperty") DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(Annotation(Annotation(ex:r "nested") ex:s ex:B) Annotation(ex:s "of its Individual") NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(Annotation(ex:s "of the default prefix") NamedIndividual(ex:k))
+Declaration(Annotation(ex:s ex:i) NamedIndividual(ex:l))
+Declaration(Annotation(Annotation(ex:r "nested") ex:s ex:B) Annotation(ex:s "of its AnnotationProperty") AnnotationProperty(ex:a))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:s))
+Declaration(AnnotationProperty(rdfs:label))
+Declaration(Annotation(Annotation(ex:r "nested") ex:s ex:B) Annotation(ex:s "of its Datatype") Datatype(ex:t))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: ex:a (ex:a)
+
+SubAnnotationPropertyOf(ex:a ex:s)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+SubObjectPropertyOf(ex:p ex:u)
+ObjectPropertyDomain(ex:p ex:B)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyDomain(ex:d ex:B)
+
+# Data Property: ex:e (ex:e)
+
+DataPropertyRange(ex:e ex:t)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: ex:t (ex:t)
+
+DatatypeDefinition(ex:t DatatypeRestriction(xsd:integer xsd:minInclusive "1"^^xsd:integer))
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(ex:A ex:B)
+
+# Class: ex:C (ex:C)
+
+AnnotationAssertion(ex:a ex:C "z")
+SubClassOf(ex:C ex:A)
+SubClassOf(ex:C ObjectSomeValuesFrom(ex:p ex:B))
+SubClassOf(ex:C DataSomeValuesFrom(ex:d xsd:string))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (i)
+
+AnnotationAssertion(rdfs:label ex:i "i")
+ClassAssertion(ex:B ex:i)
+
+# Individual: ex:j (ex:j)
+
+ObjectPropertyAssertion(ex:u ex:j ex:i)
+
+
+ClassAssertion(ex:B _:genid2147483648)
+)
