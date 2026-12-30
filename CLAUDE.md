@@ -308,12 +308,12 @@ its environment than in a recipe's (`environment`). In any other build (GNU Make
 environment the run was started with: nothing the command line assigns and nothing exported is
 in it.
 
-A value made of the target being built (`export AT = $@`), and one a line gives a
-single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
-its recipe (`op: export`). The make of ODK 1.7 takes a target's lines about its exports
-another way, and a build that follows it does: what one line says of the environment
-stands until another says otherwise (`x.txt: export V = 1`, then `x.txt: V = 2`), and one
-may say `unexport`. A variable the configuration marks `unexport` is stated
+A value made of the target being built (`export AT = $@`), which may be a default too
+(`export AT ?= $@`), and one a line gives a single target (`x.txt: NAME = own`), is stated
+by that target, as a step that leads its recipe (`op: export`). The make of ODK 1.7 takes a
+target's lines about its exports another way, and a build that follows it does: what one line
+says of the environment stands until another says otherwise (`x.txt: export V = 1`, then
+`x.txt: V = 2`), and one may say `unexport`. A variable the configuration marks `unexport` is stated
 as `false`: no step's process has it, whatever a run gives it. One that it assigns
 and does not export has its value in a step's environment only where the run's
 environment has the variable, as make has it; the plan states that (`replaces`) for
