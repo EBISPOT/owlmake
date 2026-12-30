@@ -6406,6 +6406,11 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "x.txt: V = one\nx.txt: mid.txt Makefile\n\tcp $< $@\nmid.txt: need.txt\n\tcp $< $@\nneed.txt:\n\techo $(V) > $@\n",
             "the line `x.txt: … V = …` gives `V` to all it needs as well, and the recipe of `need.txt` reads it",
         ),
+        // Both values are made of the target, and differ in what they make of it.
+        (
+            "V = $@\nx.txt: V = $(basename $@)\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo $(V) > $@\n",
+            "the line `x.txt: … V = …` gives `V` to all it needs as well, and the recipe of `need.txt` reads it",
+        ),
         // The first is run by the recipe of the pattern rule, which names what that rule needs.
         (
             "x.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcat $^ > $@\nneed.txt:\n\techo need > $@\n",
