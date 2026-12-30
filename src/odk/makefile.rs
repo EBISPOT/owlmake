@@ -989,6 +989,9 @@ pub struct MakeModel {
     /// them on: one that ends a value standing [`as_words`](Self::as_words) there is none of
     /// what the function makes.
     in_a_list: std::cell::Cell<bool>,
+    /// Whether what is read is what a rule needs, whose files a run may name
+    /// ([`MakeModel::expand_needs_for`]).
+    in_needs: std::cell::Cell<bool>,
     /// Whether the build makes something with an engine of owlmake's own
     /// ([`Under::engines`]).
     engines: bool,
@@ -5236,7 +5239,12 @@ impl MakeModel {
         self.tests.borrow_mut().entry(name.to_string()).or_default();
         match self.assumed.get(name) {
             Some(Case::Is(_) | Case::Other | Case::Replaced(_)) => hold(HeldKind::Param, name, ""),
-            Some(Case::Unnamed) | None => value,
+            Some(Case::Unnamed) | None => {
+                if self.in_needs.get() {
+                    self.name_a_file_by(name);
+                }
+                value
+            }
         }
     }
 

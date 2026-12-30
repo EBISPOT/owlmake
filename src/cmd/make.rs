@@ -938,7 +938,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let defaulted = selection.is_empty();
     if defaulted {
         selection = full_plan.default_targets.clone();
-        if selection.is_empty() {
+        // A plan is said whole, whatever a bare build of it makes.
+        if selection.is_empty() && !args.plan_only {
             bail!(
                 "this plan names no default targets and none were given\navailable targets: {}",
                 known_targets(&repo, &full_plan)?

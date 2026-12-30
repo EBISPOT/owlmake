@@ -12246,3 +12246,25 @@ fn a_recipe_that_asks_a_switch_leaves_the_mirror_and_the_module_alone() {
     }
     let _ = std::fs::remove_dir_all(&planned);
 }
+
+/// A build of pattern targets alone makes nothing by itself, and its plan is written and said
+/// like any other. A run that names no target has none to make.
+#[test]
+fn a_plan_of_pattern_targets_alone_is_written() {
+    let root = scratch("pattern_targets_alone");
+    write(&root.join("a.y"), "a\n");
+    write(&root.join("Makefile"), "%.x: %.y\n\tcat $< > $@\n");
+    let written = bin().current_dir(&root).args(["make", "--regenerate", "--plan-only"]).output().unwrap();
+    let said = String::from_utf8_lossy(&written.stderr).into_owned();
+    assert_eq!(written.status.code(), Some(0), "{said}");
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let run = |args: &[&str]| bin().current_dir(&root).arg("make").args(args).output().unwrap();
+    assert_eq!(run(&["--plan-only"]).status.code(), Some(0));
+    let named = run(&["a.x"]);
+    assert_eq!(named.status.code(), Some(0), "{}", String::from_utf8_lossy(&named.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("a.x")).unwrap(), "a\n");
+    let none = run(&[]);
+    assert_eq!(none.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("names no default targets"));
+    let _ = std::fs::remove_dir_all(&root);
+}

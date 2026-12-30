@@ -68,6 +68,14 @@ impl MakeModel {
         })
     }
 
+    /// Note that a run that names the parameter `name` names a file a rule needs by it, where
+    /// what the configuration makes its default of stands there in a run that does not.
+    pub(super) fn name_a_file_by(&self, name: &str) {
+        if self.may_name_a_file(name) {
+            self.named_in_needs.borrow_mut().insert(name.to_string());
+        }
+    }
+
     /// Whether a run that names the parameter `name` may name a file by it: the configuration
     /// gives it a default, or no value, and reads it as that and as nothing else.
     fn may_name_a_file(&self, name: &str) -> bool {
@@ -246,7 +254,9 @@ impl MakeModel {
     /// file of a folder of the run stays held, for [`MakeModel::path_stated`], and where `of_a_run`
     /// so does one that a run names in any other way ([`MakeModel::named_by_a_run`]).
     pub(in crate::odk) fn expand_needs_for(&self, s: &str, of_a_run: bool, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
+        let before = self.in_needs.replace(of_a_run);
         let expanded = self.read_as(true, || self.expand_inner(s, &Autos::default(), 0));
+        self.in_needs.set(before);
         if !holds_command(&expanded) {
             return expanded;
         }

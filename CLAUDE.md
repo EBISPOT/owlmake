@@ -148,7 +148,8 @@ makes the same of the name for every value is stated by what it makes: `$(notdir
 `a.txt`. One that does not (`$(notdir $(X).tsv)`) holds the variable to its default. Each such
 name is one word, so a value that is none (`DIR='a b'`) is refused by name for the targets that
 need the file, and is nothing to the others. A variable the configuration goes on to assign
-below the rule is held to its default.
+below the rule is held to its default. The default may be made of another variable
+(`DIR ?= $(BASE)`), which a run may name as well.
 
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
