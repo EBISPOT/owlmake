@@ -1,5 +1,178 @@
 # EFO measured against make
 
+EBISPOT/efo built by `make` in ODK and by `om make` from `owlmake.yaml` alone,
+with every output file compared byte for byte. The first part is the measurement
+of 30 December 2026. It was stopped before it was complete, and "Not measured"
+says what is missing. The second part is the full measurement of 25 December.
+
+# 30 December 2026
+
+## Result
+
+**As far as it was measured, EFO builds from the plan file alone.** Every `make`
+line of EFO's three GitHub workflows runs to its end with `om make`, with the
+Makefile and every other build file out of the tree. So does the release path,
+`make release` and `make all_diffs`. The files are the same as make's, but for:
+
+- three files that ROBOT or a clock writes differently on every run
+  (`build/label-synonym-data.tsv`, `build/bubastis_diff.txt`, `efo.obo`);
+- `efo-edit.owl` as `remove-defs-no-genus` rewrites it, where 11 unnamed nodes
+  carry each other's numbers. Whether ROBOT repeats its own numbers there was not
+  tested, so this one has no verdict.
+
+A person who switched would notice that the QC job takes under 4 minutes where
+make takes over 10. No new owlmake defect was found, and no issue was drafted.
+58 of the 109 targets were not compared, `hermit_check` among them.
+
+## What was measured
+
+| | |
+|---|---|
+| owlmake | dev `5caa938aa19a6d9a19781f1b2d88fe26256ce765` (om 0.5.0, `cargo build --profile fast`, sha256 `12ca25fada909b86…`) |
+| EFO | `00dd3dc2d2e73fccb205f42ed70319fb950cd2ca`, the head of master, and the commit measured on 25 December |
+| ODK | the same images as on 25 December: `obolibrary/odkfull:v1.5.1` (`sha256:1c5394d0b19d…`), and `v1.6` (`sha256:b8fc72dcd7e0…`) for `allocate-definitive-ids.yml` |
+| MONDO | the 2026-12-01 release, which is still the latest |
+
+The binary was built from a clean checkout of that commit. It was also seen to do
+what the last two commits on dev added: `om kgx transform -i … -f …` (#1232), and
+refusing `om make all` in a build without that target (#1231).
+
+The method is that of 25 December, below, with these differences:
+
+- More was taken out of the om tree: `Makefile`, `neoplasm.Makefile`,
+  `get_mirrors.sh`, `odk.sh`, `bubastis.sh`, `oboconverter.sh`,
+  `ontology-config.json`, `Dockerfile`, `deployment.yml`, `.travis.yml`,
+  `.gitlab-ci.yml` and `.github`: 24 files. A comparison shows them as deleted on
+  the om side.
+- The lines outside the workflows ran with `ROBOT_JAVA_ARGS=-Xmx7G`, one make
+  build beside one om build. The workflow lines ran one at a time.
+- The Java on the om side is the one of the v1.5.1 image, 11.0.22. It ran once in
+  all, for EFO's bubastis jar. No step reached a ROBOT.
+- `scripts/compare_trees.py` compared the trees.
+
+## The targets
+
+`om make --list-targets` prints 129 names, 109 of them concrete, and the same with
+and without the Makefile. `make -n NAME` and `om make -n NAME` agree on all 109:
+90 can be built in a clean checkout, and 19 are refused by both for the same
+reason, a mirror that no rule makes. The 40 names of 25 December that make does not
+know or cannot make from a pattern are gone from the list.
+
+Of the 109:
+
+| | |
+|---|---:|
+| run on both sides, and their files compared | 32 |
+| refused by both, as `make -n` and `om make -n` say | 19 |
+| not compared | 58 |
+
+## The counts
+
+*Carried* counts the committed files that neither side wrote and both still hold.
+That is no agreement.
+
+| lines | written by both | identical | different | carried |
+|---|---:|---:|---:|---:|
+| A: `qc.yml` | 16 | 15 | 1 | 251 |
+| B: `release-notes-check.yml` | 21 | 19 | 2 | 251 |
+| C: `allocate-definitive-ids.yml` | 5 | 5 | 0 | 259 |
+| **the workflow lines** | **42** | **39** | **3** | |
+| D1: `release`, `qc/current_efo.owl_entities.txt`, `qc/uberon_current_terms.txt`, `all_diffs` | 18 | 16 | 2 | 257 |
+| `imports/mondo_import.owl`, then `normalize_src` | 5 | 5 | 0 | 259 |
+| `imports/mondo_import.owl`, then `remove-fbbt-self-xref` | 4 | 4 | 0 | 260 |
+| `imports/mondo_import.owl`, then `remove-defs-no-genus` | 5 | 4 | 1 | 259 |
+
+- The only file om alone wrote is the plan, `owlmake.yaml`. No working folder is
+  left in the tree.
+- `sparql_test` passes its 11 checks on both sides, and the drift check of
+  `release-notes-check.yml` passes on both trees.
+- `normalize_src`, `remove-fbbt-self-xref` and `remove-defs-no-genus` in a clean
+  checkout fail on both sides: `efo-edit.owl` imports `imports/mondo_import.owl`,
+  which is not there. Neither side writes a file.
+- After the MONDO import, `remove-fbbt-self-xref` fails on both sides, since EFO
+  has no `../sparql/remove-fbbt-xrefs.ru`.
+- A name of the list that is a file in neither tree of a job is a target that names
+  an action, or one that no line of that job asks for.
+
+## The files that differ
+
+- **`build/label-synonym-data.tsv`** (A and B, 38,791,417 bytes on both sides). The
+  query has no `ORDER BY`. All four files hold the same 273,939 lines. ROBOT's two
+  files, of A and of B, are in different orders. owlmake's two are identical.
+- **`build/bubastis_diff.txt`** (B, 66,865 bytes on both sides). Line 2 alone, the
+  time EFO's jar ran.
+- **`efo.obo`** and its copy `build/efo.obo` (D1, 93,169,905 bytes from make and
+  93,124,069 from om). 6,572 of 1,527,645 lines differ. 6,548 differ only in the
+  comment after `!`, nearly all in which of the two labels of `RO:0002314` it
+  gives. The other 24 are `synonym:` lines in another order. Without the comments
+  the two files hold the same lines. On 25 December four runs of ROBOT over one
+  file differed among themselves in the same two ways; that was not repeated.
+- **`efo-edit.owl` after `remove-defs-no-genus`** (40,607,464 bytes on both sides).
+  22 lines differ, and only in the number of an unnamed node (`_:genid…`): 11 of
+  the 14 nodes are numbered in another order. Each node has the same statements on
+  both sides. On 25 December these lines agreed. ROBOT was run once, so it is not
+  known which side changed. #561 is the open issue on such numbers.
+
+EFO's plan states `emulate_robot_version: 1.9.7` and no ODK release. No difference
+above is one where ROBOT loses something.
+
+## Then and now
+
+| | 25 December | 30 December |
+|---|---|---|
+| dev | `3de70e6b` | `5caa938a` |
+| workflow lines: written by both / identical | 42 / 39 | 42 / 39 |
+| release path (D1): written by both / identical | 18 / 16 | 18 / 16 |
+| concrete names listed that make cannot build | 59 of 149 | 19 of 109, all refused by `om make -n` too |
+| `owlmake.yaml` | 60,476 bytes | 42,671 bytes |
+| `[Instance]` stanzas in `efo.obo` that ROBOT does not write | 19 | 0 |
+| banner comments in `efo-edit.owl` that name an entity by another label | 69 | 0 |
+| a target that loads `efo-edit.owl` without the MONDO import | om built the import, make failed | both fail |
+| `make all` in a clean checkout | om downloaded mirrors, make stopped | both stop, by `make -n` and `om make -n` |
+| working folders left in the tree | `.owlmake-odk-tmp/`, `.omcache/` | none |
+
+Time and peak memory:
+
+| line | make | om | om on 25 December |
+|---|---|---|---|
+| A1 / A2 | 0:02 / 10:23, 6.8 GB | 0:06 / 3:52, 3.6 GB | 0:05 / 7:26, 4.7 GB |
+| B1…B5 | 0:02, 2:10, 2:14, 4:17, 6:03 (peak 7.2 GB) | 0:03, 0:35, 0:52, 1:51, 2:29 (peak 6.8 GB, in the line that runs bubastis's Java) | 0:06, 0:46, 1:34, 2:41, 4:04 (peak 7.4 GB) |
+| C1 / C2 | 2:37 / 1:01 | 0:33 / 0:43 | 0:48 / 2:12 |
+
+## Not measured
+
+The measurement was stopped early. These were planned and have no result:
+
+- **`hermit_check`.** On 25 December it failed under owlmake and passed under make
+  (#284). Not run today.
+- **Components, reports and diffs**: `all_components`, `all_gwas`, `trait_reports`,
+  `build/efo-edit-functional.owl`, the `components/efo_*` files, the import term
+  lists, `qc/diff_efo-uberon.txt`, `edit_diff`. The om side ran and ended as make
+  did on 25 December. The make side was cut off, so nothing was compared.
+- **`feature_diff` and `feature_diff_md`** with a `tmp` folder there. The om side
+  ran to its end; make was not run.
+- **`make all` and bare `make`.** om was run and stops for want of
+  `mirror/hancestro.owl`. On the make side only `make -n all` was run.
+- **Another flag combination** than the one that planned it
+  (`RELEASE_REASONER=…`, another `PREVIOUS_VERSION`, no `RELEASE_DATE`). Not run on
+  either side. Job B gives `PREVIOUS_VERSION` and `RELEASE_DATE` to a plan that was
+  written without them, which is the only evidence here.
+- **A changed input file.** With `version.txt`, `efo-edit.owl`, a template and a
+  term list changed after the plan was written, `gh_actions` and `release` ran to
+  their end from the plan. Make was not run on the same change, so whether the
+  bytes are right is not known. The same holds for `allocate-definitive-ids` with
+  three temporary IDs to allocate.
+- **A changed MONDO mirror.** The om run stopped because a clean checkout has no
+  `build` folder for the table. Make was not run, so this shows nothing.
+- **The import modules from fresh mirrors**, and the full release with all of them.
+- **ROBOT against itself** for `efo.obo` and for the unnamed nodes of
+  `efo-edit.owl`.
+
+# 25 December 2026
+
+What this part calls a difference for the owner, or not fixed, is as it was on that
+day. #193, #283, #285, #287, #288 and #289 have been closed since.
+
 Part 1 of #172: EBISPOT/efo built by `make` in ODK and by `om make` from
 `owlmake.yaml` alone, with every output file compared byte for byte.
 
