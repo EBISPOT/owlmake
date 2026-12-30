@@ -6,7 +6,7 @@
     beside_make.py show SET CASE [RUN] --om BINARY [--plan]
     beside_make.py list RESULTS.json [WHAT] [N]
 
-SET is a set of `sets.py` (`sets.py --list` names them). A set is a list of cases; a case is a
+SET is a set of `needs_and_ways.py` (`needs_and_ways.py --list` names them). A set is a list of cases; a case is a
 Makefile, the trees it is built in, and the command lines it is given. Each run of a case is
 built three times: by GNU Make, by owlmake with the Makefile there and no plan file, and by
 owlmake from the plan file alone, written beforehand under no value of the run's.
@@ -32,7 +32,7 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True
-import sets
+import needs_and_ways as sets
 
 LEFT_OUT = {"Makefile", "owlmake.yaml"}
 

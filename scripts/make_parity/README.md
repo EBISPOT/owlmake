@@ -47,6 +47,22 @@ On 0fcb9748, but where a commit is named.
 Small differences move between two runs of one binary where recipes run side by side and write one log (`two`, `say`):
 run the case again on both binaries before calling it lost.
 
+## The sets of `needs_and_ways.py`
+
+`beside_make.py` builds these the same three ways, and keeps what make did for the next binary. It tells a build that
+exits with 0 where make fails (`silent`) from one that stops where make does not (`stops`), and a value that is refused
+by name (`refused`) from both.
+
+```sh
+cd <repo>/scripts/make_parity
+python3 needs_and_ways.py --list                                                  # the sets, and how many builds each is
+python3 beside_make.py run needs --om <repo>/target/fast/om --into needs.new.json
+python3 beside_make.py count needs.new.json needs.old.json                        # beside another binary's results
+python3 beside_make.py show needs CASE --om <repo>/target/fast/om --plan          # one case, with the plan
+```
+
+The sets whose name ends in `-1.7` are held to GNU Make 4.4.1, which `--make-4.4.1` names.
+
 ## A mirror's rule and `MIR`
 
 A run with `MIR=false` has one of two mirrors, and the plan says which:
