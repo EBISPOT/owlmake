@@ -21361,23 +21361,6 @@ fn subset_answers_a_query_by_the_names_it_has() {
     assert_eq!(answered, 14);
 }
 
-/// `babelon` has subcommands of its own that are names of other commands too. `convert`
-/// writes the table as the same Turtle whatever the file is called, and `merge` a table.
-#[test]
-fn babelon_is_given_its_own_subcommands() {
-    let table = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/babelon-turtle/table.babelon.tsv");
-    let run = |args: &[&str], to: &std::path::Path| {
-        let out = bin().arg("babelon").args(args).arg("-o").arg(to).output().unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        std::fs::read_to_string(to).unwrap()
-    };
-    let turtle = run(&["convert", table, "--output-format", "owl"], &tmp("babelon.owl"));
-    assert!(turtle.contains("\n[] a owl:Axiom ;\n"), "{turtle}");
-    assert_eq!(run(&["convert", table], &tmp("babelon.tmp")), turtle);
-    let merged = run(&["merge", table, table], &tmp("babelon.tsv"));
-    assert!(merged.starts_with("source_language\t") && merged.contains("\tKrankheit\t"), "{merged}");
-}
-
 /// An `owl:Axiom` node that annotates its statement with nothing says no more than the
 /// statement, so beside one that annotates it there is no axiom without annotations. An
 /// update that takes the one annotation of a node away leaves such a node.

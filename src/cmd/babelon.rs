@@ -18,20 +18,27 @@
 //!
 //! `subject_id`/`predicate_id`/`translation_value` map to
 //! `owl:annotatedSource`/`owl:annotatedProperty`/`owl:annotatedTarget`; every
-//! other column becomes a `babelon:` annotation. CURIEs are expanded with the
-//! standard OBO prefix map (unknown prefixes → `obo/<PREFIX>_<local>`).
+//! other column of babelon's becomes a `babelon:` annotation. A CURIE is expanded by the
+//! prefix map of the mapping sets, and one whose prefix that has not is a term of the
+//! OBO Foundry's (`obo/<PREFIX>_<local>`).
+//!
+//! `convert` writes the ontology in Turtle ([`turtle`]), or the table as the Babelon
+//! profile in JSON ([`babelon_json`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue, AnnotatedComponent, Build,
     Component, Literal, MutableOntology,
 };
 
+use crate::cmd::babelon_tsv::{format_float, quote_field, Table, TRANSLATION_FIELDS};
+use crate::io::graph_ttl::{Blanks, Graph, Names, Node, RDF_TYPE};
 use crate::model::Model;
+use crate::sssom::converter::Converter;
 
 const BABELON_NS: &str = "https://w3id.org/babelon/";
 const IAO_DEFINITION: &str = "http://purl.obolibrary.org/obo/IAO_0000115";
@@ -99,7 +106,8 @@ pub struct Args {
     /// Output file.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Output format (accepted for babelon-CLI compatibility; only `owl` is emitted).
+    /// `convert`: `json`, the Babelon profile, or `owl`, an ontology in Turtle. With neither
+    /// the ontology is in the format the name of the output says.
     #[arg(short = 't', long = "output-format")]
     pub output_format: Option<String>,
 
@@ -246,166 +254,31 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .as_deref()
         .or_else(|| args.inputs.first().map(|p| p.as_path()))
         .context("babelon: missing input TSV")?;
-    // `--output-format json` selects the other conversion: the table as the Babelon
-    // JSON profile, not an ontology. So `mp-all.babelon.json` carries the profile
-    // and not the OBO Graphs document a `.json` output name would otherwise imply.
-    if args.output_format.as_deref() == Some("json") {
-        let table = crate::cmd::babelon_tsv::Table::read(input)?;
-        let json = babelon_json(&table);
-        match args.output.as_deref() {
-            Some(o) => std::fs::write(o, json)
-                .with_context(|| format!("writing {}", o.display()))?,
-            None => print!("{json}"),
+    if let Some(other) = args.output_format.as_deref().filter(|format| !matches!(*format, "json" | "owl")) {
+        bail!("babelon convert: `{other}` is none of the formats it writes (json, owl)");
+    }
+    let table = read_profile(input, args.drop_unknown_columns.unwrap_or(true))?;
+    // `--output-format` is what `babelon` writes: the Babelon profile in JSON, or the
+    // ontology in Turtle, whatever the output is called. With none the ontology is written as
+    // the name of the output says.
+    let text = match args.output_format.as_deref() {
+        Some("json") => babelon_json(&table),
+        Some(_) => turtle(&table)?,
+        None => {
+            let mut model = model(&table)?;
+            crate::cmd::maybe_save(&mut model, args.output.as_deref(), Some("owl"))?;
+            return Ok(Some(model));
         }
+    };
+    match args.output.as_deref() {
+        Some(o) => std::fs::write(o, text).with_context(|| format!("writing {}", o.display()))?,
+        None => print!("{text}"),
+    }
+    if args.output_format.as_deref() == Some("json") {
         return Ok(None);
     }
-    let model = convert_file(input)?;
-    match args.output.as_deref() {
-        Some(o) if crate::io::is_discard_path(o) => {}
-        Some(o) => write_turtle(input, o)?,
-        None => {}
-    }
+    let model = model(&table)?;
     Ok(Some(model))
-}
-
-/// Write the babelon TSV file at `path` to `to` as OWL in Turtle ([`turtle`]).
-pub fn write_turtle(path: &Path, to: &Path) -> Result<()> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading babelon TSV {}", path.display()))?;
-    std::fs::write(to, turtle(&text)).with_context(|| format!("writing {}", to.display()))
-}
-
-/// The babelon TSV `text` as OWL in Turtle: the annotation properties, what each term is
-/// given, and one `owl:Axiom` for each row with what the table says of the translation, in
-/// the order of the table. A row with no translation gives its term nothing, and its
-/// `owl:Axiom` has no target.
-///
-/// The subjects come in the order of how many rows name them, and then of their IRIs. What
-/// is said of one comes with its type first, then its label, and then by IRI.
-pub fn turtle(text: &str) -> String {
-    let mut lines = text.lines();
-    let header: Vec<&str> = lines.next().map(|h| h.split('\t').map(str::trim).collect()).unwrap_or_default();
-    let mut names = Prefixes::default();
-    let mut axioms = String::new();
-    let mut said: BTreeMap<String, BTreeMap<String, BTreeSet<(String, Option<String>)>>> = BTreeMap::new();
-    let mut rows_of: BTreeMap<String, usize> = BTreeMap::new();
-    let mut properties: BTreeSet<String> = BTreeSet::new();
-    let class = names.name("http://www.w3.org/2002/07/owl#Axiom");
-    let [of, about, is] = ["annotatedProperty", "annotatedSource", "annotatedTarget"]
-        .map(|local| names.name(&format!("http://www.w3.org/2002/07/owl#{local}")));
-    for line in lines.filter(|line| !line.trim().is_empty()) {
-        let cells: Vec<&str> = line.split('\t').collect();
-        let cell = |name: &str| {
-            let at = header.iter().position(|h| *h == name)?;
-            cells.get(at).copied().filter(|cell| !cell.is_empty())
-        };
-        let (Some(subject), Some(predicate)) = (cell(SUBJECT_COL), cell(PREDICATE_COL)) else { continue };
-        names.of_the_curie(subject);
-        names.of_the_curie(predicate);
-        let (subject, predicate) = (expand_curie(subject), expand_curie(predicate));
-        *rows_of.entry(subject.clone()).or_default() += 1;
-        *rows_of.entry(predicate.clone()).or_default() += 1;
-        if predicate == IAO_DEFINITION || predicate == HAS_EXACT_SYNONYM {
-            properties.insert(predicate.clone());
-        }
-        let mut statements = vec![format!("{of} {}", names.name(&predicate)), format!("{about} {}", names.name(&subject))];
-        if let Some(value) = cell(VALUE_COL) {
-            let value = (value.to_string(), cell(LANG_COL).map(str::to_string));
-            statements.push(format!("{is} {}", literal(&value)));
-            said.entry(subject).or_default().entry(predicate).or_default().insert(value);
-        }
-        let mut columns: Vec<(&str, &str)> = header.iter().copied().zip(cells.iter().copied()).collect();
-        columns.retain(|(name, cell)| !cell.is_empty() && !matches!(*name, SUBJECT_COL | PREDICATE_COL | VALUE_COL));
-        columns.sort();
-        for (name, cell) in columns {
-            let property = format!("{BABELON_NS}{name}");
-            let value = match cell.trim().parse::<f64>() {
-                Ok(number) if name == CONFIDENCE_COL && number.is_finite() => {
-                    names.name(XSD_DOUBLE);
-                    in_turtle(number)
-                }
-                _ => literal(&(cell.to_string(), None)),
-            };
-            statements.push(format!("{} {value}", names.name(&property)));
-            properties.insert(property);
-        }
-        axioms.push_str(&format!("\n[] a {class} ;\n    {} .\n", statements.join(" ;\n    ")));
-    }
-    let ontology = names.name("http://www.w3.org/2002/07/owl#Ontology");
-    let declared = names.name("http://www.w3.org/2002/07/owl#AnnotationProperty");
-    let mut subjects: Vec<&String> = properties.iter().chain(said.keys().filter(|term| !properties.contains(*term))).collect();
-    subjects.sort_by_key(|subject| (rows_of.get(*subject).copied().unwrap_or_default(), *subject));
-    let mut blocks = String::new();
-    for subject in subjects {
-        let mut statements: Vec<String> = Vec::new();
-        if properties.contains(subject) {
-            statements.push(format!("a {declared}"));
-        }
-        let none = BTreeMap::new();
-        let of_term = said.get(subject).unwrap_or(&none);
-        let label = expand_curie("rdfs:label");
-        let labels = of_term.get_key_value(&label);
-        for (predicate, values) in labels.into_iter().chain(of_term.iter().filter(|(predicate, _)| **predicate != label)) {
-            let values: Vec<String> = values.iter().map(literal).collect();
-            statements.push(format!("{} {}", names.name(predicate), values.join(",\n        ")));
-        }
-        blocks.push_str(&format!("\n{} {} .\n", names.name(subject), statements.join(" ;\n    ")));
-    }
-    let prefixes: String = names.used.iter().map(|(prefix, of)| format!("@prefix {prefix}: <{of}> .\n")).collect();
-    format!("{prefixes}{blocks}\n[] a {ontology} .\n{axioms}\n\n")
-}
-
-/// The prefixes a Turtle document declares: those of the names it has.
-#[derive(Default)]
-struct Prefixes {
-    known: BTreeMap<String, String>,
-    used: BTreeMap<String, String>,
-}
-
-impl Prefixes {
-    /// Know the prefix that `curie`, a name of the table, is written with.
-    fn of_the_curie(&mut self, curie: &str) {
-        let binding = curie_binding(curie).or_else(|| {
-            let (prefix, _) = curie.split_once(':').filter(|(_, local)| !local.starts_with("//"))?;
-            Some((prefix.to_string(), expand_curie(&format!("{prefix}:"))))
-        });
-        self.known.extend(binding);
-    }
-
-    /// `iri` as the document names it.
-    fn name(&mut self, iri: &str) -> String {
-        const ALWAYS: [(&str, &str); 4] = [
-            ("babelon", BABELON_NS),
-            ("owl", "http://www.w3.org/2002/07/owl#"),
-            ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-            ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-        ];
-        let known = self.known.iter().map(|(prefix, of)| (&**prefix, &**of)).chain(ALWAYS);
-        let longest = known.filter(|(_, of)| iri.starts_with(of)).max_by_key(|(_, of)| of.len());
-        let is_a_local_name = |local: &str| !local.is_empty() && local.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'));
-        match longest.filter(|(_, of)| is_a_local_name(&iri[of.len()..])) {
-            Some((prefix, of)) => {
-                let name = format!("{prefix}:{}", &iri[of.len()..]);
-                let (prefix, of) = (prefix.to_string(), of.to_string());
-                self.used.insert(prefix, of);
-                name
-            }
-            None => format!("<{iri}>"),
-        }
-    }
-}
-
-/// A text, in the language it is in if it says one, as Turtle writes it.
-fn literal((text, language): &(String, Option<String>)) -> String {
-    let text = text.replace('\\', "\\\\").replace('"', "\\\"").replace('\r', "\\r");
-    language.as_ref().map_or(format!("\"{text}\""), |language| format!("\"{text}\"@{language}"))
-}
-
-/// `number` as Turtle writes an `xsd:double` (`9.5e-01`).
-fn in_turtle(number: f64) -> String {
-    let written = format!("{number:e}");
-    let (digits, power) = written.split_once('e').unwrap_or((&written, "0"));
-    let (sign, power) = power.strip_prefix('-').map_or(('+', power), |power| ('-', power));
-    format!("{digits}e{sign}{power:0>2}")
 }
 
 /// The Babelon JSON profile: `{"translations": [ … ]}`.
@@ -422,7 +295,12 @@ fn in_turtle(number: f64) -> String {
 /// `HP:0000565`'s French definition reads
 /// `"Une forme … (""croisés"") …"` in the profile and
 /// `Une forme … ("croisés") …` in the table.
-pub fn babelon_json(table: &crate::cmd::babelon_tsv::Table) -> String {
+///
+/// The profile of a table with no row is `{}`.
+pub fn babelon_json(table: &Table) -> String {
+    if table.rows.is_empty() {
+        return "{}".to_string();
+    }
     let mut out = String::from("{\n  \"translations\": [\n");
     for (i, row) in table.rows.iter().enumerate() {
         if i > 0 {
@@ -430,7 +308,7 @@ pub fn babelon_json(table: &crate::cmd::babelon_tsv::Table) -> String {
         }
         out.push_str("    {\n");
         let mut first = true;
-        for field in crate::cmd::babelon_tsv::TRANSLATION_FIELDS {
+        for field in TRANSLATION_FIELDS {
             let Some(v) = row.get(field).map(|s| s.as_str()).filter(|s| !s.is_empty()) else {
                 continue;
             };
@@ -442,11 +320,10 @@ pub fn babelon_json(table: &crate::cmd::babelon_tsv::Table) -> String {
             out.push_str(field);
             out.push_str("\": ");
             // `translation_confidence` is the one slot whose schema range is a
-            // number, so it renders unquoted.
-            if field == CONFIDENCE_COL && v.parse::<f64>().is_ok() {
-                out.push_str(v);
-            } else {
-                out.push_str(&json_string(&crate::cmd::babelon_tsv::quote_field(v)));
+            // number, so it renders unquoted, `1` as `1.0`.
+            match v.trim().parse().ok().filter(|_| field == CONFIDENCE_COL) {
+                Some(number) => out.push_str(&format_float(number)),
+                None => out.push_str(&json_string(&quote_field(v))),
             }
         }
         out.push_str("\n    }");
@@ -483,147 +360,211 @@ fn json_string(s: &str) -> String {
     out
 }
 
-/// Convert a babelon TSV file at `path` into a fresh [`Model`].
 /// The one babelon slot whose schema range is not string-shaped (`range: double`).
 const CONFIDENCE_COL: &str = "translation_confidence";
 const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
 
-pub fn convert_file(path: &Path) -> Result<Model> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading babelon TSV {}", path.display()))?;
-    Ok(convert_tsv(&text))
+/// The table `path` as `convert` takes it: babelon's own columns, unless the others are to be
+/// kept, and of them there is none to keep. A table that is no Babelon table fails by name.
+pub fn read_profile(path: &Path, drop_unknown_columns: bool) -> Result<Table> {
+    let mut table = Table::read(path)?;
+    if drop_unknown_columns {
+        table.drop_unknown_columns();
+    }
+    check(&table).with_context(|| format!("babelon convert {}", path.display()))?;
+    Ok(table)
 }
 
-/// Convert babelon TSV `text` into a [`Model`] of annotation axioms.
-pub fn convert_tsv(text: &str) -> Model {
+/// The columns a translation has to have a value in.
+const REQUIRED: [&str; 4] = [SUBJECT_COL, PREDICATE_COL, "source_value", "source_language"];
+
+/// The columns whose value is one of a few.
+const ONE_OF: [(&str, &[&str]); 4] = [
+    ("translation_status", &["NOT_TRANSLATED", "CANDIDATE", "UNDER_REVIEW", "OFFICIAL"]),
+    ("translation_type", &["TRANSLATION", "AUGMENTATION", "CORRECTION"]),
+    ("translation_precision", &["EXACT", "BROADER", "NARROWER", "CLOSE"]),
+    (
+        "translator_expertise",
+        &["DOMAIN_EXPERT", "LAYPERSON", "DOMAIN_STUDENT", "PROFESSIONAL_TRANSLATOR", "ALGORITHM", "TECHNICAL_SPECIALIST"],
+    ),
+];
+
+/// Whether each row of `table` is a translation, and it has no column that babelon has not.
+fn check(table: &Table) -> Result<()> {
+    if let Some(unknown) = table.columns.iter().find(|column| !TRANSLATION_FIELDS.contains(&column.as_str())) {
+        bail!("babelon has no column `{unknown}`");
+    }
+    for (n, row) in table.rows.iter().enumerate() {
+        let n = n + 1;
+        if let Some(missing) = REQUIRED.iter().find(|&&column| !row.contains_key(column)) {
+            bail!("row {n} has no `{missing}`");
+        }
+        for (column, known) in ONE_OF {
+            if let Some(value) = row.get(column).filter(|value| !known.contains(&value.as_str())) {
+                bail!("`{value}` is no `{column}` (row {n}): it is one of {}", known.join(", "));
+            }
+        }
+        if let Some(value) = row.get(CONFIDENCE_COL).filter(|value| value.trim().parse::<f64>().is_err()) {
+            bail!("the `{CONFIDENCE_COL}` of row {n} is no number: `{value}`");
+        }
+    }
+    Ok(())
+}
+
+/// A translation as an axiom: an annotation of a term, and what is said of it.
+struct Translation {
+    subject: String,
+    predicate: String,
+    /// The value with its language, where the row has one and the other.
+    value: Option<(String, Option<String>)>,
+    /// Each other cell, with its column.
+    said: Vec<(&'static str, String)>,
+}
+
+/// The rows of `table` as axioms. A cell has the spelling the table is written with, the
+/// quotation marks around one that holds a quotation mark included. A term is the IRI that
+/// the prefix map of the mapping sets gives its prefix, and one of the OBO Foundry's where
+/// that map has none for it. A language is in small letters.
+fn translations(table: &Table) -> Result<Vec<Translation>> {
+    let prefixes = Converter::standing();
+    let mut namespaces: HashMap<String, Option<String>> = HashMap::new();
+    let mut iri = |id: &str| {
+        let namespace = id.split_once(':').filter(|(_, local)| !local.starts_with("//")).and_then(|(prefix, local)| {
+            let known = namespaces.entry(prefix.to_string()).or_insert_with(|| prefixes.expand(&format!("{prefix}:")));
+            known.as_ref().map(|namespace| format!("{namespace}{local}"))
+        });
+        namespace.unwrap_or_else(|| expand_curie(id))
+    };
+    let mut out = Vec::new();
+    for (n, row) in table.rows.iter().enumerate() {
+        let cell = |column: &str| row.get(column).map(|value| quote_field(value));
+        let language = cell(LANG_COL).map(|language| language.to_lowercase());
+        if let Some(language) = language.as_ref().filter(|language| !is_a_language(language)) {
+            bail!("the `{LANG_COL}` of row {} is no tag of a language: `{language}`", n + 1);
+        }
+        let of_the_axiom = [SUBJECT_COL, PREDICATE_COL, VALUE_COL];
+        let others = TRANSLATION_FIELDS.into_iter().filter(|column| !of_the_axiom.contains(column));
+        out.push(Translation {
+            subject: iri(&row[SUBJECT_COL]),
+            predicate: iri(&row[PREDICATE_COL]),
+            value: cell(VALUE_COL).map(|value| (value, language.clone())),
+            said: others.filter_map(|column| cell(column).map(|value| (column, value))).collect(),
+        });
+    }
+    Ok(out)
+}
+
+/// Whether `tag` is one of a language: letters, then parts of letters and digits (`pt-br`).
+fn is_a_language(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let letters = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic());
+    parts.next().is_some_and(letters) && parts.all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
+/// Whether `predicate` is declared where a row asserts it: it is this pair, and not every
+/// property that OWL does not build in.
+fn is_declared(predicate: &str) -> bool {
+    predicate == IAO_DEFINITION || predicate == HAS_EXACT_SYNONYM
+}
+
+/// `table` as an ontology in Turtle ([`crate::io::graph_ttl`]): the annotation each row is,
+/// and an axiom for it, in the order of the rows. A row with no value is an axiom without one.
+pub fn turtle(table: &Table) -> Result<String> {
+    let (mut graph, blanks) = (Graph::default(), Blanks::default());
+    let iri = |iri: String| Node::Iri(iri);
+    let owl = |name: &str| format!("http://www.w3.org/2002/07/owl#{name}");
+    graph.add(&blanks.next(), RDF_TYPE.into(), iri(owl("Ontology")));
+    let mut declared = BTreeSet::new();
+    for translation in translations(table)? {
+        let axiom = blanks.next();
+        graph.add(&axiom, RDF_TYPE.into(), iri(owl("Axiom")));
+        graph.add(&axiom, owl("annotatedSource"), iri(translation.subject.clone()));
+        graph.add(&axiom, owl("annotatedProperty"), iri(translation.predicate.clone()));
+        if is_declared(&translation.predicate) {
+            declared.insert(translation.predicate.clone());
+        }
+        if let Some((text, language)) = translation.value {
+            let value = match language {
+                Some(language) => Node::Tagged(language, text),
+                None => Node::Literal(text, None),
+            };
+            graph.add(&axiom, owl("annotatedTarget"), value.clone());
+            graph.add(&iri(translation.subject), translation.predicate, value);
+        }
+        for (column, value) in translation.said {
+            let property = format!("{BABELON_NS}{column}");
+            graph.add(&axiom, property.clone(), Node::Literal(value, (column == CONFIDENCE_COL).then_some("double")));
+            declared.insert(property);
+        }
+    }
+    for property in declared {
+        graph.add(&iri(property), RDF_TYPE.into(), iri(owl("AnnotationProperty")));
+    }
+    let mut names = Names::usual();
+    for (prefix, namespace) in Converter::standing().prefixes() {
+        names.bind(prefix, namespace);
+    }
+    Ok(graph.write(names))
+}
+
+/// `table` as a [`Model`] of annotation axioms, which is what a command that reads the
+/// ontology of [`turtle`] has of it. A row with no value annotates nothing.
+pub fn model(table: &Table) -> Result<Model> {
     let mut model = Model::new();
-    // `convert` builds a NEW ontology from the TSV rows, so it has a FRESH
-    // document format: its xmlns block is the built-in namespaces plus the ones the
-    // entities actually use, not owlmake's CURIE map. Carrying the CURIE map would
-    // declare an unused `xmlns:dc` in `hp-fr.babelon.owl`, and a merge keeps the
-    // FIRST input's document format — so the stray binding would reach `hp-fr.owl`
-    // and land as `idspace: dc` in `hp-fr.obo`. Same treatment as `template`/
-    // `extract`/`filter`/`dosdp`.
+    // `convert` builds a NEW ontology from the rows, so it has a FRESH document format: its
+    // xmlns block is the built-in namespaces plus the ones the entities actually use, not
+    // owlmake's CURIE map. A merge keeps the FIRST input's document format, so a binding
+    // nothing uses would reach `hp-fr.owl` and be an `idspace` of `hp-fr.obo`.
     model.new_document_format();
     let b: Build<crate::model::Str> = Build::new();
-
-    let mut lines = text.lines();
-    let header: Vec<String> = match lines.next() {
-        Some(h) => h.split('\t').map(|s| s.trim().to_string()).collect(),
-        None => return model,
-    };
-    let col = |row: &[&str], name: &str| -> Option<String> {
-        header
-            .iter()
-            .position(|h| h == name)
-            .and_then(|i| row.get(i))
-            // NOT trimmed: the cell IS the translation, and HPO's translation TSVs
-            // carry values with leading/trailing whitespace, so trimming would alter
-            // the annotation text in `hp-fr.babelon.owl` and in every artefact that
-            // merges it. Only the HEADER names are trimmed (above).
-            .map(|s| s.to_string())
-            .filter(|s| !s.is_empty())
-    };
-
-    // Annotation properties to declare: the Babelon provenance properties, plus the
-    // fixed pair of predicates (`IAO:0000115`, `oboInOwl:hasExactSynonym`) that a
-    // row declares when it asserts one.
-    let mut decls: BTreeSet<String> = BTreeSet::new();
+    let mut declared: BTreeSet<String> = BTreeSet::new();
     let mut rows = 0usize;
-
-    for line in lines {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let cells: Vec<&str> = line.split('\t').collect();
-        let (Some(subject), Some(predicate), Some(value)) = (
-            col(&cells, SUBJECT_COL),
-            col(&cells, PREDICATE_COL),
-            col(&cells, VALUE_COL),
-        ) else {
-            continue;
-        };
-        let lang = col(&cells, LANG_COL);
-
-        for (p, ns) in [curie_binding(&subject), curie_binding(&predicate)].into_iter().flatten() {
+    for (translation, row) in translations(table)?.into_iter().zip(&table.rows) {
+        let Some((literal, language)) = translation.value else { continue };
+        let ids = [(&row[SUBJECT_COL], &translation.subject), (&row[PREDICATE_COL], &translation.predicate)];
+        for (p, ns) in ids.into_iter().filter_map(|(id, iri)| curie_binding(id).filter(|(_, ns)| iri.starts_with(ns))) {
             if !model.built_prefixes.iter().any(|(q, _)| *q == p) {
                 model.built_prefixes.push((p, ns));
             }
         }
-        let subject_iri = b.iri(expand_curie(&subject));
-        let predicate_iri = expand_curie(&predicate);
-        let ap = b.annotation_property(predicate_iri.as_str());
-
-        let av = match &lang {
-            Some(l) => AnnotationValue::Literal(Literal::Language {
-                literal: value.clone(),
-                lang: l.clone(),
-            }),
-            None => AnnotationValue::Literal(Literal::Simple { literal: value.clone() }),
-        };
-
-        // Axiom (provenance) annotations: every remaining non-empty column.
+        let av = AnnotationValue::Literal(match language {
+            Some(lang) => Literal::Language { literal, lang },
+            None => Literal::Simple { literal },
+        });
         let mut anns: BTreeSet<Annotation<crate::model::Str>> = BTreeSet::new();
-        for (i, h) in header.iter().enumerate() {
-            if matches!(h.as_str(), SUBJECT_COL | PREDICATE_COL | VALUE_COL) {
-                continue;
-            }
-            // Verbatim, as above — this is the provenance columns
-            // (`source_value`, `comment`, …).
-            let Some(v) = cells.get(i).copied().filter(|s| !s.is_empty()) else {
-                continue;
-            };
-            let prop = format!("{BABELON_NS}{h}");
-            decls.insert(prop.clone());
-            // A provenance literal is typed from its slot's declared RANGE.
-            // `translation_confidence` is the only slot in `babelon.yaml` that is
-            // not a string, an enum or an EntityReference — it is `range: double` —
-            // so it alone carries `rdf:datatype="…XMLSchema#double"`; written bare,
-            // every confidence annotation in `hp-international.owl` would be an
-            // untyped literal instead.
-            let av = if h == CONFIDENCE_COL {
-                AnnotationValue::Literal(Literal::Datatype {
-                    literal: v
-                        .trim()
-                        .parse::<f64>()
-                        .map(crate::cmd::babelon_tsv::format_float)
-                        .unwrap_or_else(|_| v.to_string()),
+        for (column, literal) in translation.said {
+            let property = format!("{BABELON_NS}{column}");
+            // The one column whose value is a number.
+            let av = match column == CONFIDENCE_COL {
+                true => Literal::Datatype {
+                    literal: literal.trim().parse().map_or(literal.clone(), format_float),
                     datatype_iri: b.iri(XSD_DOUBLE),
-                })
-            } else {
-                AnnotationValue::Literal(Literal::Simple { literal: v.to_string() })
+                },
+                false => Literal::Simple { literal },
             };
             anns.insert(Annotation {
                 ann: Default::default(),
-                ap: b.annotation_property(prop.as_str()),
-                av,
+                ap: b.annotation_property(property.as_str()),
+                av: AnnotationValue::Literal(av),
             });
+            declared.insert(property);
         }
-
-        // The two predicates that carry a declaration when a row asserts them. It
-        // is this fixed pair, not a rule about built-ins: any other predicate that
-        // is not an OWL built-in is asserted without a declaration.
-        if predicate_iri == IAO_DEFINITION || predicate_iri == HAS_EXACT_SYNONYM {
-            decls.insert(predicate_iri.clone());
+        if is_declared(&translation.predicate) {
+            declared.insert(translation.predicate.clone());
         }
-
-        let comp = Component::AnnotationAssertion(AnnotationAssertion {
-            subject: AnnotationSubject::IRI(subject_iri),
-            ann: Annotation { ann: Default::default(), ap, av },
+        let component = Component::AnnotationAssertion(AnnotationAssertion {
+            subject: AnnotationSubject::IRI(b.iri(translation.subject)),
+            ann: Annotation { ann: Default::default(), ap: b.annotation_property(translation.predicate), av },
         });
-        model.ont.insert(AnnotatedComponent { component: comp, ann: anns });
+        model.ont.insert(AnnotatedComponent { component, ann: anns });
         rows += 1;
     }
-
-    for d in &decls {
-        let ap = b.annotation_property(d.as_str());
-        model
-            .ont
-            .insert(Component::DeclareAnnotationProperty(horned_owl::model::DeclareAnnotationProperty(ap)));
+    for property in &declared {
+        let ap = b.annotation_property(property.as_str());
+        model.ont.insert(Component::DeclareAnnotationProperty(horned_owl::model::DeclareAnnotationProperty(ap)));
     }
-
     status!("babelon: converted {rows} translation row(s)");
-    model
+    Ok(model)
 }
 
 /// The prefix binding a CURIE brings that the built-in namespaces do not already
@@ -686,8 +627,8 @@ en\tcs\tHP:0000002\tIAO:0000115\tDefinition.\tDefinice.\tOFFICIAL";
         assert_eq!(expand_curie("http://x/y"), "http://x/y");
     }
 
-    /// Everything ahead of the rows' `owl:Axiom`s is as recorded, and each of them is, in an
-    /// order of its own (`scripts/gen_babelon_turtle_fixture.sh`).
+    /// Everything ahead of the rows' `owl:Axiom`s is as babelon 0.3.4 wrote it, and each of
+    /// them is, in an order of its own (`scripts/gen_babelon_turtle_fixture.sh`).
     #[test]
     fn a_table_is_written_in_turtle() {
         let of = |text: &str| {
@@ -696,14 +637,15 @@ en\tcs\tHP:0000002\tIAO:0000115\tDefinition.\tDefinice.\tOFFICIAL";
             axioms.sort();
             (terms, axioms, text.len() - text.trim_end().len())
         };
-        let recorded = include_str!("../../tests/fixtures/babelon-turtle/expect.owl");
-        let written = turtle(include_str!("../../tests/fixtures/babelon-turtle/table.babelon.tsv"));
-        assert_eq!(of(&written), of(recorded));
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/babelon-turtle");
+        let recorded = std::fs::read_to_string(fixture.join("expect.owl")).unwrap();
+        let written = turtle(&read_profile(&fixture.join("table.babelon.tsv"), true).unwrap()).unwrap();
+        assert_eq!(of(&written), of(&recorded));
     }
 
     #[test]
     fn converts_rows_to_annotation_assertions() {
-        let model = convert_tsv(TSV);
+        let model = model(&Table::parse(TSV)).unwrap();
 
         // One AnnotationAssertion per row, each carrying four babelon provenance
         // axiom annotations (source_language/source_value/translation_language/

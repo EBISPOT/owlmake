@@ -66,14 +66,11 @@ pub struct Args {
     /// kgx sub-command. Only `transform` is implemented — it is the only one the
     /// release path runs.
     pub action: String,
-    /// Input files (kgx takes them positionally after the flags).
-    #[arg(short = 'i', long = "input", value_name = "FILE")]
-    pub input: Vec<PathBuf>,
     /// Input serialization (`obojson`).
-    #[arg(long = "input-format")]
+    #[arg(short = 'i', long = "input-format")]
     pub input_format: Option<String>,
     /// Output serialization (`tsv`).
-    #[arg(long = "output-format")]
+    #[arg(short = 'f', long = "output-format")]
     pub output_format: Option<String>,
     /// Output BASE name: kgx writes `<base>_nodes.tsv` and `<base>_edges.tsv`.
     #[arg(short = 'o', long = "output")]
@@ -81,7 +78,7 @@ pub struct Args {
     /// Accepted for CLI compatibility; kgx defaults it to `|`.
     #[arg(long = "list-delimiter", default_value = "|")]
     pub list_delimiter: String,
-    /// Positional input files.
+    /// The OBO graphs to transform.
     #[arg(value_name = "INPUTS")]
     pub inputs: Vec<PathBuf>,
 }
@@ -119,12 +116,10 @@ fn run_args(args: &Args) -> Result<()> {
         .output
         .clone()
         .ok_or_else(|| anyhow::anyhow!("kgx transform: --output <BASE> is required"))?;
-    let mut inputs = args.input.clone();
-    inputs.extend(args.inputs.clone());
-    if inputs.is_empty() {
+    if args.inputs.is_empty() {
         bail!("kgx transform: no input file given");
     }
-    transform(&inputs, &base, &args.list_delimiter)
+    transform(&args.inputs, &base, &args.list_delimiter)
 }
 
 /// A prefix map, kept as (prefix, namespace) pairs so `contract_uri` can break

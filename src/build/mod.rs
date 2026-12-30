@@ -8016,14 +8016,14 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
         }
     }
     let written = step_built_paths(steps);
-    steps.iter().any(|s| match s {
+    steps.iter().enumerate().any(|(at, s)| match s {
         Step::Op(op) | Step::Partial { op, .. } if op.side_outputs().iter().any(|out| out == target) => true,
-        // `babelon convert --output-format json` writes the babelon PROFILE — a
-        // table, not an ontology — so the model write that normally stands in for
-        // a step's output would replace it with OBO Graphs JSON.
-        Step::Op(Op::Babelon { output, format, .. })
-        | Step::Partial { op: Op::Babelon { output, format, .. }, .. } => {
-            format.as_deref() == Some("json") && output.as_deref() == Some(target)
+        // `babelon convert` writes its own output: the babelon PROFILE, a table and not
+        // an ontology, or an ontology in Turtle, whatever the name of the output says. A
+        // model written in its place would be another file. Where a command after it works
+        // on the ontology, the target is that command's.
+        Step::Op(Op::Babelon { output, .. }) | Step::Partial { op: Op::Babelon { output, .. }, .. } => {
+            output.as_deref() == Some(target) && !steps[at + 1..].iter().any(works_on_model)
         }
         // A plugin command that names the target as one of its OWN output files
         // has already written it, so the model write must not go over the top.
@@ -8474,11 +8474,12 @@ fn run_read_steps(
     // `source_value`s after a build that reports making it.
     // …but a `babelon convert --output-format json` step is NOT a model source:
     // it writes the babelon table and threads nothing, so it belongs in the
-    // side-effect branch with `step_writes_target`.
+    // side-effect branch with `step_writes_target`. So does one that writes the
+    // target itself and is the last to work on the ontology.
     let starts_from_source = matches!(
         a.steps.iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. }))),
         Some(Step::Op(Op::Babelon { format, .. })) if format.as_deref() != Some("json")
-    );
+    ) && !step_writes_target(&a.steps, &a.target);
     if !starts_from_source
         && (!input_is_ontology
             || !target_is_ontology
@@ -10342,30 +10343,25 @@ fn run_op(
             // Source op: read the translation TSV (relative to the ontology dir)
             // and emit OWL annotation axioms, discarding any piped model.
             let path = repo.dir.join(input);
+            let table = cmd::babelon::read_profile(&path, true)?;
             // …unless the recipe asked for the babelon JSON profile, which is the
-            // TABLE, not an ontology. It threads no model, so the step writes its
-            // own output and hands the pipeline an empty one.
-            if format.as_deref() == Some("json") {
-                let table = cmd::babelon_tsv::Table::read(&path)?;
-                let dst = repo.dir.join(output.as_deref().unwrap_or_default());
-                if let Some(d) = dst.parent() {
-                    std::fs::create_dir_all(d).ok();
-                }
-                std::fs::write(&dst, cmd::babelon::babelon_json(&table))?;
-                return Ok(model);
-            }
-            let m = cmd::babelon::convert_file(&path)?;
-            // Write the recipe's own `-o` as well as threading the model: babelon
-            // runs as a process of its own in a recipe, so a following `merge -i`
-            // reads that file rather than continuing a pipeline.
+            // TABLE, not an ontology, and threads no model.
+            let json = format.as_deref() == Some("json");
+            // The step writes its `-o` itself, as well as threading the model: babelon runs
+            // as a process of its own in a recipe, so a following `merge -i` reads that file
+            // rather than continuing a pipeline.
             if let Some(out) = output {
                 let dst = repo.dir.join(out);
                 if let Some(d) = dst.parent() {
                     std::fs::create_dir_all(d).ok();
                 }
-                cmd::babelon::write_turtle(&path, &dst)?;
+                let text = if json { cmd::babelon::babelon_json(&table) } else { cmd::babelon::turtle(&table)? };
+                std::fs::write(&dst, text).with_context(|| format!("writing {}", dst.display()))?;
             }
-            m
+            if json {
+                return Ok(model);
+            }
+            cmd::babelon::model(&table)?
         }
         Op::Collapse { precious, precious_files, threshold } => {
             let cargs = cmd::collapse::Args {
