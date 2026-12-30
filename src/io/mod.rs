@@ -113,6 +113,7 @@ pub mod owx;
 mod prefix_names;
 mod rdf_frames;
 pub mod rdf_graph;
+pub(crate) mod graph_ttl;
 pub(crate) mod rdfxml;
 mod ofn_read;
 mod xml_entities;

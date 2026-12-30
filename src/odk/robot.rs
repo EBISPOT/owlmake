@@ -1103,9 +1103,7 @@ fn parse_babelon_merge(toks: Vec<String>, sub: &str) -> Step {
             "--sort-tables" => sort_tables = bool_arg(&mut it, true),
             "--drop-unknown-columns" => drop_unknown_columns = bool_arg(&mut it, true),
             "--update-translations" => update_translations = bool_arg(&mut it, true),
-            s if s.starts_with('-') => {
-                let _ = bool_arg(&mut it, false);
-            }
+            s if s.starts_with('-') => return shell_step(sub.to_string()),
             _ => inputs.push(t),
         }
     }
@@ -1155,9 +1153,7 @@ fn parse_babelon_prepare(toks: Vec<String>, sub: &str) -> Step {
             "--update-translation-status" => update_translation_status = bool_arg(&mut it, true),
             "--sort-tables" => sort_tables = bool_arg(&mut it, true),
             "--drop-unknown-columns" => drop_unknown_columns = bool_arg(&mut it, true),
-            s if s.starts_with('-') => {
-                let _ = bool_arg(&mut it, false);
-            }
+            s if s.starts_with('-') => return shell_step(sub.to_string()),
             _ => {
                 if input.is_none() {
                     input = Some(t);
@@ -1189,8 +1185,9 @@ fn parse_babelon_prepare(toks: Vec<String>, sub: &str) -> Step {
 /// Map a `babelon convert <tsv>` invocation to [`Op::Babelon`], carrying
 /// `--output-format` through so execution knows whether to emit OWL annotation
 /// axioms or the JSON table. `merge` and `prepare-translation` get their own
-/// steps, and any other subcommand — or a `convert` with no input TSV — stays a
-/// shell step.
+/// steps. Any other subcommand stays a shell step, and so does a line with a word
+/// its step has no field for, or that prints what it makes: the command reads those
+/// itself.
 fn parse_babelon(toks: &[String], sub: &str) -> Step {
     // Skip global flags (`-q`/`-v…`) to find the subcommand.
     let mut rest = toks[1..].iter().skip_while(|t| t.starts_with('-'));
@@ -1205,28 +1202,22 @@ fn parse_babelon(toks: &[String], sub: &str) -> Step {
     if subcmd != Some("convert") {
         return shell_step(sub.to_string());
     }
-    // First non-flag token after `convert` is the input TSV.
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
     let mut format: Option<String> = None;
-    let mut it = rest.peekable();
-    while let Some(t) = it.next() {
+    while let Some(t) = rest.next() {
         match t.as_str() {
-            "-o" | "--output" => output = it.next().cloned(),
-            "--output-format" => format = it.next().cloned(),
-            "--input-format" => { let _ = it.next(); }
-            "--drop-unknown-columns" => {
-                if it.peek().map(|s| !s.starts_with('-')).unwrap_or(false) { let _ = it.next(); }
-            }
-            s if s.starts_with('-') => {
-                if it.peek().map(|v| !v.starts_with('-')).unwrap_or(false) { let _ = it.next(); }
-            }
-            _ => { if input.is_none() { input = Some(t.clone()); } }
+            "-o" | "--output" => output = rest.next().cloned(),
+            "-t" | "--output-format" => format = rest.next().cloned(),
+            // It drops them unless it is told not to.
+            "--drop-unknown-columns" if rest.next().is_some_and(|value| crate::cmd::babelon::boolean(value) == Ok(true)) => {}
+            word if !word.starts_with('-') && input.is_none() => input = Some(word.to_string()),
+            _ => return shell_step(sub.to_string()),
         }
     }
-    match input {
-        Some(input) => Step::Op(Op::Babelon { input, output, format }),
-        None => shell_step(sub.to_string()),
+    match (input, output, format.as_deref()) {
+        (Some(input), Some(output), Some("json" | "owl")) => Step::Op(Op::Babelon { input, output: Some(output), format }),
+        _ => shell_step(sub.to_string()),
     }
 }
 
