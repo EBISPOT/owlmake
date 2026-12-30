@@ -3133,7 +3133,8 @@ enum Goal {
 /// `all_imports` by the import builder, `qc` by its recipe. EFO's `all:
 /// all_imports all_gwas all_components release qc` is those five, in that
 /// order. Any other target of the plan's own, under these names too, is run as
-/// its recipe says.
+/// its recipe says, and so is an `all` that needs a file a line says is on the way to
+/// others: that is made once the others are.
 ///
 /// A release name the plan does not define is the release: every artefact,
 /// built together and published (`publish`). `prepare_release_fast` is the
@@ -3159,6 +3160,10 @@ fn splice(
     let name = t.replace('-', "_");
     if matches!(name.as_str(), "all" | "prepare_release" | "prepare_release_fast") {
         match release_entry(plan, t) {
+            Some(a) if name == "all" && waits_for_the_others(plan, a) => {
+                add(out, Goal::Target(a.target.clone()));
+                return Ok(());
+            }
             // One with several rules runs the steps of each before it makes what the next needs.
             Some(a) if !a.needs.is_empty() && name != "prepare_release_fast" && a.rules().is_none() => {
                 // A prerequisite that leads back to the target is dropped.
@@ -3223,6 +3228,15 @@ fn splice(
     }
     add(out, Goal::Target(t.to_string()));
     Ok(())
+}
+
+/// Whether something `a` needs is on the way to others, so that it is made once the others
+/// are, and nothing of the release is among them.
+fn waits_for_the_others(plan: &Plan, a: &crate::plan::ArtefactPlan) -> bool {
+    let is_on_the_way = |need: &String| {
+        !plan.is_phony(need) && plan_entry(plan, need).is_some_and(|a| a.intermediate || plan.transient_targets.contains(&a.target))
+    };
+    a.needs.iter().any(is_on_the_way) && !a.needs.iter().any(|need| is_artefact(plan, need) || matches!(classify(plan, need), Kind::Release))
 }
 
 /// The plan's own target under the release name `t`, spelled as given or with

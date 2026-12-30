@@ -2434,15 +2434,17 @@ impl<'r> Release<'r> {
             Some(made) => made,
             None => repo.modified(out),
         };
+        let mut looked_at = LookedAtBefore::of(&a.target, &a.needs);
         let mut on_the_way = OnTheWay::to(&a.needs);
-        each_need(repo, &a.needs, |need| {
+        each_need(repo, looked_at.each(repo), |Looked { need, by, .. }| {
             on_the_way.look(repo);
             if !can_be_had(repo, need) {
-                return Err(no_rule(need, &a.target));
+                return Err(no_rule(need, by));
             }
-            needed_by(&a.target, self.prerequisite(need, &a.target))
+            needed_by(by, self.prerequisite(need, &a.target))
         })?;
         refuse_without_its_prerequisites(repo, a)?;
+        let unmade_intermediates = looked_at.unmade;
         // A prerequisite that FAILED is not a prerequisite that is merely absent.
         // Both look identical to the staleness test below — no file to stat — and
         // reading the failure as "not newer" declares the target up to date, so
@@ -2476,12 +2478,18 @@ impl<'r> Release<'r> {
             && !repo.plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
             && is_up_to_date(repo, before, &a.needs, &a.order_only)
+            && unmade_intermediates
+                .iter()
+                .all(|need| a.order_only.contains(need) || skip_missing_intermediate(repo, &a.target, need))
         {
             status!("make: `{}` is up to date", a.target);
             repo.claims.leave(&a.target);
             self.stage_of(a).finish_ok();
             return Ok(());
         }
+        // What it needs that is on the way to others is made once it is known to be made again.
+        on_the_way.look(repo);
+        self.make_the_rest(&unmade_intermediates, &a.target)?;
         // Every artefact goes through the one step pipeline. A shell step
         // (perl/grep/sed, an `if`/`for` construct, a `jq`/`sssom` call, …) runs
         // where it sits, so an otherwise-native artefact keeps the in-memory path
@@ -2501,6 +2509,15 @@ impl<'r> Release<'r> {
                 Err(e)
             }
         }
+    }
+
+    /// Make each of `needs`, the files on the way that `target` needs, which is made again.
+    fn make_the_rest(&self, needs: &[&String], target: &str) -> Result<()> {
+        let repo = self.repo;
+        each_need(repo, needs, |need| match mirror_import_for(repo, need).filter(|_| repo.target(need).is_none()) {
+            Some(imp) => ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ()),
+            None => self.prerequisite(need, target),
+        })
     }
 
     /// Bring `need`, which `by`, something this release makes, needs, up to date.
@@ -2703,12 +2720,7 @@ impl<'r> Release<'r> {
         // The target is made again, so the missing intermediates it depends on are
         // made first, as in `run_target_recipe_inner`.
         on_the_way.look(repo);
-        for need in unmade_intermediates {
-            match mirror_import_for(repo, need).filter(|_| repo.target(need).is_none()) {
-                Some(imp) => ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ())?,
-                None => self.prerequisite(need, target)?,
-            }
-        }
+        self.make_the_rest(&unmade_intermediates, target)?;
         build_prerequisite(repo, p, &self.catalog, &self.work, &self.opts.output_dir)
             .with_context(|| format!("building prerequisite {target}"))?;
         if !p.has_a_recipe() && !repo.plan.is_phony(target) {

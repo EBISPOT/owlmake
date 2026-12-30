@@ -126,7 +126,9 @@ pub struct ArtefactPlan {
     /// whatever is missing, and the build fails for want of it.
     pub by_pattern: Option<bool>,
     /// The target is made each time a run reaches it, however new its file is: its
-    /// rule needs nothing and is run all the same (`log::`, a double colon).
+    /// rule needs nothing and is run all the same (`log::`, a double colon), or it is phony
+    /// under a value of a switch that has no part in its rule (`.PHONY: log.txt` inside a
+    /// conditional). [`Plan::phony`] names those that are phony wherever they have a rule.
     pub always: bool,
     /// Of a pattern target: it is used only for a name whose prerequisites are
     /// there, or are spelled out by the build, and never for one that another

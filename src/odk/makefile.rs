@@ -575,6 +575,9 @@ pub struct MakeModel {
     /// the up-to-date rule to real file targets without treating a phony
     /// aggregate as satisfied by a same-named file.
     pub phony: std::collections::HashSet<String>,
+    /// Those of them that every line which calls them so says it of inside a conditional, each
+    /// with the switches of those conditionals ([`MakeModel::is_phony_by_a_switch`]).
+    phony_under: std::collections::HashMap<String, Vec<String>>,
     /// Variables this Makefile's CONDITIONALS consult (`ifeq ($(IMP),true)`),
     /// each with the value in force when the first conditional consulted it.
     ///
@@ -2493,6 +2496,13 @@ impl MakeModel {
         }
     }
 
+    /// Whether a switch decides that `target`, which `rule` makes, is phony, and has no part in
+    /// whether there is that rule: `.PHONY: report.txt` inside `ifeq ($(FRESH),true)` and the
+    /// rule for `report.txt` outside it.
+    pub(super) fn is_phony_by_a_switch(&self, target: &str, rule: &Rule) -> bool {
+        self.phony_under.get(target).is_some_and(|under| !under.iter().any(|flag| rule.guards.contains(flag)))
+    }
+
     /// Add one rule to the model: a `.PHONY` declaration extends the phony set, a
     /// pattern rule joins the pattern rules, and an explicit rule is merged into
     /// what the model already holds for each of its targets. The first explicit
@@ -2507,7 +2517,15 @@ impl MakeModel {
         // execution can apply the staleness rule to the rest instead of
         // rebuilding the whole release path on every QC run.
         if rule.targets.iter().any(|t| t == ".PHONY") {
-            self.phony.extend(rule.prereqs.iter().cloned());
+            for name in &rule.prereqs {
+                let is_new = self.phony.insert(name.clone());
+                match (rule.guards.is_empty(), is_new, self.phony_under.get_mut(name)) {
+                    (true, _, _) => drop(self.phony_under.remove(name)),
+                    (false, true, _) => drop(self.phony_under.insert(name.clone(), rule.guards.clone())),
+                    (false, false, Some(under)) => under.extend(rule.guards.iter().cloned()),
+                    (false, false, None) => {}
+                }
+            }
         }
         self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
         self.keeps_every_file += i64::from(rule.prereqs.is_empty() && rule.targets.iter().any(|t| t == ".SECONDARY"));

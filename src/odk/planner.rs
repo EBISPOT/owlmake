@@ -2503,7 +2503,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // Sorted: a HashSet's iteration order is not stable, and this is
             // serialized into the plan file — an unsorted list would make
             // `owlmake.yaml` differ between two runs over the same repo.
-            let mut v: Vec<String> = make.phony.iter().cloned().collect();
+            // One that a switch has a part in, and not in its rule, is said to be made in every
+            // run under each value apart ([`ArtefactPlan::always`]).
+            let by_a_switch = |name: &String| make.rule_for(name).is_some_and(|(rule, _)| make.is_phony_by_a_switch(name, rule));
+            let mut v: Vec<String> = make.phony.iter().filter(|name| !by_a_switch(name)).cloned().collect();
             // And each name that is phony under a switch's other value alone. A run that has no
             // rule for one, and no line that calls it phony, has it as the plan states the
             // target: with no rule ([`crate::spec::bind_switches`]).
@@ -3916,7 +3919,7 @@ fn plan_rule_alone(
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         intermediate: is_intermediate(make, target, stem.is_some()),
-        always: rule.runs_always(),
+        always: rule.runs_always() || make.is_phony_by_a_switch(target, rule),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
         not_for: match target == crate::plan::stems::MARK && !rule.double_colon {
@@ -4382,6 +4385,11 @@ fn default_targets(
     // goal that reaches one that gives is made as it stands, each target where the goal
     // reaches it.
     if crate::plan::reaches(std::slice::from_ref(&goal), &needs_of, &|t| make.gives_a_variable(t)) {
+        return vec![goal];
+    }
+    // One of them may be on the way to others, and is then made once the others are.
+    let waits = |t: &String| !make.phony.contains(t) && (is_secondary(make, t) || is_named_by(make, ".INTERMEDIATE", t));
+    if release.is_empty() && members.iter().any(waits) {
         return vec![goal];
     }
     // The release in the order a build of the goal comes to it.
@@ -5863,7 +5871,8 @@ impl OtherHalf {
         let redefined = alt.rule_for(&a.target).is_none_or(|(other, _)| {
             (&other.prereqs, &other.order_only, &other.recipe) != (&rule.prereqs, &rule.order_only, &rule.recipe)
         });
-        let given_another = self.gives_another_of_its_own(make, &a.target);
+        let given_another = self.gives_another_of_its_own(make, &a.target)
+            || alt.phony.contains(&a.target) != make.phony.contains(&a.target);
         if !rule.guards.iter().any(|g| self.values.contains_key(g)) && !names_changed && !redefined && !given_another {
             return There::AsHere;
         }
