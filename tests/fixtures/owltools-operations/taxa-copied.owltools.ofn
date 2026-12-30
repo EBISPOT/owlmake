@@ -1,0 +1,36 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x/taxa.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x/taxa.owl>
+Import(<http://purl.obolibrary.org/obo/ncbitaxon/subsets/taxslim.owl>)
+
+Declaration(Class(<http://purl.obolibrary.org/obo/X_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_8>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0002162>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/RO_0002162> (in taxon)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/RO_0002162> "in taxon"^^xsd:string)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/X_3> (middle)
+
+DisjointClasses(<http://purl.obolibrary.org/obo/X_3> <http://purl.obolibrary.org/obo/X_8>)
+
+
+DisjointClasses(ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0002162> <http://purl.obolibrary.org/obo/X_3>) ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/RO_0002162> <http://purl.obolibrary.org/obo/X_8>))
+)

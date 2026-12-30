@@ -20875,14 +20875,21 @@ fn owltools_does_what_the_repositories_ask_of_it() {
 }
 
 /// `owltools` refuses what it does not do, by its name: a subset by properties that
-/// would lose an axiom it was not told to, an option or a type of axiom it has not, and
-/// a catalog that is not there.
+/// would lose an axiom it was not told to, an option or a type of axiom it has not, a
+/// catalog that is not there, an operation that asks a reasoner where none is named, and a
+/// measure of similarity.
 #[test]
 fn owltools_says_what_it_does_not_do() {
     for (line, said) in [
         ("--use-catalog edit.ofn --make-subset-by-properties BFO:0000050 -o OUT", "`-f` removes them, `-n` keeps them"),
-        ("--use-catalog edit.ofn --copy-axioms -l -m OUT", "`--copy-axioms` is not implemented"),
-        ("--use-catalog edit.ofn --extract-module -d X:2 // -o OUT", "--extract-module -d is not supported"),
+        ("--use-catalog edit.ofn --copy-axioms -l -m same.ofn -o OUT", "no ontology is named to copy from (`-s ONTOLOGY`)"),
+        ("--use-catalog edit.ofn --extract-bridge-ontologies -s x -c -o OUT", "--extract-bridge-ontologies -c is not supported"),
+        ("relations.ofn --remove-redundant-svfs -o OUT", "no reasoner is named ahead of it (`--reasoner NAME`)"),
+        ("relations.ofn --reasoner elk --remove-redundant-inferred-svfs -o OUT", "asks the reasoner `mexr`"),
+        ("relations.ofn --reasoner-query -r elk \"R_1 some X_100\" -o OUT", "could not resolve"),
+        ("relations.ofn --obsolete-replace X:6 X:1 -o OUT", "has no label"),
+        ("relations.ofn --copy-axioms -l -n -m same.ofn -s named-otherwise.ofn -o OUT", "together are inconsistent"),
+        ("--use-catalog edit.ofn --fsim-compare-atts -p x -o OUT", "it measures semantic similarity"),
         ("--use-catalog edit.ofn --remove-axioms -t Nothing -o OUT", "`Nothing` is no type of axiom"),
         ("--catalog-xml none.xml edit.ofn -o OUT", "there is no file none.xml"),
     ] {

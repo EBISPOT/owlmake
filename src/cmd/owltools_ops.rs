@@ -13,7 +13,13 @@
 //!   `--remove-classes-in-idspace`, `--remove-annotation-assertions`, …;
 //! - [`crate::cmd::owltools_view`], `--build-property-view-ontology`;
 //! - [`crate::cmd::owltools_files`], what writes files beside the ontology:
-//!   `--create-slim`, `--extract-bridge-ontologies`, `--verify-changes`, ….
+//!   `--create-slim`, `--extract-bridge-ontologies`, `--verify-changes`, …;
+//! - [`crate::cmd::owltools_entities`], what goes entity by entity: `--copy-axioms`,
+//!   `--obsolete-replace`, `--rename-entities-via-equivalent-classes`,
+//!   `--make-default-abox`, `--i2c`;
+//! - [`crate::cmd::owltools_reasoned`], what a reasoner has a part in:
+//!   `--materialize-gcis`, `--remove-redundant-svfs`, `--remove-redundant-inferred-svfs`,
+//!   `--reasoner-query`; and [`crate::cmd::owltools_entailed`], `--tag-entailed-axioms`.
 //!
 //! An option that is not there is refused by its name.
 
@@ -31,10 +37,13 @@ use horned_owl::model::{
 
 use horned_owl::model::MutableOntology as _;
 
+use crate::cmd::owltools_entities::{self, Copying};
 use crate::cmd::owltools_files::{
-    create_slim, extract_bridges, taxon_disjoints, verify_changes, write_external_mappings, ExternalMappings, Slim,
+    create_slim, disjoint_taxa, extract_bridges, taxon_disjoints, verify_changes, write_external_mappings,
+    ExternalMappings, Slim, Taxa,
 };
 use crate::cmd::owltools_graph::list_cycles;
+use crate::cmd::owltools_reasoned::{self, Query};
 use crate::cmd::owltools_subset::{
     classes_in_idspace, classes_in_subset, extract_ontology_subset, forget_labels, keep_classes, keep_idspace,
     make_subset_by_properties, remove_annotations, remove_axioms, remove_axioms_about, remove_classes,
@@ -119,8 +128,8 @@ enum OwltoolsAct {
     AssertInferred(Inferred),
     /// `--create-slim`.
     Slim(Slim),
-    /// `--create-taxon-disjoint-over-in-taxon --root ID [-s] [-o FILE]`.
-    TaxonDisjoints { root: String, itself: bool, file: String },
+    /// `--create-taxon-disjoint-over-in-taxon --root ID [-s] [--compact] [-o FILE|-c|-m]`.
+    TaxonDisjoints { taxa: Taxa, to: Made },
     /// `--extract-bridge-ontologies -s ID [-d DIR] [-x]`.
     Bridges { id: String, dir: String, cut: bool },
     /// `--external-mappings-files`.
@@ -167,8 +176,9 @@ enum OwltoolsAct {
     RemoveDanglingAnnotations,
     /// `--remove-imports-declarations`, or `--remove-import-declaration IRI`.
     RemoveImports(Option<String>),
-    /// `--add-obo-shorthand-to-properties [-m|--always-add]`: whether a property that
-    /// has a shorthand or an xref is given another.
+    /// `--add-obo-shorthand-to-properties [-m|-r|--always-add]`: whether a property that
+    /// has a shorthand or an xref is given another. With `-r|--replace-all` it is, and keeps
+    /// those it has.
     AddShorthands { always: bool },
     /// `--remove-external-classes [-k] SPACE` and `--remove-classes-in-idspace [-d]
     /// SPACE`: whether the classes of the id space are those that stay.
@@ -188,11 +198,86 @@ enum OwltoolsAct {
     ExportParents { props: Vec<String>, output: Option<String> },
     /// `--ontology-to-markdown [-l LEVEL] DIR`: a page for each entity.
     Markdown { dir: String, level: i32 },
+    /// `--reasoner NAME`: the reasoner the operations after it ask, of the ontology as it
+    /// is here.
+    Reasoner(String),
+    /// `--tag-entailed-axioms`.
+    TagEntailed,
+    /// `--materialize-gcis [-m]`: whether the ontology keeps its own axioms.
+    MaterializeGcis { merge: bool },
+    /// `--remove-redundant-svfs`, and `--remove-redundant-inferred-svfs`.
+    RemoveRedundantRelations { inferred: bool },
+    /// `--reasoner-query [-r NAME] [-m] [-d|-a|-e] (EXPRESSION|-l LABEL)`.
+    ReasonerQuery(Query),
+    /// `--make-ontology-from-results IRI`: an ontology of the classes the queries found.
+    FromResults { iri: String },
+    /// `--copy-axioms -m MAPPING -s SOURCE [-n] [-d] [-l] [--no-strict]`: with `-n` the
+    /// ontology is a new one of what is copied.
+    CopyAxioms { mapping: Input, source: Input, new: bool, how: Copying },
+    /// `--obsolete-replace OLD NEW`.
+    ObsoleteReplace { old: String, new: String },
+    /// `--rename-entities-via-equivalent-classes [-p PREFIX] [-q PREFIX]`.
+    RenameViaEquivalents { from: Option<String>, to: Option<String> },
+    /// `--make-default-abox`.
+    DefaultAbox,
+    /// `--i2c [-s]`: whether nothing else stays in the ontology.
+    ClassesOfIndividuals { alone: bool },
     /// An ontology named after an operation: it joins the support ontologies there.
     Support,
     /// `-o|--output [-f FORMAT [--no-check]] FILE`: write the ontology as it stands
     /// there. The operations after it go on from the same ontology.
     Write { file: String, format: crate::io::Format, checked: bool },
+}
+
+/// What becomes of an ontology an operation makes.
+enum Made {
+    /// It is written to a file.
+    File(String),
+    /// `-c|--copy`: it is the ontology from here on.
+    Source,
+    /// `-m|--merge`: its axioms join those of the ontology.
+    Merged,
+}
+
+impl OwltoolsAct {
+    /// Whether it asks the reasoner that was named ahead of it.
+    fn asks_the_reasoner(&self) -> bool {
+        matches!(
+            self,
+            OwltoolsAct::TagEntailed
+                | OwltoolsAct::MaterializeGcis { .. }
+                | OwltoolsAct::RemoveRedundantRelations { .. }
+                | OwltoolsAct::ReasonerQuery(_)
+        )
+    }
+}
+
+/// The reasoner a line has named.
+struct Asked {
+    name: String,
+    /// The ontology it was named over, where that is another than the one that stands when it
+    /// is asked: it knows nothing of what an operation has done since.
+    over: Option<Model>,
+}
+
+impl Asked {
+    /// Which reasoner `operation` asks: the one named, if there is one.
+    fn kind(reasoner: &Option<Asked>, operation: &str) -> Result<crate::cmd::reason::ReasonerKind> {
+        use crate::cmd::reason::ReasonerKind;
+        let named = reasoner.as_ref().map(|reasoner| reasoner.name.as_str());
+        match named.with_context(|| format!("owltools {operation}: no reasoner is named ahead of it (`--reasoner NAME`)"))? {
+            "elk" | "welk" | "mexr" => Ok(ReasonerKind::Elk),
+            "hermit" => Ok(ReasonerKind::Hermit),
+            other => anyhow::bail!("owltools {operation}: there is no reasoner `{other}`"),
+        }
+    }
+
+    /// The ontology it answers of, where `model` is the one that stands. The one that
+    /// extends another (`mexr`) follows the ontology.
+    fn over<'a>(reasoner: &'a Option<Asked>, model: &'a Model) -> &'a Model {
+        let named = reasoner.as_ref().filter(|reasoner| reasoner.name != "mexr");
+        named.and_then(|reasoner| reasoner.over.as_ref()).unwrap_or(model)
+    }
 }
 
 /// How `--assert-inferred-subclass-axioms` states what it infers.
@@ -236,6 +321,8 @@ struct ModuleOf {
     /// The entities it is for, by label, IRI or identifier. With `-c|--merge` they are
     /// the classes and object properties the source ontology names.
     seeds: Option<Vec<String>>,
+    /// `-d`: it is for what is below each of them as well, as the reasoner of this name finds.
+    below: Option<String>,
 }
 
 /// An ontology the command line names beside the source ontology.
@@ -388,7 +475,8 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             "--add-support-from-imports" => acts.push(OwltoolsAct::SupportImports),
             "--extract-module" => {
                 use crate::extract::Method;
-                let mut module = ModuleOf { iri: None, of: None, method: Method::Bot, seeds: Some(Vec::new()) };
+                let mut module =
+                    ModuleOf { iri: None, of: None, method: Method::Bot, seeds: Some(Vec::new()), below: None };
                 while let Some(option) = args.get(i + 1).map(String::as_str) {
                     let mut value = || {
                         i += 1;
@@ -406,7 +494,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                                 other => anyhow::bail!("owltools {a}: `{other}` is no type of module"),
                             }
                         }
-                        "-d" => anyhow::bail!("owltools {a} {option} is not supported"),
+                        "-d" => module.below = Some(reasoner.clone()),
                         _ => break,
                     }
                     i += 1;
@@ -486,8 +574,9 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 acts.push(OwltoolsAct::Slim(slim));
             }
             "--create-taxon-disjoint-over-in-taxon" => {
-                let (mut root, mut itself) = (None, false);
+                let (mut root, mut itself, mut compact) = (None, false, false);
                 let mut file = "taxslim-disjoint-over-in-taxon.owl".to_string();
+                let (mut copy, mut merge) = (false, false);
                 while let Some(option) = args.get(i + 1).map(String::as_str) {
                     match option {
                         "-r" | "--root" | "-o" => {
@@ -499,15 +588,20 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                             }
                         }
                         "-s" => itself = true,
-                        "-c" | "--copy" | "-m" | "--merge" | "--compact" => {
-                            anyhow::bail!("owltools {a} {option} is not supported")
-                        }
+                        "-c" | "--copy" => copy = true,
+                        "-m" | "--merge" => merge = true,
+                        "--compact" => compact = true,
                         _ => break,
                     }
                     i += 1;
                 }
                 let root = root.with_context(|| format!("owltools {a}: no taxon is named (`--root ID`)"))?;
-                acts.push(OwltoolsAct::TaxonDisjoints { root, itself, file });
+                let to = match (merge, copy) {
+                    (true, _) => Made::Merged,
+                    (false, true) => Made::Source,
+                    (false, false) => Made::File(file),
+                };
+                acts.push(OwltoolsAct::TaxonDisjoints { taxa: Taxa { root, itself, compact }, to });
             }
             "--extract-bridge-ontologies" => {
                 let (mut id, mut dir, mut cut) = (None, "bridge/".to_string(), false);
@@ -637,6 +731,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             "--reasoner" => {
                 if let Some(name) = args.get(i + 1).filter(|a| !a.starts_with("--")) {
                     reasoner.clone_from(name);
+                    acts.push(OwltoolsAct::Reasoner(name.clone()));
                     i += 1;
                 }
             }
@@ -646,6 +741,106 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     reasoner.clone_from(name);
                     i += 2;
                 }
+                acts.push(OwltoolsAct::Reasoner(reasoner.clone()));
+            }
+            "--tag-entailed-axioms" => acts.push(OwltoolsAct::TagEntailed),
+            "--materialize-gcis" => {
+                let merge = args.get(i + 1).is_some_and(|a| a == "-m" || a == "--merge");
+                i += usize::from(merge);
+                acts.push(OwltoolsAct::MaterializeGcis { merge });
+            }
+            "--remove-redundant-svfs" => acts.push(OwltoolsAct::RemoveRedundantRelations { inferred: false }),
+            "--remove-redundant-inferred-svfs" => acts.push(OwltoolsAct::RemoveRedundantRelations { inferred: true }),
+            "--reasoner-query" => {
+                let mut query = Query { expression: String::new(), label: false, below: true, above: true, named: false, quiet: false };
+                while let Some(option) = args.get(i + 1).map(String::as_str) {
+                    match option {
+                        "-r" => {
+                            i += 1;
+                            let name = args.get(i + 1).with_context(|| format!("owltools {a}: {option} names no reasoner"))?;
+                            query.named |= name.eq_ignore_ascii_case("elk");
+                            reasoner.clone_from(name);
+                            acts.push(OwltoolsAct::Reasoner(name.clone()));
+                        }
+                        "-m" => query.named = true,
+                        "-d" => (query.below, query.above) = (true, false),
+                        "-a" => (query.below, query.above) = (false, true),
+                        "-e" => (query.below, query.above) = (false, false),
+                        "--cache" => query.quiet = true,
+                        "-l" => {
+                            query.label = true;
+                            i += 1;
+                            break;
+                        }
+                        "-i" | "-x" | "-c" | "--stdin" => anyhow::bail!("owltools {a} {option} is not supported"),
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                i += 1;
+                query.expression = args.get(i).with_context(|| format!("owltools {a} takes a class expression"))?.clone();
+                acts.push(OwltoolsAct::ReasonerQuery(query));
+            }
+            "--make-ontology-from-results" => {
+                i += 1;
+                let iri = args.get(i).with_context(|| format!("owltools {a} names no IRI"))?;
+                if iri.starts_with('-') {
+                    anyhow::bail!("owltools {a} {iri} is not supported");
+                }
+                acts.push(OwltoolsAct::FromResults { iri: iri.clone() });
+            }
+            "--copy-axioms" => {
+                let (mut mapping, mut source, mut new, mut how) = (None, None, false, Copying::default());
+                while let Some(option) = args.get(i + 1).map(String::as_str) {
+                    match option {
+                        "-m" | "--map-ontology" | "-s" | "--source-ontology" => {
+                            i += 1;
+                            let name = args.get(i + 1).with_context(|| format!("owltools {a}: {option} names no ontology"))?.clone();
+                            let to = if option.contains("-m") { &mut mapping } else { &mut source };
+                            *to = Some(Input { name, catalog: catalog.clone(), made: None });
+                        }
+                        "-n" | "--new" => new = true,
+                        "-l" | "--logic" => how.coherent = true,
+                        "--no-strict" => how.greedy = true,
+                        "-d" | "--copy-duplicates" => how.duplicates = true,
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                let mapping = mapping.with_context(|| format!("owltools {a}: no ontology is named that maps the classes (`-m ONTOLOGY`)"))?;
+                let source = source.with_context(|| format!("owltools {a}: no ontology is named to copy from (`-s ONTOLOGY`)"))?;
+                acts.push(OwltoolsAct::CopyAxioms { mapping, source, new, how });
+            }
+            "--obsolete-replace" => {
+                let (Some(old), Some(new)) = (args.get(i + 1).cloned(), args.get(i + 2).cloned()) else {
+                    anyhow::bail!("owltools {a} takes the class that is obsolete and the one that replaces it");
+                };
+                acts.push(OwltoolsAct::ObsoleteReplace { old, new });
+                i += 2;
+            }
+            "--rename-entities-via-equivalent-classes" => {
+                let (mut from, mut to) = (None, None);
+                while let Some(option) = args.get(i + 1).map(String::as_str) {
+                    let prefix = match option {
+                        "-p" | "--prefix" => &mut from,
+                        "-q" | "--prefix-to" => &mut to,
+                        _ => break,
+                    };
+                    *prefix = Some(args.get(i + 2).with_context(|| format!("owltools {a}: {option} names no prefix"))?.clone());
+                    i += 2;
+                }
+                acts.push(OwltoolsAct::RenameViaEquivalents { from, to });
+            }
+            "--make-default-abox" => acts.push(OwltoolsAct::DefaultAbox),
+            "--i2c" => {
+                let alone = args.get(i + 1).is_some_and(|a| a == "-s");
+                i += usize::from(alone);
+                acts.push(OwltoolsAct::ClassesOfIndividuals { alone });
+            }
+            // The similarity of the individuals of two ontologies, by the attributes they
+            // have in common: a measure over a graph, and no operation on an ontology.
+            "--fsim-compare-atts" => {
+                anyhow::bail!("owltools {a} is not supported: it measures semantic similarity, which owlmake does not");
             }
             "--run-reasoner" => {
                 let mut asked = Reasoning::default();
@@ -656,6 +851,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                             j += 1;
                             if let Some(name) = args.get(j) {
                                 reasoner.clone_from(name);
+                                acts.push(OwltoolsAct::Reasoner(name.clone()));
                             }
                         }
                         "-u" | "--list-unsatisfiable" => asked.list_unsat = true,
@@ -840,8 +1036,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 while let Some(option) = args.get(i + 1) {
                     match option.as_str() {
                         "-m" | "--add-missing" => always = false,
-                        "--always-add" => always = true,
-                        "-r" | "--replace-all" => anyhow::bail!("owltools {a} {option} is not supported"),
+                        "--always-add" | "-r" | "--replace-all" => always = true,
                         _ => break,
                     }
                     i += 1;
@@ -1035,21 +1230,126 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     let mut opened: Vec<Support> = Vec::new();
     let mut join = |model: &mut Model, support: &mut Vec<Support>| {
         let (Some((read, from)), Some(name)) = (named.pop_front(), names.next()) else { return };
-        // A functional write names an entity by the labels of every document read.
-        if model.banner_docs.is_empty() {
-            model.banner_docs.push(crate::cmd::banner_doc_of(model, true));
-        }
-        add_documents(model, Vec::from([crate::cmd::banner_doc_of(&read, false)]));
-        add_documents(model, read.banner_docs.iter().filter(|doc| !doc.root).cloned().collect());
+        note_opened(model, &[&read]);
         support.push(Support { model: read, name, from });
     };
     let later = acts.iter().filter(|act| matches!(act, OwltoolsAct::Support | OwltoolsAct::Merge)).count();
     for _ in later..rest.len() {
         join(&mut model, &mut support);
     }
-    let mut acts = acts.into_iter().peekable();
-    while let Some(act) = acts.next() {
+    // The reasoner that was named last, and what the queries of it have found.
+    let mut asked: Option<Asked> = None;
+    let mut answers: BTreeSet<String> = BTreeSet::new();
+    let mut acts: std::collections::VecDeque<OwltoolsAct> = acts.into();
+    while let Some(act) = acts.pop_front() {
+        // Another operation than the first that asks it comes to another ontology.
+        let asked_later = acts
+            .iter()
+            .take_while(|act| !matches!(act, OwltoolsAct::Reasoner(_)))
+            .skip(usize::from(matches!(act, OwltoolsAct::Reasoner(_))))
+            .any(OwltoolsAct::asks_the_reasoner);
         model = match act {
+            OwltoolsAct::Reasoner(name) => {
+                asked = Some(Asked { name, over: asked_later.then(|| model.clone()) });
+                model
+            }
+            OwltoolsAct::TagEntailed => {
+                crate::cmd::owltools_entailed::tag_entailed(&mut model, Asked::kind(&asked, "--tag-entailed-axioms")?)?;
+                if let Some(over) = asked.as_mut().and_then(|asked| asked.over.as_mut()).filter(|_| asked_later) {
+                    *over = model.clone();
+                }
+                model
+            }
+            OwltoolsAct::MaterializeGcis { merge } => {
+                let kind = Asked::kind(&asked, "--materialize-gcis")?;
+                let axioms = owltools_reasoned::from_general_axioms(&model, Asked::over(&asked, &model), kind)?;
+                if !merge {
+                    model = new_beside(&model);
+                }
+                for axiom in axioms {
+                    model.ont.insert(axiom);
+                }
+                model
+            }
+            OwltoolsAct::RemoveRedundantRelations { inferred: false } => {
+                let kind = Asked::kind(&asked, "--remove-redundant-svfs")?;
+                let gone = owltools_reasoned::redundant_relations(&model, Asked::over(&asked, &model), kind)?;
+                owltools_reasoned::remove(&mut model, &gone);
+                model
+            }
+            OwltoolsAct::RemoveRedundantRelations { inferred: true } => {
+                Asked::kind(&asked, "--remove-redundant-inferred-svfs")?;
+                if asked.as_ref().is_none_or(|asked| asked.name != "mexr") {
+                    anyhow::bail!("owltools --remove-redundant-inferred-svfs asks the reasoner `mexr` (`--reasoner mexr`)");
+                }
+                let gone = owltools_reasoned::redundant_inferred_relations(&model)?;
+                owltools_reasoned::remove(&mut model, &gone);
+                model
+            }
+            OwltoolsAct::ReasonerQuery(query) => {
+                let kind = match &asked {
+                    None => crate::cmd::reason::ReasonerKind::Hermit,
+                    asked => Asked::kind(asked, "--reasoner-query")?,
+                };
+                let others: Vec<&Model> = support.iter().map(|other| &other.model).collect();
+                let expression = query.read(&model, &others)?;
+                let (named, over) = if query.named { query.name(&mut model, &expression) } else { (expression.clone(), false) };
+                let over = if over { &model } else { Asked::over(&asked, &model) };
+                answers.extend(query.answer(&model, &others, over, &named, kind)?);
+                model
+            }
+            OwltoolsAct::FromResults { iri } => {
+                let models: Vec<&Model> = std::iter::once(&model).chain(support.iter().map(|other| &other.model)).collect();
+                let mut made = owltools_reasoned::of_answers(&models, &answers, &iri);
+                crate::cmd::stand_beside(&mut made, &model);
+                made
+            }
+            OwltoolsAct::CopyAxioms { mapping, source, new, how } => {
+                let open = |input: &Input| -> Result<Model> {
+                    let mut read = input.open()?;
+                    input.read_imports(&mut read)?;
+                    Ok(read)
+                };
+                let (mapping, source) = (open(&mapping)?, open(&source)?);
+                let copied = owltools_entities::copied(&model, &source, &mapping, &how)?;
+                println!("COPIED AXIOMS: {}", copied.len());
+                note_opened(&mut model, &[&mapping, &source]);
+                if new {
+                    model = new_beside(&model);
+                }
+                for axiom in copied {
+                    model.ont.insert(axiom);
+                }
+                model
+            }
+            OwltoolsAct::ObsoleteReplace { old, new } => {
+                let find = |name: &str| -> Result<String> {
+                    let models = std::iter::once(&model).chain(support.iter().map(|other| &other.model));
+                    entity_called(models, name).with_context(|| format!("owltools --obsolete-replace: nothing is called `{name}`"))
+                };
+                let (old, new) = (find(&old)?, find(&new)?);
+                let map = HashMap::from([(old.clone(), new.clone())]);
+                owltools_entities::replace_obsolete(&mut model, &old, &new, |model| {
+                    support.iter_mut().for_each(|other| rename_everywhere(&mut other.model, &map));
+                    rename_everywhere(model, &map);
+                })?;
+                model
+            }
+            OwltoolsAct::RenameViaEquivalents { from, to } => {
+                let models: Vec<&Model> = std::iter::once(&model).chain(support.iter().map(|other| &other.model)).collect();
+                let map = owltools_entities::names_of_equivalents(&model, &models, from.as_deref(), to.as_deref());
+                support.iter_mut().for_each(|other| rename_everywhere(&mut other.model, &map));
+                rename_everywhere(&mut model, &map);
+                model
+            }
+            OwltoolsAct::DefaultAbox => {
+                owltools_entities::individuals_of_classes(&mut model);
+                model
+            }
+            OwltoolsAct::ClassesOfIndividuals { alone } => {
+                owltools_entities::classes_of_individuals(&mut model, alone);
+                model
+            }
             OwltoolsAct::Support => {
                 join(&mut model, &mut support);
                 model
@@ -1060,7 +1360,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 with_its_imports(merge_support_ontologies(model, read, false)?, &catalog, &opened)?
             }
             // What is written is a copy where the ontology is still wanted.
-            OwltoolsAct::Write { file, format, checked } if acts.peek().is_none() => {
+            OwltoolsAct::Write { file, format, checked } if acts.is_empty() => {
                 write_ontology(model, &file, format, checked)?;
                 return Ok(0);
             }
@@ -1222,10 +1522,26 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 create_slim(&model, &others, &slim)?;
                 model
             }
-            OwltoolsAct::TaxonDisjoints { root, itself, file } => {
-                write_ontology(taxon_disjoints(&model, &root, itself)?, &file, crate::io::Format::RdfXml, true)?;
-                model
-            }
+            OwltoolsAct::TaxonDisjoints { taxa, to } => match to {
+                Made::File(file) => {
+                    write_ontology(taxon_disjoints(&model, &taxa)?, &file, crate::io::Format::RdfXml, true)?;
+                    model
+                }
+                Made::Source => {
+                    let mut made = taxon_disjoints(&model, &taxa)?;
+                    crate::cmd::stand_beside(&mut made, &model);
+                    made
+                }
+                Made::Merged => {
+                    let axioms = disjoint_taxa(&model, &taxa)?;
+                    crate::cmd::owltools_subset::on_its_own(&mut model, |model| {
+                        for axiom in axioms {
+                            model.ont.insert(axiom);
+                        }
+                    });
+                    model
+                }
+            },
             OwltoolsAct::Bridges { id, dir, cut } => {
                 extract_bridges(&mut model, &id, &dir, cut)?;
                 model
@@ -1281,6 +1597,26 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         };
     }
     Ok(0)
+}
+
+/// A new ontology with no axioms and no IRI, beside `model`, which stays open.
+fn new_beside(model: &Model) -> Model {
+    let mut made = Model::new();
+    made.new_document_format();
+    crate::cmd::stand_beside(&mut made, model);
+    made
+}
+
+/// Note that `read` and what they import are open beside `model`: a functional write names an
+/// entity by the labels of every document read.
+fn note_opened(model: &mut Model, read: &[&Model]) {
+    if model.banner_docs.is_empty() {
+        model.banner_docs.push(crate::cmd::banner_doc_of(model, true));
+    }
+    for read in read {
+        add_documents(model, Vec::from([crate::cmd::banner_doc_of(read, false)]));
+        add_documents(model, read.banner_docs.iter().filter(|doc| !doc.root).cloned().collect());
+    }
 }
 
 /// The format `-o -f NAME` names.
@@ -1862,7 +2198,7 @@ pub fn step_subset(piped: Option<Model>, args: &SubsetArgs) -> Result<Option<Mod
 /// The property an ontology states the OBO id of an entity with.
 const OBO_ID: &str = "http://www.geneontology.org/formats/oboInOwl#id";
 pub(crate) const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
-const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
+pub(crate) const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 
 /// Reflexive-transitive ancestor closure of `seed` over `edges`.
 fn ancestor_closure(seed: &HashSet<String>, edges: &HashMap<String, HashSet<String>>) -> HashSet<String> {
@@ -1880,10 +2216,10 @@ fn ancestor_closure(seed: &HashSet<String>, edges: &HashMap<String, HashSet<Stri
     acc
 }
 
-const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
-const OBO_IN_OWL: &str = "http://www.geneontology.org/formats/oboInOwl#";
+pub(crate) const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
+pub(crate) const OBO_IN_OWL: &str = "http://www.geneontology.org/formats/oboInOwl#";
 const SHORTHAND: &str = "http://www.geneontology.org/formats/oboInOwl#shorthand";
-const HAS_DBXREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
+pub(crate) const HAS_DBXREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
 
 /// Classes annotated `owl:deprecated "true"`, i.e. the obsolete ones.
 fn obsolete_classes(model: &Model) -> HashSet<String> {
@@ -2282,7 +2618,7 @@ fn run_reasoner(mut model: Model, asked: &Reasoning) -> Result<Option<Model>> {
             _ => None,
         })
         .collect();
-    let classes = listing_order(&model);
+    let classes = listing_order(&model)?;
     let mut equivalents: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
     for (c, d) in reasoner.equivalent_class_pairs() {
         equivalents.entry(c.clone()).or_default().push(d.clone());
@@ -2368,6 +2704,18 @@ fn run_reasoner(mut model: Model, asked: &Reasoning) -> Result<Option<Model>> {
     Ok(Some(model))
 }
 
+/// The entity that `models` label `name`, or the one of that IRI or OBO identifier that they
+/// declare.
+fn entity_called<'a>(mut models: impl Iterator<Item = &'a Model> + Clone, name: &str) -> Option<String> {
+    let label = models.clone().find_map(|model| {
+        owltools_labels(model).into_iter().filter(|(_, label)| label == name).map(|(iri, _)| iri).min()
+    });
+    label.or_else(|| {
+        let iri = crate::io::obo::expand_obo_id(name);
+        models.any(|model| crate::io::entities::declared(model).iter().any(|(_, declared)| *declared == iri)).then_some(iri)
+    })
+}
+
 /// Rename the entities `map` maps in the ontology and in what it imports, each axiom
 /// staying the one's or the other's.
 fn rename_everywhere(model: &mut Model, map: &HashMap<String, String>) {
@@ -2381,22 +2729,33 @@ fn rename_everywhere(model: &mut Model, map: &HashMap<String, String>) {
 /// entail of the classes it names: which class stands directly above another, and which
 /// are equivalent; and take out the subclass axioms another then implies. An ontology
 /// with an unsatisfiable class is refused, and one with two equivalent named classes
-/// where they are not allowed.
+/// where they are not allowed. Of the first kind of classes, and of the second, allowed or
+/// not, the ⊥-module of the ontology as it then is stands in a file of its own
+/// ([`problem_module`]).
 fn assert_inferred(model: &mut Model, how: &Inferred) -> Result<()> {
     use crate::cmd::release_runner::reasoning::{inferred, redundant, Hierarchy};
     const IS_INFERRED: &str = "http://www.geneontology.org/formats/oboInOwl#is_inferred";
     let names = crate::cmd::release_runner::render::Names::of(model);
     let found = crate::cmd::reason::named_superclasses(model, crate::cmd::reason::ReasonerKind::Elk)?;
-    let unsatisfiable: Vec<String> =
-        found.unsatisfiable.iter().filter(|c| !is_builtin_class(c)).map(|c| names.entity(c)).collect();
-    if !found.consistent || !unsatisfiable.is_empty() {
-        anyhow::bail!("owltools --assert-inferred-subclass-axioms: unsatisfiable classes\n{}", unsatisfiable.join("\n"));
+    if !found.consistent {
+        anyhow::bail!("owltools --assert-inferred-subclass-axioms: the ontology is inconsistent");
     }
+    let unsatisfiable: BTreeSet<String> = found.unsatisfiable.into_iter().filter(|c| !is_builtin_class(c)).collect();
     let all: Vec<&AnnotatedComponent<Str>> = model.ont.iter().collect();
     let own: Vec<&AnnotatedComponent<Str>> =
         all.iter().copied().filter(|ac| !model.imported_components.contains(*ac)).collect();
     let classes: BTreeSet<String> = own.iter().flat_map(|ac| entities_of(&ac.component, crate::sig::kind::CLASS)).collect();
-    let hierarchy = Hierarchy::of(found.pairs, &found.top, &classes);
+    let mut pairs = found.pairs;
+    // A class with no members is equivalent to every other such class and to owl:Nothing,
+    // and below each class that has some.
+    for class in &unsatisfiable {
+        let nothing = OWL_NOTHING.to_string();
+        pairs.push((nothing.clone(), class.clone()));
+        let of_all = all.iter().flat_map(|ac| entities_of(&ac.component, crate::sig::kind::CLASS));
+        let others = of_all.filter(|other| other != class && other != OWL_THING).chain([nothing]);
+        pairs.extend(others.collect::<BTreeSet<String>>().into_iter().map(|other| (class.clone(), other)));
+    }
+    let hierarchy = Hierarchy::of(pairs, &found.top, &classes);
     let mut added = inferred(model, &own, &all, &classes, &hierarchy, how.always);
     let mark = text_of(&model.build, "", IS_INFERRED, "true".to_string()).ann;
     let is_marked = |ac: &AnnotatedComponent<Str>| {
@@ -2407,17 +2766,6 @@ fn assert_inferred(model: &mut Model, how: &Inferred) -> Result<()> {
         false => Vec::new(),
     };
     gone.retain(|ac| !how.marked_alone || is_marked(ac));
-    if !how.allow_equivalent {
-        let mut pairs: Vec<String> = Vec::new();
-        for class in classes.iter().filter(|class| !is_builtin_class(class)) {
-            for other in hierarchy.equivalent.get(class).into_iter().flatten().filter(|other| *other > class) {
-                pairs.push(format!("{} and {}", names.entity(class), names.entity(other)));
-            }
-        }
-        if !pairs.is_empty() {
-            anyhow::bail!("owltools --assert-inferred-subclass-axioms: equivalent named classes\n{}", pairs.join("\n"));
-        }
-    }
     if how.mark {
         for axiom in &mut added {
             axiom.ann.insert(mark.clone());
@@ -2431,7 +2779,44 @@ fn assert_inferred(model: &mut Model, how: &Inferred) -> Result<()> {
             model.ont.remove(axiom);
         }
     });
+    problem_module(model, "assert-unsatisfiable-module.owl", &unsatisfiable)?;
+    if !unsatisfiable.is_empty() {
+        let classes: Vec<String> = unsatisfiable.iter().map(|class| names.entity(class)).collect();
+        anyhow::bail!("owltools --assert-inferred-subclass-axioms: unsatisfiable classes\n{}", classes.join("\n"));
+    }
+    let mut same: BTreeSet<String> = BTreeSet::new();
+    let mut pairs: Vec<String> = Vec::new();
+    for class in classes.iter().filter(|class| !is_builtin_class(class)) {
+        for other in hierarchy.equivalent.get(class).into_iter().flatten() {
+            same.extend([class.clone(), other.clone()]);
+            if other > class {
+                pairs.push(format!("{} and {}", names.entity(class), names.entity(other)));
+            }
+        }
+    }
+    problem_module(model, "assert-equivalent-classes-module.owl", &same)?;
+    if !how.allow_equivalent && !same.is_empty() {
+        anyhow::bail!("owltools --assert-inferred-subclass-axioms: equivalent named classes\n{}", pairs.join("\n"));
+    }
     Ok(())
+}
+
+/// Write the ⊥-module of `model` for `classes`, which something is wrong with, to `file` in
+/// the folder the command runs in. Where there are none, no file of that name stays there.
+fn problem_module(model: &Model, file: &str, classes: &BTreeSet<String>) -> Result<()> {
+    if classes.is_empty() {
+        return match std::fs::remove_file(file) {
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => Err(why).with_context(|| format!("owltools: removing {file}")),
+            _ => Ok(()),
+        };
+    }
+    let whole = crate::extract::extract(model, &classes.iter().cloned().collect(), crate::extract::Method::Bot);
+    let mut module = new_beside(model);
+    set_ontology_id(&mut module, "owlapi:ontology", None);
+    for ac in whole.ont.iter().filter(|ac| crate::cmd::merge::is_axiom(&ac.component)) {
+        module.ont.insert(ac.clone());
+    }
+    write_ontology(module, file, crate::io::Format::RdfXml, true)
 }
 
 /// Why the class `iri` has no members, as `--run-reasoner -e` puts it behind the class:
@@ -2449,42 +2834,48 @@ fn explanation(model: &Model, names: &crate::cmd::release_runner::render::Names,
     Some(in_order.into_iter().fold("\texplanation:".to_string(), |text, i| format!("{text}\t{}", names.axiom(&axioms[i]))))
 }
 
-/// The order `--run-reasoner` lists classes in: a Trove hash set's, filled with
-/// the ontology's classes, then its named individuals, then its object
-/// properties, each kind in IRI order. Only the classes are returned.
-fn listing_order(model: &Model) -> Vec<String> {
+/// The order `--run-reasoner` lists classes in: a Trove hash set's, filled for the
+/// ontology and each it imports, in the order of a hash set of them, with its classes, then
+/// its named individuals, then its object properties, each kind in IRI order. Only the
+/// classes are returned.
+fn listing_order(model: &Model) -> Result<Vec<String>> {
     use crate::owlapi_hash::{class_hash, named_individual_hash, object_property_hash};
     use crate::sig::kind;
-    let mut by_kind: [HashSet<String>; 3] = Default::default();
-    for ac in model.ont.iter() {
-        for (k, iri) in crate::sig::typed_signature(&ac.component) {
-            let at = match k {
-                kind::CLASS => 0,
-                kind::NAMED_INDIVIDUAL => 1,
-                kind::OBJECT_PROPERTY => 2,
-                _ => continue,
-            };
-            by_kind[at].insert(iri);
-        }
-    }
-    let hash: [fn(&str) -> i32; 3] = [class_hash, named_individual_hash, object_property_hash];
-    let batches: Vec<Vec<(i32, (usize, String))>> = by_kind
-        .into_iter()
-        .enumerate()
-        .map(|(k, iris)| {
-            let mut iris: Vec<String> = iris.into_iter().collect();
-            iris.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
-            iris.into_iter().map(|iri| (hash[k](&iri), (k, iri))).collect()
+    let (root, imports) = crate::cmd::closure_documents(model)?;
+    let mut closure: Vec<&Model> = std::iter::once(&root).chain(imports.iter().map(|(_, import)| import)).collect();
+    // Two in one place of the set are in the order a closure is gone through in.
+    closure[1..].sort_by_key(|ontology| {
+        let (iri, version) = crate::build::model_ontology_id(ontology);
+        crate::model::identity_key(iri.as_deref(), version.as_deref())
+    });
+    let hashes: Vec<i32> = closure
+        .iter()
+        .map(|ontology| {
+            let (iri, version) = crate::build::model_ontology_id(ontology);
+            crate::owlapi_hash::ontology_id_hash(iri.as_deref(), version.as_deref())
         })
         .collect();
-    crate::owlapi_hash::trove_set_order(&batches)
-        .into_iter()
-        .filter_map(|(k, iri)| (k == 0).then_some(iri))
-        .collect()
+    closure = crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|at| closure[at]).collect();
+    let hash: [(u8, fn(&str) -> i32); 3] = [
+        (kind::CLASS, class_hash),
+        (kind::NAMED_INDIVIDUAL, named_individual_hash),
+        (kind::OBJECT_PROPERTY, object_property_hash),
+    ];
+    let mut batches: Vec<Vec<(i32, (u8, String))>> = Vec::new();
+    for ontology in closure {
+        for (k, hash) in hash {
+            let named: HashSet<String> = ontology.ont.iter().flat_map(|ac| entities_of(&ac.component, k)).collect();
+            let mut named: Vec<String> = named.into_iter().collect();
+            named.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
+            batches.push(named.into_iter().map(|iri| (hash(&iri), (k, iri))).collect());
+        }
+    }
+    let listed = crate::owlapi_hash::trove_set_order(&batches);
+    Ok(listed.into_iter().filter_map(|(k, iri)| (k == kind::CLASS).then_some(iri)).collect())
 }
 
-const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
-const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+pub(crate) const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+pub(crate) const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 
 /// `owl:Thing` and `owl:Nothing`.
 pub(crate) fn is_builtin_class(iri: &str) -> bool {
@@ -2543,7 +2934,7 @@ fn read_import(source: &crate::model::ImportSource, opened: &[Support]) -> Resul
 /// `--extract-module`: the module of an ontology for the entities `of` names, as a
 /// new ontology that imports nothing and says with `dc:source` which one it is of.
 fn extract_module(mut model: Model, support: Vec<Support>, opened: &[Support], of: &ModuleOf) -> Result<Model> {
-    let seeds: HashSet<String> = match &of.seeds {
+    let mut seeds: HashSet<String> = match &of.seeds {
         None => {
             let own = model.ont.iter().filter(|ac| !model.imported_components.contains(*ac));
             own.flat_map(|ac| crate::sig::typed_signature(&ac.component))
@@ -2602,6 +2993,11 @@ fn extract_module(mut model: Model, support: Vec<Support>, opened: &[Support], o
             model
         }
     };
+    if let Some(name) = &of.below {
+        let asked = Some(Asked { name: name.clone(), over: None });
+        let below = owltools_reasoned::below(&whole, &seeds, Asked::kind(&asked, "--extract-module -d")?)?;
+        seeds.extend(below);
+    }
     let (iri, version) = crate::build::model_ontology_id(&whole);
     let mut module = crate::extract::extract(&whole, &seeds, of.method);
     module.detach_import_closure();
@@ -2682,44 +3078,7 @@ fn export_parents(
         .iter()
         .map(|t| resolve_property(model, t).with_context(|| format!("owltools: unknown property `{t}`")))
         .collect::<Result<_>>()?;
-    let all_classes: std::collections::BTreeSet<String> = model
-        .ont
-        .iter()
-        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
-        .filter(|(k, _)| *k == crate::sig::kind::CLASS)
-        .map(|(_, iri)| iri)
-        .collect();
-
-    // One named class per (property, filler), equivalent to the restriction,
-    // classified with the ontology: `C ⊑ p some D` is then a plain named
-    // subsumption.
-    let aux_iri = |p: &str, d: &str| format!("{d}__{}", p.replace([':', '/'], "_"));
-    let mut aux = model.clone();
-    let mut aux_map: HashMap<String, (usize, String)> = HashMap::new();
-    for (pi, p) in props.iter().enumerate() {
-        for d in &all_classes {
-            let iri = aux_iri(p, d);
-            aux.ont.insert(Component::EquivalentClasses(horned_owl::model::EquivalentClasses(vec![
-                CE::Class(aux.build.class(iri.clone())),
-                CE::ObjectSomeValuesFrom {
-                    ope: OPE::ObjectProperty(aux.build.object_property(p.clone())),
-                    bce: Box::new(CE::Class(aux.build.class(d.clone()))),
-                },
-            ])));
-            aux_map.insert(iri, (pi, d.clone()));
-        }
-    }
-    let reasoner = crate::reason::el::Reasoner::classify(&aux);
-    let unsat: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
-    let pairs = reasoner.all_subsumptions();
-    let entailed: HashSet<(&str, &str)> = pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    // Strict superclasses: an equivalent is the class's own node, not above it.
-    let mut supers: HashMap<&str, Vec<&str>> = HashMap::new();
-    for (a, b) in &pairs {
-        if !entailed.contains(&(b.as_str(), a.as_str())) {
-            supers.entry(a.as_str()).or_default().push(b.as_str());
-        }
-    }
+    let over = Over::of(model, &props);
 
     let labels = owltools_labels(model);
     let label = |iri: &str| labels.get(iri).cloned().unwrap_or_else(|| "null".to_string());
@@ -2744,13 +3103,6 @@ fn export_parents(
         })
         .collect();
 
-    // A hash set's iteration order over `items`, which arrive in their
-    // insertion order.
-    fn in_set_order<'a>(items: Vec<&'a str>) -> Vec<&'a str> {
-        let hashes: Vec<i32> = items.iter().map(|i| crate::owlapi_hash::class_hash(i)).collect();
-        crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| items[i]).collect()
-    }
-
     let mut text = String::new();
     text.push_str("ClassID\tClassLabel");
     for p in &props {
@@ -2772,33 +3124,14 @@ fn export_parents(
     let mut classes: Vec<&String> = source_classes.iter().collect();
     classes.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
     for c in classes {
-        if c == OWL_THING || c == OWL_NOTHING || deprecated.contains(c.as_str()) || unsat.contains(c.as_str()) {
+        if c == OWL_THING || c == OWL_NOTHING || deprecated.contains(c.as_str()) || over.unsatisfiable.contains(c.as_str()) {
             continue;
         }
         text.push_str(&ids.id(c));
         text.push('\t');
         text.push_str(&label(c));
-        // Every superclass, as the reasoner's flattened node set hands them over;
-        // the set holds owl:Thing too, which sizes it.
-        let mut flat: Vec<&str> = supers.get(c.as_str()).cloned().unwrap_or_default();
-        if !flat.contains(&OWL_THING) {
-            flat.push(OWL_THING);
-        }
-        flat.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
-        let flat = in_set_order(flat);
-        for (pi, _) in props.iter().enumerate() {
-            let over_p: Vec<&str> =
-                flat.iter().copied().filter(|x| aux_map.get(*x).is_some_and(|(q, _)| *q == pi)).collect();
-            let over_p = in_set_order(over_p);
-            let direct: Vec<&str> = over_p
-                .iter()
-                .copied()
-                .filter(|x| {
-                    !over_p.iter().any(|y| y != x && supers.get(y).is_some_and(|s| s.contains(x)))
-                })
-                .collect();
-            let fillers: Vec<&str> = direct.iter().map(|x| aux_map[*x].1.as_str()).collect();
-            let ordered = in_set_order(fillers);
+        for at in 0..props.len() {
+            let ordered = Over::in_set_order(over.direct(c, at));
             let l1: Vec<String> = ordered.iter().map(|d| ids.id(d)).collect();
             let l2: Vec<String> = ordered.iter().map(|d| label(d)).collect();
             text.push('\t');
@@ -2813,6 +3146,81 @@ fn export_parents(
         None => std::io::stdout().write_all(text.as_bytes())?,
     }
     Ok(())
+}
+
+/// The classes each class is related to over a few object properties: `D` over `p` where the
+/// ontology entails `C SubClassOf p some D`.
+pub(crate) struct Over {
+    pub consistent: bool,
+    pub unsatisfiable: HashSet<String>,
+    /// For each restriction, by the name it is classified under, which property it is of and
+    /// of which class.
+    of: HashMap<String, (usize, String)>,
+    /// What is strictly above each class.
+    above: HashMap<String, Vec<String>>,
+}
+
+impl Over {
+    /// Those over `props`. A named class for each restriction, equivalent to it, is
+    /// classified with the ontology: `C ⊑ p some D` is then a plain named subsumption.
+    pub fn of(model: &Model, props: &[String]) -> Over {
+        let classes: BTreeSet<String> =
+            model.ont.iter().flat_map(|ac| entities_of(&ac.component, crate::sig::kind::CLASS)).collect();
+        let mut named = model.clone();
+        let mut of: HashMap<String, (usize, String)> = HashMap::new();
+        for (at, property) in props.iter().enumerate() {
+            for class in &classes {
+                let iri = format!("{class}__{}", property.replace([':', '/'], "_"));
+                named.ont.insert(Component::EquivalentClasses(EquivalentClasses(vec![
+                    CE::Class(named.build.class(iri.as_str())),
+                    CE::ObjectSomeValuesFrom {
+                        ope: OPE::ObjectProperty(named.build.object_property(property.as_str())),
+                        bce: Box::new(CE::Class(named.build.class(class.as_str()))),
+                    },
+                ])));
+                of.insert(iri, (at, class.clone()));
+            }
+        }
+        let reasoner = crate::reason::el::Reasoner::classify(&named);
+        let pairs = reasoner.all_subsumptions();
+        let entailed: HashSet<(&str, &str)> = pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        // An equivalent is the class's own node, not above it.
+        let mut above: HashMap<String, Vec<String>> = HashMap::new();
+        for (a, b) in &pairs {
+            if !entailed.contains(&(b.as_str(), a.as_str())) {
+                above.entry(a.clone()).or_default().push(b.clone());
+            }
+        }
+        let unsatisfiable = reasoner.unsatisfiable().into_iter().collect();
+        Over { consistent: reasoner.is_consistent(), unsatisfiable, of, above }
+    }
+
+    /// The order of a hash set of the classes `items`, which arrive in their insertion order.
+    fn in_set_order(items: Vec<&str>) -> Vec<&str> {
+        let hashes: Vec<i32> = items.iter().map(|class| crate::owlapi_hash::class_hash(class)).collect();
+        crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|at| items[at]).collect()
+    }
+
+    /// The classes `class` is related to over the property at `at`, but for one it is related
+    /// to only as a consequence of another: in the order the answer lists their restrictions.
+    /// One that is unsatisfiable is related to each that is not.
+    pub fn direct(&self, class: &str, at: usize) -> Vec<&str> {
+        let above = |class: &str| self.above.get(class).into_iter().flatten().map(String::as_str);
+        // Every superclass, as the reasoner's flattened node set hands them over; the set
+        // holds owl:Thing too, which sizes it.
+        let mut all: Vec<&str> = above(class).collect();
+        if !all.contains(&OWL_THING) {
+            all.push(OWL_THING);
+        }
+        if self.unsatisfiable.contains(class) {
+            all = self.of.keys().filter(|x| !self.unsatisfiable.contains(*x)).map(String::as_str).collect();
+        }
+        all.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
+        let of = Over::in_set_order(all).into_iter().filter(|x| self.of.get(*x).is_some_and(|(of, _)| *of == at));
+        let of = Over::in_set_order(of.collect());
+        let implied = |x: &str| of.iter().any(|y| *y != x && above(y).any(|above| above == x));
+        of.iter().filter(|x| !implied(x)).map(|x| self.of[*x].1.as_str()).collect()
+    }
 }
 
 /// The label owltools reports for each entity ([`owltools_texts`]).
