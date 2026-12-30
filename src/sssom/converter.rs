@@ -115,6 +115,20 @@ impl Converter {
         Converter { records: out }
     }
 
+    /// [`Converter::sssom_default`] of the release this process writes as, made once.
+    pub fn standing() -> &'static Converter {
+        static MADE: std::sync::Mutex<Vec<(&str, &Converter)>> = std::sync::Mutex::new(Vec::new());
+        let emulated = Emulation::current();
+        let map = prefix_maps::of_parse(emulated);
+        let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, standing)) = made.iter().find(|(of, _)| std::ptr::eq(*of, map)) {
+            return standing;
+        }
+        let standing: &Converter = Box::leak(Box::new(Converter::sssom_default(emulated)));
+        made.push((map, standing));
+        standing
+    }
+
     /// The standing chain of a release: the SSSOM built-ins, then its EPM.
     pub fn sssom_default(emulated: Emulation) -> Converter {
         let epm: Vec<Record> = serde_json::from_str(prefix_maps::of_parse(emulated)).unwrap_or_default();
@@ -193,6 +207,23 @@ impl Converter {
             r.prefix == prefix || r.prefix_synonyms.iter().any(|s| s == prefix)
         })?;
         Some(format!("{}:{local}", canonical.prefix))
+    }
+
+    /// Each canonical prefix with its namespace, in the order of the chain.
+    pub fn prefixes(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.records.iter().map(|r| (r.prefix.as_str(), r.uri_prefix.as_str()))
+    }
+
+    /// The IRI the CURIE `curie` is: by its prefix, by one that is a synonym, or by either in
+    /// other letters (`hp:0000001`).
+    pub fn expand(&self, curie: &str) -> Option<String> {
+        let (prefix, local) = curie.split_once(':')?;
+        let by = |same: &dyn Fn(&str) -> bool| {
+            let canonical = self.records.iter().find(|r| same(&r.prefix));
+            canonical.or_else(|| self.records.iter().find(|r| r.prefix_synonyms.iter().any(|s| same(s))))
+        };
+        let record = by(&|p| p == prefix).or_else(|| by(&|p| p.eq_ignore_ascii_case(prefix)))?;
+        Some(format!("{}{local}", record.uri_prefix))
     }
 
     /// The URI prefix `prefix` is declared with — what the written `curie_map`

@@ -228,11 +228,17 @@ fn float_cell(cell: &str) -> String {
     cell.trim().parse().map_or_else(|_| quote_field(cell), format_float)
 }
 
-/// The float spelling these tables carry: an integral value keeps a single
-/// trailing zero (`1` → `1.0`), anything else takes the shortest round-tripping
-/// form.
+/// The float spelling these tables carry: an integral value keeps a single trailing zero
+/// (`1` → `1.0`), one that is very small or very large has an exponent (`1e-05`), and
+/// anything else takes the shortest form that reads back as it.
 pub(crate) fn format_float(x: f64) -> String {
-    if x.fract() == 0.0 && x.abs() < 1e16 {
+    if x != 0.0 && x.is_finite() && !(1e-4..1e16).contains(&x.abs()) {
+        let short = format!("{x:e}");
+        let (digits, exponent) = short.split_once('e').unwrap_or((&short, "0"));
+        let (sign, exponent) = exponent.strip_prefix('-').map_or(('+', exponent), |exponent| ('-', exponent));
+        return format!("{digits}e{sign}{exponent:0>2}");
+    }
+    if x.fract() == 0.0 {
         format!("{x:.1}")
     } else {
         format!("{x}")
