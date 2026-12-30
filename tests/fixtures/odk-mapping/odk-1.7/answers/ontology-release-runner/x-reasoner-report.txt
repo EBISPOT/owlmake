@@ -1,0 +1,1 @@
+NEW, INFERRED	SubClassOf(X:0000002 'leg' X:0000001 'body part')

@@ -1,0 +1,2 @@
+MODE=m :: set X
+X=q ; Y=z :: Y=z

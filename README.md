@@ -92,6 +92,14 @@ Any other target defined in the repo's Makefile is dispatched too — `om <targe
 
 One thing is different from `make` on purpose. owlmake makes the downloads of a recipe's `curl` and `wget` lines itself, and one that fails, including one the server answers with an HTTP error such as a 404, fails the target and leaves no file. Under `make`, `curl` without `-f` saves the error page as if it were the download and succeeds, `wget -O` leaves an empty file, and a failed download at the start of a pipeline (`curl URL | sort > file`) goes unnoticed. What a recipe says about failure still holds: with `|| true` the build goes on without the file, and a fallback after `||` runs. A script of the repository's own that runs `curl` decides for itself what a failure means.
 
+### Instructions written for the ODK
+
+A repository's documentation, its workflows and its `AGENTS.md` often give commands for the ODK: `sh run.sh make …`, `robot merge …`, `dosdp-tools generate …`. `om odk-mapping` prints what to run in place of each — the wrapper, the targets, ROBOT's commands and those of its plugins, and the other programs of the ODK's image — and names what `om` has nothing for. It is about a page, for a person to read or to give to an agent that has only `om`:
+
+```
+om odk-mapping
+```
+
 ### Starting a new ontology
 
 `om seed` scaffolds a starter `owlmake.yaml` for a new ontology:

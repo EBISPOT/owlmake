@@ -68,7 +68,9 @@ Each looked like a small exception. Each broke the purpose.
   its result — `variables`, `default_targets`, `native_qc`, `requires` are all
   this shape.
 - **Nothing in a plan should be inert.** A step that never runs makes the plan
-  claim work it does not do; drop it at ingest instead.
+  claim work it does not do; drop it at ingest instead. A recipe line that does
+  nothing, or only prints (`true`, `pwd`), is no such step: it runs, and a dry
+  run says it.
 - **If a target cannot be named from the plan, it cannot be run.** Record every
   rule, including the grouping ones that have prerequisites and no recipe.
 
@@ -151,6 +153,26 @@ need the file, and is nothing to the others. A variable the configuration goes o
 below the rule is held to its default. The default may be made of another variable
 (`DIR ?= $(BASE)`), which a run may name as well.
 
+A target may be a run's to name where every run names it: `$(X).out` with
+`X ?= $(error set X)`, or with `X` unset under a line that stops the build of a run that leaves
+it so. The plan then states the target by the reference (`{param:X}.out`), and a run puts its
+value in place wherever the plan names the target, before it looks for what it is to build. A
+run that gives a value that is no part of one name is refused by name, and so is one that gives
+the target the name of another. No such plan is written where the name decides more: a pattern
+(`$(X)/%.out`), a folder a recipe takes off it (`$(@D)` of `$(X).out`), a line for a pattern
+that gives a variable. A variable with any other default is held to that, as above.
+
+A file goes by its name without the `./` it opens with, whoever writes it: for `DIR=./other`
+the target needs `other/a.txt`, and for `DIR=.` it needs `a.txt`. A recipe that has the name
+from the build (`$<`, `$^`, `$(dir $<)`) has it so, which the plan says by a reference of its
+own, `{param:path DIR}/a.txt`; one that writes `$(DIR)/a.txt` itself has the value as it was
+given. Two rules for one pattern may then need the same files, `%.out: $(DIR)/%.txt` and
+`%.out: %.txt` for `DIR=.`. They are one rule in such a run, the later, unless the recipe of
+the first makes other files with it. A function that looks for the value in such a name,
+`$(patsubst $(DIR)/%,%,$<)`, finds it for `DIR=other` and not for `DIR=./other`. The target
+then says how a run may not write the value (`not_written_as: {DIR: ["./"]}`), and one that
+does is refused by its name.
+
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
 nothing (`$(ODK_RESOURCES_DIR)/obo.epm.json`), no rule of the build makes the file, so the
@@ -217,8 +239,9 @@ but a recipe reads it, and either its value would decide the test of a recipe's
 `if` while the plan is written — MONDO's `if [ $(GITHUB_ACTION) = false ]` — or
 every reading of it is text a shell runs, a step a shell runs as owlmake's
 own step would (`rm -f $(CLEANFILES)`, `wget $(URL) -O $@`), or the one word of an option that says how
-an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`): a level, a
-format, a limit, and no file. Ingest then writes no value into a
+an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`, `convert --format $(FMT)`): a
+level, a format, a reasoner, a limit, and no file, nor a word that is part of a file's name as well
+(`query --queries q.rq --format $(FMT)`). Ingest then writes no value into a
 step: the branch stays in the plan, and the variable is a parameter whose
 default is the assigned value and that only a command line gives another
 (`command_line_only`), since make lets no environment replace an assignment.
@@ -241,6 +264,12 @@ then refers to those of them a run gives a value (`default: 'v{version}'`,
 `default: '{param:KEPT} b.txt'`), so a run that names one of them changes it, and holds
 the text of the others. One whose value holds what a command prints, the names of files,
 the target or a switch stays a variable the plan is written under.
+
+A recipe may add to a variable that is the run's to give, or that has a default in plain
+text: `$(eval NAME += more)`. That adds to what the environment gives it, and to the default
+where that gives none, and a value from the command line stands as it is, so each target that
+reads it says how it is built then (`replaced_by_command_line`). With `$(eval override NAME +=
+more)` it is added to as well.
 
 A line may give a target a default (`x.txt: V ?= own`). It counts only where the variable
 has no value where the line stands, from the run's environment or a line above. Where what
@@ -355,11 +384,19 @@ of the pattern target that makes the name for the files there are (`by_pattern`)
 by name where that recipe names all the rule needs (`$^`), or a line gives the target a variable
 of its own.
 
+Under `-k` the rules of a target after one that fails are run all the same. Where the first of
+them went well, one target fails with it, the first that comes to it in the order one job goes,
+and every other is made from it as its rules left it. The run has failed.
+
 A rule for any name at all (`%: %.sh`) makes a name that is asked for, or that a rule of its own
 names, and none that a pattern rule needs, and no pattern rule is used twice on the way to a
 name. Nor does it make one whose name says what kind of file it is: one that fits another
 pattern, or ends in a suffix make knows. The plan states the ones it knows by neither a rule nor
 a file (`not_for`).
+
+A name with a `%` that no pattern has is that of a file: `%.log` of `out.txt %.log: a.txt`,
+where the first name has none, and `a\%.log`, which is `a%.log`. The plan states the target by
+that name.
 
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
@@ -370,7 +407,9 @@ and a run is built by the one that names the most of its own. A switch may make 
 thing of a target for one case of a parameter, or for the values a recipe gives: VBO's rule
 for a module stands under `IMP`, and `ifeq ($(WIKIDATA_REFRESH),true)` gives it a second. A
 branch or a goal then names both (`given` or `assigned`, with `under: {IMP: 'false'}`), and
-under its switches a run of that case is built by those branches alone. What the variables of
+under its switches a run of that case is built by those branches alone. Where a switch and a
+parameter decide anything else together — the value of a variable, what is exported, whether a
+file made on the way to others is kept — the parameter is held to its default. What the variables of
 the configuration are under those values is stated as well (`switch_variables`), so
 a run is held to the value a variable has in the half it builds: with `X = false`
 and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is

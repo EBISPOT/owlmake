@@ -1,0 +1,9 @@
+Makefile
+a.txt
+b.txt
+data/a.txt
+data/b.txt
+names.txt
+other/a.txt
+other/b.txt
+out.txt

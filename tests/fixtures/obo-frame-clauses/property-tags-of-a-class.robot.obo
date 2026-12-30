@@ -1,0 +1,108 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+builtin: true
+
+[Term]
+id: X:10
+is_symmetric: false
+
+[Term]
+id: X:11
+is_transitive: true
+
+[Term]
+id: X:12
+is_transitive: false
+
+[Term]
+id: X:13
+is_functional: true
+
+[Term]
+id: X:14
+is_functional: false
+
+[Term]
+id: X:15
+is_inverse_functional: true
+
+[Term]
+id: X:16
+is_inverse_functional: false
+
+[Term]
+id: X:17
+is_asymmetric: true
+
+[Term]
+id: X:18
+is_asymmetric: false
+
+[Term]
+id: X:19
+is_anti_symmetric: true
+
+[Term]
+id: X:2
+builtin: false
+
+[Term]
+id: X:20
+is_anti_symmetric: false
+
+[Term]
+id: X:21
+is_metadata_tag: true
+
+[Term]
+id: X:22
+is_metadata_tag: false
+
+[Term]
+id: X:23
+is_class_level: true
+
+[Term]
+id: X:24
+is_class_level: false
+
+[Term]
+id: X:3
+is_anonymous: true
+
+[Term]
+id: X:31
+expand_expression_to: "a R_1 b" []
+
+[Term]
+id: X:32
+expand_assertion_to: "d" [] {comment="c"}
+
+[Term]
+id: X:4
+is_anonymous: false
+
+[Term]
+id: X:5
+is_cyclic: true
+
+[Term]
+id: X:6
+is_cyclic: false
+
+[Term]
+id: X:7
+is_reflexive: true
+
+[Term]
+id: X:8
+is_reflexive: false
+
+[Term]
+id: X:9
+is_symmetric: true
+

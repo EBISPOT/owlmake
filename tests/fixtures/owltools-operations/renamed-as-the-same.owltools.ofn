@@ -1,0 +1,57 @@
+Prefix(:=<http://purl.obolibrary.org/obo/named-otherwise.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/named-otherwise.owl>
+
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_4))
+Declaration(Class(obo:X_5))
+Declaration(Class(obo:X_8))
+Declaration(Class(obo:X_99))
+Declaration(ObjectProperty(obo:R_1))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:hasExactSynonym))
+Declaration(AnnotationProperty(oio:hasRelatedSynonym))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_2 (UPPER)
+
+AnnotationAssertion(rdfs:label obo:X_2 "UPPER")
+
+# Class: obo:X_4 (a lower one)
+
+AnnotationAssertion(rdfs:label obo:X_4 "a lower one")
+SubClassOf(obo:X_4 obo:X_2)
+
+# Class: obo:X_5 (obo:X_5)
+
+AnnotationAssertion(oio:hasRelatedSynonym obo:X_5 "Part")
+SubClassOf(obo:X_5 obo:X_8)
+SubClassOf(obo:X_5 ObjectSomeValuesFrom(obo:R_1 obo:X_8))
+DisjointClasses(obo:X_5 obo:X_8)
+
+# Class: obo:X_8 (obo:X_8)
+
+AnnotationAssertion(oio:hasDbXref obo:X_8 "EC:1")
+AnnotationAssertion(Annotation(oio:hasDbXref "Z:ref") oio:hasExactSynonym obo:X_8 "genusless")
+SubClassOf(Annotation(rdfs:comment "not here") obo:X_8 obo:X_2)
+
+# Class: obo:X_99 (of no class here)
+
+AnnotationAssertion(rdfs:label obo:X_99 "of no class here")
+SubClassOf(obo:X_99 obo:X_2)
+
+
+)

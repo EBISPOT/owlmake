@@ -386,7 +386,10 @@ fn a_dry_run_is_asked_for_as_make_is() {
 fn plan_time_repository(name: &str) -> PathBuf {
     let fixture = plan_time_fixture(name);
     let dir = scratch(name);
-    write(&dir.join("Makefile"), &std::fs::read_to_string(fixture.join("tree/Makefile")).unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in std::fs::read_dir(fixture.join("tree")).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.is_file()) {
+        std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    }
     let planned = om(&dir, &["make", "--regenerate", "--plan-only"]);
     assert!(planned.status.success(), "{name}: {}", err(&planned));
     std::fs::remove_file(dir.join("Makefile")).unwrap();
@@ -399,13 +402,13 @@ fn plan_time_fixture(name: &str) -> PathBuf {
 
 /// A line is said as `make -n` says it, word for word where the plan holds the line as it is
 /// written: without the `@`, `-` or `+` it opens with, which a variable may give it, with the
-/// `|| true` it ends with, and with
-/// what a make would do in its turn behind the line of that make, where the line names it as
-/// `$(MAKE)` or opens with a `+`. A make named by the value of another variable, or by its
-/// name, is said and not gone into.
+/// `|| true` it ends with, and with what a make would do in its turn behind the line of that
+/// make, where the line names it as `$(MAKE)` or opens with a `+`. A make named by the value
+/// of another variable, or by its name, is said and not gone into. A line whose commands do
+/// nothing, or nothing but print, is said as well.
 #[test]
 fn a_line_is_said_as_make_says_it() {
-    for name in ["dry-run-of-marked-lines", "makes-a-dry-run-goes-into"] {
+    for name in ["dry-run-of-marked-lines", "makes-a-dry-run-goes-into", "lines-that-only-print"] {
         let recorded = std::fs::read_to_string(plan_time_fixture(name).join("dry-run")).unwrap();
         let (status, make_says) = recorded.split_once('\n').unwrap();
         assert_eq!(status, "exit 0", "{name}");

@@ -1,0 +1,3 @@
+d/q.out d/q its own d/q
+a
+b

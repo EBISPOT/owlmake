@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2">
+  <file original="HPO_classes" source-language="en" target-language="nl">
+    <body>
+      <trans-unit id="HP_0000002_synonyms">
+        <source xml:lang="en">#Short  stature #Tall stature</source>
+        <note>of HP_0000002_synonyms</note>
+        <target xml:lang="nl" state="needs-translation">#Klein #  Groot 
+ postuur # #&quot;Lang&quot;</target>
+      </trans-unit>
+      <trans-unit id="HP_0000009_synonyms">
+        <source xml:lang="en">#x</source>
+        <note>of HP_0000009_synonyms</note>
+        <target xml:lang="nl" state="final">#y</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

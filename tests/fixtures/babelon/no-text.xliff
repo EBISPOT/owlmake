@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2">
+  <file original="HPO_classes" source-language="en" target-language="nl">
+    <body>
+      <trans-unit id="HP_0000001_label">
+        <source xml:lang="en">All</source>
+        <note>of HP_0000001_label</note>
+        <target xml:lang="nl" state="translated">Alle</target>
+        <alt-trans><target xml:lang="nl" state="final">Een ander voorstel</target></alt-trans>
+      </trans-unit>
+      <trans-unit id="HP_0000002_label">
+        <source xml:lang="en">x</source>
+        <note>of HP_0000002_label</note>
+        <target xml:lang="nl" state="translated"> </target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

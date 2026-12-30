@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Record how ROBOT writes four things of an OBO frame: an annotation whose property has a
-# tag that no frame has a place for, the id of an entity with a shorthand, the name of two
-# properties that have one id, and an intersection whose operands differ in no value.
+# Record how ROBOT writes what tests/cli.rs says of an OBO frame: an annotation whose property
+# has a tag that no frame, or no [Term], has a place for, the id of an entity with a shorthand
+# and of a class that is a property too, the name of two properties that have one id, an
+# intersection whose operands differ in no value, texts that differ in their language, and
+# the terms merged into others. two-replacements.robot.obo has less than owlmake writes.
 #
 #   scripts/gen_obo_frame_clauses_fixture.sh
 #

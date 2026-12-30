@@ -30,12 +30,18 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-const SUBCOMMANDS: &[&str] = &[
-    "convert", "parse", "validate", "split", "ptable", "dedupe", "dosql", "sparql", "diff",
-    "partition", "cliquesummary", "crosstab", "correlations", "merge", "rewire",
-    "reconcile-prefixes", "sort", "filter", "annotate", "remove", "invert", "serve-rdf",
-    "transform", "help",
+/// The commands of `sssom` that owlmake runs.
+pub(crate) const COMMANDS: &[&str] = &[
+    "convert", "parse", "validate", "split", "ptable", "dedupe", "dosql", "diff", "partition",
+    "cliquesummary", "crosstab", "correlations", "merge", "rewire", "reconcile-prefixes", "sort",
+    "filter", "annotate", "remove", "invert",
 ];
+
+/// Those it knows and does not run.
+pub(crate) const NOT_RUN: &[&str] = &["sparql", "serve-rdf"];
+
+/// owlmake's own: `transform` is `sssom-cli`.
+const OTHERS: &[&str] = &["transform", "help"];
 
 fn run(args: &[String]) -> Result<i32> {
     // Global options precede the subcommand: -v/--verbose, -q/--quiet, --version.
@@ -61,7 +67,10 @@ fn run(args: &[String]) -> Result<i32> {
     }
     let cmd = args[i].clone();
     let rest = &args[i + 1..];
-    if !SUBCOMMANDS.contains(&cmd.as_str()) {
+    if NOT_RUN.contains(&cmd.as_str()) {
+        bail!("`sssom {cmd}` is recognised but not yet implemented in owlmake");
+    }
+    if ![COMMANDS, OTHERS].concat().contains(&cmd.as_str()) {
         bail!("no such command '{cmd}'.");
     }
     match cmd.as_str() {
@@ -92,17 +101,9 @@ fn run(args: &[String]) -> Result<i32> {
             print_main_help();
             Ok(0)
         }
-        // Commands requiring machinery owlmake does not (yet) embed. They parse
-        // their args (so `--help`/scripts don't choke) and report clearly.
         "dosql" => cmd_dosql(rest),
-        "sparql" => unsupported("sparql", rest),
-        "serve-rdf" => unsupported("serve-rdf", rest),
         _ => unreachable!(),
     }
-}
-
-fn unsupported(name: &str, _rest: &[String]) -> Result<i32> {
-    bail!("`sssom {name}` is recognised but not yet implemented in owlmake")
 }
 
 // ────────────────────────────── tiny option parser ──────────────────────────
@@ -1239,7 +1240,7 @@ fn print_main_help() {
          Usage: owlmake sssom <command> [options]\n\n\
          Options:\n  -v, --verbose\n  -q, --quiet\n  --version\n  --help\n\n\
          Commands:\n  {}",
-        SUBCOMMANDS.join("\n  ")
+        [COMMANDS, OTHERS].concat().join("\n  ")
     );
 }
 

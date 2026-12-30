@@ -705,9 +705,10 @@ fn each_need<N>(
 }
 
 /// `made`, what came of making `target`. A failure is recorded (`Repo::failed`), so that
-/// whatever reaches the target later in the run is told so and does not try it again.
+/// whatever reaches the target later in the run is told so and does not try it again. One
+/// left half made is no failure to what comes to it later ([`claims::leave_half_made`]).
 fn noting_a_failure<T>(repo: &Repo, target: &str, made: Result<T>) -> Result<T> {
-    if made.is_err() {
+    if made.is_err() && repo.claims.fails_with(target).is_none() {
         repo.failed.lock().unwrap().insert(target.to_string());
     }
     made
@@ -2171,11 +2172,19 @@ impl<'r> Release<'r> {
         self.repo.stage(at, self.stages, head, detail)
     }
 
+    /// The stage of the artefact `a`.
+    fn stage_of(&self, a: &ArtefactPlan) -> crate::progress::Stage {
+        let (head, detail) = crate::plan::describe_artefact(a);
+        self.stage(&head, &detail)
+    }
+
     /// Record that `target` failed. That is recorded whatever `-k` says, so what needs
     /// it finds a prerequisite that failed and not one that is merely absent; `-k`
     /// decides only whether the run goes on.
     fn has_failed(&self, target: &str) {
-        self.repo.failed.lock().unwrap().insert(target.to_string());
+        if self.repo.claims.fails_with(target).is_none() {
+            self.repo.failed.lock().unwrap().insert(target.to_string());
+        }
         self.failed.lock().unwrap().push(target.to_string());
     }
 
@@ -2289,7 +2298,11 @@ impl<'r> Release<'r> {
             Some(true) if self.repo.failed.lock().unwrap().contains(&a.target) => {
                 return Err(not_remade(&a.target));
             }
-            Some(true) => return Ok(()),
+            // One left half made is a failure to the first that comes to it alone.
+            Some(true) => match self.repo.claims.fails_with(&a.target) {
+                Some(with_it) if with_it == claims::asking_for(self.repo, &a.target) => return Err(not_remade(&a.target)),
+                _ => return Ok(()),
+            },
             // It is being made: what the claim on it says.
             Some(false) => return self.make(a),
             None => self.come_to.lock().unwrap().insert(i, false),
@@ -2307,10 +2320,6 @@ impl<'r> Release<'r> {
 
     fn make(&self, a: &'r ArtefactPlan) -> Result<()> {
         let repo = self.repo;
-        let stage = || {
-            let (head, detail) = crate::plan::describe_artefact(a);
-            self.stage(&head, &detail)
-        };
         let out = self.opts.output_dir.join(&a.target);
         // A pin outranks everything below, the prerequisite walk included:
         // under `MIR=false` the rule that would rebuild this artefact
@@ -2330,7 +2339,7 @@ impl<'r> Release<'r> {
         // The release did not write the target at `out` itself: its file, where
         // there is one, is left there too.
         let stands = || -> Result<()> {
-            let stage = stage();
+            let stage = self.stage_of(a);
             let left = leave_in_output_dir(repo, &a.target, &out);
             match &left {
                 Ok(()) => stage.finish_ok(),
@@ -2379,11 +2388,18 @@ impl<'r> Release<'r> {
                 return Ok(());
             }
         };
+        let made = self.make_what_is_claimed(a, &out, &mut held);
+        held.settle(made)
+    }
+
+    /// Make the artefact `a` at `out`, which this builder has claimed as `held`.
+    fn make_what_is_claimed(&self, a: &'r ArtefactPlan, out: &Path, held: &mut claims::Claim) -> Result<()> {
+        let repo = self.repo;
         // The target is as old as it was when its turn came, whatever a prerequisite wrote
         // under its name on the way.
         let before = match repo.claims.before_its_rules(&a.target) {
             Some(made) => made,
-            None => repo.modified(&out),
+            None => repo.modified(out),
         };
         let mut on_the_way = OnTheWay::to(&a.needs);
         each_need(repo, &a.needs, |need| {
@@ -2430,18 +2446,18 @@ impl<'r> Release<'r> {
         {
             status!("make: `{}` is up to date", a.target);
             repo.claims.leave(&a.target);
-            stage().finish_ok();
+            self.stage_of(a).finish_ok();
             return Ok(());
         }
         // Every artefact goes through the one step pipeline. A shell step
         // (perl/grep/sed, an `if`/`for` construct, a `jq`/`sssom` call, …) runs
         // where it sits, so an otherwise-native artefact keeps the in-memory path
         // for every step around it.
-        let stage = stage();
-        match run_artefact(repo, a, &self.catalog, &self.work, &self.opts.output_dir, &out) {
+        let stage = self.stage_of(a);
+        match run_artefact(repo, a, &self.catalog, &self.work, &self.opts.output_dir, out) {
             Ok(()) => {
                 if repo.builds() {
-                    mirror_into_ontology_dir(repo, &a.target, &out);
+                    mirror_into_ontology_dir(repo, &a.target, out);
                 }
                 held.succeed();
                 stage.finish_ok();
@@ -2581,6 +2597,12 @@ impl<'r> Release<'r> {
             }
         };
         held.succeed();
+        held.settle(self.claimed_file(target))
+    }
+
+    /// Bring up to date the file `target`, which this builder has claimed.
+    fn claimed_file(&self, target: &str) -> Result<()> {
+        let repo = self.repo;
         // A pinned target's rules are not in play, so the file on disk is final and
         // the walk must not descend through it. It has to be
         // decided HERE, before the recursion below — `imports/merged_import.owl` is
@@ -3398,6 +3420,19 @@ fn visit_import_module(
             return Ok(false);
         }
     };
+    let made = make_the_claimed_module(repo, imp, name, seen, &mut held);
+    held.settle(made)
+}
+
+/// Bring the import module `name`, which this builder has claimed as `held`, up to date.
+/// Whether it was made again.
+fn make_the_claimed_module(
+    repo: &Repo,
+    imp: &crate::plan::ImportPlan,
+    name: &str,
+    seen: &mut std::collections::HashSet<String>,
+    held: &mut claims::Claim,
+) -> Result<bool> {
     // A module the run keeps only because that is the group's default is still
     // the product of its own rule: it is rebuilt when what it is made from is
     // newer than it, as any file target is. EFO fetches one mirror by rule,
@@ -3578,13 +3613,23 @@ fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()>
 
 /// Build `target` by its recipe, once per run. A build that fails is recorded
 /// as failed (`Repo::failed`), so a later path that reaches the target is told
-/// it failed rather than finding it built.
+/// it failed rather than finding it built. One left half made fails the first
+/// that comes to it alone ([`claims::leave_half_made`]).
 fn run_target_recipe_inner(
     repo: &Repo,
     target: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<()> {
-    noting_a_failure(repo, target, visit_target_recipe(repo, target, seen))
+    let made = visit_target_recipe(repo, target, seen);
+    let Some(fails_with_it) = repo.claims.fails_with(target) else { return noting_a_failure(repo, target, made) };
+    match (made, fails_with_it == claims::asking_for(repo, target)) {
+        (Ok(()), true) => Err(Claimed::failed(target)),
+        (Err(e), false) => {
+            status!("make: *** [{target}] {e:#}");
+            Ok(())
+        }
+        (made, _) => made,
+    }
 }
 
 fn visit_target_recipe(
@@ -3622,9 +3667,18 @@ fn visit_target_recipe(
         }
     };
     // Visited is settled, whatever comes of it: a target that failed is recorded
-    // failed when this returns, and the next path that reaches it is told so
-    // rather than trying it again.
+    // failed, and the next path that reaches it is told so rather than trying it
+    // again.
     held.succeed();
+    held.settle(make_what_is_claimed(repo, target, seen))
+}
+
+/// Make `target`, which this builder has claimed, by its rule or each of its rules.
+fn make_what_is_claimed(
+    repo: &Repo,
+    target: &str,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<()> {
     let a = repo.target(target).ok_or_else(|| {
         anyhow::anyhow!(
             "no rule to make target `{target}`: the plan defines no such target. \
@@ -3696,7 +3750,8 @@ fn visit_target_recipe(
 /// Make `target` by each of its `rules` ([`ArtefactPlan::rules`]), in order: what one of
 /// them needs is looked at once the one before it has run, and its steps run where the
 /// target, as it was before any of them ran, is out of date by that rule. The first that
-/// fails ends it; under `-k` the others are run, and the target has failed.
+/// fails ends it; under `-k` the others are run, and the target has failed, or is left half
+/// made where the first of its rules did not fail ([`claims::leave_half_made`]).
 fn make_by_each_rule(
     repo: &Repo,
     target: &str,
@@ -3706,10 +3761,15 @@ fn make_by_each_rule(
     let _making = repo.builds().then(|| repo.begin_making(target, &repo.dir.join(target))).transpose()?;
     repo.claims.begin_its_rules(target, repo.made_at(target));
     let mut outcome = Ok(());
-    for rule in rules {
+    for (at, rule) in rules.iter().enumerate() {
         match (make_by_a_rule(repo, target, rule, seen), &outcome) {
             (Ok(()), _) => continue,
-            (failed, Ok(())) => outcome = failed,
+            (failed, Ok(())) => {
+                outcome = failed;
+                if at > 0 && repo.keep_going {
+                    claims::leave_half_made(repo, target);
+                }
+            }
             (Err(e), Err(_)) => status!("make: *** [{target}] {e:#}"),
         }
         if !repo.keep_going {
@@ -3735,8 +3795,7 @@ fn make_by_a_rule(
     // fails ends the run, and `-k` goes on: with it a roll-up runs all its checks.
     let aggregate = !a.needs.is_empty()
         && a.steps.iter().all(|s| {
-            matches!(s, Step::Inert(_))
-                || matches!(s, Step::File(op) if matches!(op, recipe::FileOp::Print { .. }))
+            crate::odk::robot::prints_alone(s) || matches!(s, Step::File(op) if matches!(op, recipe::FileOp::Print { .. }))
         });
 
     // What the target needs is brought up to date in the order it lists it: a target of
@@ -6661,7 +6720,8 @@ fn run_steps(
                 // its result afresh.
                 let before = BannerDocs::of(&model);
                 let cl = closure.for_op(repo, op, &model, catalog)?;
-                model = apply_op(repo, op, model, catalog, work, cl, pipe.as_deref())?;
+                let written = convert_format(repo, op, target, steps);
+                model = apply_op(repo, op, model, catalog, work, cl, pipe.as_deref(), written)?;
                 before.hand_on(repo, &mut model, catalog, target, steps)?;
                 if let Some(t) = target {
                     dump_step(t, &model);
@@ -6786,7 +6846,6 @@ fn run_steps(
                     read_back,
                 )?;
             }
-            Step::Inert(_) => {} // no observable effect; never reaches a plan
             // A run comes this far only past a line that did not fail.
             Step::NextLine => {}
             Step::UnsupportedSubcommand(name) => {
@@ -7987,7 +8046,7 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
 /// file. A template that merges into nothing builds its ontology from its rows,
 /// and a source op from a table, so neither reads one.
 pub(crate) fn opens_on_input(steps: &[Step], input: &str) -> bool {
-    match steps.iter().find(|s| !matches!(s, Step::Inert(_) | Step::Op(Op::Prefixes { .. }))) {
+    match steps.iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. }))) {
         Some(Step::Op(op) | Step::Partial { op, .. }) => {
             !matches!(op, Op::Template { merge: false, .. } | Op::Babelon { .. })
         }
@@ -8515,7 +8574,8 @@ fn run_read_steps(
         .filter(|(path, _)| names_one_file(repo, path, &a.target));
         if let Some((_, format)) = written_here {
             if let Step::Op(op @ Op::Convert { .. }) = step {
-                model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref())?;
+                let written = convert_format(repo, op, Some(&a.target), &a.steps);
+                model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref(), written)?;
             }
             let here = repo.dir.join(&a.target);
             let format = format.or_else(|| crate::io::Format::of_output(&here).ok());
@@ -8571,7 +8631,7 @@ fn run_read_steps(
                 made = after(made);
                 continue;
             }
-            Step::Inert(_) | Step::NextLine => continue,
+            Step::NextLine => continue,
             // A file operation runs where it stands, as in `run_steps`. A `cp` or
             // `mv` onto the target puts the file there that is the target: the
             // steps after it work on that file, and no closing write goes over it.
@@ -8660,7 +8720,8 @@ fn run_read_steps(
         };
         let cl = closure.for_op(repo, op, &model, catalog)?;
         let before = BannerDocs::of(&model);
-        model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref())?;
+        let written = convert_format(repo, op, Some(&a.target), &a.steps);
+        model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref(), written)?;
         before.hand_on(repo, &mut model, catalog, Some(&a.target), &a.steps)?;
         dump_step(&a.target, &model);
         write_step_output(repo, op, &mut model, Some(&a.target), closing_write_follows)?;
@@ -8700,7 +8761,7 @@ fn complete_document(
     // BFO class in an `is_a:`) is labelled by the ontology that declares it.
     // MONDO's `filtered.obo` keeps its four imports, so its 34,000 clause
     // comments come from the closure.
-    if a.target.ends_with(".obo") && model_has_imports(model) {
+    if format == Some(crate::io::Format::Obo) && model_has_imports(model) {
         if let Some(cl) = closure.of(repo, model, catalog)? {
             model.imports_closure = cl.imports_closure.clone();
         }
@@ -9310,6 +9371,21 @@ fn clear_staging_of(repo: &Repo, target: &str, steps: &[Step]) {
     }
 }
 
+/// The format `op`, a step of `steps`, writes its ontology in, where it is a `convert`: the
+/// one it states, or else the one the name of its output gives. One that names neither is
+/// the write of `target`, in the format that is written in.
+fn convert_format(repo: &Repo, op: &Op, target: Option<&str>, steps: &[Step]) -> Option<crate::io::Format> {
+    use crate::io::Format;
+    let Op::Convert { format, output, .. } = op else { return None };
+    match (format, output) {
+        (Some(name), _) => Format::from_option(name).ok(),
+        (None, Some(path)) => Format::of_output(Path::new(path)).ok(),
+        (None, None) => {
+            target.and_then(|target| steps_format(repo, target, steps).or_else(|| Format::of_output(Path::new(target)).ok()))
+        }
+    }
+}
+
 /// Write a step's own `-o/--output` when it names a file OTHER than the artefact.
 ///
 /// A rule can produce more than one file. MONDO's `mondo.obo` recipe is
@@ -9475,6 +9551,10 @@ fn names_for_a_template(
 /// An op that works on an ontology fails where there is none
 /// ([`Model::unopened`](crate::model::Model::unopened)): what it would make of
 /// nothing is an empty ontology that looks built.
+///
+/// `written` is the format the op writes the ontology in, for one that does
+/// ([`convert_format`]).
+#[allow(clippy::too_many_arguments)]
 fn apply_op(
     repo: &Repo,
     op: &Op,
@@ -9483,9 +9563,10 @@ fn apply_op(
     work: &Path,
     closure: Option<&crate::model::Model>,
     pipeline_input: Option<&Path>,
+    written: Option<crate::io::Format>,
 ) -> Result<crate::model::Model> {
     if matches!(op, Op::Prefixes { .. }) {
-        return run_op(repo, op, model, catalog, work, closure, pipeline_input);
+        return run_op(repo, op, model, catalog, work, closure, pipeline_input, written);
     }
     let mut model = model;
     // A command's own `-o` is a step of its own, after the command's.
@@ -9501,7 +9582,7 @@ fn apply_op(
             Step::Op(op.clone()).label()
         );
     }
-    let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input)?;
+    let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input, written)?;
     out.unopened = false;
     out.read_from = None;
     out.context = context;
@@ -9521,6 +9602,7 @@ fn opens_an_ontology(op: &Op) -> bool {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_op(
     repo: &Repo,
     op: &Op,
@@ -9530,6 +9612,8 @@ fn run_op(
     closure: Option<&crate::model::Model>,
     // The file the threaded model was loaded from, if any.
     pipeline_input: Option<&Path>,
+    // The format the op writes the ontology in, for one that does.
+    written: Option<crate::io::Format>,
 ) -> Result<crate::model::Model> {
     let mut model = model;
     if std::env::var_os("OM_PIPE_DEBUG").is_some() {
@@ -9738,7 +9822,7 @@ fn run_op(
         Op::Unmerge { catalog: Some(own), second_input, matching } => {
             let by = OpenedBy::catalog(repo, own);
             let op = Op::Unmerge { second_input: second_input.clone(), matching: matching.clone(), catalog: None };
-            run_op(repo, &op, model, &by.catalog, work, closure, pipeline_input)?
+            run_op(repo, &op, model, &by.catalog, work, closure, pipeline_input, written)?
         }
         Op::Unmerge { matching: Some(pattern), .. } => {
             // The files a pattern names are the ones there are now.
@@ -10407,9 +10491,9 @@ fn run_op(
         }
         // Format is applied by the write, here or at the end; a name that is none
         // fails the step where it stands. `--clean-obo` transforms the
-        // model up-front (drop GCI axioms, merge comments) when
-        // the artefact is written as OBO — CL's cl.obo uses
-        // `--clean-obo 'simple merge-comments'`.
+        // model up-front (drop GCI axioms, merge comments) where the
+        // step writes OBO, whether it says so or the name of its output
+        // does — CL's cl.obo uses `--clean-obo 'simple merge-comments'`.
         Op::Convert { clean_obo, format, check, .. } => {
             if let Some(name) = format {
                 crate::io::Format::from_option(name)?;
@@ -10420,13 +10504,8 @@ fn run_op(
             if *check == Some(false) {
                 model.obo_structure_check = false;
             }
-            if let Some(spec) = clean_obo {
-                // clean-obo only applies to OBO output. The `convert` step's own
-                // `-f obo` (or the artefact writing `.obo`) marks that; CL's cl.obo
-                // recipe is `convert -f obo --clean-obo 'simple merge-comments'`.
-                if format.as_deref() == Some("obo") {
-                    cmd::convert::apply_clean_obo(&mut model, spec);
-                }
+            if let Some(spec) = clean_obo.as_ref().filter(|_| written == Some(crate::io::Format::Obo)) {
+                cmd::convert::apply_clean_obo(&mut model, spec);
             }
             model
         }
@@ -11293,6 +11372,7 @@ mod aggregate_tests {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -11305,7 +11385,7 @@ mod aggregate_tests {
     fn is_aggregate(a: &ArtefactPlan) -> bool {
         !a.needs.is_empty()
             && a.steps.iter().all(|s| {
-                matches!(s, Step::Inert(_))
+                crate::odk::robot::prints_alone(s)
                     || matches!(s, Step::File(op) if matches!(op, recipe::FileOp::Print { .. }))
             })
     }
@@ -11404,6 +11484,7 @@ mod sequence_tests {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),

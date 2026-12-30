@@ -1407,12 +1407,12 @@ def _chain_check_align(self, *, input: Optional[StrOrPath] = None, output: Optio
 Chain.check_align = _chain_check_align
 
 
-def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[bool] = None, update_translation_status: Optional[bool] = None, sort_tables: Optional[bool] = None, drop_unknown_columns: Optional[bool] = None, update_translations: Optional[bool] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[StrOrPath] = None, update_translation_status: Optional[StrOrPath] = None, sort_tables: Optional[StrOrPath] = None, drop_unknown_columns: Optional[StrOrPath] = None, update_translations: Optional[StrOrPath] = None, update_existing: Optional[StrOrPath] = None, model: Optional[StrOrPath] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Convert a Babelon translation TSV into OWL annotation axioms
 
     Flags:
-    subcommand: Subcommand: `convert` (the default), `merge` or `prepare-translation`. Accepted positionally so an existing recipe line replays verbatim
-    inputs: Positional inputs (`merge` takes several; `prepare-translation` one)
+    subcommand: Subcommand: `convert` (the default), `merge`, `parse`, `prepare-translation`, `statistics` or `translate`. Accepted positionally so an existing recipe line replays verbatim
+    inputs: Positional inputs (`merge` takes several, every other command one)
     oak_adapter: (--oak-adapter) `prepare-translation`: adapter handle for the ontology (`pronto:hp.obo`)
     language_code: (--language-code) `prepare-translation`: the language being translated into
     field: (--field) `prepare-translation`: predicate to translate. Repeatable
@@ -1424,9 +1424,11 @@ def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence
     sort_tables: (--sort-tables) Sort output tables (babelon default: true)
     drop_unknown_columns: (--drop-unknown-columns) Drop columns outside the babelon schema (babelon default: false)
     update_translations: (--update-translations) Merge duplicate translations, later files winning (babelon default: false)
+    update_existing: (--update-existing) `translate`: translate again what has a translation (babelon default: false)
+    model: (--model) `translate`: the model of the service to ask
     input: (--input / -i) The Babelon translation TSV to convert
     output: (--output / -o) Output file
-    output_format: (--output-format) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
+    output_format: (--output-format / -t) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1453,6 +1455,8 @@ def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence
         "sort_tables": sort_tables,
         "drop_unknown_columns": drop_unknown_columns,
         "update_translations": update_translations,
+        "update_existing": update_existing,
+        "model": model,
         "input": input,
         "output": output,
         "output_format": output_format,
@@ -1470,12 +1474,12 @@ def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[bool] = None, update_translation_status: Optional[bool] = None, sort_tables: Optional[bool] = None, drop_unknown_columns: Optional[bool] = None, update_translations: Optional[bool] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, oak_adapter: Optional[StrOrPath] = None, language_code: Optional[StrOrPath] = None, field: Optional[Sequence[StrOrPath]] = None, term_list: Optional[StrOrPath] = None, output_source_changed: Optional[StrOrPath] = None, output_not_translated: Optional[StrOrPath] = None, include_not_translated: Optional[StrOrPath] = None, update_translation_status: Optional[StrOrPath] = None, sort_tables: Optional[StrOrPath] = None, drop_unknown_columns: Optional[StrOrPath] = None, update_translations: Optional[StrOrPath] = None, update_existing: Optional[StrOrPath] = None, model: Optional[StrOrPath] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Convert a Babelon translation TSV into OWL annotation axioms
 
     Flags:
-    subcommand: Subcommand: `convert` (the default), `merge` or `prepare-translation`. Accepted positionally so an existing recipe line replays verbatim
-    inputs: Positional inputs (`merge` takes several; `prepare-translation` one)
+    subcommand: Subcommand: `convert` (the default), `merge`, `parse`, `prepare-translation`, `statistics` or `translate`. Accepted positionally so an existing recipe line replays verbatim
+    inputs: Positional inputs (`merge` takes several, every other command one)
     oak_adapter: (--oak-adapter) `prepare-translation`: adapter handle for the ontology (`pronto:hp.obo`)
     language_code: (--language-code) `prepare-translation`: the language being translated into
     field: (--field) `prepare-translation`: predicate to translate. Repeatable
@@ -1487,9 +1491,11 @@ def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Opti
     sort_tables: (--sort-tables) Sort output tables (babelon default: true)
     drop_unknown_columns: (--drop-unknown-columns) Drop columns outside the babelon schema (babelon default: false)
     update_translations: (--update-translations) Merge duplicate translations, later files winning (babelon default: false)
+    update_existing: (--update-existing) `translate`: translate again what has a translation (babelon default: false)
+    model: (--model) `translate`: the model of the service to ask
     input: (--input / -i) The Babelon translation TSV to convert
     output: (--output / -o) Output file
-    output_format: (--output-format) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
+    output_format: (--output-format / -t) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1516,6 +1522,8 @@ def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Opti
         "sort_tables": sort_tables,
         "drop_unknown_columns": drop_unknown_columns,
         "update_translations": update_translations,
+        "update_existing": update_existing,
+        "model": model,
         "input": input,
         "output": output,
         "output_format": output_format,
@@ -3225,6 +3233,21 @@ def _chain_odk_info(self, *, tools: bool = False) -> 'Chain':
 Chain.odk_info = _chain_odk_info
 
 
+def odk_mapping(*, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Print how a command written for the ODK is run with `om` alone: its wrapper, `make`, `robot` and its plugins, and the other programs of the ODK's image
+    """
+    return _rt.run_command('odk-mapping', {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_mapping(self) -> 'Chain':
+    """Print how a command written for the ODK is run with `om` alone: its wrapper, `make`, `robot` and its plugins, and the other programs of the ODK's image
+    """
+    return self._add('odk-mapping', {})
+
+
+Chain.odk_mapping = _chain_odk_mapping
+
+
 def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequence[StrOrPath]]] = None, query_string: Optional[StrOrPath] = None, construct: Optional[Sequence[Sequence[StrOrPath]]] = None, select: Optional[Sequence[Sequence[StrOrPath]]] = None, query_pair: Optional[Sequence[Sequence[StrOrPath]]] = None, queries: Optional[Sequence[StrOrPath]] = None, update: Optional[Sequence[StrOrPath]] = None, output: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, use_graphs: Optional[bool] = None, tdb: Optional[bool] = None, keep_tdb_mappings: Optional[bool] = None, tdb_directory: Optional[StrOrPath] = None, create_tdb: Optional[bool] = None, temporary_file: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Run a SPARQL SELECT/ASK/CONSTRUCT query over the ontology
 
@@ -4172,7 +4195,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
+    plan_only: (--plan-only) Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
@@ -4245,7 +4268,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
+    plan_only: (--plan-only) Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
@@ -6816,6 +6839,7 @@ __all__ = [
     'odk_check',
     'odk_import',
     'odk_info',
+    'odk_mapping',
     'odk_obsolete_replace',
     'ogrep',
     'plugins',

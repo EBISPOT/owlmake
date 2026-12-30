@@ -1,0 +1,55 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(AnnotationProperty(<http://purl.obolibrary.org/obo/A_1>))\n\n\nAnnotationAssertion(<http://purl.obolibrary.org/obo/A_1> <http://purl.obolibrary.org/obo/X_4> \"said of it\")\nAnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_4> \"four\")\nAnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_6> \"six\")\n)
+
+[Term]
+id: R:3
+alt_id: X:7
+
+[Term]
+id: X:1
+name: one
+alt_id: X:4
+
+[Term]
+id: X:2
+is_a: X:6
+relationship: R:3 X:1 ! one
+
+[Term]
+id: X:4
+alt_id: X:8
+
+[Term]
+id: X:6
+is_a: X:1 ! one
+
+[Term]
+id: X:9
+alt_id: X:6
+
+[Term]
+id: http://purl.obolibrary.org/obo/X_1
+alt_id: X:5
+
+[Typedef]
+id: R:1
+domain: X:1 ! one
+
+[Typedef]
+id: R:2
+alt_id: R:1
+
+[Typedef]
+id: R:3
+name: three
+
+[Typedef]
+id: R:4
+is_a: R:1
+
+[Typedef]
+id: r_two
+name: two
+

@@ -1,0 +1,8 @@
+2026-12-30 02:08:52,010 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://purl.org/dc/terms/contributor; we will use an original iri as the identifier.
+2026-12-30 02:08:52,014 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://purl.org/dc/terms/contributor; we will use an original iri as the identifier.
+2026-12-30 02:08:52,015 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://www.geneontology.org/formats/oboInOwl#hasDbXref; we will use an original iri as the identifier.
+2026-12-30 02:08:52,016 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://www.geneontology.org/formats/oboInOwl#hasDbXref; we will use an original iri as the identifier.
+2026-12-30 02:08:52,017 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://www.geneontology.org/formats/oboInOwl#inSubset; we will use an original iri as the identifier.
+2026-12-30 02:08:52,018 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://www.geneontology.org/formats/oboInOwl#inSubset; we will use an original iri as the identifier.
+2026-12-30 02:08:52,020 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://www.w3.org/2000/01/rdf-schema#label; we will use an original iri as the identifier.
+2026-12-30 02:08:52,021 WARN  (OWLGraphWrapperExtended:936) Unable to retrieve the value of oboInOwl#id as the identifier for http://www.w3.org/2000/01/rdf-schema#label; we will use an original iri as the identifier.
