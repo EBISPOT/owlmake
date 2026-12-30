@@ -2833,16 +2833,29 @@ pub enum Dialect {
     /// Those of `om arq`. Such literals are told by what they are first: strings,
     /// language-tagged strings, numbers, booleans, points in time (`xsd:dateTime` and the
     /// parts of a date), dates, times, durations, and then all others, those whose text their
-    /// datatype has no value for among them. `IRI()` of a text that is no valid IRI is an
-    /// error.
+    /// datatype has no value for among them. A literal of `xsd:normalizedString` is a string.
+    /// `IRI()` of a text that is no valid IRI is an error.
     Arq,
+    /// Those of `om arq` in a build that follows an ODK before 1.7: as [`Arq`](Self::Arq), but
+    /// that a literal of any type derived from `xsd:string` is a string.
+    EarlyArq,
 }
 
-/// The place [`Dialect::Arq`] gives the kind of a literal.
-fn kind_of_literal(literal: &SortedTerm) -> u8 {
+/// The place `om arq` gives the kind of a literal.
+fn kind_of_literal(literal: &SortedTerm, dialect: Dialect) -> u8 {
+    const DERIVED: [&str; 7] = ["ID", "IDREF", "NCName", "NMTOKEN", "Name", "language", "token"];
     match &literal.value {
         ExpressionTerm::StringLiteral(_) => 0,
         ExpressionTerm::OtherTypedLiteral { datatype, .. } if *datatype == xsd::NORMALIZED_STRING => 0,
+        ExpressionTerm::OtherTypedLiteral { datatype, .. }
+            if dialect == Dialect::EarlyArq
+                && datatype
+                    .as_str()
+                    .strip_prefix("http://www.w3.org/2001/XMLSchema#")
+                    .is_some_and(|name| DERIVED.contains(&name)) =>
+        {
+            0
+        }
         ExpressionTerm::LangStringLiteral { .. } => 1,
         #[cfg(feature = "sparql-12")]
         ExpressionTerm::DirLangStringLiteral { .. } => 1,
@@ -2927,8 +2940,8 @@ fn parts_of_duration(duration: &SortedTerm) -> Option<(bool, bool)> {
 /// Two literals in sort order: by value where both hold one kind of value and
 /// the values differ, as written otherwise.
 fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: Dialect) -> Ordering {
-    if literals == Dialect::Arq {
-        let kinds = kind_of_literal(a).cmp(&kind_of_literal(b));
+    if literals != Dialect::Query {
+        let kinds = kind_of_literal(a, literals).cmp(&kind_of_literal(b, literals));
         if kinds != Ordering::Equal {
             return kinds;
         }
@@ -2951,11 +2964,11 @@ fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: Dialect) -> Ordering {
         (
             ExpressionTerm::StringLiteral(a) | ExpressionTerm::OtherTypedLiteral { value: a, .. },
             ExpressionTerm::StringLiteral(b) | ExpressionTerm::OtherTypedLiteral { value: b, .. },
-        ) if literals == Dialect::Arq => Some(cmp_text(a, b)),
+        ) if literals != Dialect::Query => Some(cmp_text(a, b)),
         // How long a month is depends on the month, so two durations of other parts have
         // no order of their own.
-        _ if literals == Dialect::Arq
-            && kind_of_literal(a) == 7
+        _ if literals != Dialect::Query
+            && kind_of_literal(a, literals) == 7
             && parts_of_duration(a) != parts_of_duration(b) =>
         {
             None
@@ -2991,8 +3004,8 @@ pub fn cmp_as_written(a: &Literal, b: &Literal, literals: Dialect) -> Ordering {
     }
     let ahead = match (literals, a.language(), b.language()) {
         (Dialect::Query, ..) => Ordering::Equal,
-        (Dialect::Arq, Some(la), Some(lb)) => cmp_tags(la, lb),
-        (Dialect::Arq, ..) => kind(a).cmp(&kind(b)),
+        (Dialect::Arq | Dialect::EarlyArq, Some(la), Some(lb)) => cmp_tags(la, lb),
+        (Dialect::Arq | Dialect::EarlyArq, ..) => kind(a).cmp(&kind(b)),
     };
     ahead
         .then_with(|| cmp_text(a.value(), b.value()))

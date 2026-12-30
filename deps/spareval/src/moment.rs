@@ -543,7 +543,7 @@ pub fn compute(operator: Operator, a: LiteralRef<'_>, b: LiteralRef<'_>, dialect
         // A part of a date is a point in time too, and what it gives is one.
         let datatype = match at.datatype() {
             own @ (xsd::DATE_TIME | xsd::DATE | xsd::TIME) => own,
-            _ if dialect == Dialect::Arq => xsd::DATE_TIME,
+            _ if dialect != Dialect::Query => xsd::DATE_TIME,
             _ => return None,
         };
         Some(Literal::new_typed_literal(moment(at)?.add(duration)?.text(), datatype))
@@ -563,7 +563,7 @@ pub fn compute(operator: Operator, a: LiteralRef<'_>, b: LiteralRef<'_>, dialect
                     let duration = duration(b)?;
                     sum(a, &if less { duration.negated() } else { duration })
                 }
-                (true, false) if !less && dialect == Dialect::Query => sum(b, &duration(a)?),
+                (true, false) if !less && dialect != Dialect::Arq => sum(b, &duration(a)?),
                 (false, false) if less => {
                     let (one, other) = (moment(a)?, moment(b)?);
                     if one.zone.is_some() != other.zone.is_some() {

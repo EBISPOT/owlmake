@@ -517,12 +517,12 @@ fn not_finite(value: f64) -> Option<&'static str> {
     }
 }
 
-/// The nearest whole number, the greater of two as near. `om query` holds it in 64 bits, where
-/// zero has no sign, no number is zero, and the greatest stands for infinity.
+/// The nearest whole number, the greater of two as near. All but [`Dialect::Arq`] hold it in 64
+/// bits, where zero has no sign, no number is zero, and the greatest stands for infinity.
 pub fn round(value: f64, dialect: Dialect) -> f64 {
     let nearest = if value - value.floor() == 0.5 { value.ceil() } else { value.round() };
     match dialect {
-        Dialect::Query => nearest as i64 as f64,
+        Dialect::Query | Dialect::EarlyArq => nearest as i64 as f64,
         Dialect::Arq => nearest,
     }
 }
@@ -677,7 +677,7 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, dialect: Dialect) -> Option
         xsd::BOOLEAN => match (floating, plain_number(literal.as_ref())) {
             // A number that is none is false, but for `om arq`.
             (Some(value), _) => {
-                let is_true = value != 0.0 && (dialect == Dialect::Arq || !value.is_nan());
+                let is_true = value != 0.0 && (dialect != Dialect::Query || !value.is_nan());
                 as_written(if is_true { "true" } else { "false" })
             }
             (None, Some(_)) => {

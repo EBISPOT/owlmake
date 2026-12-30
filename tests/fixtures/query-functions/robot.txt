@@ -101,6 +101,7 @@ true
 
 
 
+
 false
 false
 false
@@ -113,7 +114,9 @@ true
 true
 
 true
+"PT2H"^^<http://www.w3.org/2001/XMLSchema#dayTimeDuration>
 false
+
 
 
 
@@ -232,12 +235,22 @@ true
 <2020-13-01T00:00:00Z>
 <:x>
 <GO:0036479 is reserved>
+<http:>
+<http://>
+<http:///p>
+<http://?q>
 <http://[::1>
 <http://ex/%zz>
 <http://ex/<x>>
 <http://ex/a b>
 <http://ex/a>
 <http://ex/b>
+<http:a>
+<https://>
+<urn:uuid:>
+<urn:uuid:F81D4FAE-7dec-11d0-a765-00a0c91e6bf6>
+<urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6>
+<urn:uuid:zz>
 <urn:x>
 ""
 ""
@@ -330,6 +343,7 @@ true
 
 
 "5"^^<http://www.w3.org/2001/XMLSchema#byte>
+9.223372036854776E18
 0.0e0
 
 -3
@@ -405,6 +419,7 @@ true
 "@en"@x y
 "P"@en-GB
 
+"a"@EN
 
 
 

@@ -705,7 +705,10 @@ impl Queryable {
     /// How a query's text is read, and how its literals are sorted.
     fn reading(&self) -> (SparqlParser, Dialect) {
         match &self.tables {
-            Some(tables) => (parser().with_language_tags(tables.spell), Dialect::Arq),
+            Some(tables) => {
+                let dialect = if tables.early { Dialect::EarlyArq } else { Dialect::Arq };
+                (parser().with_language_tags(tables.spell), dialect)
+            }
             None => (parser(), Dialect::Query),
         }
     }
@@ -713,8 +716,8 @@ impl Queryable {
     /// The hash of a node, or of a literal by its value ([`literal_value_hash`]). `None` for
     /// one with no hash of its own from run to run.
     pub(crate) fn hash_of(&self, term: &Term) -> Option<i32> {
-        if self.tables.is_some() {
-            return Some(tables::node_hash(term));
+        if let Some(tables) = &self.tables {
+            return Some(tables.hash(term));
         }
         match term {
             Term::NamedNode(n) => Some(jena_order::node_hash(n.as_str().strip_prefix("_:").unwrap_or(n.as_str()))),
@@ -727,14 +730,19 @@ impl Queryable {
 
     /// The hash of a variable.
     fn hash_of_name(&self, name: &str) -> i32 {
-        let hash = jena_order::java_string_hash(name);
-        if self.tables.is_some() { hash } else { hash.wrapping_mul(31) }
+        match &self.tables {
+            Some(tables) => tables.hash_of_name(name),
+            None => jena_order::java_string_hash(name).wrapping_mul(31),
+        }
     }
 
-    /// A term of a solution as the graph has it.
+    /// A term of a solution as the graph has it. The early `om arq` leaves the language tag
+    /// that `STRLANG` gives as it is written.
     fn as_held(&self, term: Term) -> Term {
         match term {
-            Term::Literal(literal) if self.tables.is_some() => self.literal_as_held(&literal).into(),
+            Term::Literal(literal) if self.tables.as_ref().is_some_and(|tables| !tables.early) => {
+                self.literal_as_held(&literal).into()
+            }
             term => term,
         }
     }

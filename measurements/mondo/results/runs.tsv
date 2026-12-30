@@ -1,0 +1,602 @@
+case	line	side	exit	seconds	peak_gb	binary	command
+chance-docs	1	odk	0	175	4.7		robot --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab1.obo
+chance-docs	2	odk	0	177	4.8		robot --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab2.obo
+chance-docs	3	odk	0	191	4.8		robot --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab3.obo
+chance-docs	4	odk	0	122	4.6		robot --catalog catalog-v001.xml query --input tmp/mondo.owl --format csv --query ../sparql/reports/dump-mondo-terms.sparql tmp/dump1.csv
+chance-docs	5	odk	0	119	4.6		robot --catalog catalog-v001.xml query --input tmp/mondo.owl --format csv --query ../sparql/reports/dump-mondo-terms.sparql tmp/dump2.csv
+chance-docs	6	odk	0	116	4.6		robot --catalog catalog-v001.xml query -f tsv --use-graphs true -i tmp/edit.owl -s ../sparql/reports/term-stats.sparql tmp/stats1.tsv
+chance-docs	7	odk	0	117	4.6		robot --catalog catalog-v001.xml query -f tsv --use-graphs true -i tmp/edit.owl -s ../sparql/reports/term-stats.sparql tmp/stats2.tsv
+chance-ext	1	odk	0	99	4.6		make GITHUB_ACTION=true IMP=false PAT=false tmp/omim-subset.owl -B
+chance-ext	2	odk	0	116	4.5		make GITHUB_ACTION=true IMP=false PAT=false tmp/doid-subset.owl -B
+chance-ext	3	odk	0	101	4.6		make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-subset.owl -B
+chance-ext	4	odk	0	119	4.6		make GITHUB_ACTION=true IMP=false PAT=false tmp/ncit-subset.owl -B
+chance-ext	5	odk	0	170	4.6		make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-rare-subset.owl -B
+chance-ext	6	odk	0	121	4.5		make GITHUB_ACTION=true IMP=false PAT=false tmp/omim-subset.owl -B
+chance-ext	7	odk	0	123	4.3		make GITHUB_ACTION=true IMP=false PAT=false tmp/doid-subset.owl -B
+chance-ext	8	odk	0	133	4.5		make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-subset.owl -B
+chance-ext	9	odk	0	147	4.4		make GITHUB_ACTION=true IMP=false PAT=false tmp/ncit-subset.owl -B
+chance-ext	10	odk	0	169	4.4		make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-rare-subset.owl -B
+chance-ind	1	odk	0	389	4.7		make imports/indirect.owl
+chance-qc	1	odk	0	192	4.6		make GITHUB_ACTION=true IMP=false PAT=false mondo-tags-reasoned.owl
+chance-qc	2	odk	1	107	4.4		robot --catalog catalog-v001.xml verify -i mondo-tags-reasoned.owl --queries $(find ../sparql/qc -name qc-multiple-gene-associations.sparql -o -name qc-subclass-relation-no-source.sparql) -O tmp/v1
+chance-qc	3	odk	1	100	4.4		robot --catalog catalog-v001.xml verify -i mondo-tags-reasoned.owl --queries $(find ../sparql/qc -name qc-multiple-gene-associations.sparql -o -name qc-subclass-relation-no-source.sparql) -O tmp/v2
+chance-qc	4	odk	1	115	4.4		robot --catalog catalog-v001.xml verify -i mondo-tags-reasoned.owl --queries $(find ../sparql/qc -name qc-multiple-gene-associations.sparql -o -name qc-subclass-relation-no-source.sparql) -O tmp/v3
+chance-rare	1	odk	0	239	4.6		make report-query-rare_subset_analysis
+chance-rare	2	odk	0	245	4.6		make report-query-rare_subset_analysis
+chance-reports	1	odk	0	680	4.8		make report-query-all-properties
+chance-reports	2	odk	0	114	4.6		make report-query-all_synonym_data
+chance-reports	3	odk	0	797	4.6		make report-query-basic-report
+chance-reports	4	odk	0	94	4.6		make report-query-class-xrefs
+chance-reports	5	odk	0	91	4.5		make report-query-disease-gene-associations
+chance-reports	6	odk	0	86	4.6		make report-query-disorder-labeled-terms
+chance-reports	7	odk	0	93	4.6		make report-query-dump-mondo-terms
+chance-reports	8	odk	0	117	4.6		make report-query-edges
+chance-reports	9	odk	0	113	4.6		make report-query-excluded-synonyms
+chance-reports	10	odk	0	119	4.5		make report-query-harrison-view
+chance-reports	11	odk	0	182	4.6		make report-query-harrisonview-termlist
+chance-reports	12	odk	0	88	4.5		make report-query-icd-source
+chance-reports	13	odk	0	423	4.7		make report-query-all-properties
+chance-reports	14	odk	0	118	4.3		make report-query-all_synonym_data
+chance-reports	15	odk	0	98	4.6		make report-query-basic-report
+chance-reports	16	odk	0	98	4.6		make report-query-class-xrefs
+chance-reports	17	odk	0	103	4.4		make report-query-disease-gene-associations
+chance-reports	18	odk	0	90	4.5		make report-query-disorder-labeled-terms
+chance-reports	19	odk	0	125	4.6		make report-query-dump-mondo-terms
+chance-reports	20	odk	0	98	4.6		make report-query-edges
+chance-reports	21	odk	0	99	4.4		make report-query-excluded-synonyms
+chance-reports	22	odk	0	98	4.4		make report-query-harrison-view
+chance-reports	23	odk	0	167	4.6		make report-query-harrisonview-termlist
+chance-reports	24	odk	0	95	4.6		make report-query-icd-source
+chance-reports-b	1	odk	0	101	4.6		make report-query-not-under-a-grouping
+chance-reports-b	2	odk	0	99	4.6		make report-query-object-property-counts
+chance-reports-b	3	odk	0	93	4.6		make report-query-obsolete-work
+chance-reports-b	4	odk	0	94	4.4		make report-query-ordo-grouping-class
+chance-reports-b	5	odk	0	102	4.6		make report-query-rarediseases_list
+chance-reports-b	6	odk	0	100	4.4		make report-query-release-report
+chance-reports-b	7	odk	0	204	4.7		make report-query-sssom
+chance-reports-b	8	odk	0	105	4.4		make report-query-subclass-axioms-only-supported-by-efo
+chance-reports-b	9	odk	0	104	4.3		make report-query-subclass-axioms-only-supported-by-ordo
+chance-reports-b	10	odk	0	115	4.5		make report-query-synonyms
+chance-reports-b	11	odk	0	67	4.6		make report-query-syns-not-mapping
+chance-reports-b	12	odk	0	165	4.7		make report-query-term-stats
+chance-reports-b	13	odk	0	168	4.4		make report-query-xrefs-all
+chance-reports-b	14	odk	0	144	4.3		make report-query-xrefs
+chance-reports-b	15	odk	0	162	4.6		make report-query-not-under-a-grouping
+chance-reports-b	16	odk	0	158	4.3		make report-query-object-property-counts
+chance-reports-b	17	odk	0	159	4.4		make report-query-obsolete-work
+chance-reports-b	18	odk	0	168	4.3		make report-query-ordo-grouping-class
+chance-reports-b	19	odk	0	213	4.4		make report-query-rarediseases_list
+chance-reports-b	20	odk	0	176	4.1		make report-query-release-report
+chance-reports-b	21	odk	0	331	4.7		make report-query-sssom
+chance-reports-b	22	odk	0	136	4.6		make report-query-subclass-axioms-only-supported-by-efo
+chance-reports-b	23	odk	0	126	4.6		make report-query-subclass-axioms-only-supported-by-ordo
+chance-reports-b	24	odk	0	125	4.5		make report-query-synonyms
+chance-reports-b	25	odk	0	119	4.4		make report-query-syns-not-mapping
+chance-reports-b	26	odk	0	114	4.6		make report-query-term-stats
+chance-reports-b	27	odk	0	132	4.3		make report-query-xrefs-all
+chance-reports-b	28	odk	0	145	4.5		make report-query-xrefs
+cur-docs	1	odk	0	45	0.4		make pattern_docs
+cur-docs	1	om	0	4	0.1	dc9f589833c4	om make pattern_docs
+cur-docs	2	odk	0	38	0.4		make pattern_docs
+cur-docs	2	om	0	3	0.1	dc9f589833c4	om make pattern_docs
+cur-edit	1	odk	0	2040	4.8		make IMP=false MIR=false PAT=false GITHUB_ACTION=true mondo-base.obo sparql_test_edit reports/robot-report-mondo-tags-reasoned.owl.tsv
+cur-edit	1	om	0	576	3.4	dc9f589833c4	om make IMP=false MIR=false PAT=false GITHUB_ACTION=true mondo-base.obo sparql_test_edit reports/robot-report-mondo-tags-reasoned.owl.tsv
+cur-edit	2	odk	0	142	3.8		make NORM && mv NORM mondo-edit.obo
+cur-edit	2	om	0	46	2.3	dc9f589833c4	om make NORM && mv NORM mondo-edit.obo
+cur-import	1	odk	2	3076	4.8		make refresh-merged
+cur-import-11g	1	odk	0	2498	13.0		make refresh-merged
+cur-import-11g	1	om	0	999	7.7	dc9f589833c4	om make refresh-merged
+cur-pattern	1	odk	2	29	0.4		make pattern_docs IMP=true MIR=false
+cur-pattern	1	om	2	1	0.1	ffaa34eb9add	om make pattern_docs IMP=true MIR=false
+cur-pattern	2	odk	0	2259	4.7		make GITHUB_ACTION=true IMP=false PAT=false sparql_test_edit matches
+cur-pattern	2	om	0	333	4.2	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false sparql_test_edit matches
+cur-table	1	odk	0	724	4.7		make dosdp-merge-poisoning
+cur-table	1	om	0	104	3.1	dc9f589833c4	om make dosdp-merge-poisoning
+cur-template	1	odk	0	64	2.5		make merge_template
+cur-template	1	om	0	17	2.3	dc9f589833c4	om make merge_template
+cur-template	2	odk	0	67	2.7		make merge_template MERGE_TEMPLATE="modules/measured_template.tsv"
+cur-template	2	om	0	17	2.3	dc9f589833c4	om make merge_template MERGE_TEMPLATE="modules/measured_template.tsv"
+cur-template	3	odk	0	137	3.7		make NORM && mv NORM mondo-edit.obo
+cur-template	3	om	0	34	2.3	dc9f589833c4	om make NORM && mv NORM mondo-edit.obo
+diff	1	odk	0	466	4.4		make IMP=false PAT=false MIR=false GITHUB_ACTION=true all_release_reports
+diff	1	om	0	152	2.3	dc9f589833c4	om make IMP=false PAT=false MIR=false GITHUB_ACTION=true all_release_reports
+docs	1	odk	0	35	0.4		make pattern_docs -B
+docs	1	om	0	3	0.1	dc9f589833c4	om make pattern_docs -B
+docs-lines	1	odk	2	607	4.8		make mass_obsolete2 -B GITHUB_ISSUE_URL=https://example.org/issues/1
+docs-lines	1	om	2	190	6.4	dc9f589833c4	om make mass_obsolete2 -B GITHUB_ISSUE_URL=https://example.org/issues/1
+docs-lines	2	odk	0	2	0.1		git checkout -q -- mondo-edit.obo && make TMP_TEMPLATE_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8cszVqBNOeClD6uFif3QRHn0Ud_Cyt_gylyTTFJ-RoJaOwNWS7Qv3c516bJoTBaKT1WLagSQ7CQqS/pub?gid=0&single=true&output=tsv" temporary_template -B
+docs-lines	2	om	0	1	0.0	dc9f589833c4	git checkout -q -- mondo-edit.obo && om make TMP_TEMPLATE_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8cszVqBNOeClD6uFif3QRHn0Ud_Cyt_gylyTTFJ-RoJaOwNWS7Qv3c516bJoTBaKT1WLagSQ7CQqS/pub?gid=0&single=true&output=tsv" temporary_template -B
+docs-lines	3	odk	0	140	4.1		make UNMERGE_FILE=tmp/temporary.owl unmerge -B
+docs-lines	3	om	0	54	2.3	dc9f589833c4	om make UNMERGE_FILE=tmp/temporary.owl unmerge -B
+docs-lines	4	odk	0	238	3.7		git checkout -q -- mondo-edit.obo && make update_deprecated_mappings -B
+docs-lines	4	om	0	84	2.4	dc9f589833c4	git checkout -q -- mondo-edit.obo && om make update_deprecated_mappings -B
+docs-lines	5	odk	0	940	4.7		git checkout -q -- mondo-edit.obo && make version_diff IMP=false MIR=false COMPARE_VERSION=2026-05-05
+docs-lines	5	om	0	203	3.0	dc9f589833c4	git checkout -q -- mondo-edit.obo && om make version_diff IMP=false MIR=false COMPARE_VERSION=2026-05-05
+docs-lines	6	odk	0	229	4.6		make dump-mondo-terms IMP=false MIR=false
+docs-lines	6	om	0	60	2.7	dc9f589833c4	om make dump-mondo-terms IMP=false MIR=false
+docs-lines	7	odk	0	3746	4.3		make MONDO_TAG=v2026-12-01 all-metrics-tables
+docs-lines	7	om	0	283	2.1	dc9f589833c4	om make MONDO_TAG=v2026-12-01 all-metrics-tables
+docs-lines	8	odk	2	1238	4.7		make qc_reports_edit qc_reports_2019 qc_reports_2020
+docs-lines	8	om	2	284	5.2	dc9f589833c4	om make qc_reports_edit qc_reports_2019 qc_reports_2020
+external	1	odk	0	6536	4.8		make GITHUB_ACTION=true IMP=false PAT=false update-external-content-incl-rare -B
+external	1	om	0	1128	3.9	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false update-external-content-incl-rare -B
+main	1	odk	0	78	3.8		make NORM && mv NORM mondo-edit.obo
+main	1	om	0	33	2.3	dc9f589833c4	om make NORM && mv NORM mondo-edit.obo
+main	2	odk	0	3680	6.2		make GITHUB_ACTION=true IMP=false PAT=false test -B
+main	2	om	0	899	3.5	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false test -B
+mergetemplate	1	odk	0	111	3.7		make GITHUB_ACTION=true IMP=false PAT=false update-doid-mappings -B
+mergetemplate	1	om	0	44	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-doid-mappings -B
+mergetemplate	2	odk	0	108	4.1		make GITHUB_ACTION=true IMP=false PAT=false update-ordo-mappings -B
+mergetemplate	2	om	0	45	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-ordo-mappings -B
+mergetemplate	3	odk	0	109	4.0		make GITHUB_ACTION=true IMP=false PAT=false update-omim-mappings -B
+mergetemplate	3	om	0	46	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-omim-mappings -B
+mergetemplate	4	odk	0	126	4.1		make GITHUB_ACTION=true IMP=false PAT=false update-ncit-mappings -B
+mergetemplate	4	om	0	45	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-ncit-mappings -B
+mergetemplate	5	odk	0	125	3.8		make GITHUB_ACTION=true IMP=false PAT=false update-icd10cm-mappings -B
+mergetemplate	5	om	0	44	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-icd10cm-mappings -B
+mergetemplate	6	odk	0	98	4.0		make GITHUB_ACTION=true IMP=false PAT=false update-icd10who-mappings -B
+mergetemplate	6	om	0	45	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-icd10who-mappings -B
+obsoletes	1	odk	0	203	4.0		make GITHUB_ACTION=true IMP=false PAT=false update_deprecated_mappings -B
+obsoletes	1	om	0	82	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update_deprecated_mappings -B
+omimgenes	1	odk	0	564	4.7		make GITHUB_ACTION=true IMP=false PAT=false update-omim-genes -B
+omimgenes	1	om	0	136	4.2	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-omim-genes -B
+omimgenes-qc	1	odk	0	489	4.7		make GITHUB_ACTION=true IMP=false PAT=false update-omim-genes -B
+omimgenes-qc	1	om	0	118	4.2	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false update-omim-genes -B
+omimgenes-qc	2	odk	2	1133	4.7		make GITHUB_ACTION=true IMP=false PAT=false test -B
+omimgenes-qc	2	om	2	242	3.3	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false test -B
+own-construct	1	odk	0	88	4.6		make construct-query-construct-disorders-conformsTo-location-label
+own-construct	1	om	0	25	4.1	dc9f589833c4	om make construct-query-construct-disorders-conformsTo-location-label
+own-construct	2	odk	0	217	4.6		make construct-merge-query-construct-disorders-conformsTo-location-label
+own-construct	2	om	0	78	4.1	dc9f589833c4	om make construct-merge-query-construct-disorders-conformsTo-location-label
+own-construct	3	odk	0	206	4.6		make construct-unmerge-query-construct-disorders-conformsTo-location-label
+own-construct	3	om	0	121	4.1	dc9f589833c4	om make construct-unmerge-query-construct-disorders-conformsTo-location-label
+own-edit	1	odk	2	26	2.5		make related_annos_to_exact
+own-edit	1	om	2	13	2.2	dc9f589833c4	om make related_annos_to_exact
+own-edit	2	odk	0	179	4.8		make related_to_exact_where_label
+own-edit	2	om	0	52	3.1	dc9f589833c4	om make related_to_exact_where_label
+own-edit	3	odk	2	27	2.4		make rm_related_annos_to_exact
+own-edit	3	om	2	15	2.2	dc9f589833c4	om make rm_related_annos_to_exact
+own-edit	4	odk	0	200	4.8		make rm_xref_without_source
+own-edit	4	om	0	57	3.1	dc9f589833c4	om make rm_xref_without_source
+own-edit	5	odk	0	205	4.8		make rm_confidence_annotation
+own-edit	5	om	0	52	3.1	dc9f589833c4	om make rm_confidence_annotation
+own-edit	6	odk	0	219	4.8		make add_redundant_subclass_annotations
+own-edit	6	om	0	55	3.5	dc9f589833c4	om make add_redundant_subclass_annotations
+own-edit	7	odk	0	212	4.8		make remove_redundant_subclass_annotations
+own-edit	7	om	0	51	3.1	dc9f589833c4	om make remove_redundant_subclass_annotations
+own-edit	8	odk	0	2	0.0		make deprecated_annotation_merging
+own-edit	8	om	0	2	0.1	dc9f589833c4	om make deprecated_annotation_merging
+own-edit	9	odk	0	301	4.8		make rm-excluded-asserted
+own-edit	9	om	0	90	3.1	dc9f589833c4	om make rm-excluded-asserted
+own-edit	10	odk	0	371	4.6		make add_british_language_synonyms
+own-edit	10	om	0	110	4.1	dc9f589833c4	om make add_british_language_synonyms
+own-edit	11	odk	0	3	0.6		make americanize
+own-edit	11	om	0	4	0.7	dc9f589833c4	om make americanize
+own-edit	12	odk	0	95	4.6		make subset-metrics
+own-edit	12	om	0	17	2.2	dc9f589833c4	om make subset-metrics
+own-edit	13	odk	2	97	4.6		make construct-query-omim-gene-equivalence
+own-edit	13	om	2	22	4.0	dc9f589833c4	om make construct-query-omim-gene-equivalence
+own-made	1	odk	0	0	0.0		make dirs
+own-made	1	om	0	0	0.0	dc9f589833c4	om make dirs
+own-made	2	odk	0	296	4.7		make imports/indirect.owl imports/tag-indirect.owl
+own-made	2	om	0	85	7.0	dc9f589833c4	om make imports/indirect.owl imports/tag-indirect.owl
+own-made	3	odk	0	102	4.6		make all_equivalencies
+own-made	3	om	0	40	2.8	dc9f589833c4	om make all_equivalencies
+own-made	4	odk	0	66	4.6		make disjoint_sibs.owl
+own-made	4	om	0	19	2.2	dc9f589833c4	om make disjoint_sibs.owl
+own-made	5	odk	0	423	4.7		make matches
+own-made	5	om	0	52	4.2	dc9f589833c4	om make matches
+own-made	6	odk	0	152	4.6		make components/mondo-tags.owl
+own-made	6	om	0	41	2.8	dc9f589833c4	om make components/mondo-tags.owl
+own-made	7	odk	0	66	4.6		make imports/external_definitions.owl
+own-made	7	om	0	18	2.8	dc9f589833c4	om make imports/external_definitions.owl
+own-made	8	odk	0	0	0.0		make modules/disease_by_location.owl
+own-made	8	om	0	0	0.0	dc9f589833c4	om make modules/disease_by_location.owl
+own-made	9	odk	0	61	4.6		make reports/query-xrefs-mondo-edit.obo.tsv
+own-made	9	om	0	15	2.2	dc9f589833c4	om make reports/query-xrefs-mondo-edit.obo.tsv
+own-made	10	odk	2	42	4.1		make risky_obsoletion_check
+own-made	10	om	2	27	2.8	dc9f589833c4	om make risky_obsoletion_check
+own-made	11	odk	0	129	4.6		make report-reason-query-obsoletion-candidates
+own-made	11	om	0	35	4.1	dc9f589833c4	om make report-reason-query-obsoletion-candidates
+own-made	12	odk	0	32	2.8		make reports/mondo_unsats.md
+own-made	12	om	0	12	2.3	dc9f589833c4	om make reports/mondo_unsats.md
+own-made	13	odk	0	47	3.5		make reports/mondo_branch_edit_diff.md
+own-made	13	om	0	33	4.5	dc9f589833c4	om make reports/mondo_branch_edit_diff.md
+own-made	14	odk	0	96	3.0		make reports/pql-foo.tsv
+own-made	14	om	2	15	2.2	dc9f589833c4	om make reports/pql-foo.tsv
+own-made	15	odk	2	0	0.0		make prefixes
+own-made	15	om	2	0	0.0	dc9f589833c4	om make prefixes
+own-made	16	odk	0	0	0.0		make td
+own-made	16	om	0	0	0.0	dc9f589833c4	om make td
+own-made	17	odk	0	0	0.0		make clean
+own-made	17	om	0	0	0.0	dc9f589833c4	om make clean
+own-medgen	1	odk	0	8	0.1		cd sources/medgen && make all
+own-medgen	1	om	0	0	0.0	dc9f589833c4	cd sources/medgen && om make all
+own-medgen	2	odk	0	2	0.1		cd sources/medgen && make medgen-disease-extract.json
+own-medgen	2	om	0	0	0.0	dc9f589833c4	cd sources/medgen && om make medgen-disease-extract.json
+own-reports	1	odk	0	100	4.6		timeout 900 make report-query-COUNT-all_diseases
+own-reports	1	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-all_diseases
+own-reports	2	odk	0	105	4.6		timeout 900 make report-query-COUNT-all_diseases_by-scope-by-all-xrefs
+own-reports	2	om	0	31	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-all_diseases_by-scope-by-all-xrefs
+own-reports	3	odk	0	163	4.6		timeout 900 make report-query-COUNT-all_diseases_synonym_stats
+own-reports	3	om	0	32	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-all_diseases_synonym_stats
+own-reports	4	odk	0	87	4.5		timeout 900 make report-query-COUNT-all_human_diseases
+own-reports	4	om	0	21	4.0	ffaa34eb9add	timeout 900 om make report-query-COUNT-all_human_diseases
+own-reports	5	odk	0	89	4.6		timeout 900 make report-query-COUNT-all_non-human_diseases
+own-reports	5	om	0	21	4.0	ffaa34eb9add	timeout 900 om make report-query-COUNT-all_non-human_diseases
+own-reports	6	odk	0	91	4.5		timeout 900 make report-query-COUNT-broad-synonyms
+own-reports	6	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-broad-synonyms
+own-reports	7	odk	0	91	4.6		timeout 900 make report-query-COUNT-classes-with-definitions
+own-reports	7	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-classes-with-definitions
+own-reports	8	odk	0	90	4.6		timeout 900 make report-query-COUNT-disease_selected_xrefs
+own-reports	8	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-disease_selected_xrefs
+own-reports	9	odk	0	268	4.6		timeout 900 make report-query-COUNT-emc-total-usage
+own-reports	9	om	0	29	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-emc-total-usage
+own-reports	10	odk	0	103	4.6		timeout 900 make report-query-COUNT-emc-xrefs
+own-reports	10	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-emc-xrefs
+own-reports	11	odk	0	82	4.3		timeout 900 make report-query-COUNT-exact-synonyms
+own-reports	11	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-exact-synonyms
+own-reports	12	odk	0	65	4.6		timeout 900 make report-query-COUNT-human-cancer-diseases
+own-reports	12	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-human-cancer-diseases
+own-reports	13	odk	0	68	4.6		timeout 900 make report-query-COUNT-human-genetic-diseases
+own-reports	13	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-human-genetic-diseases
+own-reports	14	odk	0	77	4.4		timeout 900 make report-query-COUNT-human-rare-diseases
+own-reports	14	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-human-rare-diseases
+own-reports	15	odk	0	80	4.6		timeout 900 make report-query-COUNT-human_diseases_infectious
+own-reports	15	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-human_diseases_infectious
+own-reports	16	odk	0	77	4.6		timeout 900 make report-query-COUNT-narrow-synonyms
+own-reports	16	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-narrow-synonyms
+own-reports	17	odk	0	83	4.4		timeout 900 make report-query-COUNT-non-human-genetic-diseases
+own-reports	17	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-non-human-genetic-diseases
+own-reports	18	odk	0	109	4.2		timeout 900 make report-query-COUNT-non-human_diseases_cancer
+own-reports	18	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-non-human_diseases_cancer
+own-reports	19	odk	0	311	4.1		timeout 900 make report-query-COUNT-non-human_diseases_infectious
+own-reports	19	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-non-human_diseases_infectious
+own-reports	20	odk	0	149	4.6		timeout 900 make report-query-COUNT-rare_subsets
+own-reports	20	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-rare_subsets
+own-reports	21	odk	0	145	4.4		timeout 900 make report-query-COUNT-related-synonyms
+own-reports	21	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-related-synonyms
+own-reports	22	odk	0	159	4.4		timeout 900 make report-query-COUNT-selected_xrefs
+own-reports	22	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-selected_xrefs
+own-reports	23	odk	0	115	4.5		timeout 900 make report-query-COUNT-synonym_sources
+own-reports	23	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-synonym_sources
+own-reports	24	odk	0	121	4.6		timeout 900 make report-query-COUNT-xrefs
+own-reports	24	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNT-xrefs
+own-reports	25	odk	0	120	4.4		timeout 900 make report-query-COUNTclasseswithdefinition
+own-reports	25	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTclasseswithdefinition
+own-reports	26	odk	0	123	4.6		timeout 900 make report-query-COUNTclasseswithnarrowsynonym
+own-reports	26	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTclasseswithnarrowsynonym
+own-reports	27	odk	0	201	4.4		timeout 900 make report-query-COUNTclasseswithnodefinition
+own-reports	27	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTclasseswithnodefinition
+own-reports	28	odk	0	227	4.3		timeout 900 make report-query-COUNTclasseswithnosynonym
+own-reports	28	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTclasseswithnosynonym
+own-reports	29	odk	0	228	4.0		timeout 900 make report-query-COUNTclasswithbroadsynonym
+own-reports	29	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTclasswithbroadsynonym
+own-reports	30	odk	0	295	4.0		timeout 900 make report-query-COUNTclasswithexactsynonym
+own-reports	30	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTclasswithexactsynonym
+own-reports	31	odk	0	402	4.1		timeout 900 make report-query-COUNTclasswithrelatedsynonym
+own-reports	31	om	0	22	4.0	ffaa34eb9add	timeout 900 om make report-query-COUNTclasswithrelatedsynonym
+own-reports	32	odk	0	478	4.0		timeout 900 make report-query-COUNTtotalclassincludedobsolete
+own-reports	32	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTtotalclassincludedobsolete
+own-reports	33	odk	0	252	4.1		timeout 900 make report-query-COUNTtotalnotobsoleteclasses
+own-reports	33	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-COUNTtotalnotobsoleteclasses
+own-reports	34	odk	0	175	4.3		timeout 900 make report-query-ORDO-is-a
+own-reports	34	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-ORDO-is-a
+own-reports	35	odk	0	156	4.5		timeout 900 make report-query-Ordo-subset-obsoletion-candidates
+own-reports	35	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-Ordo-subset-obsoletion-candidates
+own-reports	36	odk	0	387	4.8		timeout 900 make report-query-all-properties
+own-reports	36	om	0	58	4.7	ffaa34eb9add	timeout 900 om make report-query-all-properties
+own-reports	37	odk	0	102	4.6		timeout 900 make report-query-all_synonym_data
+own-reports	37	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-all_synonym_data
+own-reports	38	odk	0	85	4.6		timeout 900 make report-query-basic-report
+own-reports	38	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-basic-report
+own-reports	39	odk	0	83	4.2		timeout 900 make report-query-class-confidence
+own-reports	39	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-class-confidence
+own-reports	40	odk	0	113	4.1		timeout 900 make report-query-class-count-by-prefix
+own-reports	40	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-class-count-by-prefix
+own-reports	41	odk	0	160	4.5		timeout 900 make report-query-class-stats
+own-reports	41	om	0	29	4.1	ffaa34eb9add	timeout 900 om make report-query-class-stats
+own-reports	42	odk	0	207	4.1		timeout 900 make report-query-class-xrefs
+own-reports	42	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-class-xrefs
+own-reports	43	odk	0	233	4.1		timeout 900 make report-query-clingen-non-exact
+own-reports	43	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-clingen-non-exact
+own-reports	44	odk	0	218	4.3		timeout 900 make report-query-clingen-preferred-label
+own-reports	44	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-clingen-preferred-label
+own-reports	45	odk	0	223	4.1		timeout 900 make report-query-congenital-labelandsubclass-Mondo4069
+own-reports	45	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-congenital-labelandsubclass-Mondo4069
+own-reports	46	odk	0	219	4.1		timeout 900 make report-query-count-subsets
+own-reports	46	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-count-subsets
+own-reports	47	odk	0	237	4.2		timeout 900 make report-query-disease-gene-associations
+own-reports	47	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-disease-gene-associations
+own-reports	48	odk	0	215	4.1		timeout 900 make report-query-disease-labeled-terms
+own-reports	48	om	0	22	4.0	ffaa34eb9add	timeout 900 om make report-query-disease-labeled-terms
+own-reports	49	odk	0	225	4.1		timeout 900 make report-query-disorder-conformsto-location
+own-reports	49	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-disorder-conformsto-location
+own-reports	50	odk	0	208	4.3		timeout 900 make report-query-disorder-labeled-terms
+own-reports	50	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-disorder-labeled-terms
+own-reports	51	odk	0	213	4.6		timeout 900 make report-query-dump-mondo-terms
+own-reports	51	om	0	41	4.1	ffaa34eb9add	timeout 900 om make report-query-dump-mondo-terms
+own-reports	53	odk	0	102	4.6		timeout 900 make report-query-edges
+own-reports	53	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-edges
+own-reports	54	odk	0	92	4.6		timeout 900 make report-query-editor-note
+own-reports	54	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-editor-note
+own-reports	55	odk	0	96	4.6		timeout 900 make report-query-efo-preferred-external
+own-reports	55	om	0	20	4.1	ffaa34eb9add	timeout 900 om make report-query-efo-preferred-external
+own-reports	56	odk	0	94	4.5		timeout 900 make report-query-excluded-synonyms
+own-reports	56	om	0	22	4.0	ffaa34eb9add	timeout 900 om make report-query-excluded-synonyms
+own-reports	57	odk	0	82	4.6		timeout 900 make report-query-existingcomment
+own-reports	57	om	0	22	4.0	ffaa34eb9add	timeout 900 om make report-query-existingcomment
+own-reports	59	odk	0	91	4.4		timeout 900 make report-query-gard-mondo-mapped-obsoletes
+own-reports	59	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-gard-mondo-mapped-obsoletes
+own-reports	60	odk	0	98	4.4		timeout 900 make report-query-gard-no-def
+own-reports	60	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-gard-no-def
+own-reports	61	odk	0	102	4.4		timeout 900 make report-query-genes-only-mim2gene_medgen-evidence
+own-reports	61	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-genes-only-mim2gene_medgen-evidence
+own-reports	62	odk	0	99	4.5		timeout 900 make report-query-get_human_cancer_disease_curies
+own-reports	62	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-get_human_cancer_disease_curies
+own-reports	63	odk	0	93	4.6		timeout 900 make report-query-get_human_infectious_disease_curies
+own-reports	63	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-get_human_infectious_disease_curies
+own-reports	64	odk	0	101	4.4		timeout 900 make report-query-get_human_mendelian_disease_curies
+own-reports	64	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-get_human_mendelian_disease_curies
+own-reports	65	odk	0	104	4.5		timeout 900 make report-query-get_rare_disease_curies
+own-reports	65	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-get_rare_disease_curies
+own-reports	66	odk	0	99	4.6		timeout 900 make report-query-harrison-view
+own-reports	66	om	0	33	4.1	ffaa34eb9add	timeout 900 om make report-query-harrison-view
+own-reports	67	odk	0	173	4.6		timeout 900 make report-query-harrisonview-termlist
+own-reports	67	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-harrisonview-termlist
+own-reports	68	odk	0	140	4.6		timeout 900 make report-query-harrisonview-termscount
+own-reports	68	om	0	25	4.0	ffaa34eb9add	timeout 900 om make report-query-harrisonview-termscount
+own-reports	69	odk	0	129	4.6		timeout 900 make report-query-harrisonviewoutside-termlist
+own-reports	69	om	0	28	4.0	ffaa34eb9add	timeout 900 om make report-query-harrisonviewoutside-termlist
+own-reports	70	odk	0	89	4.6		timeout 900 make report-query-icd-source
+own-reports	70	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-icd-source
+own-reports	71	odk	0	99	4.6		timeout 900 make report-query-idiopathic-terms
+own-reports	71	om	0	24	4.0	ffaa34eb9add	timeout 900 om make report-query-idiopathic-terms
+own-reports	72	odk	0	86	4.6		timeout 900 make report-query-mondo-obsolete-simple
+own-reports	72	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-mondo-obsolete-simple
+own-reports	73	odk	0	88	4.6		timeout 900 make report-query-mondo-obsolete-warning
+own-reports	73	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-mondo-obsolete-warning
+own-reports	74	odk	0	95	4.6		timeout 900 make report-query-mondo_labels
+own-reports	74	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-mondo_labels
+own-reports	75	odk	0	133	4.6		timeout 900 make report-query-mondo_obsoletes_and_xrefs
+own-reports	75	om	0	35	4.0	ffaa34eb9add	timeout 900 om make report-query-mondo_obsoletes_and_xrefs
+own-reports	76	odk	0	97	4.6		timeout 900 make report-query-mondo_synonyms
+own-reports	76	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-mondo_synonyms
+own-reports-b	1	odk	0	319	4.3		timeout 900 make report-query-named-graphs
+own-reports-b	1	om	0	30	4.1	ffaa34eb9add	timeout 900 om make report-query-named-graphs
+own-reports-b	2	odk	0	141	4.3		timeout 900 make report-query-non-human-diseases
+own-reports-b	2	om	0	27	4.0	ffaa34eb9add	timeout 900 om make report-query-non-human-diseases
+own-reports-b	3	odk	0	159	4.2		timeout 900 make report-query-not-under-a-grouping
+own-reports-b	3	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-not-under-a-grouping
+own-reports-b	4	odk	0	110	4.3		timeout 900 make report-query-object-property-counts
+own-reports-b	4	om	0	27	4.0	ffaa34eb9add	timeout 900 om make report-query-object-property-counts
+own-reports-b	5	odk	0	107	4.4		timeout 900 make report-query-obsolete-excludedsubclass
+own-reports-b	5	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-obsolete-excludedsubclass
+own-reports-b	6	odk	0	115	4.6		timeout 900 make report-query-obsolete-work
+own-reports-b	6	om	0	26	4.0	ffaa34eb9add	timeout 900 om make report-query-obsolete-work
+own-reports-b	7	odk	0	110	4.3		timeout 900 make report-query-obsoletes
+own-reports-b	7	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-obsoletes
+own-reports-b	8	odk	0	155	4.6		timeout 900 make report-query-obsoletes_obsoleteclass
+own-reports-b	8	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-obsoletes_obsoleteclass
+own-reports-b	9	odk	0	212	4.1		timeout 900 make report-query-obsoletion-candidates
+own-reports-b	9	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-obsoletion-candidates
+own-reports-b	10	odk	0	218	4.0		timeout 900 make report-query-obsoletioncandidates-withcomment
+own-reports-b	10	om	0	26	4.0	ffaa34eb9add	timeout 900 om make report-query-obsoletioncandidates-withcomment
+own-reports-b	11	odk	0	229	4.1		timeout 900 make report-query-obsoletiontagcheck
+own-reports-b	11	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-obsoletiontagcheck
+own-reports-b	12	odk	0	373	3.9		timeout 900 make report-query-omim-abbreviation-replace
+own-reports-b	12	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-omim-abbreviation-replace
+own-reports-b	13	odk	0	397	4.1		timeout 900 make report-query-omim-genes
+own-reports-b	13	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-omim-genes
+own-reports-b	14	odk	0	471	4.1		timeout 900 make report-query-omim-susceptibilities
+own-reports-b	14	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-omim-susceptibilities
+own-reports-b	15	odk	0	155	4.1		timeout 900 make report-query-ordo-d2g-hgnc
+own-reports-b	15	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-ordo-d2g-hgnc
+own-reports-b	16	odk	0	162	4.6		timeout 900 make report-query-ordo-grouping-class
+own-reports-b	16	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-ordo-grouping-class
+own-reports-b	17	odk	0	159	4.4		timeout 900 make report-query-ordo-is-a-only
+own-reports-b	17	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-ordo-is-a-only
+own-reports-b	18	odk	0	149	4.5		timeout 900 make report-query-ordo-obsoletion-candidates-comment
+own-reports-b	18	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-ordo-obsoletion-candidates-comment
+own-reports-b	19	odk	0	112	4.6		timeout 900 make report-query-ordo_not_omim
+own-reports-b	19	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-ordo_not_omim
+own-reports-b	20	odk	0	88	4.6		timeout 900 make report-query-ordo_obsolete_disorder
+own-reports-b	20	om	0	26	4.0	ffaa34eb9add	timeout 900 om make report-query-ordo_obsolete_disorder
+own-reports-b	21	odk	0	114	4.6		timeout 900 make report-query-paper-ct-xrefs-by-source
+own-reports-b	21	om	0	30	4.1	ffaa34eb9add	timeout 900 om make report-query-paper-ct-xrefs-by-source
+own-reports-b	22	odk	0	101	4.6		timeout 900 make report-query-paper-property-counts
+own-reports-b	22	om	0	29	4.1	ffaa34eb9add	timeout 900 om make report-query-paper-property-counts
+own-reports-b	23	odk	0	132	4.6		timeout 900 make report-query-proxy-merge
+own-reports-b	23	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-proxy-merge
+own-reports-b	24	odk	0	142	4.6		timeout 900 make report-query-proxy-merges-gard
+own-reports-b	24	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-proxy-merges-gard
+own-reports-b	26	odk	0	209	4.1		timeout 900 make report-query-rare-inferred-report
+own-reports-b	26	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-rare-inferred-report
+own-reports-b	27	odk	0	467	4.6		timeout 900 make report-query-rare_subset_analysis
+own-reports-b	27	om	0	52	4.1	ffaa34eb9add	timeout 900 om make report-query-rare_subset_analysis
+own-reports-b	28	odk	0	240	4.1		timeout 900 make report-query-rarediseases_list
+own-reports-b	28	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-rarediseases_list
+own-reports-b	29	odk	0	224	4.2		timeout 900 make report-query-rarediseasesall_count
+own-reports-b	29	om	0	21	4.1	ffaa34eb9add	timeout 900 om make report-query-rarediseasesall_count
+own-reports-b	30	odk	0	182	4.4		timeout 900 make report-query-rarediseasesentities_count
+own-reports-b	30	om	0	23	4.1	ffaa34eb9add	timeout 900 om make report-query-rarediseasesentities_count
+own-reports-b	32	odk	0	90	4.4		timeout 900 make report-query-related-exact-synonym-report
+own-reports-b	32	om	0	22	4.1	ffaa34eb9add	timeout 900 om make report-query-related-exact-synonym-report
+own-reports-b	33	odk	0	97	4.5		timeout 900 make report-query-release-report
+own-reports-b	33	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-release-report
+own-reports-b	34	odk	0	142	4.6		timeout 900 make report-query-review-proxy-merges
+own-reports-b	34	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-review-proxy-merges
+own-reports-b	36	odk	0	93	4.6		timeout 900 make report-query-root-classes
+own-reports-b	36	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-root-classes
+own-reports-b	37	odk	0	87	4.6		timeout 900 make report-query-root-labeled-classes
+own-reports-b	37	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-root-labeled-classes
+own-reports-b	38	odk	0	94	4.6		timeout 900 make report-query-select-conformsTo-allergy
+own-reports-b	38	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-select-conformsTo-allergy
+own-reports-b	39	odk	0	92	4.5		timeout 900 make report-query-select-conformsTo-location
+own-reports-b	39	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-select-conformsTo-location
+own-reports-b	40	odk	0	218	4.7		timeout 900 make report-query-sssom
+own-reports-b	40	om	0	76	6.9	ffaa34eb9add	timeout 900 om make report-query-sssom
+own-reports-b	41	odk	0	105	4.6		timeout 900 make report-query-subclass-axioms-no-evidence
+own-reports-b	41	om	0	29	4.1	ffaa34eb9add	timeout 900 om make report-query-subclass-axioms-no-evidence
+own-reports-b	42	odk	0	107	4.6		timeout 900 make report-query-subclass-axioms-only-supported-by-efo
+own-reports-b	42	om	0	28	4.1	ffaa34eb9add	timeout 900 om make report-query-subclass-axioms-only-supported-by-efo
+own-reports-b	43	odk	0	100	4.5		timeout 900 make report-query-subclass-axioms-only-supported-by-ordo
+own-reports-b	43	om	0	26	4.1	ffaa34eb9add	timeout 900 om make report-query-subclass-axioms-only-supported-by-ordo
+own-reports-b	44	odk	2	90	4.1		timeout 900 make report-query-subclass-count
+own-reports-b	44	om	2	26	4.1	ffaa34eb9add	timeout 900 om make report-query-subclass-count
+own-reports-b	45	odk	0	90	4.6		timeout 900 make report-query-subclass-of-axioms
+own-reports-b	45	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-subclass-of-axioms
+own-reports-b	46	odk	0	94	4.6		timeout 900 make report-query-subclass-of-without-support-label-match
+own-reports-b	46	om	0	29	4.1	ffaa34eb9add	timeout 900 om make report-query-subclass-of-without-support-label-match
+own-reports-b	47	odk	2	87	4.4		timeout 900 make report-query-subsets-labeled
+own-reports-b	47	om	2	26	4.0	ffaa34eb9add	timeout 900 om make report-query-subsets-labeled
+own-reports-b	48	odk	0	91	4.6		timeout 900 make report-query-superclass-count
+own-reports-b	48	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-superclass-count
+own-reports-b	49	odk	0	86	4.6		timeout 900 make report-query-susceptibility-candidates
+own-reports-b	49	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-susceptibility-candidates
+own-reports-b	50	odk	2	92	4.6		timeout 900 make report-query-synonyms-xrefs
+own-reports-b	50	om	2	22	4.0	ffaa34eb9add	timeout 900 om make report-query-synonyms-xrefs
+own-reports-b	51	odk	0	106	4.6		timeout 900 make report-query-synonyms
+own-reports-b	51	om	0	38	4.0	ffaa34eb9add	timeout 900 om make report-query-synonyms
+own-reports-b	52	odk	0	93	4.6		timeout 900 make report-query-syns-not-mapping
+own-reports-b	52	om	0	29	4.1	ffaa34eb9add	timeout 900 om make report-query-syns-not-mapping
+own-reports-b	53	odk	0	101	4.6		timeout 900 make report-query-term-stats
+own-reports-b	53	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-term-stats
+own-reports-b	54	odk	0	103	4.6		timeout 900 make report-query-xref-semantic-summary
+own-reports-b	54	om	0	30	4.1	ffaa34eb9add	timeout 900 om make report-query-xref-semantic-summary
+own-reports-b	55	odk	0	91	4.6		timeout 900 make report-query-xref-summary
+own-reports-b	55	om	0	25	4.1	ffaa34eb9add	timeout 900 om make report-query-xref-summary
+own-reports-b	56	odk	0	85	4.6		timeout 900 make report-query-xrefs-all
+own-reports-b	56	om	0	27	4.1	ffaa34eb9add	timeout 900 om make report-query-xrefs-all
+own-reports-b	57	odk	0	77	4.6		timeout 900 make report-query-xrefs
+own-reports-b	57	om	0	24	4.1	ffaa34eb9add	timeout 900 om make report-query-xrefs
+own-reports-long	1	odk	0	1628	4.6		timeout 5400 make report-query-rare-context
+own-reports-long	1	om	0	30	4.1	ffaa34eb9add	timeout 5400 om make report-query-rare-context
+own-reports-long	2	odk	0	1029	4.7		timeout 5400 make report-query-duplicate-exact-synonym
+own-reports-long	2	om	0	30	4.1	ffaa34eb9add	timeout 5400 om make report-query-duplicate-exact-synonym
+own-reports-long-b	1	odk	124	5403	4.7		timeout 5400 make report-query-relabel-according-to-omim
+own-reports-long-b	1	om	0	25	4.0	ffaa34eb9add	timeout 5400 om make report-query-relabel-according-to-omim
+own-reports-long-b	2	odk	0	2099	4.5		timeout 5400 make report-query-rm-excluded-subclassof
+own-reports-long-b	2	om	0	22	4.1	ffaa34eb9add	timeout 5400 om make report-query-rm-excluded-subclassof
+own-reports-long-b	3	odk	124	5402	4.6		timeout 5400 make report-query-find-disease-type-with-missing-parent
+own-reports-long-b	3	om			4.1	ffaa34eb9add	timeout 5400 om make report-query-find-disease-type-with-missing-parent
+own-sources	1	odk	0	1	0.0		make build-medic
+own-sources	1	om	0	1	0.1	dc9f589833c4	om make build-medic
+own-sources	2	odk	2	0	0.0		make build-omim
+own-sources	2	om	2	0	0.0	dc9f589833c4	om make build-omim
+own-sources	3	odk	2	2	0.1		make build-orphanet
+own-sources	3	om	2	1	0.1	dc9f589833c4	om make build-orphanet
+own-sources	4	odk	2	0	0.0		timeout 300 make build-medgen
+own-sources	4	om	2	1	0.1	dc9f589833c4	timeout 300 om make build-medgen
+own-sources	5	odk	0	19	0.1		cd sources/orphanet && make all
+own-sources	5	om	0	0	0.0	dc9f589833c4	cd sources/orphanet && om make all
+own-sources	6	odk	0	8	0.1		cd sources/omim && make all
+own-sources	6	om	0	0	0.0	dc9f589833c4	cd sources/omim && om make all
+own-updates	1	odk	0	271	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-add-acute
+own-updates	1	om	0	78	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-add-acute
+own-updates	2	odk	0	292	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-add-flag-redundant-subclass-axioms
+own-updates	2	om	0	84	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-add-flag-redundant-subclass-axioms
+own-updates	3	odk	0	364	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-change_source_to_xref
+own-updates	3	om	0	78	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-change_source_to_xref
+own-updates	4	odk	0	422	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-cleanup-nord-synonym-attribution
+own-updates	4	om	0	78	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-cleanup-nord-synonym-attribution
+own-updates	5	odk	0	340	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-clingen-labels
+own-updates	5	om	0	76	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-clingen-labels
+own-updates	6	odk	0	385	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-clingen-non-exact
+own-updates	6	om	0	73	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-clingen-non-exact
+own-updates	7	odk	2	96	4.6		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-construct-disorders-conformsTo-location-label-new
+own-updates	7	om	2	14	2.2	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-construct-disorders-conformsTo-location-label-new
+own-updates	8	odk	2	88	4.4		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-construct-disorders-conformsTo-location-label
+own-updates	8	om	2	14	2.2	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-construct-disorders-conformsTo-location-label
+own-updates	9	odk	0	345	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-deafness-synonyms-to-narrow
+own-updates	9	om	0	77	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-deafness-synonyms-to-narrow
+own-updates	10	odk	0	894	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-delete-axiom-annotations-by-prefix
+own-updates	10	om	0	80	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-delete-axiom-annotations-by-prefix
+own-updates	11	odk	0	839	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-delete-axiom-annotations
+own-updates	11	om	0	82	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-delete-axiom-annotations
+own-updates	12	odk	2	274	3.9		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-delete_related_where_exact
+own-updates	12	om	2	15	2.2	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-delete_related_where_exact
+own-updates	13	odk	0	727	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-fix-disorders-conformsTo-location
+own-updates	13	om	0	78	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-fix-disorders-conformsTo-location
+own-updates	14	odk	2	257	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-fix-obsolete-definition
+own-updates	14	om	2	64	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-fix-obsolete-definition
+own-updates	15	odk	0	311	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-fix_deprecated_annotated
+own-updates	15	om	0	77	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-fix_deprecated_annotated
+own-updates	16	odk	0	332	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-inject-cross-species-analog
+own-updates	16	om	0	77	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-inject-cross-species-analog
+own-updates	17	odk	0	326	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-insert-gard-obsoletion-status
+own-updates	17	om	0	77	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-insert-gard-obsoletion-status
+own-updates	18	odk	0	348	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-insert_emc_synonym_provenance
+own-updates	18	om	0	80	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-insert_emc_synonym_provenance
+own-updates	19	odk	0	316	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-mondo-obsolete-simple
+own-updates	19	om	0	77	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-mondo-obsolete-simple
+own-updates	20	odk	0	345	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-omim-abbreviation-replace
+own-updates	20	om	0	78	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-omim-abbreviation-replace
+own-updates	21	odk	0	278	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-omim-gene-equivalence
+own-updates	21	om	0	77	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-omim-gene-equivalence
+own-updates	22	odk	0	296	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-relabel-deafness
+own-updates	22	om	0	81	3.8	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-relabel-deafness
+own-updates	23	odk	0	279	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-related-exact-synonym-annotations
+own-updates	23	om	0	81	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-related-exact-synonym-annotations
+own-updates	24	odk	0	276	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-remove_gene_associations_from_obsolete
+own-updates	24	om	0	75	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-remove_gene_associations_from_obsolete
+own-updates	26	odk	0	276	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-rm-excluded-subclassof
+own-updates	26	om	0	88	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-rm-excluded-subclassof
+own-updates	27	odk	0	447	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-rm-redundant-subclass-axioms
+own-updates	27	om	0	81	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-rm-redundant-subclass-axioms
+own-updates	28	odk	0	480	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-rm-related-exact-synonym-annotations
+own-updates	28	om	0	75	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-rm-related-exact-synonym-annotations
+own-updates	29	odk	0	282	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-rm-related-where-label
+own-updates	29	om	0	76	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-rm-related-where-label
+own-updates	30	odk	0	739	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-rm-xref-without-source
+own-updates	30	om	0	86	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-rm-xref-without-source
+own-updates	31	odk	0	709	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-update-equivalent-obsolete-obsolete
+own-updates	31	om	0	79	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-update-equivalent-obsolete-obsolete
+own-updates	32	odk	0	404	4.7		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-update-equivalent-obsolete
+own-updates	32	om	0	78	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-update-equivalent-obsolete
+own-updates	33	odk	0	276	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-update-obsolete-equivalents
+own-updates	33	om	0	77	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-update-obsolete-equivalents
+own-updates	34	odk	0	280	4.8		git checkout -q -- mondo-edit.obo && timeout 900 make update-query-update-provenance-missing
+own-updates	34	om	0	79	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && timeout 900 om make update-query-update-provenance-missing
+own-updates-again	1	odk	0	272	4.7		git checkout -q -- mondo-edit.obo && make update-query-rm-confidence_annotation
+own-updates-again	1	om	0	78	3.1	ffaa34eb9add	git checkout -q -- mondo-edit.obo && om make update-query-rm-confidence_annotation
+pub-names	1	om	0	52	3.2	ffaa34eb9add	om --catalog tmp/pub/catalog.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab1.obo
+pub-names	2	om	0	52	3.2	ffaa34eb9add	om --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab2.obo
+redundant	1	odk	0	339	4.8		make GITHUB_ACTION=true IMP=false PAT=false MIR=false remove_redundant_subclass_annotations -B
+redundant	1	om	0	46	3.1	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false MIR=false remove_redundant_subclass_annotations -B
+redundant	2	odk	0	281	4.8		make GITHUB_ACTION=true IMP=false PAT=false MIR=false add_redundant_subclass_annotations -B
+redundant	2	om	0	50	3.8	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false MIR=false add_redundant_subclass_annotations -B
+redundant	3	odk	0	94	3.6		make GITHUB_ACTION=true IMP=false PAT=false MIR=false NORM && mv NORM mondo-edit.obo
+redundant	3	om	0	28	2.3	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false MIR=false NORM && mv NORM mondo-edit.obo
+redundant	4	odk	0	3947	5.8		make GITHUB_ACTION=true IMP=false PAT=false MIR=false test -B
+redundant	4	om	0	877	3.6	ffaa34eb9add	om make GITHUB_ACTION=true IMP=false PAT=false MIR=false test -B
+release	1	odk	0	9675	5.9		make IMP=false all -B
+release	1	om	0	2067	3.7	dc9f589833c4	om make IMP=false all -B
+release	2	odk	0	5	0.0		make prepare_release_direct
+release	2	om	0	2	0.1	dc9f589833c4	om make prepare_release_direct
+release-8g	1	odk	2	357	8.4		make IMP=false all -B
+release-8g	2	odk	skipped				
+stats	1	odk	0	1861	4.3		make all-metrics-tables
+stats	1	om	0	295	2.1	dc9f589833c4	om make all-metrics-tables
+stats	2	odk	0	2019	4.3		make create-general-mondo-stats-all
+stats	2	om	0	314	2.3	dc9f589833c4	om make create-general-mondo-stats-all
+stats	3	odk	0	129	4.2		make create-rare-mondo-stats-all
+stats	3	om	0	19	2.1	dc9f589833c4	om make create-rare-mondo-stats-all
+stats	4	odk	0	170	4.6		make create-synonym-mondo-stats-all
+stats	4	om	0	24	2.1	dc9f589833c4	om make create-synonym-mondo-stats-all
+stats	5	odk	0	411	4.6		make create-emc-mondo-stats-all
+stats	5	om	0	40	2.2	dc9f589833c4	om make create-emc-mondo-stats-all
+subclass	1	odk	0	335	3.6		make GITHUB_ACTION=true IMP=false PAT=false update-subclass-sync -B
+subclass	1	om	0	68	2.3	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-subclass-sync -B
+switches	1	odk	0	165	4.3		make mirror/ro.owl mirror/hgnc.owl imports/ro_terms.txt IMP=false MIR=true PAT=false COMP=true
+switches	1	om	0	58	2.8	dc9f589833c4	om make mirror/ro.owl mirror/hgnc.owl imports/ro_terms.txt IMP=false MIR=true PAT=false COMP=true
+switches	2	odk	2	666	4.7		make mondo-base.obo mondo-simple.owl IMP=true MIR=false PAT=true COMP=false
+switches	2	om	2	269	3.7	dc9f589833c4	om make mondo-base.obo mondo-simple.owl IMP=true MIR=false PAT=true COMP=false
+switches	3	odk	2	16	0.4		make pattern_docs all_release_reports IMP=false MIR=true PAT=true COMP=false
+switches	3	om	2	1	0.1	dc9f589833c4	om make pattern_docs all_release_reports IMP=false MIR=true PAT=true COMP=false
+synonyms	1	odk	0	350	3.9		make GITHUB_ACTION=true IMP=false PAT=false update-synonyms-sync -B
+synonyms	1	om	0	67	2.4	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-synonyms-sync -B
+translations	1	odk	0	0	0.0		make GITHUB_ACTION=true IMP=false PAT=false update-mondo-japanese-translation -B
+translations	1	om	0	0	0.0	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false update-mondo-japanese-translation -B
+translations	2	odk	0	99	1.1		make GITHUB_ACTION=true IMP=false PAT=false validate-translations
+translations	2	om	0	1	0.1	dc9f589833c4	om make GITHUB_ACTION=true IMP=false PAT=false validate-translations

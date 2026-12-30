@@ -103,6 +103,7 @@ true
 
 
 
+
 false
 
 
@@ -113,8 +114,10 @@ true
 true
 
 
+"PT2H"^^<http://www.w3.org/2001/XMLSchema#duration>
 
 0.041666666666666664
+"PT0H30M"^^<http://www.w3.org/2001/XMLSchema#duration>
 
 
 
@@ -232,12 +235,22 @@ true
 
 
 
+<http:>
+<http://>
+<http:///p>
+<http://?q>
 
 
 
 
 <http://ex/a>
 <http://ex/a/../b>
+<http:a>
+<https://>
+<urn:uuid:>
+<urn:uuid:F81D4FAE-7dec-11d0-a765-00a0c91e6bf6>
+<urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6>
+<urn:uuid:zz>
 <urn:x>
 ""
 ""
@@ -330,6 +343,7 @@ true
 
 
 "5"^^<http://www.w3.org/2001/XMLSchema#byte>
+"INF"^^<http://www.w3.org/2001/XMLSchema#double>
 "NaN"^^<http://www.w3.org/2001/XMLSchema#double>
 
 -3
@@ -405,6 +419,7 @@ true
 "@en"@x y
 "P"@en-GB
 
+"a"@en
 
 
 

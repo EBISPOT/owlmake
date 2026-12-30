@@ -1,0 +1,155 @@
+@prefix HP: <http://purl.obolibrary.org/obo/HP_> .
+@prefix IAO: <http://purl.obolibrary.org/obo/IAO_> .
+@prefix MESH: <http://id.nlm.nih.gov/mesh/> .
+@prefix MONDO: <http://purl.obolibrary.org/obo/MONDO_> .
+@prefix babelon: <https://w3id.org/babelon/> .
+@prefix ns1: <http://example.org/p#> .
+@prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix omim: <https://omim.org/MIM:> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+babelon:source_language a owl:AnnotationProperty .
+
+babelon:source_value a owl:AnnotationProperty .
+
+babelon:translation_confidence a owl:AnnotationProperty .
+
+babelon:translation_language a owl:AnnotationProperty .
+
+babelon:translation_status a owl:AnnotationProperty .
+
+babelon:translation_type a owl:AnnotationProperty .
+
+babelon:translator a owl:AnnotationProperty .
+
+<http://example.org/a#b> ns1:q "adresse"@fr .
+
+MESH:D004194 skos:altLabel "maladie"@fr .
+
+HP:0000002 rdfs:label "Zonder taal" .
+
+HP:0000004 rdfs:label "Kleine letters"@nl .
+
+IAO:0000115 a owl:AnnotationProperty .
+
+oboInOwl:hasExactSynonym a owl:AnnotationProperty .
+
+omim:100100 MONDO:note "l'une"@fr .
+
+HP:0000001 rdfs:label "Alle"@de,
+        "Alle"@nl,
+        "Todos"@pt-br ;
+    IAO:0000115 "\"De \"\"wortel\"\" (alles)\""@nl ;
+    oboInOwl:hasExactSynonym "Wortel "@nl ;
+    oboInOwl:hasRelatedSynonym "根"@ja .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty ns1:q ;
+    owl:annotatedSource <http://example.org/a#b> ;
+    owl:annotatedTarget "adresse"@fr ;
+    babelon:source_language "en" ;
+    babelon:source_value "An address" ;
+    babelon:translation_language "fr" ;
+    babelon:translation_status "UNDER_REVIEW" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource HP:0000004 ;
+    owl:annotatedTarget "Kleine letters"@nl ;
+    babelon:source_language "en" ;
+    babelon:source_value "Small letters" ;
+    babelon:translation_language "nl" ;
+    babelon:translation_status "OFFICIAL" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty MONDO:note ;
+    owl:annotatedSource omim:100100 ;
+    owl:annotatedTarget "l'une"@fr ;
+    babelon:source_language "en" ;
+    babelon:source_value "None by it" ;
+    babelon:translation_language "fr" ;
+    babelon:translation_status "OFFICIAL" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource HP:0000001 ;
+    owl:annotatedTarget "Todos"@pt-br ;
+    babelon:source_language "en" ;
+    babelon:source_value "All" ;
+    babelon:translation_confidence 5e-01 ;
+    babelon:translation_language "pt-BR" ;
+    babelon:translation_status "CANDIDATE" .
+
+[] a owl:Ontology .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty oboInOwl:hasRelatedSynonym ;
+    owl:annotatedSource HP:0000001 ;
+    owl:annotatedTarget "根"@ja ;
+    babelon:source_language "en" ;
+    babelon:source_value "Root" ;
+    babelon:translation_language "ja" ;
+    babelon:translation_status "CANDIDATE" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource HP:0000001 ;
+    owl:annotatedTarget "Alle"@nl ;
+    babelon:source_language "en" ;
+    babelon:source_value "All" ;
+    babelon:translation_confidence 1e+00 ;
+    babelon:translation_language "nl" ;
+    babelon:translation_status "OFFICIAL" ;
+    babelon:translation_type "TRANSLATION" ;
+    babelon:translator "orcid:0000-0002-1373-1705" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty oboInOwl:hasExactSynonym ;
+    owl:annotatedSource HP:0000001 ;
+    owl:annotatedTarget "Wortel "@nl ;
+    babelon:source_language "en" ;
+    babelon:source_value "Root" ;
+    babelon:translation_language "nl" ;
+    babelon:translation_status "CANDIDATE" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource HP:0000001 ;
+    owl:annotatedTarget "Alle"@de ;
+    babelon:source_language "en" ;
+    babelon:source_value "All" ;
+    babelon:translation_language "de" ;
+    babelon:translation_status "CANDIDATE" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:altLabel ;
+    owl:annotatedSource MESH:D004194 ;
+    owl:annotatedTarget "maladie"@fr ;
+    babelon:source_language "en" ;
+    babelon:source_value "Of others" ;
+    babelon:translation_language "fr" ;
+    babelon:translation_status "OFFICIAL" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource HP:0000002 ;
+    owl:annotatedTarget "Zonder taal" ;
+    babelon:source_language "en" ;
+    babelon:source_value "No language" ;
+    babelon:translation_status "OFFICIAL" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty IAO:0000115 ;
+    owl:annotatedSource HP:0000001 ;
+    owl:annotatedTarget "\"De \"\"wortel\"\" (alles)\""@nl ;
+    babelon:source_language "en" ;
+    babelon:source_value "\"The \"\"root\"\"\"" ;
+    babelon:translation_confidence 1e-05 ;
+    babelon:translation_language "nl" ;
+    babelon:translation_status "CANDIDATE" ;
+    babelon:translation_type "CORRECTION" .
+
+

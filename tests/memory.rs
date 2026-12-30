@@ -207,21 +207,24 @@ fn serve_a_large_document() -> u16 {
 /// Build `target`, and the most that the build, or a command it started, held at any time,
 /// in MiB.
 fn most_held(dir: &Path, target: &str, port: u16) -> u64 {
-    let build = Command::new(env!("CARGO_BIN_EXE_om"))
-        .args(["make", target])
+    let server = [("no_proxy", "127.0.0.1".to_string()), ("ftp_proxy", format!("http://127.0.0.1:{port}"))];
+    most_held_by(Command::new(env!("CARGO_BIN_EXE_om")).args(["make", target]).envs(server), dir)
+}
+
+/// The most that `command`, run in `dir`, or a command it started, held at any time, in MiB.
+fn most_held_by(command: &mut Command, dir: &Path) -> u64 {
+    let run = command
         .current_dir(dir)
-        .env("no_proxy", "127.0.0.1")
-        .env("ftp_proxy", format!("http://127.0.0.1:{port}"))
         .stderr(Stdio::from(std::fs::File::create(dir.join("said")).unwrap()))
         .spawn()
         .unwrap();
     let (mut status, mut usage) = (0, std::mem::MaybeUninit::<libc::rusage>::zeroed());
     // SAFETY: both are written by the call, and `rusage` is a valid value when it is zero.
     let (waited, usage) = unsafe {
-        let waited = libc::wait4(build.id() as libc::pid_t, &mut status, 0, usage.as_mut_ptr());
+        let waited = libc::wait4(run.id() as libc::pid_t, &mut status, 0, usage.as_mut_ptr());
         (waited, usage.assume_init())
     };
-    assert!(waited == build.id() as libc::pid_t && status == 0, "{target}:\n{}", std::fs::read_to_string(dir.join("said")).unwrap());
+    assert!(waited == run.id() as libc::pid_t && status == 0, "{command:?}:\n{}", std::fs::read_to_string(dir.join("said")).unwrap());
     usage.ru_maxrss as u64 / 1024
 }
 
@@ -265,5 +268,52 @@ fn a_build_holds_no_download_in_memory() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
     assert!(!left.iter().any(|name| name.to_string_lossy().starts_with(".om-fetch")), "{left:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A query that joins the synonyms of a class to its references and groups them on many
+/// variables has a solution for each pair. They are held in the memory their terms take, and
+/// each group has the words of all of its own: MONDO's `rare_subset_analysis` groups on 36
+/// variables, 30 of them bound in few classes.
+#[test]
+fn a_query_that_groups_many_solutions_holds_each_term_once() {
+    const GROUPED: usize = 150;
+    const EACH: usize = 20;
+    const SETS: usize = 30;
+    let dir = scratch::dir().join("grouped");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut classes = "Prefix(:=<http://example.org/>)\nOntology(<http://example.org/o>\n".to_string();
+    for property in ["synonym", "reference", "set"] {
+        classes.push_str(&format!("Declaration(AnnotationProperty(:{property}))\n"));
+    }
+    for c in 0..GROUPED {
+        classes.push_str(&format!("Declaration(Class(:C{c}))\nAnnotationAssertion(:set :C{c} \"set {}\")\n", c % SETS));
+        for n in 0..EACH {
+            classes.push_str(&format!("AnnotationAssertion(:synonym :C{c} \"a synonym of the class {c}, its {n}\")\n"));
+            classes.push_str(&format!("AnnotationAssertion(:reference :C{c} \"REFERENCE:{c}.{n}\")\n"));
+        }
+    }
+    std::fs::write(dir.join("o.ofn"), classes + ")\n").unwrap();
+    let sets: String = (0..SETS)
+        .map(|set| format!("OPTIONAL {{ ?c :set ?s{set} . FILTER(?s{set} = \"set {set}\") }}\n"))
+        .collect();
+    let keys: String = (0..SETS).map(|set| format!(" ?s{set}")).collect();
+    let query = format!(
+        "PREFIX : <http://example.org/>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+         SELECT ?c (GROUP_CONCAT(DISTINCT ?synonym; separator=\"|\") AS ?synonyms)\n\
+         (GROUP_CONCAT(DISTINCT ?reference; separator=\"|\") AS ?references)\n\
+         WHERE {{ ?c a owl:Class . ?c :synonym ?synonym . ?c :reference ?reference .\n{sets}}} GROUP BY ?c{keys}\n"
+    );
+    std::fs::write(dir.join("q.rq"), query).unwrap();
+    let mut om = Command::new(env!("CARGO_BIN_EXE_om"));
+    let held = most_held_by(om.args(["query", "-i", "o.ofn", "--query", "q.rq", "o.tsv"]), &dir);
+    let found = std::fs::read_to_string(dir.join("o.tsv")).unwrap();
+    assert_eq!(found.lines().count(), 1 + GROUPED, "{found}");
+    for row in found.lines().skip(1) {
+        assert_eq!(row.matches("a synonym of").count(), EACH, "{row}");
+        assert_eq!(row.matches("REFERENCE:").count(), EACH, "{row}");
+    }
+    assert!(held < 300, "a query with {} solutions held {held} MiB", GROUPED * EACH * EACH);
     let _ = std::fs::remove_dir_all(&dir);
 }

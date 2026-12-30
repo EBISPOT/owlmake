@@ -201,7 +201,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             let dialect = context.dialect();
             Rc::new(move |tuple| {
                 let (a, b) = (a(tuple)?, b(tuple)?);
-                if dialect == Dialect::Arq && are_durations_of_two_kinds(&a, &b) {
+                if dialect != Dialect::Query && are_durations_of_two_kinds(&a, &b) {
                     return None;
                 }
                 Some(holds(partial_cmp(&a, &b)?).into())
@@ -1090,6 +1090,8 @@ pub fn there_is_no(name: NamedNodeRef<'_>) -> bool {
 /// [`Dialect::Query`] resolves any text against the base, whatever its characters are, and
 /// takes the dot segments of an absolute one out. [`Dialect::Arq`] keeps an absolute IRI as it
 /// is written, resolves a relative one, and has none for a text that is neither.
+/// [`Dialect::EarlyArq`] has none either for an `http` IRI without a host, and for a
+/// `urn:uuid:` with a text that is no UUID.
 fn iri_of_text(text: String, base: Option<&Iri<String>>, dialect: Dialect) -> Option<NamedNode> {
     if text.starts_with("_:") {
         return Some(NamedNode::new_unchecked(text));
@@ -1097,7 +1099,8 @@ fn iri_of_text(text: String, base: Option<&Iri<String>>, dialect: Dialect) -> Op
     let iri = match (dialect, base) {
         (Dialect::Query, Some(base)) => spargebra::resolve(base, &text),
         (Dialect::Query, None) => Iri::parse_unchecked(text),
-        (Dialect::Arq, base) => match (Iri::parse(text.clone()), base) {
+        (Dialect::EarlyArq, _) if breaks_its_scheme(&text) => return None,
+        (Dialect::Arq | Dialect::EarlyArq, base) => match (Iri::parse(text.clone()), base) {
             (Ok(iri), _) => iri,
             (Err(_), Some(base)) => {
                 IriRef::parse(text.as_str()).ok().filter(|text| !text.is_absolute())?;
@@ -1107,6 +1110,26 @@ fn iri_of_text(text: String, base: Option<&Iri<String>>, dialect: Dialect) -> Op
         },
     };
     Some(iri.into())
+}
+
+/// Whether an IRI lacks the host its scheme asks for, or has another text for its UUID.
+fn breaks_its_scheme(iri: &str) -> bool {
+    let Some((scheme, rest)) = iri.split_once(':') else {
+        return false;
+    };
+    let after = |prefix: &str| {
+        let head = rest.get(..prefix.len())?;
+        head.eq_ignore_ascii_case(prefix).then(|| &rest[prefix.len()..])
+    };
+    match scheme.to_ascii_lowercase().as_str() {
+        "http" | "https" => after("//").is_none_or(|host| host.is_empty() || host.starts_with(['/', '?', '#'])),
+        "urn" => after("uuid:").is_some_and(|uuid| {
+            let lengths = uuid.split('-').map(str::len);
+            let is_uuid = lengths.eq([8, 4, 4, 4, 12]) && uuid.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit());
+            !uuid.is_empty() && !is_uuid
+        }),
+        _ => false,
+    }
 }
 
 /// Evaluates an expression and returns the term it yields, as that is written
@@ -1295,7 +1318,7 @@ fn date_part(function: &Function, date: &Literal, dialect: Dialect) -> Option<Li
         .nth(part)?;
     Some(match function {
         Function::Seconds => Literal::new_typed_literal(digits, xsd::DECIMAL),
-        Function::Year if date.value().starts_with('-') && dialect == Dialect::Arq => {
+        Function::Year if date.value().starts_with('-') && dialect != Dialect::Query => {
             Literal::new_typed_literal(format!("-{digits}"), xsd::INTEGER)
         }
         _ => Literal::new_typed_literal(digits, xsd::INTEGER),

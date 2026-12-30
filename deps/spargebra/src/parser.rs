@@ -790,15 +790,17 @@ fn build_select(
             if with_aggregate {
                 return Err("SELECT * is not authorized with GROUP BY");
             }
-            // The variables in the order the query names them.
-            p.on_in_scope_variable(|v| {
+            // The variables in the order the query names them, each where it is first named.
+            let mut named: Vec<&Variable> = Vec::new();
+            p.on_in_scope_variable(|v| named.push(v));
+            for (first, second) in &state.turned {
+                if let Some(i) = named.windows(2).position(|p| p[0] == second && p[1] == first) {
+                    named.swap(i, i + 1);
+                }
+            }
+            for v in named {
                 if !pv.contains(v) {
                     pv.push(v.clone());
-                }
-            });
-            for (first, second) in &state.turned {
-                if let Some(i) = pv.windows(2).position(|p| p[0] == *second && p[1] == *first) {
-                    pv.swap(i, i + 1);
                 }
             }
             true

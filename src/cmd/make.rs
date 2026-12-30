@@ -251,10 +251,6 @@ pub fn run(args: Args) -> Result<()> {
 enum Kind {
     /// A release artefact (built by the native pipeline).
     Artefact,
-    /// `all`, `prepare_release` or `prepare_release_fast` on a plan that does
-    /// not define it: every artefact, published. A plan's own target of one of
-    /// these names is that target ([`splice`]).
-    Release,
     /// The steps of a target whose prerequisites stand ahead of them in the
     /// selection ([`splice`]): run once those are made, and not where one of
     /// them failed. `after` is what the target needs, as it was spliced.
@@ -421,8 +417,7 @@ fn artefact_named<'a>(plan: &'a Plan, target: &str) -> Option<&'a str> {
 /// ([`release_entry`]).
 fn target_named(plan: &Plan, t: &str) -> Option<String> {
     let release = || match t.replace('-', "_").as_str() {
-        "all" | "prepare_release" => release_entry(plan, t),
-        "prepare_release_fast" => release_entry(plan, t).or_else(|| release_entry(plan, "prepare_release")),
+        "all" | "prepare_release" | "prepare_release_fast" => release_entry(plan, t),
         _ => None,
     };
     let artefact = || artefact_named(plan, t).and_then(|target| plan_entry(plan, target));
@@ -477,13 +472,9 @@ fn classify(plan: &Plan, target: &str) -> Kind {
     // The well-known phony target names are underscore-separated; owlmake accepts
     // the dashed form too, so normalize before matching them.
     match target.replace('-', "_").as_str() {
-        // A target of the plan's own under one of these names is that target.
+        // The names of a release are targets of a build that defines them, and of no
+        // other.
         "all" | "prepare_release" | "prepare_release_fast" if release_entry(plan, target).is_some() => Kind::Recipe,
-        // Otherwise the name is the release; a build with no ontology id and no
-        // release artefacts has none.
-        "all" | "prepare_release" | "prepare_release_fast" if !plan.id.is_empty() || !plan.artefacts.is_empty() => {
-            Kind::Release
-        }
         // The name that builds the imports is a target of a build that defines it, and one
         // like any other where the build has no import.
         // The ones that refresh them are recipes like any other: a make of
@@ -553,6 +544,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let groups = said.rebuild.iter().map(|g| (g, true)).chain(said.keep.iter().map(|g| (g, false)));
         make_vars.groups.extend(groups.map(|(group, on)| (group.clone(), on)));
     }
+    let imports_said = options.imports.as_deref().or(handed_down.options.imports.as_deref());
+    make_vars.imports_cached = imports_said == Some("cached");
     // The assignments are NOT written into owlmake's own environment. They belong
     // to the recipes that read them, so they are carried on `ExecOpts` and applied
     // per spawn — a process-global `set_var` would make this run's invocation
@@ -957,22 +950,15 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     }
     // Each goal goes into the selection as the run builds it ([`splice`]), so
-    // every index of `selection` is covered by exactly one phase below. A release
-    // name the plan does not define is the release, published. Nothing else is
-    // copied to the repository root but by a recipe that says so: a build given no
-    // target leaves what it makes where it makes it.
-    let mut publish = false;
+    // every index of `selection` is covered by exactly one phase below. Nothing is
+    // copied to the repository root but by a recipe that says so: a build leaves what
+    // it makes where it makes it.
+    //
     // Recipes that give each other variables run in the order the goals reach them: a
     // target the plan defines is then made as its own rule says, with what it needs in
     // the order it lists it, the release artefacts among it.
-    let reached: Vec<String> = selection
-        .iter()
-        .flat_map(|t| match (target_named(&full_plan, t), classify(&full_plan, t)) {
-            (Some(target), _) => vec![target],
-            (None, Kind::Release) => release_as_reached(&full_plan, &full_plan.default_targets),
-            (None, _) => vec![t.clone()],
-        })
-        .collect();
+    let reached: Vec<String> =
+        selection.iter().map(|t| target_named(&full_plan, t).unwrap_or_else(|| t.clone())).collect();
     let one_by_one = full_plan.passes_variables(&reached);
     let selection: Vec<Goal> = {
         let mut spliced = Vec::with_capacity(selection.len());
@@ -981,7 +967,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 spliced.push(Goal::Target(target));
                 continue;
             }
-            splice(&repo, &full_plan, t, None, &mut spliced, &mut publish, &mut Vec::new())?;
+            splice(&repo, &full_plan, t, None, &mut spliced, &mut Vec::new())?;
         }
         spliced
     };
@@ -1043,7 +1029,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         println!("{plan}");
         for (t, kind) in &kinds {
             match kind {
-                Kind::Artefact | Kind::Release | Kind::Source => {}
+                Kind::Artefact | Kind::Source => {}
                 Kind::Steps { .. } => status!("make: `{t}` would run its own steps once what it needs is made"),
                 _ => status!("make: `{t}` would run as a non-artefact target"),
             }
@@ -1173,7 +1159,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     };
     let run_one = |t: &str, kind: &Kind, repo: &OdkRepo, plan: &Plan| -> Result<()> {
         match kind {
-            Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
+            Kind::Artefact => Ok(()), // phase 2
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
             Kind::Patterns => {
                 if !build::build_pattern_product(repo, plan, t, &run_opts)? {
@@ -1226,6 +1212,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // together, and what comes between them runs between them — the order a
     // caller lists its goals in is part of what it asked for.
     let mut artefact_err: Option<anyhow::Error> = None;
+    // What ended the run before its last goal, where artefacts were being made.
+    let mut ended_by: Option<anyhow::Error> = None;
     let mut defaulted_built = false;
     // The goals that are neither targets nor files, each with what is said of it.
     let mut no_targets: Vec<(&String, String)> = Vec::new();
@@ -1292,14 +1280,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         // A build of the whole release hands `build_plan` the FULL plan; a subset
         // gets a subset plan. Partial replay of a full artefact set rewrites
         // artefacts the full plan produces, at the wrong sizes.
-        let publish = publish && (whole_release || !defaulted);
         let batch_opts = ExecOpts { goals: batch.clone(), ..run_opts.clone() };
         let r = if whole_release {
-            build_plan(&repo, &full_plan, &batch_opts, publish)
+            build_plan(&repo, &full_plan, &batch_opts)
         } else {
             let mut plan = as_this_run_builds(plan_of_artefacts(&repo, &batch, &given, &make_vars)?)?;
             crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
-            build_plan(&repo, &plan, &batch_opts, publish)
+            build_plan(&repo, &plan, &batch_opts)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the
         // artefacts still run: they are separate targets, and the ones that do
@@ -1314,22 +1301,25 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 artefact_err = Some(e);
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                ended_by = Some(e);
+                break;
+            }
         }
     }
     // A target left half made fails the run, whether or not another fails with it.
     if failures.is_empty() && artefact_err.is_none() {
         failures = repo.claims.half_made();
     }
-    // A release made one target at a time is published once the last is made.
-    if one_by_one && publish && failures.is_empty() && output_dir == repo.dir && repo.root != repo.dir {
-        publish_release(&repo, &full_plan, &output_dir)?;
-    }
     // Whatever this run wrote on its way to something else and does not keep —
     // excluding the targets the caller named, which are goals rather than
     // intermediates however the plan classifies them. What a goal needs is none:
-    // `all: out.txt` keeps no `out.txt` the build says it removes.
+    // `all: out.txt` keeps no `out.txt` the build says it removes. A build that failed
+    // removes them too.
     build::sweep_transients(&repo, &full_plan, &goals, &there_before, dry_run);
+    if let Some(e) = ended_by {
+        return Err(e);
+    }
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();
         if let Some(e) = &artefact_err {
@@ -1583,17 +1573,21 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
+    let gives = |name: &str| run.all.iter().any(|(given, _)| given == name);
+    plan = spec::give_captures(&plan, &gives, &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
     pattern_targets_of_the_run(&mut plan, run);
     // A variable is what the configuration makes it under this run's switches.
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
+    plan.leave_to_their_recipes(&|flag| on.get(flag) == Some(&false));
     // And it stops under those its lines stop it under.
     plan.stops.retain(|stop| stop.under.iter().all(|(flag, value)| on.get(flag) == Some(&crate::plan::is_on(value))));
     // Where a run gives what a recipe of the build does, a default is the one it has then.
-    let differing = differing_assignments(&plan, &run.all);
-    plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
+    if let Some(entry) = entry_of(&plan, &differing_assignments(&plan, &run.all)).cloned() {
+        plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&entry));
+    }
     make_defaults(&mut plan, &run.all)?;
     // Each input of every run is what its command line says, and else what its environment
     // does where the plan has it read there, but for one no run gives another value.
@@ -1607,7 +1601,18 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
         let text = release.iter().fold(text.to_string(), |text, (reference, value)| text.replace(reference, value));
         crate::plan::text::read(&text).into_owned()
     };
-    let (values, named) = run_parameters(&plan, &run.all, &bound)?;
+    let (mut values, named) = run_parameters(&plan, &run.all, &bound)?;
+    // An option that turns a switch off, or on, is the switch given that value: a recipe
+    // that tests it (`if [ $(MIR) = true ]`) finds it so too.
+    let switches = plan.switches();
+    for (name, value) in values.iter_mut().filter(|(name, _)| switches.contains(name.as_str()) && !named.contains_key(name)) {
+        let cached = || (name == "IMP" && run.imports_cached).then_some(false);
+        let Some(on) = run.option(name).or_else(cached) else { continue };
+        let said = on.to_string();
+        if plan.turned_on(name, value) != on && plan.turned_on(name, &said) == on {
+            *value = said;
+        }
+    }
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
     let mut plan = spec::bind_cases(plan, &values, &named, &bound);
@@ -1723,10 +1728,24 @@ fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
     Ok(())
 }
 
+/// What `plan` states of its variables for the cases of its parameters that `run` is of.
+fn cases_of_the_run<'p>(plan: &'p Plan, run: &'p MakeVars) -> impl Iterator<Item = &'p crate::plan::AssignedCase> {
+    let is_the_runs = |(of, case): &(String, crate::plan::Case)| {
+        plan.parameters.get(of).is_some_and(|parameter| {
+            let (value, by) = run_value(of, parameter, &run.all);
+            parameter.case(&value, by, &str::to_string) == *case
+        })
+    };
+    plan.assigned_cases.iter().filter(move |case| case.of.cases().is_some_and(|cases| cases.iter().all(is_the_runs)))
+}
+
 /// The value `run` gives the variable `name` of `plan`: on its command line, or in its
 /// environment where that gives the variable one.
 fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
-    let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !plan.assigned.contains_key(name);
+    // One that the build assigns for the runs of the cases of this one is not the environment's.
+    let is_assigned_there = |case: &crate::plan::AssignedCase| matches!(case.assigned.get(name), Some(Some(_)));
+    let is_assigned = plan.assigned.contains_key(name) || cases_of_the_run(plan, run).any(is_assigned_there);
+    let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !is_assigned;
     let in_environment = || {
         let parameter = plan.parameters.get(name).filter(by_environment)?;
         parameter_in_environment(name).map(|value| parameter.with_what_is_added(value))
@@ -1740,6 +1759,10 @@ fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
 fn refuse_values_not_stated(plan: &Plan, run: &MakeVars) -> Result<()> {
     for name in plan.switches() {
         let Some((value, from)) = run.gives(plan, name) else { continue };
+        // One held to a default in such a run is asked for there ([`run_parameters`]).
+        if cases_of_the_run(plan, run).any(|case| case.fixed.contains_key(name) || case.left_to_the_run.contains(name)) {
+            continue;
+        }
         let words = plan.words_of(name);
         let stated = plan.stated_values(name);
         let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(&value));
@@ -2135,6 +2158,19 @@ fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
     plan.parameters.get(name).is_some_and(otherwise)
 }
 
+/// The entry of [`Plan::recipe_assignments`] that a run is under whose values for the variables
+/// the plan holds at one are `differing`, where those are not the plan's: the one it gives all
+/// of, and of several the one that says the most.
+fn entry_of<'p>(
+    plan: &'p Plan,
+    differing: &std::collections::BTreeMap<String, String>,
+) -> Option<&'p std::collections::BTreeMap<String, String>> {
+    let is_given = |entry: &&std::collections::BTreeMap<String, String>| {
+        entry.iter().all(|(name, value)| differing.get(name) == Some(value))
+    };
+    plan.recipe_assignments.iter().filter(is_given).max_by_key(|entry| entry.len())
+}
+
 /// `plan` as a run builds it under what the run gives the variables the
 /// configuration assigns.
 ///
@@ -2144,16 +2180,24 @@ fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
 /// process a step starts has it in its environment, as it has every
 /// assignment of the run. Any other variable the configuration assigns is held
 /// by the plan at one value, so a run that gives it that value changes
-/// nothing. Its other values the plan describes are those a recipe of the
+/// nothing: the one the plan says it has in the runs of these cases of the
+/// parameters ([`Plan::assigned_cases`]). Its other values the plan describes are those a recipe of the
 /// build gives a make it starts ([`Plan::recipe_assignments`]): a run whose
 /// differing values are exactly one such entry builds under it, and any other
 /// is refused by name.
 fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
-    let differing = differing_assignments(&plan, given);
+    let mut plan = plan;
+    let mut differing = differing_assignments(&plan, given);
+    let entry = entry_of(&plan, &differing).cloned();
+    // The other variables of such a run are what the configuration makes them under the entry.
+    if let Some(entry) = &entry {
+        plan.take_assigned(|of| of.assigned() == Some(entry));
+        differing = differing_assignments(&plan, given);
+    }
     if differing.is_empty() {
         return Ok(spec::bind_assignments(plan, None));
     }
-    if let Some(entry) = plan.recipe_assignments.iter().find(|entry| **entry == differing).cloned() {
+    if let Some(entry) = entry.filter(|entry| *entry == differing) {
         let mut plan = spec::bind_assignments(plan, Some(&entry));
         // The build is now the one under those values.
         for (name, value) in entry {
@@ -2231,15 +2275,18 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
                 .join("; ")
         ),
     };
+    // One that a conditional gives its value has it for the parameters of this run.
+    let by_case = plan.assigned_cases.iter().any(|case| case.assigned.contains_key(name));
+    let there = if by_case { " under what else this run gives" } else { "" };
     let Some(written) = written else {
         bail!(
             "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` a value it works \
-             out as it runs, which no command line gives, and the plan is written under that{besides}."
+             out as it runs{there}, which no command line gives, and the plan is written under that{besides}."
         );
     };
     bail!(
         "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` \
-         {written}, and the plan is written under that{besides}. A run may name `{name}` with {} \
+         {written}{there}, and the plan is written under that{besides}. A run may name `{name}` with {} \
          and no other.{}",
         if others.is_empty() { "that value" } else { "those values" },
         if name == crate::plan::LAUNCHER {
@@ -2304,6 +2351,7 @@ fn run_parameters(
 ) -> Result<(Vec<(String, String)>, std::collections::BTreeMap<String, Named>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
     let mut given = std::collections::BTreeMap::new();
+    let mut held = Vec::new();
     for (name, parameter) in &plan.parameters {
         let (value, by) = run_value(name, parameter, assigned);
         let from = match by {
@@ -2344,12 +2392,20 @@ fn run_parameters(
         // known to be the same.
         let differs = crate::plan::is_another_value(&parameter.default, &value) || (parameter.computed && from != "the plan");
         if parameter.fixed && differs && !settled_there && !stated {
-            return Err(decided_under_another(name, &value, from, parameter));
+            held.push((name, decided_under_another(name, &value, from, parameter)));
         }
         if parameter.defined && value.is_empty() && from != "the plan" {
             bail!(
                 "`{name}=`, from {from}, asks for a build this plan does not describe: which rules exist depends on \
                  whether `{name}` is defined, and the plan is written for a run in which it is."
+            );
+        }
+        let is_one_name = || value.split_whitespace().count() == 1 && !value.contains(['*', '?', '[']);
+        if parameter.one_file && from != "the plan" && !is_one_name() {
+            bail!(
+                "`{name}={value}`, from {from}, asks for a build this plan does not describe: a target needs the file \
+                 `{name}` names beside others, or a step names it by itself, and the plan is written for a value that \
+                 is the name of one."
             );
         }
         if parameter.no_pattern && from != "the plan" && value.contains(['%', '\\']) {
@@ -2361,12 +2417,32 @@ fn run_parameters(
         }
         values.push((name.clone(), value));
     }
-    // A variable the configuration assigns under the cases of this run is no
-    // parameter of it, and a value the run names for it is no step's to take.
+    // One that the configuration assigns in the runs of these cases is no parameter in them, and
+    // decides nothing by what it is in others.
     let case = |name: &str| -> Option<crate::plan::Case> {
         let value = &values.iter().find(|(n, _)| n == name)?.1;
         Some(plan.parameters.get(name)?.case(value, given.get(name).copied(), bound))
     };
+    let is_the_runs = |of: &crate::plan::BranchOf| of.cases().is_some_and(|cases| cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)));
+    let is_assigned = |name: &String| plan.assigned_cases.iter().any(|case| matches!(case.assigned.get(name), Some(Some(_))) && is_the_runs(&case.of));
+    // One that they hold to a default is the parameter it is held to there.
+    let of_the_run = plan.assigned_cases.iter().filter(|case| is_the_runs(&case.of));
+    let fixed: Vec<_> = of_the_run.flat_map(|case| case.fixed.iter().map(move |(name, default)| (name, default, case))).collect();
+    for (name, default, case) in &fixed {
+        let Some((_, value)) = values.iter().find(|(n, _)| n == *name) else { continue };
+        let from = match given.get(*name) {
+            Some(Named::OnTheCommandLine) => "the command line",
+            Some(Named::InTheEnvironment) => "the environment",
+            None => continue,
+        };
+        if !case.is_as_good(name, default, value) {
+            let there = crate::plan::Parameter { fixed: true, default: default.to_string(), ..Default::default() };
+            return Err(decided_under_another(name, value, from, &there));
+        }
+    }
+    if let Some((_, refused)) = held.into_iter().find(|(name, _)| !is_assigned(name) && !fixed.iter().any(|(held, ..)| held == name)) {
+        return Err(refused);
+    }
     // Two texts a plan tells apart may be one in this run, and it says what each builds and
     // not what both do.
     for (name, value) in &values {
@@ -2379,34 +2455,6 @@ fn run_parameters(
                 told[0],
                 told[1]
             );
-        }
-    }
-    for (name, parameter) in &plan.parameters {
-        let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
-        for given_case in &parameter.assigned_given {
-            let cases = crate::plan::Given::cases(given_case.clone());
-            if cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)) {
-                bail!(
-                    "`{name}={value}` names nothing this build takes from this run: with {}, the build \
-                     assigns `{name}` itself, so no step would be given the value.",
-                    if cases.is_empty() {
-                        "its parameters as given".to_string()
-                    } else {
-                        cases
-                            .iter()
-                            .map(|(n, c)| match c {
-                                crate::plan::Case::Is(text) if text.is_empty() => format!("`{n}` unset"),
-                                crate::plan::Case::Is(text) => format!("`{n}={text}`"),
-                                crate::plan::Case::Replaced(Some(text)) => format!("`{n}={text}` on the command line"),
-                                crate::plan::Case::Replaced(None) => format!("`{n}` as the command line gives it"),
-                                crate::plan::Case::Other => format!("`{n}` as this run gives it"),
-                                crate::plan::Case::Unnamed => format!("`{n}` as the build makes it"),
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    }
-                );
-            }
         }
     }
     Ok((values, given))
@@ -2776,6 +2824,9 @@ struct MakeVars {
     /// it: `--rebuild` and `--keep`, and those of the make that started this one
     /// after them.
     groups: Vec<(String, bool)>,
+    /// `--imports cached`: a recipe that tests the switch of the imports finds it off. The
+    /// module there is is kept as [`GroupOptions::imports`] says.
+    imports_cached: bool,
 }
 
 impl MakeVars {
@@ -2983,9 +3034,7 @@ fn parse_patterns(s: &str) -> Result<PatternsMode> {
 
 /// Execute a plan, refusing to run a partial release (any uncovered step on the
 /// release path is a hard error — the printed plan shows exactly what and why).
-/// When `publish` is set (a full release), the built products are moved to the
-/// repository root, where a release consumer expects to find them.
-fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Result<()> {
+fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     let gaps = plan.blocking_gaps();
     if !gaps.is_empty() {
         // Say WHAT is wrong, here, in the message that stops the build. A count
@@ -3000,11 +3049,7 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
         );
     }
     if opts.dry_run {
-        build::execute(repo, plan, opts)?;
-        if publish && opts.output_dir == repo.dir && repo.root != repo.dir {
-            build::say_published(repo, plan);
-        }
-        return Ok(());
+        return build::execute(repo, plan, opts);
     }
     if plan.id.is_empty() {
         status!("make: executing the release plan");
@@ -3012,49 +3057,7 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
         status!("make: executing release plan for `{}`", plan.id);
     }
     build::execute(repo, plan, opts)?;
-    // Publish to the repo root only for a full release built in the default
-    // location; an explicit --output-dir means "put the products here", so honour it.
-    if publish && opts.output_dir == repo.dir && repo.root != repo.dir {
-        publish_release(repo, plan, &opts.output_dir)?;
-    }
     status!("make: done.");
-    Ok(())
-}
-
-/// Publish the built release products to the repository root: a release is
-/// published from the root, not from `src/ontology`, so each product gains a
-/// second name there and keeps the one it was built under. What a product is made
-/// from is no artefact and is not published, wherever it is.
-fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()> {
-    let mut n = 0;
-    for a in plan.published() {
-        let src = output_dir.join(&a.target);
-        if !src.exists() {
-            continue;
-        }
-        let dst = repo.root.join(&a.target);
-        // Built at the root, a product already stands at its published path.
-        if build::is_same_entry(&src, &dst) {
-            continue;
-        }
-        // The build-directory copy STAYS: later recipes name a release artefact by
-        // its plain name and resolve it against the build directory — a check that
-        // reads `mondo.owl` after the release step must find the file the same run
-        // just built. The published name is a hard link where the filesystem allows
-        // one, so it costs an inode rather than another 254 MB.
-        //
-        // Unlink the destination before linking. The destination may already BE the
-        // source under its other name, and writing through it would empty both.
-        let _ = std::fs::remove_file(&dst);
-        if std::fs::hard_link(&src, &dst).is_err() {
-            std::fs::copy(&src, &dst)
-                .with_context(|| format!("publishing {} to {}", a.target, repo.root.display()))?;
-        }
-        n += 1;
-    }
-    if n > 0 {
-        status!("make: published {n} release file(s) to {}", repo.root.display());
-    }
     Ok(())
 }
 
@@ -3136,10 +3139,6 @@ enum Goal {
 /// order. Any other target of the plan's own, under these names too, is run as
 /// its recipe says.
 ///
-/// A release name the plan does not define is the release: every artefact,
-/// built together and published (`publish`). `prepare_release_fast` is the
-/// plan's own `prepare_release` where it has one.
-///
 /// `needed_by` names the target `t` is a prerequisite of. A prerequisite with
 /// no rule is a file that target reads: it is made of nothing and has only to
 /// be there when its turn comes.
@@ -3149,7 +3148,6 @@ fn splice(
     t: &str,
     needed_by: Option<&str>,
     out: &mut Vec<Goal>,
-    publish: &mut bool,
     stack: &mut Vec<String>,
 ) -> Result<()> {
     fn add(out: &mut Vec<Goal>, goal: Goal) {
@@ -3180,7 +3178,7 @@ fn splice(
                 };
                 stack.push(a.target.clone());
                 for n in &needs {
-                    splice(repo, plan, n, Some(&a.target), out, publish, stack)?;
+                    splice(repo, plan, n, Some(&a.target), out, stack)?;
                 }
                 stack.pop();
                 if a.has_a_recipe() {
@@ -3190,24 +3188,6 @@ fn splice(
             }
             Some(a) => {
                 add(out, Goal::Target(a.target.clone()));
-                return Ok(());
-            }
-            None if name == "prepare_release_fast" && release_entry(plan, "prepare_release").is_some() => {
-                return splice(repo, plan, "prepare_release", needed_by, out, publish, stack);
-            }
-            None if matches!(classify(plan, t), Kind::Release) => {
-                *publish = true;
-                // A release of no artefact builds nothing: refuse it with what
-                // the plan lacks instead of succeeding at nothing.
-                if !plan.artefacts.iter().any(|a| !a.missing_rule) {
-                    let gaps = plan.blocking_gaps();
-                    if !gaps.is_empty() {
-                        bail!("`{t}` has nothing to release:\n  {}", gaps.join("\n  "));
-                    }
-                }
-                for a in release_as_reached(plan, &plan.default_targets) {
-                    add(out, Goal::Target(a));
-                }
                 return Ok(());
             }
             None => {}
@@ -3245,15 +3225,6 @@ fn release_selection(plan: &Plan, needs: &[String]) -> Vec<String> {
     out
 }
 
-/// The release artefacts the plan has a rule for, in the order a build of `goals`
-/// comes to them ([`crate::plan::artefacts_as_reached`]).
-fn release_as_reached(plan: &Plan, goals: &[String]) -> Vec<String> {
-    let needs_of = |t: &str| plan_entry(plan, t).map(|a| a.needs.clone()).unwrap_or_default();
-    let mut release = crate::plan::artefacts_as_reached(&plan.artefacts, goals, &needs_of);
-    release.retain(|t| plan_target(plan, t));
-    release
-}
-
 fn open_release_needs(
     plan: &Plan,
     needs: &[String],
@@ -3283,7 +3254,7 @@ fn grouped<'a>(plan: &'a Plan, target: &str) -> Option<&'a [String]> {
 }
 
 /// Whether `target` is a file the release publishes: an artefact at the top of
-/// the build directory (see [`publish_release`]).
+/// the build directory.
 fn published(plan: &Plan, target: &str) -> bool {
     !target.contains('/') && plan.artefacts.iter().any(|a| a.target == target && !a.missing_rule)
 }

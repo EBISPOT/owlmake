@@ -1,0 +1,4 @@
+make GITHUB_ACTION=true IMP=false PAT=false MIR=false remove_redundant_subclass_annotations -B
+make GITHUB_ACTION=true IMP=false PAT=false MIR=false add_redundant_subclass_annotations -B
+make GITHUB_ACTION=true IMP=false PAT=false MIR=false NORM && mv NORM mondo-edit.obo
+! make GITHUB_ACTION=true IMP=false PAT=false MIR=false test -B
