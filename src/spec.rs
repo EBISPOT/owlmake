@@ -2453,6 +2453,17 @@ pub enum StepSpec {
         /// As a target's own `stdout_file`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stdout_file: Option<String>,
+        /// As `gives` of a target's own `recipe_variables`.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        gives: std::collections::BTreeMap<String, Option<String>>,
+        /// As `overrides` of a target's own `recipe_variables`.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+        overrides: std::collections::BTreeSet<String>,
+        /// This rule has no recipe. A run gives it that of the pattern target that makes the
+        /// target for the files there are, with what that needs before its own `needs`, and
+        /// none where there is no such pattern target.
+        #[serde(default, skip_serializing_if = "is_false")]
+        by_pattern: bool,
     },
     /// An ontology subcommand owlmake implements on its CLI but not as a pipeline
     /// op; executed by invoking the owlmake binary's matching subcommand with
@@ -2986,10 +2997,23 @@ pub fn bind_version(
     if let Some(e) = unread {
         return Err(e);
     }
+    // Nothing is left to put in place in a name, so one that reads as a reference and is
+    // text is that text. A command and what the plan exports are given what commands print,
+    // and so are steps, and each is read as text once it has that.
+    for (_, field) in value.as_object_mut().into_iter().flatten().filter(|(key, _)| !GIVEN_WHAT_COMMANDS_PRINT.contains(&key.as_str())) {
+        each_text_outside_steps(field, &mut |text| {
+            if let std::borrow::Cow::Owned(read) = crate::plan::text::read(text) {
+                *text = read;
+            }
+        });
+    }
     let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
     Ok(bound.into_plan(dir))
 }
+
+/// The fields of a plan, its steps besides, that refer to what a command prints.
+const GIVEN_WHAT_COMMANDS_PRINT: [&str; 3] = ["captures", "exported", "exported_cases"];
 
 /// Put `given`, which holds a blank, in place of `reference` in `value`, a plan as its file
 /// states it, where it is what `given` is there: in a command line a shell reads, in a
@@ -3400,11 +3424,20 @@ fn modules_that_test_their_switch(plan: &mut Plan, values: &[(String, String)]) 
         step_texts(&a.steps).iter().any(|(_, _, text)| param_refs(text).contains(&flag.as_str()))
     };
     let modules = plan.imports.iter().map(|i| &i.output).chain(&plan.merged_import);
-    let modules: Vec<&str> = modules.map(|m| plain_name(m)).collect();
-    let made = plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| modules.contains(&plain_name(&a.target)));
-    let made: Vec<String> = made.filter(tests).map(|a| a.target.clone()).collect();
-    plan.refresh_groups[at].targets.retain(|t| !made.contains(t));
-    let by_recipe = |i: &&mut crate::plan::ImportPlan| made.iter().any(|t| plain_name(t) == plain_name(&i.output));
+    // The target a pattern target makes of a module is stated by that one.
+    let by_a_pattern = |module: &str| -> Option<&ArtefactPlan> {
+        crate::plan::stems::fits(&plan.pattern_targets, module).first().map(|(at, _)| &plan.pattern_targets[*at])
+    };
+    let made: Vec<String> = modules
+        .filter(|module| {
+            let own = plan.artefacts.iter().chain(&plan.prerequisites).find(|a| plain_name(&a.target) == plain_name(module));
+            own.or_else(|| by_a_pattern(module)).as_ref().is_some_and(tests)
+        })
+        .cloned()
+        .collect();
+    let made: Vec<&str> = made.iter().map(|m| plain_name(m)).collect();
+    plan.refresh_groups[at].targets.retain(|t| !made.contains(&plain_name(t)));
+    let by_recipe = |i: &&mut crate::plan::ImportPlan| made.contains(&plain_name(&i.output));
     plan.imports.iter_mut().filter(by_recipe).for_each(|i| i.by_its_rule = true);
 }
 
@@ -3467,7 +3500,9 @@ pub fn hold_folders_it_cannot_leave(plan: &mut Plan, dir: &Path) -> Result<()> {
     let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
         .context("internal: a plan did not serialize while its folders were held")?;
     for name in &left {
-        substitute(&mut value, &crate::plan::param_ref(name), &plan.parameters[name].default);
+        let default = &plan.parameters[name].default;
+        substitute(&mut value, &crate::plan::param_ref(name), default);
+        substitute(&mut value, &crate::plan::param_words_ref(name), &crate::plan::words_of(default));
         value["parameters"][name]["fixed"] = true.into();
     }
     let held: OwlmakeSpec =
@@ -4072,7 +4107,7 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 17] = [
+const DATA_FIELDS: [&str; 18] = [
     "environment",
     "exported",
     "value",
@@ -4084,6 +4119,7 @@ const DATA_FIELDS: [&str; 17] = [
     "base_iri",
     "drop_axiom_annotations",
     "args",
+    "gives",
     "prefix",
     // The texts of a choice between two.
     "if",
@@ -4100,7 +4136,7 @@ const DATA_FIELDS: [&str; 17] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 113] = [
+const STATED_FIELDS: [&str; 114] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4176,6 +4212,7 @@ const STATED_FIELDS: [&str; 113] = [
     "output_dir",
     "output_not_translated",
     "output_source_changed",
+    "overrides",
     "parameter",
     "paths",
     "precious",
@@ -4359,13 +4396,18 @@ impl StepSpec {
             Step::Refused { message } => StepSpec::Refused { message: message.clone() },
             Step::Capture { commands } => StepSpec::Capture { commands: commands.clone() },
             Step::Export { exported } => StepSpec::Export { exported: exported.clone() },
-            Step::Rule { needs, order_only, input, side_effect_only, stdout_file } => StepSpec::Rule {
-                needs: needs.clone(),
-                order_only: order_only.clone(),
-                input: input.clone(),
-                side_effect_only: *side_effect_only,
-                stdout_file: stdout_file.clone(),
-            },
+            Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern } => {
+                StepSpec::Rule {
+                    needs: needs.clone(),
+                    order_only: order_only.clone(),
+                    input: input.clone(),
+                    side_effect_only: *side_effect_only,
+                    stdout_file: stdout_file.clone(),
+                    gives: gives.clone(),
+                    overrides: overrides.clone(),
+                    by_pattern: *by_pattern,
+                }
+            }
             Step::OwlmakeCli { name, args, environment, not_started_in_dry_run } => {
                 let command = match environment.is_empty() {
                     true => CliCommand::Named(name.clone()),
@@ -5162,8 +5204,8 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::Export { exported } => Step::Export { exported },
-            StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file } => {
-                Step::Rule { needs, order_only, input, side_effect_only, stdout_file }
+            StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern } => {
+                Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern }
             }
             StepSpec::OwlmakeCli { command, args, not_started_in_dry_run } => {
                 let (name, environment) = match command {
@@ -8747,7 +8789,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "7e41be0b8c562364";
+        const PLAN_SCHEMA_DIGEST: &str = "52dc073be02dde33";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8855,9 +8897,21 @@ mod round_trip_tests {
                         input: Some("a.txt".into()),
                         side_effect_only: true,
                         stdout_file: Some("tmp/said.txt".into()),
+                        gives: [("V".to_string(), Some("1".to_string())), ("W".to_string(), None)].into(),
+                        overrides: ["V".to_string()].into(),
+                        by_pattern: false,
                     },
                     Step::Shell { command: "./say.sh a.txt".into(), requires: vec![], not_started_in_dry_run: false },
-                    Step::Rule { needs: vec![], order_only: vec![], input: None, side_effect_only: false, stdout_file: None },
+                    Step::Rule {
+                        needs: vec![],
+                        order_only: vec![],
+                        input: None,
+                        side_effect_only: false,
+                        stdout_file: None,
+                        gives: Default::default(),
+                        overrides: Default::default(),
+                        by_pattern: true,
+                    },
                     Step::File(FileOp::Touch { paths: vec!["tmp/log.txt".into()] }),
                     Step::NextLine,
                     Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![], not_started_in_dry_run: true },

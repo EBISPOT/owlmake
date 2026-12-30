@@ -111,7 +111,7 @@ pub(super) fn state_single_names(
 
 /// Whether a target planned by the rule for its name and one `made` by a pattern target
 /// are the same, whichever list a name either needs is read in.
-fn made_alike(planned: &ArtefactPlan, made: &ArtefactPlan) -> bool {
+pub(super) fn made_alike(planned: &ArtefactPlan, made: &ArtefactPlan) -> bool {
     let each = |needs: &[String]| needs.iter().map(|need| in_any_list(need)).collect();
     let needing = |a: &ArtefactPlan| ArtefactPlan {
         input: a.input.as_deref().map(in_any_list),

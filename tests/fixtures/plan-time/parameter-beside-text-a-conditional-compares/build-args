@@ -1,0 +1,3 @@
+MODE=v4
+VERSION=4
+env KIND=b

@@ -148,7 +148,8 @@ makes the same of the name for every value is stated by what it makes: `$(notdir
 `a.txt`. One that does not (`$(notdir $(X).tsv)`) holds the variable to its default. Each such
 name is one word, so a value that is none (`DIR='a b'`) is refused by name for the targets that
 need the file, and is nothing to the others. A variable the configuration goes on to assign
-below the rule is held to its default.
+below the rule is held to its default. The default may be made of another variable
+(`DIR ?= $(BASE)`), which a run may name as well.
 
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
@@ -198,6 +199,11 @@ changed the build is never accepted and ignored. `tests/plan_time.rs` holds
 every fixture to this against GNU Make: planned under one caller's values,
 built from the plan alone under another's.
 
+Text of a recipe may read as a reference of the plan's: `$${version}` is a variable of the
+recipe's shell, and `jq '{version}'` a program. The plan states it with a `!` after the brace
+(`${!version}`), which is no reference, and the run leaves the `!` out (`plan::text`). What a run
+gives a parameter is text as well, whatever it reads as.
+
 A command line gives a value by every operator make reads there: `NAME:=value`, `NAME+=value`,
 which adds to what stands before it on the line or in the environment, and `NAME?=value`,
 which leaves both as they are. A name is whatever make reads as one (`a,b`, `.a`, `1`). What is
@@ -225,7 +231,9 @@ conditional or an immediate assignment takes the value of, or that a line calls
 (`$(call NAME,…)`). A function that puts the value into its answer as it is
 (`$(addprefix $(NAME)-,a b)`, and `addsuffix`, `subst` and `patsubst` by what they put in) is
 none of those: a recipe then has the value in each word. `patsubst` reads a `%` of what it
-puts in, so a value with one there is refused by name (`no_pattern`).
+puts in, so a value with one there is refused by name (`no_pattern`). So does a recipe that reads
+the words of a value and nothing between them, `$(strip $(NAME))`, which the plan refers to as
+`{param:strip NAME}`.
 
 Its value may be made of other variables: ODK's
 `CLEANFILES = $(MAIN_FILES) $(SRCMERGED)` and `GHVERSION = v$(VERSION)`. The default
@@ -300,7 +308,9 @@ variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
 plan. The recipes of what owlmake builds with an engine of its own — a mirror, an
 import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
-run says of the switch. In a build that makes any of those, one the configuration
+run says of the switch. Any other variable the test of such a recipe reads
+(`if [ $(IMP_LARGE) = true ]`) is a branch of the steps of the mirror or the module, and a
+run that turns every step away leaves the file as it was, there or not. In a build that makes any of those, one the configuration
 gives only a default (`IMP ?= true`), or tests and never assigns, takes its value
 from the environment of a run as well, and is off where nothing gives it one; the
 plan states it under `parameters` too (`switch: true`). In any other build it is a
@@ -312,6 +322,13 @@ switch and compares it with a boolean word: `ifeq ($(DEEP),true)` inside
 `ifeq ($(FAST),true)`, with `DEEP ?= false`. Its default stands above those
 conditionals, in the same half of a block, and a build that no plan can state with it
 as a switch holds it to its default.
+
+A target may have several rules, each run for what it needs itself (`x:: a` and `x:: b`). The
+plan states them in order (`op: rule`), and what the recipe of one assigns (`$(eval V := 1)`)
+is there for those after it in a run that runs that one (`gives`). One with no recipe takes that
+of the pattern target that makes the name for the files there are (`by_pattern`). It is refused
+by name where that recipe names all the rule needs (`$^`), or a line gives the target a variable
+of its own.
 
 A rule for any name at all (`%: %.sh`) makes a name that is asked for, or that a rule of its own
 names, and none that a pattern rule needs, and no pattern rule is used twice on the way to a
@@ -380,6 +397,10 @@ is `release` for none, and is itself for every one. The plan states the texts un
 else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text. Where a conditional
 compares a parameter with a text made of either (`ifeq ($(MODE),v$(VERSION))`), it is the
 parameter that is told apart, by that text for the version of the run (`cases: ['v{version}']`).
+One with text beside it (`ifeq (x$(MODE),xfast)`) is told by what the other text has in its
+place. Several that a conditional compares together (`ifeq ($(A)$(B),11)`) are each told by the
+part of the text that may be theirs, where there are few enough ways to part it. Else one of
+them is held to its default.
 
 A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
 version and the day may be given with a blank in them, which a line a shell reads has as it is,

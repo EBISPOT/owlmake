@@ -6252,6 +6252,48 @@ fn each_of_a_targets_rules_is_run_for_what_it_needs_itself() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A variable that the recipe of one of a target's rules assigns is there for the rules after
+/// it in a run that runs that one, and a rule with no recipe is run by that of the pattern rule
+/// that fits, for what it needs and what the pattern rule needs. The lines `log.txt` holds after
+/// each run are those GNU Make 4.3 leaves.
+#[test]
+fn a_rule_gives_the_next_what_it_assigns_and_takes_a_pattern_rules_recipe() {
+    let root = scratch("rules_that_pass_on");
+    let makefile = "log.txt:: a.in\n\t$(eval V := 1)echo a >> $@\n\
+                    log.txt:: b.in\n\techo V=$(V) >> $@\nlog.txt:: c.in\n\
+                    %.txt: %.src\n\techo from-$< >> $@\n";
+    let runs: [(&[&str], &str); 6] = [
+        (&[], "a V=1 from-log.src"),
+        (&[], "a V=1 from-log.src"),
+        (&["b.in"], "a V=1 from-log.src V="),
+        (&["a.in", "c.in"], "a V=1 from-log.src V= a from-log.src"),
+        (&["log.src"], "a V=1 from-log.src V= a from-log.src from-log.src"),
+        (&["a.in", "b.in"], "a V=1 from-log.src V= a from-log.src from-log.src a V=1"),
+    ];
+    let files = ["a.in", "b.in", "c.in", "log.src"];
+    write(&root.join("Makefile"), makefile);
+    files.iter().for_each(|name| write(&root.join(name), name));
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let dated = |name: &str, at: std::time::SystemTime| {
+        std::fs::File::options().append(true).open(root.join(name)).unwrap().set_modified(at).unwrap();
+    };
+    let an_hour = std::time::Duration::from_secs(3600);
+    for (at, (newer, left)) in runs.iter().enumerate() {
+        newer.iter().for_each(|name| dated(name, std::time::SystemTime::now() + an_hour));
+        let out = om(&["log.txt"]);
+        let told = format!("run {}:\n{}", at + 1, String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{told}");
+        let lines = std::fs::read_to_string(root.join("log.txt")).unwrap();
+        assert_eq!(lines.split_whitespace().collect::<Vec<_>>().join(" "), *left, "{told}");
+        // What the next run finds is older than what this one made.
+        files.iter().for_each(|name| dated(name, std::time::SystemTime::now() - an_hour));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// What make does with a rule and no plan states is refused by name, for the
 /// target it is about: nothing is made on the way to it, it is refused however new
 /// a file of its name is, and under `-k` every other target is made. With the
@@ -6266,15 +6308,15 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "x.txt: V = one\nx.txt: mid.txt Makefile\n\tcp $< $@\nmid.txt: need.txt\n\tcp $< $@\nneed.txt:\n\techo $(V) > $@\n",
             "the line `x.txt: … V = …` gives `V` to all it needs as well, and the recipe of `need.txt` reads it",
         ),
-        // Whether the second has `V` depends on whether the first was run.
+        // The first is run by the recipe of the pattern rule, which names what that rule needs.
         (
-            "x.txt:: need.txt\n\t$(eval V := 1)echo a >> $@\nx.txt:: other.txt\n\techo $(V) >> $@\nneed.txt:\n\techo need > $@\n",
-            "`x.txt` has 2 double-colon rules, and the recipe of one of them assigns a variable (`$(eval …)`)",
+            "x.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcat $^ > $@\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules, one of them with no recipe, and the recipe the pattern rule for `%.txt` \
+             gives it names all that rule needs",
         ),
-        // The first is run by the recipe of the pattern rule.
         (
-            "x.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcp $< $@\nneed.txt:\n\techo need > $@\n",
-            "`x.txt` has 2 double-colon rules, one of them with no recipe, which a pattern rule then gives it",
+            "x.txt: V = one\nx.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcp $< $@\nneed.txt:\n\techo need > $@\n",
+            "and the line `x.txt: … V = …` gives the target a variable of its own",
         ),
         (
             "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo $$V > $@\n",
@@ -12255,5 +12297,116 @@ fn a_target_called_as_an_artefact_is_in_short_is_that_target() {
     write(&root.join("owlmake.yaml"), options);
     om("json");
     assert!(ont.join("tiny.json").is_file(), "with no target of that name it is the artefact");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The recipe of a mirror, or of a module, may ask a switch whether to do anything
+/// (`if [ $(IMP_LARGE) = true ]; then …; fi`), and does nothing in a run that turns it off:
+/// a mirror that is not there is no failure, and a module stays as it was, there or not. The
+/// mirror is never put in its place. Each run is what GNU Make 4.3 makes of the line.
+#[test]
+fn a_recipe_that_asks_a_switch_leaves_the_mirror_and_the_module_alone() {
+    let repository = |name: &str, module: bool, mirror: bool| {
+        let root = scratch(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let ont = root.join("src/ontology");
+        write(&ont.join("x-edit.owl"), "Ontology(<http://x/x>)\n");
+        write(&ont.join("x-odk.yaml"), "id: x\nimport_group:\n  products:\n    - {id: pr, is_large: true}\n    - {id: go}\n");
+        let upstream = "Prefix(:=<http://x/>)\nOntology(<http://x/pr> Declaration(Class(:A)) Declaration(Class(:B)) \
+                        Declaration(Class(:Unrelated)) SubClassOf(:A :B))\n";
+        write(&ont.join("up/pr.ofn"), upstream);
+        write(&ont.join("tmp/README"), "");
+        write(&ont.join("mirror/README"), "");
+        for id in ["pr", "go"] {
+            write(&ont.join(format!("imports/{id}_terms.txt")), "http://x/A\n");
+        }
+        if module {
+            write(&ont.join("imports/pr_import.owl"), "as it was\n");
+        }
+        if mirror {
+            write(&ont.join("mirror/pr.owl"), upstream);
+        }
+        write(
+            &ont.join("Makefile"),
+            "IMP = true # imports\nMIR = true\nIMP_LARGE = true\nROBOT = robot\n\
+             .PHONY: all mirror-pr mirror-go\nall: imports/pr_import.owl\n\
+             mirror-pr:\n\tif [ $(MIR) = true ] && [ $(IMP) = true ] && [ $(IMP_LARGE) = true ]; then \
+             $(ROBOT) convert -i up/pr.ofn -o $@.tmp.owl && mv $@.tmp.owl tmp/$@.owl; fi\n\
+             mirror-go:\n\tif [ $(MIR) = true ] && [ $(IMP) = true ]; then \
+             $(ROBOT) convert -i up/pr.ofn -o $@.tmp.owl && mv $@.tmp.owl tmp/$@.owl; fi\n\
+             mirror/%.owl: mirror-%\n\tif [ $(IMP) = true ] && [ -f tmp/mirror-$*.owl ]; then cp tmp/mirror-$*.owl $@; fi\n\
+             .PRECIOUS: mirror/%.owl\n\
+             imports/pr_import.owl: mirror/pr.owl imports/pr_terms.txt\n\tif [ $(IMP) = true ] && [ $(IMP_LARGE) = true ]; then \
+             $(ROBOT) extract -i $< -T imports/pr_terms.txt --force true --method BOT convert --format ofn --output $@; fi\n\
+             imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\tif [ $(IMP) = true ]; then \
+             $(ROBOT) extract -i $< -T imports/$*_terms.txt --force true --method BOT convert --format ofn --output $@; fi\n",
+        );
+        root
+    };
+    // What each file is after the run: not there, as it was, the module, or the whole mirror.
+    let state = |file: PathBuf| match std::fs::read_to_string(file) {
+        Err(_) => "none",
+        Ok(text) if text == "as it was\n" => "old",
+        Ok(text) if text.contains("Unrelated") => "all of it",
+        Ok(text) if text.contains("http://x/A") || text.contains(":A") => "module",
+        Ok(_) => "something else",
+    };
+    let runs = [
+        ("all", "module", "all of it", "none"),
+        ("all IMP_LARGE=false", "old", "none", "none"),
+        ("-B all IMP_LARGE=false", "old", "none", "none"),
+        ("mirror/pr.owl IMP_LARGE=false", "old", "none", "none"),
+        ("all IMP=false", "old", "none", "none"),
+        ("imports/go_import.owl IMP_LARGE=false", "old", "none", "module"),
+        ("imports/go_import.owl IMP=false", "old", "none", "none"),
+    ];
+    let om = |root: &Path, line: &str| {
+        let out = bin().arg("make").args(line.split(' ')).arg("-C").arg(root.join("src/ontology")).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let planned = repository("recipe_that_asks_a_switch_planned", false, false);
+    let (ok, said) = om(&planned, "--regenerate --plan-only");
+    assert!(ok, "{said}");
+    for (module, mirror) in [(false, false), (true, false), (false, true)] {
+        for (line, pr, of_pr, go) in runs {
+            let root = repository("recipe_that_asks_a_switch", module, mirror);
+            let ont = root.join("src/ontology");
+            for file in ["Makefile", "x-odk.yaml"] {
+                std::fs::remove_file(ont.join(file)).unwrap();
+            }
+            std::fs::copy(planned.join("owlmake.yaml"), root.join("owlmake.yaml")).unwrap();
+            let expected = [
+                if pr == "old" && !module { "none" } else { pr },
+                if of_pr == "none" && mirror { "all of it" } else { of_pr },
+                go,
+            ];
+            let (ok, said) = om(&root, line);
+            let made = ["imports/pr_import.owl", "mirror/pr.owl", "imports/go_import.owl"].map(|f| state(ont.join(f)));
+            assert!(ok && made == expected, "`{line}`, module {module}, mirror {mirror}: {made:?}, not {expected:?}\n{said}");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&planned);
+}
+
+/// A build of pattern targets alone makes nothing by itself, and its plan is written and said
+/// like any other. A run that names no target has none to make.
+#[test]
+fn a_plan_of_pattern_targets_alone_is_written() {
+    let root = scratch("pattern_targets_alone");
+    write(&root.join("a.y"), "a\n");
+    write(&root.join("Makefile"), "%.x: %.y\n\tcat $< > $@\n");
+    let written = bin().current_dir(&root).args(["make", "--regenerate", "--plan-only"]).output().unwrap();
+    let said = String::from_utf8_lossy(&written.stderr).into_owned();
+    assert_eq!(written.status.code(), Some(0), "{said}");
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let run = |args: &[&str]| bin().current_dir(&root).arg("make").args(args).output().unwrap();
+    assert_eq!(run(&["--plan-only"]).status.code(), Some(0));
+    let named = run(&["a.x"]);
+    assert_eq!(named.status.code(), Some(0), "{}", String::from_utf8_lossy(&named.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("a.x")).unwrap(), "a\n");
+    let none = run(&[]);
+    assert_eq!(none.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("names no default targets"));
     let _ = std::fs::remove_dir_all(&root);
 }
