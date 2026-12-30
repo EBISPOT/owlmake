@@ -5,6 +5,9 @@ owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://w
 logical-definition-view-relation: R:1
 
 [Term]
+id: X:1
+
+[Term]
 id: X:4
 intersection_of: X:2
 intersection_of: R:2 X:3

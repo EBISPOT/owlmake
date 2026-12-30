@@ -98,6 +98,22 @@ impl<'a> Unsaid<'a> {
         !self.no_clause.contains(&std::ptr::from_ref(axiom))
     }
 
+    /// The classes with a definition or a parent that no clause is written of. Each has a
+    /// frame, as one with a clause has.
+    pub(super) fn classes(&self, ctx: &Ctx, model: &'a Model) -> Vec<&'a str> {
+        let class = |ce: &'a CE<RcStr>| match ce {
+            CE::Class(class) => Some(class.0.as_ref()),
+            _ => None,
+        };
+        let without_clause = model.ont.iter().filter(|axiom| !self.has_clause(axiom));
+        let classes = without_clause.filter_map(|axiom| match &axiom.component {
+            Component::SubClassOf(of) => class(&of.sub),
+            Component::EquivalentClasses(eq) => eq.0.iter().find_map(class),
+            _ => None,
+        });
+        classes.filter(|class| !entities::is_builtin(Kind::Class, class) && has_id(ctx, class)).collect()
+    }
+
     /// The axioms of `owl-axioms:`, with those of `untranslatable`.
     pub(super) fn with(&'a self, mut untranslatable: Vec<&'a Axiom>) -> Vec<&'a Axiom> {
         untranslatable.extend(&self.stated);
@@ -315,11 +331,7 @@ impl<'a> Unsaid<'a> {
             }
             let mut iris = crate::sig::all_iris(&axiom.component);
             iris.extend(axiom.ann.iter().map(|a| a.ap.0.to_string()));
-            let mut is_named = |iri: String| match iri.split_once("://") {
-                // The common ones are read as they stand.
-                Some(("http" | "https", _)) => true,
-                _ => *named.entry(iri).or_insert_with_key(|iri| reads_as(&ctx.id(iri), iri)),
-            };
+            let mut is_named = |iri: String| *named.entry(iri).or_insert_with_key(|iri| has_id(ctx, iri));
             if !iris.into_iter().all(&mut is_named) {
                 self.only_in_axioms(axiom);
             }
@@ -504,6 +516,12 @@ fn is_intersection_of(ctx: &Ctx, parts: &[CE<RcStr>]) -> bool {
         part => restricted(part).is_some(),
     };
     parts.iter().all(said) && parts.iter().collect::<HashSet<_>>().len() > 1
+}
+
+/// Whether an id is read as `iri`.
+fn has_id(ctx: &Ctx, iri: &str) -> bool {
+    // The common ones are read as they stand.
+    matches!(iri.split_once("://"), Some(("http" | "https", _))) || reads_as(&ctx.id(iri), iri)
 }
 
 /// Whether `union_of:` lines say the parts of a definition: two classes or more.

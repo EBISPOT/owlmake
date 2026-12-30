@@ -4896,6 +4896,10 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             record_ac(ac, &ctx, &mut classes, &mut obj_props, &mut ann_props, &mut individuals, &mut data, &mut property_axioms, &mut ont_iri, &mut ont_version_iri, &mut header_anns, &mut imports);
         }
     }
+    for class in unsaid.classes(&ctx, model) {
+        classes.insert(class.to_string());
+        data.entry(class.to_string()).or_default().framed = true;
+    }
     let merged = merged_terms(&ctx, model);
     let mut frames = Frames::default();
     for property in obj_props.iter().chain(&ann_props) {

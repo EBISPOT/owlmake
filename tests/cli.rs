@@ -6193,25 +6193,31 @@ fn obo_tags_are_read_and_written_as_robot_does() {
 #[test]
 fn clean_obo_leaves_the_axioms_it_does_not_write_in_the_ontology() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo");
+    // The last document of the chain, whose `owl-axioms:` ROBOT leaves a domain out of, is the
+    // one that differs by itself.
+    let odk_1_6_1 = ["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"];
+    let runs: [(&[&str], &[&str]); 2] = [(&[], &["obo", "next.ofn"]), (&odk_1_6_1, &["obo", "next.ofn", "next.obo"])];
     for option in ["drop-untranslatable-axioms", "simple"] {
-        let files = ["obo", "next.ofn", "next.obo"].map(|ext| tmp(&format!("clean-obo-{option}.{ext}")));
-        let run = bin()
-            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"])
-            .args(["convert", "--check", "false", "--clean-obo", option, "-i"])
-            .arg(dir.join("axioms.ofn"))
-            .arg("-o")
-            .arg(&files[0])
-            .args(["convert", "-o"])
-            .arg(&files[1])
-            .args(["convert", "--check", "false", "-o"])
-            .arg(&files[2])
-            .output()
-            .unwrap();
-        assert!(run.status.success(), "{option}: {}", String::from_utf8_lossy(&run.stderr));
-        for (file, ext) in files.iter().zip(["obo", "next.ofn", "next.obo"]) {
-            let expected = std::fs::read_to_string(dir.join(format!("{option}.{ext}"))).unwrap();
-            assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{option}.{ext}");
-            let _ = std::fs::remove_file(file);
+        for (follows, as_recorded) in runs {
+            let files = ["obo", "next.ofn", "next.obo"].map(|ext| tmp(&format!("clean-obo-{option}.{ext}")));
+            let run = bin()
+                .args(follows)
+                .args(["convert", "--check", "false", "--clean-obo", option, "-i"])
+                .arg(dir.join("axioms.ofn"))
+                .arg("-o")
+                .arg(&files[0])
+                .args(["convert", "-o"])
+                .arg(&files[1])
+                .args(["convert", "--check", "false", "-o"])
+                .arg(&files[2])
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{option}: {}", String::from_utf8_lossy(&run.stderr));
+            for (file, ext) in files.iter().zip(as_recorded) {
+                let expected = std::fs::read_to_string(dir.join(format!("{option}.{ext}"))).unwrap();
+                assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{follows:?} {option}.{ext}");
+            }
+            files.iter().for_each(|file| std::fs::remove_file(file).unwrap());
         }
     }
 }
