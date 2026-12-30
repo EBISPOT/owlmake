@@ -1,0 +1,9 @@
+curie_map:
+  X: http://example.org/other_
+  Z: http://example.org/z_
+license: https://example.org/of-the-metadata
+mapping_set_id: https://example.org/id
+mapping_set_title: of the metadata
+mapping_tool: tool
+creator_id:
+- X:9

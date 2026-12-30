@@ -1,0 +1,27 @@
+own.counts	counts
+own.annotypes	annotation_types.txt
+own.labels	hp_labels.csv
+own.foreign	hp_foreign_obsoletes.csv -B
+own.patclasses	patternised_classes.txt PAT=false
+own.rmpat	remove_patternised_classes PAT=false
+own.rmforeign	remove_foreign_declarations
+own.rmredundant	remove_redundant_synonyms
+own.migratedefs	migrate_definitions_to_edit PAT=false
+own.patsub	patternised_classes.txt tmp/hp_pattern_subclasses.owl PAT=false
+own.british	add_british_language_synonyms
+own.americanize	americanize
+own.altids	update-alternative-ids-and-merge
+own.mergeann	merge_annotation_assertions
+own.normalize	normalize_src
+own.xrefs	reports/hp_xrefs.csv
+own.iconv	iconv
+own.umls	remove_umls_xrefs
+own.inferred	reports/inferred-phenotype-classification.tsv
+own.calcified	reports/calcified-phenotypes.tsv
+own.fetchcalc	calcified
+own.eqs	migrate_eqs_to_edit
+own.reassemble	rm_defs re-assemble
+own.showrel	show_release_assets
+own.idranges	validate_idranges validate-all-tsv
+own.chem	hpop
+own.explain	explain_unsat

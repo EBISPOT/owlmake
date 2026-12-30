@@ -72,9 +72,10 @@ fn repository(fixture: &Path, test: &str) -> PathBuf {
 }
 
 /// Whether `file`, by its path in a repository, is part of its build configuration: its
-/// Makefile, or a file that one includes.
+/// Makefile, a file that one includes, or a script or a workflow whose lines give a make
+/// values.
 fn is_configuration(file: &str) -> bool {
-    file.ends_with("Makefile") || file.ends_with(".mk")
+    file.ends_with("Makefile") || file.ends_with(".mk") || file == "release.sh" || file.starts_with(".github/workflows/")
 }
 
 /// Leave the repository in `dir` its plan alone.

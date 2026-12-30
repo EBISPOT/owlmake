@@ -598,7 +598,12 @@ impl Optimizer {
                     .enumerate()
                     .filter(|(_, v)| **v)
                     .map(|(i, _)| i)
-                    .min_by_key(|i| seed_cost(&to_reorder[*i], input_types))
+                    .min_by_key(|i| {
+                        (
+                            starts_apart(&to_reorder[*i], input_types),
+                            seed_cost(&to_reorder[*i], input_types),
+                        )
+                    })
                 {
                     not_yet_reordered_ids[next_entry_id] = false; // It's now done
                     let mut output = to_reorder[next_entry_id].clone();
@@ -1228,6 +1233,31 @@ fn seed_cost(pattern: &GraphPattern, input_types: &VariableTypes) -> usize {
     // penalized `?x rdf:type <T>` and wins the seed (min_by_key breaks ties on the
     // first index, which would otherwise re-pick the rdf:type triple).
     estimate_graph_pattern_size(pattern, input_types).min(usize::MAX - 1)
+}
+
+/// Whether a join that is asked once for each solution of what stands before it, which
+/// binds `input_types`, would start anew if it started with `pattern`: nothing the
+/// solution binds is in it, and something may be in another operand. Started with, it
+/// finds the same solutions each time, and all of them. uPheno looks for classes defined
+/// by a deprecated one, `?cls owl:equivalentClass|rdfs:subClassOf ?expr . ?expr (…)+ ?d`
+/// for each `?d` that is deprecated: the path from `?d` finds a few expressions, and the
+/// first pattern is every definition there is.
+///
+/// A type is asked for by its instances, which are many whichever type a solution has.
+fn starts_apart(pattern: &GraphPattern, input_types: &VariableTypes) -> bool {
+    if input_types.iter().all(|(_, t)| *t == VariableType::UNDEF) {
+        return false;
+    }
+    if seed_cost(pattern, input_types) == usize::MAX
+        && !matches!(pattern, GraphPattern::Values { .. })
+    {
+        return true;
+    }
+    infer_graph_pattern_types(pattern, VariableTypes::default())
+        .iter()
+        .all(|(variable, t)| {
+            *t == VariableType::UNDEF || input_types.get(variable) == VariableType::UNDEF
+        })
 }
 
 fn estimate_triple_pattern_size(

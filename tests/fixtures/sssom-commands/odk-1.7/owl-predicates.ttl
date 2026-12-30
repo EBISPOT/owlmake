@@ -1,0 +1,151 @@
+@prefix X: <http://example.org/x_> .
+@prefix Y: <http://example.org/y_> .
+@prefix Z: <http://example.org/z_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix ns1: <http://purl.org/pav/> .
+@prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix orcid: <https://orcid.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ns1:authoredBy a owl:AnnotationProperty .
+
+rdfs:comment a owl:AnnotationProperty .
+
+<https://example.org/p> a owl:Ontology ;
+    dcterms:creator orcid:1,
+        orcid:2 ;
+    dcterms:license <https://example.org/lic> ;
+    dcterms:title "The P set" ;
+    sssom:mapping_tool "tool one" .
+
+sssom:confidence a owl:AnnotationProperty .
+
+sssom:mapping_justification a owl:AnnotationProperty .
+
+sssom:object_label a owl:AnnotationProperty .
+
+sssom:object_source a owl:AnnotationProperty .
+
+sssom:predicate_modifier a owl:AnnotationProperty .
+
+sssom:subject_label a owl:AnnotationProperty .
+
+sssom:subject_source a owl:AnnotationProperty .
+
+X:10 skos:closeMatch X:9 .
+
+X:3 skos:exactMatch Y:3 .
+
+X:4 skos:broadMatch Y:4 .
+
+X:5 rdfs:subClassOf Y:5 .
+
+X:7 oboInOwl:hasDbXref Y:7 .
+
+X:8 rdfs:seeAlso Y:8 .
+
+Y:1 skos:exactMatch X:1 .
+
+Y:2 skos:narrowMatch X:2 .
+
+Y:6 a owl:Class ;
+    owl:equivalentClass X:6 .
+
+Y:9 skos:relatedMatch X:9 .
+
+X:6 a owl:Class .
+
+[] a owl:Axiom ;
+    ns1:authoredBy orcid:3 ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:3 ;
+    owl:annotatedTarget Y:3 ;
+    sssom:mapping_justification semapv:ManualMappingCuration ;
+    sssom:predicate_modifier sssom:NegatedPredicate ;
+    sssom:subject_label "three" ;
+    sssom:subject_source Z:s .
+
+[] a owl:Axiom ;
+    ns1:authoredBy orcid:3 ;
+    owl:annotatedProperty skos:narrowMatch ;
+    owl:annotatedSource Y:2 ;
+    owl:annotatedTarget X:2 ;
+    sssom:confidence 5e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:object_label "two" ;
+    sssom:object_source Z:s .
+
+[] a owl:Axiom ;
+    ns1:authoredBy orcid:3,
+        orcid:4 ;
+    rdfs:comment "why" ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource Y:1 ;
+    owl:annotatedTarget X:1 ;
+    sssom:confidence 9e-01 ;
+    sssom:mapping_justification semapv:ManualMappingCuration ;
+    sssom:object_label "one" ;
+    sssom:object_source Z:s .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty oboInOwl:hasDbXref ;
+    owl:annotatedSource X:7 ;
+    owl:annotatedTarget Y:7 ;
+    sssom:confidence 7e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:subject_label "seven" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty owl:equivalentClass ;
+    owl:annotatedSource Y:6 ;
+    owl:annotatedTarget X:6 ;
+    sssom:confidence 7e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:object_label "six" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:seeAlso ;
+    owl:annotatedSource X:8 ;
+    owl:annotatedTarget Y:8 ;
+    sssom:confidence 7e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:subject_label "eight" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:subClassOf ;
+    owl:annotatedSource X:5 ;
+    owl:annotatedTarget Y:5 ;
+    sssom:confidence 7e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:subject_label "five" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:broadMatch ;
+    owl:annotatedSource X:4 ;
+    owl:annotatedTarget Y:4 ;
+    sssom:confidence 7e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:object_label "four" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:closeMatch ;
+    owl:annotatedSource X:10 ;
+    owl:annotatedTarget X:9 ;
+    sssom:confidence 7e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:object_label "nine" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:relatedMatch ;
+    owl:annotatedSource Y:9 ;
+    owl:annotatedTarget X:9 ;
+    sssom:confidence 7e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:object_label "nine" .
+
+

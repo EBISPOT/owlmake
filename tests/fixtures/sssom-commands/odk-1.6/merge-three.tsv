@@ -1,0 +1,30 @@
+# curie_map:
+#   X: http://example.org/x_
+#   Y: http://example.org/y_
+#   Z: http://example.org/z_
+#   oboInOwl: http://www.geneontology.org/formats/oboInOwl#
+#   orcid: https://orcid.org/
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://w3id.org/sssom/license/unspecified
+# mapping_set_id: https://w3id.org/sssom/mappings/owlmake
+subject_id	predicate_id	object_id	object_label	mapping_justification	confidence	license	mapping_tool	subject_label	predicate_modifier	author_id	subject_source	comment	creator_id
+X:1	skos:exactMatch	Y:1	ONE	semapv:ManualMappingCuration	0.9	https://example.org/lic	tool two						
+X:2	skos:broadMatch	Y:2		semapv:LexicalMatching	0.6	https://example.org/lic	tool two						
+X:20	skos:exactMatch	Z:20	TWENTY	semapv:ManualMappingCuration	1.0	https://example.org/lic	tool two						
+X:1	skos:exactMatch	Y:1		semapv:ManualMappingCuration	0.9	https://example.org/lic	tool one	one		orcid:3|orcid:4	Z:s	why	orcid:1|orcid:2
+X:2	skos:broadMatch	Y:2		semapv:LexicalMatching	0.5	https://example.org/lic	tool one	two		orcid:3	Z:s		orcid:1|orcid:2
+X:3	skos:exactMatch	Y:3		semapv:ManualMappingCuration		https://example.org/lic	tool one	three	Not	orcid:3	Z:s		orcid:1|orcid:2
+X:5	rdfs:subClassOf	Y:5		semapv:LexicalMatching	0.7	https://example.org/lic	tool one	five					orcid:1|orcid:2
+X:6	owl:equivalentClass	Y:6		semapv:LexicalMatching	0.7	https://example.org/lic	tool one	six					orcid:1|orcid:2
+X:7	oboInOwl:hasDbXref	Y:7		semapv:LexicalMatching	0.7	https://example.org/lic	tool one	seven					orcid:1|orcid:2
+X:8	rdfs:seeAlso	Y:8		semapv:LexicalMatching	0.7	https://example.org/lic	tool one	eight					orcid:1|orcid:2
+X:9	skos:closeMatch	X:10		semapv:LexicalMatching	0.7	https://example.org/lic	tool one	nine					orcid:1|orcid:2
+X:9	skos:relatedMatch	Y:9		semapv:LexicalMatching	0.7	https://example.org/lic	tool one	nine					orcid:1|orcid:2
+Y:4	skos:narrowMatch	X:4		semapv:LexicalMatching	0.7	https://example.org/lic	tool one	four					orcid:1|orcid:2
+X:1	skos:exactMatch	Y:1		semapv:ManualMappingCuration		https://example.org/lic							
+X:3	skos:exactMatch	Y:3		semapv:ManualMappingCuration		https://example.org/lic							

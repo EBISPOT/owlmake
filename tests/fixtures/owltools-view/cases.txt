@@ -1,0 +1,19 @@
+partview.ttl anatomy.ofn --remove-subset grouping_class --remove-subset upper_level --bpvo --reflexive --prefix "" --suffix " part" -r elk -p BFO:0000050 --replace --set-ontology-id http://purl.obolibrary.org/obo/anatomy/partview.owl -o -f ttl
+exprview.ttl anatomy.ofn genes.ofn --merge-support-ontologies --remove-subset grouping_class --remove-subset upper_level --bpvo --prefix " expressed in" --suffix "" -r elk -p BFO:0000050 --replace --set-ontology-id http://purl.obolibrary.org/obo/anatomy/exprview.owl -o -f ttl
+subset.ofn anatomy.ofn --remove-subset grouping_class -o -f ofn
+subset-kept-dangling.ofn --use-catalog edit.ofn --remove-subset -d grouping_class -o -f ofn
+subset-of-an-import.ofn --use-catalog edit.ofn --remove-subset --keep-dangling wide_class -o -f ofn
+subset-import.ofn --use-catalog edit.ofn --remove-subset grouping_class -o -f ofn
+dangling-import.ofn --use-catalog edit.ofn --remove-dangling -o -f ofn
+no-affix.ttl anatomy.ofn --bpvo -p "part of" -r elk --replace --log-info -o -f ttl
+hermit.ofn --use-catalog edit.ofn --bpvo -p BFO_0000050 --prefix a --suffix b --replace --view-iri http://x.org/v.owl --log-info -o -f ofn
+elk-named-before.ofn --use-catalog edit.ofn --reasoner elk --bpvo -p "part of" --prefix "" --suffix " part" --replace --log-info -o -f ofn
+init-reasoner.ofn --use-catalog edit.ofn --init-reasoner -r elk --bpvo -p "part of" --prefix "" --suffix " part" --replace --log-info -o -f ofn
+of-an-iri.ofn --use-catalog edit.ofn --bpvo -p http://example.org/unlabelled -r elk --prefix "" --suffix " part" --replace --log-info -o -f ofn
+chain.ttl anatomy.ofn --bpvo -p RO:0000001 -r elk --prefix a --suffix b --replace --log-info -o -f ttl
+chain-asserted.ttl anatomy.ofn --bpvo -p RO:0000001 --no-reasoner --prefix a --suffix b --replace --log-info -o -f ttl
+supported.ofn anatomy.ofn genes.ofn --bpvo -p BFO:0000050 -r elk --prefix a --suffix b --replace --log-info -o -f ofn
+supported-used.ofn anatomy.ofn genes.ofn --bpvo -p BFO:0000050 -r elk --filter-unused --prefix a --suffix b --replace --log-info -o -f ofn
+supported-by-an-iri.ofn --use-catalog anatomy.ofn http://purl.obolibrary.org/obo/genes.owl --bpvo -p BFO:0000050 -r elk --prefix a --suffix b --replace --log-info -o -f ofn
+merged.ofn anatomy.ofn --bpvo -p BFO:0000050 -r elk --prefix a --suffix b --merge-support-ontologies -o -f ofn
+own-output.owl anatomy.ofn --bpvo -p BFO:0000050 -r elk --prefix a --suffix b -o

@@ -1,0 +1,180 @@
+all IMP=true MIR=true PAT=false
+test IMP=true MIR=true PAT=false
+all_assets IMP=true MIR=true PAT=false
+hp.owl IMP=true MIR=true PAT=false
+hp-full.owl IMP=true MIR=true PAT=false
+hp-base.owl IMP=true MIR=true PAT=false
+all_imports IMP=true MIR=true PAT=false
+imports/merged_import.owl IMP=true MIR=true PAT=false
+mirror/merged.owl IMP=true MIR=true PAT=false
+../patterns/definitions.owl IMP=true MIR=true PAT=false
+../translations/hp-all.babelon.json IMP=true MIR=true PAT=false
+custom_reports IMP=true MIR=true PAT=false
+dosdp_validation IMP=true MIR=true PAT=false
+patternised_classes.txt IMP=true MIR=true PAT=false
+tmp/seed.txt IMP=true MIR=true PAT=false
+all IMP=true MIR=false PAT=true
+test IMP=true MIR=false PAT=true
+all_assets IMP=true MIR=false PAT=true
+hp.owl IMP=true MIR=false PAT=true
+hp-full.owl IMP=true MIR=false PAT=true
+hp-base.owl IMP=true MIR=false PAT=true
+all_imports IMP=true MIR=false PAT=true
+imports/merged_import.owl IMP=true MIR=false PAT=true
+mirror/merged.owl IMP=true MIR=false PAT=true
+../patterns/definitions.owl IMP=true MIR=false PAT=true
+../translations/hp-all.babelon.json IMP=true MIR=false PAT=true
+custom_reports IMP=true MIR=false PAT=true
+dosdp_validation IMP=true MIR=false PAT=true
+patternised_classes.txt IMP=true MIR=false PAT=true
+tmp/seed.txt IMP=true MIR=false PAT=true
+all IMP=true MIR=false PAT=false
+test IMP=true MIR=false PAT=false
+all_assets IMP=true MIR=false PAT=false
+hp.owl IMP=true MIR=false PAT=false
+hp-full.owl IMP=true MIR=false PAT=false
+hp-base.owl IMP=true MIR=false PAT=false
+all_imports IMP=true MIR=false PAT=false
+imports/merged_import.owl IMP=true MIR=false PAT=false
+mirror/merged.owl IMP=true MIR=false PAT=false
+../patterns/definitions.owl IMP=true MIR=false PAT=false
+../translations/hp-all.babelon.json IMP=true MIR=false PAT=false
+custom_reports IMP=true MIR=false PAT=false
+dosdp_validation IMP=true MIR=false PAT=false
+patternised_classes.txt IMP=true MIR=false PAT=false
+tmp/seed.txt IMP=true MIR=false PAT=false
+all IMP=false MIR=true PAT=true
+test IMP=false MIR=true PAT=true
+all_assets IMP=false MIR=true PAT=true
+hp.owl IMP=false MIR=true PAT=true
+hp-full.owl IMP=false MIR=true PAT=true
+hp-base.owl IMP=false MIR=true PAT=true
+all_imports IMP=false MIR=true PAT=true
+imports/merged_import.owl IMP=false MIR=true PAT=true
+mirror/merged.owl IMP=false MIR=true PAT=true
+../patterns/definitions.owl IMP=false MIR=true PAT=true
+../translations/hp-all.babelon.json IMP=false MIR=true PAT=true
+custom_reports IMP=false MIR=true PAT=true
+dosdp_validation IMP=false MIR=true PAT=true
+patternised_classes.txt IMP=false MIR=true PAT=true
+tmp/seed.txt IMP=false MIR=true PAT=true
+all IMP=false MIR=true PAT=false
+test IMP=false MIR=true PAT=false
+all_assets IMP=false MIR=true PAT=false
+hp.owl IMP=false MIR=true PAT=false
+hp-full.owl IMP=false MIR=true PAT=false
+hp-base.owl IMP=false MIR=true PAT=false
+all_imports IMP=false MIR=true PAT=false
+imports/merged_import.owl IMP=false MIR=true PAT=false
+mirror/merged.owl IMP=false MIR=true PAT=false
+../patterns/definitions.owl IMP=false MIR=true PAT=false
+../translations/hp-all.babelon.json IMP=false MIR=true PAT=false
+custom_reports IMP=false MIR=true PAT=false
+dosdp_validation IMP=false MIR=true PAT=false
+patternised_classes.txt IMP=false MIR=true PAT=false
+tmp/seed.txt IMP=false MIR=true PAT=false
+all IMP=false MIR=false PAT=true
+test IMP=false MIR=false PAT=true
+all_assets IMP=false MIR=false PAT=true
+hp.owl IMP=false MIR=false PAT=true
+hp-full.owl IMP=false MIR=false PAT=true
+hp-base.owl IMP=false MIR=false PAT=true
+all_imports IMP=false MIR=false PAT=true
+imports/merged_import.owl IMP=false MIR=false PAT=true
+mirror/merged.owl IMP=false MIR=false PAT=true
+../patterns/definitions.owl IMP=false MIR=false PAT=true
+../translations/hp-all.babelon.json IMP=false MIR=false PAT=true
+custom_reports IMP=false MIR=false PAT=true
+dosdp_validation IMP=false MIR=false PAT=true
+patternised_classes.txt IMP=false MIR=false PAT=true
+tmp/seed.txt IMP=false MIR=false PAT=true
+all IMP=false MIR=false PAT=false
+test IMP=false MIR=false PAT=false
+all_assets IMP=false MIR=false PAT=false
+hp.owl IMP=false MIR=false PAT=false
+hp-full.owl IMP=false MIR=false PAT=false
+hp-base.owl IMP=false MIR=false PAT=false
+all_imports IMP=false MIR=false PAT=false
+imports/merged_import.owl IMP=false MIR=false PAT=false
+mirror/merged.owl IMP=false MIR=false PAT=false
+../patterns/definitions.owl IMP=false MIR=false PAT=false
+../translations/hp-all.babelon.json IMP=false MIR=false PAT=false
+custom_reports IMP=false MIR=false PAT=false
+dosdp_validation IMP=false MIR=false PAT=false
+patternised_classes.txt IMP=false MIR=false PAT=false
+tmp/seed.txt IMP=false MIR=false PAT=false
+all COMP=false
+test COMP=false
+all_assets COMP=false
+hp.owl COMP=false
+hp-full.owl COMP=false
+hp-base.owl COMP=false
+all_imports COMP=false
+imports/merged_import.owl COMP=false
+mirror/merged.owl COMP=false
+../patterns/definitions.owl COMP=false
+../translations/hp-all.babelon.json COMP=false
+custom_reports COMP=false
+dosdp_validation COMP=false
+patternised_classes.txt COMP=false
+tmp/seed.txt COMP=false
+all IMP_LARGE=false
+test IMP_LARGE=false
+all_assets IMP_LARGE=false
+hp.owl IMP_LARGE=false
+hp-full.owl IMP_LARGE=false
+hp-base.owl IMP_LARGE=false
+all_imports IMP_LARGE=false
+imports/merged_import.owl IMP_LARGE=false
+mirror/merged.owl IMP_LARGE=false
+../patterns/definitions.owl IMP_LARGE=false
+../translations/hp-all.babelon.json IMP_LARGE=false
+custom_reports IMP_LARGE=false
+dosdp_validation IMP_LARGE=false
+patternised_classes.txt IMP_LARGE=false
+tmp/seed.txt IMP_LARGE=false
+all IMP=FALSE PAT=FALSE MIR=FALSE
+test IMP=FALSE PAT=FALSE MIR=FALSE
+all_assets IMP=FALSE PAT=FALSE MIR=FALSE
+hp.owl IMP=FALSE PAT=FALSE MIR=FALSE
+hp-full.owl IMP=FALSE PAT=FALSE MIR=FALSE
+hp-base.owl IMP=FALSE PAT=FALSE MIR=FALSE
+all_imports IMP=FALSE PAT=FALSE MIR=FALSE
+imports/merged_import.owl IMP=FALSE PAT=FALSE MIR=FALSE
+mirror/merged.owl IMP=FALSE PAT=FALSE MIR=FALSE
+../patterns/definitions.owl IMP=FALSE PAT=FALSE MIR=FALSE
+../translations/hp-all.babelon.json IMP=FALSE PAT=FALSE MIR=FALSE
+custom_reports IMP=FALSE PAT=FALSE MIR=FALSE
+dosdp_validation IMP=FALSE PAT=FALSE MIR=FALSE
+patternised_classes.txt IMP=FALSE PAT=FALSE MIR=FALSE
+tmp/seed.txt IMP=FALSE PAT=FALSE MIR=FALSE
+all IMP=false COMP=false
+test IMP=false COMP=false
+all_assets IMP=false COMP=false
+hp.owl IMP=false COMP=false
+hp-full.owl IMP=false COMP=false
+hp-base.owl IMP=false COMP=false
+all_imports IMP=false COMP=false
+imports/merged_import.owl IMP=false COMP=false
+mirror/merged.owl IMP=false COMP=false
+../patterns/definitions.owl IMP=false COMP=false
+../translations/hp-all.babelon.json IMP=false COMP=false
+custom_reports IMP=false COMP=false
+dosdp_validation IMP=false COMP=false
+patternised_classes.txt IMP=false COMP=false
+tmp/seed.txt IMP=false COMP=false
+all PAT=no MIR=1
+test PAT=no MIR=1
+all_assets PAT=no MIR=1
+hp.owl PAT=no MIR=1
+hp-full.owl PAT=no MIR=1
+hp-base.owl PAT=no MIR=1
+all_imports PAT=no MIR=1
+imports/merged_import.owl PAT=no MIR=1
+mirror/merged.owl PAT=no MIR=1
+../patterns/definitions.owl PAT=no MIR=1
+../translations/hp-all.babelon.json PAT=no MIR=1
+custom_reports PAT=no MIR=1
+dosdp_validation PAT=no MIR=1
+patternised_classes.txt PAT=no MIR=1
+tmp/seed.txt PAT=no MIR=1

@@ -18,7 +18,7 @@ use horned_owl::model::{AnnotatedComponent, Build, Component, MutableOntology, O
 use rustc_hash::FxHashSet;
 
 use super::prefix_names::StandIns;
-use super::stated_order::StatedOrder;
+use super::stated_order::{Annotations, InOrder, StatedOrder};
 use crate::identity::Stated;
 use crate::model::Onto;
 use crate::strings;
@@ -50,14 +50,53 @@ pub(super) fn read(prelude: &str, text: &str) -> Result<Document> {
 
 /// [`read`], of a document whose prefixes have names the parser takes.
 fn read_named(prelude: &str, text: &str) -> Result<Document> {
-    if text.len() > RUN {
-        if let Some(read) = Parts::of(text.trim(), run_beside).and_then(|parts| in_parts(prelude, &parts)) {
-            return Ok(read);
+    let in_parts = || Parts::of(text.trim(), run_beside).and_then(|parts| in_parts(prelude, &parts));
+    let (ont, order, prefixes) = match (text.len() > RUN).then(in_parts).flatten() {
+        Some(read) => read,
+        None => {
+            let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[prelude, text])?;
+            let (ont, order) = ont.into_parts();
+            (ont, order, prefixes)
+        }
+    };
+    let order = order.with_annotations(&ont, || annotations_of(prelude, text));
+    Ok((ont, order, prefixes))
+}
+
+/// The order the document `text` states annotations in.
+fn annotations_of(prelude: &str, text: &str) -> Option<Annotations> {
+    /// A parenthesis: where the word ahead of it begins, whether that is `Annotation`, and
+    /// the annotations it holds.
+    type Within<'t> = (usize, bool, Vec<&'t str>);
+    let mut scan = Scan { text, at: 0 };
+    while scan.word()? == "Prefix" {
+        scan.prefix()?;
+    }
+    let prefixes = &text[..scan.at - "Ontology".len()];
+    let mut open: Vec<Within> = Vec::new();
+    let mut before = (scan.at, false);
+    let mut lists = Vec::new();
+    while let Some(token) = scan.next() {
+        match token {
+            Token::Open => open.push((before.0, before.1, Vec::new())),
+            Token::Close => {
+                let (from, is_one, held) = open.pop()?;
+                // The first parenthesis is the ontology's, whose annotations are its axioms.
+                if held.len() > 1 && !open.is_empty() && held.iter().any(|a| a.matches("Annotation(").count() > 1) {
+                    lists.push(held);
+                }
+                if let (true, Some(around)) = (is_one, open.last_mut()) {
+                    around.2.push(&text[from..scan.at]);
+                }
+            }
+            Token::Word(word) => before = (scan.at - word.len(), word == "Annotation"),
+            _ => before = (scan.at, false),
         }
     }
-    let (ont, prefixes): (Stated, PrefixMapping) = parse(&Build::new(), &[prelude, text])?;
-    let (ont, order) = ont.into_parts();
-    Ok((ont, order, prefixes))
+    Annotations::of(&lists, |stated| {
+        let axioms: String = stated.map(|a| format!("Declaration({a} Class(<urn:a>))\n")).collect();
+        parse(&Build::new(), &[prelude, prefixes, "Ontology(", &axioms, ")"]).ok().map(|(axioms, _)| axioms)
+    })
 }
 
 /// Parse the document that `pieces` make up.
@@ -162,39 +201,6 @@ impl Taken {
             self.typed.insert(untyped);
         }
         self.stated.insert(ac);
-    }
-}
-
-/// The statements of one part, in order, each as often as it is made.
-#[derive(Default)]
-struct InOrder(Vec<Axiom>);
-
-impl IntoIterator for InOrder {
-    type Item = Axiom;
-    type IntoIter = std::vec::IntoIter<Axiom>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
-    }
-}
-
-impl Ontology<RcStr> for InOrder {
-    type ComponentIter<'c> = std::slice::Iter<'c, Axiom>;
-
-    fn iter(&self) -> Self::ComponentIter<'_> {
-        self.0.iter()
-    }
-}
-
-impl MutableOntology<RcStr> for InOrder {
-    fn insert<AA: Into<Axiom>>(&mut self, ac: AA) -> bool {
-        self.0.push(ac.into());
-        true
-    }
-
-    /// Nothing is found here: [`Taken`] looks through all that the document states.
-    fn take(&mut self, _: &Axiom) -> Option<Axiom> {
-        None
     }
 }
 

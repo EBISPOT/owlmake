@@ -1,0 +1,214 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/anatomy.owl>
+<http://purl.obolibrary.org/obo/anatomy/1/anatomy.owl>
+Annotation(rdfs:comment "Includes Ontology(OntologyID(OntologyIRI(<http://example.org/>) VersionIRI(<null>))) [Axioms: 45 Logical Axioms: 19]"^^xsd:string)
+Annotation(rdfs:comment "of the ontology")
+
+Declaration(Class(<http://example.org/other#thing>))
+Declaration(Class(:X_0000001))
+Declaration(Class(:X_0000001-BFO-0000050))
+Declaration(Class(:X_0000002))
+Declaration(Class(:X_0000002-BFO-0000050))
+Declaration(Class(:X_0000003))
+Declaration(Class(:X_0000003-BFO-0000050))
+Declaration(Class(:X_0000004))
+Declaration(Class(:X_0000004-BFO-0000050))
+Declaration(Class(:X_0000005))
+Declaration(Class(:X_0000005-BFO-0000050))
+Declaration(Class(:X_0000006))
+Declaration(Class(:X_0000006-BFO-0000050))
+Declaration(Class(:X_0000007))
+Declaration(Class(:X_0000007-BFO-0000050))
+Declaration(Class(:X_0000008))
+Declaration(Class(:X_0000008-BFO-0000050))
+Declaration(Class(:X_0000009))
+Declaration(Class(:X_0000009-BFO-0000050))
+Declaration(Class(:X_0000010))
+Declaration(Class(:X_0000010-BFO-0000050))
+Declaration(Class(:X_0000011))
+Declaration(Class(:X_0000011-BFO-0000050))
+Declaration(Class(:X_0000012))
+Declaration(Class(:X_0000012-BFO-0000050))
+Declaration(Class(:thing-BFO-0000050))
+Declaration(ObjectProperty(:BFO_0000050))
+Declaration(ObjectProperty(:BFO_0000051))
+Declaration(ObjectProperty(:RO_0000001))
+Declaration(ObjectProperty(:RO_0000002))
+Declaration(AnnotationProperty(oio:inSubset))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :BFO_0000050 (part of)
+
+AnnotationAssertion(rdfs:label :BFO_0000050 "part of")
+TransitiveObjectProperty(:BFO_0000050)
+
+# Object Property: :BFO_0000051 (has part)
+
+AnnotationAssertion(rdfs:label :BFO_0000051 "has part")
+
+# Object Property: :RO_0000001 (expressed in)
+
+AnnotationAssertion(rdfs:label :RO_0000001 "expressed in")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/other#thing> (other thing)
+
+AnnotationAssertion(rdfs:label <http://example.org/other#thing> "other thing")
+SubClassOf(<http://example.org/other#thing> :X_0000001)
+
+# Class: :X_0000001 (body)
+
+AnnotationAssertion(rdfs:label :X_0000001 "body")
+DisjointClasses(:X_0000001 :X_0000004)
+
+# Class: :X_0000001-BFO-0000050 (abodyb)
+
+AnnotationAssertion(rdfs:label :X_0000001-BFO-0000050 "abodyb"^^xsd:string)
+
+# Class: :X_0000002 (limb)
+
+AnnotationAssertion(rdfs:label :X_0000002 "limb")
+SubClassOf(:X_0000002 :X_0000006)
+SubClassOf(:X_0000002 ObjectSomeValuesFrom(:BFO_0000050 :X_0000001))
+
+# Class: :X_0000002-BFO-0000050 (alimbb)
+
+AnnotationAssertion(rdfs:label :X_0000002-BFO-0000050 "alimbb"^^xsd:string)
+SubClassOf(:X_0000002-BFO-0000050 :X_0000006-BFO-0000050)
+
+# Class: :X_0000003 (forelimb)
+
+AnnotationAssertion(rdfs:label :X_0000003 "forelimb")
+EquivalentClasses(:X_0000003 :X_0000008)
+SubClassOf(:X_0000003 :X_0000002)
+
+# Class: :X_0000003-BFO-0000050 (aforelimbb)
+
+AnnotationAssertion(rdfs:label :X_0000003-BFO-0000050 "aforelimbb"^^xsd:string)
+EquivalentClasses(:X_0000003-BFO-0000050 :X_0000008-BFO-0000050)
+SubClassOf(:X_0000003-BFO-0000050 :X_0000002-BFO-0000050)
+
+# Class: :X_0000004 (hand)
+
+AnnotationAssertion(rdfs:label :X_0000004 "hand")
+SubClassOf(:X_0000004 ObjectSomeValuesFrom(:BFO_0000050 :X_0000003))
+
+# Class: :X_0000004-BFO-0000050 (ahandb)
+
+AnnotationAssertion(rdfs:label :X_0000004-BFO-0000050 "ahandb"^^xsd:string)
+SubClassOf(:X_0000004-BFO-0000050 :X_0000003-BFO-0000050)
+SubClassOf(:X_0000004-BFO-0000050 :X_0000008-BFO-0000050)
+
+# Class: :X_0000005 (organ)
+
+AnnotationAssertion(rdfs:label :X_0000005 "organ")
+SubClassOf(:X_0000005 :X_0000007)
+SubClassOf(:X_0000005 ObjectSomeValuesFrom(:BFO_0000050 :X_0000001))
+
+# Class: :X_0000005-BFO-0000050 (aorganb)
+
+AnnotationAssertion(rdfs:label :X_0000005-BFO-0000050 "aorganb"^^xsd:string)
+SubClassOf(:X_0000005-BFO-0000050 :X_0000001-BFO-0000050)
+SubClassOf(:X_0000005-BFO-0000050 :X_0000007-BFO-0000050)
+
+# Class: :X_0000006 (grouping one)
+
+AnnotationAssertion(oio:inSubset :X_0000006 <http://purl.obolibrary.org/obo/anatomy#grouping_class>)
+AnnotationAssertion(rdfs:label :X_0000006 "grouping one")
+SubClassOf(:X_0000006 :X_0000005)
+
+# Class: :X_0000006-BFO-0000050 (agrouping oneb)
+
+AnnotationAssertion(rdfs:label :X_0000006-BFO-0000050 "agrouping oneb"^^xsd:string)
+SubClassOf(:X_0000006-BFO-0000050 :X_0000005-BFO-0000050)
+
+# Class: :X_0000007 (grouping two)
+
+AnnotationAssertion(oio:inSubset :X_0000007 "upper_level")
+AnnotationAssertion(rdfs:label :X_0000007 "grouping two")
+
+# Class: :X_0000007-BFO-0000050 (agrouping twob)
+
+AnnotationAssertion(rdfs:label :X_0000007-BFO-0000050 "agrouping twob"^^xsd:string)
+
+# Class: :X_0000008 (arm)
+
+AnnotationAssertion(rdfs:label :X_0000008 "arm")
+
+# Class: :X_0000008-BFO-0000050 (aarmb)
+
+AnnotationAssertion(rdfs:label :X_0000008-BFO-0000050 "aarmb"^^xsd:string)
+SubClassOf(:X_0000008-BFO-0000050 :X_0000002-BFO-0000050)
+
+# Class: :X_0000009 (impossible)
+
+AnnotationAssertion(rdfs:label :X_0000009 "impossible")
+SubClassOf(:X_0000009 ObjectIntersectionOf(:X_0000001 :X_0000004))
+
+# Class: :X_0000009-BFO-0000050 (aimpossibleb)
+
+AnnotationAssertion(rdfs:label :X_0000009-BFO-0000050 "aimpossibleb"^^xsd:string)
+EquivalentClasses(:X_0000009-BFO-0000050 :X_0000010-BFO-0000050)
+SubClassOf(:X_0000009-BFO-0000050 :X_0000004-BFO-0000050)
+SubClassOf(:X_0000009-BFO-0000050 :X_0000011-BFO-0000050)
+SubClassOf(:X_0000009-BFO-0000050 :thing-BFO-0000050)
+
+# Class: :X_0000010 (also impossible)
+
+AnnotationAssertion(rdfs:label :X_0000010 "also impossible")
+SubClassOf(:X_0000010 :X_0000009)
+
+# Class: :X_0000010-BFO-0000050 (aalso impossibleb)
+
+AnnotationAssertion(rdfs:label :X_0000010-BFO-0000050 "aalso impossibleb"^^xsd:string)
+SubClassOf(:X_0000010-BFO-0000050 :X_0000004-BFO-0000050)
+SubClassOf(:X_0000010-BFO-0000050 :X_0000011-BFO-0000050)
+SubClassOf(:X_0000010-BFO-0000050 :thing-BFO-0000050)
+
+# Class: :X_0000011 (two)
+
+AnnotationAssertion(rdfs:label :X_0000011 "second label")
+AnnotationAssertion(rdfs:label :X_0000011 "two"@en)
+EquivalentClasses(:X_0000011 ObjectIntersectionOf(:X_0000005 ObjectSomeValuesFrom(:BFO_0000051 :X_0000004)))
+SubClassOf(:X_0000011 :X_0000012)
+
+# Class: :X_0000011-BFO-0000050 (asecond labelb)
+
+AnnotationAssertion(rdfs:label :X_0000011-BFO-0000050 "asecond labelb"^^xsd:string)
+SubClassOf(:X_0000011-BFO-0000050 :X_0000012-BFO-0000050)
+
+# Class: :X_0000012 (:X_0000012)
+
+AnnotationAssertion(oio:inSubset :X_0000012 <http://purl.obolibrary.org/obo/anatomy#core>)
+AnnotationAssertion(rdfs:comment :X_0000012 "no label here")
+SubClassOf(:X_0000012 ObjectSomeValuesFrom(:BFO_0000050 :X_0000006))
+
+# Class: :X_0000012-BFO-0000050 (aX_0000012b)
+
+AnnotationAssertion(rdfs:label :X_0000012-BFO-0000050 "aX_0000012b"^^xsd:string)
+SubClassOf(:X_0000012-BFO-0000050 :X_0000006-BFO-0000050)
+
+# Class: :thing-BFO-0000050 (aother thingb)
+
+AnnotationAssertion(rdfs:label :thing-BFO-0000050 "aother thingb"^^xsd:string)
+SubClassOf(:thing-BFO-0000050 :X_0000001-BFO-0000050)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(:RO_0000001 :BFO_0000050) :RO_0000001)
+)

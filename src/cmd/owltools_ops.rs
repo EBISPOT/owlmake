@@ -11,6 +11,8 @@
 //!   check).
 //! - [`extract_properties`] — `--extract-properties [-s] --list PROP… //` (RO's
 //!   `subsets/ro-*.owl`).
+//! - [`remove_subset`] — `--remove-subset` and, in [`crate::cmd::owltools_view`],
+//!   `--bpvo` (UBERON's `uberon-partview.owl`).
 //! - [`remove_tbox`] and [`keep_annotations`] — `--remove-tbox` and
 //!   `--remove-annotation-assertions -r -l -s -d` (RO's `subsets/ro-chado.obo`).
 //!
@@ -113,6 +115,10 @@ enum OwltoolsAct {
     MergeEquivalenceSets(crate::cmd::merge_equivalent_sets::Options),
     /// `--remove-dangling`.
     RemoveDangling,
+    /// `--remove-subset [-d|--keep-dangling] SUBSET`.
+    RemoveSubset { subset: String, keep_dangling: bool },
+    /// `--build-property-view-ontology|--bpvo …`.
+    PropertyView(crate::cmd::owltools_view::Options),
     /// `--list-cycles [-f|--fail-on-cycle]`.
     ListCycles { fail: bool },
     /// `--extract-properties [-s|--subproperties] [--no-shorthand] [-p PROP]…
@@ -147,6 +153,8 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     let mut acts: Vec<OwltoolsAct> = Vec::new();
     // `--no-check` holds for every OBO file written after it.
     let mut checked = true;
+    // The reasoner a view is worked out with, which any operation before it may name.
+    let mut reasoner = "hermit".to_string();
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -176,6 +184,22 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             }
             "--merge-axiom-annotations" => acts.push(OwltoolsAct::MergeAxiomAnnotations),
             "--remove-dangling" => acts.push(OwltoolsAct::RemoveDangling),
+            "--remove-subset" => {
+                let mut keep_dangling = false;
+                while args.get(i + 1).is_some_and(|a| a == "-d" || a == "--keep-dangling") {
+                    keep_dangling = true;
+                    i += 1;
+                }
+                i += 1;
+                let subset = args.get(i).context("owltools: --remove-subset names no subset")?.clone();
+                acts.push(OwltoolsAct::RemoveSubset { subset, keep_dangling });
+            }
+            "--build-property-view-ontology" | "--bpvo" => {
+                let (view, read) = crate::cmd::owltools_view::Options::read(&args[i + 1..], &reasoner)?;
+                reasoner.clone_from(&view.reasoner);
+                acts.push(OwltoolsAct::PropertyView(view));
+                i += read;
+            }
             "--export-parents" => {
                 let mut props: Vec<String> = Vec::new();
                 let mut out: Option<String> = None;
@@ -211,13 +235,20 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 }
                 acts.push(OwltoolsAct::ListCycles { fail });
             }
-            // `--reasoner NAME` only selects which reasoner the later operations
-            // use (`CommandRunner` line 277: `reasonerName = opts.nextOpt()`).
-            // owlmake has one, so the name is consumed and the choice recorded
-            // nowhere — `--run-reasoner -r` is treated the same way.
-            "--reasoner" | "--init-reasoner" => {
-                if args.get(i + 1).map(|a| !a.starts_with("--")).unwrap_or(false) {
+            // `--reasoner NAME` only selects which reasoner the later operations use, and
+            // so do `--init-reasoner -r NAME` and `--run-reasoner -r NAME`. A view is worked
+            // out with the one named; every other operation has the EL engine.
+            "--reasoner" => {
+                if let Some(name) = args.get(i + 1).filter(|a| !a.starts_with("--")) {
+                    reasoner.clone_from(name);
                     i += 1;
+                }
+            }
+            "--init-reasoner" => {
+                while args.get(i + 1).is_some_and(|a| a == "-r") {
+                    let name = args.get(i + 2).context("owltools: -r names no reasoner")?;
+                    reasoner.clone_from(name);
+                    i += 2;
                 }
             }
             "--run-reasoner" => {
@@ -227,7 +258,12 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 let mut j = i + 1;
                 while j < args.len() {
                     match args[j].as_str() {
-                        "-r" | "--reasoner" => j += 1, // owlmake always uses its EL engine
+                        "-r" | "--reasoner" => {
+                            j += 1;
+                            if let Some(name) = args.get(j) {
+                                reasoner.clone_from(name);
+                            }
+                        }
                         "-u" | "--list-unsatisfiable" => list_unsat = true,
                         "-x" | "--remove-unsatisfiable" => {
                             remove_unsat = true;
@@ -486,17 +522,16 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     let _atoms_hashed = crate::io::hash_rule_atoms();
     let (first, rest) = inputs.split_first().context("owltools: no input ontology given")?;
     let input = std::path::Path::new(first);
-    let mut model = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(input))
-        .with_context(|| format!("owltools: loading {first}"))?;
-    // The source ontology's own classes, before its closure joins the model: a
-    // report over "the ontology" lists these and reasons over everything.
-    let source_classes: std::collections::BTreeSet<String> = model
-        .ont
-        .iter()
-        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
-        .filter(|(k, _)| *k == crate::sig::kind::CLASS)
-        .map(|(_, iri)| iri)
-        .collect();
+    // An ontology is named by its file or by its address, which is the file the catalog
+    // maps it to, where that does, and is fetched where it does not.
+    let open = |name: &str| {
+        let read = || match ["file:", "http:", "https:"].iter().any(|scheme| name.starts_with(scheme)) {
+            true => crate::cmd::load_iri_via_catalog(name, None, &crate::cmd::import_catalog(None, Some(input))?),
+            false => crate::io::load(std::path::Path::new(name)),
+        };
+        crate::cmd::load_before_imports(None, Some(input), read).with_context(|| format!("owltools: loading {name}"))
+    };
+    let mut model = open(first)?;
     // The input's `owl:imports` closure is loaded too (resolved through a
     // sibling catalog when one exists): the reasoner and the module extractor
     // must see the closure's axioms, while a save still writes only the root
@@ -505,9 +540,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         .with_context(|| format!("owltools: resolving imports of {first}"))?;
     let mut named: std::collections::VecDeque<Model> = Default::default();
     for p in rest {
-        let path = std::path::Path::new(p);
-        let mut read = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(path))
-            .with_context(|| format!("owltools: loading {p}"))?;
+        let mut read = open(p)?;
         // What it imports is found where the source ontology's imports are, is read
         // with it, and is not part of it.
         crate::cmd::resolve_imports_auto(&mut read, None, Some(input))
@@ -551,7 +584,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 model
             }
             OwltoolsAct::ExportParents { props, output } => {
-                export_parents(&model, &source_classes, &props, output.as_deref())?;
+                export_parents(&model, &props, output.as_deref())?;
                 model
             }
             OwltoolsAct::ExtractProperties { props, subproperties, shorthand } => {
@@ -585,6 +618,11 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 &crate::cmd::repair::RepairOptions { merge_axiom_annotations: true, ..Default::default() },
             ),
             OwltoolsAct::RemoveDangling => remove_dangling(model),
+            OwltoolsAct::RemoveSubset { subset, keep_dangling } => {
+                let model = remove_subset(model, &support, &subset);
+                if keep_dangling { model } else { remove_dangling(model) }
+            }
+            OwltoolsAct::PropertyView(options) => property_view(model, &mut support, &options)?,
             OwltoolsAct::ListCycles { fail } => {
                 let cycles = list_cycles(std::iter::once(&model).chain(support.iter().map(|(read, _)| read)));
                 if cycles > 0 && fail {
@@ -830,7 +868,7 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
 
 /// `owltools --set-ontology-id [-v VERSION] IRI`: the ontology's IRI, and its
 /// version IRI, which it has none of where none is given.
-fn set_ontology_id(model: &mut Model, iri: &str, version: Option<&str>) {
+pub(crate) fn set_ontology_id(model: &mut Model, iri: &str, version: Option<&str>) {
     let old: Vec<_> =
         model.ont.iter().filter(|ac| matches!(ac.component, Component::OntologyID(_))).cloned().collect();
     for id in old {
@@ -901,6 +939,15 @@ fn keep_annotations(mut model: Model, kept: &[&str]) -> Model {
     model
 }
 
+/// The object property of `known`, those of `model`, that `name` names: by its label, its
+/// shorthand, its IRI, or its identifier, `BFO:0000050` or `BFO_0000050`.
+fn known_property(model: &Model, known: &HashSet<String>, name: &str) -> Option<String> {
+    let is_property = |iri: &String| known.contains(iri.as_str());
+    let identified = |id: &str| Some(crate::io::obo::expand_obo_id(id)).filter(is_property);
+    let named = resolve_property(model, name).filter(is_property);
+    named.or_else(|| identified(name)).or_else(|| identified(&name.replacen('_', ":", 1)))
+}
+
 /// The IRI of an ontology `--extract-properties` makes, until
 /// `--set-ontology-id` names it.
 const EXTRACTED_PROPERTIES: &str = "http://purl.obolibrary.org/obo/temporary/properties";
@@ -910,11 +957,9 @@ const EXTRACTED_PROPERTIES: &str = "http://purl.obolibrary.org/obo/temporary/pro
 /// ([`described_properties`]).
 fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: bool, shorthand: bool) -> Result<Model> {
     let known = crate::cmd::select::entities(model).object_properties;
-    let is_property = |iri: &String| known.contains(iri.as_str());
     let mut waiting: Vec<String> = Vec::new();
     for NamedProperty { name, listed } in names {
-        let named = resolve_property(model, name).filter(is_property);
-        match named.or_else(|| Some(crate::io::obo::expand_obo_id(name)).filter(is_property)) {
+        match known_property(model, &known, name) {
             Some(iri) => waiting.push(iri),
             // An IRI, or an identifier in a list, that no property has is one
             // nothing is said of.
@@ -2026,8 +2071,12 @@ fn is_builtin_class(iri: &str) -> bool {
 /// Declarations of dangling entities go with their axioms; annotation
 /// assertions never do, because a dangling subject or value IRI is not part of
 /// the assertion's logical signature.
+///
+/// It is the ontology alone that is asked: an entity only an import annotates
+/// dangles, and what the imports state stays.
 fn remove_dangling(mut model: Model) -> Model {
-    let comps: Vec<AnnotatedComponent<Str>> = model.ont.iter().cloned().collect();
+    let comps: Vec<AnnotatedComponent<Str>> =
+        model.ont.iter().filter(|ac| !model.imported_components.contains(ac)).cloned().collect();
     let danglable = danglable_entities(&comps);
     let annotated = annotated_subjects(&comps);
     let dangling: HashSet<String> = danglable.difference(&annotated).cloned().collect();
@@ -2044,6 +2093,97 @@ fn remove_dangling(mut model: Model) -> Model {
         model.ont.remove(&ac);
     }
     model
+}
+
+/// `owltools --remove-subset -d SUBSET`: `model` without what it says of the classes in
+/// the subset `subset`: their annotations, and the axioms that put one below something,
+/// make it equivalent to or disjoint with something, or say what it is the disjoint union
+/// of. Their declarations stay, and so does every other axiom that names one.
+///
+/// A class is in the subset where `model`, its imports or one of `support` says so, with
+/// the subset's name or an IRI that ends in it (`…/uberon/core#grouping_class`). What the
+/// imports state stays.
+fn remove_subset(mut model: Model, support: &[(Model, String)], subset: &str) -> Model {
+    let mut classes: HashSet<String> = HashSet::new();
+    let mut tagged: HashSet<String> = HashSet::new();
+    for read in std::iter::once(&model).chain(support.iter().map(|(read, _)| read)) {
+        let apart = read.imports_apart.iter().flat_map(|apart| &apart.components);
+        for ac in read.ont.iter().chain(apart) {
+            classes.extend(entities_of(&ac.component, crate::sig::kind::CLASS));
+            let Component::AnnotationAssertion(a) = &ac.component else { continue };
+            let AnnotationSubject::IRI(iri) = &a.subject else { continue };
+            let named = match &a.ann.av {
+                AnnotationValue::Literal(l) => l.literal() == subset,
+                AnnotationValue::IRI(value) => crate::io::obo::iri_identifier(value) == subset,
+                AnnotationValue::AnonymousIndividual(_) => false,
+            };
+            if named && &*a.ann.ap.0 == IN_SUBSET {
+                tagged.insert(iri.to_string());
+            }
+        }
+    }
+    tagged.retain(|iri| classes.contains(iri) && !is_builtin_class(iri));
+    let is_gone = |ce: &CE<Str>| matches!(ce, CE::Class(c) if tagged.contains(&*c.0));
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::AnnotationAssertion(a) => {
+                matches!(&a.subject, AnnotationSubject::IRI(iri) if tagged.contains(&**iri))
+            }
+            Component::SubClassOf(a) => is_gone(&a.sub),
+            Component::EquivalentClasses(a) => a.0.iter().any(is_gone),
+            Component::DisjointClasses(a) => a.0.iter().any(is_gone),
+            Component::DisjointUnion(a) => tagged.contains(&*a.0 .0),
+            _ => false,
+        })
+        .filter(|ac| !model.imported_components.contains(ac))
+        .cloned()
+        .collect();
+    for ac in gone {
+        model.ont.remove(&ac);
+    }
+    model
+}
+
+/// `owltools --bpvo`: the view of `model` over an object property
+/// ([`crate::cmd::owltools_view`]), of `model`'s own axioms and those of the support
+/// ontology, where there is one, which is classified under it. The view is written to a
+/// file, or with `--replace` is the ontology from here on, or else joins `support`.
+fn property_view(
+    mut model: Model,
+    support: &mut Vec<(Model, String)>,
+    options: &crate::cmd::owltools_view::Options,
+) -> Result<Model> {
+    use crate::cmd::owltools_view as view;
+    use anyhow::Context;
+    if support.len() > 1 {
+        anyhow::bail!("owltools --bpvo: {} support ontologies are given, and a view has one at most", support.len());
+    }
+    let name = options.property.as_deref().context("owltools --bpvo: no property is named (`-p PROPERTY`)")?;
+    let known = crate::cmd::select::entities(&model).object_properties;
+    let property = known_property(&model, &known, name)
+        .or_else(|| name.starts_with("http:").then(|| name.to_string()))
+        .with_context(|| format!("owltools --bpvo: no object property is called `{name}`"))?;
+    let of_closure = view::classes_of(&model);
+    crate::cmd::set_imports_apart(&mut model);
+    let mut views = view::build(&model, support.first().map(|(read, _)| read), &of_closure, &property, options)?;
+    if let Some(file) = &options.asserted_file {
+        write_ontology(views.asserted.clone(), file, crate::io::Format::RdfXml, true)?;
+    }
+    let mut made = views.inferred.take().unwrap_or(views.asserted);
+    // A functional write names an entity by the labels of every document there is.
+    crate::cmd::stand_beside(&mut made, &model);
+    if let Some(file) = &options.output {
+        write_ontology(made, file, crate::io::Format::RdfXml, true)?;
+    } else if options.replace {
+        return Ok(made);
+    } else {
+        let (iri, _) = crate::cmd::annotate::ontology_iris(&made);
+        support.push((made, ontology_name(&iri.unwrap_or_default(), None)));
+    }
+    crate::cmd::take_imports_back(&mut model);
+    Ok(model)
 }
 
 /// A node of the graph `--list-cycles` walks: a named class or individual, or a
@@ -2331,7 +2471,6 @@ pub(crate) fn list_cycles<'a>(models: impl Iterator<Item = &'a Model>) -> usize 
 /// seeded by the order the restriction classes were met in.
 fn export_parents(
     model: &Model,
-    source_classes: &std::collections::BTreeSet<String>,
     prop_tokens: &[String],
     output: Option<&str>,
 ) -> Result<()> {
@@ -2420,6 +2559,16 @@ fn export_parents(
         text.push_str(&format!("\t{cn} ID\t{cn} Label"));
     }
     text.push('\n');
+    // The source ontology's own classes: the table lists these and is reasoned over
+    // everything.
+    let source_classes: std::collections::BTreeSet<String> = model
+        .ont
+        .iter()
+        .filter(|ac| !model.imported_components.contains(ac))
+        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
+        .filter(|(k, _)| *k == crate::sig::kind::CLASS)
+        .map(|(_, iri)| iri)
+        .collect();
     let mut classes: Vec<&String> = source_classes.iter().collect();
     classes.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
     for c in classes {
