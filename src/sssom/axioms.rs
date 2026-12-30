@@ -577,9 +577,6 @@ fn annotations(of: Of, at: u8, value: &Value, by_name: bool) -> Vec<Annotation<S
 /// flight has the predicate as. An annotation property asserts `predicate(subject,
 /// object)`, and so does a predicate that is none of these; an object property between two
 /// classes says `subject ⊑ predicate some object`.
-///
-/// An `owl:equivalentClass` mapping states the object equivalent to itself, which says
-/// nothing: what is left of it is that the object is declared a class.
 fn direct_axiom(m: &Mapping, ontology: &InFlight, annots: &Annots) -> Option<AnnotatedComponent<Str>> {
     use crate::sig::kind;
     use horned_owl::model::{
@@ -630,7 +627,13 @@ fn direct_axiom(m: &Mapping, ontology: &InFlight, annots: &Annots) -> Option<Ann
     let object_property = |iri: &str| OPE::ObjectProperty(build.object_property(iri));
     let by_vocabulary = match predicate {
         "http://www.w3.org/2002/07/owl#equivalentClass" => {
-            Some(Component::DeclareClass(horned_owl::model::DeclareClass(build.class(object))))
+            let classes = match Behaviour::DirectEquivalenceIsLost.is_reproduced() {
+                true => vec![object],
+                false => vec![subject, object],
+            };
+            Some(Component::EquivalentClasses(horned_owl::model::EquivalentClasses(
+                classes.into_iter().map(|iri| CE::Class(build.class(iri))).collect(),
+            )))
         }
         "http://www.w3.org/2000/01/rdf-schema#subClassOf" => Some(Component::SubClassOf(SubClassOf {
             sub: CE::Class(build.class(subject)),

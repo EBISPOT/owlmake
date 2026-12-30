@@ -1,0 +1,3 @@
+1.6 1.6.1 1.7|direct.ofn|robot sssom:inject -i mapped.ofn --sssom equivalence.sssom.tsv --direct -o direct.ofn
+1.6 1.6.1 1.7|direct.owl|robot sssom:inject -i mapped.ofn --sssom equivalence.sssom.tsv --direct -o direct.owl
+1.6 1.6.1 1.7|direct.obo|robot sssom:inject -i mapped.ofn --sssom equivalence.sssom.tsv --direct -o direct.obo

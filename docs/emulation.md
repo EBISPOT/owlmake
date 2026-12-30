@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 41 entries, 16 faults and 25 conventions.
+The list has 42 entries, 17 faults and 25 conventions.
 
 ## ROBOT
 
@@ -87,6 +87,13 @@ The list has 41 entries, 16 faults and 25 conventions.
 - owlmake: Leaves out the IDs of the imports.
 
 ## SSSOM-Java (`sssom-cli` and the `sssom:` commands of ROBOT)
+
+### `sssom:inject --direct` with a mapping of `owl:equivalentClass`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States the object equivalent to itself, which says nothing: only the declaration of the object is left.
+- owlmake: States the subject and the object equivalent.
 
 ### An item with a `|` in a list of a mapping set
 
