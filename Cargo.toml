@@ -71,6 +71,8 @@ serde_path_to_error = "=0.1.20"
 schemars = "=0.8.22"
 jsonschema = { version = "=0.18.3", default-features = false }
 rustc-hash = "=2.1.2"
+# The statements of an ontology's graph are told apart by a hash of 128 bits.
+siphasher = "=1.0.3"
 # Used by `ubergraph` to apply ubergraph's biolink-model namespace rewrite
 # (`<…/vocab/PREFIX:LOCAL>` → `<…/obo/PREFIX_LOCAL>`); already in the dep tree.
 regex = "=1.12.3"
