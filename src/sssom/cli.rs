@@ -14,7 +14,7 @@ use anyhow::{bail, Context, Result};
 use super::cliques::{self, Counts};
 use super::converter::SSSOM_BUILT_IN;
 use super::io;
-use super::release::Release;
+use crate::emulation::Behaviour;
 use super::schema::{has_slot, Of};
 use super::table::{number_cell, Table};
 use super::{is_multivalued, value_to_cell, MappingSet, KEY_FEATURES, MAPPING_SET_SLOTS, SLOT_ORDER};
@@ -242,7 +242,7 @@ fn write_output(
         })
         .unwrap_or_else(|| "tsv".to_string());
     let mut w = writer(output)?;
-    let condense = condense && Release::current().lifts_shared_slots();
+    let condense = condense && lifts_shared_slots();
     let text = match fmt.as_str() {
         "tsv" => io::write_table(ms, '\t', condense, false)?,
         "csv" => io::write_table(ms, ',', condense, false)?,
@@ -278,9 +278,15 @@ fn write_set(mut ms: MappingSet, output: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Whether a command says of each mapping what its set says of them all as it reads the set,
+/// and lifts what every mapping says into the set's header as it writes one.
+fn lifts_shared_slots() -> bool {
+    !Behaviour::SharedSlotsStayWhereTheyAre.is_reproduced()
+}
+
 /// The text of a set as a command that makes one writes it.
 fn as_a_table(ms: &MappingSet) -> Result<String> {
-    io::write_table(ms, '\t', Release::current().lifts_shared_slots(), false)
+    io::write_table(ms, '\t', lifts_shared_slots(), false)
 }
 
 /// Give a set the slots every set has to state, where it does not state them itself.
@@ -401,15 +407,14 @@ fn read_set(path: &Path, format: Option<&str>, metadata: Option<&Path>, propagat
             }
         }
     }
-    let release = Release::current();
-    if release == Release::V1_6_0 {
-        ms.metadata.retain(|slot, _| has_slot(slot, Of::Set, release));
-        ms.columns.retain(|slot| has_slot(slot, Of::Mapping, release));
+    if Behaviour::SetSchemaOf1_6.is_reproduced() {
+        ms.metadata.retain(|slot, _| has_slot(slot, Of::Set));
+        ms.columns.retain(|slot| has_slot(slot, Of::Mapping));
         for mapping in &mut ms.mappings {
-            mapping.retain(|slot, _| has_slot(slot, Of::Mapping, release));
+            mapping.retain(|slot, _| has_slot(slot, Of::Mapping));
         }
     }
-    if propagate && release.lifts_shared_slots() {
+    if propagate && lifts_shared_slots() {
         ms.propagate();
     }
     for mapping in &mut ms.mappings {
@@ -761,12 +766,10 @@ fn cmd_merge(rest: &[String]) -> Result<i32> {
     for input in &p.pos {
         let mut ms = read_set(Path::new(input), None, None, p.flag("propagate", true))?;
         declare_prefixes_of(&mut merged, [&ms]);
-        // ODK 1.6 says in columns whatever a set says that a mapping may, and does not name
-        // the set.
-        if !Release::current().lifts_shared_slots() {
+        if !lifts_shared_slots() {
             let mut table = table_of(&ms);
             for (slot, value) in &ms.metadata {
-                if has_slot(slot, Of::Mapping, Release::current()) && !table.columns.contains(slot) {
+                if has_slot(slot, Of::Mapping) && !table.columns.contains(slot) {
                     table.add_column(slot, Some(&value_to_cell(value)));
                 }
             }
@@ -809,13 +812,13 @@ const INVERSE_PREDICATES: &[(&str, &str)] = &[
     ("owl:sameAs", "owl:sameAs"),
 ];
 
-/// The inverses there are as well where [`Release::inverts_subclasses`] says so.
+/// The inverses there are as well under [`Behaviour::InvertsSubclasses`].
 const INVERSE_SUBCLASS_PREDICATES: &[(&str, &str)] =
     &[("rdfs:subClassOf", "sssom:superClassOf"), ("sssom:superClassOf", "rdfs:subClassOf")];
 
 /// The predicates a mapping is turned under, each with the one it then has.
 pub(super) fn inverse_predicates() -> BTreeMap<String, String> {
-    let subclasses = if Release::current().inverts_subclasses() { INVERSE_SUBCLASS_PREDICATES } else { &[] };
+    let subclasses = if Behaviour::InvertsSubclasses.is_reproduced() { INVERSE_SUBCLASS_PREDICATES } else { &[] };
     INVERSE_PREDICATES.iter().chain(subclasses).map(|(a, b)| (a.to_string(), b.to_string())).collect()
 }
 

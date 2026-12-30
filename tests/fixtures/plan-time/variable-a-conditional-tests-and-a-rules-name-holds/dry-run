@@ -1,0 +1,5 @@
+exit 0
+echo "pattern other" > t0
+echo "pattern other" > t1
+echo "pattern other" > t2
+echo "pattern other" > t3

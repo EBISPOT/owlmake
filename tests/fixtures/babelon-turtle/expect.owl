@@ -1,0 +1,113 @@
+@prefix HP: <http://purl.obolibrary.org/obo/HP_> .
+@prefix IAO: <http://purl.obolibrary.org/obo/IAO_> .
+@prefix MONDO: <http://purl.obolibrary.org/obo/MONDO_> .
+@prefix babelon: <https://w3id.org/babelon/> .
+@prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+babelon:comment a owl:AnnotationProperty .
+
+babelon:source_language a owl:AnnotationProperty .
+
+babelon:source_value a owl:AnnotationProperty .
+
+babelon:translation_confidence a owl:AnnotationProperty .
+
+babelon:translation_language a owl:AnnotationProperty .
+
+babelon:translation_precision a owl:AnnotationProperty .
+
+babelon:translation_status a owl:AnnotationProperty .
+
+babelon:translator a owl:AnnotationProperty .
+
+HP:0000002 rdfs:label "\"dit \"\"bras\"\" ici\""@fr .
+
+IAO:0000115 a owl:AnnotationProperty .
+
+MONDO:0004979 rdfs:label " asthme "@fr .
+
+oboInOwl:hasExactSynonym a owl:AnnotationProperty .
+
+MONDO:0000001 rdfs:label "Krankheit"@de,
+        "maladie"@fr ;
+    IAO:0000115 "Une disposition à subir des processus pathologiques."@fr ;
+    oboInOwl:hasExactSynonym "affection (générale)"@fr .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource MONDO:0000001 ;
+    owl:annotatedTarget "maladie"@fr ;
+    babelon:source_language "en" ;
+    babelon:source_value "disease" ;
+    babelon:translation_confidence 9.5e-01 ;
+    babelon:translation_language "fr" ;
+    babelon:translation_precision "EXACT" ;
+    babelon:translation_status "OFFICIAL" ;
+    babelon:translator "https://orcid.org/0000-0002-1825-0097" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty oboInOwl:hasExactSynonym ;
+    owl:annotatedSource MONDO:0000001 ;
+    owl:annotatedTarget "affection (générale)"@fr ;
+    babelon:source_language "en" ;
+    babelon:source_value "illness" ;
+    babelon:translation_language "fr" ;
+    babelon:translation_status "OFFICIAL" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource MONDO:0004979 ;
+    owl:annotatedTarget " asthme "@fr ;
+    babelon:source_language "en" ;
+    babelon:source_value "asthma" ;
+    babelon:translation_confidence 1e-07 ;
+    babelon:translation_language "fr" ;
+    babelon:translation_precision "EXACT" ;
+    babelon:translation_status "OFFICIAL" ;
+    babelon:translator "Someone's name" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource MONDO:0000001 ;
+    owl:annotatedTarget "Krankheit"@de ;
+    babelon:source_language "en" ;
+    babelon:source_value "disease" ;
+    babelon:translation_confidence 1e+00 ;
+    babelon:translation_language "de" ;
+    babelon:translation_status "CANDIDATE" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource MONDO:0005015 ;
+    babelon:source_language "en" ;
+    babelon:source_value "not yet" ;
+    babelon:translation_language "fr" ;
+    babelon:translation_status "NOT_TRANSLATED" .
+
+[] a owl:Ontology .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty rdfs:label ;
+    owl:annotatedSource HP:0000002 ;
+    owl:annotatedTarget "\"dit \"\"bras\"\" ici\""@fr ;
+    babelon:source_language "en" ;
+    babelon:source_value "arm" ;
+    babelon:translation_confidence 1e+02 ;
+    babelon:translation_language "fr" ;
+    babelon:translation_status "OFFICIAL" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty IAO:0000115 ;
+    owl:annotatedSource MONDO:0000001 ;
+    owl:annotatedTarget "Une disposition à subir des processus pathologiques."@fr ;
+    babelon:comment "checked twice" ;
+    babelon:source_language "en" ;
+    babelon:source_value "A disposition to undergo pathological processes." ;
+    babelon:translation_confidence 5e-01 ;
+    babelon:translation_language "fr" ;
+    babelon:translation_status "OFFICIAL" .
+
+

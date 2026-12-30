@@ -1,0 +1,54 @@
+@prefix : <http://x.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+# An `owl:Axiom` that annotates its statement with nothing, ahead of one that annotates it or
+# after it, and one beside no other.
+<http://x.org/o> a owl:Ontology .
+:p a owl:AnnotationProperty .
+:r a owl:ObjectProperty . :r2 a owl:ObjectProperty .
+:A a owl:Class . :B a owl:Class . :C a owl:Class . :D a owl:Class . :E a owl:Class . :F a owl:Class . :G a owl:Class .
+:i a owl:NamedIndividual . :j a owl:NamedIndividual .
+
+:A rdfs:subClassOf :B .
+[] a owl:Axiom ; owl:annotatedSource :A ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :B .
+[] a owl:Axiom ; owl:annotatedSource :A ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :B ; :p "one" .
+
+:C rdfs:subClassOf :B .
+[] a owl:Axiom ; owl:annotatedSource :C ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :B ; :p "one" .
+[] a owl:Axiom ; owl:annotatedSource :C ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :B .
+
+[] a owl:Axiom ; owl:annotatedSource :D ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :B .
+[] a owl:Axiom ; owl:annotatedSource :D ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :B ; :p "one" .
+
+_:n a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B .
+:E rdfs:subClassOf _:n .
+[] a owl:Axiom ; owl:annotatedSource :E ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:n .
+[] a owl:Axiom ; owl:annotatedSource :E ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:n ; :p "one" .
+
+:A rdfs:label "a" .
+[] a owl:Axiom ; owl:annotatedSource :A ; owl:annotatedProperty rdfs:label ; owl:annotatedTarget "a" .
+[] a owl:Axiom ; owl:annotatedSource :A ; owl:annotatedProperty rdfs:label ; owl:annotatedTarget "a" ; :p "one" .
+
+:r rdfs:subPropertyOf :r2 .
+[] a owl:Axiom ; owl:annotatedSource :r ; owl:annotatedProperty rdfs:subPropertyOf ; owl:annotatedTarget :r2 .
+[] a owl:Axiom ; owl:annotatedSource :r ; owl:annotatedProperty rdfs:subPropertyOf ; owl:annotatedTarget :r2 ; :p "one" .
+
+:i :r :j .
+[] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :r ; owl:annotatedTarget :j .
+[] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :r ; owl:annotatedTarget :j ; :p "one" .
+
+:i rdf:type :B .
+[] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty rdf:type ; owl:annotatedTarget :B .
+[] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty rdf:type ; owl:annotatedTarget :B ; :p "one" .
+
+:F owl:equivalentClass :G .
+[] a owl:Axiom ; owl:annotatedSource :F ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget :G .
+[] a owl:Axiom ; owl:annotatedSource :F ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget :G ; :p "one" .
+
+:B rdfs:subClassOf :G .
+[] a owl:Axiom ; owl:annotatedSource :B ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :G .
+
+[] a owl:Axiom ; owl:annotatedSource :G ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :D .
+[] a owl:Axiom ; owl:annotatedSource :G ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget :D .

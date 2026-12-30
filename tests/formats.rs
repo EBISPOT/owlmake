@@ -111,20 +111,20 @@ fn obograph_json_writes_an_individuals_existential_as_an_edge() {
     );
 }
 
-/// Turns the switch off as a build emulating an ODK release does, and back on
-/// when dropped, so the tests after it see the default whatever it asserts.
+/// Has the process write as ODK 1.7 until it is dropped, so the tests after it see the
+/// default whatever it asserts.
 struct EmulatingOdk;
 
 impl EmulatingOdk {
     fn start() -> EmulatingOdk {
-        owlmake::io::obograph::set_individual_restrictions(false);
+        owlmake::emulation::set(Some(owlmake::emulation::Emulation::of(Some((1, 7, 0)), None)));
         EmulatingOdk
     }
 }
 
 impl Drop for EmulatingOdk {
     fn drop(&mut self) {
-        owlmake::io::obograph::set_individual_restrictions(true);
+        owlmake::emulation::set(None);
     }
 }
 

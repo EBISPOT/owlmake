@@ -1,0 +1,4 @@
+checked fr with 
+checked zh.old with 
+checked fr with -n 1
+checked zh.old with -n 1

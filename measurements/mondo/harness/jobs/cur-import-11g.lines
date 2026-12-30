@@ -1,0 +1,2 @@
+$ bash -e /home/user/mondo/tools/prep/import.sh
+make refresh-merged

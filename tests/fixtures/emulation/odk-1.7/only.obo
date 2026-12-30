@@ -1,0 +1,18 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+relationship: R:1 X:2 ! two
+
+[Term]
+id: X:2
+name: two
+relationship: R:1 X:1 ! one
+relationship: R:1 X:3 ! three
+
+[Term]
+id: X:3
+name: three
+

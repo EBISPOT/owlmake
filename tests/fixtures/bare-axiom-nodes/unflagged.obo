@@ -1,0 +1,28 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:0000001
+name: flagged beside another source
+is_a: X:0000009 {source="https://orcid.org/0000-0002-1825-0097"} ! top
+
+[Term]
+id: X:0000002
+name: flagged alone
+is_a: X:0000009 ! top
+
+[Term]
+id: X:0000003
+name: flagged with another source on the same statement
+is_a: X:0000009 {source="A:1"} ! top
+
+[Term]
+id: X:0000004
+name: flagged, beside two others
+is_a: X:0000009 {source="A:1"} ! top
+is_a: X:0000009 {source="Z:1"} ! top
+
+[Term]
+id: X:0000009
+name: top
+

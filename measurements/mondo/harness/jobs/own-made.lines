@@ -1,0 +1,17 @@
+make dirs
+! make imports/indirect.owl imports/tag-indirect.owl
+! make all_equivalencies
+! make disjoint_sibs.owl
+! make matches
+! make components/mondo-tags.owl
+! make imports/external_definitions.owl
+! make modules/disease_by_location.owl
+! make reports/query-xrefs-mondo-edit.obo.tsv
+! make risky_obsoletion_check
+! make report-reason-query-obsoletion-candidates
+! make reports/mondo_unsats.md
+! make reports/mondo_branch_edit_diff.md
+! make reports/pql-foo.tsv
+! make prefixes
+! make td
+! make clean

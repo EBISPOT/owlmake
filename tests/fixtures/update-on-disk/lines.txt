@@ -1,0 +1,4 @@
+alone.ofn query -i a.ofn --temporary-file true --update up.ru -o alone.ofn
+chained.ofn relax -i a.ofn query --temporary-file true --update up.ru convert -f ofn -o chained.ofn
+merged.ofn remove -i a.ofn --term http://example.org/a#Gone merge -i b.ofn --collapse-import-closure false query --temporary-file true --update up.ru --update seen.ru convert -f ofn -o merged.ofn
+in-memory.ofn relax -i a.ofn query --temporary-file false --update up.ru convert -f ofn -o in-memory.ofn

@@ -1,3 +1,4 @@
+ODK_VERSION_MAKEFILE = v1.7.0
 CLEAN ?= simple
 
 ALL = by-name.obo in-capitals.obo staged.obo staged-as-text.txt staged-as-owl.owl first-of-a-chain.obo again.obo \

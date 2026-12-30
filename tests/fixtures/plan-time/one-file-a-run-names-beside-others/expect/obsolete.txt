@@ -1,0 +1,5 @@
+without:
+ID
+ID
+http://example.org/B1
+of data/b.tsv

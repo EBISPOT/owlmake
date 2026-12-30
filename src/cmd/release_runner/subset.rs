@@ -11,11 +11,14 @@ use horned_owl::model::{
 
 use super::render::Names;
 use super::{axiom_classes, drop_dangling, is_axiom, Release, OIO, OWL_NOTHING, OWL_THING};
+use crate::cmd::owltools_subset::{related, Gaps};
+use crate::emulation::Behaviour;
 use crate::io::entities::Kind;
 use crate::model::{Model, Str};
 
-/// How a class is related to another: a subclass of it, or of something that an
-/// existential or a universal restriction on a property relates to it.
+/// How a class is related to another by the [`Paths`] between them: a subclass of it,
+/// or of something that an existential or a universal restriction on a property
+/// relates to it.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Relation {
     SubClass,
@@ -24,8 +27,8 @@ enum Relation {
 }
 
 /// The paths of subclass axioms between classes, over the ontology and all it
-/// imports. A path has one relation where the relations of its steps combine:
-/// a subclass step leaves the other as it is, two steps over one transitive
+/// imports, as [`Behaviour::SubsetsStateOtherRelations`] has them. A path has one
+/// relation where the relations of its steps combine: a subclass step leaves the other as it is, two steps over one transitive
 /// property are one, and two steps over the parts of a property chain are one
 /// over the property it implies. Any other path has none, and is not followed.
 struct Paths<'a> {
@@ -163,9 +166,9 @@ impl Release<'_> {
     }
 
     /// The ontology `iri` of the subset `classes`: what the ontology states
-    /// about each, and everything it states that is about no class; then, for
-    /// two classes of the subset a path relates, that relation, unless a third
-    /// of them lies between.
+    /// about each, and everything it states that is about no class; then what relates
+    /// two of the classes across those left out, as `owltools --extract-ontology-subset`
+    /// states it.
     pub(super) fn subset(&self, classes: &BTreeSet<String>, iri: &str) -> Result<Model> {
         let left_out: HashSet<String> = crate::io::entities::signature(&self.root)
             .into_iter()
@@ -188,7 +191,29 @@ impl Release<'_> {
                 subset.ont.insert(ac.clone());
             }
         }
+        let relations = if Behaviour::SubsetsStateOtherRelations.is_reproduced() {
+            self.related_by_paths(classes)
+        } else {
+            related(&self.all().collect::<Vec<_>>(), &mut classes.iter().cloned().collect(), Gaps::Spanned)
+        };
+        for relation in relations {
+            subset.ont.insert(AnnotatedComponent::from(relation));
+        }
+        drop_dangling(&mut subset);
+        drop_dangling(&mut subset);
+        subset.ont.insert(AnnotatedComponent::from(Component::OntologyID(horned_owl::model::OntologyID {
+            iri: Some(subset.build.iri(iri)),
+            viri: None,
+        })));
+        Ok(subset)
+    }
+
+    /// The relation of each two of `classes` that a path relates, unless a third of them
+    /// lies between ([`Behaviour::SubsetsStateOtherRelations`]).
+    fn related_by_paths(&self, classes: &BTreeSet<String>) -> Vec<Component<Str>> {
+        let build = &self.root.build;
         let mut paths = Paths::of(&self.root, &self.imports);
+        let mut relations = Vec::new();
         for class in classes {
             let reached: Vec<(Relation, String)> =
                 paths.from(class).into_iter().filter(|(_, to)| classes.contains(to)).collect();
@@ -202,24 +227,18 @@ impl Release<'_> {
                 if through_another {
                     continue;
                 }
-                let target = CE::Class(subset.build.class(to.as_str()));
+                let target = CE::Class(build.class(to.as_str()));
                 let sup = match relation {
                     Relation::SubClass => target,
                     Relation::Some(p) | Relation::Only(p) => CE::ObjectSomeValuesFrom {
-                        ope: OPE::ObjectProperty(subset.build.object_property(p.as_str())),
+                        ope: OPE::ObjectProperty(build.object_property(p.as_str())),
                         bce: Box::new(target),
                     },
                 };
-                let sub = CE::Class(subset.build.class(class.as_str()));
-                subset.ont.insert(AnnotatedComponent::from(Component::SubClassOf(SubClassOf { sub, sup })));
+                let sub = CE::Class(build.class(class.as_str()));
+                relations.push(Component::SubClassOf(SubClassOf { sub, sup }));
             }
         }
-        drop_dangling(&mut subset);
-        drop_dangling(&mut subset);
-        subset.ont.insert(AnnotatedComponent::from(Component::OntologyID(horned_owl::model::OntologyID {
-            iri: Some(subset.build.iri(iri)),
-            viri: None,
-        })));
-        Ok(subset)
+        relations
     }
 }
