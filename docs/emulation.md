@@ -81,7 +81,7 @@ The list has 90 entries, 63 faults and 27 conventions.
 
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
 
-- The tool: Writes `http://a.org/x#foo` and `http://b.org/y#foo` both as `foo`, one term with the parents of both, and `foo` reads as a name of the ontology's own. A class, a relation, a subset and a value are all named so.
+- The tool: Writes `http://a.org/x#foo` and `http://b.org/y#foo` both as `foo`, one term with the parents of both, and `foo` reads as a name of the ontology's own. A class, a relation, a subset, a value and the ontology itself are named so.
 - owlmake: Writes a name the reader takes for the address, and the address in full where there is none.
 
 ### A relation known by its shorthand alone, in an OBO file

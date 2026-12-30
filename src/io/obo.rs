@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 
 use anyhow::{Context, Result};
 use horned_owl::model::{
@@ -3505,19 +3505,13 @@ impl Ctx {
         }
     }
 
-    /// The OBO id for an IRI: a declared idspace prefix first, then OBO 1.4 table
-    /// 5.9.2 (§"Translation of OWL IRIs to OBO IDs"). This is *not* the inverse of
-    /// [`expand_id`] — it deliberately drops namespaces it cannot reconstruct
-    /// (`obo/cl#cellxgene_subset` → `cellxgene_subset`), because that is what the
-    /// committed CL `cl.obo` contains.
+    /// The OBO id for an IRI: the one [`Ctx::short_id`] gives it where the reader takes that
+    /// for the IRI ([`Ctx::address`]), and the IRI itself where it does not.
     ///
     /// It is the id of a class, and of whatever an annotation's IRI value names:
     /// `seeAlso UBPROP:0000113` and `replaced_by: RO:0002131`, though the first is a
     /// property with the shorthand `dental_formula` and the second one with `overlaps`.
     /// An object or annotation property has the id [`Ctx::property_id`] gives it.
-    ///
-    /// The name is one the reader takes for the IRI ([`Ctx::address`]), and the IRI itself
-    /// where that one is not.
     fn id(&self, iri: &str) -> String {
         if !Behaviour::OboSeeAlsoIsAnotherProperty.is_reproduced() {
             if let Some(id) = vocabulary_id(iri) {
@@ -3567,7 +3561,9 @@ impl Ctx {
     fn is_a_metadata_tag(&self, iri: &str) -> bool {
         self.metadata_tags.contains(iri) && !Behaviour::OboReadingLosesMetadataParents.is_reproduced()
     }
-    /// The id by the document's prefixes and the table alone.
+    /// A declared idspace prefix first, then OBO 1.4 table 5.9.2 (§"Translation of OWL IRIs
+    /// to OBO IDs"). This is *not* the inverse of [`expand_id`]: it drops namespaces it cannot
+    /// reconstruct (`obo/cl#cellxgene_subset` → `cellxgene_subset`), so two IRIs may have one.
     fn short_id(&self, iri: &str) -> String {
         for (prefix, ns) in &self.idspaces {
             if let Some(local) = iri.strip_prefix(ns.as_str()) {
@@ -5011,7 +5007,8 @@ fn lost_by(ac: &Axiom, framed: &dyn Fn(&str) -> bool) -> Behaviour {
 
 /// The tags whose value is an id, and so one word.
 const ID_TAGS: &[&str] = &[
-    "replaced_by", "consider", "alt_id", "subset", "namespace", "creation_date", "disjoint_over", "is_a", "union_of", "equivalent_to", "disjoint_from", "domain", "range", "inverse_of", "transitive_over",
+    "replaced_by", "consider", "alt_id", "subset", "namespace", "creation_date", "disjoint_over", "is_a", "union_of",
+    "equivalent_to", "disjoint_from", "domain", "range", "inverse_of", "transitive_over",
 ];
 
 /// The annotations that no line can say: one of an address that no name of the document is
@@ -5165,9 +5162,10 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     let stated = in_header.len();
     while !LOSSES.iter().all(|fault| fault.is_reproduced()) {
         in_header.truncate(stated);
-        let mut text: Vec<u8> = Vec::new();
-        document.write(&mut text)?;
-        let (lines, _) = read(&text[..], true).context("what the document's lines say cannot be read back")?;
+        let mut header: Vec<u8> = Vec::new();
+        document.write_header(&mut header)?;
+        let (lines, _) =
+            read((&header[..]).chain(&document.body[..]), true).context("what the document's lines say cannot be read back")?;
         let left = said::left_by(model, lines, &in_header, &|name| ctx.address(name).or_else(|| document.address(name)));
         let framed = |iri: &str| document.framed.contains(iri);
         let is_lost = |ac: &&Axiom| !lost_by(ac, &framed).is_reproduced();
@@ -5232,7 +5230,9 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             document.header.push(HeaderClause::new("owl-axioms", &block, None, escape_name(&block)));
         }
     }
-    document.write(writer)
+    document.write_header(writer)?;
+    writer.write_all(&document.body)?;
+    Ok(())
 }
 
 /// An OBO document, but for what its `owl-axioms:` line is to say.
@@ -5253,7 +5253,7 @@ impl Rendered {
         self.shorthands.get(name).cloned()
     }
 
-    fn write<W: Write>(&self, writer: &mut W) -> Result<()> {
+    fn write_header<W: Write>(&self, writer: &mut W) -> Result<()> {
         let header = &self.header;
         // `format-version` is always 1.2, the version of the document this writer
         // produces, whatever `oboInOwl:hasOBOFormatVersion` the model carries: a 1.4
@@ -5277,7 +5277,6 @@ impl Rendered {
             }
         }
         writeln!(writer)?;
-        writer.write_all(&self.body)?;
         Ok(())
     }
 }
