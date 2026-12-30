@@ -239,3 +239,28 @@ fn a_refused_obo_file_is_not_there() {
         assert_eq!(std::fs::metadata(dir.join("refused.obo")).ok().map(|file| file.len()), left, "{emulated}");
     }
 }
+
+/// Functional syntax has no way to state a language whose tag is none, so the text stands in
+/// the OBO file without it, and the run says so.
+#[test]
+fn a_language_that_is_none_is_left_off_its_text() {
+    let dir = scratch::dir().join("emulation-no-language");
+    std::fs::create_dir_all(&dir).unwrap();
+    let of = |language: &str| format!("<rdfs:comment xml:lang=\"{language}\">in {language}</rdfs:comment>");
+    let document = format!(
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\" \
+         xmlns:rdfs=\"http://www.w3.org/2000/01/rdf-schema#\">\n<owl:Ontology rdf:about=\"http://purl.obolibrary.org/obo/x.owl\"/>\n\
+         <owl:Class rdf:about=\"http://purl.obolibrary.org/obo/X_1\">{}{}</owl:Class>\n</rdf:RDF>\n",
+        of("25 C"),
+        of("en")
+    );
+    std::fs::write(dir.join("x.owl"), document).unwrap();
+    let ran = om("convert -i x.owl --check false -o x.obo && {om} convert -i x.obo -o y.ofn".replace("{om}", env!("CARGO_BIN_EXE_om")).as_str(), &dir);
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "{said}");
+    assert!(said.contains("1 statements have a text in a language whose name is none"), "{said}");
+    let read = std::fs::read_to_string(dir.join("y.ofn")).unwrap();
+    for text in ["\"in 25 C\")", "\"in en\"@en)"] {
+        assert!(read.contains(text), "{text}:\n{read}");
+    }
+}
