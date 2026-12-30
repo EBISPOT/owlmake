@@ -271,6 +271,8 @@ pub enum Op {
         /// `--force true`: a row the tables cannot be read into is reported and
         /// skipped. Without it such a row fails the step.
         force: bool,
+        /// `--errors FILE`: the table each such row is written to, where there is one.
+        errors: Option<String>,
     },
     /// `rename` — give entities new IRIs, from a mappings table, `--mapping`
     /// pairs and a prefix-mappings table.
@@ -460,12 +462,12 @@ impl Op {
     /// The files an op may write that are not the ontology it hands on. A `query`
     /// writes its results: to the files the plan names, and for each of its
     /// `queries` to the file its `format` or each form of query makes. A `reason` writes the module
-    /// of the unsatisfiable classes. What asks this asks whether the step may be what
-    /// makes a file.
+    /// of the unsatisfiable classes, and a `template` the table of the rows it cannot read. What
+    /// asks this asks whether the step may be what makes a file.
     pub fn side_outputs(&self) -> Vec<String> {
         let Op::Query { selects, constructs, queries, output_dir, format, .. } = self else {
             return match self {
-                Op::Reason { dump_unsatisfiable, .. } => dump_unsatisfiable.iter().cloned().collect(),
+                Op::Reason { dump_unsatisfiable: file, .. } | Op::Template { errors: file, .. } => file.iter().cloned().collect(),
                 _ => Vec::new(),
             };
         };
@@ -678,6 +680,13 @@ pub struct Capture {
     /// in every run where there is none here. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<Vec<crate::plan::Given>>,
+    /// The variables that are otherwise in the environment of the command than in that of a
+    /// recipe ([`crate::plan::Plan::exported`]), each with its value there, `null` where only
+    /// the run gives it one. A command that a line of the configuration has run as the build
+    /// starts has nothing of what the lines below it export, and one that makes the value of
+    /// an exported variable has the run's value of that one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub environment: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
 }
 
 /// What a build says as it starts (`$(info …)`). The text may refer to what the captures
@@ -785,7 +794,8 @@ pub enum CaptureWord {
     /// names.
     Each {
         /// A path from the build directory whose last part may hold `*`, `?`
-        /// and `[…]`, or a parameter (`{param:TSV}`) whose value is the names.
+        /// and `[…]`, a parameter (`{param:TSV}`) whose value is the names, or a file
+        /// (`{words:names.txt}`) whose words are.
         each: String,
         /// Texts a name must not hold; a `.` stands for any one character.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -806,6 +816,10 @@ pub enum CaptureWord {
     /// is about to run: every one where the target is not there or is made whatever its
     /// age, and one that is phony or is not there either.
     Newer { newer: Vec<CaptureWord> },
+    /// The text of a file, which is all the capture gives: as it is, but for the newline it
+    /// ends with, and nothing where the file is not there. Text of several lines is no part
+    /// of one line of a recipe, and fails its target there.
+    Text { text_of: String },
     /// One of two texts, which is all the capture gives.
     Choice(Choice),
 }
@@ -839,6 +853,14 @@ impl CaptureWord {
                     out.extend(CaptureWord::listed(among, dir, newer)?.into_iter().filter(|name| newer(name)));
                 }
                 CaptureWord::Plain(text) => out.push(text.clone()),
+                CaptureWord::Text { text_of } => match std::fs::read(dir.join(text_of)) {
+                    Ok(bytes) => {
+                        let text = String::from_utf8_lossy(&bytes);
+                        out.push(text.strip_suffix('\n').unwrap_or(&text).to_string());
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(anyhow::Error::new(e).context(format!("reading `{text_of}`"))),
+                },
                 CaptureWord::Choice(_) => anyhow::bail!("`{}` is one word among several: it is all a capture gives", word.shown()),
                 CaptureWord::Each { each, excluding, except, required, r#as } => {
                     let each = super::listing::Each {
@@ -860,6 +882,7 @@ impl CaptureWord {
     fn shown(&self) -> String {
         match self {
             CaptureWord::Plain(text) => text.clone(),
+            CaptureWord::Text { text_of } => format!("<the text of {text_of}>"),
             CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
             CaptureWord::Newer { newer } => {
                 let among: Vec<String> = newer.iter().map(CaptureWord::shown).collect();
@@ -873,6 +896,26 @@ impl CaptureWord {
 }
 
 impl Capture {
+    /// The capture that gives `words`.
+    pub fn of_words(words: Vec<CaptureWord>) -> Capture {
+        Capture {
+            command: String::new(),
+            words,
+            on_demand: false,
+            requires: Vec::new(),
+            as_assignment: None,
+            expanded: false,
+            strip: false,
+            word: false,
+            single_quoted: false,
+            prints_nothing: false,
+            message: None,
+            under: Default::default(),
+            given: Vec::new(),
+            environment: Default::default(),
+        }
+    }
+
     /// What the capture gives where it states its words, read off `dir`: `newer` says of
     /// a file whether it is newer than the target whose recipe is about to run.
     pub fn listed(&self, dir: &std::path::Path, newer: &dyn Fn(&str) -> bool) -> anyhow::Result<String> {
@@ -922,6 +965,7 @@ impl Capture {
             message: Some(message),
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         }
     }
 
@@ -934,10 +978,11 @@ impl Capture {
     }
 
     /// The texts of the capture that may refer to what a run gives and to the captures
-    /// before it: its command, and those of its choice.
-    pub fn texts(&self) -> impl Iterator<Item = &String> {
+    /// before it: its command, those of its choice, and the values in its environment.
+    pub fn texts(&self) -> Box<dyn Iterator<Item = &String> + '_> {
         let chosen = self.choice().into_iter().flat_map(|choice| [&choice.r#if, &choice.then, &choice.r#else]);
-        std::iter::once(&self.command).chain(chosen).chain(self.message.iter().map(Message::text))
+        let environment = self.environment.values().flatten().flat_map(crate::plan::Exported::texts);
+        Box::new(std::iter::once(&self.command).chain(chosen).chain(self.message.iter().map(Message::text)).chain(environment))
     }
 
     /// The capture with each of its [`Capture::texts`] as `write` gives it.
@@ -949,7 +994,10 @@ impl Capture {
             None => self.words.clone(),
         };
         let message = self.message.as_ref().map(|message| Ok::<_, anyhow::Error>(message.saying(write(message.text())?)));
-        Ok(Capture { command: write(&self.command)?, words, message: message.transpose()?, ..self.clone() })
+        let value = |value: &Option<crate::plan::Exported>| value.as_ref().map(|value| value.rewritten(write)).transpose();
+        let environment = self.environment.iter().map(|(name, there)| Ok((name.clone(), value(there)?)));
+        let environment = environment.collect::<anyhow::Result<_>>()?;
+        Ok(Capture { command: write(&self.command)?, words, message: message.transpose()?, environment, ..self.clone() })
     }
 
     /// The capture as a message names it.
@@ -1306,6 +1354,33 @@ impl Step {
         }
     }
 
+    /// Whether `steps` say something and do nothing (`echo "Not refreshing $@"`).
+    pub(crate) fn say_alone(steps: &[Step]) -> bool {
+        use crate::build::recipe::FileOp;
+        !steps.is_empty() && steps.iter().all(|step| matches!(step, Step::File(FileOp::Print { dst: None, .. }) | Step::NextLine))
+    }
+
+    /// Whether the step runs an ontology command, by itself or in a line a shell runs, or
+    /// holds one that does. A line may run one where it names a command only as it runs
+    /// (`$R merge -i a.owl`).
+    pub(crate) fn runs_an_ontology_command(&self) -> bool {
+        let any = |steps: &[Step]| steps.iter().any(Step::runs_an_ontology_command);
+        let in_line = |line: &str| {
+            let words = line.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')));
+            words.into_iter().any(|word| matches!(word, "robot" | "robot.jar" | "owltools"))
+                || crate::build::recipe::names_a_command_as_it_runs(line)
+        };
+        match self {
+            Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+            Step::OwlmakeCli { name, .. } => name != "make",
+            Step::MayFail(steps) => any(steps),
+            Step::OrElse { steps, command, .. } => any(steps) || in_line(command),
+            Step::Branch { then_steps, else_steps, .. } => any(then_steps) || any(else_steps),
+            Step::Shell { command, .. } => in_line(command),
+            _ => false,
+        }
+    }
+
     /// Human-readable gaps contributed by this step (empty when fully covered).
     pub fn gaps(&self) -> Vec<String> {
         match self {
@@ -1607,14 +1682,15 @@ fn op_label(op: &Op) -> String {
             }
             format!("prefixes[{}]", bits.join(", "))
         }
-        Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => format!(
-            "template[×{}{}{}{}{}{}]",
+        Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors } => format!(
+            "template[×{}{}{}{}{}{}{}]",
             templates.len(),
             if external_template.is_some() { ", external strings" } else { "" },
             if *merge { ", merge" } else { "" },
             if *collapse_import_closure { ", collapse imports" } else { "" },
             if *ancestors { ", ancestors" } else { "" },
-            if *force { ", force" } else { "" }
+            if *force { ", force" } else { "" },
+            if errors.is_some() { ", errors" } else { "" }
         ),
         Op::Rename { mappings, prefix_mappings, .. } => {
             let m = if mappings.is_some() { "mappings" } else if prefix_mappings.is_some() { "prefix-mappings" } else { "" };

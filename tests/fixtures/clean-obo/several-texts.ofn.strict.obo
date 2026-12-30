@@ -1,0 +1,16 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: a
+def: "A line." []
+
+[Term]
+id: X:2
+comment: m
+
+[Term]
+id: X:3
+def: "y" []
+

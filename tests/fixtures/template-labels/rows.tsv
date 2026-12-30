@@ -1,0 +1,14 @@
+ID	label	parent	part
+ID	LABEL	SC %	SC %
+obo:ZZ_0000001	row 1	kind 1	'relates 1' some 'kind 1'
+obo:ZZ_0000002	row 2	kind 2	'relates 2' some 'kind 2'
+obo:ZZ_0000003	row 3	kind 3	'relates 3' some 'kind 3'
+obo:ZZ_0000004	row 4	kind 4	'relates 4' some 'kind 4'
+obo:ZZ_0000005	row 5	kind 5	'relates 5' some 'kind 5'
+obo:ZZ_0000006	row 6	kind 6	'relates 6' some 'kind 6'
+obo:ZZ_0000007	row 7	kind 7	'relates 7' some 'kind 7'
+obo:ZZ_0000008	row 8	kind 8	'relates 8' some 'kind 8'
+obo:ZZ_0000009	row 9	kind 9	'relates 9' some 'kind 9'
+obo:ZZ_0000010	row 10	kind 10	'relates 10' some 'kind 10'
+obo:ZZ_0000011	row 11	kind 11	'relates 11' some 'kind 11'
+obo:ZZ_0000012	row 12	kind 12	'relates 12' some 'kind 12'

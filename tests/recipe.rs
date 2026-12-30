@@ -2018,6 +2018,63 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fetch says what it comes from where its line does (`curl -A`, `wget -U`), a header of the
+/// line that says so taking its place, and sends the user a line names with no password
+/// (`curl -u me`) with an empty one where nobody is there to be asked for it.
+#[test]
+#[cfg(unix)]
+fn a_fetch_says_what_it_comes_from_and_names_a_user_without_a_password() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::process::CommandExt as _;
+    let dir = workdir("fetch-agent-and-user");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let mut said = Vec::new();
+            for line in BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok) {
+                if line.is_empty() {
+                    break;
+                }
+                let of_interest = ["user-agent:", "authorization:"].iter().any(|name| line.to_ascii_lowercase().starts_with(name));
+                said.extend(of_interest.then(|| line.split_once(':').unwrap().1.trim().to_string()));
+            }
+            let said = said.join(" | ");
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}", said.len());
+        }
+    });
+    let lines = [
+        ("agent", "curl -s -A 'Mozilla 5' ADDRESS -o $@", "Mozilla 5"),
+        ("long", "curl -s --user-agent $(AGENT) ADDRESS -o $@", "of-the-run"),
+        ("wget", "wget -q -U wanted ADDRESS -O $@", "wanted"),
+        ("header", "curl -s -A not-this -H 'User-Agent: this' ADDRESS -o $@", "this"),
+        // `me:` in base 64.
+        ("user", "curl -s -A x -u me ADDRESS -o $@", "x | Basic bWU6"),
+        ("both", "curl -s -A x -u me:pw ADDRESS -o $@", "x | Basic bWU6cHc="),
+    ];
+    let rules: String = lines.iter().map(|(name, line, _)| format!("{name}:\n\t{}\n", line.replace("ADDRESS", &address))).collect();
+    std::fs::write(dir.join("Makefile"), format!("AGENT ?= default\n{rules}")).unwrap();
+    let mut om = std::process::Command::new(BIN);
+    om.args(["make", "AGENT=of-the-run"]).args(lines.iter().map(|(name, ..)| name)).current_dir(&dir);
+    om.env("no_proxy", "127.0.0.1").env("NO_PROXY", "127.0.0.1").stdin(std::process::Stdio::null());
+    // The password is asked for at the terminal of the session, and this one has none.
+    unsafe {
+        om.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let run = om.output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for (name, line, said) in lines {
+        // The two headers in either order.
+        let mut sent: Vec<String> = std::fs::read_to_string(dir.join(name)).unwrap().split(" | ").map(str::to_string).collect();
+        sent.sort_by_key(|header| header.starts_with("Basic"));
+        assert_eq!(sent.join(" | "), said, "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The `diff` of a recipe reads what the ontology it is handed imports where the build's
 /// catalog says, and asks no server for it: the import stands at an address that hangs up
 /// on whoever asks, and nobody does.
@@ -2909,6 +2966,31 @@ fn a_mirror_made_from_files_is_a_file_like_any_other() {
     }
 }
 
+/// A mirror that is not made leaves no folder that a build of its own rules would not: where
+/// what it is made from is not there, where its recipe fails, and where a switch turned off
+/// takes its rule. A rule that makes the folder makes it. The folders are GNU Make 4.3's.
+#[test]
+fn a_mirror_that_is_not_made_leaves_no_folder() {
+    let module = "MIR = true\nIMPORTS = z\nimports/%_import.owl: mirror/%.owl\n\tcat $< > $@\n";
+    let there = [("x.txt", "x"), ("imports/z_terms.txt", "z")];
+    for (name, rules, args, is_left) in [
+        ("folder-no-input", "mirror/z.owl: gone.txt\n\tcat $< > $@\n", &["mirror/z.owl"][..], false),
+        ("folder-recipe-fails", "mirror/z.owl: x.txt\n\tfalse\n", &["imports/z_import.owl"], false),
+        ("folder-of-a-rule", "mirror/z.owl: x.txt | mirror\n\tfalse\nmirror:\n\tmkdir -p $@\n", &["mirror/z.owl"], true),
+        ("folder-no-rule", "ifeq ($(MIR),true)\nmirror/z.owl: x.txt\n\tcat $< > $@\nendif\n", &["MIR=false", "mirror/z.owl"], false),
+    ] {
+        let dir = workdir(name);
+        for (file, text) in there {
+            std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        std::fs::write(dir.join("Makefile"), format!("{module}{rules}")).unwrap();
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        assert!(!out.status.success(), "{name}: the build makes no mirror and says that it did");
+        assert_eq!(dir.join("mirror").exists(), is_left, "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
 /// The test of a recipe's `if` is its shell's to run where an ontology command follows,
 /// so a run gives its variable another value: in a rule of any name, and in the one that
 /// fetches a mirror and that another target needs.
@@ -3310,6 +3392,52 @@ fn a_target_that_needs_one_that_failed_is_not_remade() {
             assert!(err.contains(why), "{case}: the build does not say why `product.obo` is not made:\n{err}");
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+}
+
+/// A command that opens the edit file reads the modules that file imports, which no rule
+/// says. A file made by one after a module is made in the sequence of the run is made of that
+/// module, and not of the one there was, with two jobs as with one. So is one made by a line
+/// that names the command only as it runs.
+#[test]
+fn a_file_made_from_the_edit_file_has_the_modules_of_the_run() {
+    let makefile = |robot: &str| {
+        format!(
+            "ONT = x\nSRC = x-edit.ofn\nIMPORTS = a\nASSETS = first.owl merged.ofn\nexport R = ../bin/robot\n\n\
+             first.owl: imports/a_import.owl\n\tcp imports/a_import.owl first.owl\n\n\
+             merged.ofn: x-edit.ofn\n\t{robot} merge -i x-edit.ofn -o merged.ofn\n\n\
+             imports/a_import.owl: mirror/a.owl\n\tsleep 1\n\tcat mirror/a.owl > imports/a_import.owl\n"
+        )
+    };
+    let module = |class: &str| {
+        format!("Ontology(<http://example.org/imports/a_import.owl>\nDeclaration(Class(<http://example.org/{class}>))\n)\n")
+    };
+    for (jobs, robot) in [("-j1", "robot"), ("-j2", "robot"), ("-j1", "$$R"), ("-j2", "$$R")] {
+        let dir = workdir(&format!("modules-of-the-run{jobs}-{}", robot.trim_start_matches('$')));
+        std::fs::create_dir(dir.join("imports")).unwrap();
+        std::fs::create_dir(dir.join("mirror")).unwrap();
+        for (file, text) in [
+            ("Makefile", makefile(robot)),
+            ("x-edit.ofn", "Ontology(<http://example.org/x.owl>\nImport(<http://example.org/imports/a_import.owl>)\n)\n".to_string()),
+            (
+                "catalog-v001.xml",
+                "<?xml version=\"1.0\"?>\n<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+                 <uri name=\"http://example.org/imports/a_import.owl\" uri=\"imports/a_import.owl\"/>\n</catalog>\n"
+                    .to_string(),
+            ),
+            ("imports/a_import.owl", module("Old")),
+        ] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let old = std::fs::File::options().write(true).open(dir.join("imports/a_import.owl")).unwrap();
+        old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+        std::fs::write(dir.join("mirror/a.owl"), module("New")).unwrap();
+        let (ok, said) = make_within(&dir, &[jobs, "first.owl", "merged.ofn"], 60).expect("building");
+        assert!(ok, "{robot} {jobs}:\n{said}");
+        let merged = std::fs::read_to_string(dir.join("merged.ofn")).unwrap();
+        let is_of_the_run = merged.contains("example.org/New") && !merged.contains("example.org/Old");
+        assert!(is_of_the_run, "{robot} {jobs}:\n{merged}\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -5967,6 +6095,50 @@ moved-later.ofn: in.ttl
     }
 }
 
+/// A `query --create-tdb true` hands no ontology on, so the command after it on the line
+/// opens one of its own, as the first of a line does, and is refused where it names none.
+/// One that is handed an ontology, or that makes no folder, is followed as any other is.
+/// Each target is made, or fails, as it is and does with make and ROBOT 1.9.11.
+#[test]
+fn a_command_after_a_query_that_makes_a_folder_opens_its_own_input() {
+    let makefile = "\
+other.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db convert -i other.ttl -o $@
+named.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db2 query -i $< --create-tdb true --tdb-directory db3 \\
+\t\tmerge -i other.ttl -i $< annotate --ontology-iri http://x.org/named -o $@
+none.owl: in.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db4 convert -o $@
+off.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb false --query q.rq q.tsv convert -i other.ttl -o $@
+";
+    let ontology = |name: &str| {
+        format!(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://x.org/{name}> a owl:Ontology .\n\
+             <http://x.org/{name}/A> a owl:Class .\n"
+        )
+    };
+    for alone in [false, true] {
+        let dir = workdir(&format!("query-folder-then-{alone}"));
+        std::fs::write(dir.join("in.ttl"), ontology("in")).unwrap();
+        std::fs::write(dir.join("other.ttl"), ontology("other")).unwrap();
+        std::fs::write(dir.join("q.rq"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }").unwrap();
+        let (built, said) = make_from(&dir, makefile, alone, &["other.owl", "named.owl"]);
+        assert!(built, "{said}");
+        let made = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        let has = |file: &str, name: &str| made(file).contains(&format!("rdf:about=\"http://x.org/{name}\""));
+        assert!(has("other.owl", "other/A") && !has("other.owl", "in/A"), "{}", made("other.owl"));
+        assert!(has("named.owl", "other/A") && has("named.owl", "in/A") && has("named.owl", "named"), "{}", made("named.owl"));
+        assert!(["db", "db2", "db3"].iter().all(|folder| dir.join(folder).is_dir()));
+        for (target, message) in [("none.owl", "MISSING INPUT ERROR"), ("off.owl", "CHAINED INPUT ERROR")] {
+            let (built, said) = make_from(&dir, makefile, alone, &[target]);
+            assert!(!built && said.contains(message), "{target}: {said}");
+            assert!(!dir.join(target).exists(), "{target} was made");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A planned `query --use-graphs` reads its input's imports as every step of a
 /// build does: through the catalog the plan names, else the IRI itself. A
 /// document in the repository that merely shares an import's name is a path
@@ -7113,6 +7285,97 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
                     assert_eq!(of_line(&wrote), of_line(&robot), "{line} (in a recipe: {in_recipe})\n{said}");
                 }
             }
+        }
+    }
+}
+
+/// Lines that name a program by what only the shell knows as it runs them, or that hand a
+/// path to a script, each with others like it that name something else.
+const NAMED_AS_IT_RUNS: &[&str] = &[
+    r"B=../../bin; for t in robot; do $$B/$$t --version; done > $@",
+    r"sh -c '$$1 --version' x ../../bin/robot > $@",
+    r"for r in ../../bin/robot; do $$r --version; done > $@",
+    r#"for r in ../../bin/robot; do "$$r" --version; sh -c "$$r --version"; sh -c "\$$1 --version" x $$r; sh -c '"$$@"' x $$r --version; done > $@"#,
+    r#"B=../../bin; t=robot; eval "$$B/$$t --version" > $@; eval '$$B/$$t --version' >> $@; eval "\$$B/\$$t --version" >> $@"#,
+    r"find ../../bin -name robot -exec {} --version \; > $@; find ../../bin -name robot -exec sh -c '$$1 --version' x {} \; >> $@",
+    r#"r=robot; "$$(dirname ../../bin/x)/$$r" --version > $@; $$(echo ../../bin/robot) --version >> $@"#,
+    r"./run.sh ../../bin/robot --version > $@; bash run.sh ../../bin/robot --version >> $@; cd ../../bin && ../src/ontology/run.sh ./robot --version >> ../src/ontology/$@",
+    r"sh ../../bin/robot --version > $@",
+    r#"python3 x.py --robot=../../bin/robot > $@; python3 x.py --robot "../../bin/robot" >> $@; python3 x.py '--robot=../../bin/robot' >> $@"#,
+    r#"r="../../bin/robot --version"; $$r > $@"#,
+    r"r=../../bin/robot; X=1 env $$r --version > $@; env X=1 $$r --version >> $@; exec $$r --version >> $@",
+    r#"f() { echo "f $$# $$1"; }; c=f; $$c "a  b" c > $@; c="echo a"; $$c "b  c" >> $@"#,
+    r#"c=cd; $$c "my dir"; pwd | sed 's|.*/||' > ../$@"#,
+    r#"e=; $$e echo "x $$?" > $@; $$e; echo "s $$?" >> $@; false; $$e; echo "s $$?" >> $@"#,
+    r#"c=echo; false; $$c "st $$?" > $@; "$$c" "a  b" >> $@"#,
+    r"x=echo; IFS=,; y=echo,a,b; $$y > $@; $$x a,b >> $@",
+    r#"c="./my prog"; "$$c" a > $@ || echo "none $$?" >> $@"#,
+    r#"set -- echo a "b  c"; "$$@" > $@; $$1 $$3 >> $@"#,
+    r"set -e; c=true; $$c; e=; $$e; echo ok > $@; c=false; $$c || echo no >> $@",
+    r"i=0; c=echo; $$c$$((i=i+1)) 2>/dev/null; echo $$i > $@",
+    r"$$(echo x >> n22; echo echo) hi > $@; cat n22 >> $@",
+    r#"c=echo; { $$c a; ( $$c b ); } | while read x; do $$c "r $$x"; done > $@"#,
+    r"c=nosuchprogram; $$c 2>/dev/null; echo $$? > $@",
+    r"case x in x) c=echo; $$c in;; esac > $@; if c=true; $$c; then echo t >> $@; fi",
+    r"cp ../../bin/robot c26; cmp c26 ../../bin/robot && echo same > $@; md5sum ../../bin/robot c26 | cut -c1-32 | uniq | wc -l >> $@",
+    r"d=../../bin/robot; $${d} --version > $@; $${n:-../../bin/robot} --version >> $@; $${d%/*}/robot --version >> $@",
+    r#"c=echo; $$c 'a $$b' "$$(pwd | sed 's|.*/||')" `echo z` > $@"#,
+    r#"c="echo *"; cd "my dir"; $$c > ../$@"#,
+    r"echo ../../bin/robot | while read r; do $$r --version; done > $@",
+    r#"C=echo sh -c 'eval "$$C hi"' > $@; C='$$D a' D=echo sh -c 'eval "$$C"' >> $@"#,
+    r#"sh -c "sh -c \"\\\$$1 --version\" x ../../bin/robot" > $@"#,
+    r#"n=r; r=../../bin/robot; eval "\$$$$n --version" > $@"#,
+    r"c=../../bin; $$c 2>/dev/null; echo $$? > $@; mkdir -p d34/robot; r=robot; r=d34/$$r; $$r 2>/dev/null; echo $$? >> $@",
+    r"c=export; $$c V=7; echo $$V > $@; r=../../bin/robot; timeout 50 $$r --version >> $@",
+    r"r=../../bin/robot; if $$r --version > $@; then echo ok >> $@; fi; ! $$r nosuchcommand 2>/dev/null; echo $$? >> $@",
+    r"r=../../bin/robot; $$r --version | $$(echo cat) > $@ && $$r --version >> $@",
+];
+
+/// A program called `robot` that a line comes to name by a path only once the shell has put
+/// its variables in, or whose path a script is given, is owlmake's, whichever file is at
+/// that path. Everything else of such a line is what the shell makes of it: a function, a
+/// command of its own, the words of a value, the status of the command before.
+///
+/// GNU Make builds the lines with a `bin/robot` that is owlmake's, and owlmake builds them
+/// from the plan alone with one that is not.
+#[test]
+fn a_program_a_line_names_only_as_it_runs_is_owlmakes() {
+    use std::os::unix::fs::PermissionsExt;
+    let top = workdir("named_as_it_runs");
+    let targets: Vec<String> = (0..NAMED_AS_IT_RUNS.len()).map(|n| format!("o{n}.txt")).collect();
+    for shell in ["/bin/sh", "/bin/bash"] {
+        let tree = |name: &str, robot: &str| {
+            let root = top.join(format!("{name}{}", shell.replace('/', "-")));
+            let dir = root.join("src/ontology");
+            std::fs::create_dir_all(dir.join("my dir")).unwrap();
+            std::fs::create_dir_all(root.join("bin")).unwrap();
+            std::fs::write(dir.join("my dir/one"), "").unwrap();
+            let run_it = "import subprocess, sys\n\
+                          subprocess.run([sys.argv[-1].split('=')[-1], '--version'])\n";
+            std::fs::write(dir.join("x.py"), run_it).unwrap();
+            for (file, text) in [(root.join("bin/robot"), robot), (dir.join("run.sh"), "#!/bin/sh\n\"$@\"\n")] {
+                std::fs::write(&file, text).unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            let rules = targets.iter().zip(NAMED_AS_IT_RUNS).map(|(target, line)| format!("{target}:\n\t{line}\n"));
+            let makefile = format!("SHELL = {shell}\nall: {}\n{}", targets.join(" "), rules.collect::<String>());
+            std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            dir
+        };
+        let by_make = tree("make", &format!("#!/bin/sh\nexec {BIN} robot \"$@\"\n"));
+        let made = std::process::Command::new("make").current_dir(&by_make).env_remove("MAKEFLAGS").output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        let by_om = tree("om", "#!/bin/sh\necho MACHINE\n");
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&by_om).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--regenerate", "--plan-only"]);
+        std::fs::remove_file(by_om.join("Makefile")).unwrap();
+        om(&["all"]);
+        for (target, line) in targets.iter().zip(NAMED_AS_IT_RUNS) {
+            let read = |dir: &Path| std::fs::read_to_string(dir.join(target)).unwrap();
+            assert_eq!(read(&by_om), read(&by_make), "{shell}: {line}");
         }
     }
 }

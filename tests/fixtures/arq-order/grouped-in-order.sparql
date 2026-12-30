@@ -1,0 +1,2 @@
+PREFIX : <http://ex/>
+SELECT ?g (GROUP_CONCAT(?v) AS ?c) { { SELECT ?g ?v { ?s :g ?g ; :v ?v } ORDER BY ?g ?v } } GROUP BY ?g ORDER BY ?g

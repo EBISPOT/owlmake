@@ -1,0 +1,5 @@
+exit 0
+if [ true = true ] && [ true = true ]; then cat upstream/a.ofn > tmp/mirror-a.owl && echo "got a" >> runs.txt; fi
+cp tmp/mirror-a.owl mirror/a.owl
+if [ true = true ]; then cat mirror/a.owl > imports/a_import.owl; fi
+cat imports/a_import.owl runs.txt > out.txt

@@ -1,0 +1,24 @@
+exit 0
+make BIG=false imports/y_import.owl || echo "nothing makes the mirror of y" >> runs.txt
+make BIG=false imports/z_import.owl || echo "nothing makes the mirror of z" >> runs.txt
+make BIG=false cut.txt || echo "nothing to cut from" >> runs.txt
+cat imports/y_import.owl imports/z_import.owl > out.txt
+ls *.txt mirror >> out.txt
+make all_imports cut.txt
+cat up/a.ofn > mirror/a.owl
+echo "made mirror/a.owl" >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo "made imports/a_import.owl" >> runs.txt
+mkdir -p tmp
+cat up/y.ofn > tmp/mirror-y.owl
+echo "fetched y" >> runs.txt
+if [ -f tmp/mirror-y.owl ]; then if cmp -s tmp/mirror-y.owl mirror/y.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-y.owl mirror/y.owl; fi; fi
+cat mirror/y.owl > imports/y_import.owl
+echo "made imports/y_import.owl" >> runs.txt
+cat up/z.ofn > tmp/mirror-z.owl
+echo "fetched z" >> runs.txt
+if [ -f tmp/mirror-z.owl ]; then if cmp -s tmp/mirror-z.owl mirror/z.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-z.owl mirror/z.owl; fi; fi
+cat mirror/z.owl > imports/z_import.owl
+echo "made imports/z_import.owl" >> runs.txt
+cat mirror/z.owl > cut.txt
+cat imports/y_import.owl imports/z_import.owl cut.txt runs.txt >> out.txt

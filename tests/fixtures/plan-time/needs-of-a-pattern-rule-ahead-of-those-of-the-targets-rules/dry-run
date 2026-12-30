@@ -1,0 +1,44 @@
+exit 0
+echo "b.a" >> runs.txt
+touch b.a
+echo "s1" >> runs.txt
+touch s1
+echo "s2" >> runs.txt
+touch s2
+echo "pattern b.x of b.a" >> runs.txt
+touch b.x
+echo "s3" >> runs.txt
+touch s3
+echo "own b.x of s3" >> runs.txt
+touch b.x
+echo "c.a" >> runs.txt
+touch c.a
+echo "s4" >> runs.txt
+touch s4
+echo "s5" >> runs.txt
+touch s5
+echo "pattern c.x of c.a" >> runs.txt
+touch c.x
+echo "d.a" >> runs.txt
+touch d.a
+echo "pattern d.x of d.a" >> runs.txt
+touch d.x
+touch -d '2001-01-01' b.a b.x c.a c.x d.a d.x s2 s3 s4
+make c.x d.x
+echo "c.a" >> runs.txt
+touch c.a
+echo "s1" >> runs.txt
+touch s1
+echo "s4" >> runs.txt
+touch s4
+echo "s5" >> runs.txt
+touch s5
+echo "s3" >> runs.txt
+touch s3
+echo "pattern c.x of c.a" >> runs.txt
+touch c.x
+echo "d.a" >> runs.txt
+touch d.a
+echo "pattern d.x of d.a" >> runs.txt
+touch d.x
+cat runs.txt > out.txt

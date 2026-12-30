@@ -117,7 +117,8 @@ fn run(args: &[String]) -> Result<()> {
         w.flush()?;
         return Ok(());
     }
-    let answer = prepared(&sparql)?.evaluate(&store, |answer| match answer {
+    let (query, order) = prepared(&sparql)?;
+    let answer = query.evaluate(&store, |answer| match answer {
         QueryResults::Graph(triples) => {
             graph(triples.map(|triple| triple.map_err(|e| anyhow!("constructed triple: {e}"))))
         }
@@ -129,6 +130,7 @@ fn run(args: &[String]) -> Result<()> {
                 let row = solution.map_err(|e| anyhow!("solution: {e}"))?;
                 rows.push(row.values().iter().map(|term| term.clone().map(with_usual_tag)).collect());
             }
+            let (columns, rows) = order.apply(columns, rows);
             let mut table = crate::sparql::table_of(columns, rows);
             crate::cmd::query::renumber_blank_nodes(&mut table);
             results.table(&table, &crate::sparql::query_prefixes(&sparql)).map(String::into_bytes)
@@ -139,8 +141,8 @@ fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn prepared(sparql: &str) -> Result<crate::sparql::PreparedQuery> {
-    crate::sparql::PreparedQuery::parse_with_tags(sparql, usual_tag)
+fn prepared(sparql: &str) -> Result<(crate::sparql::PreparedQuery, crate::sparql::RowOrder)> {
+    crate::sparql::PreparedQuery::parse_for_arq(sparql, usual_tag)
 }
 
 /// The store the files are read into. A blank node is named by its number among all
@@ -655,7 +657,8 @@ fn jena_construct(store: &Store, sparql: &str) -> Result<Option<Vec<u8>>> {
     }
     // The same solutions, as a SELECT.
     let select = format!("{}SELECT *{}", &sparql[..kw], &sparql[close + 1..]);
-    let solved = prepared(&select)?.evaluate(store, |results| {
+    let (query, order) = prepared(&select)?;
+    let solved = query.evaluate(store, |results| {
         let QueryResults::Solutions(solutions) = results else { return Ok(None) };
         let vars: Vec<String> =
             solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
@@ -664,7 +667,7 @@ fn jena_construct(store: &Store, sparql: &str) -> Result<Option<Vec<u8>>> {
             let sol = sol.map_err(|e| anyhow!("solution: {e}"))?;
             rows.push((0..vars.len()).map(|i| sol.get(i).cloned()).collect());
         }
-        Ok(Some((vars, rows)))
+        Ok(Some(order.apply(vars, rows)))
     })?;
     let Some((vars, rows)) = solved else { return Ok(None) };
     let Some(dcol) = vars.iter().position(|v| *v == dvar) else { return Ok(None) };

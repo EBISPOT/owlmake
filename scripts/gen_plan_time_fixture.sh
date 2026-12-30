@@ -117,9 +117,10 @@ for name in "${names[@]}"; do
   fi
 
   cp -R "$fixture/tree" "$work/before"
-  [ -d "$fixture/world" ] && cp -R "$fixture/world/." "$work/before/"
+  # What changes in the meantime is newer than the tree, in the copies as well.
+  [ -d "$fixture/world" ] && sleep 0.05 && cp -R "$fixture/world/." "$work/before/"
 
-  cp -R "$work/before" "$work/dry"
+  cp -Rp "$work/before" "$work/dry"
   status=0
   # shellcheck disable=SC2086
   said="$(cd "$work/dry" && env "${envs[@]}" make -n $targets "${args[@]}" 2>/dev/null)" || status=$?
@@ -136,7 +137,7 @@ for name in "${names[@]}"; do
     continue
   fi
 
-  cp -R "$work/before" "$work/after"
+  cp -Rp "$work/before" "$work/after"
   # shellcheck disable=SC2086
   (cd "$work/after" && env "${envs[@]}" make -s $targets "${args[@]}")
   mkdir -p "$work/expect"

@@ -71,6 +71,8 @@ serde_path_to_error = "=0.1.20"
 schemars = "=0.8.22"
 jsonschema = { version = "=0.18.3", default-features = false }
 rustc-hash = "=2.1.2"
+# The statements of an ontology's graph are told apart by a hash of 128 bits.
+siphasher = "=1.0.3"
 # Used by `ubergraph` to apply ubergraph's biolink-model namespace rewrite
 # (`<…/vocab/PREFIX:LOCAL>` → `<…/obo/PREFIX_LOCAL>`); already in the dep tree.
 regex = "=1.12.3"
@@ -325,7 +327,8 @@ spargebra = { path = "deps/spargebra" }
 # (`cmp_terms` in deps/spareval/src/eval.rs, which src/sparql/sorted.rs uses too): by value within one kind of
 # literal, as written across kinds (a plain string before a language-tagged one
 # before a typed one), sorted by a merge sort that takes a comparison which is
-# not a total order. `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
+# not a total order. `om arq` asks for the other order it has, in which the kind of a
+# literal comes first (`LiteralOrder::ByKind`). `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
 # joins the text of an IRI or of any literal. And the spelling of a literal,
 # which whatever hands a term on unchanged keeps (`build_term_evaluator` in
 # deps/spareval/src/expression.rs). And the numbers a query computes: integers and decimals of

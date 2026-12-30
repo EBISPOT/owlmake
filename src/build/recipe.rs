@@ -24,7 +24,7 @@ use anyhow::{bail, Context, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::held_fetch::{programs, quoted, runs_text, Program};
+use super::held_fetch::{programs, quoted, runs_text, Named, Program};
 use crate::io::spool::{Spool, Store as _};
 use crate::odk::robot::{self, ShellSep};
 
@@ -1389,7 +1389,8 @@ const SHELL: &str = "sh";
 /// something in the line may run names by a path ([`served_in_text`]). The shim
 /// directory is first on its `PATH`, so a script the line starts that calls a
 /// served tool by name reaches this binary too, as does a served program that
-/// `java` or `perl` is handed, and the run's assignments are in its
+/// `java` or `perl` is handed, and one that a command turns out to name by a path once the
+/// shell has put its variables in ([`told_as_it_runs`]). The run's assignments are in its
 /// environment ([`exported`]). What a fetch of the line feeds waits for the
 /// fetch, so one that fails fails its pipeline and leaves no file
 /// ([`hold`](super::held_fetch::hold)).
@@ -1431,16 +1432,7 @@ fn program_on(name: &str, path: Option<&std::ffi::OsStr>) -> Result<PathBuf> {
     if name.contains('/') {
         return Ok(PathBuf::from(name));
     }
-    let runs = |file: &PathBuf| {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        }
-        #[cfg(not(unix))]
-        file.is_file()
-    };
-    let there = path.and_then(|path| std::env::split_paths(path).map(|dir| dir.join(name)).find(runs));
+    let there = path.and_then(|path| std::env::split_paths(path).map(|dir| dir.join(name)).find(|file| is_a_program(file)));
     there.with_context(|| format!("the recipes run in `{name}` (`SHELL`), and no directory of `PATH` has a program of that name"))
 }
 
@@ -1717,11 +1709,38 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
         machines("amm"),
         script = crate::cmd::validate_id_ranges::SCRIPT,
     );
-    let of_owlmake = SERVED.iter().map(|(name, given)| {
+    // The programs a word may turn out to name only as a line runs ([`told_as_it_runs`]).
+    // Each of these is given the words of a command, and looks at the first: a path to
+    // a file one of them is called names that one. The two that print are given what `$?`
+    // is ahead of the words, and hand it on.
+    let of_a_path: Vec<String> =
+        SERVED_BY_PATH.iter().map(|(name, _)| *name).chain(["obo-grep.pl"]).map(|name| format!("*/{name}")).collect();
+    let served = |then: &str| format!("case \"$1\" in\n\x20 {}) [ -d \"$1\" ] || {then};;\nesac\n", of_a_path.join("|"));
+    let status = "s=$1; shift\n[ $# -gt 0 ] || exit 0\n";
+    let by_path = named_in(dir, BY_PATH);
+    let own = named_in(dir, "");
+    let of_owlmake = PROGRAMS.iter().map(|(name, given)| {
         let given = if given.is_empty() { String::new() } else { format!(" {given}") };
         (*name, format!("#!/bin/sh\nexec {exe}{given} \"$@\"\n"))
     });
-    let shims = [("java", java), ("perl", perl), ("amm", amm)].into_iter().chain(of_owlmake);
+    let of_a_line = [
+        // The words themselves, run.
+        (
+            BY_PATH,
+            format!("#!/bin/sh\n{}exec \"$@\"\n", served("{ n=${1##*/}; shift; exec \"${0%/*}/$n\" \"$@\"; }")),
+        ),
+        // What to put ahead of the words for that, or nothing.
+        (SERVED, format!("#!/bin/sh\n{status}{}exit \"$s\"\n", served(&format!("echo '{by_path}'")))),
+        // The words, with the program named by its shim.
+        (
+            SERVED_WORD,
+            format!(
+                "#!/bin/sh\n{status}{}echo \"$*\"\nexit \"$s\"\n",
+                served(&format!("{{ n='{own}'${{1##*/}}; shift; set -- \"$n\" \"$@\"; }}"))
+            ),
+        ),
+    ];
+    let shims = [("java", java), ("perl", perl), ("amm", amm)].into_iter().chain(of_a_line).chain(of_owlmake);
     for (name, body) in shims {
         let path = dir.join(name);
         std::fs::write(&path, body)?;
@@ -1729,6 +1748,18 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    // The ones a script is given by a path are files of their own, which nothing writes to:
+    // a script may take the path for a file to work on.
+    std::fs::create_dir(dir.join(GIVEN))?;
+    for (name, _) in SERVED_BY_PATH {
+        let path = dir.join(GIVEN).join(name);
+        std::fs::copy(dir.join(name), &path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o555))?;
         }
     }
     Ok(())
@@ -1739,7 +1770,7 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
 ///
 /// A step finds each one ahead of any the machine has ([`install_shims`]), so a plan asks
 /// the machine for none of them, and `om odk-mapping` prints them for a person to type.
-pub(crate) const SERVED: &[(&str, &str)] = &[
+pub(crate) const PROGRAMS: &[(&str, &str)] = &[
     // owlmake itself: a recipe that spells `om …` runs THIS binary, wherever it is
     // installed and whatever it is called there.
     ("om", ""),
@@ -1793,9 +1824,26 @@ pub(crate) const SERVED: &[(&str, &str)] = &[
     ("wget", "wget"),
 ];
 
-/// Whether owlmake serves the program `name` to a step ([`SERVED`]).
+/// Whether owlmake serves the program `name` to a step ([`PROGRAMS`]).
 pub(crate) fn serves(name: &str) -> bool {
-    SERVED.iter().any(|(served, _)| *served == name)
+    PROGRAMS.iter().any(|(served, _)| *served == name)
+}
+
+/// The shims that [`told_as_it_runs`] puts into a line.
+const BY_PATH: &str = "om-by-path";
+const SERVED: &str = "om-served";
+const SERVED_WORD: &str = "om-served-word";
+
+/// The folder, among the shims, of the ones a script is given by a path.
+const GIVEN: &str = "given";
+
+/// The shim `name` in `shims` as a line names it: by its path, or bare where a shell would
+/// read that otherwise ([`shell_word`]), since `shims` is on the `PATH` of the line.
+fn named_in(shims: &Path, name: &str) -> String {
+    match shell_word(shims) {
+        Ok(dir) => format!("{dir}/{name}"),
+        Err(_) => name.to_string(),
+    }
 }
 
 /// The programs that are owlmake's own under any path, by file name, each
@@ -1825,12 +1873,104 @@ fn served_by_path(word: &str, dir: &Path) -> Option<&'static str> {
 /// ([`programs`]) named by the shim of that name in `shims`: the value of an
 /// assignment ahead of a command (`ROBOT=bin/robot sh x.sh`), what `echo` writes into
 /// a shell, a command line given to a script. What starts it there then starts this
-/// binary.
+/// binary. A path that a script is given as a word of its own is the shim's where a file
+/// is there that can be run: one the script may start. A command whose name a shell has yet
+/// to put together is told as it runs ([`told_as_it_runs`]).
 fn served_in_text(text: &str, dir: &Path, shims: &Path) -> Result<String> {
-    replace_programs(text, |program| {
-        let served = (!program.runs).then(|| served_by_path(&program.name, dir)).flatten();
-        served.map(|served| shell_word(&shims.join(served))).transpose()
-    })
+    let text = replace_programs(text, |program| {
+        let dir = dir.join(&program.folder);
+        let file = dir.join(&program.name);
+        let is_given = match program.named {
+            Named::Command | Named::Started => return Ok(None),
+            Named::Text => false,
+            Named::File if is_a_program(&file) => true,
+            Named::Script if file.is_file() => true,
+            Named::File | Named::Script => return Ok(None),
+        };
+        let shims = if is_given { shims.join(GIVEN) } else { shims.to_path_buf() };
+        served_by_path(&program.name, &dir).map(|served| shell_word(&shims.join(served))).transpose()
+    })?;
+    Ok(told_as_it_runs(&text, shims))
+}
+
+/// Whether `file` is one that can be run.
+fn is_a_program(file: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    file.is_file()
+}
+
+/// The command line `text` with each command told apart as it runs whose name a shell puts
+/// together there (`$B/$t --version`), so that one that comes to name a program owlmake
+/// serves by a path is this binary:
+///
+/// ```text
+/// $B/$t --version           $(SHIMS/om-served $? $B/$t) $B/$t --version
+/// "$(dirname "$0")/$t" a    "$(SHIMS/om-served-word $? "$(dirname "$0")/$t")" a
+/// find . -exec {} \;        find . -exec SHIMS/om-by-path {} \;
+/// ```
+///
+/// The first prints what to put ahead of the command, which is nothing for any other
+/// program: the words then run as they stand, a function or a command of the shell's own
+/// among them. A name that holds a command is read once, so that the command runs once. One
+/// whose last part is written in the line is told from the line.
+fn told_as_it_runs(text: &str, shims: &Path) -> String {
+    // What follows a `<<` on lines of its own is text.
+    if text.contains("<<") && text.contains('\n') {
+        return text.to_string();
+    }
+    let mut added: Vec<(usize, String)> = Vec::new();
+    for program in programs(text) {
+        let name = program.name.rsplit('/').next().unwrap_or_default();
+        if !program.named.runs() || !program.rest.is_empty() {
+            continue;
+        }
+        if program.named == Named::Started && name == "{}" {
+            added.push((program.at.start, format!("{} ", named_in(shims, BY_PATH))));
+        }
+        // The value put in last is the one whose `$` has the most backslashes ahead of it.
+        let last = program.expansions.iter().max_by_key(|at| at.len());
+        let Some(last) = last.filter(|_| is_named_as_it_runs(&program)) else { continue };
+        let word = &text[program.at.clone()];
+        let kept = &text[last.start..last.end - 1];
+        let runs_a_command = word.contains('`') || word.match_indices("$(").any(|(at, _)| !word[at + 2..].starts_with('('));
+        if !runs_a_command {
+            added.push((program.at.start, format!("{kept}$({} {kept}$? {word}) ", named_in(shims, SERVED))));
+            continue;
+        }
+        let quote = match word.trim_start_matches('\\') {
+            after if after.starts_with('"') => &word[..word.len() - after.len() + 1],
+            _ => "",
+        };
+        added.push((program.at.start, format!("{quote}{kept}$({} {kept}$? ", named_in(shims, SERVED_WORD))));
+        added.push((program.at.end, format!("){quote}")));
+    }
+    added.sort_by_key(|(at, _)| *at);
+    let (mut out, mut done) = (String::with_capacity(text.len()), 0);
+    for (at, new) in added {
+        out.push_str(&text[done..at]);
+        out.push_str(&new);
+        done = at;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+/// Whether `program` is a command the last part of whose name a shell puts together as the
+/// line runs, so that the line does not say which program it is.
+fn is_named_as_it_runs(program: &Program) -> bool {
+    let name = program.name.rsplit('/').next().unwrap_or_default();
+    program.named.runs() && !program.expansions.is_empty() && name.contains(['$', '`', ')', '}'])
+}
+
+/// Whether the command line `line` has a command that only its run tells the name of
+/// (`$R merge -i a.owl`), and so may start any program.
+pub(crate) fn names_a_command_as_it_runs(line: &str) -> bool {
+    programs(line).iter().any(is_named_as_it_runs)
 }
 
 /// The command line `text` with what `named` gives for a program it names ([`programs`]) in
@@ -1903,6 +2043,9 @@ fn exported(env: &Environment, run: bool, dir: &Path, shims: &Path) -> Vec<(Stri
     let named = |value: &String| {
         let opens = value.len() - value.trim_start().len();
         let served = |program: &Program| {
+            if matches!(program.named, Named::File | Named::Script) {
+                return Ok(None);
+            }
             let served = (run || program.at.start == opens).then(|| served_by_path(&program.name, dir)).flatten();
             Ok(served.map(|served| shims.join(served).display().to_string()))
         };
@@ -2034,7 +2177,7 @@ fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
     let replaced = replace_programs(s, |program| {
         let name = program.name.trim_start_matches(['@', '+']);
         let marks = &program.name[..program.name.len() - name.len()];
-        Ok((program.runs && name.rsplit('/').next() == Some(basename)).then(|| format!("{marks}{repl}")))
+        Ok((program.named.runs() && name.rsplit('/').next() == Some(basename)).then(|| format!("{marks}{repl}")))
     });
     replaced.expect("a name to put in place of each")
 }
@@ -2382,6 +2525,32 @@ mod tests {
             let Some(FileOp::Fetch { netrc, .. }) = FileOp::parse(&tok(line)) else { panic!("not a fetch: {line}") };
             assert_eq!(netrc, expected, "{line}");
         }
+    }
+
+    /// Every command word the shim directory serves is one of [`PROGRAMS`], so a
+    /// shell step that names one asks the machine for nothing.
+    #[test]
+    fn every_shimmed_tool_is_served() {
+        let dir = crate::scratch::dir().join("shims_served");
+        std::fs::create_dir_all(&dir).unwrap();
+        install_shims(&dir, Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        // `java` is served for the launchers of the ontology command and of
+        // `owltools` alone, `perl` for the OBO stanza filter alone, and `amm` for
+        // the check of the ID ranges alone: any other use of one is the machine's.
+        // What owlmake puts into a line itself no recipe names.
+        let of_its_own = [BY_PATH, SERVED, SERVED_WORD, GIVEN];
+        let missing: Vec<&String> = names
+            .iter()
+            .filter(|n| !of_its_own.contains(&n.as_str()))
+            .filter(|n| !serves(n) && !matches!(n.as_str(), "java" | "perl" | "amm"))
+            .collect();
+        assert!(missing.is_empty(), "shimmed and not served: {missing:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A command's words and the redirections owlmake applies to the program
@@ -2852,8 +3021,8 @@ mod tests {
     fn a_program_named_by_a_path_in_text_that_may_run_names_its_shim() {
         let served = |line: &str| served_in_text(line, Path::new("."), Path::new("/shims")).unwrap();
         for (line, expected) in [
-            (r#"R="a; ../bin/robot b" sh -c 'eval "$R"'"#, r#"R="a; /shims/robot b" sh -c 'eval "$R"'"#),
-            (r#"R='$(../bin/robot b)'; sh -c "$R""#, r#"R='$(/shims/robot b)'; sh -c "$R""#),
+            (r#"R="a; ../bin/robot b" sh -c 'eval "$R"'"#, r#"R="a; /shims/robot b" sh -c 'eval "$(/shims/om-served $? $R) $R"'"#),
+            (r#"R='$(../bin/robot b)'; sh -c "$R""#, r#"R='$(/shims/robot b)'; sh -c "$(/shims/om-served $? $R) $R""#),
             (r#"R="a; ../bin/robot b" ./x.sh"#, r#"R="a; /shims/robot b" ./x.sh"#),
             (r#"export R="a; ../bin/robot b"; ./x.sh"#, r#"export R="a; /shims/robot b"; ./x.sh"#),
             (r#"echo "a; ../bin/robot b" | sh"#, r#"echo "a; /shims/robot b" | sh"#),
@@ -2879,6 +3048,61 @@ mod tests {
             exported(&Environment { variables, shell }, run, Path::new("."), Path::new("/shims"))[0].1.clone().unwrap()
         };
         assert_eq!([given(false), given(true)], ["a; ../bin/robot b", "a; /shims/robot b"]);
+    }
+
+    /// A command whose name a shell puts together is told as the shell does it, by a word
+    /// put ahead of it that asks for no more than the command does. One that no value can
+    /// make the name of a served program, and one the line starts nothing by, is left alone.
+    #[test]
+    fn a_command_named_as_the_line_runs_is_told_then() {
+        for (line, expected) in [
+            ("$B/$t a", "$(/s/om-served $? $B/$t) $B/$t a"),
+            (r#""$r" a | $c"#, r#"$(/s/om-served $? "$r") "$r" a | $(/s/om-served $? $c) $c"#),
+            (r#"sh -c '$1 a' x"#, r#"sh -c '$(/s/om-served $? $1) $1 a' x"#),
+            (r#"sh -c "$r a""#, r#"sh -c "$(/s/om-served $? $r) $r a""#),
+            (r#"sh -c "\$r a""#, r#"sh -c "\$(/s/om-served \$? \$r) \$r a""#),
+            (r#"sh -c "sh -c \"\\\$r a\"""#, r#"sh -c "sh -c \"\\\$(/s/om-served \\\$? \\\$r) \\\$r a\"""#),
+            (r#"eval "$B/\$t a""#, r#"eval "\$(/s/om-served \$? $B/\$t) $B/\$t a""#),
+            (r#""$(dirname a/b)/$t" c"#, r#""$(/s/om-served-word $? "$(dirname a/b)/$t")" c"#),
+            ("$(echo $c | $d) e", "$(/s/om-served-word $? $(echo $c | $(/s/om-served $? $d) $d)) e"),
+            ("$c$((i=i+1)) a", "$(/s/om-served $? $c$((i=i+1))) $c$((i=i+1)) a"),
+            (r"find . -exec {} a \;", r"find . -exec /s/om-by-path {} a \;"),
+            (r"$B/tool a; $B/robot b; echo $c; cp $a {}; find . -exec cp {} b \;", ""),
+            ("X=$c; for i in $c; do echo $i; done; case $c in $d) echo a;; esac", ""),
+            ("cat <<END > a\n$c d\nEND", ""),
+        ] {
+            assert_eq!(told_as_it_runs(line, Path::new("/s")), if expected.is_empty() { line } else { expected }, "{line}");
+        }
+        assert_eq!(told_as_it_runs("$c a", Path::new("/my shims")), "$(om-served $? $c) $c a");
+    }
+
+    /// A path that a script is given as a word of its own is the shim's where a file that can
+    /// be run is there, from the folder the line is in by then. Given to any other program it
+    /// is a file.
+    #[test]
+    fn a_path_a_script_is_given_names_its_shim_where_a_program_is_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::scratch::dir().join("robot_given");
+        for (folder, mode) in [("bin", 0o755), ("reports", 0o644)] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            let file = dir.join(folder).join("robot");
+            std::fs::write(&file, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        for (line, expected) in [
+            ("./x.sh bin/robot a", "./x.sh /s/given/robot a"),
+            ("python3.11 x.py --robot=bin/robot", "python3.11 x.py --robot=/s/given/robot"),
+            (r#"sh -c 'python3 x.py "bin/robot"' y"#, r#"sh -c 'python3 x.py "/s/given/robot"' y"#),
+            ("uv run x.py bin/robot", "uv run x.py /s/given/robot"),
+            ("sh bin/robot a; sh reports/robot", "sh /s/given/robot a; sh /s/given/robot"),
+            ("(cd bin && ../x.sh ./robot); ./x.sh ./robot", "(cd bin && ../x.sh /s/given/robot); ./x.sh ./robot"),
+            ("./x.sh reports/robot none/robot bin", ""),
+            ("md5sum bin/robot; cp bin/robot a.sh; tar cf x.tar bin/robot; /usr/bin/stat bin/robot", ""),
+        ] {
+            let served = served_in_text(line, &dir, Path::new("/s")).unwrap();
+            assert_eq!(served, if expected.is_empty() { line } else { expected }, "{line}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An assignment ahead of a command that names a program called `robot` or
@@ -2943,7 +3167,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in SERVED.iter().map(|(name, _)| *name).chain(["java", "perl", "amm"]) {
+        for tool in PROGRAMS.iter().map(|(name, _)| *name).chain(["java", "perl", "amm"]) {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }

@@ -6,7 +6,7 @@
 //!
 //! What it prints is made of the tables that decide it: the command line
 //! ([`crate::cli::Cli`]), the commands of the plugins ([`super::plugins`]), the programs a
-//! step is served ([`crate::build::recipe::SERVED`]) and the commands each of those has. A
+//! step is served ([`crate::build::recipe::PROGRAMS`]) and the commands each of those has. A
 //! command that is added or renamed there is so here. What is stated here alone is what
 //! the ODK has: the commands of ROBOT, the names of the standard targets, and the programs
 //! of its image that `om` has nothing for. `tests/odk_mapping.rs` holds those to the image,
@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use crate::build::recipe::SERVED;
+use crate::build::recipe::PROGRAMS;
 use crate::cmd::{kgx, plugins, release_runner, runoak, semsql, validate_id_ranges};
 
 /// The commands of ROBOT 1.9.11.
@@ -160,7 +160,7 @@ fn plugin_line(word: &str, names: &HashMap<String, ()>) -> Line {
 /// their own names, and a line for each of which there is more to say.
 fn programs() -> (Vec<&'static str>, Vec<Line>) {
     // `obo-grep` is owlmake's own name for a script of repositories.
-    let others = SERVED.iter().filter(|(name, _)| !matches!(*name, "om" | "make" | "robot" | "obo-grep"));
+    let others = PROGRAMS.iter().filter(|(name, _)| !matches!(*name, "om" | "make" | "robot" | "obo-grep"));
     let (mut same, mut lines) = (Vec::new(), Vec::new());
     for (name, given) in others {
         let note = limits(name);
