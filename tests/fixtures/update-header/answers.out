@@ -2624,38 +2624,6 @@ AnnotationAssertion(rdfs:label <http://ex/A> "a")
 SubClassOf(<http://ex/B> <http://ex/A>)
 
 
-)==> none add-first <==
-Prefix(:=<http://ex/o#>)
-Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
-Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
-Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
-Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
-Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
-Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
-
-
-Ontology(<http://ex/o>
-<http://ex/o/9>
-
-Declaration(Class(<http://ex/A>))
-Declaration(Class(<http://ex/B>))
-Declaration(AnnotationProperty(<http://ex/p>))
-Declaration(AnnotationProperty(dc:source))
-
-
-############################
-#   Classes
-############################
-
-# Class: <http://ex/A> (a)
-
-AnnotationAssertion(rdfs:label <http://ex/A> "a")
-
-# Class: <http://ex/B> (<http://ex/B>)
-
-SubClassOf(<http://ex/B> <http://ex/A>)
-
-
 )==> none add-import <==
 Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
 Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
