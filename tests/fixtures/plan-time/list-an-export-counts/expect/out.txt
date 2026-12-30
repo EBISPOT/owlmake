@@ -1,2 +1,2 @@
-
-there are 0
+data/a.tsv data/c.tsv
+there are 2
