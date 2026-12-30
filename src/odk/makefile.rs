@@ -920,6 +920,9 @@ pub struct MakeModel {
     /// The names `mirror-<id>` whose mirror a plan file states as made from them, and, in a
     /// reading under other values of the switches, those that are targets of the plan.
     pub mirrors_made_of: std::collections::HashSet<String>,
+    /// The names `mirror-<id>` that are a part of the mirror's own steps in the plan, in a
+    /// reading under other values of the switches.
+    pub(super) parts_of_mirrors: std::collections::HashSet<String>,
     /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
     /// found when they are first asked for.
     mirrors_others_need: std::cell::OnceCell<std::collections::HashSet<String>>,

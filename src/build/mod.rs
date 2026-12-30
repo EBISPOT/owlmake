@@ -6876,6 +6876,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 fn mirror_always_made(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     made_again_anyway(repo, &mirror_file(repo.plan, imp))
         || stages_its_mirror(repo, imp)
+        || installs_what_it_fetched(repo, imp)
         || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(input))
 }
 
@@ -6916,6 +6917,18 @@ fn ensure_mirror_for(repo: &Repo, imp: &crate::plan::ImportPlan, target: &str) -
 fn stages_its_mirror(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let staged = staged_mirror(repo, &imp.id);
     mirror_writes(&imp.mirror_steps).iter().any(|p| repo.dir.join(p) == staged)
+}
+
+/// Whether the mirror's steps put the staged copy in place ([`staged_mirror`]) after those of
+/// the rule that fetches it, which a switch may have fetch nothing. That rule is a name, and a
+/// name is made in every run.
+fn installs_what_it_fetched(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    let staged = staged_mirror(repo, &imp.id);
+    !imp.mirror_inputs.contains(&mirror_name(&imp.id))
+        && Step::flattened(&imp.mirror_steps).any(|step| match step {
+            Step::File(recipe::FileOp::Copy { src, .. }) => src.iter().any(|from| repo.dir.join(from) == staged),
+            _ => false,
+        })
 }
 
 /// Bring up to date each file a mirror's rule is made from that a rule of the
