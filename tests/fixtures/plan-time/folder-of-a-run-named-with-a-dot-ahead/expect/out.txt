@@ -1,0 +1,4 @@
+other/a.txt other/a.txt other/b.txt other/ ./other/a.txt
+8 other/a.txt
+other a
+other b

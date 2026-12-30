@@ -1,0 +1,8 @@
+exit 0
+echo "d/q.out d/q its own d/q" > d/q.out
+mkdir -p d/q
+cat a.txt b.txt > d/q.a
+cp b.txt d/q/y.b
+cat d/q.out d/q.a > other.txt
+cp d/q.out d/q.csv
+cp d/q.a checked.txt
