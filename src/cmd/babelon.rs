@@ -113,8 +113,7 @@ pub(crate) fn says_how_much_it_logs(word: &str) -> bool {
     counted || matches!(word, "--verbose" | "--quiet")
 }
 
-/// The value of an option that is on or off, in every spelling `babelon` takes. The standard
-/// build writes `True` and `False`.
+/// The value of an option that is on or off, in every spelling `babelon` takes.
 pub(crate) fn boolean(value: &str) -> std::result::Result<bool, String> {
     match value.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "t" | "yes" | "y" | "on" => Ok(true),

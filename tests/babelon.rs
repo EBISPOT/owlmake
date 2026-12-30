@@ -110,10 +110,10 @@ fn a_command_that_cannot_be_done_fails_by_name() {
     }
 }
 
-/// `babelon` takes its options as a recipe spells them: `-q` ahead of the command, and `True`
-/// of the standard build for one that is on.
+/// `babelon` takes its options as a recipe spells them: `-q` ahead of the command, as the
+/// standard build has it, `True` for one that is on, and `-t` for the format.
 #[test]
-fn a_line_of_the_standard_build_runs_as_it_is_written() {
+fn a_line_of_a_recipe_runs_as_it_is_written() {
     let dir = files("spelling");
     let ran = babelon(&dir, "-q merge translated.babelon.tsv --drop-unknown-columns True --sort-tables false -o merged.tsv");
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
