@@ -37,6 +37,12 @@ pub(super) struct OwnDefaults {
 impl MakeModel {
     /// Take in the line `of: name ?= …`, which says what `how` does.
     pub(super) fn note_a_targets_default(&mut self, of: &str, name: &str, how: Given) {
+        // Where a line above gives the names of the pattern the variable, it says how they have
+        // that one.
+        let gives = |line: &TargetVariable| line.of == of && line.name == name && !line.how.yields;
+        if is_pattern(of) && self.target_variables.iter().any(gives) {
+            return;
+        }
         if is_pattern(of) || !self.has_a_value_for_all(name) {
             self.own_defaults.lines.push((of.to_string(), name.to_string(), how));
             return;

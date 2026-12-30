@@ -8345,8 +8345,7 @@ impl MakeModel {
     fn made_by(&self, key: &str, command: &str) -> std::collections::BTreeSet<String> {
         let within = self.held_within.borrow();
         let is_exported = |name: &&String| {
-            let own = self.own.borrow().get(*name).is_some_and(OwnVariable::is_exported);
-            own || self.exports(name) || super::robot::names(command, name)
+            self.own.borrow().contains_key(*name) || self.exports(name) || super::robot::names(command, name)
         };
         within.get(key).into_iter().flatten().filter(is_exported).cloned().collect()
     }
@@ -12391,7 +12390,13 @@ impl MakeModel {
         let given_alone = self.own_defaults.given_alone.iter();
         let is_read = |name: &&String| !exports.contains(name.as_str()) && self.read_from_environments().contains(*name);
         out.extend(given_alone.filter(is_read).map(|name| (name.clone(), Exported::Given { command_line_only: true })));
+        // One that a line keeps from every target is in no process of a recipe, whoever gives it.
+        let hidden = self.private.iter().filter(|_| self.keeps_what_is_said_of_exports());
+        out.extend(hidden.map(|name| (name.clone(), Exported::Withheld(crate::plan::Withheld))));
         for name in self.names_in_environments() {
+            if out.get(name).is_some_and(Exported::is_withheld) {
+                continue;
+            }
             let (value, commands) = self.value_in_an_environment(name, &autos);
             let holds = |held: &dyn Fn(&str) -> bool| held(&value) || commands.iter().any(|c| c.texts().any(|text| held(text)));
             if holds(&|text| text.contains(NO_TARGET)) {
@@ -12621,20 +12626,28 @@ impl MakeModel {
             // the environment has what every target's has.
             own.retain(|_, own| !(own.of_patterns && own.how.private));
         }
+        let keeps = self.keeps_what_is_said_of_exports();
+        let is_hidden = |name: &str| keeps && self.private.contains(name);
         // An `export` that names a variable only its targets are given a value of is of
         // those values.
         let exports = |name: &str| match self.vars.contains_key(name) {
+            _ if is_hidden(name) => false,
             true => self.exports(name),
             false => self.exports_where_assigned(name),
         };
         let mut names = self.exports_of_the_target().clone();
+        // One that is made of a variable the target has a value of its own of is another here.
+        let of_all = self.names_in_environments().into_iter().filter(|name| !is_hidden(name));
+        let is_another = |name: &&str| own.keys().any(|own| own != name && self.made_of(name, own));
+        names.extend(of_all.filter(is_another).map(str::to_string));
         if !own.is_empty() {
             // A make its recipe starts reads there each variable the configuration does
             // not assign.
             let starts_a_make =
                 self.rule_for(target).is_some_and(|(rule, _)| rule.recipe.iter().any(|line| names_a_make(line)));
             let may_be_read = |name: &String| {
-                self.reads_from_an_environment(name) || (starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name)))
+                let by_a_make = starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name));
+                !is_hidden(name) && (self.reads_from_an_environment(name) || by_a_make)
             };
             // A target's own value that a command line gives is in its processes, though a line
             // for the targets has the variable exported no more.
