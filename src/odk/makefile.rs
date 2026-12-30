@@ -1185,6 +1185,9 @@ struct ByRecipes {
     /// Those of them a command line gives a value in place of the recipe's: the
     /// ones assigned without `override`.
     yield_to_a_command_line: std::collections::BTreeSet<String>,
+    /// And those of which a recipe assigns one the plan does not tell a run's value from
+    /// ([`AssignedInARecipe::told`]).
+    untold: std::collections::BTreeSet<String>,
     read: OfRecipes,
     /// The names a line of theirs has its shell read (`$$NAME`).
     read_by_a_shell: OfRecipes,
@@ -3756,6 +3759,13 @@ impl MakeModel {
             && name != crate::plan::LAUNCHER
     }
 
+    /// Whether the variable `name` has the value a run gives it, or a default in plain text, and
+    /// a plan may tell one from the run's command line from that.
+    fn is_left_to_a_run(&self, name: &str) -> bool {
+        let is_text = |default: &Variable| self.defaulted.contains(name) && !default.value.contains('$');
+        self.is_left_to_the_caller(name) && self.tells_a_command_line(name) && self.vars.get(name).is_none_or(is_text)
+    }
+
     /// `val` expanded where it is assigned to `name`, for a simply expanded
     /// variable: each command it holds is given a name ([`MakeModel::name_held`]).
     fn expanded_once(&self, name: &str, val: &str) -> String {
@@ -4435,6 +4445,21 @@ impl MakeModel {
             let given = autos.given(name);
             let before = given.clone().or_else(|| self.vars.get(name).filter(|_| !left_to_the_run).cloned());
             let now = |value: &str| self.expand_inner(value, autos, depth + 1);
+            // It adds to what a run gives the variable, where nothing else has given it a value:
+            // to its default, or to what the environment has. A command line's value stands as
+            // it is, but where the line says `override`.
+            let adds_to_the_runs = op == "+="
+                && match autos.assigned().get(name) {
+                    Some(given) => given.told,
+                    None => before.is_none() && !self.own.borrow().contains_key(name) && self.is_left_to_a_run(name),
+                };
+            if adds_to_the_runs && !overrides {
+                self.replaced_by_command_line.borrow_mut().insert(name.to_string());
+                self.tests.borrow_mut().entry(name.to_string()).or_default();
+                if matches!(self.assumed.get(name), Some(crate::plan::Case::Replaced(_))) {
+                    continue;
+                }
+            }
             // What is added to is what the recipes run before this one leave there.
             let taken = match op {
                 "+=" if given.is_none() => {
@@ -4462,6 +4487,16 @@ impl MakeModel {
                     let added = if flavor { now(&value) } else { value };
                     Variable { value: format!("{}{added}", taken.unwrap_or_else(follows)), simple: flavor, bare: None }
                 }
+                "+=" if adds_to_the_runs && before.is_none() => {
+                    let is_nothing = self.adds_to_nothing(name);
+                    let read = match self.vars.contains_key(name) {
+                        true => self.value_of_the_builds(name, autos, depth),
+                        false => self.unassigned(name),
+                    };
+                    let mut variable = Variable::recursive(if is_nothing { String::new() } else { read });
+                    variable.add(&Variable::recursive(value));
+                    variable
+                }
                 "+=" => {
                     let mut variable = before.unwrap_or_else(|| {
                         let why = || super::gate::Structural::plan_value(&format!("$({name})"));
@@ -4480,19 +4515,23 @@ impl MakeModel {
                 "=" => Variable::recursive(value),
                 _ => self.simple_variable(&value, &now),
             };
-            self.assigned_by_the_recipe(name, overrides, autos);
-            table.borrow_mut().insert(name.to_string(), AssignedInARecipe { variable, overrides });
+            self.assigned_by_the_recipe(name, overrides, adds_to_the_runs, autos);
+            table.borrow_mut().insert(name.to_string(), AssignedInARecipe { variable, overrides, told: adds_to_the_runs });
         }
     }
 
     /// Record that the recipe read with `autos` assigns the variable `name`, in
-    /// place of a command line's value where it `overrides` one.
-    fn assigned_by_the_recipe(&self, name: &str, overrides: bool, autos: &Autos) {
+    /// place of a command line's value where it `overrides` one, and as one the plan tells
+    /// from that where it is `told`.
+    fn assigned_by_the_recipe(&self, name: &str, overrides: bool, told: bool, autos: &Autos) {
         let Some(target) = autos.recipe_of() else { return };
         let mut by_recipes = self.by_recipes.borrow_mut();
         by_recipes.assign.entry(name.to_string()).or_default().insert(target.to_string());
         if !overrides {
             by_recipes.yield_to_a_command_line.insert(name.to_string());
+        }
+        if !told {
+            by_recipes.untold.insert(name.to_string());
         }
     }
 
@@ -4642,12 +4681,12 @@ impl MakeModel {
     /// Hold each parameter that no recipe reads but the one that assigns it to its
     /// default, once every recipe has been read. A command line's value stands in place
     /// of the one the recipe assigns, which the steps hold, and the plan is written
-    /// under none. Of one that passes between recipes each target says what its steps
-    /// hold ([`ReadingARecipe::done`]).
+    /// under none. One that a recipe only adds to is told from that. Of one that passes
+    /// between recipes each target says what its steps hold ([`ReadingARecipe::done`]).
     pub(super) fn fix_what_recipes_assign(&self) {
         let by_recipes = self.by_recipes.borrow();
         let fixed = |name: &&String| self.params.borrow().contains_key(*name) && !self.handed.contains_key(*name);
-        for name in by_recipes.assign.keys().filter(fixed).collect::<Vec<_>>() {
+        for name in by_recipes.untold.iter().filter(fixed).collect::<Vec<_>>() {
             self.fix_parameter(name);
         }
     }
@@ -4656,7 +4695,8 @@ impl MakeModel {
     /// which it has assigned it, where the variable passes between recipes: a command
     /// line that names it another gives the recipe that.
     fn read_as_the_recipe_assigns_it(&self, name: &str, value: &str, autos: &Autos) {
-        if autos.recipe_of().is_none() || !self.handed.contains_key(name) || autos.overrides(name) {
+        let is_told = autos.assigned().get(name).is_some_and(|given| given.told);
+        if autos.recipe_of().is_none() || !self.handed.contains_key(name) || autos.overrides(name) || is_told {
             return;
         }
         let value = self.stated_value(value);
@@ -6362,6 +6402,9 @@ struct AssignedInARecipe {
     variable: Variable,
     /// In place of a command line's value, and of any assigned without `override`.
     overrides: bool,
+    /// Added to what the run gives the variable, which the plan tells from a command line's
+    /// value ([`MakeModel::is_left_to_a_run`]).
+    told: bool,
 }
 
 impl Autos {

@@ -256,6 +256,12 @@ then refers to those of them a run gives a value (`default: 'v{version}'`,
 the text of the others. One whose value holds what a command prints, the names of files,
 the target or a switch stays a variable the plan is written under.
 
+A recipe may add to a variable that is the run's to give, or that has a default in plain
+text: `$(eval NAME += more)`. That adds to what the environment gives it, and to the default
+where that gives none, and a value from the command line stands as it is, so each target that
+reads it says how it is built then (`replaced_by_command_line`). With `$(eval override NAME +=
+more)` it is added to as well.
+
 A line may give a target a default (`x.txt: V ?= own`). It counts only where the variable
 has no value where the line stands, from the run's environment or a line above. Where what
 the environment gives would reach a recipe otherwise than a plan states, the parameter says
