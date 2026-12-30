@@ -21,7 +21,7 @@ use anyhow::{anyhow, bail, Result};
 
 use super::format::{Format, Names};
 use super::{Kind, Mapping, Of, Prefixes, Set, Slot, Value};
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 // ───────────────────────────── the words of a rule ─────────────────────────────
 
@@ -375,7 +375,7 @@ impl Call {
     /// behind them.
     pub fn arguments_and_last<const N: usize>(&self) -> Result<([String; N], Option<&str>)> {
         match self.arguments.split_last() {
-            Some((last, ahead)) if ahead.len() == N && Release::current() == Release::V1_6_0 => {
+            Some((last, ahead)) if ahead.len() == N && Behaviour::SssomJavaOf1_6.is_reproduced() => {
                 Ok((ahead.to_vec().try_into().expect("they are as many"), Some(last)))
             }
             _ => Ok((self.arguments()?, None)),
@@ -518,7 +518,7 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
     /// entities that the axioms made of them may name although the ontology does not declare
     /// them.
     fn directive(&mut self, call: &Call) -> Result<()> {
-        let of_1_6 = Release::current() == Release::V1_6_0 && self.names.ontology.is_some();
+        let of_1_6 = Behaviour::SssomJavaOf1_6.is_reproduced() && self.names.ontology.is_some();
         match call.name.as_str() {
             // In ODK 1.6 a value can be for the mappings of which a side stands below a class.
             "set_var" if of_1_6 && call.arguments.len() == 3 => {
@@ -769,7 +769,7 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                 let [property] = call.arguments()?;
                 Ok(Filter::HasExtension(property))
             }
-            ("confidence", _) if Release::current() >= Release::V1_7 => {
+            ("confidence", _) if !Behaviour::SssomJavaOf1_6_1.is_reproduced() => {
                 let [than] = call.arguments()?;
                 let below = than.starts_with('<');
                 let number = than.strip_prefix(['<', '>']).unwrap_or(&than);
@@ -809,7 +809,7 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                 Action::Stop
             }
             // Keeps from the rules behind it a mapping of which the ontology has not the side.
-            ("check_subject_existence" | "check_object_existence", Some(ontology)) if Release::current() == Release::V1_6_0 => {
+            ("check_subject_existence" | "check_object_existence", Some(ontology)) if Behaviour::SssomJavaOf1_6.is_reproduced() => {
                 let [] = call.arguments()?;
                 let side = if name == "check_subject_existence" { "%{subject_id}" } else { "%{object_id}" };
                 let there = Filter::Exists(Format::parse(side, &self.names)?, ontology);
@@ -818,7 +818,7 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
             }
             ("invert", _) => {
                 let yes = |key: &str| call.named(key).is_some_and(|value| ["yes", "true", "on"].contains(&value.to_lowercase().as_str()));
-                let of_1_7 = Release::current() >= Release::V1_7;
+                let of_1_7 = !Behaviour::SssomJavaOf1_6_1.is_reproduced();
                 if arguments.len() > 1 {
                     bail!("Invalid call for function {name}");
                 }
@@ -832,7 +832,7 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                 let edits = arguments.chunks(2).map(|pair| self.assigned(&pair[0], &pair[1], true)).collect::<Result<_>>();
                 Action::Edit(edits.map_err(wrong)?)
             }
-            ("edit", _) if Release::current() < Release::V1_7 => {
+            ("edit", _) if Behaviour::SssomJavaOf1_6_1.is_reproduced() => {
                 let mut edits = Vec::new();
                 for argument in arguments {
                     let (slot, value) = argument.split_once('=').ok_or_else(|| anyhow!("expected \"key=value\" pair, found {argument}")).map_err(wrong)?;
@@ -1001,8 +1001,7 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
                     bail!("Invalid value for {}", slot.name);
                 }
             }
-            // Before ODK 1.7 a number is not taken away, nor replaced by what is none.
-            if value.is_none() && matches!(slot.kind, Kind::Number(..)) && Release::current() < Release::V1_7 {
+            if value.is_none() && matches!(slot.kind, Kind::Number(..)) && Behaviour::NumberIsNotTakenAway.is_reproduced() {
                 continue;
             }
             edited.slots.set(*at, value);

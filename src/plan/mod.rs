@@ -18,6 +18,7 @@ pub mod stems;
 pub mod step;
 pub mod text;
 
+use crate::emulation::{Behaviour, Emulation};
 use std::fmt;
 
 pub use listing::Each;
@@ -2657,12 +2658,12 @@ pub struct Plan {
     /// `None` where the repo states neither a tool version nor a release: its
     /// outputs then follow owlmake's own conventions, which are the current
     /// generation's in both of the behaviours above and write named individuals
-    /// besides ([`crate::io::obo::set_instance_frames`]).
+    /// besides ([`crate::emulation`]).
     pub emulate_robot_version: Option<(u32, u32, u32)>,
     /// The ODK release this repo's outputs were made under, when the repo states
     /// one. It settles more than the tool version does — which extended prefix map
     /// a recipe copies and which one `sssom parse` holds
-    /// ([`crate::sssom::release::Release`]) — so where a repo names it, this is the fact the build obeys and
+    /// ([`crate::emulation`]) — so where a repo names it, this is the fact the build obeys and
     /// `emulate_robot_version` follows from it. `None` for a repo that ships its
     /// own tool and names only that.
     pub emulate_odk_version: Option<(u32, u32, u32)>,
@@ -3030,19 +3031,20 @@ impl Plan {
     /// it found there ([`crate::build::Folders`]): in a build that follows no ODK release,
     /// or one before 1.7.
     pub fn folders_read_once(&self) -> bool {
-        !self.follows_odk_1_7()
+        !self.emulation().reproduces(Behaviour::FoldersAreReadAgain)
     }
 
     /// Whether a command a build runs for what it prints has the environment of a recipe, what
     /// the build exports and the assignments of the run in it: in a build that follows ODK 1.7.
     /// In any other it has the environment the run was started with.
     pub fn exports_to_captures(&self) -> bool {
-        self.follows_odk_1_7()
+        self.emulation().reproduces(Behaviour::CapturesHaveTheRecipesEnvironment)
     }
 
-    /// Whether this build runs as the image of ODK 1.7 runs one.
-    pub fn follows_odk_1_7(&self) -> bool {
-        self.emulate_odk_version.is_some_and(|release| release >= (1, 7, 0))
+    /// The releases this build writes as. What it does otherwise for them is asked of
+    /// [`crate::emulation`], by the name of the behaviour.
+    pub fn emulation(&self) -> Emulation {
+        Emulation::of(self.emulate_odk_version, self.emulate_robot_version)
     }
 
     /// All gaps that block the requested release: the components' and those of the

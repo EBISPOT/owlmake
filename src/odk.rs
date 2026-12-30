@@ -2474,7 +2474,8 @@ fn may_follow_odk_1_7(dir: &Path) -> bool {
     let of_the_repository = || generated_by(&crate::spec::build_dir_of(top));
     let release = generated_by(dir).or_else(of_the_repository).or_else(|| workflows::odk_image_version(top, dir));
     let stated = || crate::spec::load(&crate::spec::find_in(top).ok()??).ok()?.emulated_releases().0;
-    release.or_else(stated).is_some_and(|release| release >= (1, 7, 0))
+    let emulation = crate::emulation::Emulation::of(release.or_else(stated), None);
+    emulation.reproduces(crate::emulation::Behaviour::CapturesHaveTheRecipesEnvironment)
 }
 
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {

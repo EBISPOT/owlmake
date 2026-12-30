@@ -16,7 +16,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::sssom::release::Release;
 
 /// A file of the image that owlmake has the bytes of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,7 +48,7 @@ impl Data {
 
     fn bytes(self) -> &'static str {
         match self {
-            Data::PrefixMap => Release::current().image_prefix_map(),
+            Data::PrefixMap => crate::sssom::prefix_maps::of_the_image(),
             Data::ReportProfile => crate::report::PROFILE,
         }
     }

@@ -15,7 +15,7 @@ use super::typed::{Kind, Mapping, Of, Prefixes, Set, Value};
 use crate::cmd::select::Entities;
 use crate::io::entities::labels_in_order;
 use crate::model::{Model, Str};
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 // ───────────────────────────── what rules ask ──────────────────────────────
 
@@ -227,7 +227,7 @@ impl Annots {
     /// Which of the two properties an axiom has where its rule does not say: in ODK 1.6 the one
     /// of the slot's own name.
     fn by_name_unsaid() -> bool {
-        Release::current() == Release::V1_6_0
+        Behaviour::SssomJavaOf1_6.is_reproduced()
     }
 
     /// What a call says, where `unnamed` is the argument that says it in no name.
@@ -273,7 +273,7 @@ impl<'a> Making<'a> for Axiom<'a> {
         let options: &[&str] = match call.name.as_str() {
             "annotate" => &["annots", "annots_uris", "type"],
             "create_axiom" | "direct" => &["annots", "annots_uris"],
-            "annotate_subject" | "annotate_object" if Release::current() == Release::V1_6_0 => &["annots", "annots_uris"],
+            "annotate_subject" | "annotate_object" if Behaviour::SssomJavaOf1_6.is_reproduced() => &["annots", "annots_uris"],
             _ => return Ok(None),
         };
         if let Some((name, _)) = call.named.iter().find(|(name, _)| !options.contains(&name.as_str())) {
@@ -351,12 +351,12 @@ impl<'a> Axioms<'a> {
     }
 
     /// Know the two sides of a mapping, each as what the mapping says it is. One it does not
-    /// say it of is a class, unless it is known. Before ODK 1.7 each is a class too.
+    /// say it of is a class, unless it is known.
     fn meet(&self, mapping: &Mapping) {
         let mut known = self.known.borrow_mut();
         for side in ["subject", "object"] {
             let Some(iri) = mapping.text(&format!("{side}_id")) else { continue };
-            if Release::current() < Release::V1_7 {
+            if Behaviour::SidesAreClassesToo.is_reproduced() {
                 add(&mut known, "class", iri);
             }
             match mapping.text(&format!("{side}_type")) {
@@ -553,7 +553,7 @@ fn annotations(of: Of, at: u8, value: &Value, by_name: bool) -> Vec<Annotation<S
     let one = |text: &str| match slot.kind {
         Kind::Entity => AnnotationValue::IRI(build.iri(text)),
         // ODK 1.6 has the name of the kind as a text.
-        Kind::EntityType if Release::current() > Release::V1_6_0 => AnnotationValue::IRI(build.iri(super::typed::entity_type_iri(text).unwrap_or(text))),
+        Kind::EntityType if !Behaviour::SssomJavaOf1_6.is_reproduced() => AnnotationValue::IRI(build.iri(super::typed::entity_type_iri(text).unwrap_or(text))),
         Kind::Modifier => AnnotationValue::IRI(build.iri("https://w3id.org/sssom/NegatedPredicate")),
         Kind::Uri => literal(text, "anyURI"),
         Kind::Date => literal(text, "date"),
@@ -685,9 +685,9 @@ fn direct_axiom(m: &Mapping, ontology: &InFlight, annots: &Annots) -> Option<Ann
 }
 
 /// Annotate an ontology with what a mapping set says of itself, and give it the set's
-/// identifier for its IRI. ODK 1.6 leaves the ontology without either.
+/// identifier for its IRI.
 pub fn describe_as(set: &Set, model: &mut Model) {
-    if Release::current() == Release::V1_6_0 {
+    if Behaviour::SetIsNotDescribed.is_reproduced() {
         return;
     }
     for (at, value) in set.slots.iter().filter(|(at, _)| Of::Set.at(*at).name != "mapping_set_id") {

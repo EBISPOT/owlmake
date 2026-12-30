@@ -33,7 +33,7 @@ use crate::changes::Change;
 use crate::io::entities;
 use crate::kgcl::{apply, ids};
 use crate::model::Model;
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// What a temporary IRI begins with where nothing else is said.
 pub(crate) const TEMPORARY: &str = "http://purl.obolibrary.org/temp#";
@@ -119,7 +119,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let import_order = source_import_order(args.input.as_deref());
 
     let mut taken = apply::names(&model);
-    if Release::current() >= Release::V1_7 {
+    if !Behaviour::MintOverlooksImports.is_reproduced() {
         taken.extend(entities::of_the_imports(&model).map(|(_, iri)| iri));
     }
     let entities = entities::signature(&model).into_iter().map(|(_, iri)| iri);

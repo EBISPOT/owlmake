@@ -1432,3 +1432,140 @@ fn a_program_owlmake_answers_is_found_by_whatever_starts_it() {
     }
     assert!(not_found.is_empty(), "a recipe on a machine without the ODK does not find:\n  {}", not_found.join("\n  "));
 }
+
+/// **What a build does otherwise for the release it emulates is one list.** Code asks
+/// `emulation::Behaviour`, whose entry says whose behaviour it is, in which releases, and
+/// what owlmake does without emulation. Code that compared a release itself would do
+/// something for one that the list, and the page made from it, say nothing of. The releases
+/// a plan states are private to `src/emulation`, so what is left to guard is the two fields
+/// that carry them there: the lines that name a field and decide nothing are listed here.
+#[test]
+fn a_release_is_compared_in_the_list_alone() {
+    /// Where a plan and its file hold the two fields, hand them on, and refuse two that
+    /// disagree.
+    const CARRIED: &[(&str, &[&str])] = &[
+        (
+            "plan/mod.rs",
+            &[
+                "pub emulate_robot_version: Option<(u32, u32, u32)>,",
+                "pub emulate_odk_version: Option<(u32, u32, u32)>,",
+                "Emulation::of(self.emulate_odk_version, self.emulate_robot_version)",
+            ],
+        ),
+        (
+            "odk.rs",
+            &[
+                ".map(|config| config.emulating(spec.emulated_odk_release()));",
+                "spec.emulate_odk_version = full",
+                ".emulate_odk_version",
+                "let stated = || crate::spec::load(&crate::spec::find_in(top).ok()??).ok()?.emulated_releases().0;",
+            ],
+        ),
+        ("odk/elsewhere.rs", &["Some(plan.emulated_releases()).filter(|(odk, robot)| odk.is_some() || robot.is_some())"]),
+        (
+            "odk/planner.rs",
+            &[
+                "let (emulate_odk_version, emulate_robot_version) = declared_releases(repo, make);",
+                "emulate_odk_version,",
+                "emulate_robot_version,",
+                "emulate_odk_version: None,",
+                "emulate_robot_version: None,",
+            ],
+        ),
+        // A repository is told from a file that is none by what its plan file states.
+        ("cmd/diff.rs", &["plan.lines().any(|l| l.starts_with(\"emulate_odk_version:\")).then(|| root.to_path_buf())"]),
+        (
+            "spec.rs",
+            &[
+                "pub emulate_odk_version: Option<String>,",
+                "pub emulate_robot_version: Option<String>,",
+                "emulate_odk_version: plan.emulate_odk_version.map(format_version),",
+                "emulate_robot_version: plan",
+                ".emulate_robot_version",
+                ".filter(|_| plan.emulate_robot_version != implied_robot_version(plan.emulate_odk_version))",
+                "let emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);",
+                "emulate_odk_version,",
+                "emulate_robot_version: self",
+                ".or_else(|| implied_robot_version(emulate_odk_version)),",
+                "plan.emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);",
+                "plan.emulate_robot_version = self",
+                ".or_else(|| implied_robot_version(plan.emulate_odk_version));",
+                "pub fn emulated_odk_release(&self) -> Option<(u32, u32, u32)> {",
+                "self.emulate_odk_version.as_deref().and_then(parse_version)",
+                "pub(crate) fn emulated_releases(&self) -> (Option<(u32, u32, u32)>, Option<(u32, u32, u32)>) {",
+                "let odk = self.emulated_odk_release();",
+                "let stated = self.emulate_robot_version.as_deref().and_then(parse_version);",
+                "(self.emulate_odk_version.as_deref(), self.emulate_robot_version.as_deref())",
+                "\"emulate_odk_version {odk} and emulate_robot_version {robot} disagree: \\",
+                "self.emulate_odk_version = mine.emulate_odk_version.map(format_version);",
+                "self.emulate_robot_version = mine",
+                ".filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))",
+            ],
+        ),
+    ];
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut offenders = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        if rel.starts_with("emulation/") {
+            continue;
+        }
+        let carried = CARRIED.iter().find(|(file, _)| *file == rel).map_or(&[][..], |(_, lines)| lines);
+        let text = std::fs::read_to_string(&f).unwrap();
+        // A module of tests states releases to be held to.
+        let (mut of_tests, mut last) = (false, "");
+        for (n, line) in text.lines().enumerate() {
+            of_tests |= last == "#[cfg(test)]" && line.starts_with("mod ");
+            last = line;
+            if of_tests {
+                of_tests = line != "}";
+                continue;
+            }
+            let line = line.trim();
+            let names = ["emulate_odk_version", "emulate_robot_version", "emulated_odk_release", "emulated_releases"];
+            if !line.starts_with("//") && names.iter().any(|name| line.contains(name)) && !carried.contains(&line) {
+                offenders.push(format!("{rel}:{}: {line}", n + 1));
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "a release a build emulates is read outside src/emulation. Give what depends on it an entry in \
+         src/emulation/list.rs and ask `Behaviour::NAME.is_reproduced()`; a line that only carries the \
+         field goes on the list of this test.\n{}",
+        offenders.join("\n")
+    );
+}
+
+/// **Every entry of the list is asked for.** One no code asks for says that a build does
+/// something it does not.
+#[test]
+fn every_behaviour_of_the_list_is_asked_for() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let code: String = files
+        .iter()
+        .filter(|f| !f.starts_with(src.join("emulation")))
+        .map(|f| std::fs::read_to_string(f).unwrap())
+        .collect();
+    let asked: std::collections::HashSet<&str> = code.split(|c: char| !(c.is_alphanumeric() || c == '_')).collect();
+    let idle: Vec<String> = owlmake::emulation::LIST
+        .iter()
+        .map(|entry| format!("{:?}", entry.behaviour))
+        .filter(|name| !asked.contains(name.as_str()))
+        .collect();
+    assert!(idle.is_empty(), "no code asks for {idle:?} of src/emulation/list.rs");
+}
+
+/// The page a person reads is the list as it stands.
+#[test]
+fn the_page_of_emulated_behaviours_is_current() {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/emulation.md");
+    assert!(
+        std::fs::read_to_string(&page).unwrap() == owlmake::emulation::page(),
+        "docs/emulation.md is not what src/emulation/list.rs says: write it with `om __emulation-page > docs/emulation.md`"
+    );
+}

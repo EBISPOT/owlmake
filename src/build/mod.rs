@@ -1716,43 +1716,11 @@ pub fn run_target_recipe(
     run_target_recipe_planned(&repo, target)
 }
 
-/// The `emulate_robot_version` boundary at which both version-dependent byte behaviours
-/// flip: axiom annotations start nesting in OBO Graphs JSON, and a SPARQL update
-/// starts inheriting the document's prefixes.
-const ROBOT_1_9_9: (u32, u32, u32) = (1, 9, 9);
-
-/// The release from which a Markdown or HTML diff lists the changes of a frame by the
-/// axioms as they are written, and not by their types alone.
-const ROBOT_1_9_8: (u32, u32, u32) = (1, 9, 8);
-
-/// Apply the byte-level output conventions a repo's existing releases were made
-/// under, from the one plan field that records which side of the boundary it is
-/// on.
-///
-/// All three flip at the same boundary, so all three read the same recorded fact.
-/// Deciding them separately would give a repo the older JSON nesting together with
-/// the newer prefix handling — a combination no release carries, and one that puts
-/// an `xmlns:doap`/`xmlns:protege` into `subsets/mondo-clingen.owl` that MONDO's own
-/// releases do not have.
-///
-/// The third is the OBO extended prefix map. It is a data asset rather than a
-/// behaviour, but it belongs here for the same reason: which map is in hand decides
-/// how every CURIE in every SSSOM artefact resolves, and the two differ by 388
-/// prefixes. A version emulated with the other version's map is not approximately
-/// right, it is a different answer.
-///
-/// The built-in prefix map, `obo_context.jsonld`, is a data asset of the same
-/// kind with boundaries of its own, at 1.9.9 and at 1.9.11: it decides the CURIE
-/// every report, export and term expansion writes or reads, so it is selected from
-/// the same recorded version.
-///
-/// Two conventions ask only whether a version is stated at all, a tool version
-/// or a release, because every version answers alike. A build that emulates one
-/// neither writes nor reads OBO `[Instance]` frames, and its OBO Graphs JSON
-/// leaves out an individual's existential; a build that states none does both.
+/// Put this process under what the plan decides of every byte: the releases it writes as
+/// ([`crate::emulation`]), and the options it gives every ontology command.
 ///
 /// Every owlmake process the build starts runs under the same emulation
-/// ([`emulation_args`]), so a step writes the same bytes whether it runs in this
+/// ([`crate::emulation::arguments`]), so a step writes the same bytes whether it runs in this
 /// process or in one of its own.
 ///
 /// What the plan says of every ontology command, that it reads strictly and that
@@ -1763,105 +1731,7 @@ pub fn set_robot_behaviours(plan: &Plan) {
         strict: plan.strict,
         xml_entities: plan.xml_entities,
     });
-    set_emulation(Some(Emulation {
-        robot: plan.emulate_robot_version,
-        odk: plan.emulate_odk_version,
-    }));
-}
-
-/// The releases a run writes as: a plan's `emulate_robot_version` and
-/// `emulate_odk_version`, each where the plan states it. A plan that states
-/// neither is written under owlmake's own conventions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Emulation {
-    pub robot: Option<(u32, u32, u32)>,
-    pub odk: Option<(u32, u32, u32)>,
-}
-
-impl Emulation {
-    /// Whether the plan states a version to write as.
-    fn is_stated(&self) -> bool {
-        self.robot.is_some() || self.odk.is_some()
-    }
-}
-
-/// The emulation this process runs under: `None` while no plan governs the run.
-/// [`set_emulation`] is its only writer, and sets it together with the switches
-/// it decides.
-static EMULATION: std::sync::Mutex<Option<Emulation>> = std::sync::Mutex::new(None);
-
-/// Put this process under `emulation`, setting every byte behaviour it decides
-/// (see [`set_robot_behaviours`]). `None`, a run no plan governs, and a plan that
-/// states no version both have owlmake's own conventions, so a step writes what
-/// its command writes when it is run by hand.
-pub fn set_emulation(emulation: Option<Emulation>) {
-    let robot = emulation.and_then(|e| e.robot);
-    let post_1_9_9 = robot.map(|v| v >= ROBOT_1_9_9);
-    let own_conventions = !emulation.is_some_and(|e| e.is_stated());
-    crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(true));
-    crate::cmd::query::set_update_keeps_prefixes(post_1_9_9.unwrap_or(true));
-    crate::cmd::diff::set_early(robot.is_some_and(|v| v < ROBOT_1_9_8));
-    crate::sssom::release::Release::stated(emulation.and_then(|e| e.odk), robot).set();
-    crate::report::set_obo_context(robot);
-    crate::io::obo::set_instance_frames(own_conventions);
-    crate::io::obograph::set_individual_restrictions(own_conventions);
-    *EMULATION.lock().unwrap_or_else(|e| e.into_inner()) = emulation;
-}
-
-/// The emulation this process runs under — see [`set_emulation`].
-pub fn emulation() -> Option<Emulation> {
-    *EMULATION.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The arguments naming this process's emulation: `__emulate-robot-version=`,
-/// with nothing after it where the plan states no version, and, when it emulates
-/// an ODK release, `__emulate-odk-version=`. Every owlmake
-/// process a build starts is given them ahead of its command, and takes them
-/// ([`take_emulation_args`]) before anything else. Empty while no plan governs
-/// the run.
-pub fn emulation_args() -> Vec<String> {
-    let Some(e) = emulation() else { return Vec::new() };
-    let version = |(a, b, c): (u32, u32, u32)| format!("{a}.{b}.{c}");
-    let mut args = vec![format!("{EMULATE_ROBOT_ARG}{}", e.robot.map(version).unwrap_or_default())];
-    if let Some(odk) = e.odk {
-        args.push(format!("{EMULATE_ODK_ARG}{}", version(odk)));
-    }
-    args
-}
-
-const EMULATE_ROBOT_ARG: &str = "__emulate-robot-version=";
-const EMULATE_ODK_ARG: &str = "__emulate-odk-version=";
-
-/// Take the [`emulation_args`] that lead `argv` off it, and put this process
-/// under the emulation they name. An argv without them is left as it is.
-pub fn take_emulation_args(argv: &mut Vec<String>) -> Result<()> {
-    let version = |s: &str| -> Result<(u32, u32, u32)> {
-        let parts: Result<Vec<u32>, _> = s.split('.').map(str::parse).collect();
-        match parts.as_deref() {
-            Ok(&[a, b, c]) => Ok((a, b, c)),
-            _ => bail!("`{s}` is not a version"),
-        }
-    };
-    let (mut robot, mut odk, mut taken) = (None, None, 0);
-    for arg in argv.iter() {
-        if let Some(v) = arg.strip_prefix(EMULATE_ROBOT_ARG) {
-            robot = Some(if v.is_empty() { None } else { Some(version(v)?) });
-        } else if let Some(v) = arg.strip_prefix(EMULATE_ODK_ARG) {
-            odk = Some(version(v)?);
-        } else {
-            break;
-        }
-        taken += 1;
-    }
-    if taken == 0 {
-        return Ok(());
-    }
-    let Some(robot) = robot else {
-        bail!("`{EMULATE_ODK_ARG}` names an ODK release without `{EMULATE_ROBOT_ARG}`")
-    };
-    argv.drain(..taken);
-    set_emulation(Some(Emulation { robot, odk }));
-    Ok(())
+    crate::emulation::set(Some(plan.emulation()));
 }
 
 fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {

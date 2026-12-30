@@ -1303,13 +1303,13 @@ const CHILD_ENV_ALLOWED: &[&str] = &[
 /// of the variables a configuration leaves to its caller are found there.
 ///
 /// It runs under this run's emulation, which its arguments name ahead of the
-/// command (`build::emulation_args`), as every owlmake process a build starts
+/// command (`emulation::arguments`), as every owlmake process a build starts
 /// does.
 fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redirects, env: &Environment) -> Result<()> {
     // As in `run_shell`: the child writes to the inherited stderr.
     let _quiet = crate::progress::Suspend::new();
     let mut cmd = Command::new(exe);
-    cmd.args(crate::build::emulation_args()).args(args).current_dir(dir);
+    cmd.args(crate::emulation::arguments()).args(args).current_dir(dir);
     if args.first().is_none_or(|command| command != "make") {
         cmd.env_clear();
         for (k, v) in std::env::vars_os() {
@@ -1607,7 +1607,7 @@ fn signal_name(number: i32) -> Option<&'static str> {
 /// has under those names.
 fn shim_dir(exe: &Path) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
-    let emulation = crate::build::emulation_args();
+    let emulation = crate::emulation::arguments();
     let mut kind = std::collections::hash_map::DefaultHasher::new();
     (exe, &emulation).hash(&mut kind);
     super::run_dirs::shims_dir(kind.finish(), |dir| install_shims(dir, exe, &emulation))
@@ -2065,10 +2065,10 @@ fn exported(env: &Environment, run: bool, dir: &Path, shims: &Path) -> Vec<(Stri
 /// stays as it is, so a message, or a program handed to `awk`, is what the recipe says.
 /// An explicit path rather than a `PATH` shim, so a recipe cannot pick up a same-named
 /// binary from the environment. `<exe>` carries this run's emulation
-/// (`build::emulation_args`), so what the line starts writes as the build does.
+/// (`emulation::arguments`), so what the line starts writes as the build does.
 pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     let mut exe = exe.display().to_string();
-    for arg in crate::build::emulation_args() {
+    for arg in crate::emulation::arguments() {
         exe.push(' ');
         exe.push_str(&arg);
     }
