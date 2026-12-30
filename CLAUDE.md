@@ -360,6 +360,10 @@ name. Nor does it make one whose name says what kind of file it is: one that fit
 pattern, or ends in a suffix make knows. The plan states the ones it knows by neither a rule nor
 a file (`not_for`).
 
+A name with a `%` that no pattern has is that of a file: `%.log` of `out.txt %.log: a.txt`,
+where the first name has none, and `a\%.log`, which is `a%.log`. The plan states the target by
+that name.
+
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
 more together where they have a part in one thing: two variables of one

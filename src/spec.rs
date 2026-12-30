@@ -5811,8 +5811,11 @@ fn pattern_spelled(pattern: &str, dir: &Path) -> String {
 /// plan of it says the same. What a step takes as it stands — a message, an
 /// argument list, the command words it requires — stays as written, here as
 /// in a file.
-pub fn spell_one_way(plan: &Plan, dir: &Path) -> Result<Plan> {
+///
+/// Every text is as `written` has it first.
+pub fn spell_one_way(plan: &Plan, dir: &Path, written: &dyn Fn(&str) -> String) -> Result<Plan> {
     let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))?;
+    rewrite_strings(&mut value, written);
     // A pattern is a path too, spelled with the rest: the plan is spelled as
     // a file states it, each pattern once, and read back.
     crate::plan::listing::state(&mut value)?;

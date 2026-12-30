@@ -2286,10 +2286,12 @@ impl MakeModel {
         Some([&names.replace('$', "$$"), its_own.unwrap_or_default(), recipe.unwrap_or_default()].concat())
     }
 
-    /// `targets`, those of the rule `line`, as one kind of rule has them: names with a `%`, or
-    /// names without. A line whose first name has one and another has none is no rule. Where
-    /// the first has none, a name with one is that of no file any rule makes.
+    /// `targets`, those of the rule `line`, as one kind of rule has them: names with the `%` of
+    /// a pattern, or names without. A line whose first name has one and another has none is no
+    /// rule. Where the first has none, a name with one is that of a file, `%` and all, and so is
+    /// a name whose `%` has a backslash before it ([`PERCENT`]).
     fn of_one_kind(&mut self, targets: Vec<String>, line: &str) -> Vec<String> {
+        let targets: Vec<String> = targets.iter().map(|target| with_its_percents_read(target)).collect();
         let patterns = targets.iter().filter(|target| is_pattern(target)).count();
         if patterns == 0 || patterns == targets.len() {
             return targets;
@@ -2301,8 +2303,41 @@ impl MakeModel {
             ));
             return targets;
         }
-        self.noted.push(format!("make: warning: `{}` is a rule for its names without a `%` alone", line.trim()));
-        targets.into_iter().filter(|target| !is_pattern(target)).collect()
+        let as_text = |target: String| if is_pattern(&target) { target.replace('%', &PERCENT.to_string()) } else { target };
+        let targets: Vec<String> = targets.into_iter().map(as_text).collect();
+        let of_a_file = targets.iter().find(|target| target.contains(PERCENT)).map(|target| with_percents(target));
+        self.noted.push(format!(
+            "make: warning: `{}` names a target without a `%` first, so `{}` is a file of that name there and no pattern",
+            line.trim(),
+            of_a_file.unwrap_or_default()
+        ));
+        targets
+    }
+
+    /// Have what names a target with a `%` in its name name it as its rule does
+    /// ([`PERCENT`]): what another rule needs, and what is declared phony. Asked once every
+    /// line is read. What a pattern rule needs, and what says of a pattern which files to
+    /// keep, has the `%` of the pattern.
+    pub(super) fn name_targets_with_a_percent(&mut self) {
+        let named: std::collections::BTreeMap<String, String> =
+            self.rules.keys().filter(|target| target.contains(PERCENT)).map(|target| (with_percents(target), target.clone())).collect();
+        if named.is_empty() {
+            return;
+        }
+        let as_its_rule_does = |needs: &mut Vec<String>| {
+            needs.iter_mut().filter_map(|need| named.get(need.as_str()).map(|target| (target, need))).for_each(|(target, need)| *need = target.clone());
+        };
+        for (_, rule) in self.rules.iter_mut().filter(|(target, _)| !is_pattern(target) && !declares_about_targets(target)) {
+            for rule in std::iter::once(&mut rule.prereqs).chain(std::iter::once(&mut rule.order_only)) {
+                as_its_rule_does(rule);
+            }
+            rule.several.iter_mut().for_each(|one| {
+                as_its_rule_does(&mut one.prereqs);
+                as_its_rule_does(&mut one.order_only);
+            });
+        }
+        let phony: Vec<String> = self.phony.iter().filter_map(|name| named.get(name).cloned()).collect();
+        self.phony.extend(phony);
     }
 
     /// Take the default goal from a rule for `targets`, where nothing names one yet: the
@@ -5968,6 +6003,9 @@ impl MakeModel {
     /// What the function `name`, given `args` as they are written, makes of `expanded`,
     /// what each of them expands to.
     fn given_text(&self, name: &str, args: &str, expanded: &[String], autos: &Autos) -> String {
+        // A `%` is one to every function, whether or not it is the text of a target's name.
+        let texts: Vec<String> = expanded.iter().map(|text| with_percents(text)).collect();
+        let expanded = &texts[..];
         // A function computes on text, so a command its arguments hold is
         // answered now. `shell` takes one as part of its own command, and
         // `wildcard` is itself held: what its patterns
@@ -6394,6 +6432,33 @@ pub struct Autos {
     /// read after it: one table for the whole recipe, which the variables of a
     /// `foreach` or a `call` inside it share. `None` outside a recipe.
     given: Option<std::rc::Rc<std::cell::RefCell<HashMap<String, AssignedInARecipe>>>>,
+}
+
+/// `target`, one a rule line gives, with the `%` of a pattern as it stands, and any other as
+/// text ([`PERCENT`]): one ahead of which a backslash stands. The backslashes ahead of a `%`
+/// are read in pairs, and the first that has none left over is the pattern's.
+fn with_its_percents_read(target: &str) -> String {
+    if !target.contains("\\%") {
+        return target.to_string();
+    }
+    let (mut read, mut left) = (String::new(), target);
+    while let Some(at) = left.find('%') {
+        let ahead = left[..at].trim_end_matches('\\');
+        let backslashes = at - ahead.len();
+        read.push_str(ahead);
+        read.push_str(&"\\".repeat(backslashes / 2));
+        if backslashes % 2 == 0 {
+            return read + &left[at..];
+        }
+        read.push(PERCENT);
+        left = &left[at + 1..];
+    }
+    read + left
+}
+
+/// `text` with each `%` that is text as it is ([`PERCENT`]).
+pub(super) fn with_percents(text: &str) -> String {
+    text.replace(PERCENT, "%")
 }
 
 /// What a recipe line assigns a variable (`$(eval NAME := …)`).
@@ -7442,6 +7507,10 @@ pub(super) const COMMAND_ALONE: &str = "line";
 
 /// What a value read for no target holds where it names the one being built.
 const NO_TARGET: char = '\u{f8ff}';
+
+/// What stands for the `%` of a target that is text and no pattern's, while the configuration
+/// is read: a plan has the `%` ([`MakeModel::name_targets_with_a_percent`]).
+pub(super) const PERCENT: char = '\u{f8fc}';
 
 /// After the name of a variable in a reference: what a line of the configuration adds to,
 /// the variable having a default ([`MakeModel::default_added_to`]).
