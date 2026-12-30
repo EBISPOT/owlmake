@@ -126,21 +126,21 @@ The list has 92 entries, 63 faults and 29 conventions.
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
 
 - The tool: Leaves it out.
-- owlmake: Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.
+- owlmake: Writes the line, and the statement in full in `owl-axioms`, which owlmake reads in the place of what the line says.
 
 ### The language of a text, in an OBO file
 
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
 
 - The tool: Writes the text of a name, a definition, a synonym or another value without its language.
-- owlmake: Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.
+- owlmake: Writes the line, and the statement in full in `owl-axioms`, which owlmake reads in the place of what the line says.
 
 ### A name or a synonym that is an address, in an OBO file
 
 *fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
 
 - The tool: Writes the address as a text, and a text as an address where a line holds addresses.
-- owlmake: Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.
+- owlmake: Writes the line, and the statement in full in `owl-axioms`, which owlmake reads in the place of what the line says.
 
 ### Values a line cannot have, in an OBO file
 

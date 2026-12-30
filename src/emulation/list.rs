@@ -103,13 +103,13 @@ behaviours! {
         "Writes it in `owl-axioms`.";
     OboLosesAnnotationsOfAnnotations("An annotation of an annotation of a statement, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Leaves it out.";
-        "Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.";
+        "Writes the line, and the statement in full in `owl-axioms`, which owlmake reads in the place of what the line says.";
     OboLosesLanguages("The language of a text, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Writes the text of a name, a definition, a synonym or another value without its language.";
-        "Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.";
+        "Writes the line, and the statement in full in `owl-axioms`, which owlmake reads in the place of what the line says.";
     OboAddressesBecomeTexts("A name or a synonym that is an address, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes the address as a text, and a text as an address where a line holds addresses.";
-        "Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.";
+        "Writes the line, and the statement in full in `owl-axioms`, which owlmake reads in the place of what the line says.";
     OboDropsValues("Values a line cannot have, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Leaves out `owl:deprecated false`, a `date` that is none, an `oboInOwl:id` other than the frame's, the datatype of a value whose line is a text, a relation below `owl:topObjectProperty`, and one of two statements that come to one line.";
         "Writes `is_obsolete: false`, and the others in `owl-axioms`.";
