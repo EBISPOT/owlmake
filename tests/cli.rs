@@ -8151,7 +8151,8 @@ fn turtle_has_the_prefixes_xml_reserves() {
 
 /// RDF/XML names an element by the property of an assertion or an annotation. Where the
 /// property has no XML name, or a prefix that is none, nothing is written and the message
-/// names the property. Turtle states it.
+/// names the property. Turtle states it. A prefix that is none is refused by a build that
+/// emulates ODK 1.7, and replaced by another in any other.
 #[test]
 fn a_property_that_can_name_no_element_is_refused_in_rdfxml() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/element-names");
@@ -8164,6 +8165,9 @@ fn a_property_that_can_name_no_element_is_refused_in_rdfxml() {
         for tool in tools {
             let out = tmp(&format!("element-names-{tool}-{document}.owl"));
             let mut run = bin();
+            if document == "prefix.owx" {
+                run.args(["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"]);
+            }
             match *tool {
                 "robot" => run.args(["convert", "-i"]),
                 _ => run.arg("owltools"),
