@@ -1,0 +1,2 @@
+exit 0
+echo "needs a.txt b.txt" > out

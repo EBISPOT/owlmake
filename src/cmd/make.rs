@@ -1573,8 +1573,9 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // And it stops under those its lines stop it under.
     plan.stops.retain(|stop| stop.under.iter().all(|(flag, value)| on.get(flag) == Some(&crate::plan::is_on(value))));
     // Where a run gives what a recipe of the build does, a default is the one it has then.
-    let differing = differing_assignments(&plan, &run.all);
-    plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
+    if let Some(entry) = entry_of(&plan, &differing_assignments(&plan, &run.all)).cloned() {
+        plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&entry));
+    }
     make_defaults(&mut plan, &run.all)?;
     // Each input of every run is what its command line says, and else what its environment
     // does where the plan has it read there, but for one no run gives another value.
@@ -2130,6 +2131,19 @@ fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
     plan.parameters.get(name).is_some_and(otherwise)
 }
 
+/// The entry of [`Plan::recipe_assignments`] that a run is under whose values for the variables
+/// the plan holds at one are `differing`, where those are not the plan's: the one it gives all
+/// of, and of several the one that says the most.
+fn entry_of<'p>(
+    plan: &'p Plan,
+    differing: &std::collections::BTreeMap<String, String>,
+) -> Option<&'p std::collections::BTreeMap<String, String>> {
+    let is_given = |entry: &&std::collections::BTreeMap<String, String>| {
+        entry.iter().all(|(name, value)| differing.get(name) == Some(value))
+    };
+    plan.recipe_assignments.iter().filter(is_given).max_by_key(|entry| entry.len())
+}
+
 /// `plan` as a run builds it under what the run gives the variables the
 /// configuration assigns.
 ///
@@ -2139,16 +2153,24 @@ fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
 /// process a step starts has it in its environment, as it has every
 /// assignment of the run. Any other variable the configuration assigns is held
 /// by the plan at one value, so a run that gives it that value changes
-/// nothing. Its other values the plan describes are those a recipe of the
+/// nothing: the one the plan says it has in the runs of these cases of the
+/// parameters ([`Plan::assigned_cases`]). Its other values the plan describes are those a recipe of the
 /// build gives a make it starts ([`Plan::recipe_assignments`]): a run whose
 /// differing values are exactly one such entry builds under it, and any other
 /// is refused by name.
 fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
-    let differing = differing_assignments(&plan, given);
+    let mut plan = plan;
+    let mut differing = differing_assignments(&plan, given);
+    let entry = entry_of(&plan, &differing).cloned();
+    // The other variables of such a run are what the configuration makes them under the entry.
+    if let Some(entry) = &entry {
+        plan.take_assigned(|of| of.assigned() == Some(entry));
+        differing = differing_assignments(&plan, given);
+    }
     if differing.is_empty() {
         return Ok(spec::bind_assignments(plan, None));
     }
-    if let Some(entry) = plan.recipe_assignments.iter().find(|entry| **entry == differing).cloned() {
+    if let Some(entry) = entry.filter(|entry| *entry == differing) {
         let mut plan = spec::bind_assignments(plan, Some(&entry));
         // The build is now the one under those values.
         for (name, value) in entry {
@@ -2333,6 +2355,7 @@ fn run_parameters(
         // give, where the plan is bound to them ([`bind_assigned`]).
         let settled_there = from == "the command line"
             && (plan.assigned.contains_key(name)
+                || plan.assigned_cases.iter().any(|case| case.assigned.contains_key(name))
                 || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
         let stated = from == "the command line" && states_the_half(plan, name, &value);
         // What the configuration makes is worked out as a build runs, and no value is
@@ -2356,12 +2379,6 @@ fn run_parameters(
         }
         values.push((name.clone(), value));
     }
-    // A variable the configuration assigns under the cases of this run is no
-    // parameter of it, and a value the run names for it is no step's to take.
-    let case = |name: &str| -> Option<crate::plan::Case> {
-        let value = &values.iter().find(|(n, _)| n == name)?.1;
-        Some(plan.parameters.get(name)?.case(value, given.get(name).copied(), bound))
-    };
     // Two texts a plan tells apart may be one in this run, and it says what each builds and
     // not what both do.
     for (name, value) in &values {
@@ -2374,34 +2391,6 @@ fn run_parameters(
                 told[0],
                 told[1]
             );
-        }
-    }
-    for (name, parameter) in &plan.parameters {
-        let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
-        for given_case in &parameter.assigned_given {
-            let cases = crate::plan::Given::cases(given_case.clone());
-            if cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)) {
-                bail!(
-                    "`{name}={value}` names nothing this build takes from this run: with {}, the build \
-                     assigns `{name}` itself, so no step would be given the value.",
-                    if cases.is_empty() {
-                        "its parameters as given".to_string()
-                    } else {
-                        cases
-                            .iter()
-                            .map(|(n, c)| match c {
-                                crate::plan::Case::Is(text) if text.is_empty() => format!("`{n}` unset"),
-                                crate::plan::Case::Is(text) => format!("`{n}={text}`"),
-                                crate::plan::Case::Replaced(Some(text)) => format!("`{n}={text}` on the command line"),
-                                crate::plan::Case::Replaced(None) => format!("`{n}` as the command line gives it"),
-                                crate::plan::Case::Other => format!("`{n}` as this run gives it"),
-                                crate::plan::Case::Unnamed => format!("`{n}` as the build makes it"),
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    }
-                );
-            }
         }
     }
     Ok((values, given))

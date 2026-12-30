@@ -274,7 +274,8 @@ struct Blank<'a> {
 }
 
 /// What a plan says of its variables, whatever a run gives them.
-const OF_VARIABLES: [&str; 5] = ["assigned", "own_variables", "gating_flags", "switch_words", "switch_variables"];
+const OF_VARIABLES: [&str; 6] =
+    ["assigned", "assigned_cases", "own_variables", "gating_flags", "switch_words", "switch_variables"];
 
 impl Blank<'_> {
     /// `said`, a plan as a file states it, with each blank that `without` lacks, the plan

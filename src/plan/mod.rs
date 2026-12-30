@@ -610,6 +610,19 @@ pub struct SwitchVariables {
     pub inputs: std::collections::BTreeMap<String, Parameter>,
 }
 
+/// What the variables of the build configuration are for the runs that a case of its
+/// parameters selects, or values a recipe gives ([`Plan::assigned_cases`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssignedCase {
+    /// The cases or the values of such a run ([`BranchOf::Parameters`],
+    /// [`BranchOf::Assigned`]), with the switches it has where that is so under some alone.
+    pub of: BranchOf,
+    /// Each variable the configuration assigns there and the build reads, where its value is
+    /// another than [`Plan::assigned`] and what is stated of the switches of the run say, as
+    /// [`Plan::assigned`] states one.
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
+}
+
 impl Plan {
     /// What every process a step starts runs under.
     pub fn surroundings(&self) -> Surroundings<'_> {
@@ -724,6 +737,23 @@ impl Plan {
                 self.take_input(name, input);
             }
         }
+        // What is so under some switches of a run alone is so of it where it has those.
+        let mut of_the_run = Vec::new();
+        for case in &mut self.assigned_cases {
+            let BranchOf::Together { run, switches } = &case.of else { continue };
+            let assigned = std::mem::take(&mut case.assigned);
+            if switches.iter().all(|(flag, value)| on(flag) == is_on(value)) {
+                of_the_run.push(AssignedCase { of: (**run).clone(), assigned });
+            }
+        }
+        self.assigned_cases.extend(of_the_run);
+    }
+
+    /// Take the variables of the configuration as they are in a run that `selects` cases of
+    /// ([`Plan::assigned_cases`]), once those of its switches are taken.
+    pub fn take_assigned(&mut self, selects: impl Fn(&BranchOf) -> bool) {
+        let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
+        self.assigned.extend(selected.flat_map(|case| case.assigned.clone()));
     }
 
     /// Take the release version or the day, which `name` says, as `input` gives it.
@@ -1788,13 +1818,6 @@ pub struct Parameter {
     /// (`ifeq ($(strip $(MODE)),fast)`). Told apart as `cases` are.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub stripped_cases: std::collections::BTreeSet<String>,
-    /// The runs under which this is no parameter: the configuration assigns
-    /// the variable itself inside a conditional on other parameters, and each
-    /// entry names the cases of those under which it does. A run of exactly
-    /// those cases that names a value for it is refused, as a value for any
-    /// variable the configuration assigns is.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub assigned_given: Vec<Vec<Given>>,
     /// What the default is instead under values a recipe of the build gives other
     /// variables ([`Plan::recipe_assignments`]), where the configuration gives this one its
     /// value by those: inside a conditional that tests one of them.
@@ -2626,6 +2649,11 @@ pub struct Plan {
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its
     /// switches, or is refused.
     pub switch_variables: Vec<SwitchVariables>,
+    /// What they are otherwise for the runs of other cases of the parameters (`V = 1` inside
+    /// `ifeq ($(X),a)`), and for those that a recipe gives values. A run is held to these as
+    /// well. One that the configuration assigns for some runs, and leaves to the others, is
+    /// stated here for each it assigns it for, and among [`parameters`](Self::parameters).
+    pub assigned_cases: Vec<AssignedCase>,
     /// Targets declared `.PHONY` by the repo: they are always out of date, whether
     /// or not their recipes write files of their names. Carried so execution can
     /// apply the up-to-date rule to the other targets without ever treating one of
@@ -2700,6 +2728,7 @@ impl Plan {
             .chain(self.exported_cases.iter().map(|case| &case.of))
             .chain(self.transient_target_cases.iter().map(|case| &case.of))
             .chain(self.switch_variables.iter().map(|case| &case.of))
+            .chain(self.assigned_cases.iter().map(|case| &case.of))
             .filter_map(BranchOf::switches_named)
             .flatten()
     }
@@ -2793,7 +2822,8 @@ impl Plan {
             .chain(self.default_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.exported_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.transient_target_cases.iter_mut().map(|case| &mut case.of))
-            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
+            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of))
+            .chain(self.assigned_cases.iter_mut().map(|case| &mut case.of));
         for case in cases {
             let (BranchOf::Switches(values) | BranchOf::Together { switches: values, .. }) = case else { continue };
             *values = std::mem::take(values)
