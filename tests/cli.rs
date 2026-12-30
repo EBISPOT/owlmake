@@ -20608,8 +20608,9 @@ fn owltools_writes_each_file_where_the_command_line_names_it() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
-/// An `-o` that names no file, and an option `owltools` does not have, fail the
-/// command.
+/// An `-o` that names no file, an option `owltools` does not have, and a format it has and
+/// owlmake does not write, fail the command. A name that is no format of its is RDF/XML, as
+/// the real `owltools` has it, and the command says so: one in capitals among them.
 #[test]
 fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-outputs");
@@ -20624,13 +20625,21 @@ fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
         (&["-o"][..], "-o"),
         (&["-o", "-f", "ofn"], "-o"),
         (&["-z", "-o", file], "-z"),
-        (&["-o", "-f", "nosuch", file], "nosuch"),
+        (&["-o", "-f", "yaml", file], "`-f yaml` is not supported"),
     ] {
         let (done, said) = of(args);
         assert!(!done, "{args:?} passed");
         assert!(said.contains(named), "{args:?}: {said}");
     }
     assert!(!out.exists());
+    assert!(of(&["-o", file]).0);
+    let rdf_xml = std::fs::read(&out).unwrap();
+    for name in ["nosuch", "OBO"] {
+        std::fs::remove_file(&out).unwrap();
+        let (done, said) = of(&["-o", "-f", name, file]);
+        assert!(done && said.contains(&format!("`-f {name}` names no format")), "{name}: {said}");
+        assert!(std::fs::read(&out).unwrap() == rdf_xml, "{name}");
+    }
 }
 
 /// In Manchester syntax `owltools` states a sameness of any size and a difference of

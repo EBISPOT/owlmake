@@ -1619,12 +1619,25 @@ fn note_opened(model: &mut Model, read: &[&Model]) {
     }
 }
 
-/// The format `-o -f NAME` names.
+/// The format `-o -f NAME` names, by the names a format has there. A name that is none of
+/// them is RDF/XML, as no name is, and one in capitals is none.
 fn output_format(name: &str) -> Result<crate::io::Format> {
-    match name {
-        "xml" => Ok(crate::io::Format::OwlXml),
-        name => crate::io::Format::from_name(name),
-    }
+    use crate::io::Format;
+    Ok(match name {
+        "obo" => Format::Obo,
+        "ofn" | "functional" => Format::Functional,
+        "omn" | "manchester" => Format::Manchester,
+        "ttl" | "turtle" => Format::Turtle,
+        "owx" | "xml" => Format::OwlXml,
+        "json" | "og" => Format::OboGraph,
+        "trig" | "ojs" | "jsonld" | "oy" | "yaml" => anyhow::bail!("owltools: `-f {name}` is not supported"),
+        other => {
+            if !["owl", "rdf", "rdfxml"].contains(&other) {
+                eprintln!("warning: owltools: `-f {other}` names no format, so RDF/XML is written");
+            }
+            Format::RdfXml
+        }
+    })
 }
 
 /// `owltools -o`: write `model` to `file`, a path or a `file://` IRI. With `checked`
