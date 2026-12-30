@@ -7045,15 +7045,18 @@ fn an_external_template_has_the_template_strings_of_every_table() {
 /// wherever that image has it, and the last one's where the build emulates none.
 #[test]
 fn a_build_copies_the_prefix_map_of_the_release_it_emulates() {
-    use owlmake::sssom::release::Release;
     let dir = tmp("prefix-map-of-a-release");
+    let map = |release: &str| {
+        let file = format!("{}/src/sssom/prefix_maps/odk-{release}.json", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(file).unwrap()
+    };
     let cases = [
-        ("odk-1.6", "emulate_odk_version: 1.6.0\n", Release::V1_6_0),
-        ("odk-1.6", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
-        ("odk-1.6", "", Release::V1_7),
-        ("odk-1.7", "emulate_odk_version: 1.7.0\n", Release::V1_7),
-        ("odk-1.7", "emulate_odk_version: 1.6.1\n", Release::V1_6_1),
-        ("odk-1.7", "", Release::V1_7),
+        ("odk-1.6", "emulate_odk_version: 1.6.0\n", "1.6"),
+        ("odk-1.6", "emulate_odk_version: 1.6.1\n", "1.6.1"),
+        ("odk-1.6", "", "1.7"),
+        ("odk-1.7", "emulate_odk_version: 1.7.0\n", "1.7"),
+        ("odk-1.7", "emulate_odk_version: 1.6.1\n", "1.6.1"),
+        ("odk-1.7", "", "1.7"),
     ];
     for (standard_build, emulates, release) in cases {
         let _ = std::fs::remove_dir_all(&dir);
@@ -7065,7 +7068,7 @@ fn a_build_copies_the_prefix_map_of_the_release_it_emulates() {
         assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
         let copied = std::fs::read_to_string(dir.join("tmp/obo.epm.json")).unwrap();
         // Compared, not printed: a map has two thousand prefixes.
-        assert!(copied == release.image_prefix_map(), "{file}: not the map of {release:?}");
+        assert!(copied == map(release), "{file}: not the map of ODK {release}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
