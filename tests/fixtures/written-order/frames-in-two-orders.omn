@@ -1,0 +1,32 @@
+Prefix: : <http://example.org/t#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+Ontology: <http://example.org/t>
+    Annotations: Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" s "ontology"
+
+AnnotationProperty: r
+AnnotationProperty: s
+AnnotationProperty: rdfs:label
+ObjectProperty: p
+    Domain: Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" A
+    Characteristics: Annotations: Annotations: r "1" s "a", Annotations: r "2" s "a" Functional
+
+Class: A
+    Annotations: Annotations: Annotations: r "1" s "a", Annotations: r "2" s "a" rdfs:label "first", Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" s "second"
+    SubClassOf: Annotations: Annotations: r "1" s "a", Annotations: r "2" s "a" B, Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" p some C
+    SuperClassOf: Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" D, Annotations: Annotations: r "1" s "a", Annotations: r "2" s "a" C
+
+Class: B
+    EquivalentTo: Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" p only A
+
+Class: C
+Class: D
+
+Individual: i
+    Types: Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" A, Annotations: Annotations: r "1" s "a", Annotations: r "2" s "a" B
+    Facts: Annotations: Annotations: r "1" s "a", Annotations: r "2" s "a" p j, Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" p i
+
+Individual: j
+
+DisjointClasses: Annotations: Annotations: r "2" s "a", Annotations: r "1" s "a" A, B, C
