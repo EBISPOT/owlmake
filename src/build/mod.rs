@@ -4951,13 +4951,13 @@ pub fn sweep_transients(
             continue;
         }
         let maker = || Ok(crate::plan::stems::PatternMade::of(plan, Default::default(), goals)?.maker(target));
-        if is_precious(plan, target, &|name| same_path(name, target), maker).unwrap_or(false) {
+        if is_precious(plan, target, &|name| crate::plan::plain_name(name) == crate::plan::plain_name(target), maker).unwrap_or(false) {
             continue;
         }
         let p = repo.dir.join(target);
         if dry_run {
             // A file may be named by itself and among those of a listing.
-            let is_said = removed.iter().any(|said| same_path(said, target));
+            let is_said = removed.iter().any(|said| crate::plan::plain_name(said) == crate::plan::plain_name(target));
             removed.extend(repo.pretended.made(&p).filter(|_| !is_said).map(|_| target));
         } else if p.is_file() {
             let _ = std::fs::remove_file(&p);
