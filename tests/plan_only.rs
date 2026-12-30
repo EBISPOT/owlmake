@@ -10853,6 +10853,8 @@ fn a_product_is_copied_out_of_a_release_directory_as_make_copies_it() {
              \ttouch $@\n",
         );
         std::fs::copy(fixture.join("tree/tiny-edit.obo"), ont.join("tiny-edit.obo")).unwrap();
+        // The image whose runner made the files, which the plan emulates.
+        write(&ont.join("odk.sh"), "docker run --rm -ti obolibrary/odkfull:v1.7 \"$@\"\n");
         let om = |args: &[&str]| {
             let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
             (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())

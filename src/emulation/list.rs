@@ -113,9 +113,9 @@ behaviours! {
     OboDropsValues("Values a line cannot have, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Leaves out `owl:deprecated false`, a `date` that is none, an `oboInOwl:id` other than the frame's, the datatype of a value whose line is a text, a relation below `owl:topObjectProperty`, and one of two statements that come to one line.";
         "Writes `is_obsolete: false`, and the others in `owl-axioms`.";
-    OboLosesDeclared("A class or a relation that is only declared, in an OBO file"): Fault(Loses), Robot, EVERY;
-        "Leaves it out.";
-        "Writes a frame with its `id`.";
+    OboLosesDeclared("What is only declared, in an OBO file"): Fault(Loses), Robot, EVERY;
+        "Leaves out a class, a relation or any other entity that nothing is said of.";
+        "Writes a frame with its `id`, and in `owl-axioms` the declaration of what has no frame.";
     OboLinesBreak("Characters that break a line of an OBO file"): Fault(Invalid), Robot, EVERY;
         "Writes them as they are: the spaces of `replaced_by: General Research Use`, a quote or a brace in a cross-reference, a carriage return, the line break of a label in a remark that names a class. No reader takes the file, ROBOT included.";
         "Escapes what OBO has an escape for, and writes a statement whose value is more than the word its line holds in `owl-axioms`. A carriage return, which OBO has no way to write, becomes a line break, with a warning.";
