@@ -43,11 +43,17 @@ pub(super) fn tells() -> bool {
         let mut shell = held(&super::recipe::owlmake_exe(), Path::new("/bin/sh"));
         let Ok(mut child) = shell.args(["-c", ":"]).spawn() else { return false };
         match let_go(child.id(), Path::new(""), Path::new("")) {
-            // It says that the shell was started, and lets it be looked at.
-            Ok(watched) => matches!(watched.told.recv(), Ok(Told::Ended { started: 1.., .. })),
+            Ok(watched) => match watched.told.recv() {
+                // It says that the shell was started, and lets it be looked at.
+                Ok(Told::Ended { started: 1.., .. }) => true,
+                Ok(Told::Ended { status, .. }) => {
+                    super::unfinished::ended_with_the_run(status);
+                    false
+                }
+                _ => false,
+            },
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = ended_first(&mut child);
                 false
             }
         }
@@ -74,6 +80,21 @@ pub fn main(mut args: impl Iterator<Item = std::ffi::OsString>) {
     let failed = Command::new(&program).args(args).exec();
     eprintln!("om: {}: {failed}", program.to_string_lossy());
     std::process::exit(127);
+}
+
+/// How `child` ended, which [`held`] started and [`let_go`] could not let go on: by a signal
+/// that reached it first, an interrupt of the run. One that did not end is ended here, and
+/// `None`. Where the run is being ended this does not come back.
+pub(super) fn ended_first(child: &mut Child) -> io::Result<Option<ExitStatus>> {
+    let ended = child.try_wait()?;
+    match ended {
+        Some(status) => super::unfinished::ended_with_the_run(status),
+        None => {
+            child.kill()?;
+            child.wait()?;
+        }
+    }
+    Ok(ended)
 }
 
 /// Wait until the process `pid`, which is to stop itself, has done so or has ended.

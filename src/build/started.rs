@@ -85,13 +85,16 @@ impl StepShell {
         }
         let mut child = self.cmd.spawn().with_context(|| format!("spawning recipe command: {}", self.line))?;
         let _known = super::unfinished::Child::of(child.id());
-        let watched = self.held.then(|| super::watch::let_go(child.id(), &self.shims, &dir)).transpose();
-        let watched = watched.inspect_err(|_| {
-            // It is held back still.
-            let _ = child.kill();
-            let _ = child.wait();
-        });
-        let watched = watched.context("owlmake cannot be told what the step starts")?;
+        let watched = match self.held.then(|| super::watch::let_go(child.id(), &self.shims, &dir)).transpose() {
+            Ok(watched) => watched,
+            Err(why) => {
+                // An interrupt may end it before it is let go on, and else it is held back still.
+                if let Some(status) = super::watch::ended_first(&mut child)? {
+                    return Ok(Ended { status, printed: Vec::new() });
+                }
+                return Err(why).context("owlmake cannot be told what the step starts");
+            }
+        };
         let printed = printed(&mut child)?;
         let status = match watched {
             Some(watched) => watched.wait(&mut child)?,
@@ -293,6 +296,19 @@ mod tests {
         let args: Vec<String> = args.split(' ').map(str::to_string).collect();
         let is_script = path.rsplit('/').next() != Some(runs) && args.iter().skip(1).any(|arg| arg == path);
         gives_way(&Started { path, runs, is_script, args: &args }, served)
+    }
+
+    /// An interrupt that ends a step's shell before it is let go on ends the step by its signal,
+    /// as one that comes a moment later does: it is no step that owlmake could not be told of,
+    /// and the run ends by the signal as well.
+    #[test]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    fn a_shell_that_an_interrupt_ends_as_it_starts_has_ended_by_the_signal() {
+        use std::os::unix::process::ExitStatusExt;
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "kill -s TERM $$"]);
+        let shell = StepShell { cmd, shims: PathBuf::new(), line: "sleep 1".into(), hands_over: false, held: true };
+        assert_eq!(shell.status().unwrap().signal(), Some(libc::SIGTERM));
     }
 
     #[test]

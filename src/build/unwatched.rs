@@ -23,6 +23,10 @@ impl Watched {
     }
 }
 
+pub(super) fn ended_first(_: &mut Child) -> std::io::Result<Option<ExitStatus>> {
+    unreachable!("no process is held back")
+}
+
 pub(super) fn let_go(_: u32, _: &Path, _: &Path) -> std::io::Result<Watched> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
