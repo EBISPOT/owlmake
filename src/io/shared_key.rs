@@ -37,7 +37,7 @@ use horned_owl::model::{
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::io::rdfxml::order::Term;
-use crate::io::rdfxml::{Object, Read, Triples};
+use crate::io::rdfxml::{Object, OfExpressions, Read, Triples};
 
 const SEP: &str = "\u{1}";
 
@@ -230,6 +230,9 @@ pub(crate) struct Sharing {
     /// holds, which is about no entity, has an entry for each axiom that holds it, about an
     /// entity or not ([`held_by`]).
     pub(crate) across: HashMap<String, u64>,
+    /// The statements that say, over other nodes and with no annotation, an axiom that is
+    /// annotated. The axiom is the annotated one alone.
+    pub(crate) bare_again: HashSet<(Term, Term, Term)>,
 }
 
 /// The sharing a document states.
@@ -237,13 +240,20 @@ pub(crate) struct Sharing {
 /// A node is shared where two statements have it as their object, whatever the
 /// syntax names it by, one that states an equivalence or a disjointness of it among them. The one an annotated axiom repeats of the axiom it
 /// annotates is not a place of its own.
-pub(crate) fn sharing(statements: &Triples) -> Sharing {
-    let definitions = Definitions::new(statements);
+///
+/// Of several nodes that a document states one axiom over, the axiom is over one, which
+/// `stated` tells ([`Definitions::said_again`]), and it is no place of the others.
+pub(crate) fn sharing(statements: &Triples, stated: &[OfExpressions]) -> Sharing {
+    let mut definitions = Definitions::new(statements, HashSet::new());
+    let (again, bare_again) = definitions.said_again(stated);
+    if !again.is_empty() {
+        definitions = Definitions::new(statements, again);
+    }
     let mut shared = definitions.held_twice();
     // Two nodes one entity shares with others can have one key, and the first
     // takes it.
     shared.sort_by(|a, b| statements.name(*a).cmp(statements.name(*b)));
-    let mut out = Sharing::default();
+    let mut out = Sharing { bare_again, ..Sharing::default() };
     let mut group = GROUPS;
     let mut groups: FxHashMap<Term, u64> = FxHashMap::default();
     let nodes: Vec<(Term, Held, Option<String>)> = shared
@@ -434,8 +444,10 @@ pub(crate) fn define_once(document: &mut Read) -> Vec<(String, String, String)> 
 pub(crate) const GROUPS: u64 = 1_000_000;
 
 /// What a document states of its blank nodes that defines a class expression.
-pub(crate) struct Definitions<'a> {
+struct Definitions<'a> {
     statements: &'a Triples,
+    /// The statements left out: the axiom each states is over other nodes than it names.
+    again: HashSet<(Term, Term, Term)>,
     of: FxHashMap<Term, Vec<(Defines, Object)>>,
     /// For each blank node, the statements that have it as their object, by their
     /// subject and predicate, and whether each defines its subject with the node.
@@ -528,14 +540,25 @@ impl StatesAnAxiom {
     }
 }
 
+/// The statements of a document but those of `again`.
+fn left<'a>(
+    statements: &'a Triples,
+    again: &'a HashSet<(Term, Term, Term)>,
+) -> impl Iterator<Item = (Term, Term, Object)> + 'a {
+    statements.stated().filter(|(s, p, o)| match o {
+        Object::Node(o) => again.is_empty() || !again.contains(&(*s, *p, *o)),
+        Object::Literal(..) => true,
+    })
+}
+
 impl<'a> Definitions<'a> {
-    pub(crate) fn new(statements: &'a Triples) -> Definitions<'a> {
+    fn new(statements: &'a Triples, again: HashSet<(Term, Term, Term)>) -> Definitions<'a> {
         let defines: Vec<(Term, Defines)> =
             DEFINES.iter().filter_map(|(name, d)| Some((statements.term(name)?, *d))).collect();
         let repeats: Vec<Term> = REPEATS.iter().filter_map(|name| statements.term(name)).collect();
         let mut of: FxHashMap<Term, Vec<(Defines, Object)>> = FxHashMap::default();
         let mut uses: FxHashMap<Term, Vec<(Term, Term, bool)>> = FxHashMap::default();
-        for (s, p, o) in statements.stated() {
+        for (s, p, o) in left(statements, &again) {
             let defined = defines.iter().find(|(t, _)| *t == p).filter(|_| statements.is_blank(s));
             if let Some((_, d)) = defined {
                 of.entry(s).or_default().push((*d, o));
@@ -551,14 +574,94 @@ impl<'a> Definitions<'a> {
         }
         let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| statements.term(name)).collect();
         let mut stated_of: FxHashMap<Term, Vec<(Term, Term)>> = FxHashMap::default();
-        for (s, p, o) in statements.stated().filter(|(s, p, _)| either_way.contains(p) && statements.is_blank(*s)) {
+        for (s, p, o) in left(statements, &again).filter(|(s, p, _)| either_way.contains(p) && statements.is_blank(*s)) {
             let Object::Node(entity) = o else { continue };
             let said = uses.get(&s).is_some_and(|uses| uses.iter().any(|(e, q, _)| (*e, *q) == (entity, p)));
             if !statements.is_blank(entity) && !said {
                 stated_of.entry(s).or_default().push((entity, p));
             }
         }
-        Definitions { statements, of, uses, stated_of }
+        Definitions { statements, again, of, uses, stated_of }
+    }
+
+    /// The statements that say an axiom again, over other nodes than those it is over, and
+    /// those that say one with no annotation that is annotated ([`Sharing::bare_again`]).
+    ///
+    /// Of the axioms of `stated` that say the same, a bare one is no axiom where one is
+    /// annotated, and of those with the same annotations the first read is the axiom. The
+    /// ones that are left make one statement, over the nodes of the least by its
+    /// annotations.
+    fn said_again(&self, stated: &[OfExpressions]) -> (HashSet<(Term, Term, Term)>, HashSet<(Term, Term, Term)>) {
+        let (mut again, mut bare_again) = (HashSet::new(), HashSet::new());
+        // What an axiom may say again is about the same name, by the same predicate.
+        let mut beside: FxHashMap<(Option<Term>, Term), Vec<&OfExpressions>> = FxHashMap::default();
+        for axiom in stated {
+            let (s, p, o) = axiom.0;
+            let name = [s, o].into_iter().find(|t| !self.statements.is_blank(*t));
+            beside.entry((name, p)).or_default().push(axiom);
+        }
+        let kinds = StatesAnAxiom::of(self.statements);
+        let mut shares: FxHashMap<Term, bool> = FxHashMap::default();
+        for axioms in beside.into_values().filter(|axioms| axioms.len() > 1) {
+            // Where a name has each node in one place, which is which makes no difference.
+            let annotated = axioms.iter().filter(|(_, annotations)| !annotations.is_empty()).count();
+            let some_annotated = 0 < annotated && annotated < axioms.len();
+            let shared =
+                |(s, _, o): &(Term, Term, Term), shares: &mut _| self.statements.is_blank(*s) || self.has_shared(*o, shares);
+            if !some_annotated && !axioms.iter().any(|(statement, _)| shared(statement, &mut shares)) {
+                continue;
+            }
+            let mut same: HashMap<String, Vec<&OfExpressions>> = HashMap::new();
+            for axiom in axioms {
+                let (s, p, o) = axiom.0;
+                if let Some(says) = self.axiom(&kinds, s, p, Object::Node(o)) {
+                    same.entry(says).or_default().push(axiom);
+                }
+            }
+            for axioms in same.into_values().filter(|axioms| axioms.len() > 1) {
+                let annotated: Vec<&OfExpressions> =
+                    axioms.iter().filter(|(_, annotations)| !annotations.is_empty()).copied().collect();
+                let axioms_left = if annotated.is_empty() { &axioms } else { &annotated };
+                let axiom = axioms_left.iter().min_by(|a, b| crate::io::genid::cmp_annotations(&a.1, &b.1));
+                let Some(((s, _, o), _)) = axiom else { continue };
+                let over = |t: &(Term, Term, Term)| [(t.0, t.2), (t.2, t.0)].contains(&(*s, *o));
+                again.extend(axioms.iter().map(|(statement, _)| *statement).filter(|statement| !over(statement)));
+                let kind = kinds.kind(axioms[0].0 .1);
+                // A list that says which classes are disjoint is no statement of theirs, and an
+                // axiom with a list is read from the statement of its subject, whichever node
+                // the list of the annotated one is.
+                if !annotated.is_empty() && kind != Some("members") {
+                    let of_a_list = matches!(kind, Some("union" | "key"));
+                    let read = |a: &(Term, Term, Term), b: &(Term, Term, Term)| a == b || of_a_list && a.0 == b.0;
+                    let bare = axioms.iter().map(|(statement, _)| *statement);
+                    bare_again.extend(bare.filter(|bare| !annotated.iter().any(|(statement, _)| read(statement, bare))));
+                }
+            }
+        }
+        (again, bare_again)
+    }
+
+    /// Whether `node` is a blank node the document names from more than one place, or has
+    /// one in what defines it. `shares` keeps what is known.
+    fn has_shared(&self, node: Term, shares: &mut FxHashMap<Term, bool>) -> bool {
+        if !self.statements.is_blank(node) {
+            return false;
+        }
+        if let Some(known) = shares.get(&node) {
+            return *known;
+        }
+        let times = self.uses.get(&node).map_or(0, Vec::len) + self.stated_of.get(&node).map_or(0, Vec::len);
+        // What is defined by itself has nothing more to say.
+        shares.insert(node, times > 1);
+        let parts = self.of.get(&node).into_iter().flatten();
+        let shared = times > 1 || parts.filter_map(|(_, o)| self.blank(*o)).any(|part| self.has_shared(part, shares));
+        shares.insert(node, shared);
+        shared
+    }
+
+    /// The statements of the document but those left out.
+    fn stated(&self) -> impl Iterator<Item = (Term, Term, Object)> + '_ {
+        left(self.statements, &self.again)
     }
 
     /// The expressions the axioms of entities hold in more than one place.
@@ -613,7 +716,7 @@ impl<'a> Definitions<'a> {
         // of it.
         let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| self.statements.term(name)).collect();
         let mut reached: Vec<(&'a str, Term)> = Vec::new();
-        for (s, p, o) in self.statements.stated() {
+        for (s, p, o) in self.stated() {
             let Object::Node(o) = o else { continue };
             let (entity, node) = match (self.statements.is_blank(s), self.statements.is_blank(o)) {
                 (false, true) => (s, o),
@@ -684,7 +787,7 @@ impl<'a> Definitions<'a> {
         // its own or its other side's.
         let mut about: FxHashMap<Term, Vec<(Term, Object)>> = FxHashMap::default();
         let mut reached: Vec<Term> = Vec::new();
-        for (s, p, o) in self.statements.stated() {
+        for (s, p, o) in self.stated() {
             if self.statements.is_blank(s) && stated.general(p) {
                 about.entry(s).or_default().push((p, o));
                 reached.extend([Some(s), self.blank(o)].into_iter().flatten());
