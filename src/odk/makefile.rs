@@ -12787,8 +12787,14 @@ impl MakeModel {
             // the environment has what every target's has.
             own.retain(|_, own| !(own.of_patterns && own.how.private));
         }
+        // What a command line gives a variable the target has a value of its own of is that value,
+        // which no line for another target hides. A default of the target's is no such value.
+        let of_a_command_line = |name: &str| {
+            self.command_line_vars.contains(name) || matches!(self.assumed.get(name), Some(crate::plan::Case::Replaced(_)))
+        };
         let keeps = self.keeps_what_is_said_of_exports();
-        let is_hidden = |name: &str| keeps && self.private.contains(name);
+        let is_replaced = |name: &str| of_a_command_line(name) && own.get(name).is_some_and(|own| !own.how.yields);
+        let is_hidden = |name: &str| keeps && self.private.contains(name) && !is_replaced(name);
         // An `export` that names a variable only its targets are given a value of is of
         // those values.
         let exports = |name: &str| match self.vars.contains_key(name) {
@@ -12797,6 +12803,7 @@ impl MakeModel {
             false => self.exports_where_assigned(name),
         };
         let mut names = self.exports_of_the_target().clone();
+        names.retain(|name| !is_hidden(name));
         // One that is made of a variable the target has a value of its own of is another here.
         let of_all = self.names_in_environments().into_iter().filter(|name| !is_hidden(name));
         let is_another = |name: &&str| own.keys().any(|own| own != name && self.made_of(name, own));
@@ -12810,17 +12817,14 @@ impl MakeModel {
                 let by_a_make = starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name));
                 !is_hidden(name) && (self.reads_from_an_environment(name) || by_a_make)
             };
-            // A target's own value that a command line gives is in its processes, though a line
-            // for the targets has the variable exported no more.
-            let of_a_command_line = |name: &String| {
-                self.command_line_vars.contains(name) || matches!(self.assumed.get(name), Some(crate::plan::Case::Replaced(_)))
-            };
             let stated = |name: &String, own: &OwnVariable| {
                 own.is_exported()
                     || own.is_withheld()
                     || exports(name)
                     || (may_be_read(name)
                         && self.exports.get(name) != Some(&false)
+                        // A target's own value that a command line gives is in its processes, though a
+                        // line for the targets has the variable exported no more.
                         && (!self.own_defaults.given_alone.contains(name) || of_a_command_line(name)))
             };
             names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
