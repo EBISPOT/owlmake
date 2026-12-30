@@ -1,0 +1,62 @@
+case	side	exit	seconds	peak_gb	binary	line
+c_edit	odk	0	3953	9.6		make IMP=false MIR=false test
+c_edit	om	0	409	3.8	30c013924bfa	om make IMP=false MIR=false test
+c_group	odk	0	7	0.2		make IMP=false MIR=false PAT=false components/upheno-manual-curation.owl
+c_group	om	0	3	0.0	30c013924bfa	om make IMP=false MIR=false PAT=false components/upheno-manual-curation.owl
+c_label	odk	0	315	9.2		make IMP=false MIR=false tmp/upheno-preprocess-dosdp-labels.owl
+c_label	om	0	119	2.2	30c013924bfa	om make IMP=false MIR=false tmp/upheno-preprocess-dosdp-labels.owl
+c_map	odk	0	130	2.5		make IMP=false MIR=false PAT=false ../mappings/upheno-species-independent.sssom.owl
+c_map	om	0	16	0.5	30c013924bfa	om make IMP=false MIR=false PAT=false ../mappings/upheno-species-independent.sssom.owl
+c_row	odk	0	1591	7.9		make IMP=false MIR=false ../patterns/definitions.owl
+c_row	om	0	222	2.2	30c013924bfa	om make IMP=false MIR=false ../patterns/definitions.owl
+i_import	odk	0	3610	13.3		make IMP=true MIR=true PAT=false imports/merged_import.owl
+i_import	om	0	1128	9.9	30c013924bfa	om make IMP=true MIR=true PAT=false imports/merged_import.owl
+o_changed	odk	0	5	0.2		make prepare_changed_patterns
+o_changed	om	0	6	0.2	30c013924bfa	om make prepare_changed_patterns
+o_data	odk	0	4	0.2		make prepare_dosdp_data_for_generation
+o_data	om	0	5	0.2	30c013924bfa	om make prepare_dosdp_data_for_generation
+o_fillers	odk	2	4	0.2		make add_upheno_ids_to_fillers
+o_fillers	om	2	5	0.2	30c013924bfa	om make add_upheno_ids_to_fillers
+o_full	odk	0	11	0.2		make full_patterns_pipeline
+o_full	om	0	15	0.3	30c013924bfa	om make full_patterns_pipeline
+o_gz	odk	0	7	0.0		make imports/merged_import.owl.gz
+o_gz	om	0	5	0.3	30c013924bfa	om make imports/merged_import.owl.gz
+o_harm	odk	0	11	0.2		make harmonisation_report PAT=false COMP=false IMP=false MIR=false
+o_harm	om	0	10	0.3	30c013924bfa	om make harmonisation_report PAT=false COMP=false IMP=false MIR=false
+o_match	odk	0	7	0.2		make prepare_patterns_for_matching
+o_match	om	0	8	0.2	30c013924bfa	om make prepare_patterns_for_matching
+o_mgi	odk	0	2	0.0		make refresh_mgi_mappings
+o_mgi	om	0	6	0.1	30c013924bfa	om make refresh_mgi_mappings
+o_norm	odk	2	4	0.1		make normalize_mappings
+o_norm	om	2	4	0.1	30c013924bfa	om make normalize_mappings
+o_normk	odk	2	158	0.7		make normalize_mappings -k
+o_normk	om	2	5	0.2	30c013924bfa	om make normalize_mappings -k
+o_old	odk	0	141	6.6		make upheno-old-model.owl
+o_old	om	0	24	0.6	30c013924bfa	om make upheno-old-model.owl
+o_readmes	odk	0	3401	0.1		make pattern_readmes
+o_readmes	om	0	2667	0.1	30c013924bfa	om make pattern_readmes
+o_valid	odk	2	8	0.1		make validate_mappings
+o_valid	om	2	4	0.1	30c013924bfa	om make validate_mappings
+o_validk	odk	2	256	1.3		make validate_mappings -k
+o_validk	om	2	5	0.2	30c013924bfa	om make validate_mappings -k
+prepare	odk	0	1	0.0		make prepare_dosdp_patterns_for_generation
+prepare	om	0	2	0.0	30c013924bfa	om make prepare_dosdp_patterns_for_generation
+prepare2	odk	0	1	0.0		make prepare_dosdp_patterns_for_generation
+s_base	odk	0	1040	10.0		make upheno-base.owl SHARED_ROBOT_COMMANDS="unmerge -i components/upheno-special-inference-rules.owl" IMP=false MIR=false PAT=false COMP=false
+s_base	om	0	187	2.9	30c013924bfa	om make upheno-base.owl SHARED_ROBOT_COMMANDS="unmerge -i components/upheno-special-inference-rules.owl" IMP=false MIR=false PAT=false COMP=false
+s_basic	odk	0	1063	8.2		make upheno-basic.owl IMP=false MIR=false PAT=false COMP=false
+s_basic	om	0	264	3.0	30c013924bfa	om make upheno-basic.owl IMP=false MIR=false PAT=false COMP=false
+s_bridge	odk	0	213	3.0		make components/upheno-bridge.owl IMP=false MIR=false PAT=false COMP=true
+s_bridge	om	0	43	0.7	30c013924bfa	om make components/upheno-bridge.owl IMP=false MIR=false PAT=false COMP=true
+s_mapoff	odk	0	2	0.0		make ../mappings/upheno-species-independent.sssom.tsv COMP=false
+s_mapoff	om	0	4	0.1	30c013924bfa	om make ../mappings/upheno-species-independent.sssom.tsv COMP=false
+s_mapon	odk	0	1	0.0		make ../mappings/upheno-species-independent.sssom.tsv COMP=true
+s_mapon	om	0	4	0.1	30c013924bfa	om make ../mappings/upheno-species-independent.sssom.tsv COMP=true
+s_obsoff	odk	0	1	0.0		make IMP=false MIR=false COMP=false PAT=false ../mappings/upheno-species-independent.sssom.tsv
+s_obsoff	om	0	4	0.1	30c013924bfa	om make IMP=false MIR=false COMP=false PAT=false ../mappings/upheno-species-independent.sssom.tsv
+s_obson	odk	0	1290	0.7		make IMP=false MIR=false COMP=true PAT=false ../mappings/upheno-species-independent.sssom.tsv
+s_obson	om	0	733	0.7	30c013924bfa	om make IMP=false MIR=false COMP=true PAT=false ../mappings/upheno-species-independent.sssom.tsv
+s_obson2	odk	0	828	0.7		make IMP=false MIR=false COMP=true PAT=false ../mappings/upheno-species-independent.sssom.tsv
+test	odk	0	1929	9.4		make IMP=false MIR=false test
+test	om	0	397	4.6	30c013924bfa	om make IMP=false MIR=false test
+test2	odk	0	2178	8.1		make IMP=false MIR=false test

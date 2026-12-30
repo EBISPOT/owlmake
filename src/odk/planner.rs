@@ -844,6 +844,9 @@ type Values = std::collections::BTreeMap<String, String>;
 /// one that exists under the set only is a target with no rule otherwise, and
 /// each set planned is one of [`Plan::recipe_assignments`].
 ///
+/// The scripts and the workflows of the repository start makes as well
+/// ([`super::lines`]), and the values those lines give are such sets too.
+///
 /// A run may build any target, so every make a step of the plan starts is
 /// followed. A make given a set builds the goals it names, or what a bare
 /// build makes, and what those need; the makes their steps start are given
@@ -857,8 +860,8 @@ type Values = std::collections::BTreeMap<String, String>;
 /// A set is left out where the plan cannot say what the build under it is: a
 /// value worked out as the build runs in any other way (what a command prints
 /// or a shell expands, a parameter, the directory), something
-/// other than a target that differs, a target that also differs by a switch
-/// or a parameter, a configuration that cannot be planned under the set, or
+/// other than a target that differs, a target that under the set also differs by a
+/// parameter, a configuration that cannot be planned under the set, or
 /// more sets than [`MOST_RECIPE_ASSIGNMENTS`]. A run that gives such a set is
 /// refused by name, as it is for any value the configuration does not give.
 ///
@@ -913,7 +916,15 @@ fn record_recipe_assignments(
     // A run may build any target, so every make a step of the plan starts is
     // one the build starts.
     let mut queue: Vec<(Values, Vec<String>)> = Vec::new();
-    for args in started_makes(plan, None) {
+    // So is every one the repository's own scripts and workflows start. A file states the
+    // sets of those, and is resolved by what it states.
+    let of_scripts = match &repo.spec {
+        Some(_) => Vec::new(),
+        None => super::lines::started(&repo.root, &[&repo.root, &repo.dir]),
+    };
+    let stated = repo.spec.iter().flat_map(|spec| spec.recipe_assignments.iter().flatten());
+    queue.extend(stated.map(|set| (crate::spec::recipe_values(set.clone()), Vec::new())));
+    for args in started_makes(plan, None).into_iter().chain(of_scripts) {
         let make = started(&args, &Values::new());
         if !make.0.is_empty() && !queue.contains(&make) {
             queue.push(make);
@@ -1105,9 +1116,10 @@ fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> 
 /// the build `plan` describes, given `alt`, the configuration planned under
 /// them: a branch for each target that comes out differently, its place that in the one order
 /// the pattern targets of both have these `places` in, and what a bare
-/// build makes and what is exported where those differ. `None` where something besides the
-/// targets differs, or a target that differs also differs by a switch or a
-/// parameter, so that one branch cannot say how it is built. A switch the set gives a value
+/// build makes and what is exported where those differ. One that differs under the set by a
+/// switch too has a branch for each of its values ([`crate::plan::BranchOf::AssignedWith`]).
+/// `None` where something besides the targets differs, or a target that differs also
+/// differs by a parameter, so that no branch can say how it is built. A switch the set gives a value
 /// has that one, and what the plan says of its other half is no part of the build.
 ///
 /// A parameter may have another default there, which `of_the_set` is given: the
@@ -1119,8 +1131,8 @@ fn recipe_assignment_branches(
     places: &[Vec<usize>],
     of: &crate::plan::BranchOf,
     of_the_set: &mut OfTheSet,
-) -> Result<Option<(Vec<(Told, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
-    use crate::plan::Branch;
+) -> Result<Option<(Vec<(Told, crate::plan::Branch)>, Vec<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
+    use crate::plan::{Branch, GoalCase};
     let given = |flag: &str| of.assigned().and_then(|given| given.get(flag));
     let is_of_another_half = |of: &crate::plan::BranchOf| {
         let another = |(flag, value): (&String, &String)| {
@@ -1135,7 +1147,7 @@ fn recipe_assignment_branches(
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
         if let Some(fields) = value.as_object_mut() {
-            for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported", "transient_targets"] {
+            for key in ["targets", "assigned", "recipe_assignments", "default_targets", "default_target_cases", "exported", "transient_targets"] {
                 fields.remove(key);
             }
             fields.remove("parameters");
@@ -1194,7 +1206,6 @@ fn recipe_assignment_branches(
         alone.branches.retain(|b| b.assigned().is_none());
         Ok(serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&alone))?)
     };
-    let others = |a: &ArtefactPlan| a.branches.iter().any(|b| b.assigned().is_none() && !is_of_another_half(&b.of));
     let (here, there): (Vec<_>, Vec<_>) = (Reading::targets(plan, &places[0]).collect(), Reading::targets(alt, &places[1]).collect());
     let find = |among: &[(Told, &ArtefactPlan)], told: &Told| among.iter().find(|(of, _)| of == told).map(|(_, a)| (*a).clone());
     let mut all: Vec<&Told> = Vec::new();
@@ -1205,35 +1216,39 @@ fn recipe_assignment_branches(
     }
     let mut out = Vec::new();
     for told in all {
-        let branch = match (find(&here, told), find(&there, told)) {
-            (Some(mine), Some(theirs)) => {
-                if written(&mine)? == written(&theirs)? {
-                    continue;
-                }
-                if others(&mine) || others(&theirs) {
-                    return Ok(None);
-                }
-                Branch::of(of.clone(), &theirs)
-            }
+        let theirs = match (find(&here, told), find(&there, told)) {
+            (Some(mine), Some(theirs)) if written(&mine)? == written(&theirs)? => continue,
+            (_, Some(theirs)) => theirs,
             (Some(mine), None) if mine.missing_rule && mine.branches.iter().all(|b| b.assigned().is_some()) => continue,
-            (Some(mine), None) => {
-                if others(&mine) {
-                    return Ok(None);
-                }
-                Branch { missing_rule: true, ..Branch::of(of.clone(), &crate::spec::ArtefactSpec::named(&told.0).into_plan()) }
-            }
-            (None, Some(theirs)) => {
-                if others(&theirs) {
-                    return Ok(None);
-                }
-                Branch::of(of.clone(), &theirs)
+            (Some(_), None) => {
+                let nothing = crate::spec::ArtefactSpec::named(&told.0).into_plan();
+                out.push((told.clone(), Branch { missing_rule: true, ..Branch::of(of.clone(), &nothing) }));
+                continue;
             }
             (None, None) => continue,
         };
-        out.push((told.clone(), branch));
+        out.push((told.clone(), Branch::of(of.clone(), &theirs)));
+        // Where the build under the set has a target built another way for a value of a
+        // switch, that is a branch of the set too.
+        for branch in theirs.branches.iter().filter(|b| b.assigned().is_none() && !is_of_another_half(&b.of)) {
+            let Some(of) = of.with_switches_of(&branch.of) else { return Ok(None) };
+            out.push((told.clone(), Branch { of, ..branch.clone() }));
+        }
     }
-    let goal = (alt.default_targets != plan.default_targets)
-        .then(|| crate::plan::GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
+    // So it is with what a bare build makes.
+    let goals_by = |plan: &Plan| -> Vec<GoalCase> {
+        let cases = plan.default_target_cases.iter();
+        cases.filter(|case| case.of.assigned().is_none() && !is_of_another_half(&case.of)).cloned().collect()
+    };
+    let cases = goals_by(alt);
+    let mut goal = Vec::new();
+    if alt.default_targets != plan.default_targets || cases != goals_by(plan) {
+        goal.push(GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
+        for case in cases {
+            let Some(of) = of.with_switches_of(&case.of) else { return Ok(None) };
+            goal.push(GoalCase { of, ..case });
+        }
+    }
     let exports = crate::plan::ExportCase::between(of.clone(), plan.surroundings(), alt.surroundings());
     Ok(Some((out, goal, exports)))
 }
@@ -2286,7 +2301,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         None
     } else {
         pattern_pipeline_dir(make)
-            .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), cached_seed_query, &ontbase, version))
+            .map(|dir| {
+                let edit = edit_file.as_deref();
+                plan_dosdp(&repo.dir, &dir, Some(make), edit, cached_seed_query, &ontbase, version)
+            })
     };
     let variables = exec_variables(repo);
     let transient_targets = transient_targets(make, &made, &only_there, &mut transient_target_cases);
@@ -6157,6 +6175,7 @@ fn plan_dosdp(
     dir: &std::path::Path,
     pattern_dir: &str,
     make: Option<&super::makefile::MakeModel>,
+    edit_file: Option<&str>,
     cached_seed_query: Option<String>,
     ontbase: &str,
     version: &str,
@@ -6185,9 +6204,9 @@ fn plan_dosdp(
     // repo with no `definitions.owl` rule to read has the stock single pipeline
     // over `data/default`.
     let pipelines = make
-        .map(|m| dosdp_pipelines(m, dir, pattern_dir))
+        .map(|m| dosdp_pipelines(m, dir, pattern_dir, edit_file))
         .filter(|p: &Vec<(std::path::PathBuf, DosdpGenerateOptions)>| !p.is_empty())
-        .unwrap_or_else(|| vec![(data_dir.clone(), DosdpGenerateOptions::standard())]);
+        .unwrap_or_else(|| vec![(data_dir.clone(), DosdpGenerateOptions::standard(edit_file))]);
 
     // One module for each table of a data directory, under the table's name,
     // from the template of that name.
@@ -6206,6 +6225,7 @@ fn plan_dosdp(
             generate_defined_class: opts.generate_defined_class,
             obo_prefixes: opts.obo_prefixes,
             prefixes: opts.prefixes.clone(),
+            ontology: opts.ontology.clone(),
             needs: opts.needs.clone(),
         });
     }
@@ -6234,6 +6254,7 @@ fn dosdp_pipelines(
     make: &super::makefile::MakeModel,
     dir: &Path,
     pattern_dir: &str,
+    edit_file: Option<&str>,
 ) -> Vec<(std::path::PathBuf, DosdpGenerateOptions)> {
     let mut out: Vec<(std::path::PathBuf, DosdpGenerateOptions)> = Vec::new();
     let Some(rule) = make.rules.get(&format!("{pattern_dir}/definitions.owl")) else {
@@ -6258,7 +6279,7 @@ fn dosdp_pipelines(
                     needs: module_needs(make, r, &format!("{}/", parent.display()), pattern_dir),
                     ..dosdp_generate_options(make, &[r])
                 })
-                .unwrap_or_else(DosdpGenerateOptions::standard);
+                .unwrap_or_else(|| DosdpGenerateOptions::standard(edit_file));
             out.push((data_dir, opts));
         }
     }
@@ -6384,14 +6405,16 @@ struct DosdpGenerateOptions {
     generate_defined_class: bool,
     obo_prefixes: bool,
     prefixes: Option<String>,
+    ontology: Option<String>,
     /// What the rule lists besides its tables and the templates ([`module_needs`]).
     needs: Vec<String>,
 }
 
 impl DosdpGenerateOptions {
-    /// The options of the standard pipeline: OBO prefixes, and nothing else.
-    fn standard() -> DosdpGenerateOptions {
-        DosdpGenerateOptions { obo_prefixes: true, ..Default::default() }
+    /// The options of the standard pipeline where no rule states them: OBO prefixes,
+    /// and the labels of the edit file.
+    fn standard(edit_file: Option<&str>) -> DosdpGenerateOptions {
+        DosdpGenerateOptions { obo_prefixes: true, ontology: edit_file.map(str::to_string), ..Default::default() }
     }
 }
 
@@ -6407,6 +6430,9 @@ fn dosdp_generate_options(
     for rule in rules {
         let mut autos = Autos::of_a_recipe();
         make.with_switches_on(&PATTERN_SWITCHES, &mut autos);
+        // The standard recipe names the ontology as the first of what its rule lists.
+        let listed: Vec<String> = rule.prereqs.iter().map(|p| make.expand(p)).collect();
+        autos.set("<", listed.iter().flat_map(|names| names.split_whitespace()).next().unwrap_or(""));
         for line in &rule.recipe {
             let expanded = make.engine_words(line, &autos, "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
@@ -6437,6 +6463,7 @@ fn dosdp_generate_options(
                     "--generate-defined-class" => out.generate_defined_class = truthy(value()),
                     "--obo-prefixes" => out.obo_prefixes = truthy(value()),
                     "--prefixes" => out.prefixes = value(),
+                    "--ontology" => out.ontology = value(),
                     _ => {}
                 }
             }
@@ -6938,7 +6965,10 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     let dosdp = repo
         .yaml
         .use_dosdps
-        .then(|| plan_dosdp(&repo.dir, "../patterns", None, None, &ontbase, version));
+        .then(|| {
+            let edit = repo.edit_file.as_deref().map(str::trim).filter(|file| !file.is_empty());
+            plan_dosdp(&repo.dir, "../patterns", None, edit, None, &ontbase, version)
+        });
     if let Some(d) = &dosdp {
         if !d.patterns.is_empty() && !components.contains(&d.output) {
             components.push(d.output.clone());

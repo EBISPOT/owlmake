@@ -15,6 +15,7 @@ use super::cliques::{self, Counts};
 use super::converter::SSSOM_BUILT_IN;
 use super::io;
 use super::release::Release;
+use super::schema::{has_slot, Of};
 use super::table::{number_cell, Table};
 use super::{is_multivalued, value_to_cell, MappingSet, KEY_FEATURES, MAPPING_SET_SLOTS, SLOT_ORDER};
 
@@ -240,15 +241,20 @@ fn write_output(
         })
         .unwrap_or_else(|| "tsv".to_string());
     let mut w = writer(output)?;
+    let condense = condense && Release::current().lifts_shared_slots();
     let text = match fmt.as_str() {
         "tsv" => io::write_table(ms, '\t', condense, false)?,
         "csv" => io::write_table(ms, ',', condense, false)?,
         "json" => io::to_json(ms, condense)?,
-        "owl" => io::to_turtle(ms, true)?,
-        "rdf" | "ttl" | "turtle" => io::to_turtle(ms, false)?,
-        "nt" | "xml" => {
-            eprintln!("sssom: serialisation '{fmt}' not supported, using turtle instead.");
-            io::to_turtle(ms, false)?
+        "owl" | "rdf" | "ttl" | "turtle" | "nt" | "xml" => {
+            if matches!(fmt.as_str(), "nt" | "xml") {
+                eprintln!("sssom: serialisation '{fmt}' not supported, using turtle instead.");
+            }
+            let mut ms = ms.clone();
+            if condense {
+                ms.condense();
+            }
+            super::turtle::to_turtle(&ms, fmt == "owl")?
         }
         "ontoportal_json" => to_ontoportal_json(ms)?,
         "fhir_json" => to_fhir_json(ms)?,
@@ -267,8 +273,13 @@ fn write_output(
 fn write_set(mut ms: MappingSet, output: Option<&str>) -> Result<()> {
     state_required_slots(&mut ms);
     let mut w = writer(output)?;
-    w.write_all(io::write_table(&ms, '\t', true, false)?.as_bytes())?;
+    w.write_all(as_a_table(&ms)?.as_bytes())?;
     Ok(())
+}
+
+/// The text of a set as a command that makes one writes it.
+fn as_a_table(ms: &MappingSet) -> Result<String> {
+    io::write_table(ms, '\t', Release::current().lifts_shared_slots(), false)
 }
 
 /// Give a set the slots every set has to state, where it does not state them itself.
@@ -389,7 +400,15 @@ fn read_set(path: &Path, format: Option<&str>, metadata: Option<&Path>, propagat
             }
         }
     }
-    if propagate {
+    let release = Release::current();
+    if release == Release::V1_6_0 {
+        ms.metadata.retain(|slot, _| has_slot(slot, Of::Set, release));
+        ms.columns.retain(|slot| has_slot(slot, Of::Mapping, release));
+        for mapping in &mut ms.mappings {
+            mapping.retain(|slot, _| has_slot(slot, Of::Mapping, release));
+        }
+    }
+    if propagate && release.lifts_shared_slots() {
         ms.propagate();
     }
     for mapping in &mut ms.mappings {
@@ -740,8 +759,20 @@ fn cmd_merge(rest: &[String]) -> Result<i32> {
     let mut sources_added = 0;
     for input in &p.pos {
         let mut ms = read_set(Path::new(input), None, None, p.flag("propagate", true))?;
-        ms.propagate();
         declare_prefixes_of(&mut merged, [&ms]);
+        // ODK 1.6 says in columns whatever a set says that a mapping may, and does not name
+        // the set.
+        if !Release::current().lifts_shared_slots() {
+            let mut table = table_of(&ms);
+            for (slot, value) in &ms.metadata {
+                if has_slot(slot, Of::Mapping, Release::current()) && !table.columns.contains(slot) {
+                    table.add_column(slot, Some(&value_to_cell(value)));
+                }
+            }
+            tables.push(table);
+            continue;
+        }
+        ms.propagate();
         let mut table = table_of(&ms);
         if !table.columns.iter().any(|c| c == SOURCE) {
             table.add_column(SOURCE, ms.metadata.get("mapping_set_id").map(value_to_cell).as_deref());
@@ -781,6 +812,12 @@ const INVERSE_PREDICATES: &[(&str, &str)] = &[
 const INVERSE_SUBCLASS_PREDICATES: &[(&str, &str)] =
     &[("rdfs:subClassOf", "sssom:superClassOf"), ("sssom:superClassOf", "rdfs:subClassOf")];
 
+/// The predicates a mapping is turned under, each with the one it then has.
+pub(super) fn inverse_predicates() -> BTreeMap<String, String> {
+    let subclasses = if Release::current().inverts_subclasses() { INVERSE_SUBCLASS_PREDICATES } else { &[] };
+    INVERSE_PREDICATES.iter().chain(subclasses).map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
 /// `sssom invert` — see [`Table::inverted`].
 fn cmd_invert(rest: &[String]) -> Result<i32> {
     let p = parse(
@@ -802,11 +839,7 @@ fn cmd_invert(rest: &[String]) -> Result<i32> {
     let mut ms = read_set(&input, None, None, true)?;
     // The predicates of an `--inverse-map` are the only ones there are.
     let inverse: BTreeMap<String, String> = match p.val("inverse_map") {
-        None => {
-            let subclasses =
-                if Release::current().inverts_subclasses() { INVERSE_SUBCLASS_PREDICATES } else { &[] };
-            INVERSE_PREDICATES.iter().chain(subclasses).map(|(a, b)| (a.to_string(), b.to_string())).collect()
-        }
+        None => inverse_predicates(),
         Some(path) => {
             #[derive(serde::Deserialize)]
             struct InverseMap {
@@ -1008,7 +1041,7 @@ fn cmd_split(rest: &[String]) -> Result<i32> {
         state_required_slots(&mut sub);
         clean_prefixes(&mut sub, false)?;
         let path = dir.join(format!("{name}.sssom.tsv"));
-        std::fs::write(&path, io::write_table(&sub, '\t', true, false)?)
+        std::fs::write(&path, as_a_table(&sub)?)
             .with_context(|| format!("writing {}", path.display()))?;
         eprintln!("sssom split: wrote {}", path.display());
     }
@@ -1039,7 +1072,7 @@ fn cmd_partition(rest: &[String]) -> Result<i32> {
         Table::read(&part).into_set(&mut part);
         state_required_slots(&mut part);
         let path = dir.join(format!("clique_{}.sssom.tsv", i + 1));
-        std::fs::write(&path, io::write_table(&part, '\t', true, false)?).with_context(|| format!("writing {}", path.display()))?;
+        std::fs::write(&path, as_a_table(&part)?).with_context(|| format!("writing {}", path.display()))?;
         eprintln!("sssom partition: wrote {}", path.display());
     }
     Ok(0)
