@@ -204,6 +204,11 @@ Elsewhere a run that gives several names is refused by name, and the plan is wri
 with the list as the configuration has it: beside another prerequisite, for a
 variable a conditional tests or decides, and for one given a default (`?=`). There a run
 may give one name. One assigned below the rule takes none.
+A variable the configuration assigns the name of one file may stand beside other
+prerequisites too, where the recipe does not ask for all of them (`$^`), and an ontology
+command may name the file by the variable: MONDO's `merge_template: $(MERGE_TEMPLATE)`, with
+`--template $(MERGE_TEMPLATE)`. A run then gives one name and no more, and the plan says so
+(`one_file`).
 
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
@@ -264,7 +269,10 @@ Its value may be made of other variables: ODK's
 then refers to those of them a run gives a value (`default: 'v{version}'`,
 `default: '{param:KEPT} b.txt'`), so a run that names one of them changes it, and holds
 the text of the others. One whose value holds what a command prints, the names of files,
-the target or a switch stays a variable the plan is written under.
+the target or a switch stays a variable the plan is written under. One that is
+what a command prints as the build starts, and nothing else (`TAG := $(shell git describe)`), a
+command line may give: every step that reads it refers to that capture, and the plan says so of
+the capture (`given_by_command_line`). The command runs in such a run too.
 
 A recipe may add to a variable that is the run's to give, or that has a default in plain
 text: `$(eval NAME += more)`. That adds to what the environment gives it, and to the default
@@ -544,7 +552,8 @@ A make a recipe starts in another directory (`cd diffs && make all`, `$(MAKE) -C
 diffs all`) builds what that directory says. Where it has a Makefile of its own it is
 a build of its own, with a plan file of its own beside it (`diffs/owlmake.yaml`):
 `--regenerate` writes that one with the plan of the build that starts it, so neither
-needs its Makefile. The plan file at the root of a repository is that of its ontology
+needs its Makefile. A rule for a pattern (`build-%`, by `cd sources/$* && make all`) has one
+written for each such directory there is. The plan file at the root of a repository is that of its ontology
 directory alone. A directory with neither a Makefile nor a plan file refuses such a
 make, which is what make does, where a person may name a target of the repository
 from any folder of it.

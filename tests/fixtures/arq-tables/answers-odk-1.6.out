@@ -1,0 +1,546 @@
+==> 1 <==
+?a	?b
+<http://ex/x10>	<http://ex/x5>
+<http://ex/x12>	<http://ex/x2>
+<http://ex/x11>	<http://ex/x8>
+<http://ex/x9>	<http://ex/x8>
+<http://ex/x12>	<http://ex/x8>
+<http://ex/x1>	<http://ex/x1>
+<http://ex/x9>	<http://ex/x1>
+<http://ex/x0>	<http://ex/x1>
+<http://ex/x3>	<http://ex/x1>
+<http://ex/x11>	"q"^^<http://other.org/ns/type>
+<http://ex/x2>	<http://ex/x11>
+<http://ex/x6>	<http://ex/x13>
+<http://ex/x3>	<http://ex/x9>
+<http://ex/x2>	"a"
+<http://ex/x1>	"a"
+<http://ex/x8>	<http://ex/x12>
+==> 2 <==
+?a	?b
+<http://ex/x3>	<http://ex/x4>
+<http://ex/x5>	<http://ex/x5>
+<http://ex/x7>	<http://ex/x5>
+<http://ex/x4>	<http://ex/x8>
+<http://ex/x10>	<http://ex/x11>
+<http://ex/x8>	"é"
+<http://ex/x13>	"é"
+<http://ex/x1>	<http://ex/x0>
+<http://ex/x10>	"a"
+<http://ex/x11>	<http://ex/x10>
+<http://ex/x12>	<http://ex/x12>
+<http://ex/x12>	<http://ex/x7>
+<http://ex/x13>	<http://ex/x3>
+==> 3 <==
+?a	?d	?b
+<http://ex/x3>		<http://ex/x4>
+<http://ex/x5>		<http://ex/x5>
+<http://ex/x7>		<http://ex/x5>
+<http://ex/x4>		<http://ex/x8>
+<http://ex/x10>		<http://ex/x11>
+<http://ex/x8>		"é"
+<http://ex/x13>		"é"
+<http://ex/x1>		<http://ex/x0>
+<http://ex/x10>		"a"
+<http://ex/x11>		<http://ex/x10>
+<http://ex/x12>		<http://ex/x12>
+<http://ex/x12>		<http://ex/x7>
+<http://ex/x13>		<http://ex/x3>
+==> 4 <==
+?a	?d	?b
+<http://ex/x10>	<http://ex/x5>	<http://ex/x0>
+<http://ex/x12>	<http://ex/x2>	<http://ex/x0>
+<http://ex/x11>	<http://ex/x8>	<http://ex/x0>
+<http://ex/x9>	<http://ex/x8>	<http://ex/x0>
+<http://ex/x12>	<http://ex/x8>	<http://ex/x0>
+<http://ex/x1>	<http://ex/x1>	<http://ex/x0>
+<http://ex/x9>	<http://ex/x1>	<http://ex/x0>
+<http://ex/x0>	<http://ex/x1>	<http://ex/x0>
+<http://ex/x3>	<http://ex/x1>	<http://ex/x0>
+<http://ex/x11>	"q"^^<http://other.org/ns/type>	<http://ex/x0>
+<http://ex/x2>	<http://ex/x11>	<http://ex/x0>
+<http://ex/x6>	<http://ex/x13>	<http://ex/x0>
+<http://ex/x3>	<http://ex/x9>	<http://ex/x0>
+<http://ex/x2>	"a"	<http://ex/x0>
+<http://ex/x1>	"a"	<http://ex/x0>
+<http://ex/x8>	<http://ex/x12>	<http://ex/x0>
+==> 5 <==
+?a	?b
+<http://ex/x4>	<http://ex/x3>
+<http://ex/x5>	<http://ex/x5>
+<http://ex/x5>	<http://ex/x7>
+<http://ex/x8>	<http://ex/x4>
+<http://ex/x11>	<http://ex/x10>
+"é"	<http://ex/x8>
+"é"	<http://ex/x13>
+<http://ex/x0>	<http://ex/x1>
+"a"	<http://ex/x10>
+<http://ex/x10>	<http://ex/x11>
+<http://ex/x12>	<http://ex/x12>
+<http://ex/x7>	<http://ex/x12>
+<http://ex/x3>	<http://ex/x13>
+==> 6 <==
+?b	?c
+<http://ex/x5>	<http://ex/V>
+<http://ex/x13>	<http://ex/V>
+<http://ex/x7>	<http://ex/V>
+<http://ex/x3>	<http://ex/V>
+<http://ex/x4>	<http://ex/U>
+<http://ex/x8>	<http://ex/U>
+<http://ex/x11>	<http://ex/U>
+<http://ex/x6>	<http://ex/U>
+<http://ex/x10>	<http://ex/U>
+<http://ex/x12>	<http://ex/U>
+<http://ex/x2>	<http://ex/T>
+<http://ex/x1>	<http://ex/T>
+<http://ex/x9>	<http://ex/T>
+<http://ex/x0>	<http://ex/T>
+==> 7 <==
+?b	?c
+<http://ex/x5>	<http://ex/V>
+<http://ex/x13>	<http://ex/V>
+<http://ex/x7>	<http://ex/V>
+<http://ex/x3>	<http://ex/V>
+<http://ex/x4>	<http://ex/U>
+<http://ex/x8>	<http://ex/U>
+<http://ex/x11>	<http://ex/U>
+<http://ex/x6>	<http://ex/U>
+<http://ex/x10>	<http://ex/U>
+<http://ex/x12>	<http://ex/U>
+<http://ex/x2>	<http://ex/T>
+<http://ex/x1>	<http://ex/T>
+<http://ex/x9>	<http://ex/T>
+<http://ex/x0>	<http://ex/T>
+==> 8 <==
+?a	?d
+<http://ex/x5>	<http://ex/V>
+<http://ex/x13>	<http://ex/V>
+<http://ex/x7>	<http://ex/V>
+<http://ex/x3>	<http://ex/V>
+<http://ex/x4>	<http://ex/U>
+<http://ex/x8>	<http://ex/U>
+<http://ex/x11>	<http://ex/U>
+<http://ex/x6>	<http://ex/U>
+<http://ex/x10>	<http://ex/U>
+<http://ex/x12>	<http://ex/U>
+<http://ex/x2>	<http://ex/T>
+<http://ex/x1>	<http://ex/T>
+<http://ex/x9>	<http://ex/T>
+<http://ex/x0>	<http://ex/T>
+==> 9 <==
+?b	?c	?a
+<http://ex/x10>	<http://ex/x5>	<http://ex/x1>
+<http://ex/x12>	<http://ex/x2>	<http://ex/x1>
+<http://ex/x11>	<http://ex/x8>	<http://ex/x1>
+<http://ex/x9>	<http://ex/x8>	<http://ex/x1>
+<http://ex/x12>	<http://ex/x8>	<http://ex/x1>
+<http://ex/x1>	<http://ex/x1>	<http://ex/x1>
+<http://ex/x9>	<http://ex/x1>	<http://ex/x1>
+<http://ex/x0>	<http://ex/x1>	<http://ex/x1>
+<http://ex/x3>	<http://ex/x1>	<http://ex/x1>
+<http://ex/x11>	"q"^^<http://other.org/ns/type>	<http://ex/x1>
+<http://ex/x2>	<http://ex/x11>	<http://ex/x1>
+<http://ex/x6>	<http://ex/x13>	<http://ex/x1>
+<http://ex/x3>	<http://ex/x9>	<http://ex/x1>
+<http://ex/x2>	"a"	<http://ex/x1>
+<http://ex/x1>	"a"	<http://ex/x1>
+<http://ex/x8>	<http://ex/x12>	<http://ex/x1>
+==> 11 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:x0     o:some.name  [ :is  :x0 ] .
+==> 13 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:x1     a       [ :k      :x1 ] .
+
+:x0     a       [ :k      :x0 ] .
+
+:x2     a       [ :k      :x2 ] .
+
+:x9     a       [ :k      :x9 ] .
+==> 14 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix zz:   <http://ex/x> .
+==> 15 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix zz:   <http://ex/x> .
+==> 16 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:new    :p      [] ;
+        :p      [] ;
+        :p      [] ;
+        :p      [] ;
+        :p      [] ;
+        :p      [] ;
+        :p      [] ;
+        :p      [] ;
+        :p      [] ;
+        :p      []  .
+==> 17 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:U      :p      () .
+
+:new    rdfs:label  []  .
+==> 18 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:x12    :averyveryverylongpredicatename
+                :x1;
+        :averyveryverylongpredicatename
+                () .
+==> 20 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:x11    :averyveryverylongpredicatename
+                () .
+
+:new    :averyveryverylongpredicatename
+                [] ;
+        :averyveryverylongpredicatename
+                []  .
+==> 21 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix zz:   <http://ex/x> .
+==> 22 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:x10    :averyveryverylongpredicatename
+                ();
+        :p      [ <http://www.w3.org/1999/02/22-rdf-syntax-ns#first>
+                          :x10;
+                  <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>
+                          [ <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>
+                                    ()
+                          ]
+                ] .
+==> 23 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix zz:   <http://ex/x> .
+==> 24 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:x0     :made   [ :is     :x0 ] .
+==> 25 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix zz:   <http://ex/x> .
+==> 26 <==
+?p	?n
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	14
+<http://ex/averyveryverylongpredicatename>	13
+<http://www.w3.org/2000/01/rdf-schema#label>	13
+<http://other.org/ns/some.name>	10
+<http://ex/p>	13
+<http://ex/many>	25
+<http://ex/q>	16
+==> 27 <==
+?a	?n
+<http://ex/x4>	"b"
+<http://ex/x5>	"http://ex/x5"
+<http://ex/x6>	"é http://ex/x3"
+<http://ex/x10>	"http://ex/x4"
+<http://ex/x0>	"a http://ex/x3"
+<http://ex/x1>	"b"
+<http://ex/x13>	"1 x\ny \"q\""
+<http://ex/x7>	"1"
+<http://ex/x9>	"http://ex/x1 a"
+==> 28 <==
+?a	?b
+<http://ex/x2>	<http://ex/x2>
+<http://ex/x1>	<http://ex/x1>
+<http://ex/x1>	<http://ex/x0>
+<http://ex/x0>	<http://ex/x0>
+<http://ex/x9>	<http://ex/x9>
+==> 29 <==
+?a	?b
+<http://ex/x3>	<http://ex/x4>
+<http://ex/x3>	<http://ex/x1>
+<http://ex/x3>	<http://ex/x9>
+<http://ex/x5>	<http://ex/x5>
+<http://ex/x7>	<http://ex/x5>
+<http://ex/x4>	<http://ex/x8>
+<http://ex/x10>	<http://ex/x11>
+<http://ex/x10>	"a"
+<http://ex/x10>	<http://ex/x5>
+<http://ex/x8>	"é"
+<http://ex/x8>	<http://ex/x12>
+<http://ex/x13>	"é"
+==> 30 <==
+?a	?b
+<http://ex/x3>	<http://ex/x4>
+<http://ex/x3>	<http://ex/x8>
+<http://ex/x3>	"é"
+<http://ex/x5>	<http://ex/x5>
+<http://ex/x7>	<http://ex/x5>
+<http://ex/x4>	<http://ex/x8>
+<http://ex/x4>	"é"
+<http://ex/x10>	<http://ex/x11>
+<http://ex/x10>	<http://ex/x10>
+<http://ex/x10>	"a"
+<http://ex/x8>	"é"
+<http://ex/x13>	"é"
+<http://ex/x13>	<http://ex/x3>
+<http://ex/x13>	<http://ex/x4>
+<http://ex/x13>	<http://ex/x8>
+<http://ex/x1>	<http://ex/x0>
+<http://ex/x11>	<http://ex/x10>
+<http://ex/x11>	<http://ex/x11>
+<http://ex/x11>	"a"
+<http://ex/x12>	<http://ex/x12>
+==> 31 <==
+?a	?t	?b	?x	?m
+<http://ex/x5>	<http://ex/V>	<http://ex/x5>	<http://ex/x10>	
+<http://ex/x7>	<http://ex/V>	<http://ex/x5>	<http://ex/x10>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x5>	<http://ex/x10>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x5>	<http://ex/x10>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x5>	<http://ex/x10>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x5>	<http://ex/x10>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x2>	<http://ex/x12>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x12>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x2>	<http://ex/x12>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x2>	<http://ex/x12>	
+<http://ex/x4>	<http://ex/U>	<http://ex/x8>	<http://ex/x11>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x8>	<http://ex/x11>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x8>	<http://ex/x11>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x8>	<http://ex/x11>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x8>	<http://ex/x11>	
+<http://ex/x4>	<http://ex/U>	<http://ex/x8>	<http://ex/x9>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x8>	<http://ex/x9>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x8>	<http://ex/x9>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x8>	<http://ex/x9>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x8>	<http://ex/x9>	
+<http://ex/x4>	<http://ex/U>	<http://ex/x8>	<http://ex/x12>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x8>	<http://ex/x12>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x8>	<http://ex/x12>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x8>	<http://ex/x12>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x8>	<http://ex/x12>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x1>	<http://ex/x1>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x1>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x1>	<http://ex/x1>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x1>	<http://ex/x1>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x1>	<http://ex/x9>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x9>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x1>	<http://ex/x9>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x1>	<http://ex/x9>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x1>	<http://ex/x0>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x0>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x1>	<http://ex/x0>	
+<http://ex/x0>	<http://ex/T>	<http://ex/x1>	<http://ex/x0>	
+<http://ex/x6>	<http://ex/U>	<http://ex/x1>	<http://ex/x3>	
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x3>	
+<http://ex/x9>	<http://ex/T>	<http://ex/x1>	<http://ex/x3>	
+==> 32 <==
+?a	?t	?b	?l	?m
+<http://ex/x5>	<http://ex/V>	<http://ex/x5>	<http://ex/x5>	<http://ex/x5>
+<http://ex/x5>	<http://ex/V>	<http://ex/x5>	<http://ex/x5>	<http://ex/x7>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x4>	<http://ex/x3>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x5>	<http://ex/x5>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x5>	<http://ex/x7>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x8>	<http://ex/x4>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x11>	<http://ex/x10>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	"é"	<http://ex/x8>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	"é"	<http://ex/x13>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x0>	<http://ex/x1>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	"a"	<http://ex/x10>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x10>	<http://ex/x11>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x12>	<http://ex/x12>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x7>	<http://ex/x12>
+<http://ex/x11>	<http://ex/U>	<http://ex/x10>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x4>	"é"	<http://ex/x8>
+<http://ex/x6>	<http://ex/U>	<http://ex/x4>	"é"	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x8>	"é"	<http://ex/x8>
+<http://ex/x6>	<http://ex/U>	<http://ex/x8>	"é"	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x11>	"é"	<http://ex/x8>
+<http://ex/x6>	<http://ex/U>	<http://ex/x11>	"é"	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x6>	"é"	<http://ex/x8>
+<http://ex/x6>	<http://ex/U>	<http://ex/x6>	"é"	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x10>	"é"	<http://ex/x8>
+<http://ex/x6>	<http://ex/U>	<http://ex/x10>	"é"	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x12>	"é"	<http://ex/x8>
+<http://ex/x6>	<http://ex/U>	<http://ex/x12>	"é"	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x4>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x8>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x11>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x6>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x10>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x6>	<http://ex/U>	<http://ex/x12>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x10>	<http://ex/U>	<http://ex/x11>	<http://ex/x4>	<http://ex/x3>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x4>	<http://ex/x3>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x5>	<http://ex/x5>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x5>	<http://ex/x7>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x8>	<http://ex/x4>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x11>	<http://ex/x10>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	"é"	<http://ex/x8>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	"é"	<http://ex/x13>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x0>	<http://ex/x1>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	"a"	<http://ex/x10>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x10>	<http://ex/x11>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x12>	<http://ex/x12>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x7>	<http://ex/x12>
+<http://ex/x12>	<http://ex/U>	<http://ex/x12>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x4>	<http://ex/x3>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x5>	<http://ex/x5>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x5>	<http://ex/x7>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x8>	<http://ex/x4>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x11>	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	"é"	<http://ex/x8>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	"é"	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x0>	<http://ex/x1>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	"a"	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x10>	<http://ex/x11>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x12>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x7>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x2>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x4>	<http://ex/x3>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x5>	<http://ex/x5>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x5>	<http://ex/x7>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x8>	<http://ex/x4>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x11>	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	"é"	<http://ex/x8>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	"é"	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x0>	<http://ex/x1>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	"a"	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x10>	<http://ex/x11>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x12>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x7>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x1>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x4>	<http://ex/x3>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x5>	<http://ex/x5>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x5>	<http://ex/x7>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x8>	<http://ex/x4>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x11>	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	"é"	<http://ex/x8>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	"é"	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x0>	<http://ex/x1>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	"a"	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x10>	<http://ex/x11>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x12>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x7>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x9>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x4>	<http://ex/x3>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x5>	<http://ex/x5>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x5>	<http://ex/x7>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x8>	<http://ex/x4>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x11>	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	"é"	<http://ex/x8>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	"é"	<http://ex/x13>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x0>	<http://ex/x1>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	"a"	<http://ex/x10>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x10>	<http://ex/x11>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x12>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x7>	<http://ex/x12>
+<http://ex/x2>	<http://ex/T>	<http://ex/x0>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x9>	<http://ex/T>	<http://ex/x2>	"a"	<http://ex/x10>
+<http://ex/x9>	<http://ex/T>	<http://ex/x1>	"a"	<http://ex/x10>
+<http://ex/x9>	<http://ex/T>	<http://ex/x9>	"a"	<http://ex/x10>
+<http://ex/x9>	<http://ex/T>	<http://ex/x0>	"a"	<http://ex/x10>
+<http://ex/x0>	<http://ex/T>	<http://ex/x2>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x0>	<http://ex/T>	<http://ex/x1>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x0>	<http://ex/T>	<http://ex/x9>	<http://ex/x3>	<http://ex/x13>
+<http://ex/x0>	<http://ex/T>	<http://ex/x0>	<http://ex/x3>	<http://ex/x13>
+==> 33 <==
+?a	?p	?b
+<http://ex/x1>	<http://ex/averyveryverylongpredicatename>	<http://ex/x7>
+<http://ex/x1>	<http://ex/averyveryverylongpredicatename>	01
+<http://ex/x10>	<http://ex/averyveryverylongpredicatename>	<http://ex/x0>
+<http://ex/x10>	<http://ex/averyveryverylongpredicatename>	<http://ex/x8>
+<http://ex/x11>	<http://ex/averyveryverylongpredicatename>	<http://ex/x13>
+<http://ex/x2>	<http://ex/averyveryverylongpredicatename>	"b"
+<http://ex/x4>	<http://ex/averyveryverylongpredicatename>	2.5
+<http://ex/x5>	<http://ex/averyveryverylongpredicatename>	<http://ex/x4>
+<http://ex/x5>	<http://ex/averyveryverylongpredicatename>	<http://ex/x5>
+<http://ex/x6>	<http://ex/averyveryverylongpredicatename>	<http://ex/x8>
+<http://ex/x7>	<http://ex/averyveryverylongpredicatename>	<http://ex/x10>
+<http://ex/x7>	<http://ex/averyveryverylongpredicatename>	<http://ex/x12>
+<http://ex/x9>	<http://ex/averyveryverylongpredicatename>	<http://ex/x9>
+<http://ex/x0>	<http://ex/many>	<http://ex/x0>
+<http://ex/x0>	<http://ex/many>	<http://ex/x1>
+<http://ex/x0>	<http://ex/many>	<http://ex/x10>
+<http://ex/x0>	<http://ex/many>	<http://ex/x11>
+<http://ex/x0>	<http://ex/many>	<http://ex/x12>
+<http://ex/x0>	<http://ex/many>	<http://ex/x13>
+<http://ex/x0>	<http://ex/many>	<http://ex/x14>
+<http://ex/x0>	<http://ex/many>	<http://ex/x15>
+<http://ex/x0>	<http://ex/many>	<http://ex/x16>
+<http://ex/x0>	<http://ex/many>	<http://ex/x17>
+<http://ex/x0>	<http://ex/many>	<http://ex/x18>
+<http://ex/x0>	<http://ex/many>	<http://ex/x19>
+<http://ex/x0>	<http://ex/many>	<http://ex/x2>
+<http://ex/x0>	<http://ex/many>	<http://ex/x20>
+<http://ex/x0>	<http://ex/many>	<http://ex/x21>
+<http://ex/x0>	<http://ex/many>	<http://ex/x22>
+<http://ex/x0>	<http://ex/many>	<http://ex/x23>
+==> 34 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:x3     a       :V;
+        :p      :x4;
+        :q      :x9 , :x1 .
+
+:x0     a            :T;
+        rdfs:label   "a"@en-GB;
+        rdfs:label   :x3;
+        :many        :x7 , :x18 , :x5 , :x23 , :x4 , :x9 , :x11 , :x24 , :x8 , :x20 , :x14 , :x1 , :x6 , :x19 , :x12 , :x0 , :x16 , :x15 , :x2 , :x13 , :x22 , :x3 , :x17 , :x21 , :x10;
+        :q           :x1;
+        o:some.name  :x11 .
+==> 35 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+:all    :are    :x10 , :x3 , :x0 , :x8 , :x7 , :x2 , :x13 , :x6 , :x1 , :x9 , :x12 , :x5 , :x11 , :x4 .
+==> 36 <==
+@prefix :     <http://ex/> .
+@prefix o:    <http://other.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .

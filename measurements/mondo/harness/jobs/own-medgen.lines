@@ -1,0 +1,3 @@
+$ bash -e /home/user/mondo/tools/prep/medgen.sh
+! cd sources/medgen && make all
+! cd sources/medgen && make medgen-disease-extract.json

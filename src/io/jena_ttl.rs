@@ -8,12 +8,15 @@
 //!   ` ;` between predicates;
 //! * [`Dialect::Arq`] — `om arq` writing its default CONSTRUCT output (MONDO's
 //!   `mirror-ncbigene`): prefixes declared by `PREFIX`, sorted and aligned past the
-//!   longest name, `;` flush against the object.
+//!   longest name, `;` flush against the object;
+//! * [`Dialect::EarlyArq`] — `om arq` in a build that follows an ODK before 1.7: as
+//!   [`Dialect::Arq`], with its prefixes declared by `@prefix`.
 //!
-//! Both cluster a subject's triples with the predicates column-aligned,
+//! All cluster a subject's triples with the predicates column-aligned,
 //! `rdf:type` first as `a`, RDF/RDFS predicates next, the rest in IRI order.
 //! They read the subjects back in the order their graph does: the first by its slots (see
-//! [`crate::sparql::jena_order`]), the second from the last one stated to the first.
+//! [`crate::sparql::jena_order`]), the second from the last one stated to the first, and the
+//! third by its slots from the last to the first.
 
 use crate::sparql::jena_order as jo;
 
@@ -37,6 +40,7 @@ const PREFIX_IRI: isize = 15;
 pub enum Dialect {
     Query,
     Arq,
+    EarlyArq,
 }
 
 /// A node in a constructed graph: an IRI, a blank node by label, or a literal
@@ -328,18 +332,23 @@ fn node_name(n: &JNode) -> &str {
 }
 
 /// The subjects of a graph in the order they are read back in: by slot in the query layout,
-/// and the last one in first in the arq layout.
+/// from the last slot in the early arq layout, and the last one in first in the arq layout.
 fn subject_order(graph: &JenaGraph, dialect: Dialect) -> Vec<&JNode> {
     if dialect == Dialect::Arq {
         return graph.subjects.iter().rev().collect();
     }
     let hashes: Vec<Option<i32>> = graph.subjects.iter().map(|s| Some(jo::node_hash(node_name(s)))).collect();
-    jo::bunch_map_order(&hashes).into_iter().map(|i| &graph.subjects[i]).collect()
+    let mut order = jo::bunch_map_order(&hashes);
+    if dialect == Dialect::EarlyArq {
+        order.reverse();
+    }
+    order.into_iter().map(|i| &graph.subjects[i]).collect()
 }
 
 /// One subject's triples in the order its bunch reads back: reversed while it is small, and
-/// then by slot in the query layout. In the arq layout a bunch that outgrows its array is
-/// put in another as it reads back, so that its first triples come last and in their order.
+/// then by slot in the query layout, and from the last slot in the early arq layout. In the
+/// arq layout a bunch that outgrows its array is put in another as it reads back, so that its
+/// first triples come last and in their order.
 fn bunch_iter<'g>(graph: &'g JenaGraph, subject: &JNode, dialect: Dialect) -> Vec<&'g (String, JNode)> {
     /// The most triples the array of the arq layout holds.
     const ARRAY: usize = 16;
@@ -366,6 +375,9 @@ fn bunch_iter<'g>(graph: &'g JenaGraph, subject: &JNode, dialect: Dialect) -> Ve
         })
         .collect();
     let mut order = jo::bunch_order(&th);
+    if dialect == Dialect::EarlyArq {
+        order.reverse();
+    }
     // A value that has no hash has no slot, and comes after those that have one.
     order.extend((0..th.len()).filter(|&i| th[i].is_none()));
     order.into_iter().map(|i| &cluster[i]).collect()
@@ -532,7 +544,7 @@ impl<'g> Writer<'g> {
         if !first {
             self.out.print(match self.dialect {
                 Dialect::Query => " ;",
-                Dialect::Arq => ";",
+                Dialect::Arq | Dialect::EarlyArq => ";",
             });
             self.out.println();
         }
@@ -705,7 +717,10 @@ impl<'g> Writer<'g> {
     fn write(mut self) -> Vec<u8> {
         let column = match self.dialect {
             Dialect::Query => PREFIX_IRI,
-            Dialect::Arq => 9 + self.prefixes.iter().map(|(p, _)| p.chars().count() as isize).max().unwrap_or(0),
+            Dialect::Arq | Dialect::EarlyArq => {
+                let longest = self.prefixes.iter().map(|(p, _)| p.chars().count() as isize).max().unwrap_or(0);
+                longest + if self.dialect == Dialect::Arq { 9 } else { 10 }
+            }
         };
         for (p, iri) in &self.prefixes {
             let (opens, ends) = if self.dialect == Dialect::Arq { ("PREFIX", "") } else { ("@prefix", " .") };
@@ -742,7 +757,7 @@ impl<'g> Writer<'g> {
             self.write_subject_gap();
             self.out.pad_to(0);
             let (rdf_first, rdf_rest) = (self.predicate(RDF_FIRST), self.predicate(RDF_REST));
-            let ends = if self.dialect == Dialect::Arq { ";" } else { " ;" };
+            let ends = if self.dialect == Dialect::Query { " ;" } else { ";" };
             self.out.print(&format!("{rdf_first} {first}{ends}"));
             self.out.println();
             self.out.print(&format!("{rdf_rest}  "));
@@ -787,7 +802,7 @@ pub fn write_pretty(
     dialect: Dialect,
 ) -> Vec<u8> {
     let mut prefixes = prefix_map_order(prefixes);
-    if dialect == Dialect::Arq {
+    if dialect != Dialect::Query {
         prefixes.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
     }
     let type_is_a = dialect == Dialect::Query || !prefixes.iter().any(|(_, ns)| ns == RDF_NS);

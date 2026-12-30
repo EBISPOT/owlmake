@@ -164,6 +164,9 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             if !repo.own_build() {
                 prevent = record_recipe_assignments(repo, only, &mut plan)?;
             }
+            for (name, capture) in &mut plan.captures {
+                capture.given_by_command_line |= repo.make.is_what_a_command_prints(name);
+            }
             state_input_words(&repo.make, &mut plan);
             drop_unread_inputs(&mut plan)?;
             state_run_switches(&repo.make, &mut plan);
@@ -963,7 +966,9 @@ fn record_recipe_assignments(
     // those variables, where it differs from what the plan is written under,
     // and the goals it names.
     // One the plan says the build of a run that names it for needs no set of its own.
-    let told_by_name = |name: &str| parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name);
+    let told_by_name = |name: &str| {
+        parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name) || repo.make.is_what_a_command_prints(name)
+    };
     let started = |args: &[String], under: &Values| -> (Values, Vec<String>) {
         let mut values = under.clone();
         for (name, value) in args.iter().filter_map(|a| command_line_assignment(a)) {
@@ -1631,23 +1636,31 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     fn strings(
         step: &Step,
         handed: &dyn Fn(crate::spec::StepText, &str) -> bool,
+        named: &dyn Fn(&str) -> bool,
         landed: &mut dyn FnMut(&str, bool),
     ) {
         let _ = crate::spec::rewrite_step_strings(std::slice::from_ref(step), &mut |position, field, text| {
-            marked(text).for_each(|name| landed(name, handed(position, field)));
+            let is_whole = |name: &str| text.len() == name.len() + 2 * MARK.len_utf8();
+            let is_read = super::makefile::is_a_file_read(position, field);
+            let in_a_line = position == crate::spec::StepText::ShellLine;
+            let is_a_path = |name: &str| ((is_read && is_whole(name)) || in_a_line) && named(name);
+            marked(text).for_each(|name| landed(name, handed(position, field) || is_a_path(name)));
             Ok(None)
         });
     }
     /// Tell `landed` each name marked in `steps`, and whether a run's value
     /// can be handed to the step there, and add to `tests` the test of each
     /// `if` a shell reads. In a line that runs an ontology command only the
-    /// test of an `if` can be handed a value, in a line left whole to its shell too.
+    /// test of an `if` can be handed a value, in a line left whole to its shell too, and the
+    /// name of a file that is all of a variable `names_a_file` says is a list of one: where the
+    /// command reads it, or a shell the line.
     ///
     /// `plain` says whether the value the configuration gives a variable is the text a step
     /// that owlmake carries out itself takes it for where it stands.
     fn landings(
         steps: &[Step],
         ontology: bool,
+        names_a_file: &dyn Fn(&str) -> bool,
         plain: &dyn Fn(&str, &str) -> bool,
         landed: &mut dyn FnMut(&str, bool),
         tests: &mut Vec<String>,
@@ -1659,18 +1672,18 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                         tests.push(raw.clone());
                     }
                     let test = Step::Branch { condition: condition.clone(), then_steps: vec![], else_steps: vec![] };
-                    strings(&test, &|position, _| position == crate::spec::StepText::ShellLine, landed);
-                    landings(then_steps, ontology, plain, landed, tests);
-                    landings(else_steps, ontology, plain, landed, tests);
+                    strings(&test, &|position, _| position == crate::spec::StepText::ShellLine, &|_| false, landed);
+                    landings(then_steps, ontology, names_a_file, plain, landed, tests);
+                    landings(else_steps, ontology, names_a_file, plain, landed, tests);
                 }
-                Step::MayFail(cmd) => landings(cmd, ontology, plain, landed, tests),
+                Step::MayFail(cmd) => landings(cmd, ontology, names_a_file, plain, landed, tests),
                 Step::OrElse { steps, command, requires } => {
-                    landings(steps, ontology, plain, landed, tests);
+                    landings(steps, ontology, names_a_file, plain, landed, tests);
                     let answer = Step::OrElse { steps: vec![], command: command.clone(), requires: requires.clone() };
-                    strings(&answer, &|_, field| !ontology && field != "requires", landed);
+                    strings(&answer, &|_, field| !ontology && field != "requires", &|_| false, landed);
                 }
                 Step::Shell { .. } if !ontology => {
-                    strings(step, &|_, field| field != "requires", landed);
+                    strings(step, &|_, field| field != "requires", &|_| false, landed);
                 }
                 Step::File(op) if !ontology && as_its_shell_runs_it(op) => {
                     let _ = crate::spec::rewrite_step_strings(std::slice::from_ref(step), &mut |_, field, text| {
@@ -1681,9 +1694,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 // A line left whole to its shell, whose tests take a run's value as any do.
                 Step::Shell { command, .. } => {
                     let in_tests = |name: &str| super::makefile::stands_in_tests(command, &format!("{MARK}{name}{MARK}"));
-                    strings(step, &|_, _| false, &mut |name, _| landed(name, in_tests(name)));
+                    let names_a_file = |name: &str| ontology && names_a_file(name);
+                    strings(step, &|_, _| false, &names_a_file, &mut |name, can| landed(name, can || in_tests(name)));
                 }
-                _ => strings(step, &|_, _| false, landed),
+                _ => strings(step, &|_, _| false, &|name| ontology && names_a_file(name), landed),
             }
         }
     }
@@ -1760,19 +1774,21 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             // names it.
             let ontology = runs_ontology_tools(&valued(&words), &robot_prefix);
             // A value with quotes of its own (`V = "x"`) opens and closes the ones it stands
-            // in (`echo "a $(V)"`), and the text of a message has none to say so.
-            let in_quotes = |name: &str| {
-                let open_at = |at: usize| super::makefile::quote_open_after(None, &words[..at]);
-                words.match_indices(&mark(name)).any(|(at, _)| matches!(open_at(at), Some('"' | '\'')))
+            // in (`echo "a $(V)"`), and the text of a message has none to say so. One that
+            // closes them has its line left to its shell, which is given a run's value too.
+            let stands = |name: &str, value: &str| {
+                let ahead: Vec<&str> = words.match_indices(&mark(name)).map(|(at, _)| &words[..at]).collect();
+                ahead.iter().all(|before| super::makefile::quote_open_after(None, before).is_none())
+                    || ahead.iter().any(|before| super::makefile::leaves_its_word(before, value))
             };
             let plain = |name: &str, field: &str| {
                 field != "message"
-                    || named.get(name).is_none_or(|value| crate::spec::stands_in_quotes(value))
-                    || !in_quotes(name)
+                    || named.get(name).is_none_or(|value| crate::spec::stands_in_quotes(value) || stands(name, value))
             };
             landings(
                 &steps,
                 ontology,
+                &|name| make.names_the_file_of_a_list(name),
                 &plain,
                 &mut |name, can| {
                     if let Some(left) = unplaced.get_mut(name) {
@@ -1796,7 +1812,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 Some(list) => words.replace(&format!("{MARK}{list}{MARK}"), "name"),
                 None => words.clone(),
             };
-            if shape(&steps) != shape(&robot::parse_recipe_line(&valued(&filled), &robot_prefix)) {
+            // One of file commands is left to its shell where a value is more than text there,
+            // and the shell reads it, whatever the value is.
+            let is_left = !ontology && steps.iter().all(runs_alike) && holds_more_than_text(&words, &named);
+            if !is_left && shape(&steps) != shape(&robot::parse_recipe_line(&valued(&filled), &robot_prefix)) {
                 stated.extend(unplaced.keys().map(|name| name.to_string()));
             }
             // A test the configuration's values would decide.
@@ -1837,11 +1856,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
 ///
 /// It can where each line states the names as it does those of any pattern, an ontology
 /// command among them (`template --template $<`). A function
-/// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it;
-/// nor does a target that
-/// needs more than the names, since a run may give one of the others among them, which
-/// is one prerequisite. So `$+`, which has a name given twice twice, is no way to ask for
-/// them.
+/// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it.
+/// Nor does a recipe that asks for all a target needs (`$^`) where that is more than the
+/// names, since a run may give one of the others among them, which is one prerequisite. So
+/// `$+`, which has a name given twice twice, is no way to ask for them.
 ///
 /// The recipes are read as they are when a target is planned, so `make` is one that is
 /// asked this and nothing else.
@@ -1851,10 +1869,15 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
     let takes = |target: &str, list: &str, rule: &super::makefile::Rule| {
         let _own = make.reading_for(target);
         let autos = Autos::of_rule(target, &Needed::of(&rule.prereqs, target), &rule.order_only, None);
-        // The names as the value a run gives, which a function takes at its default.
+        // The names as the value a run gives, which a function takes at its default. Of a list
+        // among others a recipe asks for no more than the first.
         let mut asked = autos.apart();
-        ["<", "^", "?"].iter().for_each(|automatic| asked.set_to_parameter(automatic, list));
-        asked.set("+", GIVEN_TWICE);
+        let (as_given, others): (&[&str], &[&str]) = match rule.prereqs.len() {
+            1 => (&["<", "^", "?"], &["+"]),
+            _ => (&[], &["^", "?", "+"]),
+        };
+        as_given.iter().for_each(|automatic| asked.set_to_parameter(automatic, list));
+        others.iter().for_each(|automatic| asked.set(automatic, GIVEN_TWICE));
         let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, &robot_prefix);
         let stops = make.recipe_shell().stops_at_a_failure();
         let mut captures = super::makefile::Captures::default();
@@ -1881,7 +1904,7 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
         let refused_before = make.uncarried.borrow().clone();
         let unknown_before = make.unknown_functions.borrow().clone();
         let takes_them = make.rules.get(target).is_some_and(|rule| {
-            rule.prereqs.len() == 1 && make.joined_rules(target).is_empty() && takes(target, list, rule)
+            !rule.prereqs.is_empty() && make.joined_rules(target).is_empty() && takes(target, list, rule)
         });
         let is_stated = *make.uncarried.borrow() == refused_before && *make.unknown_functions.borrow() == unknown_before;
         if !(takes_them && is_stated) {
@@ -1928,6 +1951,26 @@ fn shape(steps: &[Step]) -> Vec<String> {
             other => format!("{:?}", std::mem::discriminant(other)),
         })
         .collect()
+}
+
+/// Whether `words`, a recipe line with a mark where each of the variables `named` stands,
+/// has the value of one where it is more to a shell than text of the word it stands in
+/// ([`super::makefile::leaves_its_word`]).
+fn holds_more_than_text(words: &str, named: &std::collections::BTreeMap<String, String>) -> bool {
+    use crate::plan::step::MARKED as MARK;
+    let mut before = String::new();
+    words.split(MARK).enumerate().any(|(n, part)| {
+        let is_more = n % 2 == 1 && named.get(part).is_some_and(|value| super::makefile::leaves_its_word(&before, value));
+        if n % 2 == 0 {
+            before.push_str(part);
+        }
+        is_more
+    })
+}
+
+/// Whether `step` is a file command that a shell runs as owlmake does ([`as_its_shell_runs_it`]).
+fn runs_alike(step: &Step) -> bool {
+    matches!(step, Step::File(op) if as_its_shell_runs_it(op))
 }
 
 /// Whether a shell running the command line `op` was read from does what
@@ -3060,9 +3103,17 @@ fn read_own_catalog(plan: &mut Plan) {
     };
     let is_own = |file: &str| path(file) == own;
     fn read(steps: &mut Vec<Step>, names_own: &dyn Fn(&str) -> bool, is_own: &dyn Fn(&str) -> bool) {
+        // Whether the chain opened by the plan's own: what a `merge` or an `unmerge` states
+        // is another catalog than its chain's.
+        let mut chains_is_own = true;
         steps.retain_mut(|s| match s {
             Step::Boundary { catalog, .. } => {
                 *catalog = catalog.take().filter(|file| !is_own(file));
+                chains_is_own = catalog.is_none();
+                true
+            }
+            Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) => {
+                *catalog = catalog.take().filter(|file| !(chains_is_own && is_own(file)));
                 true
             }
             Step::UnsupportedOptions { options, .. } => {
@@ -6450,7 +6501,7 @@ const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 /// Named whether or not the tree holds it, so a catalog added after the plan
 /// was written is read by the next build; a build that finds none there
 /// resolves imports as it does with no catalog.
-pub(super) const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+pub(super) use crate::plan::CONVENTIONAL_CATALOG;
 
 /// The query the ODK runs over the COMMITTED `definitions.owl` to seed the
 /// import when patterns are not regenerated (`PAT=false`).

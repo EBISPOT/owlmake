@@ -1,10 +1,10 @@
 //! The ODK release the set commands write as, and with them the ontology database,
-//! `babelon merge`, `kgx transform` and `kgcl:mint`.
+//! `babelon merge`, `kgx transform`, `kgcl:mint` and `arq`.
 //!
 //! What a set command writes depends on more than its input: `sssom parse` gives the
 //! prefixes of the terms it meets the namespaces of a list it holds, and that list, like
 //! the prefix map a recipe copies out of the image, is another one in each release. So is
-//! what the relation graph of a database is made from. A plan
+//! what the relation graph of a database is made from, and the order of what `arq` answers. A plan
 //! names the release it writes as (`emulate_odk_version`); one that names none, and a
 //! command run by hand, have the current one's conventions.
 
@@ -98,6 +98,11 @@ impl Release {
     /// Whether `babelon merge` writes a row that stands twice in its tables once.
     pub fn merges_identical_rows(self) -> bool {
         self >= Release::V1_6_1
+    }
+
+    /// Whether `arq` orders its answers and lays out a graph as it does before ODK 1.7.
+    pub fn answers_as_the_early_arq(self) -> bool {
+        self < Release::V1_7
     }
 
     /// Whether `rdfs:subClassOf` has an inverse, `sssom:superClassOf`.

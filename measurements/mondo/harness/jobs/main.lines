@@ -1,0 +1,2 @@
+make NORM && mv NORM mondo-edit.obo
+make GITHUB_ACTION=true IMP=false PAT=false test -B

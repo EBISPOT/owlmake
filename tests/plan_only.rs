@@ -12251,6 +12251,135 @@ fn a_make_started_in_another_directory_builds_what_that_directory_says() {
     assert!(!root.join("src/ontology/x.txt").exists(), "{said}");
 }
 
+/// A build in a directory below another may name that one's files by the path `pwd` prints
+/// (`$(realpath $(HERE)/../../)/unmerge.ofn`). Its plan file says where they are from its own
+/// directory, so it builds what GNU Make does with every Makefile gone. A rule for a pattern
+/// that starts a build in the directory its name gives has a plan file written for each there
+/// is, whether or not a rule names it.
+#[test]
+fn a_build_names_the_files_of_a_directory_above_it() {
+    let repository = |name: &str| {
+        let root = scratch(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let ont = root.join("src/ontology");
+        let ontology = |classes: &[&str]| {
+            let declared: String = classes.iter().map(|c| format!("Declaration(Class(<http://example.org/{c}>))\n")).collect();
+            format!("Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://example.org/o>\n{declared})\n")
+        };
+        write(&ont.join("unmerge.ofn"), &ontology(&["B"]));
+        write(&ont.join("Makefile"), "build-%:\n\tcd sources/$* && make all -B\nall: build-one\n");
+        write(&ont.join("sources/one/source.ofn"), &ontology(&["A", "B"]));
+        write(
+            &ont.join("sources/two/Makefile"),
+            "all: ../one/fourth.txt\n../one/fourth.txt:\n\tbasename $(shell pwd) > $@\n",
+        );
+        write(
+            &ont.join("sources/one/Makefile"),
+            "HERE := $(shell pwd)\n\
+             ONT_DIR := $(realpath $(HERE)/../../)\n\
+             all: first.ofn second.ofn third.txt\n\
+             first.ofn: source.ofn\n\trobot unmerge -i source.ofn -i $(ONT_DIR)/unmerge.ofn -o $@\n\
+             second.ofn: source.ofn\n\trobot merge -i $(ONT_DIR)/unmerge.ofn -i $(realpath $(CURDIR)/..)/one/$< -o $@\n\
+             third.txt: source.ofn\n\tcat $(ONT_DIR)/unmerge.ofn > $@\n",
+        );
+        root
+    };
+    let read = |root: &Path| {
+        ["first.ofn", "second.ofn", "third.txt", "fourth.txt"].map(|f| std::fs::read_to_string(root.join("src/ontology/sources/one").join(f)).unwrap_or_default())
+    };
+
+    // GNU Make runs owlmake's ontology command as `robot`.
+    let by_make = repository("above-make");
+    write(&by_make.join("bin/robot"), &format!("#!/bin/sh\nexec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_om")));
+    let made = Command::new("chmod").args(["+x"]).arg(by_make.join("bin/robot")).status().unwrap();
+    assert!(made.success());
+    let path = format!("{}:{}", by_make.join("bin").display(), std::env::var("PATH").unwrap());
+    let out = Command::new("make").args(["build-one", "build-two"]).current_dir(by_make.join("src/ontology")).env("PATH", path).env_remove("MAKEFLAGS").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let expected = read(&by_make);
+    assert!(expected[0].contains("/A>") && !expected[0].contains("/B>") && expected[1].contains("/B>") && expected[3] == "two\n", "{expected:?}");
+
+    let root = repository("above-om");
+    let run = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(root.join("src/ontology")).output().unwrap();
+        assert!(out.status.success(), "{args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    run(&["--regenerate", "--plan-only"]);
+    let plan = std::fs::read_to_string(root.join("src/ontology/sources/one/owlmake.yaml")).unwrap();
+    assert!(plan.contains("../../unmerge.ofn"), "{plan}");
+    for makefile in ["Makefile", "sources/one/Makefile", "sources/two/Makefile"] {
+        std::fs::remove_file(root.join("src/ontology").join(makefile)).unwrap();
+    }
+    run(&["build-one", "build-two"]);
+    assert_eq!(read(&root), expected, "{plan}");
+}
+
+/// A build that fails removes the files that it made only on the way to others, as one that
+/// succeeds does, whether what failed is released (`ASSETS`) or not. The files it leaves,
+/// and what is in them, are those GNU Make leaves, with the Makefile and from the plan
+/// alone. No recipe starts once another has failed, in a run of several at once either.
+#[test]
+fn a_build_that_fails_removes_what_it_made_on_the_way() {
+    let by_patterns = "%.mid: %.tmp\n\tcat $< > $@\n%.tmp: %.src\n\tcat $< > $@\n";
+    let cases = [
+        ("one.owl", "one.owl: a.mid b.mid\n\tfalse\n"),
+        ("one.owl", "one.owl: a.mid b.mid\n\tcat $^ > $@\n\tfalse\n"),
+        ("one.txt", "one.txt: a.mid b.mid\n\tfalse\n"),
+        ("one.owl two.owl", "one.owl: a.mid\n\tfalse\ntwo.owl: b.mid\n\tcat $< > $@\n"),
+        ("one.owl two.owl", "one.owl: a.mid\n\tcat $< > $@\ntwo.owl: b.mid\n\tfalse\n"),
+        ("-k one.owl two.owl", "one.owl: a.mid\n\tfalse\ntwo.owl: b.mid\n\tcat $< > $@\n"),
+        ("two.owl", "two.owl: one.owl b.mid\n\tcat $^ > $@\none.owl: a.mid\n\tfalse\n"),
+        ("a.tmp one.owl", "one.owl: a.mid b.mid\n\tfalse\n"),
+        ("one.owl", ".PRECIOUS: %.tmp\none.owl: a.mid\n\tfalse\n"),
+        ("one.owl", ".SECONDARY: a.tmp\none.owl: a.mid b.mid\n\tfalse\n"),
+        ("one.owl", "one.owl: a.mid old.mid\n\tfalse\n"),
+        ("one.owl", "one.owl: a.mid b.odd\n\tcat $^ > $@\n%.odd: %.tmp\n\techo half > $@\n\tfalse\n"),
+        ("-j4 one.txt", "one.txt: slow.txt b.odd\n\tcat $^ > $@\nslow.txt: a.slow\n\tcat $< > $@\n%.slow: %.src\n\tsleep 1; cat $< > $@\n%.odd:\n\tfalse\n"),
+    ];
+    let root = scratch("fails-on-the-way");
+    let repository = |makefile: &str| {
+        let _ = std::fs::remove_dir_all(&root);
+        for source in ["a.src", "b.src", "old.src", "old.tmp"] {
+            write(&root.join(source), &format!("{source}\n"));
+        }
+        write(&root.join("Makefile"), makefile);
+    };
+    let left = || -> Vec<(String, String)> {
+        let files = std::fs::read_dir(&root).unwrap().map(|f| f.unwrap().path());
+        let mut files: Vec<_> = files
+            .map(|f| (f.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&f).unwrap()))
+            .filter(|(name, _)| !["Makefile", "owlmake.yaml"].contains(&name.as_str()))
+            .collect();
+        files.sort();
+        files
+    };
+    for (goals, rules) in cases {
+        let makefile = format!("ASSETS = one.owl two.owl\n{rules}{by_patterns}");
+        let run = |mut command: Command| {
+            let out = command.args(goals.split(' ')).current_dir(&root).env_remove("MAKEFLAGS").output().unwrap();
+            assert!(!out.status.success(), "{goals}\n{rules}");
+            (left(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        repository(&makefile);
+        let (expected, _) = run(Command::new("make"));
+        let om = || {
+            let mut om = bin();
+            om.arg("make");
+            om
+        };
+        repository(&makefile);
+        let (made, said) = run(om());
+        assert_eq!(made, expected, "{goals}\n{rules}\n{said}");
+        repository(&makefile);
+        let out = bin().args(["make", "--plan-only", "--regenerate"]).current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{rules}\n{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        let (made, said) = run(om());
+        assert_eq!(made, expected, "from the plan alone: {goals}\n{rules}\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The plan file at the root of a repository is that of its `src/ontology`. A Makefile that
 /// stands there besides is another build, which has a plan file named after it, and what it
 /// makes is not taken for a target of the other's name. A person who names no file builds

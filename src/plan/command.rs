@@ -9,7 +9,7 @@
 
 use super::made::closing_write_follows;
 use super::step::{AnnotateSpec, Condition, Op, RewriteDefSpec, SelectionSpec, Step, HELD_CLOSE, HELD_OPEN};
-use super::ArtefactPlan;
+use super::{ArtefactPlan, CATALOG_BESIDE_EACH};
 use crate::build::recipe::{FileOp, FormField};
 use crate::cmd::Switch;
 use crate::io::{Coding, Limits, Netrc};
@@ -131,8 +131,15 @@ impl<'a> Line<'a> {
                     }
                     launcher = bare;
                 }
+                // A command that opens each file by the catalog beside it is told of none.
+                for c in &mut commands {
+                    while let Some(at) = c.words.windows(2).position(|w| w[0] == "--catalog" && w[1] == CATALOG_BESIDE_EACH) {
+                        c.words.drain(at..at + 2);
+                    }
+                }
                 let launcher = launcher.as_str();
-                let program = match &catalog {
+                let program = match catalog.as_deref() {
+                    Some(CATALOG_BESIDE_EACH) => without_catalog(launcher).0,
                     Some(file) => opening_by(launcher, file),
                     None => launcher.to_string(),
                 };
@@ -186,6 +193,8 @@ impl Command {
 struct Chain {
     /// The file the chain opens, until its first command names it.
     opens: Option<String>,
+    /// The file the chain opens.
+    opened: Option<String>,
     commands: Vec<Command>,
     /// The prefix options in force.
     prefixes: Vec<String>,
@@ -273,7 +282,7 @@ impl<'a> Lines<'a, '_> {
             Step::Boundary { input, catalog } => {
                 self.end_chain();
                 self.input = None;
-                self.chain = Some(Chain { opens: input.clone(), catalog: catalog.clone(), ..Chain::default() });
+                self.chain = Some(Chain { opens: input.clone(), opened: input.clone(), catalog: catalog.clone(), ..Chain::default() });
             }
             Step::Op(op) | Step::Partial { op, .. } => self.op(op, step),
             Step::OwlmakeCli { name, args, environment, .. } if name == "make" => {
@@ -303,7 +312,13 @@ impl<'a> Lines<'a, '_> {
                 };
                 // The chain says by which catalog it opens its documents.
                 let mut args = args.clone();
-                if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && self.chain().catalog.as_ref() == Some(&w[1])) {
+                let chain = self.chain();
+                let beside = chain.catalog.as_deref() == Some(CATALOG_BESIDE_EACH);
+                let chains = match beside {
+                    true => chain.opened.as_deref().and_then(super::catalog_beside),
+                    false => chain.catalog.clone(),
+                };
+                if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && chains.as_ref() == Some(&w[1])) {
                     args.drain(at..at + 2);
                 }
                 let command = self.command(name, &[], args);

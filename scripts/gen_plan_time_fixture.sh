@@ -38,7 +38,8 @@
 #   refused-args `ARGS :: TEXT` a line: a build given ARGS (in that form, ` ; ` between
 #                two) is refused, and the refusal names TEXT
 #   dry-run-says what `om make -n <targets>` prints where it is another recipe than `make -n`
-#                prints, with the reason on lines that open with `#`
+#                prints, with the reason on lines that open with `#`, and `{tree}` where it
+#                names the directory it runs in
 #
 # and this script writes, from GNU Make run over copies of it,
 #

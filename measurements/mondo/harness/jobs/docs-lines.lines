@@ -1,0 +1,9 @@
+$ git tag v2026-12-01; printf 'MONDO:0000005\nMONDO:0000009\n' > config/obsolete_me.txt; git add -f config/obsolete_me.txt; git -c user.name=x -c user.email=x@example.org commit -qm x
+make mass_obsolete2 -B GITHUB_ISSUE_URL=https://example.org/issues/1
+! git checkout -q -- mondo-edit.obo && make TMP_TEMPLATE_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8cszVqBNOeClD6uFif3QRHn0Ud_Cyt_gylyTTFJ-RoJaOwNWS7Qv3c516bJoTBaKT1WLagSQ7CQqS/pub?gid=0&single=true&output=tsv" temporary_template -B
+! make UNMERGE_FILE=tmp/temporary.owl unmerge -B
+! git checkout -q -- mondo-edit.obo && make update_deprecated_mappings -B
+! git checkout -q -- mondo-edit.obo && make version_diff IMP=false MIR=false COMPARE_VERSION=2026-05-05
+! make dump-mondo-terms IMP=false MIR=false
+! make MONDO_TAG=v2026-12-01 all-metrics-tables
+! make qc_reports_edit qc_reports_2019 qc_reports_2020

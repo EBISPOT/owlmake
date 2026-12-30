@@ -1,0 +1,8 @@
+source_language	source_value	subject_id	predicate_id	translation_language	translation_value	translation_status	translation_precision	translator	translation_confidence	comment
+en	disease	MONDO:0000001	rdfs:label	fr	maladie	OFFICIAL	EXACT	https://orcid.org/0000-0002-1825-0097	0.95	
+en	disease	MONDO:0000001	rdfs:label	de	Krankheit	CANDIDATE			1	
+en	A disposition to undergo pathological processes.	MONDO:0000001	IAO:0000115	fr	Une disposition à subir des processus pathologiques.	OFFICIAL			0.5	checked twice
+en	illness	MONDO:0000001	oboInOwl:hasExactSynonym	fr	affection (générale)	OFFICIAL				
+en	asthma	MONDO:0004979	rdfs:label	fr	 asthme 	OFFICIAL	EXACT	Someone's name	1e-7	
+en	not yet	MONDO:0005015	rdfs:label	fr		NOT_TRANSLATED				
+en	arm	HP:0000002	rdfs:label	fr	"dit ""bras"" ici"	OFFICIAL			100	
