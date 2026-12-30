@@ -809,9 +809,11 @@ impl Run {
     fn execute(&self, command: &[u8], in_place: bool) -> Result<Vec<u8>, Failure> {
         self.stdout.borrow_mut().to.flush().map_err(unwritten)?;
         let line = String::from_utf8_lossy(command).into_owned();
-        let mut shell = crate::build::recipe::tools_shell(&line).map_err(|e| stopped(format!("{e:#}")))?;
-        let ran = shell.stderr(std::process::Stdio::inherit()).output();
-        let mut printed = ran.map_err(|e| stopped(format!("couldn't run a shell: {}", said(&e))))?.stdout;
+        let ran = crate::build::recipe::tools_shell(&line).and_then(|mut shell| {
+            shell.cmd.stdin(std::process::Stdio::null());
+            shell.output()
+        });
+        let mut printed = ran.map_err(|e| stopped(format!("{e:#}")))?.printed;
         if in_place && printed.last() == Some(&self.end) {
             printed.pop();
         }

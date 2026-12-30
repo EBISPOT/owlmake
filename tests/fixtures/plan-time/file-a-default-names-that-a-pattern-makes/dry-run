@@ -1,0 +1,6 @@
+exit 0
+sed 's/^/deepX of /' a.txt > deepX.in
+cat deepX.in > out.txt
+sed 's/^/b of /' a.txt > b.in
+cat deepX.in b.in > two.txt
+cat deepX.in b.in > rest.txt
