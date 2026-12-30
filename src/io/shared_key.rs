@@ -578,7 +578,7 @@ fn annotated_alone(statements: &Triples) -> Vec<(Term, Term, Term)> {
     };
     // Each axiom node with its source, its property and its target.
     let mut nodes: FxHashMap<Term, [Option<Term>; 3]> = FxHashMap::default();
-    for (node, p, o) in statements.stated().filter(|(_, p, _)| *p == source || *p == target) {
+    for (node, _, o) in statements.stated().filter(|(_, p, _)| *p == source || *p == target) {
         if let Object::Node(of) = o {
             if statements.is_blank(of) && !statements.is_individual(of) {
                 nodes.entry(node).or_default();
@@ -941,7 +941,6 @@ impl<'a> Definitions<'a> {
     /// with its entity.
     fn axioms_of_entities(&self, node: Term) -> Vec<(&'a str, String)> {
         let stated = StatesAnAxiom::of(self.statements);
-        let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| self.statements.term(name)).collect();
         let mut out = Vec::new();
         let mut seen: FxHashSet<Term> = FxHashSet::default();
         let mut up = vec![node];
