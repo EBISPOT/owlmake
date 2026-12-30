@@ -2104,6 +2104,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     own_rule: None,
                     by_pattern: None,
                     always: false,
+                    phony: false,
                     terminal: false,
                     not_for: Vec::new(),
                     made_with: Vec::new(),
@@ -2503,9 +2504,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // Sorted: a HashSet's iteration order is not stable, and this is
             // serialized into the plan file — an unsorted list would make
             // `owlmake.yaml` differ between two runs over the same repo.
-            // One that a switch has a part in, and not in its rule, is said to be made in every
-            // run under each value apart ([`ArtefactPlan::always`]).
-            let by_a_switch = |name: &String| make.rule_for(name).is_some_and(|(rule, _)| make.is_phony_by_a_switch(name, rule));
+            // One that a switch has a part in, and not in its rule, says of itself in which runs
+            // it is phony ([`ArtefactPlan::phony`]).
+            let by_a_switch = |name: &String| make.is_phony_by_a_switch(name, make.rule_for(name).map(|(rule, _)| rule));
             let mut v: Vec<String> = make.phony.iter().filter(|name| !by_a_switch(name)).cloned().collect();
             // And each name that is phony under a switch's other value alone. A run that has no
             // rule for one, and no line that calls it phony, has it as the plan states the
@@ -3262,7 +3263,7 @@ fn otherwise_made(
         let spec = crate::spec::ArtefactSpec::from_plan(a);
         let mut said = serde_json::json!([
             spec.input, spec.needs, spec.order_only, spec.steps, spec.side_effect_only, spec.stdout_file,
-            spec.made_by, spec.always, spec.own_variables, spec.not_written_as, spec.recipe_variables
+            spec.made_by, spec.always, spec.phony, spec.own_variables, spec.not_written_as, spec.recipe_variables
         ]);
         crate::plan::listing::canonical(&mut said);
         said
@@ -3458,6 +3459,7 @@ fn plan_rule_by(
     Some(ArtefactPlan {
         steps: vec![Step::Refused { message: format!("no plan can state how `{target}` is made: {}", why.join("; ")) }],
         always: true,
+        phony: false,
         ..crate::spec::ArtefactSpec::named(target).into_plan()
     })
 }
@@ -3582,6 +3584,7 @@ fn plan_rule_alone(
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -3919,7 +3922,8 @@ fn plan_rule_alone(
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         intermediate: is_intermediate(make, target, stem.is_some()),
-        always: rule.runs_always() || make.is_phony_by_a_switch(target, rule),
+        always: rule.runs_always(),
+        phony: make.is_phony_by_a_switch(target, Some(rule)),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
         not_for: match target == crate::plan::stems::MARK && !rule.double_colon {
@@ -5329,7 +5333,7 @@ impl Reach {
     fn of_each(make: &MakeModel, halves: &[&OtherHalf], named: &[&str]) -> Vec<Reach> {
         use super::makefile::{read_in, Rule};
         let readings: Vec<&MakeModel> = std::iter::once(make).chain(halves.iter().map(|half| &half.repo.make)).collect();
-        let targets: std::collections::BTreeSet<&String> = readings.iter().flat_map(|reading| reading.rules.keys()).collect();
+        let targets: std::collections::BTreeSet<&String> = readings.iter().copied().flat_map(|r| r.rules.keys().chain(&r.phony)).collect();
         // Every rule a reading has for each target, the one of `make` first. What the
         // lines for a special target name, they name one by one, each its own.
         let special = |target: &&String| {
@@ -5358,6 +5362,7 @@ impl Reach {
                 of_each[0] != of_each[at + 1]
                     || of_each.iter().flatten().any(|rule| has_a_part(rule))
                     || make.phony.contains(*target) != there.phony.contains(*target)
+                    || readings.iter().any(|r| r.phony_under(target).iter().any(|flag| half.values.contains_key(flag)))
             };
             // The names of the rules it has a part in that another took the place of.
             let replaced = readings.iter().flat_map(|reading| &reading.replaced).filter(|rule| has_a_part(rule));
@@ -5639,7 +5644,7 @@ fn with_no_rule(target: &str) -> ArtefactPlan {
 /// be done for it, and of any other nothing makes it.
 fn without_a_rule(make: &super::makefile::MakeModel, target: &str) -> ArtefactPlan {
     match make.phony.contains(target) {
-        true => crate::spec::ArtefactSpec::named(target).into_plan(),
+        true => ArtefactPlan { phony: make.is_phony_by_a_switch(target, None), ..crate::spec::ArtefactSpec::named(target).into_plan() },
         false => with_no_rule(target),
     }
 }
@@ -5698,6 +5703,17 @@ fn targets_only_there(
             }
             out.push(half.only_there(stated, guards));
         }
+    }
+    // A name that no rule makes is the switch's to say something of where a line has it phony
+    // under one of the values: there it is made by doing nothing, and here it is a file.
+    let has_no_rule = |name: &&String| !name.starts_with("mirror-") && [make, alt].iter().all(|m| m.rule_for(name).is_none());
+    let mut names: Vec<&String> = make.phony.symmetric_difference(&alt.phony).filter(has_no_rule).collect();
+    names.retain(|name| !out.iter().any(|t| t.target.target == **name));
+    names.sort();
+    for name in names {
+        let mut stated = without_a_rule(make, name);
+        stated.branches.push(half.branch_of(&without_a_rule(alt, name)));
+        out.push(half.only_there(stated, Vec::new()));
     }
     out
 }
@@ -6042,7 +6058,7 @@ fn as_written(a: &ArtefactPlan) -> serde_json::Value {
     let from = [&a.needs, &a.order_only];
     let writes = (a.side_effect_only, &a.stdout_file);
     let variables = (&a.own_variables, &a.not_written_as, &a.recipe_variables, &a.stem_values);
-    let mut said = serde_json::json!([from, a.input, spec.steps, a.always, writes, variables]);
+    let mut said = serde_json::json!([from, a.input, spec.steps, a.always, a.phony, writes, variables]);
     crate::plan::listing::canonical(&mut said);
     said
 }
@@ -7300,6 +7316,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         own_rule: None,
         by_pattern: None,
         always: false,
+        phony: false,
         terminal: false,
         not_for: Vec::new(),
         made_with: Vec::new(),
@@ -7340,6 +7357,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         own_rule: None,
         by_pattern: None,
         always: false,
+        phony: false,
         terminal: false,
         not_for: Vec::new(),
         made_with: Vec::new(),
@@ -7374,6 +7392,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),

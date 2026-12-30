@@ -947,6 +947,11 @@ pub struct ArtefactSpec {
     /// The target is made each time a run reaches it, however new its file is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
+    /// The name is phony in the runs this is for, and not in all of them: a line says so under
+    /// a value of a switch that has no part in the rule. Of what every run calls phony the
+    /// plan's own `phony` says it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub phony: bool,
     /// Of a pattern target (`{stem}`): it is used only for a name whose `needs`
     /// are there already, and never where another pattern target would have to
     /// make one of them.
@@ -1119,6 +1124,7 @@ impl ArtefactSpec {
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -1212,6 +1218,7 @@ impl ArtefactSpec {
             own_rule: self.own_rule,
             by_pattern: self.by_pattern,
             always: self.always,
+            phony: self.phony,
             terminal: self.terminal,
             not_for: self.not_for,
             made_with: self.made_with,
@@ -1239,6 +1246,7 @@ impl ArtefactSpec {
             own_rule: a.own_rule.clone(),
             by_pattern: a.by_pattern,
             always: a.always,
+            phony: a.phony,
             terminal: a.terminal,
             not_for: a.not_for.clone(),
             made_with: a.made_with.clone(),
@@ -1362,6 +1370,7 @@ impl BranchSpec {
             intermediate: self.intermediate,
             by_pattern: self.by_pattern,
             always: self.always,
+            phony: self.phony,
             terminal: self.terminal,
             not_for: self.not_for,
             made_with: self.made_with,
@@ -1392,6 +1401,7 @@ impl BranchSpec {
             intermediate: b.intermediate,
             by_pattern: b.by_pattern,
             always: b.always,
+            phony: b.phony,
             terminal: b.terminal,
             not_for: b.not_for.clone(),
             made_with: b.made_with.clone(),
@@ -1460,12 +1470,14 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`,
+    /// As the entry's own `by_pattern`, `always`, `phony`, `terminal`, `not_for`, `made_with`, `own_variables`,
     /// `not_written_as` and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub phony: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -4160,6 +4172,9 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let of_groups = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty() && !on(&g.flag)).flat_map(|g| g.targets.iter().cloned());
     let of_groups: std::collections::HashSet<String> = of_groups.collect();
     leave_out_names_nothing_makes(&mut plan, |a| a.missing_rule || of_groups.contains(&a.target));
+    let in_this_run = plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| a.phony && !plan.is_phony(&a.target));
+    let in_this_run: Vec<String> = in_this_run.map(|a| a.target.clone()).collect();
+    plan.phony.extend(in_this_run);
     plan
 }
 
@@ -7374,6 +7389,7 @@ mod tests {
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -7946,6 +7962,7 @@ imports:
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -7978,6 +7995,7 @@ imports:
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -9355,6 +9373,7 @@ mod round_trip_tests {
                 }),
                 by_pattern: None,
                 always: true,
+                phony: true,
                 terminal: false,
                 not_for: Vec::new(),
                 made_with: Vec::new(),
@@ -9417,6 +9436,7 @@ mod round_trip_tests {
                 own_rule: None,
                 by_pattern: Some(true),
                 always: false,
+                phony: false,
                 terminal: false,
                 not_for: Vec::new(),
                 made_with: Vec::new(),
@@ -9433,6 +9453,7 @@ mod round_trip_tests {
                         })],
                         by_pattern: Some(false),
                         always: true,
+                        phony: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         not_written_as: [("DIR".to_string(), vec!["./".to_string()])].into(),
                         recipe_variables: crate::plan::RecipeVariables {
@@ -9715,13 +9736,13 @@ mod round_trip_tests {
             "what one of a target's rules says of itself was dropped: it would be run for the needs of another"
         );
         assert_eq!(
-            (back.prerequisites[0].always, &back.prerequisites[0].own_variables),
+            (back.prerequisites[0].always && back.prerequisites[0].phony, &back.prerequisites[0].own_variables),
             (true, &plan.prerequisites[0].own_variables),
             "a target made on every run would be left as it is, or a run that gives a variable of its own \
              another value would be built under the plan's"
         );
         assert_eq!(
-            (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
+            (back.artefacts[0].branches[0].always && back.artefacts[0].branches[0].phony, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
         );

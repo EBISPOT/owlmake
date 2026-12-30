@@ -126,10 +126,13 @@ pub struct ArtefactPlan {
     /// whatever is missing, and the build fails for want of it.
     pub by_pattern: Option<bool>,
     /// The target is made each time a run reaches it, however new its file is: its
-    /// rule needs nothing and is run all the same (`log::`, a double colon), or it is phony
-    /// under a value of a switch that has no part in its rule (`.PHONY: log.txt` inside a
-    /// conditional). [`Plan::phony`] names those that are phony wherever they have a rule.
+    /// rule needs nothing and is run all the same (`log::`, a double colon).
     pub always: bool,
+    /// The name is phony in the runs this is for, under a value of a switch that has no part
+    /// in its rule (`.PHONY: log.txt` inside a conditional). [`Plan::phony`] names those that
+    /// are phony wherever they have a rule, and these beside them once a run is told
+    /// ([`crate::spec::bind_switches`]).
+    pub phony: bool,
     /// Of a pattern target: it is used only for a name whose prerequisites are
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
@@ -1024,6 +1027,7 @@ pub struct Branch {
     /// pattern targets there are in the run that selects it.
     pub by_pattern: Option<bool>,
     pub always: bool,
+    pub phony: bool,
     pub terminal: bool,
     pub not_for: Vec<String>,
     pub made_with: Vec<String>,
@@ -1051,6 +1055,7 @@ impl Branch {
             intermediate: plan.intermediate,
             by_pattern: plan.by_pattern,
             always: plan.always,
+            phony: plan.phony,
             terminal: plan.terminal,
             not_for: plan.not_for.clone(),
             made_with: plan.made_with.clone(),
@@ -1190,6 +1195,7 @@ impl ArtefactPlan {
             side_effect_only: false,
             stdout_file: None,
             always: false,
+            phony: false,
             by_pattern: None,
             recipe_variables: RecipeVariables { takes, holds, ..Default::default() },
             ..self.clone()
@@ -1273,6 +1279,7 @@ impl ArtefactPlan {
         self.stdout_file = branch.stdout_file;
         self.intermediate = branch.intermediate;
         self.always = branch.always;
+        self.phony = branch.phony;
         self.terminal = branch.terminal;
         self.not_for = branch.not_for;
         self.made_with = branch.made_with;

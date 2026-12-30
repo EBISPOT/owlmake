@@ -2498,9 +2498,15 @@ impl MakeModel {
 
     /// Whether a switch decides that `target`, which `rule` makes, is phony, and has no part in
     /// whether there is that rule: `.PHONY: report.txt` inside `ifeq ($(FRESH),true)` and the
-    /// rule for `report.txt` outside it.
-    pub(super) fn is_phony_by_a_switch(&self, target: &str, rule: &Rule) -> bool {
-        self.phony_under.get(target).is_some_and(|under| !under.iter().any(|flag| rule.guards.contains(flag)))
+    /// rule for `report.txt` outside it, or none anywhere.
+    pub(super) fn is_phony_by_a_switch(&self, target: &str, rule: Option<&Rule>) -> bool {
+        let of_the_rule = |flag: &String| rule.is_some_and(|rule| rule.guards.contains(flag));
+        self.phony_under.get(target).is_some_and(|under| !under.iter().any(of_the_rule))
+    }
+
+    /// The switches the lines that call `target` phony stand under, where each stands under one.
+    pub(super) fn phony_under(&self, target: &str) -> &[String] {
+        self.phony_under.get(target).map_or(&[], Vec::as_slice)
     }
 
     /// Add one rule to the model: a `.PHONY` declaration extends the phony set, a

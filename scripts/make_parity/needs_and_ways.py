@@ -380,6 +380,36 @@ def put_in_place():
         }
 
 
+def phony_names():
+    """A name that a line calls phony under a value of a switch, by where the line stands, where
+    the rule of the name does, what that rule does and what needs the name."""
+    by = {
+        "own": ("t.txt", "t.txt: n\n\techo 'made t' >> log.txt\n\techo t > $@\n"),
+        "order-only": ("t.txt", "t.txt: a.src | n\n\techo 'made t' >> log.txt\n\techo t > $@\n"),
+        "pattern": ("t.txt", "%.txt: %.src n\n\techo 'made $@' >> log.txt\n\techo t > $@\n"),
+        "module": ("imports/a_import.owl", "imports/a_import.owl: mirror/a.owl n\n\techo 'made module' >> log.txt\n\tcp mirror/a.owl $@\n"
+                   "mirror/a.owl: up.ofn\n\tcp $< $@\n"),
+        "mirror": ("mirror/a.owl", "mirror/a.owl: up.ofn n\n\techo 'made mirror' >> log.txt\n\tcp up.ofn $@\n"),
+    }
+    recipes = {"logs": "\techo 'made n' >> log.txt\n", "writes": "\techo 'made n' >> log.txt\n\techo n > $@\n", "bare": ""}
+    lines = {"if": ("X", None), "ifn": ("!X", None), "other": ("Y", None), "both": ("X", "Y")}
+    rules = {"none": (None, ["bare"]), "out": (None, recipes), "if": ("X", recipes), "ifn": ("!X", recipes), "other": ("Y", recipes)}
+    for (line, (one, more)), (rule, (switch, kinds)), where, value in itertools.product(lines.items(), rules.items(), by, ("true", "false")):
+        for kind in kinds:
+            target, stands = by[where]
+            phony = ".PHONY: n\n"
+            body = inside(one, phony) + (inside(more, phony) if more else "")
+            body += "" if rule == "none" else inside(switch, f"n:\n{recipes[kind]}")
+            text = f"X = {value}\nY = true\nIMPORTS = a\n\n.PHONY: all\nall: {target}\n\n{body}{stands}"
+            there = {**UP, "a.src": ("a\n", 3000), "t.src": ("t\n", 3000), target: ("old\n", OLD), "mirror/a.owl": ("old\n", OLD)}
+            yield {
+                "id": f"phony-{line}-{rule}-{kind}-{where}-{value}",
+                "makefile": text,
+                "states": {"there": there, "there+n": {**there, "n": ("n\n", 2500)}},
+                "runs": [[target], ["X=true", target], ["X=false", target], ["Y=false", target], ["X=false", "Y=false", target]],
+            }
+
+
 def of_odk_1_7(cases):
     """The same Makefiles for a build that follows ODK 1.7, whose make is GNU Make 4.4.1."""
     for case in cases:
@@ -389,7 +419,7 @@ def of_odk_1_7(cases):
 SETS = {
     "needs": needs, "put-in-place": put_in_place, "fetch-tests": fetch_tests, "mirrors": mirrors, "mirrors2": lambda: mirrors(2), "left-copies": left_copies,
     "on-the-way": on_the_way, "on-the-way2": lambda: on_the_way(2, 1500), "kept-lines": kept_lines, "switches": switches, "switches2": lambda: switches(2, 1000),
-    "released": released, "side-by-side": side_by_side,
+    "released": released, "side-by-side": side_by_side, "phony-names": phony_names,
     "left-copies-1.7": lambda: of_odk_1_7(left_copies()), "on-the-way-1.7": lambda: of_odk_1_7(on_the_way(3, 700)),
     "kept-lines-1.7": lambda: of_odk_1_7(kept_lines()),
 }
