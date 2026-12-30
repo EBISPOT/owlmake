@@ -161,49 +161,25 @@ fn patch_of(rejected: &[(Change, String)], prefixes: &Prefixes) -> String {
 fn ids(args: &Args) -> Result<Option<ids::Source>> {
     if let Some(prefix) = &args.auto_id_prefix {
         let Some(low) = args.auto_id_min else { bail!("Missing --auto-id-min option for auto-assigned IDs") };
-        let high = args.auto_id_max.unwrap_or(low + 1000) - 1;
-        if low < 0 || high < low {
-            bail!("Invalid range of IDs: from {low} to {high}");
-        }
-        let width = args.auto_id_width.unwrap_or(7);
-        return Ok(Some(ids::Source::Range { prefix: prefix.clone(), width, low, high }));
+        let range = ids::Range::stated(prefix, low, args.auto_id_max, args.auto_id_width)?;
+        return Ok(Some(ids::Source::Range(range)));
     }
     if let Some(prefix) = &args.auto_id_temp_prefix {
         return Ok(Some(ids::Source::ForTheTimeBeing { prefix: prefix.clone() }));
     }
     let asked = args.auto_id_range_file.is_some() || args.auto_id_range_name.is_some();
-    let Some(file) = args.auto_id_range_file.clone().or_else(range_file_here) else {
+    let Some(file) = args.auto_id_range_file.clone().or_else(ids::policy_here) else {
         if asked {
             bail!("there is no one *-idranges.owl file here: name it with --auto-id-range-file");
         }
         return Ok(None);
     };
-    let policy = match crate::idpolicy::read(&file, false) {
-        Ok(policy) => policy,
-        Err(e) if asked => return Err(e),
-        Err(_) => return Ok(None),
-    };
-    let owner = |name: &str| policy.ranges.iter().find(|range| range.owner == name);
     let range = match &args.auto_id_range_name {
-        Some(name) => owner(name),
-        None => OWNERS.into_iter().find_map(owner),
+        Some(name) => ids::Range::of_a_policy(&file, &[name]),
+        None => ids::Range::of_a_policy(&file, &OWNERS),
     };
-    match (range, policy.idprefix.clone()) {
-        (Some(range), Some(prefix)) => {
-            Ok(Some(ids::Source::Range { prefix, width: policy.iddigits as usize, low: range.low, high: range.high }))
-        }
-        _ if asked => {
-            let name = args.auto_id_range_name.as_deref().unwrap_or("kgcl or ontobot");
-            bail!("{} has no range of IDs for {name}", file.display())
-        }
-        _ => Ok(None),
+    match range {
+        Err(e) if asked => Err(e),
+        range => Ok(range.ok().map(ids::Source::Range)),
     }
-}
-
-/// The one file of ID ranges in the folder the command runs in.
-fn range_file_here() -> Option<PathBuf> {
-    let files = std::fs::read_dir(".").ok()?.filter_map(|file| Some(file.ok()?.file_name()));
-    let mut ranges = files.filter(|name| name.to_str().is_some_and(|name| name.ends_with("-idranges.owl")));
-    let one = ranges.next()?;
-    ranges.next().is_none().then(|| one.into())
 }

@@ -15,6 +15,7 @@ use crate::plan::stems::Stem;
 use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
 
+use super::elsewhere::Build;
 use super::makefile::{Autos, Made, MakeModel, Needed};
 use super::robot;
 use super::workflows::Version;
@@ -946,15 +947,18 @@ fn record_recipe_assignments(
     // A run may build any target, so every make a step of the plan starts is
     // one the build starts.
     let mut queue: Vec<(Values, Vec<String>)> = Vec::new();
-    // So is every one the repository's own scripts and workflows start. A file states the
-    // sets of those, and is resolved by what it states.
-    let of_scripts = match &repo.spec {
+    let own_build = repo.as_named();
+    // So is every one the repository's own scripts and workflows start for it. A file states
+    // the sets of those, and is resolved by what it states.
+    let places = [repo.root.as_path(), repo.dir.as_path()];
+    let mut of_scripts = match &repo.spec {
         Some(_) => Vec::new(),
-        None => super::lines::started(&repo.root, &[&repo.root, &repo.dir]),
+        None => super::lines::started(&repo.root, &places),
     };
+    of_scripts.retain(|args| own_build.may_be_named_by(args, &places));
     let stated = repo.spec.iter().flat_map(|spec| spec.recipe_assignments.iter().flatten());
     queue.extend(stated.map(|set| (crate::spec::recipe_values(set.clone()), Vec::new())));
-    for args in started_makes(plan, None).into_iter().chain(of_scripts) {
+    for args in started_makes(plan, None, &own_build).into_iter().chain(of_scripts) {
         let make = started(&args, &Values::new());
         if !make.0.is_empty() && !queue.contains(&make) {
             queue.push(make);
@@ -1033,7 +1037,7 @@ fn record_recipe_assignments(
         }
         followed.extend(new.iter().cloned());
         let more: Vec<(Values, Vec<String>)> =
-            started_makes(alt_plan, Some(&new)).into_iter().map(|args| started(&args, &values)).collect();
+            started_makes(alt_plan, Some(&new), &own_build).into_iter().map(|args| started(&args, &values)).collect();
         for make in more {
             if !make.0.is_empty() && !queue.contains(&make) {
                 queue.push(make);
@@ -1407,14 +1411,14 @@ fn recipe_assignment_branches(
 /// The arguments of every make a step of `plan` starts, in the order the
 /// plan lists its targets and their steps: what it is given besides the
 /// command word. With `goals`, only the steps of those targets and of what
-/// they need, where the plan names every one of them. A make that reads
+/// they need, where the plan names every one of them. A make that is for
 /// another build (`-C DIR`, `-f FILE`) is none of this configuration's, and
-/// is left out.
+/// is left out. This one is `own`, as a make names it.
 ///
 /// A value that is what the capture before the step lists, of the names of
 /// the files a pattern names (`TSV="$^"`), is given as [`listed_value`] holds
 /// it.
-fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
+fn started_makes(plan: &Plan, goals: Option<&[String]>, own: &Build) -> Vec<Vec<String>> {
     use crate::plan::stems::{Stem, STEM};
     let all: Vec<&ArtefactPlan> = plan.prerequisites.iter().chain(plan.artefacts.iter()).collect();
     let find = |target: &str| all.iter().copied().find(|a| a.target == target);
@@ -1445,27 +1449,22 @@ fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
     };
     let mut out = Vec::new();
     for a in built {
-        makes_of(&a.steps, None, &mut out);
+        makes_of(&a.steps, own, None, &mut out);
         for b in &a.branches {
-            makes_of(&b.steps, None, &mut out);
+            makes_of(&b.steps, own, None, &mut out);
         }
     }
     out
 }
 
-/// The arguments of each make `steps` start, added to `out` in the order they stand
-/// ([`started_makes`]). `capture` holds the commands of the capture step before them.
-fn makes_of<'a>(steps: &'a [Step], mut capture: Option<&'a [Capture]>, out: &mut Vec<Vec<String>>) {
+/// The arguments of each make `steps` start for the build `own`, added to `out` in the order
+/// they stand ([`started_makes`]). `capture` holds the commands of the capture step before them.
+fn makes_of<'a>(steps: &'a [Step], own: &Build, mut capture: Option<&'a [Capture]>, out: &mut Vec<Vec<String>>) {
     for step in steps {
         match step {
             Step::Capture { commands } => capture = Some(commands),
             Step::OwlmakeCli { name, args, .. } if name == "make" => {
-                let elsewhere = args.iter().any(|a| {
-                    ["-C", "-f", "--directory", "--file", "--makefile"]
-                        .iter()
-                        .any(|o| a == o || (a.starts_with(o) && (o.len() == 2 || a[o.len()..].starts_with('='))))
-                });
-                if !elsewhere {
+                if own.is_named_by(args) {
                     let given = |arg: &String| -> Option<String> {
                         let (name, value) = command_line_assignment(arg)?;
                         Some(format!("{name}={}", listed_value(&value, capture)?))
@@ -1474,10 +1473,12 @@ fn makes_of<'a>(steps: &'a [Step], mut capture: Option<&'a [Capture]>, out: &mut
                 }
             }
             Step::Branch { then_steps, else_steps, .. } => {
-                makes_of(then_steps, capture, out);
-                makes_of(else_steps, capture, out);
+                makes_of(then_steps, own, capture, out);
+                makes_of(else_steps, own, capture, out);
             }
-            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => makes_of(steps, capture, out),
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => {
+                makes_of(steps, own, capture, out)
+            }
             _ => {}
         }
     }
@@ -2556,6 +2557,15 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         prerequisites,
         artefacts,
     };
+    // A command that sees nothing the build exports sees the same wherever its line stands.
+    if !plan.exports_to_captures() && !repo.built_from_file() {
+        plan.captures.iter_mut().for_each(|(_, capture)| capture.environment.clear());
+        for step in plan.recipes_mut().flatten() {
+            if let Step::Capture { commands } = step {
+                commands.iter_mut().for_each(|capture| capture.environment.clear());
+            }
+        }
+    }
     // The file the release version is read out of, where the configuration reads
     // it from one: the file its `VERSION` is, or — for a configuration that
     // names no `VERSION` — the file whose contents the build stamps as its
@@ -2919,28 +2929,32 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
 /// State the plan's own file where a rule needs a file of the build configuration
 /// (`x.txt: Makefile`), so that a target made again when the build changes is made again
 /// when the plan does. The plan is the configuration once it is written, and the files it
-/// was written from may be gone. What a step reads of such a file is not touched, and a
-/// file the build makes is that target's.
+/// was written from may be gone. So it is for the file of another build that a recipe
+/// starts (`x.txt: sub.mk`), which has a plan file of its own. What a step reads of such a
+/// file is not touched, and a file the build makes is that target's.
 fn wait_for_the_plan_file(plan: &mut Plan, make: &super::makefile::MakeModel, repo: &OdkRepo) {
     let place = |name: &str| crate::spec::normalize(&repo.dir.join(name));
     let made: std::collections::HashSet<&str> = plan.prerequisites.iter().map(|a| a.target.as_str()).collect();
-    let configuration: std::collections::HashSet<std::path::PathBuf> = make
+    let plan_file = crate::spec::plan_file_of(&repo.root, repo.build_file.as_deref());
+    let its_own = make
         .files_read()
         .iter()
         .filter(|name| !made.contains(name.as_str()))
         .map(|name| place(name))
-        .chain(repo.config_file_name().map(|name| place(&name)))
-        .collect();
-    let plan_file = crate::spec::plan_file_of(&repo.root);
+        .chain(repo.config_file_name().map(|name| place(&name)));
+    let of_another = repo.builds_started(plan).into_iter().filter_map(|build| build.files_from(&repo.dir));
+    let of_another = of_another.filter(|(file, _)| !made.contains(file.as_str())).map(|(file, plan_file)| (place(&file), plan_file));
+    let mut configuration: std::collections::HashMap<std::path::PathBuf, String> = of_another.collect();
+    configuration.extend(its_own.map(|file| (file, plan_file.clone())));
     let restate = |name: &mut String| {
-        if configuration.contains(&place(name)) {
-            name.clone_from(&plan_file);
+        if let Some(plan_file) = configuration.get(&place(name)) {
+            name.clone_from(plan_file);
         }
     };
     let restate_all = |names: &mut Vec<String>| {
         names.iter_mut().for_each(restate);
         let mut seen = std::collections::HashSet::new();
-        names.retain(|name| *name != plan_file || seen.insert(name.clone()));
+        names.retain(|name| !configuration.values().any(|plan_file| plan_file == name) || seen.insert(name.clone()));
     };
     for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         restate_all(&mut a.needs);
@@ -3798,12 +3812,12 @@ fn plan_rule_alone(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        // A `mint` line that names no `--id-ranges` draws from the single
+        // A `mint` line that states no range and no `--id-range-file` draws from the single
         // `*-idranges.owl` beside the edit file, and the plan states that
         // pattern: which file it names is read when the plan is resolved, from
         // the ontology directory whatever directory `om` is run from.
         for step in &mut line_steps {
-            if let Step::Op(Op::Mint { id_ranges, .. }) = step {
+            if let Step::Op(Op::Mint { minted_id_prefix: None, id_ranges, .. }) = step {
                 if id_ranges.is_empty() {
                     id_ranges.push(crate::plan::Each::of(ID_RANGES, &[]).stand_in(make.next_reading()));
                 }
@@ -7034,7 +7048,7 @@ fn plan_prerequisites(
             // And each goal of the makes its recipe starts that no pattern target makes:
             // the configuration spells the name out, so it is planned under that name.
             let mut makes = Vec::new();
-            makes_of(&p.steps, None, &mut makes);
+            makes_of(&p.steps, &repo.as_named(), None, &mut makes);
             let refused = |goal: &String| refused_by_a_pattern(repo, make, patterned, goal, &[], &mut HashSet::new());
             named.extend(makes.iter().flat_map(|args| make_goals(args)).filter(|goal| written_out(goal) && refused(goal)));
             // And each other file its recipe makes, where the pattern target of that file
@@ -8886,18 +8900,14 @@ impl LeftBehind {
 
     /// The names of `.INTERMEDIATE` made from those of a pattern
     /// (`$(patsubst %.x,%.y,$(wildcard *.x))`) that may be the name of one of the paths
-    /// `made`, which a rule names. Which it is of, a build finds out. One that may be of a
-    /// path another line keeps is none of these: that path stays.
+    /// `made`. Which it is of, a build finds out. One that may be of a path another line
+    /// keeps is none of these: that path stays.
     fn intermediates_of_a_listing<'n>(&self, make: &MakeModel, made: impl Iterator<Item = &'n String> + Clone) -> Vec<String> {
         use crate::plan::listing::{could_name_one, holds_stand_in};
-        let unlisted = LeftBehind { intermediate: Vec::new(), ..self.clone() };
-        let by_itself = LeftBehind { named: Default::default(), ..unlisted.clone() };
+        let by_itself = LeftBehind { intermediate: Vec::new(), named: Default::default(), ..self.clone() };
         let is_one = |name: &&String| {
             let mut may_be = made.clone().filter(|path| !path.contains(crate::plan::stems::STEM) && could_name_one(name, path)).peekable();
-            holds_stand_in(name) && may_be.peek().is_some() && {
-                let paths: Vec<&String> = may_be.collect();
-                paths.iter().any(|path| unlisted.keeps(make, path)) && !paths.iter().any(|path| by_itself.keeps(make, path))
-            }
+            holds_stand_in(name) && may_be.peek().is_some() && !may_be.any(|path| by_itself.keeps(make, path))
         };
         self.intermediate.iter().filter(is_one).cloned().collect()
     }
@@ -8943,6 +8953,9 @@ fn after_each_slash(path: &str) -> impl Iterator<Item = &str> {
 struct Precious {
     targets: std::collections::HashSet<String>,
     patterns: std::collections::HashSet<String>,
+    /// The files on the way that a line keeps by name (`.SECONDARY: mid.txt`) and a pattern
+    /// rule makes, each with the targets of that rule.
+    secondary: std::collections::HashMap<String, Vec<String>>,
 }
 
 impl Precious {
@@ -8954,18 +8967,29 @@ impl Precious {
     ) -> Precious {
         use crate::plan::{listing::of_any_reading, plain_name};
         let readings = std::iter::once(make).chain(halves.iter().map(|half| &half.repo.make));
-        let rules = readings.flat_map(|reading| &reading.pattern_rules);
+        let rules = readings.clone().flat_map(|reading| &reading.pattern_rules);
+        let secondary = readings.filter_map(|reading| reading.rules.get(".SECONDARY")).flat_map(|rule| &rule.prereqs);
+        let made_by_a_pattern = |name: &String| {
+            let (rule, _) = make.rule_for(name).filter(|(_, stem)| stem.is_some())?;
+            Some((of_any_reading(plain_name(name)), rule.targets.iter().map(|target| plain_name(target).to_string()).collect()))
+        };
         let of_imports = imports.iter().flat_map(|imp| [imp.output.clone(), format!("{}/{}.owl", mirror_dir(make), imp.id)]);
         Precious {
             targets: planned.map(|a| of_any_reading(&a.target)).chain(of_imports).collect(),
             patterns: rules.flat_map(|rule| &rule.targets).map(|target| plain_name(target).to_string()).collect(),
+            secondary: secondary.filter_map(made_by_a_pattern).collect(),
         }
     }
 
-    /// Those that `said` calls precious, a pattern with the mark where its `%` stands.
+    /// Those that `said` calls precious, a pattern with the mark where its `%` stands. A file
+    /// that `said` keeps by name and by such a pattern is among them by its name as well,
+    /// which says that a line names it.
     fn names(&self, said: &Lines) -> Vec<String> {
         let name = |name: &String| crate::plan::listing::of_any_reading(crate::plan::plain_name(name));
-        let named: std::collections::BTreeSet<String> = said.names(SaidOf::Precious).map(name).collect();
+        let mut named: std::collections::BTreeSet<String> = said.names(SaidOf::Precious).map(name).collect();
+        let is_of_one = |file: &String| self.secondary.get(file).is_some_and(|patterns| patterns.iter().any(|p| named.contains(p)));
+        let by_both: Vec<String> = said.names(SaidOf::Secondary).map(name).filter(is_of_one).collect();
+        named.extend(by_both);
         let is_one = |name: &String| match crate::plan::is_pattern(name) {
             true => self.patterns.contains(name),
             false => self.targets.contains(name),
@@ -9216,7 +9240,14 @@ impl<'a> OfTheFiles<'a> {
             kept.extend(made.iter().filter(may_be_one_of));
         }
         let mut not_precious = without(&self.said_precious, &precious_there);
-        not_precious.retain(|name| makes.iter().all(|make| self.makes_as_none_of(&precious_there, name, make)));
+        // One that a pattern alone names there is not among them by its own name, whichever
+        // pattern that is.
+        let is_named_by_patterns = |name: &str, make: &MakeModel| {
+            !make.phony.contains(name) && !make.mentioned_explicitly(name) && make.rule_for(name).is_some_and(|(_, stem)| stem.is_some())
+        };
+        not_precious.retain(|name| {
+            makes.iter().all(|make| self.makes_as_none_of(&precious_there, name, make) || is_named_by_patterns(name, make))
+        });
         let owned = |names: Vec<&String>| names.into_iter().cloned().collect();
         let case = crate::plan::TransientCase {
             of: crate::plan::BranchOf::Switches(values.clone()),

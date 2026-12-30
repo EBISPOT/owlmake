@@ -24,7 +24,7 @@ use crate::io::spool::Spool;
 use anyhow::Result;
 use std::io::Write as _;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The line a held fetch writes ahead of what it fetched.
 const FETCHED: &str = "owlmake-fetched";
@@ -96,10 +96,37 @@ pub(super) struct Program {
     /// The quotes among them that belong to the text around it, which are to follow what is
     /// put in its place.
     pub rest: String,
-    /// Whether it is a command: one of the line, of a `$(…)` in it, or of the command line
-    /// that a shell (`sh -c "…"`), `eval` or `trap` is given. The others stand in text
-    /// that something the line starts may run.
-    pub runs: bool,
+    pub named: Named,
+    /// Where a shell puts a value into the name, each by the bytes that open it: the `$` or
+    /// the backquote, and ahead of it the backslashes that keep it for the shell that runs
+    /// the program (`sh -c "\$X a"`). The last of the range is the `$`.
+    pub expansions: Vec<Range<usize>>,
+    /// The folder that the line has changed to where it stands, from the one it starts in.
+    pub folder: PathBuf,
+}
+
+/// How a line names a program.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Named {
+    /// As a command: one of the line, of a `$(…)` in it, or of the command line that a shell
+    /// (`sh -c "…"`), `eval` or `trap` is given.
+    Command,
+    /// As a command that another program starts: `env`, `xargs`, `find` with its `-exec`.
+    Started,
+    /// In text that something the line starts may run.
+    Text,
+    /// By a word of its own, or the value of an option (`--robot=../bin/robot`), given to a
+    /// script, which may run it or read it.
+    File,
+    /// As the script a shell is given: `sh ../bin/robot a`.
+    Script,
+}
+
+impl Named {
+    /// Whether what it names runs where it stands.
+    pub fn runs(self) -> bool {
+        matches!(self, Named::Command | Named::Started)
+    }
 }
 
 /// The programs the shell line `line` names, in the order they stand in it. A command that is
@@ -109,12 +136,18 @@ pub(super) struct Program {
 ///   something of the line runs text it is given ([`runs_text`]), every command of the value;
 /// - the commands of what `echo` or `printf` writes into a shell (`echo "a; b" | sh`);
 /// - in a word given to a program that is not known to take it for text, a path that opens
-///   the word or stands behind a `;`, a `|`, a `&`, a `(` or a quote (`python3 x.py "a; b/c d"`).
-///   A path that is the whole of a word is a file's name.
+///   the word or stands behind a `;`, a `|`, a `&`, a `(` or a quote (`python3 x.py "a; b/c d"`);
+/// - a path that is the whole of a word given to a script, or the value of an option there.
+///   Given to anything else it is a file's name.
 pub(super) fn programs(line: &str) -> Vec<Program> {
     let scan = Scan::of(line, "om");
     let bytes: Vec<usize> = line.char_indices().map(|(at, _)| at).chain([line.len()]).collect();
-    let in_bytes = |p: Program| Program { at: bytes[p.at.start]..bytes[p.at.end], ..p };
+    let range = |at: Range<usize>| bytes[at.start]..bytes[at.end];
+    let in_bytes = |p: Program| Program {
+        at: range(p.at.clone()),
+        expansions: p.expansions.iter().cloned().map(range).collect(),
+        ..p
+    };
     scan.programs.into_iter().map(in_bytes).collect()
 }
 
@@ -153,6 +186,10 @@ struct Stage {
     to_files: Vec<Range<usize>>,
     /// What its command does with the words it is given.
     lines: Lines,
+    /// Whether its command is `cd`.
+    changes_folder: bool,
+    /// Whether a script is among what it runs, to which a file it is given may be a program.
+    runs_a_script: bool,
     /// The words read so far that are taken together: what `eval` runs, and what `echo`
     /// writes.
     words: Vec<Word>,
@@ -165,8 +202,8 @@ struct Word {
     /// for its quotes, with what a shell puts in the place of a `$(…)` or a `${…}`
     /// standing as it is written.
     places: Vec<usize>,
-    /// Whether a shell puts something else in the place of a part of it.
-    expands: bool,
+    /// The places where a shell puts a value into it.
+    expansions: Vec<usize>,
 }
 
 /// What a command does with the words it is given, as far as they may name a program.
@@ -190,6 +227,8 @@ enum Lines {
     /// It starts the program that one of them names (`env A=b PROGRAM`), or it gives
     /// variables their values (`export A=b`).
     Starts,
+    /// It starts the program that the next of them names (`find . -exec PROGRAM {} \;`).
+    Program,
     /// It is `awk`, whose program may run a command line.
     Awk,
     /// Nothing is known of it: a script, or a program of the machine's.
@@ -223,6 +262,8 @@ struct Scan<'a> {
     written: Vec<(String, Vec<usize>)>,
     /// Whether something runs text it is given ([`runs_text`]).
     runs_text: bool,
+    /// The folder the commands read so far have changed to.
+    folder: PathBuf,
 }
 
 impl<'a> Scan<'a> {
@@ -240,6 +281,7 @@ impl<'a> Scan<'a> {
             values: Vec::new(),
             written: Vec::new(),
             runs_text: false,
+            folder: PathBuf::new(),
         };
         scan.list();
         while scan.at < scan.chars.len() {
@@ -286,12 +328,24 @@ impl<'a> Scan<'a> {
             if first > 0 && self.chars[first - 1] == '\\' && places.binary_search(&(first - 1)).is_err() {
                 first -= 1;
             }
-            let own = |at: &usize| places.binary_search(at).is_ok();
-            let quotes = (first..=last).filter(|at| matches!(self.chars[*at], '"' | '\'') && !own(at));
-            program.rest.extend(quotes.map(|at| self.chars[at]));
+            program.rest.push_str(&self.quotes_around(first..last + 1, places));
             program.at = first..last + 1;
+            for expansion in &mut program.expansions {
+                let (mut opens, by) = (places[expansion.start], places[expansion.end - 1]);
+                while opens > 0 && self.chars[opens - 1] == '\\' && places.binary_search(&(opens - 1)).is_err() {
+                    opens -= 1;
+                }
+                *expansion = opens..by + 1;
+            }
+            program.folder = self.folder.join(&program.folder);
         }
         read
+    }
+
+    /// The quotes that stand in `range` and are none of the characters at `places`.
+    fn quotes_around(&self, range: Range<usize>, places: &[usize]) -> String {
+        let is_one = |at: &usize| matches!(self.chars[*at], '"' | '\'') && places.binary_search(at).is_err();
+        range.filter(is_one).map(|at| self.chars[at]).collect()
     }
 
     /// Read `line`, whose characters stand at `places`, as a command line that runs: for its
@@ -308,7 +362,9 @@ impl<'a> Scan<'a> {
     /// Read `line`, whose characters stand at `places`, as a command line that something may
     /// run.
     fn read_as_text(&self, line: &str, places: &[usize]) -> Vec<Program> {
-        self.read(line, places).programs.into_iter().map(|p| Program { runs: false, ..p }).collect()
+        let programs = self.read(line, places).programs.into_iter();
+        let programs = programs.filter(|p| !matches!(p.named, Named::File | Named::Script));
+        programs.map(|p| Program { named: Named::Text, ..p }).collect()
     }
 
     /// Write out everything up to and including the next `close`, taking a
@@ -364,8 +420,9 @@ impl<'a> Scan<'a> {
                 }
                 '(' => {
                     self.copy(1);
-                    let from = self.at;
+                    let (from, folder) = (self.at, self.folder.clone());
                     self.list();
+                    self.folder = folder;
                     // `name ()` leads into the command that is its body.
                     at_command = self.at == from;
                     self.copy(1);
@@ -436,7 +493,7 @@ impl<'a> Scan<'a> {
                     } else {
                         stage.fetch = Tool::named(&word).map(|tool| (tool, start..self.out.len()));
                         self.fetches |= stage.fetch.is_some();
-                        self.command(&mut stage, &read, from);
+                        self.command(&mut stage, &read, from, Named::Command);
                         at_command = false;
                     }
                 }
@@ -446,19 +503,31 @@ impl<'a> Scan<'a> {
         self.end_pipeline(&mut stage, level);
     }
 
-    /// The word read since `from` is the command of `stage`.
-    fn command(&mut self, stage: &mut Stage, word: &Word, from: usize) {
+    /// The word read since `from` is the command of `stage`, which the line names as `named`
+    /// says.
+    fn command(&mut self, stage: &mut Stage, word: &Word, from: usize, named: Named) {
         let name = self.text(&word.places);
         stage.lines = Lines::given_to(&name);
+        stage.changes_folder = name == "cd";
+        stage.runs_a_script = names_a_script(&name) || name.contains('/') && !name.starts_with('/');
         self.runs_text |= stage.lines == Lines::Unknown;
-        self.programs.push(Program { at: from..self.at, name, rest: String::new(), runs: true });
+        self.programs.push(Program {
+            at: from..self.at,
+            name,
+            rest: String::new(),
+            named,
+            expansions: word.expansions.iter().map(|&at| at..at + 1).collect(),
+            folder: self.folder.clone(),
+        });
     }
 
     /// The word read since `from` is one that the command of `stage` is given.
     fn given(&mut self, stage: &mut Stage, word: Word, from: usize) {
         let text = self.text(&word.places);
         let option = text.starts_with('-');
+        stage.runs_a_script |= names_a_script(&text);
         match stage.lines {
+            Lines::None if stage.changes_folder && !option => self.folder.push(&text),
             Lines::None | Lines::Input => {}
             Lines::Written { .. } if option && stage.words.is_empty() => {}
             Lines::All | Lines::Written { .. } => stage.words.push(word),
@@ -468,23 +537,28 @@ impl<'a> Scan<'a> {
             Lines::Shell { takes: true } => stage.lines = Lines::Shell { takes: false },
             Lines::Next if option => {}
             Lines::Next => {
-                self.runs_text |= word.expands;
+                self.runs_text |= !word.expansions.is_empty();
                 self.read_as_a_line(&text, &word.places);
                 stage.lines = Lines::Unknown;
             }
             Lines::Starts if is_assignment(&text) => self.value(&word),
             // An option, the value of one, or how long a `timeout` gives.
             Lines::Starts if !text.starts_with(|c: char| c.is_alphabetic() || "./$~_[:".contains(c)) => {}
-            Lines::Starts => self.command(stage, &word, from),
+            Lines::Starts | Lines::Program => self.command(stage, &word, from, Named::Started),
             Lines::Awk if !["system", "getline", "| \""].iter().any(|runs| text.contains(runs)) => {}
             // A program may be given another to run: `find . -exec sh -c "…"`.
-            Lines::Unknown if ["-exec", "-execdir", "-ok", "-okdir"].contains(&text.as_str()) => stage.lines = Lines::Starts,
+            Lines::Unknown if ["-exec", "-execdir", "-ok", "-okdir"].contains(&text.as_str()) => stage.lines = Lines::Program,
             Lines::Unknown if Lines::given_to(&text) == (Lines::Shell { takes: false }) => {
                 stage.lines = Lines::Shell { takes: false };
             }
             Lines::Awk | Lines::Unknown | Lines::Shell { .. } => {
                 self.runs_text = true;
-                self.in_text(&word.places);
+                let whole = match stage.lines {
+                    Lines::Shell { .. } => Some(Named::Script),
+                    Lines::Unknown if stage.runs_a_script => Some(Named::File),
+                    _ => None,
+                };
+                self.in_text(&word.places, whole);
                 if stage.lines != Lines::Awk {
                     stage.lines = Lines::Unknown;
                 }
@@ -504,8 +578,9 @@ impl<'a> Scan<'a> {
         }));
     }
 
-    /// Read the paths in the word at `places` that a program it is given to may run.
-    fn in_text(&mut self, places: &[usize]) {
+    /// Read the paths in the word at `places` that a program it is given to may run. One that
+    /// is the whole of it, or the value of an option, is named as `whole` says, or not at all.
+    fn in_text(&mut self, places: &[usize], whole: Option<Named>) {
         let text: Vec<char> = places.iter().map(|&place| self.chars[place]).collect();
         let of_a_path = |c: &char| c.is_alphanumeric() || "/._-+~$@%{}".contains(*c);
         let mut at = 0;
@@ -515,9 +590,18 @@ impl<'a> Scan<'a> {
             let before = text[..at].iter().rposition(|c| !c.is_whitespace());
             let opens = before.is_none_or(|b| ";|&(`".contains(text[b]) || b + 1 == at && "\"'".contains(text[b]));
             let closes = text.get(end).is_none_or(|&c| c.is_whitespace() || ";|&)`\"'".contains(c));
-            if len > 0 && opens && closes && len < text.len() {
-                let name = text[at..end].iter().collect();
-                self.programs.push(Program { at: places[at]..places[end - 1] + 1, name, rest: String::new(), runs: false });
+            let is_whole = end == text.len() && (at == 0 || text[at - 1] == '=');
+            let named = if is_whole { whole } else { (opens && closes).then_some(Named::Text) };
+            if let Some(named) = named.filter(|_| len > 0) {
+                let of_the_line = places[at]..places[end - 1] + 1;
+                self.programs.push(Program {
+                    name: text[at..end].iter().collect(),
+                    rest: self.quotes_around(of_the_line.clone(), places),
+                    at: of_the_line,
+                    named,
+                    expansions: Vec::new(),
+                    folder: self.folder.clone(),
+                });
             }
             at = end;
         }
@@ -542,10 +626,10 @@ impl<'a> Scan<'a> {
     /// through the pipe that follows (`piped`) or to a file. Whether the next
     /// stage has to wait at a gate.
     fn end_stage(&mut self, stage: &mut Stage, level: &Level, piped: bool) -> bool {
-        let Stage { fetch, to_files, lines, words } = std::mem::take(stage);
+        let Stage { fetch, to_files, lines, words, .. } = std::mem::take(stage);
         match lines {
             Lines::All => {
-                self.runs_text |= words.iter().any(|word| word.expands);
+                self.runs_text |= words.iter().any(|word| !word.expansions.is_empty());
                 let (line, places) = self.together(&words, false);
                 self.read_as_a_line(&line, &places);
             }
@@ -616,7 +700,7 @@ impl<'a> Scan<'a> {
     /// `}` that ends it (`end`). `inside`: whether it opens between double quotes. The
     /// commands of a `$(…)` in it are a list of their own.
     fn word(&mut self, inside: bool, end: Option<char>) -> Word {
-        let (mut places, mut expands) = (Vec::new(), false);
+        let (mut places, mut expansions) = (Vec::new(), Vec::new());
         let mut quoted = inside;
         while let Some(c) = self.peek(0) {
             let from = self.at;
@@ -654,7 +738,9 @@ impl<'a> Scan<'a> {
                 }
                 '$' if self.peek(1) == Some('(') => {
                     self.copy(2);
+                    let folder = self.folder.clone();
                     self.list();
+                    self.folder = folder;
                     self.copy(1);
                 }
                 '$' if self.peek(1) == Some('{') => {
@@ -675,16 +761,30 @@ impl<'a> Scan<'a> {
                 c if c.is_whitespace() || ";&|()<>".contains(c) => break,
                 _ => self.copy(1),
             }
-            expands |= c == '`' || c == '$' && self.names_a_value(from + 1);
+            if c == '`' || c == '$' && self.names_a_value(from + 1) {
+                expansions.push(from);
+            }
             places.extend(from..self.at);
         }
-        Word { places, expands }
+        Word { places, expansions }
     }
 
     /// Whether what stands at `at`, behind a `$`, has a shell put a value there.
     fn names_a_value(&self, at: usize) -> bool {
         self.chars.get(at).is_some_and(|&c| c.is_alphanumeric() || "_({@*#?!$-".contains(c))
     }
+}
+
+/// Whether `word`, a command or a word that one is given, names a script or a program that
+/// runs one, or runs what its words name.
+fn names_a_script(word: &str) -> bool {
+    let name = word.rsplit('/').next().unwrap_or_default();
+    let is_one = |ending: &str| matches!(ending, "sh" | "bash" | "py" | "pl" | "rb" | "js" | "R" | "groovy" | "sc");
+    let of_a_release = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    name.rsplit_once('.').is_some_and(|(_, ending)| is_one(ending))
+        || Lines::given_to(name) == (Lines::Shell { takes: false })
+        || matches!(of_a_release, "python" | "perl" | "ruby" | "node" | "Rscript" | "groovy" | "amm")
+        || matches!(name, "chronic" | "ionice" | "parallel" | "sudo" | "taskset" | "unbuffer")
 }
 
 impl Lines {

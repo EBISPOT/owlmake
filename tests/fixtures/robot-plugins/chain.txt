@@ -24,3 +24,4 @@ odk:obsolete-replace -i nested.owl --obsolete obo:EX_part_of --replacement obo:E
 odk:check -i nested.owl --checks deprecated-references -o out.owl
 odk:import -i nested.owl --add http://purl.obolibrary.org/obo/ex/second.owl -o out.owl
 kgcl:apply -i nested.owl -k "rename 'two' from 'two' to 'zwei'" kgcl:apply -k "rename 'zwei' from 'zwei' to 'deux'" -o out.owl
+annotate -i temporary-importing.ofn --annotation rdfs:comment again kgcl:mint --minted-id-prefix http://purl.obolibrary.org/obo/IM_ --min-id 1 -o out.ofn

@@ -1,0 +1,12 @@
+exit 0
+echo "early //////envgiven/gone/env/" > a.txt
+echo "script    me" >> a.txt
+echo "bang //////envgiven/gone/env/" >> a.txt
+echo "lazy //////envgiven/gone/env/" >> a.txt
+echo "at /" >> a.txt
+echo "//////envgiven/gone/env/" > b.txt
+echo "me///   me" >> b.txt
+echo "//////envgiven/gone/env/ `echo $PLAIN`" > c.txt
+echo "nothing given, level ''" > d.txt
+echo "$MAKEOVERRIDES" >> d.txt
+cat a.txt b.txt c.txt d.txt > out.txt

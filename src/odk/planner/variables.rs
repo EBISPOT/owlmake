@@ -107,10 +107,10 @@ fn with_their_blanks(make: &MakeModel, stated: &mut [AssignedCase]) {
 
 /// State in `plan` what its variables are for the runs of each case of its parameters:
 /// `readings` are the builds under each choice of those, the one `plan` is written under first,
-/// of the configuration as `make` has it, and `told_apart` the variables that are not the same in all of them, each with the
-/// parameters it depends on. `cases` gives the cases of those that a reading is of, where some
-/// run is, every other parameter being at its default there. Given are the parameters that
-/// something stated depends on.
+/// of the configuration as `make` has it, and `told_apart` the variables that are not the same
+/// in all of them, each with the parameters it depends on. `cases` gives the cases of those that
+/// a reading is of, where some run is, every other parameter being at its default there. Given
+/// are the parameters that something stated depends on.
 ///
 /// A variable that the configuration assigns for some runs and leaves to the others is a
 /// parameter for those, and under a value a command line gives it, which stands in the place of
@@ -126,8 +126,9 @@ pub(super) fn state_by_case(
     cases: &dyn Fn(usize, &[usize]) -> Option<Vec<(String, Case)>>,
 ) -> BTreeSet<usize> {
     let left_to_some = |name: &String| {
-        let alone = readings.iter().filter(|reading| reading.alone.contains(name)).count();
-        plan.parameters.contains_key(name) && (1..readings.len()).contains(&alone)
+        let is_so_of_some = |is: &dyn Fn(&Reading) -> bool| readings.iter().any(is) && !readings.iter().all(is);
+        plan.parameters.contains_key(name)
+            && (is_so_of_some(&|reading| reading.assigns.contains(name)) || is_so_of_some(&|reading| reading.alone.contains(name)))
     };
     let left: BTreeSet<&String> = told_apart.iter().map(|(name, _)| name).filter(|name| left_to_some(name)).collect();
     plan.assigned.retain(|name, _| !left.contains(name));
