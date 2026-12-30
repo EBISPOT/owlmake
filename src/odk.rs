@@ -300,6 +300,7 @@ fn parse_configuration_under(
     make.bind_release_version();
     make.hold_what_defaults_say();
     make.hold_what_is_assigned_after_a_rule_needs_it();
+    make.hold_what_decides_the_rule_of_a_target();
     Ok(make)
 }
 
@@ -544,6 +545,7 @@ fn configuration_under(
     make.bind_release_version();
     make.hold_what_defaults_say();
     make.hold_what_is_assigned_after_a_rule_needs_it();
+    make.hold_what_decides_the_rule_of_a_target();
     Ok(make)
 }
 

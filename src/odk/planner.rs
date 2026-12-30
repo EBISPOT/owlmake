@@ -625,7 +625,21 @@ fn refuse_what_is_not_stopped(repo: &OdkRepo, plan: &Plan) -> Result<()> {
     if let Some((name, _)) = repo.assumed.iter().find(|(name, _)| !is_stated(name)) {
         anyhow::bail!("{}", stops::by_a_value_that_decides_more(name));
     }
-    Ok(())
+    // Where a target is named by what every run gives, each run that names no value has to stop.
+    let stops_without = |name: &str| {
+        let is_it = |cases: &[(String, crate::plan::Case)]| match cases {
+            [(of, crate::plan::Case::Unnamed)] => of == name,
+            [(of, crate::plan::Case::Is(text))] => of == name && *text == repo.make.default_of(name),
+            _ => false,
+        };
+        plan.stops.iter().any(|stop| stop.under.is_empty() && stop.of.cases().is_some_and(is_it))
+    };
+    let targets = plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets);
+    let mut names = targets.flat_map(|a| crate::plan::param_refs(&a.target)).filter(|name| repo.make.named_by_every_run.contains(*name));
+    match names.find(|name| !stops_without(name)) {
+        Some(name) => anyhow::bail!("{}", stops::by_a_value_that_decides_more(name)),
+        None => Ok(()),
+    }
 }
 
 /// Every choice of cases of the parameters `which`, each other at its default: for each

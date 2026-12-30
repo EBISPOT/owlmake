@@ -1501,6 +1501,7 @@ fn obtain_plan(
             }
         }
     };
+    plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     pattern_targets_of_the_run(&mut plan, run);
     add_pattern_goals(&repo, &mut plan, goals)?;
     let plan = bind_run_inputs(&repo, plan, run)?;
@@ -1575,6 +1576,7 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
+    let plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
     pattern_targets_of_the_run(&mut plan, run);

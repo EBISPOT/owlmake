@@ -127,7 +127,7 @@ impl MakeModel {
     /// ([`crate::spec::bind_parameters`]). So each of these names is one word here.
     pub(super) fn made_of_names(&self, name: &str, args: &[String], autos: &Autos) -> Option<String> {
         let of_the_target = |key: &str| {
-            let named = ["+", "|"].into_iter().filter_map(|names| autos.get(names));
+            let named = ["@", "+", "|"].into_iter().filter_map(|names| autos.get(names));
             named.flat_map(pieces).any(|piece| matches!(piece, Piece::Held(held) if held.kind == HeldKind::Param && held.key == key))
         };
         // What stands for the `%` of a pattern target that is in no folder is part of one name,
@@ -295,7 +295,9 @@ impl MakeModel {
 
     /// As [`MakeModel::expand_words_for`], for the words that name what a rule needs: a
     /// file of a folder of the run stays held, for [`MakeModel::path_stated`], and where `of_a_run`
-    /// so does one that a run names in any other way ([`MakeModel::named_by_a_run`]).
+    /// so does one that a run names in any other way ([`MakeModel::named_by_a_run`]). What
+    /// declares something about targets (`.PHONY: $(X)`) names them as their rules do
+    /// ([`MakeModel::expand_targets_for`]).
     pub(in crate::odk) fn expand_needs_for(&self, s: &str, of_a_run: bool, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
         let before = self.in_needs.replace(of_a_run);
         let expanded = self.read_as(true, || self.expand_inner(s, &Autos::default(), 0));
@@ -308,7 +310,7 @@ impl MakeModel {
         for (word, blank) in words_with_blanks(&expanded) {
             let stays = match self.in_a_folder_of_the_run(word).is_some() {
                 true => Some(word.to_string()),
-                false => Some(word).filter(|_| of_a_run).and_then(|word| self.named_by_a_run(word)),
+                false => Some(word).filter(|word| of_a_run || self.is_of_every_run(word)).and_then(|word| self.named_by_a_run(word)),
             };
             match stays {
                 Some(word) => {
@@ -319,7 +321,83 @@ impl MakeModel {
             }
             open.push_str(blank);
         }
+        if !of_a_run {
+            self.note_who_names_a_target(&open);
+        }
         out + &self.settle(&open, why)
+    }
+
+    /// Note the parameters in `names`, those of targets as a line names them, that a run may name
+    /// ([`MakeModel::names_a_target`]).
+    fn note_who_names_a_target(&self, names: &str) {
+        let held = pieces(names).into_iter().filter_map(|piece| match piece {
+            Piece::Held(held) if held.kind == HeldKind::Param && self.may_name_a_file(&held.key) => Some(held.key),
+            _ => None,
+        });
+        self.names_a_target.borrow_mut().extend(held);
+    }
+
+    /// What `targets`, those a line of the configuration names, expand to. A name that is made
+    /// of the parameters every run the build does not stop gives a value is stated with the
+    /// references to them (`$(X).out` as `{param:X}.out`, with `X ?= $(error set X)`), and a run
+    /// puts its values in place ([`crate::spec::name_targets`]). Any other parameter in a name is
+    /// held to its default.
+    pub(super) fn expand_targets_for(&self, targets: &str) -> String {
+        let why = || crate::odk::gate::Structural::target_names(targets);
+        let expanded = self.read_as(true, || self.expand_inner(targets, &Autos::default(), 0));
+        let settled = |text: &str| {
+            self.note_who_names_a_target(text);
+            self.settle(text, &why)
+        };
+        // What is settled is each stretch between those names, and each part of one of them that
+        // is another parameter.
+        let (mut out, mut open) = (String::new(), String::new());
+        for (word, blank) in words_with_blanks(&expanded) {
+            let its_own = |piece: Piece| match piece {
+                Piece::Text(text) => text.to_string(),
+                Piece::Held(held) if self.is_every_runs(&held) => hold(held.kind, &held.key, &held.command),
+                Piece::Held(held) => settled(&hold(held.kind, &held.key, &held.command)),
+            };
+            let word = match pieces(word).iter().any(|piece| matches!(piece, Piece::Held(held) if self.is_every_runs(held))) {
+                true => pieces(word).into_iter().map(its_own).collect(),
+                false => word.to_string(),
+            };
+            match Some(&word).filter(|word| holds_command(word) && self.is_of_every_run(word)).and_then(|word| self.named_by_a_run(word)) {
+                Some(stated) => {
+                    out.push_str(&settled(&std::mem::take(&mut open)));
+                    out.push_str(&self.path_stated(&stated));
+                }
+                None => open.push_str(&word),
+            }
+            open.push_str(blank);
+        }
+        out + &settled(&open)
+    }
+
+    /// Whether each parameter in `word`, a name, is one every run the build does not stop gives a
+    /// value, and the name no pattern.
+    fn is_of_every_run(&self, word: &str) -> bool {
+        let is_one = |piece: Piece| match piece {
+            Piece::Text(text) => !text.contains('%'),
+            Piece::Held(held) => self.is_every_runs(&held),
+        };
+        pieces(word).into_iter().all(is_one)
+    }
+
+    /// Whether `held` is a parameter that every run the build does not stop gives a value.
+    fn is_every_runs(&self, held: &Held) -> bool {
+        held.kind == HeldKind::Param && self.named_by_every_run.contains(&held.key)
+    }
+
+    /// Hold to its default each parameter a target is named by where the name decides which
+    /// other lines of the configuration are about the target: a pattern rule makes one whose
+    /// rule has no recipe, and a line for a pattern gives one a variable. Asked once every line
+    /// is read.
+    pub(in crate::odk) fn hold_what_decides_the_rule_of_a_target(&self) {
+        let a_line_for_a_pattern = self.target_variables.iter().any(|line| is_pattern(&line.of));
+        let depends = |rule: &Rule| a_line_for_a_pattern || (rule.recipe.is_empty() && !self.pattern_rules.is_empty());
+        let of_a_run = self.rules.iter().filter(|(_, rule)| depends(rule)).flat_map(|(target, _)| crate::plan::param_refs(target));
+        of_a_run.for_each(|name| self.fix_parameter(name));
     }
 }
 

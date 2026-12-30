@@ -153,6 +153,15 @@ need the file, and is nothing to the others. A variable the configuration goes o
 below the rule is held to its default. The default may be made of another variable
 (`DIR ?= $(BASE)`), which a run may name as well.
 
+A target may be a run's to name where every run names it: `$(X).out` with
+`X ?= $(error set X)`, or with `X` unset under a line that stops the build of a run that leaves
+it so. The plan then states the target by the reference (`{param:X}.out`), and a run puts its
+value in place wherever the plan names the target, before it looks for what it is to build. A
+run that gives a value that is no part of one name is refused by name, and so is one that gives
+the target the name of another. No such plan is written where the name decides more: a pattern
+(`$(X)/%.out`), a folder a recipe takes off it (`$(@D)` of `$(X).out`), a line for a pattern
+that gives a variable. A variable with any other default is held to that, as above.
+
 A file goes by its name without the `./` it opens with, whoever writes it: for `DIR=./other`
 the target needs `other/a.txt`, and for `DIR=.` it needs `a.txt`. A recipe that has the name
 from the build (`$<`, `$^`, `$(dir $<)`) has it so, which the plan says by a reference of its

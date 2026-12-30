@@ -1036,6 +1036,13 @@ pub struct MakeModel {
     named_in_needs: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// Those of the resolution this one is another of, which names no file by any other.
     named_in_needs_there: Option<std::collections::BTreeSet<String>>,
+    /// The parameters the plan is written for the runs that name: a line of the configuration
+    /// stops the build where a run names no value for one. A target may be named by such a one
+    /// ([`MakeModel::expand_targets_for`]).
+    pub(super) named_by_every_run: std::collections::BTreeSet<String>,
+    /// The other parameters a target is named by, which may be such ones
+    /// ([`MakeModel::ways_past_the_stop`]).
+    names_a_target: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The files that are named so, each as a plan states it.
     files_needed: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The variables the configuration gives a value of its own that no plan tells a run
@@ -1703,10 +1710,12 @@ impl MakeModel {
             Lists::Of(lists) => m.lists_told = Some(lists.clone()),
         }
         m.without_blanks = under.without_blanks.cloned().unwrap_or_default();
+        m.named_by_every_run = under.cases.iter().map(|(name, _)| name).filter(|name| m.is_assumed_named(name)).cloned().collect();
         if let Some(first) = under.first {
             m.ending_blanks = first.ending_blanks.share();
             (m.defaults, m.computed, m.untold) = (first.defaults.share(), first.computed.share(), first.untold.share());
             m.named_in_needs_there = Some(first.named_in_needs.borrow().clone());
+            m.named_by_every_run = first.named_by_every_run.clone();
             m.holdings = first.holdings.share();
             m.replaced_by_command_line = first.replaced_by_command_line.share();
         }
@@ -1906,21 +1915,29 @@ impl MakeModel {
         cases: &[(String, crate::plan::Case)],
     ) -> Vec<Vec<(String, crate::plan::Case)>> {
         let tested = self.tested_parameters();
+        let names_a_target = self.names_a_target.borrow();
         let mut names: Vec<&String> = Vec::new();
-        for name in self.stopped_by.iter().filter(|name| tested.contains_key(*name)) {
+        for name in self.stopped_by.iter().filter(|name| tested.contains_key(*name) || names_a_target.contains(*name)) {
             names.retain(|before| *before != name);
             names.push(name);
         }
         let mut ways = Vec::new();
         for name in names {
-            let texts = &tested[name];
+            let others = || cases.iter().filter(|(other, _)| other != name).cloned();
+            // One a target is named by is held to its default here, and a run that names it
+            // names the target by that.
+            let Some(texts) = tested.get(name) else {
+                if !self.is_assumed_named(name) {
+                    ways.push(others().chain([(name.clone(), crate::plan::Case::Other)]).collect());
+                }
+                continue;
+            };
             let here = self.assumed_case(name).unwrap_or_else(|| match self.computed(name) {
                 true => crate::plan::Case::Unnamed,
                 false => self.case_of(name, texts),
             });
             for case in texts.cases().into_iter().chain([crate::plan::Case::Other]).filter(|case| *case != here) {
-                let others = cases.iter().filter(|(other, _)| other != name).cloned();
-                ways.push(others.chain([(name.clone(), case)]).collect());
+                ways.push(others().chain([(name.clone(), case)]).collect());
             }
         }
         ways
@@ -2117,7 +2134,7 @@ impl MakeModel {
                 let targets: Vec<String> = match installs_one {
                     true => Vec::new(),
                     false => self
-                        .saying(&line, || self.expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s)))
+                        .saying(&line, || self.expand_targets_for(&targets_s))
                         .split_whitespace()
                         .map(name_written)
                         .collect(),
@@ -6535,7 +6552,7 @@ impl Autos {
     /// both is a normal one.
     pub(super) fn of_rule(target: &str, needs: &Needed, order_only: &[String], stem: Option<&Stem>) -> Autos {
         let mut autos = Autos::of_a_recipe();
-        autos.set("@", target);
+        autos.set("@", &folders::as_a_recipe_reads(target));
         autos.set_needs(needs);
         let mut last: Vec<&str> = Vec::new();
         for name in order_only {
@@ -10915,7 +10932,7 @@ impl MakeModel {
     /// the line gives them, where it is one: `x: V = 1`. Whether it was.
     fn give_targets_a_variable(&mut self, targets: &str, rest: &str) -> bool {
         let Some((mut how, name, op, value)) = parse_target_variable(rest) else { return false };
-        let targets = self.expand_for(targets, &|| super::gate::Structural::target_names(targets));
+        let targets = self.expand_targets_for(targets);
         for of in targets.split_whitespace().map(name_written).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
             // by name: those for a pattern, and one's own, are the recipe's.

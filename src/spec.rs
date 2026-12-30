@@ -3455,6 +3455,70 @@ fn of_its_own(rule: &mut Option<crate::plan::OwnRule>) -> [Option<&mut Vec<Strin
     }
 }
 
+/// `plan` with each target the configuration names by a parameter (`{param:X}.out`) named as
+/// this run does, wherever the plan names it, where `given` is the value the run gives a
+/// parameter: one that names no value has its default. `None` where there is none to name.
+///
+/// A name is one path in plain text, and no other target's: which of two rules makes a file,
+/// where a run gives them one name, is stated by no plan.
+pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &Path) -> Result<Option<Plan>> {
+    use crate::plan::{bind_params, is_plain_folder, param_refs, plain_name};
+    let targets = || plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets).map(|a| a.target.as_str());
+    let of_a_run: Vec<&str> = targets().filter(|target| !param_refs(target).is_empty()).collect();
+    let stops_with = |name: &str, value: &str| {
+        let is_it = |(of, case): &(String, crate::plan::Case)| match case {
+            crate::plan::Case::Unnamed => of == name && given(name).is_none(),
+            crate::plan::Case::Is(text) => of == name && text == value,
+            _ => false,
+        };
+        plan.stops.iter().any(|stop| stop.of.cases().is_some_and(|cases| cases.iter().any(is_it)))
+    };
+    let default = |name: &str| plan.parameters.get(name).map_or(String::new(), |p| p.default.clone());
+    let value = |name: &str| given(name).unwrap_or_else(|| default(name));
+    let mut named: std::collections::BTreeMap<String, String> = Default::default();
+    for target in &of_a_run {
+        let mut said = Vec::new();
+        for name in param_refs(target) {
+            let value = value(name);
+            said.push(format!("`{name}={value}`"));
+            if !stops_with(name, &value) && !(value.is_empty() || is_plain_folder(&value)) {
+                bail!("{} is part of the name of the target `{target}`, and a name there is one path in plain text", said.join(", "));
+            }
+        }
+        let bound = bind_params(target, &|name| Ok(value(name)))?;
+        let bound = plain_name(&bound).to_string();
+        // No target of a run that a line of the configuration stops is built, whatever it is
+        // called there.
+        if param_refs(target).into_iter().any(|name| stops_with(name, &value(name))) {
+            named.insert(target.to_string(), bound);
+            continue;
+        }
+        let said = said.join(", ");
+        if bound.is_empty() || (bound.starts_with('.') && !bound.contains('/')) {
+            bail!(
+                "{said} names the target `{target}` `{bound}`: a plan states no target that a run gives an empty name, or \
+                 one that opens with a `.`"
+            );
+        }
+        if targets().any(|other| other == bound) || named.values().any(|other| *other == bound) {
+            bail!(
+                "{said} names the target `{target}` `{bound}`, which another rule of the build makes: give a value that names \
+                 a file of its own"
+            );
+        }
+        named.insert(target.to_string(), bound);
+    }
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
+        .context("internal: a plan did not serialize while its targets were named")?;
+    rewrite_strings(&mut value, &|text| named.get(text).cloned().unwrap_or_else(|| text.to_string()));
+    let bound: OwlmakeSpec =
+        serde_json::from_value(value).context("internal: a plan did not read back while its targets were named")?;
+    Ok(Some(bound.into_plan(dir)))
+}
+
 /// `plan` with every reference to a parameter replaced by the value this run
 /// gives it (`values`, one for each parameter the plan declares), and every
 /// reference to the directory the build runs in by `dir` ([`Bound::steps`]).
@@ -9671,6 +9735,33 @@ mod parameter_tests {
 
     /// A shell's command line takes a value as part of the line, and text a
     /// step takes as it stands takes it as plain text.
+    /// A target named by what a run gives has that name wherever the plan states it, and a value
+    /// that gives it no name of its own is refused.
+    #[test]
+    fn a_target_is_named_by_what_a_run_gives() {
+        let text = "use_builtin_rules: false\ndefault_targets: ['{param:X}.out']\nparameters: {X: {}}\n\
+                    stops: [{given: [{parameter: X, unnamed: true}], text: set X}]\ntargets:\n\
+                    - {target: '{param:X}.out', needs: [a.txt], steps: [{op: shell, command: 'cp a.txt {param:path X}.out'}]}\n\
+                    - {target: other.out, needs: ['{param:X}.out'], steps: [{op: shell, command: 'cp {param:path X}.out other.out'}]}\n";
+        let named = |value: Option<&str>| -> Result<Plan> {
+            let plan = serde_yaml::from_str::<OwlmakeSpec>(text)?.into_plan(Path::new("."));
+            Ok(name_targets(&plan, &|_| value.map(str::to_string), Path::new("."))?.unwrap_or(plan))
+        };
+        for (value, name) in [("q", "q.out"), ("./d/q", "d/q.out")] {
+            let plan = named(Some(value)).unwrap();
+            let of = |target: &str| plan.artefacts.iter().chain(&plan.prerequisites).find(|a| a.target == target);
+            assert!(of(name).is_some(), "`{name}` is no target");
+            assert_eq!(of("other.out").map(|a| a.needs.clone()), Some(vec![name.to_string()]));
+            assert_eq!(plan.default_targets, [name]);
+        }
+        for (value, why) in [("other", "which another rule of the build makes"), ("a b", "one path in plain text"), ("%", "one path in plain text"), ("", "one that opens with a `.`")] {
+            let refused = named(Some(value)).err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(refused.contains(&format!("`X={value}`")) && refused.contains(why), "`X={value}`: {refused}");
+        }
+        // A run that names no value is stopped, whatever its targets are called.
+        assert!(named(None).is_ok());
+    }
+
     #[test]
     fn a_step_is_given_the_value_of_each_parameter_it_refers_to() {
         let text = bound(STEPS, "bob smith", "v1").unwrap();
