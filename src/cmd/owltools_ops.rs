@@ -2214,7 +2214,7 @@ fn run_reasoner(mut model: Model, asked: &Reasoning) -> Result<Option<Model>> {
     // the last `#` or `/` cut away, then its label in quotes — or the identifier
     // again when it has no label.
     let render = |iri: &str| {
-        let id = ids.id(iri);
+        let id = if is_builtin_class(iri) { iri.to_string() } else { ids.id(iri) };
         let id = id.rsplit_once('#').map_or(id.as_str(), |(_, t)| t);
         let id = id.rsplit_once('/').map_or(id, |(_, t)| t).to_string();
         match labels.get(iri) {

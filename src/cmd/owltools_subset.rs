@@ -160,7 +160,7 @@ pub fn extract_ontology_subset(mut model: Model, support: &[&Model], subset: &Su
 /// What the ontologies `models` relate the classes of a subset by, across those that
 /// are left out ([`Gaps::Spanned`]); or with [`Gaps::Filled`] nothing, and `classes` is
 /// given every class above one of them.
-pub(crate) fn related(models: &[&Model], classes: &mut HashSet<String>, gaps: Gaps) -> Vec<Component<Str>> {
+fn related(models: &[&Model], classes: &mut HashSet<String>, gaps: Gaps) -> Vec<Component<Str>> {
     if gaps == Gaps::Left {
         return Vec::new();
     }
@@ -186,7 +186,7 @@ pub(crate) fn related(models: &[&Model], classes: &mut HashSet<String>, gaps: Ga
 
 /// The ontology `iri` of the subset `classes` of `model`, whose own axioms are all it
 /// holds, with what `relations` state of them ([`extract_ontology_subset`]).
-pub(crate) fn ontology_of(model: &Model, classes: &HashSet<String>, relations: Vec<Component<Str>>, iri: &str) -> Model {
+fn ontology_of(model: &Model, classes: &HashSet<String>, relations: Vec<Component<Str>>, iri: &str) -> Model {
     let left_out: HashSet<String> = classes_of(model).into_iter().filter(|class| !classes.contains(class)).collect();
     let mut kept: Vec<AnnotatedComponent<Str>> = model
         .ont

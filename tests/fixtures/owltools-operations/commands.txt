@@ -38,6 +38,7 @@ annotated.owl	--use-catalog edit.ofn --add-ontology-annotation http://purl.org/d
 slim.owl	--use-catalog edit.ofn --create-slim --output-owl OUT --iri http://purl.obolibrary.org/obo/x/slim.owl --ids alternative-ids.txt
 slim.obo	--use-catalog edit.ofn --remove-abox --create-slim --output-obo OUT --old-owl other.ofn --iri http://purl.obolibrary.org/obo/x/slim.owl --ids ids.txt
 taxa.owl	--use-catalog edit.ofn --create-taxon-disjoint-over-in-taxon --root X:2 -s -o OUT
+taxa-of-the-slim.owl	--use-catalog edit.ofn --set-ontology-id http://purl.obolibrary.org/obo/ncbitaxon/subsets/taxslim.owl --create-taxon-disjoint-over-in-taxon --root X:2 -o OUT
 core.owl	--use-catalog edit.ofn --extract-bridge-ontologies -x -d OUT.d -s x --remove-imports-declarations -o OUT
 bridge.owl	--use-catalog edit.ofn --extract-bridge-ontologies -d OUT.d -s x && cp OUT.d/bridge/x-bridge-to-y.owl OUT
 importer.owl	--use-catalog edit.ofn --extract-bridge-ontologies -d OUT.d -s x && cp OUT.d/importer.owl OUT

@@ -127,7 +127,7 @@ impl<'o> Release<'o> {
         if self.options.subsets {
             for (subset, classes) in self.subsets() {
                 let name = format!("subsets/{subset}");
-                let ontology = self.subset(&classes, &format!("{OBO}{}/{name}.owl", self.id));
+                let ontology = self.subset(&classes, &format!("{OBO}{}/{name}.owl", self.id))?;
                 self.save(&ontology, &name, true)?;
             }
         }

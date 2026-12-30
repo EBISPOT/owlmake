@@ -190,8 +190,17 @@ pub(crate) fn taxon_disjoints(model: &Model, root: &str, itself: bool) -> Result
         }
     }
     let mut out = Model::from_parts(ont, Default::default());
-    out.leave_imports_unread();
     out.new_document_format();
+    // What it imports is not read, and is `model` where that is what `model` is called.
+    match crate::build::model_ontology_id(model).0.filter(|iri| crate::cmd::imports_of(&out).contains(iri)) {
+        Some(iri) => {
+            let mut held = crate::identity::Held::of(out.ont.iter());
+            let source = crate::model::ImportSource { iri, path: None, direct: true };
+            crate::cmd::lend_import(&mut out, &mut held, source, model);
+            crate::cmd::finish_lending(&mut out);
+        }
+        None => out.leave_imports_unread(),
+    }
     Ok(out)
 }
 
