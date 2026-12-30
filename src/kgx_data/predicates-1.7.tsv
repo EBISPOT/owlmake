@@ -1,0 +1,2756 @@
+AGRKB:primaryId	biolink:id
+AGRKB:symbol	biolink:symbol
+AGRKB:synonyms	biolink:synonym
+APO:0000017	biolink:phenotypic_feature
+BFO:0000001	biolink:named_thing
+BFO:0000003	biolink:occurrent
+BFO:0000019	biolink:phenotypic_feature
+BFO:0000050	biolink:part_of
+BFO:0000051	biolink:has_part
+BFO:0000054	biolink:related_to
+BFO:0000055	biolink:has_part
+BFO:0000056	biolink:participates_in
+BFO:0000062	biolink:preceded_by
+BFO:0000063	biolink:precedes
+BFO:0000066	biolink:occurs_in
+BFO:0000067	biolink:occurs_in
+BFO:0000117	biolink:has_part
+BFO:0000167	biolink:has_participant
+BSPO:0000096	biolink:coexists_with
+BSPO:0000097	biolink:coexists_with
+BSPO:0000098	biolink:coexists_with
+BSPO:0000099	biolink:coexists_with
+BSPO:0000100	biolink:coexists_with
+BSPO:0000102	biolink:coexists_with
+BSPO:0000104	biolink:coexists_with
+BSPO:0000107	biolink:located_in
+BSPO:0000108	biolink:located_in
+BSPO:0000110	biolink:coexists_with
+BSPO:0000113	biolink:coexists_with
+BSPO:0000120	biolink:located_in
+BSPO:0000121	biolink:located_in
+BSPO:0000122	biolink:located_in
+BSPO:0000123	biolink:located_in
+BSPO:0000124	biolink:located_in
+BSPO:0000125	biolink:located_in
+BSPO:0000126	biolink:located_in
+BSPO:0001100	biolink:located_in
+BSPO:0001101	biolink:located_in
+BSPO:0001106	biolink:part_of
+BSPO:0001107	biolink:located_in
+BSPO:0001108	biolink:part_of
+BSPO:0001113	biolink:part_of
+BSPO:0001115	biolink:part_of
+BSPO:0005001	biolink:overlaps
+BSPO:0015001	biolink:coexists_with
+BSPO:0015002	biolink:coexists_with
+BSPO:0015003	biolink:coexists_with
+BSPO:0015005	biolink:coexists_with
+BSPO:0015006	biolink:coexists_with
+BSPO:0015007	biolink:coexists_with
+BSPO:0015008	biolink:coexists_with
+BSPO:0015009	biolink:coexists_with
+BSPO:0015012	biolink:coexists_with
+BSPO:0015014	biolink:coexists_with
+BSPO:0015101	biolink:located_in
+BSPO:0015102	biolink:located_in
+BSPO:0015202	biolink:located_in
+BSPO:parallel_to	biolink:coexists_with
+BTO:develops_from	biolink:develops_from
+BTO:related_to	biolink:related_to
+CARO:0000000	biolink:anatomical_entity
+CARO:0001010	biolink:organismal_entity
+CHADO:feature_relationship	biolink:sequence_feature_relationship
+CHEBI:23367	biolink:molecular_entity
+CHEBI:23888	biolink:drug
+CHEBI:24431	biolink:chemical_entity
+CHEBI:24432	biolink:biological_role_mixin
+CHEBI:33290	biolink:food
+CHEBI:33697	biolink:r_n_a_product
+CHEBI:59999	biolink:small_molecule
+CHEBI:64047	biolink:food_additive
+CHEBI:78299	biolink:environmental_food_contaminant
+CHEBI:is_conjugate_acid_of	biolink:related_to
+CHEBI:is_conjugate_base_of	biolink:related_to
+CHEBI:is_substituent_group_from	biolink:part_of
+CHEMBL.MECHANISM:disrupting_agent	biolink:disrupts
+CHEMBL.MECHANISM:equivalent_to	biolink:same_as
+CHEMBL.MECHANISM:modulator	biolink:regulates
+CHEMBL.MECHANISM:overlaps_with	biolink:overlaps
+CHEMBL.MECHANISM:subset_of	biolink:subclass_of
+CHEMBL.MECHANISM:superset_of	biolink:superclass_of
+CIO:0000028	biolink:confidence_level
+CL:0000000	biolink:cell
+CL:has_completed	biolink:has_completed
+CL:has_high_plasma_membrane_amount	biolink:has_increased_amount
+CL:has_low_plasma_membrane_amount	biolink:has_decreased_amount
+CL:has_not_completed	biolink:has_not_completed
+CL:lacks_part	biolink:lacks_part
+CL:lacks_plasma_membrane_part	biolink:lacks_part
+CLO:0000031	biolink:cell_line
+CPT:has_add_on_code	biolink:related_to
+CPT:has_possibly_included_panel_element	biolink:has_attribute
+CPT:mapped_to	biolink:related_to
+CPT:panel_element_of	biolink:part_of
+CPT:panel_element_of_possibly_included	biolink:part_of
+CTD:affects_binding	biolink:directly_physically_interacts_with
+CTD:affects_response_to	biolink:affects_sensitivity_to
+CTD:decreases_response_to	biolink:decreases_sensitivity_to
+CTD:decreases_response_to_substance	biolink:decreases_sensitivity_to
+CTD:increases_response_to	biolink:increases_sensitivity_to
+CTD:inferred	biolink:affects
+CTD:marker_mechanism	biolink:contributes_to
+CTD:negative_correlation	biolink:negatively_correlated_with
+CTD:positive_correlation	biolink:positively_correlated_with
+CTD:prediction_hypothesis	biolink:affects
+DDANAT:develops_from	biolink:develops_from
+DGIdb:affects	biolink:affects
+DGIdb:binder	biolink:binds
+DGIdb:cofactor	biolink:directly_physically_interacts_with
+DOID-PROPERTY:derives_from	biolink:derives_from
+DOID-PROPERTY:has_symptom	biolink:has_phenotype
+DOID:4	biolink:disease
+DRUGBANK:category	biolink:has_attribute
+DRUGBANK:chelator	biolink:directly_physically_interacts_with
+DRUGBANK:component_of	biolink:part_of
+DRUGBANK:drug-interaction	biolink:physically_interacts_with
+DRUGBANK:external-identifier	biolink:same_as
+DRUGBANK:pathway	biolink:participates_in
+DRUGBANK:target	biolink:gene_or_gene_product
+DRUGBANK:treats	biolink:treats
+DrugCentral:5271	biolink:diagnoses
+ECO:0000000	biolink:evidence_type
+ECTO:0000509	biolink:drug_exposure
+ECTO:9000000	biolink:chemical_exposure
+EDAM-DATA:1668	biolink:z_score
+EDAM-DATA:1669	biolink:p_value
+EFO:0000784	biolink:located_in
+EFO:0001444	biolink:clinical_measurement
+EFO:0001697	biolink:has_unit
+EFO:0006351	biolink:related_to
+EFO:0009708	biolink:pathological_process
+EFO:0010558	biolink:preprint_publication
+EFO:is_executed_in	biolink:has_attribute
+EMAPA:0	biolink:anatomical_entity
+ENVO:01000254	biolink:environmental_feature
+ENVO:01001307	biolink:coexists_with
+ENVO:02500000	biolink:environmental_process
+ExO:0000000	biolink:has_stressor
+ExO:0000001	biolink:has_receptor
+ExO:0000055	biolink:has_route
+FBbt:10000000	biolink:anatomical_entity
+FBcv:0001347	biolink:phenotypic_feature
+FMA:62955	biolink:anatomical_entity
+FMA:adheres_to	biolink:physically_interacts_with
+FMA:adjacent_to	biolink:coexists_with
+FMA:afferent_to	biolink:coexists_with
+FMA:anterior_to	biolink:coexists_with
+FMA:anteroinferior_to	biolink:coexists_with
+FMA:anterolateral_to	biolink:coexists_with
+FMA:anteromedial_to	biolink:coexists_with
+FMA:anterosuperior_to	biolink:coexists_with
+FMA:arterial_supply_of	biolink:coexists_with
+FMA:articulates_with	biolink:coexists_with
+FMA:attaches_to	biolink:coexists_with
+FMA:bounded_by	biolink:coexists_with
+FMA:bounds	biolink:coexists_with
+FMA:branch_of	biolink:coexists_with
+FMA:connected_to	biolink:related_to
+FMA:connection_type_of	biolink:coexists_with
+FMA:constitutional_part_of	biolink:part_of
+FMA:contained_in	biolink:part_of
+FMA:contains	biolink:has_part
+FMA:continuation_branch_of	biolink:coexists_with
+FMA:continuous_distally_with	biolink:coexists_with
+FMA:continuous_proximally_with	biolink:coexists_with
+FMA:continuous_with	biolink:related_to
+FMA:corresponds_to	biolink:coexists_with
+FMA:derives	biolink:derives_into
+FMA:derives_from	biolink:derives_from
+FMA:development_type_of	biolink:coexists_with
+FMA:developmental_stage_of	biolink:coexists_with
+FMA:develops_from	biolink:develops_from
+FMA:develops_into	biolink:develops_from
+FMA:direct_cell_shape_of	biolink:coexists_with
+FMA:direct_left_of	biolink:coexists_with
+FMA:direct_right_of	biolink:coexists_with
+FMA:distal_to	biolink:coexists_with
+FMA:drains_into	biolink:coexists_with
+FMA:efferent_to	biolink:coexists_with
+FMA:external_to	biolink:coexists_with
+FMA:formed_by	biolink:coexists_with
+FMA:forms	biolink:coexists_with
+FMA:full_grown_phenotype_of	biolink:coexists_with
+FMA:fuses_with	biolink:coexists_with
+FMA:fusion_of	biolink:coexists_with
+FMA:germ_origin_of	biolink:coexists_with
+FMA:has_adherent	biolink:coexists_with
+FMA:has_arterial_supply	biolink:coexists_with
+FMA:has_branch	biolink:coexists_with
+FMA:has_connection_type	biolink:coexists_with
+FMA:has_constitutional_part	biolink:has_part
+FMA:has_continuation_branch	biolink:coexists_with
+FMA:has_development_type	biolink:coexists_with
+FMA:has_developmental_stage	biolink:coexists_with
+FMA:has_direct_cell_shape	biolink:coexists_with
+FMA:has_full_grown_phenotype	biolink:coexists_with
+FMA:has_fusion	biolink:coexists_with
+FMA:has_germ_origin	biolink:coexists_with
+FMA:has_inherent_3d_shape	biolink:coexists_with
+FMA:has_insertion	biolink:coexists_with
+FMA:has_location	biolink:located_in
+FMA:has_lymphatic_drainage	biolink:coexists_with
+FMA:has_member	biolink:has_part
+FMA:has_nerve_supply	biolink:coexists_with
+FMA:has_observed_anatomical_entity	biolink:coexists_with
+FMA:has_origin	biolink:coexists_with
+FMA:has_part	biolink:has_part
+FMA:has_primary_segmental_supply	biolink:coexists_with
+FMA:has_projection	biolink:coexists_with
+FMA:has_regional_part	biolink:coexists_with
+FMA:has_related_developmental_entity	biolink:coexists_with
+FMA:has_secondary_segmental_supply	biolink:coexists_with
+FMA:has_segmental_composition	biolink:coexists_with
+FMA:has_segmental_supply	biolink:coexists_with
+FMA:has_tributary	biolink:coexists_with
+FMA:has_venous_drainage	biolink:coexists_with
+FMA:homonym_of	biolink:related_to
+FMA:inferior_to	biolink:coexists_with
+FMA:inferolateral_to	biolink:coexists_with
+FMA:inferomedial_to	biolink:coexists_with
+FMA:inherent_3d_shape_of	biolink:coexists_with
+FMA:insertion_of	biolink:coexists_with
+FMA:internal_to	biolink:coexists_with
+FMA:lateral_to	biolink:coexists_with
+FMA:left_lateral_to	biolink:coexists_with
+FMA:left_medial_to	biolink:coexists_with
+FMA:location_of	biolink:location_of
+FMA:lymphatic_drainage_of	biolink:coexists_with
+FMA:matures_from	biolink:coexists_with
+FMA:matures_into	biolink:coexists_with
+FMA:medial_to	biolink:coexists_with
+FMA:member_of	biolink:part_of
+FMA:merges_with	biolink:coexists_with
+FMA:nerve_supply_of	biolink:coexists_with
+FMA:origin_of	biolink:coexists_with
+FMA:part_of	biolink:part_of
+FMA:posterior_to	biolink:coexists_with
+FMA:posteroinferior_to	biolink:coexists_with
+FMA:posterolateral_to	biolink:coexists_with
+FMA:posteromedial_to	biolink:coexists_with
+FMA:posterosuperior_to	biolink:coexists_with
+FMA:primary_segmental_supply_of	biolink:coexists_with
+FMA:projects_from	biolink:coexists_with
+FMA:projects_to	biolink:coexists_with
+FMA:proximal_to	biolink:coexists_with
+FMA:receives_attachment_from	biolink:coexists_with
+FMA:receives_drainage_from	biolink:coexists_with
+FMA:receives_input_from	biolink:coexists_with
+FMA:receives_projection	biolink:coexists_with
+FMA:regional_part_of	biolink:part_of
+FMA:related_developmental_entity_of	biolink:related_to
+FMA:related_part	biolink:coexists_with
+FMA:right_lateral_to	biolink:coexists_with
+FMA:right_medial_to	biolink:coexists_with
+FMA:secondary_segmental_supply_of	biolink:coexists_with
+FMA:segmental_composition_of	biolink:coexists_with
+FMA:segmental_supply_of	biolink:coexists_with
+FMA:sends_output_to	biolink:coexists_with
+FMA:superior_to	biolink:coexists_with
+FMA:superolateral_to	biolink:coexists_with
+FMA:superomedial_to	biolink:coexists_with
+FMA:surrounded_by	biolink:coexists_with
+FMA:surrounds	biolink:coexists_with
+FMA:transforms_from	biolink:preceded_by
+FMA:transforms_into	biolink:precedes
+FMA:tributary_of	biolink:coexists_with
+FMA:venous_drainage_of	biolink:coexists_with
+FOODON:00001301	biolink:model_of
+FOODON:00001563	biolink:has_part
+FOODON:00002403	biolink:food
+FOODON:00002420	biolink:has_part
+FOODON:00002452	biolink:invertebrate
+FOODON:03315605	biolink:fungus
+FOODON:03411134	biolink:mammal
+FOODON:03411261	biolink:fungus
+FYPO:0000001	biolink:phenotypic_feature
+GENEPIO:0001739	biolink:preceded_by
+GENO:0000002	biolink:sequence_variant
+GENO:0000133	biolink:zygosity
+GENO:0000141	biolink:genetic_inheritance
+GENO:0000382	biolink:has_variant_part
+GENO:0000504	biolink:reagent_targeted_gene
+GENO:0000536	biolink:genotype
+GENO:0000790	biolink:related_condition
+GENO:0000840	biolink:gene_associated_with_condition
+GENO:0000841	biolink:gene_associated_with_condition
+GENO:0000871	biolink:haplotype
+GENO:0000897	biolink:genomic_entity
+GENO:0000907	biolink:gene_product_mixin
+GO:0003674	biolink:molecular_activity
+GO:0005575	biolink:cellular_component
+GO:0005623	biolink:cell
+GO:0007165	biolink:pathway
+GO:0007610	biolink:behavior
+GO:0008150	biolink:biological_process
+GO:0032991	biolink:macromolecular_complex
+GO:0110165	biolink:anatomical_entity
+GO:inverse_isa	biolink:superclass_of
+GO:isa	biolink:subclass_of
+GOREL:0000040	biolink:causes
+GOREL:0001004	biolink:located_in
+GOREL:0001006	biolink:affects
+GOREL:0002005	biolink:related_to
+GOREL:0012006	biolink:related_to
+HANCESTRO:0301	biolink:has_attribute
+HANCESTRO:0308	biolink:has_attribute
+HANCESTRO:0330	biolink:synonym
+HCPCS:mapped_to	biolink:related_to
+HMDB:at_cellular_location	biolink:located_in
+HMDB:at_tissue	biolink:located_in
+HMDB:disease	biolink:related_to
+HMDB:has_protein_association	biolink:related_to
+HMDB:in_biospecimen	biolink:located_in
+HMDB:in_pathway	biolink:participates_in
+HP:0000005	biolink:genetic_inheritance
+HP:0003674	biolink:onset
+HP:0031797	biolink:clinical_course
+HsapDv:0000000	biolink:life_stage
+IAO:0000013	biolink:publication
+IAO:0000030	biolink:information_content_entity
+IAO:0000039	biolink:has_unit
+IAO:0000100	biolink:dataset
+IAO:0000115	biolink:description
+IAO:0000142	biolink:mentions
+IAO:0000311	biolink:publication
+IAO:0000313	biolink:patent
+IDO:0000664	biolink:contributes_to
+INO:0000154	biolink:has_attribute
+LOINC:MTHU019741	biolink:mechanism_of_action
+LOINC:analyzes	biolink:quantifier_qualifier
+LOINC:class_of	biolink:subclass_of
+LOINC:component_of	biolink:part_of
+LOINC:has_action_guidance	biolink:has_attribute
+LOINC:has_adjustment	biolink:has_attribute
+LOINC:has_aggregation_view	biolink:has_attribute
+LOINC:has_answer	biolink:related_to
+LOINC:has_approach_guidance	biolink:has_attribute
+LOINC:has_archetype	biolink:subclass_of
+LOINC:has_challenge	biolink:related_to
+LOINC:has_class	biolink:subclass_of
+LOINC:has_component	biolink:has_part
+LOINC:has_count	biolink:has_count
+LOINC:has_divisor	biolink:has_attribute
+LOINC:has_evaluation	biolink:related_to
+LOINC:has_exam	biolink:has_attribute
+LOINC:has_fragments_for_synonyms	biolink:has_input
+LOINC:has_imaged_location	biolink:occurs_in
+LOINC:has_imaging_focus	biolink:located_in
+LOINC:has_lateral_anatomic_location	biolink:coexists_with
+LOINC:has_lateral_location_presence	biolink:coexists_with
+LOINC:has_member	biolink:has_part
+LOINC:has_method	biolink:has_attribute
+LOINC:has_modality_subtype	biolink:has_attribute
+LOINC:has_modality_type	biolink:has_attribute_type
+LOINC:has_object_guidance	biolink:has_attribute
+LOINC:has_parent_group	biolink:subclass_of
+LOINC:has_pharmaceutical_route	biolink:has_route
+LOINC:has_scale	biolink:has_attribute
+LOINC:has_subject	biolink:has_participant
+LOINC:has_suffix	biolink:has_attribute
+LOINC:has_supersystem	biolink:part_of
+LOINC:has_system	biolink:has_input
+LOINC:has_time_aspect	biolink:has_attribute
+LOINC:has_time_modifier	biolink:has_attribute
+LOINC:has_timing_of	biolink:has_attribute
+LOINC:has_view_type	biolink:has_attribute_type
+LOINC:is_given_pharmaceutical_substance_for	biolink:participates_in
+LOINC:is_presence_guidance_for	biolink:subclass_of
+LOINC:mapped_to	biolink:related_to
+LOINC:measured_by	biolink:quantifier_qualifier
+LOINC:member_of	biolink:part_of
+LOINC:mth_has_expanded_form	biolink:related_to
+LOINC:multipart_of	biolink:part_of
+LOINC:property_of	biolink:quantifier_qualifier
+MA:0000001	biolink:anatomical_entity
+MAXO:0000001	biolink:procedure
+MAXO:0000058	biolink:treatment
+MEDDRA:classified_as	biolink:close_match
+MEDDRA:has_member	biolink:has_part
+MEDDRA:member_of	biolink:part_of
+MESH:D002477	biolink:cell
+MESH:D010641	biolink:phenotypic_feature
+MESH:RO	biolink:related_to
+MESH:has_mapping_qualifier	biolink:related_to
+MESH:inverse_isa	biolink:superclass_of
+MESH:isa	biolink:subclass_of
+MESH:mapped_to	biolink:related_to
+MI:1046	biolink:interacting_molecules_category
+MI:2044	biolink:mechanism_of_action
+MOD:00000	biolink:posttranslational_modification
+MONDO:0000001	biolink:disease
+MONDO:0042489	biolink:disease
+MONDO:disease_causes_feature	biolink:causes
+MONDO:disease_has_basis_in_accumulation_of	biolink:disease_has_basis_in
+MONDO:disease_has_basis_in_development_of	biolink:disease_has_basis_in
+MONDO:disease_has_location	biolink:disease_has_location
+MONDO:disease_has_major_feature	biolink:has_part
+MONDO:disease_shares_features_of	biolink:related_to
+MONDO:disease_triggers	biolink:causes
+MONDO:equivalentTo	biolink:same_as
+MONDO:part_of_progression_of_disease	biolink:part_of
+MONDO:predisposes_towards	biolink:contributes_to
+MP:0000001	biolink:phenotypic_feature
+MPATH:0	biolink:pathological_entity_mixin
+MPATH:596	biolink:pathological_process
+MPATH:603	biolink:pathological_anatomical_structure
+NBO-PROPERTY:by_means	biolink:actively_involved_in
+NBO-PROPERTY:has_participant	biolink:has_participant
+NBO-PROPERTY:in_response_to	biolink:causes
+NBO-PROPERTY:is_about	biolink:related_to
+NBO:0000243	biolink:behavioral_feature
+NCBITaxon:10239	biolink:virus
+NCBITaxon:131567	biolink:cellular_organism
+NCBITaxon:1670606	biolink:fungus
+NCBITaxon:1869227	biolink:bacterium
+NCBITaxon:40674	biolink:mammal
+NCBITaxon:7742	biolink:vertebrate
+NCBITaxon:9606	biolink:human
+NCIT-OBO:C142749	biolink:web_page
+NCIT-OBO:C41203	biolink:drug_label
+NCIT:A11	biolink:subclass_of
+NCIT:A14	biolink:subclass_of
+NCIT:A16	biolink:subclass_of
+NCIT:A3	biolink:subclass_of
+NCIT:A7	biolink:physically_interacts_with
+NCIT:Anatomic_Structure_Has_Location_Role	biolink:location_of
+NCIT:C12219	biolink:anatomical_entity
+NCIT:C13379	biolink:protein_domain
+NCIT:C14209	biolink:fungus
+NCIT:C142192	biolink:study_variable
+NCIT:C14225	biolink:human
+NCIT:C14228	biolink:invertebrate
+NCIT:C14234	biolink:mammal
+NCIT:C14258	biolink:plant
+NCIT:C15220	biolink:diagnoses
+NCIT:C16798	biolink:in_linkage_disequilibrium_with
+NCIT:C16956	biolink:pathological_process
+NCIT:C16977	biolink:phenotypic_feature
+NCIT:C172573	biolink:drug_regulatory_status_world_wide
+NCIT:C19151	biolink:pathological_process
+NCIT:C19984	biolink:common_data_element
+NCIT:C20401	biolink:chemical_mixture
+NCIT:C25499	biolink:event
+NCIT:C26548	biolink:gene_product_mixin
+NCIT:C2861	biolink:has_side_effect
+NCIT:C2991	biolink:disease
+NCIT:C37933	biolink:contraindicated_in
+NCIT:C42677	biolink:reaction_direction
+NCIT:C43431	biolink:activity
+NCIT:C44185	biolink:p_value
+NCIT:C45822	biolink:gene
+NCIT:C45827	biolink:genetic_inheritance
+NCIT:C54680	biolink:mechanism_of_action
+NCIT:C63536	biolink:study
+NCIT:C68741	biolink:z_score
+NCIT:C71104	biolink:clinical_trial
+NCIT:C79659	biolink:plant
+NCIT:R101	biolink:affects
+NCIT:R102	biolink:affects
+NCIT:R108	biolink:has_phenotype
+NCIT:R113	biolink:affects
+NCIT:R115	biolink:has_phenotype
+NCIT:R124	biolink:affects
+NCIT:R130	biolink:participates_in
+NCIT:R131	biolink:participates_in
+NCIT:R133	biolink:affects
+NCIT:R145	biolink:located_in
+NCIT:R146	biolink:affects
+NCIT:R150	biolink:affects
+NCIT:R155	biolink:located_in
+NCIT:R156	biolink:located_in
+NCIT:R158	biolink:affects
+NCIT:R160	biolink:affects
+NCIT:R165	biolink:located_in
+NCIT:R166	biolink:located_in
+NCIT:R167	biolink:located_in
+NCIT:R168	biolink:located_in
+NCIT:R169	biolink:located_in
+NCIT:R170	biolink:located_in
+NCIT:R171	biolink:located_in
+NCIT:R172	biolink:drug_regulatory_status_world_wide
+NCIT:R173	biolink:affects
+NCIT:R175	biolink:gene_associated_with_condition
+NCIT:R176	biolink:condition_associated_with_gene
+NCIT:R178	biolink:has_gene_product
+NCIT:R23	biolink:affects
+NCIT:R25	biolink:affects
+NCIT:R27	biolink:part_of
+NCIT:R29	biolink:produces
+NCIT:R30	biolink:affects
+NCIT:R31	biolink:has_output
+NCIT:R36	biolink:subclass_of
+NCIT:R37	biolink:participates_in
+NCIT:R38	biolink:gene_associated_with_condition
+NCIT:R39	biolink:biomarker_for
+NCIT:R40	biolink:located_in
+NCIT:R42	biolink:subclass_of
+NCIT:R46	biolink:expressed_in
+NCIT:R47	biolink:biomarker_for
+NCIT:R48	biolink:gene_associated_with_condition
+NCIT:R49	biolink:expressed_in
+NCIT:R50	biolink:has_part
+NCIT:R51	biolink:participates_in
+NCIT:R52	biolink:capable_of
+NCIT:R53	biolink:participates_in
+NCIT:R72	biolink:affects
+NCIT:R82	biolink:part_of
+NCIT:R88	biolink:has_attribute
+NCIT:R89	biolink:has_phenotype
+NCIT:allele_has_abnormality	biolink:causes
+NCIT:allele_has_activity	biolink:has_molecular_consequence
+NCIT:biological_process_has_result_biological_process	biolink:causes
+NCIT:cdrh_parent_of	biolink:superclass_of
+NCIT:chemical_or_drug_has_physiologic_effect	biolink:causes
+NCIT:chemical_or_drug_initiates_biological_process	biolink:causes
+NCIT:chromosome_mapped_to_disease	biolink:causes
+NCIT:complex_has_physical_part	biolink:has_part
+NCIT:ctcae_5_parent_of	biolink:superclass_of
+NCIT:disease_has_molecular_abnormality	biolink:has_biomarker
+NCIT:disease_has_normal_tissue_origin	biolink:causes
+NCIT:disease_is_marked_by_gene	biolink:has_biomarker
+NCIT:disease_may_have_associated_disease	biolink:related_to
+NCIT:eo_disease_has_property_or_attribute	biolink:has_attribute
+NCIT:gene_encodes_gene_product	biolink:has_gene_product
+NCIT:gene_mapped_to_disease	biolink:affects
+NCIT:gene_product_has_chemical_classification	biolink:subclass_of
+NCIT:genetic_biomarker_related_to	biolink:biomarker_for
+NCIT:has_data_element	biolink:has_attribute
+NCIT:has_pharmaceutical_administration_method	biolink:has_attribute
+NCIT:has_pharmaceutical_basic_dose_form	biolink:has_attribute
+NCIT:has_pharmaceutical_intended_site	biolink:has_attribute
+NCIT:has_pharmaceutical_release_characteristics	biolink:has_attribute
+NCIT:has_pharmaceutical_state_of_matter	biolink:has_attribute
+NCIT:has_pharmaceutical_transformation	biolink:has_attribute
+NCIT:has_salt_form	biolink:chemically_similar_to
+NCIT:human_disease_maps_to_eo_disease	biolink:related_to
+NCIT:is_abnormal_cell_of_disease	biolink:related_to
+NCIT:is_component_of_chemotherapy_regimen	biolink:part_of
+NCIT:is_molecular_abnormality_of_disease	biolink:biomarker_for
+NCIT:is_qualified_by	biolink:has_attribute
+NCIT:is_related_to_endogenous_product	biolink:related_to
+NCIT:process_initiates_biological_process	biolink:causes
+NCIT:process_involves_gene	biolink:has_participant
+NCIT:qualifier_applies_to	biolink:has_attribute
+NCIT:role_has_domain	biolink:has_attribute
+NCIT:role_has_range	biolink:has_attribute
+NCIT:subset_includes_concept	biolink:superclass_of
+NDDF:has_dose_form	biolink:subclass_of
+NDDF:has_ingredient	biolink:has_part
+NDDF:ingredient_of	biolink:part_of
+OBAN:association	biolink:association
+OBAN:association_has_object	biolink:object
+OBAN:association_has_object_property	biolink:has_attribute
+OBAN:association_has_predicate	biolink:predicate
+OBAN:association_has_subject	biolink:subject
+OBAN:association_has_subject_property	biolink:has_attribute
+OBI:0000047	biolink:processed_material
+OBI:0000175	biolink:p_value
+OBI:0000181	biolink:population_of_individual_organisms
+OBI:0000293	biolink:has_participant
+OBI:0000295	biolink:participates_in
+OBI:0000299	biolink:has_output
+OBI:0000747	biolink:material_sample
+OBI:0001927	biolink:has_attribute
+OBI:1110122	biolink:pathological_process
+OGMS:0000090	biolink:treatment
+OMIM:has_inheritance_type	biolink:inheritance
+OMIM:has_manifestation	biolink:superclass_of
+OMIM:manifestation_of	biolink:manifestation_of
+OMIT:0008565	biolink:invertebrate
+OMIT:0015545	biolink:vertebrate
+PATO:0000001	biolink:phenotypic_feature
+PATO:0000047	biolink:biological_sex
+PATO:0000085	biolink:associated_with_sensitivity_to
+PATO:0001894	biolink:phenotypic_sex
+PATO:0001995	biolink:phenotypic_quality
+PATO:0020000	biolink:genotypic_sex
+PATO:correlates_with	biolink:correlated_with
+PATO:reciprocal_of	biolink:related_to
+PCO:0000001	biolink:population_of_individual_organisms
+PHAROS:drug_targets	biolink:directly_physically_interacts_with
+PO:0000003	biolink:plant
+PR:000000001	biolink:protein
+PR:has_gene_template	biolink:has_gene_product
+PR:lacks_part	biolink:lacks_part
+PR:non-covalently_bound_to	biolink:physically_interacts_with
+PW:0000001	biolink:pathway
+PathWhiz:has_bound	biolink:has_participant
+PathWhiz:has_compound	biolink:has_participant
+PathWhiz:has_element_collection	biolink:has_participant
+PathWhiz:has_element_in_bound	biolink:has_part
+PathWhiz:has_enzyme	biolink:has_participant
+PathWhiz:has_left_element	biolink:has_input
+PathWhiz:has_location	biolink:occurs_in
+PathWhiz:has_nucleic_acid	biolink:has_participant
+PathWhiz:has_protein	biolink:has_participant
+PathWhiz:has_protein_in_complex	biolink:has_part
+PathWhiz:has_reaction	biolink:has_participant
+PathWhiz:has_right_element	biolink:has_output
+PathWhiz:in_species	biolink:occurs_in
+RO:0000052	biolink:related_to
+RO:0000056	biolink:participates_in
+RO:0000057	biolink:has_participant
+RO:0000086	biolink:has_attribute
+RO:0000087	biolink:has_attribute
+RO:0001000	biolink:derives_from
+RO:0001001	biolink:derives_into
+RO:0001015	biolink:location_of
+RO:0001018	biolink:part_of
+RO:0001019	biolink:has_part
+RO:0001022	biolink:caused_by
+RO:0001025	biolink:located_in
+RO:0002001	biolink:related_to
+RO:0002002	biolink:related_to
+RO:0002003	biolink:related_to
+RO:0002007	biolink:part_of
+RO:0002008	biolink:related_to
+RO:0002082	biolink:temporally_related_to
+RO:0002083	biolink:temporally_related_to
+RO:0002084	biolink:related_to
+RO:0002087	biolink:preceded_by
+RO:0002090	biolink:precedes
+RO:0002092	biolink:related_to
+RO:0002093	biolink:related_to
+RO:0002100	biolink:overlaps
+RO:0002102	biolink:overlaps
+RO:0002104	biolink:has_part
+RO:0002131	biolink:overlaps
+RO:0002134	biolink:related_to
+RO:0002150	biolink:related_to
+RO:0002159	biolink:related_to
+RO:0002160	biolink:in_taxon
+RO:0002162	biolink:in_taxon
+RO:0002176	biolink:related_to
+RO:0002177	biolink:related_to
+RO:0002178	biolink:related_to
+RO:0002179	biolink:related_to
+RO:0002180	biolink:has_part
+RO:0002200	biolink:has_phenotype
+RO:0002202	biolink:develops_from
+RO:0002203	biolink:develops_from
+RO:0002204	biolink:gene_product_of
+RO:0002205	biolink:has_gene_product
+RO:0002206	biolink:expressed_in
+RO:0002207	biolink:develops_from
+RO:0002215	biolink:capable_of
+RO:0002216	biolink:participates_in
+RO:0002219	biolink:coexists_with
+RO:0002220	biolink:coexists_with
+RO:0002221	biolink:coexists_with
+RO:0002223	biolink:temporally_related_to
+RO:0002224	biolink:temporally_related_to
+RO:0002225	biolink:develops_from
+RO:0002226	biolink:develops_from
+RO:0002229	biolink:temporally_related_to
+RO:0002230	biolink:temporally_related_to
+RO:0002231	biolink:occurs_in
+RO:0002232	biolink:occurs_in
+RO:0002233	biolink:has_input
+RO:0002234	biolink:has_output
+RO:0002255	biolink:contributes_to
+RO:0002256	biolink:causes
+RO:0002285	biolink:preceded_by
+RO:0002292	biolink:expresses
+RO:0002295	biolink:regulates
+RO:0002296	biolink:has_output
+RO:0002297	biolink:has_output
+RO:0002298	biolink:has_output
+RO:0002299	biolink:has_output
+RO:0002302	biolink:treated_by
+RO:0002303	biolink:located_in
+RO:0002314	biolink:related_to
+RO:0002315	biolink:causes
+RO:0002322	biolink:related_to
+RO:0002325	biolink:colocalizes_with
+RO:0002326	biolink:contributes_to
+RO:0002328	biolink:related_to
+RO:0002331	biolink:actively_involved_in
+RO:0002332	biolink:related_to
+RO:0002333	biolink:enabled_by
+RO:0002338	biolink:related_to
+RO:0002339	biolink:related_to
+RO:0002341	biolink:related_to
+RO:0002342	biolink:related_to
+RO:0002343	biolink:affects
+RO:0002344	biolink:related_to
+RO:0002348	biolink:related_to
+RO:0002349	biolink:related_to
+RO:0002352	biolink:is_input_of
+RO:0002353	biolink:is_output_of
+RO:0002354	biolink:is_output_of
+RO:0002355	biolink:affects
+RO:0002356	biolink:related_to
+RO:0002371	biolink:related_to
+RO:0002372	biolink:related_to
+RO:0002373	biolink:related_to
+RO:0002374	biolink:related_to
+RO:0002376	biolink:part_of
+RO:0002380	biolink:part_of
+RO:0002385	biolink:related_to
+RO:0002387	biolink:related_to
+RO:0002410	biolink:causes
+RO:0002411	biolink:precedes
+RO:0002412	biolink:precedes
+RO:0002432	biolink:active_in
+RO:0002433	biolink:overlaps
+RO:0002435	biolink:genetically_interacts_with
+RO:0002436	biolink:directly_physically_interacts_with
+RO:0002448	biolink:regulates
+RO:0002451	biolink:related_to
+RO:0002488	biolink:temporally_related_to
+RO:0002489	biolink:temporally_related_to
+RO:0002492	biolink:temporally_related_to
+RO:0002493	biolink:temporally_related_to
+RO:0002494	biolink:related_to
+RO:0002495	biolink:related_to
+RO:0002496	biolink:temporally_related_to
+RO:0002497	biolink:temporally_related_to
+RO:0002500	biolink:capable_of
+RO:0002503	biolink:actively_involved_in
+RO:0002505	biolink:participates_in
+RO:0002506	biolink:causes
+RO:0002507	biolink:causes
+RO:0002509	biolink:causes
+RO:0002510	biolink:transcribed_from
+RO:0002511	biolink:transcribed_to
+RO:0002512	biolink:translation_of
+RO:0002513	biolink:translates_to
+RO:0002524	biolink:has_part
+RO:0002551	biolink:has_part
+RO:0002558	biolink:has_evidence
+RO:0002565	biolink:has_participant
+RO:0002568	biolink:related_to
+RO:0002571	biolink:part_of
+RO:0002572	biolink:part_of
+RO:0002573	biolink:related_to
+RO:0002576	biolink:part_of
+RO:0002578	biolink:directly_physically_interacts_with
+RO:0002588	biolink:has_output
+RO:0002590	biolink:has_input
+RO:0002591	biolink:affects
+RO:0002592	biolink:affects
+RO:0002604	biolink:opposite_of
+RO:0002606	biolink:treats
+RO:0002607	biolink:biomarker_for
+RO:0002608	biolink:caused_by
+RO:0002610	biolink:correlated_with
+RO:0003000	biolink:produces
+RO:0003001	biolink:produced_by
+RO:0003301	biolink:model_of
+RO:0003303	biolink:causes
+RO:0003304	biolink:contributes_to
+RO:0003307	biolink:ameliorates_condition
+RO:0003309	biolink:exacerbates_condition
+RO:0004000	biolink:condition_associated_with_gene
+RO:0004001	biolink:causes
+RO:0004007	biolink:has_participant
+RO:0004008	biolink:has_output
+RO:0004009	biolink:has_input
+RO:0004019	biolink:caused_by
+RO:0004021	biolink:has_participant
+RO:0004022	biolink:has_phenotype
+RO:0004024	biolink:disrupts
+RO:0004025	biolink:disrupts
+RO:0004026	biolink:related_to
+RO:0004027	biolink:related_to
+RO:0004028	biolink:caused_by
+RO:0004032	biolink:acts_upstream_of_or_within_positive_effect
+RO:0004033	biolink:acts_upstream_of_or_within_negative_effect
+RO:0004034	biolink:acts_upstream_of_positive_effect
+RO:0004035	biolink:acts_upstream_of_negative_effect
+RO:0009001	biolink:related_to
+RO:0009004	biolink:related_to
+RO:0009501	biolink:caused_by
+RO:0012003	biolink:affects
+RO:HOM0000000	biolink:similar_to
+RO:HOM0000001	biolink:homologous_to
+RO:HOM0000011	biolink:paralogous_to
+RO:HOM0000017	biolink:orthologous_to
+RO:HOM0000018	biolink:xenologous_to
+RO:has_participant	biolink:has_participant
+RXNORM:consists_of	biolink:has_part
+RXNORM:constitutes	biolink:part_of
+RXNORM:contained_in	biolink:part_of
+RXNORM:contains	biolink:has_part
+RXNORM:has_dose_form	biolink:subclass_of
+RXNORM:has_doseformgroup	biolink:subclass_of
+RXNORM:has_form	biolink:related_to
+RXNORM:has_ingredient	biolink:has_part
+RXNORM:has_part	biolink:has_part
+RXNORM:has_quantified_form	biolink:close_match
+RXNORM:has_tradename	biolink:synonym
+RXNORM:ingredient_of	biolink:part_of
+RXNORM:ingredients_of	biolink:part_of
+RXNORM:inverse_isa	biolink:superclass_of
+RXNORM:isa	biolink:subclass_of
+RXNORM:part_of	biolink:part_of
+RXNORM:precise_ingredient_of	biolink:part_of
+RXNORM:reformulated_to	biolink:related_to
+SEMMEDDB:ADMINISTERED_TO	biolink:related_to
+SEMMEDDB:AFFECTS	biolink:affects
+SEMMEDDB:ASSOCIATED_WITH	biolink:related_to
+SEMMEDDB:CAUSES	biolink:causes
+SEMMEDDB:COEXISTS_WITH	biolink:coexists_with
+SEMMEDDB:COMPLICATES	biolink:exacerbates_condition
+SEMMEDDB:CONVERTS_TO	biolink:derives_into
+SEMMEDDB:DIAGNOSES	biolink:diagnoses
+SEMMEDDB:DISRUPTS	biolink:disrupts
+SEMMEDDB:INTERACTS_WITH	biolink:interacts_with
+SEMMEDDB:ISA	biolink:subclass_of
+SEMMEDDB:LOCATION_OF	biolink:location_of
+SEMMEDDB:MANIFESTATION_OF	biolink:manifestation_of
+SEMMEDDB:MEASURES	biolink:quantifier_qualifier
+SEMMEDDB:OCCURS_IN	biolink:occurs_in
+SEMMEDDB:PART_OF	biolink:part_of
+SEMMEDDB:PRECEDES	biolink:precedes
+SEMMEDDB:PREDISPOSES	biolink:predisposes_to_condition
+SEMMEDDB:PREVENTS	biolink:preventative_for_condition
+SEMMEDDB:PROCESS_OF	biolink:occurs_in
+SEMMEDDB:PRODUCES	biolink:produces
+SEMMEDDB:TREATS	biolink:treats_or_applied_or_studied_to_treat
+SEMMEDDB:USES	biolink:has_input
+SEMMEDDB:compared_with	biolink:related_to
+SEMMEDDB:higher_than	biolink:related_to
+SEMMEDDB:lower_than	biolink:related_to
+SEMMEDDB:same_as	biolink:close_match
+SEPIO:0000004	biolink:study
+SEPIO:0000168	biolink:has_confidence_score
+SIO:000006	biolink:biological_process
+SIO:000008	biolink:has_attribute
+SIO:000153	biolink:patent
+SIO:000154	biolink:article
+SIO:000203	biolink:directly_physically_interacts_with
+SIO:000302	biolink:web_page
+SIO:000367	biolink:study_variable
+SIO:000485	biolink:human
+SIO:000614	biolink:attribute
+SIO:000628	biolink:mentions
+SIO:000984	biolink:genome
+SIO:000993	biolink:chemical_entity_to_disease_or_phenotypic_feature_association
+SIO:000994	biolink:study
+SIO:001000	biolink:clinical_trial
+SIO:001005	biolink:drug_exposure
+SIO:001050	biolink:material_sample
+SIO:001061	biolink:population_of_individual_organisms
+SIO:001066	biolink:study
+SIO:001079	biolink:genotype
+SIO:001225	biolink:regulatory_region
+SIO:001235	biolink:noncoding__r_n_a_product
+SIO:001250	biolink:chemical_entity_to_pathway_association
+SIO:001262	biolink:anatomical_entity
+SIO:001331	biolink:diagnoses
+SIO:001379	biolink:protein_domain
+SIO:001390	biolink:coding_sequence
+SIO:001397	biolink:micro_r_n_a
+SIO:001398	biolink:treatment
+SIO:001399	biolink:chemical_exposure
+SIO:001400	biolink:cellular_component
+SIO:010000	biolink:individual_organism
+SIO:010001	biolink:cell
+SIO:010004	biolink:chemical_entity
+SIO:010035	biolink:gene
+SIO:010043	biolink:protein
+SIO:010046	biolink:biological_entity
+SIO:010056	biolink:phenotypic_feature
+SIO:010080	biolink:transcribed_to
+SIO:010081	biolink:transcribed_from
+SIO:010082	biolink:translates_to
+SIO:010083	biolink:translation_of
+SIO:010277	biolink:sequence_variant
+SIO:010285	biolink:in_complex_with
+SIO:010299	biolink:disease
+SIO:010302	biolink:homologous_to
+SIO:010445	biolink:exon
+SIO:010450	biolink:transcript
+SIO:010526	biolink:pathway
+SNOMED:2949005	biolink:diagnostic_aid
+SNOMED:active_ingredient_of	biolink:part_of
+SNOMED:basis_of_strength_substance_of	biolink:part_of
+SNOMED:causative_agent_of	biolink:causes
+SNOMED:cause_of	biolink:causes
+SNOMED:component_of	biolink:part_of
+SNOMED:direct_substance_of	biolink:part_of
+SNOMED:during	biolink:part_of
+SNOMED:entire_anatomy_structure_of	biolink:subclass_of
+SNOMED:focus_of	biolink:part_of
+SNOMED:has_access	biolink:has_attribute
+SNOMED:has_associated_morphology	biolink:related_to
+SNOMED:has_associated_procedure	biolink:related_to
+SNOMED:has_basic_dose_form	biolink:superclass_of
+SNOMED:has_clinical_course	biolink:has_attribute
+SNOMED:has_component	biolink:has_part
+SNOMED:has_concentration_strength_denominator_unit	biolink:has_unit
+SNOMED:has_concentration_strength_numerator_unit	biolink:has_unit
+SNOMED:has_concentration_strength_numerator_value	biolink:has_quantitative_value
+SNOMED:has_count_of_base_of_active_ingredient	biolink:has_attribute
+SNOMED:has_definitional_manifestation	biolink:manifestation_of
+SNOMED:has_dependent	biolink:part_of
+SNOMED:has_direct_device	biolink:participates_in
+SNOMED:has_direct_morphology	biolink:related_to
+SNOMED:has_direct_procedure_site	biolink:occurs_in
+SNOMED:has_direct_site	biolink:occurs_in
+SNOMED:has_disposition	biolink:related_to
+SNOMED:has_dose_form	biolink:subclass_of
+SNOMED:has_dose_form_administration_method	biolink:has_attribute
+SNOMED:has_dose_form_intended_site	biolink:has_route
+SNOMED:has_dose_form_release_characteristic	biolink:has_attribute
+SNOMED:has_dose_form_transformation	biolink:has_attribute
+SNOMED:has_finding_context	biolink:has_attribute
+SNOMED:has_finding_informer	biolink:has_attribute
+SNOMED:has_finding_method	biolink:has_input
+SNOMED:has_finding_site	biolink:located_in
+SNOMED:has_indirect_device	biolink:has_participant
+SNOMED:has_indirect_morphology	biolink:related_to
+SNOMED:has_indirect_procedure_site	biolink:located_in
+SNOMED:has_inherent_attribute	biolink:has_attribute
+SNOMED:has_inherent_location	biolink:located_in
+SNOMED:has_intent	biolink:has_attribute
+SNOMED:has_interpretation	biolink:has_attribute
+SNOMED:has_laterality	biolink:has_attribute
+SNOMED:has_measurement_method	biolink:has_attribute
+SNOMED:has_method	biolink:has_attribute
+SNOMED:has_modification	biolink:related_to
+SNOMED:has_occurrence	biolink:occurs_in
+SNOMED:has_pathological_process	biolink:affects
+SNOMED:has_precondition	biolink:has_input
+SNOMED:has_presentation_strength_denominator_unit	biolink:has_unit
+SNOMED:has_presentation_strength_denominator_value	biolink:has_quantitative_value
+SNOMED:has_presentation_strength_numerator_unit	biolink:has_unit
+SNOMED:has_presentation_strength_numerator_value	biolink:has_quantitative_value
+SNOMED:has_priority	biolink:has_attribute
+SNOMED:has_procedure_context	biolink:has_attribute
+SNOMED:has_procedure_device	biolink:has_participant
+SNOMED:has_procedure_morphology	biolink:related_to
+SNOMED:has_procedure_site	biolink:occurs_in
+SNOMED:has_process_duration	biolink:has_attribute
+SNOMED:has_process_output	biolink:produces
+SNOMED:has_property	biolink:has_attribute
+SNOMED:has_realization	biolink:causes
+SNOMED:has_recipient_category	biolink:has_participant
+SNOMED:has_revision_status	biolink:has_attribute
+SNOMED:has_route_of_administration	biolink:has_route
+SNOMED:has_scale_type	biolink:has_attribute
+SNOMED:has_severity	biolink:has_attribute
+SNOMED:has_specimen	biolink:has_attribute
+SNOMED:has_specimen_source_identity	biolink:has_input
+SNOMED:has_specimen_source_morphology	biolink:related_to
+SNOMED:has_specimen_source_topography	biolink:derives_from
+SNOMED:has_specimen_substance	biolink:has_input
+SNOMED:has_state_of_matter	biolink:has_attribute
+SNOMED:has_subject_relationship_context	biolink:has_attribute
+SNOMED:has_surgical_approach	biolink:has_attribute
+SNOMED:has_technique	biolink:has_attribute
+SNOMED:has_temporal_context	biolink:has_attribute
+SNOMED:has_time_aspect	biolink:has_attribute
+SNOMED:has_unit_of_presentation	biolink:has_unit
+SNOMED:has_units	biolink:has_attribute
+SNOMED:inherent_location_of	biolink:location_of
+SNOMED:inheres_in	biolink:related_to
+SNOMED:is_interpreted_by	biolink:related_to
+SNOMED:occurs_before	biolink:precedes
+SNOMED:occurs_in	biolink:occurs_in
+SNOMED:part_anatomy_structure_of	biolink:part_of
+SNOMED:plays_role	biolink:treats
+SNOMED:precise_active_ingredient_of	biolink:part_of
+SNOMED:relative_to_part_of	biolink:related_to
+SNOMED:specimen_procedure_of	biolink:produces
+SNOMED:temporally_related_to	biolink:temporally_related_to
+SNOMED:uses_access_device	biolink:has_input
+SNOMED:uses_device	biolink:has_input
+SNOMED:uses_energy	biolink:has_input
+SNOMED:uses_substance	biolink:has_input
+SNOMEDCT:32485007	biolink:hospitalization
+SNOMEDCT:418038007	biolink:associated_with_sensitivity_to
+SNOMEDCT:47429007	biolink:associated_with
+SNOMEDCT:49616005	biolink:chemical_mixture
+SNOMEDCT:8116006	biolink:phenotypic_feature
+SO:0000104	biolink:polypeptide
+SO:0000110	biolink:nucleic_acid_entity
+SO:0000147	biolink:exon
+SO:0000235	biolink:transcription_factor_binding_site
+SO:0000276	biolink:micro_r_n_a
+SO:0000316	biolink:coding_sequence
+SO:0000646	biolink:si_r_n_a
+SO:0000655	biolink:noncoding__r_n_a_product
+SO:0000673	biolink:transcript
+SO:0000704	biolink:gene
+SO:0001024	biolink:haplotype
+SO:0001026	biolink:genome
+SO:0001060	biolink:sequence_variant
+SO:0001483	biolink:snv
+SO:0001583	biolink:is_missense_variant_of
+SO:0001589	biolink:is_frameshift_variant_of
+SO:0001629	biolink:is_splice_site_variant_of
+SO:0001819	biolink:is_synonymous_variant_of
+SO:0002054	biolink:is_nonsense_variant_of
+SO:0002231	biolink:accessible_dna_region
+SO:0005836	biolink:regulatory_region
+SO:has_origin	biolink:coexists_with
+SO:similar_to	biolink:similar_to
+STATO:0000030	biolink:chi_squared_statistic
+STATO:0000085	biolink:effect_size
+STATO:0000104	biolink:z_score
+STATO:0000258	biolink:study_variable
+STY:T002	biolink:plant
+STY:T004	biolink:fungus
+STY:T005	biolink:virus
+STY:T007	biolink:bacterium
+STY:T008	biolink:organismal_entity
+STY:T010	biolink:vertebrate
+STY:T011	biolink:invertebrate
+STY:T015	biolink:mammal
+STY:T016	biolink:human
+STY:T017	biolink:anatomical_entity
+STY:T018	biolink:gross_anatomical_structure
+STY:T019	biolink:disease
+STY:T020	biolink:disease
+STY:T023	biolink:gross_anatomical_structure
+STY:T024	biolink:gross_anatomical_structure
+STY:T025	biolink:cell
+STY:T026	biolink:cellular_component
+STY:T028	biolink:genomic_entity
+STY:T029	biolink:anatomical_entity
+STY:T030	biolink:anatomical_entity
+STY:T031	biolink:anatomical_entity
+STY:T032	biolink:organism_attribute
+STY:T034	biolink:phenomenon
+STY:T037	biolink:pathological_process
+STY:T038	biolink:phenomenon
+STY:T039	biolink:physiological_process
+STY:T040	biolink:physiological_process
+STY:T041	biolink:behavior
+STY:T042	biolink:physiological_process
+STY:T043	biolink:physiological_process
+STY:T044	biolink:molecular_activity
+STY:T046	biolink:pathological_process
+STY:T047	biolink:disease
+STY:T048	biolink:disease
+STY:T049	biolink:disease
+STY:T050	biolink:biological_entity
+STY:T051	biolink:event
+STY:T052	biolink:activity
+STY:T053	biolink:behavior
+STY:T054	biolink:behavior
+STY:T055	biolink:behavior
+STY:T056	biolink:activity
+STY:T057	biolink:activity
+STY:T058	biolink:activity
+STY:T059	biolink:procedure
+STY:T060	biolink:procedure
+STY:T061	biolink:procedure
+STY:T062	biolink:activity
+STY:T063	biolink:procedure
+STY:T064	biolink:activity
+STY:T065	biolink:activity
+STY:T066	biolink:activity
+STY:T067	biolink:phenomenon
+STY:T068	biolink:phenomenon
+STY:T069	biolink:phenomenon
+STY:T070	biolink:phenomenon
+STY:T071	biolink:named_thing
+STY:T072	biolink:physical_entity
+STY:T073	biolink:physical_entity
+STY:T074	biolink:device
+STY:T075	biolink:device
+STY:T077	biolink:information_content_entity
+STY:T078	biolink:information_content_entity
+STY:T079	biolink:information_content_entity
+STY:T080	biolink:information_content_entity
+STY:T081	biolink:information_content_entity
+STY:T082	biolink:information_content_entity
+STY:T083	biolink:geographic_location
+STY:T085	biolink:molecular_entity
+STY:T086	biolink:nucleic_acid_entity
+STY:T087	biolink:polypeptide
+STY:T088	biolink:molecular_entity
+STY:T089	biolink:information_content_entity
+STY:T092	biolink:agent
+STY:T093	biolink:agent
+STY:T094	biolink:agent
+STY:T095	biolink:agent
+STY:T096	biolink:agent
+STY:T097	biolink:cohort
+STY:T098	biolink:population_of_individual_organisms
+STY:T099	biolink:cohort
+STY:T100	biolink:cohort
+STY:T101	biolink:cohort
+STY:T102	biolink:information_content_entity
+STY:T103	biolink:chemical_entity
+STY:T109	biolink:small_molecule
+STY:T110	biolink:small_molecule
+STY:T111	biolink:small_molecule
+STY:T114	biolink:nucleic_acid_entity
+STY:T115	biolink:small_molecule
+STY:T116	biolink:polypeptide
+STY:T118	biolink:small_molecule
+STY:T119	biolink:small_molecule
+STY:T121	biolink:drug
+STY:T123	biolink:chemical_entity
+STY:T124	biolink:small_molecule
+STY:T125	biolink:small_molecule
+STY:T126	biolink:protein
+STY:T127	biolink:small_molecule
+STY:T129	biolink:biological_entity
+STY:T130	biolink:diagnostic_aid
+STY:T131	biolink:chemical_entity
+STY:T167	biolink:chemical_entity
+STY:T169	biolink:information_content_entity
+STY:T170	biolink:publication
+STY:T171	biolink:information_content_entity
+STY:T184	biolink:phenotypic_feature
+STY:T185	biolink:information_content_entity
+STY:T190	biolink:phenotypic_feature
+STY:T191	biolink:disease
+STY:T192	biolink:protein
+STY:T195	biolink:drug
+STY:T196	biolink:small_molecule
+STY:T197	biolink:small_molecule
+STY:T200	biolink:drug
+STY:T201	biolink:clinical_attribute
+STY:T203	biolink:device
+TO:0000387	biolink:phenotypic_feature
+UBERGRAPH:is_decrease_of	biolink:affects
+UBERGRAPH:is_increase_of	biolink:affects
+UBERON:0000105	biolink:life_stage
+UBERON:0001062	biolink:anatomical_entity
+UBERON:0010000	biolink:gross_anatomical_structure
+UBERON:anastomoses_with	biolink:coexists_with
+UBERON:anteriorly_connected_to	biolink:coexists_with
+UBERON:channel_for	biolink:coexists_with
+UBERON:channels_from	biolink:coexists_with
+UBERON:channels_into	biolink:coexists_with
+UBERON:conduit_for	biolink:coexists_with
+UBERON:distally_connected_to	biolink:coexists_with
+UBERON:existence_starts_and_ends_during	biolink:coexists_with
+UBERON:extends_fibers_into	biolink:coexists_with
+UBERON:filtered_through	biolink:coexists_with
+UBERON:in_central_side_of	biolink:coexists_with
+UBERON:in_innermost_side_of	biolink:coexists_with
+UBERON:in_outermost_side_of	biolink:coexists_with
+UBERON:indirectly_supplies	biolink:coexists_with
+UBERON:posteriorly_connected_to	biolink:coexists_with
+UBERON:protects	biolink:coexists_with
+UBERON:proximally_connected_to	biolink:coexists_with
+UBERON:sexually_homologous_to	biolink:coexists_with
+UBERON:site_of	biolink:occurs_in
+UBERON:subdivision_of	biolink:part_of
+UBERON:synapsed_by	biolink:related_to
+UBERON_CORE:anastomoses_with	biolink:coexists_with
+UBERON_CORE:anteriorly_connected_to	biolink:coexists_with
+UBERON_CORE:channel_for	biolink:coexists_with
+UBERON_CORE:channels_from	biolink:coexists_with
+UBERON_CORE:channels_into	biolink:coexists_with
+UBERON_CORE:conduit_for	biolink:coexists_with
+UBERON_CORE:distally_connected_to	biolink:coexists_with
+UBERON_CORE:extends_fibers_into	biolink:coexists_with
+UBERON_CORE:filtered_through	biolink:coexists_with
+UBERON_CORE:in_central_side_of	biolink:located_in
+UBERON_CORE:in_innermost_side_of	biolink:located_in
+UBERON_CORE:in_outermost_side_of	biolink:located_in
+UBERON_CORE:indirectly_supplies	biolink:coexists_with
+UBERON_CORE:layer_part_of	biolink:part_of
+UBERON_CORE:posteriorly_connected_to	biolink:coexists_with
+UBERON_CORE:protects	biolink:related_to
+UBERON_CORE:proximally_connected_to	biolink:coexists_with
+UBERON_CORE:sexually_homologous_to	biolink:homologous_to
+UBERON_CORE:site_of	biolink:occurs_in
+UBERON_CORE:subdivision_of	biolink:part_of
+UBERON_CORE:synapsed_by	biolink:coexists_with
+UBERON_CORE:transitively_anteriorly_connected_to	biolink:coexists_with
+UBERON_CORE:transitively_connected_to	biolink:coexists_with
+UBERON_CORE:transitively_distally_connected_to	biolink:coexists_with
+UBERON_CORE:transitively_proximally_connected_to	biolink:coexists_with
+UBERON_CORE:trunk_part_of	biolink:part_of
+UBERON_NONAMESPACE:connected_to	biolink:related_to
+UBERON_NONAMESPACE:distally_connected_to	biolink:coexists_with
+UBERON_NONAMESPACE:innervated_by	biolink:related_to
+UBERON_NONAMESPACE:subdivision_of	biolink:coexists_with
+UMLS:C1514562	biolink:protein_domain
+UMLS:C4021819	biolink:phenotypic_feature
+UMLS:RB	biolink:superclass_of
+UMLS:RO	biolink:related_to
+UMLS:RQ	biolink:related_to
+UMLS:SY	biolink:close_match
+UMLS:class_code_classified_by	biolink:related_to
+UMLS:component_of	biolink:part_of
+UMLS:exhibited_by	biolink:related_to
+UMLS:has_component	biolink:has_part
+UMLS:has_context_binding	biolink:related_to
+UMLS:has_form	biolink:related_to
+UMLS:has_mapping_qualifier	biolink:related_to
+UMLS:has_owning_affiliate	biolink:part_of
+UMLS:has_physiologic_effect	biolink:causes
+UMLS:has_structural_class	biolink:has_attribute
+UMLS:has_supported_concept_property	biolink:has_attribute
+UMLS:has_supported_concept_relationship	biolink:has_attribute
+UMLS:larger_than	biolink:related_to
+UMLS:mapped_to	biolink:related_to
+UMLS:may_be_qualified_by	biolink:has_attribute
+UMLS:measures	biolink:quantifier_qualifier
+UMLS:owning_section_of	biolink:related_to
+UMLS:owning_subsection_of	biolink:part_of
+UMLS:related_to	biolink:related_to
+UMLSSG:ACTI	biolink:activity_and_behavior
+UMLSSG:ANAT	biolink:anatomical_entity
+UMLSSG:CONC	biolink:information_content_entity
+UMLSSG:DEVI	biolink:device
+UMLSSG:DISO	biolink:disease
+UMLSSG:GEOG	biolink:geographic_location
+UMLSSG:LIVB	biolink:organismal_entity
+UMLSSG:OBJC	biolink:named_thing
+UMLSSG:ORGA	biolink:agent
+UMLSSG:PHEN	biolink:phenomenon
+UMLSSG:PROC	biolink:procedure
+UO-PROPERTY:is_unit_of	biolink:has_unit
+UPHENO:0000001	biolink:affects
+UPHENO:0001001	biolink:phenotypic_feature
+VANDF:ingredient_of	biolink:part_of
+VANDF:inverse_isa	biolink:superclass_of
+VANDF:isa	biolink:subclass_of
+VMC:Allele	biolink:sequence_variant
+VMC:Haplotype	biolink:haplotype
+WBPhenotype:0000886	biolink:phenotypic_feature
+WBVocab:Gene-GO-Association	biolink:gene_to_go_term_association
+WBVocab:Gene-Phenotype-Association	biolink:gene_to_phenotypic_feature_association
+WBbt:0000100	biolink:anatomical_entity
+WIKIDATA:P2888	biolink:exact_match
+WIKIDATA:P3433	biolink:is_sequence_variant_of
+WIKIDATA:P681	biolink:cellular_component
+WIKIDATA:P682	biolink:biological_process
+WIKIDATA:Q104053	biolink:phenotypic_feature
+WIKIDATA:Q11053	biolink:r_n_a_product
+WIKIDATA:Q12136	biolink:disease
+WIKIDATA:Q12140	biolink:drug
+WIKIDATA:Q1303415	biolink:cohort
+WIKIDATA:Q15304597	biolink:sequence_variant
+WIKIDATA:Q16521	biolink:organism_taxon
+WIKIDATA:Q169872	biolink:phenotypic_feature
+WIKIDATA:Q181394	biolink:has_nutrient
+WIKIDATA:Q1980247	biolink:chapter
+WIKIDATA:Q203221	biolink:si_r_n_a
+WIKIDATA:Q22325163	biolink:macromolecular_complex
+WIKIDATA:Q25203551	biolink:phenotypic_feature
+WIKIDATA:Q28845870	biolink:biological_entity
+WIKIDATA:Q2996394	biolink:biological_process
+WIKIDATA:Q30892994	biolink:physiological_process
+WIKIDATA:Q310899	biolink:micro_r_n_a
+WIKIDATA:Q3140971	biolink:hospitalization
+WIKIDATA:Q3238407	biolink:regulatory_region
+WIKIDATA:Q333291	biolink:summary
+WIKIDATA:Q35120	biolink:named_thing
+WIKIDATA:Q373027	biolink:exon
+WIKIDATA:Q39893449	biolink:exact_match
+WIKIDATA:Q39893967	biolink:narrow_match
+WIKIDATA:Q39894595	biolink:broad_match
+WIKIDATA:Q424689	biolink:gene_product_mixin
+WIKIDATA:Q43460564	biolink:chemical_entity
+WIKIDATA:Q4915012	biolink:pathway
+WIKIDATA:Q4936952	biolink:anatomical_entity
+WIKIDATA:Q5058355	biolink:cellular_component
+WIKIDATA:Q66088480	biolink:superclass_of
+WIKIDATA:Q7020	biolink:genome
+WIKIDATA:Q7187	biolink:gene
+WIKIDATA:Q7229825	biolink:study_population
+WIKIDATA:Q7239	biolink:organismal_entity
+WIKIDATA:Q7243183	biolink:transcript
+WIKIDATA:Q7868	biolink:cell
+WIKIDATA:Q795052	biolink:individual_organism
+WIKIDATA:Q79529	biolink:chemical_entity
+WIKIDATA:Q8054	biolink:protein
+WIKIDATA_PROPERTY:P1056	biolink:produces
+WIKIDATA_PROPERTY:P1160	biolink:iso_abbreviation
+WIKIDATA_PROPERTY:P123	biolink:publisher
+WIKIDATA_PROPERTY:P128	biolink:regulates
+WIKIDATA_PROPERTY:P129	biolink:physically_interacts_with
+WIKIDATA_PROPERTY:P1433	biolink:published_in
+WIKIDATA_PROPERTY:P1476	biolink:name
+WIKIDATA_PROPERTY:P1542	biolink:causes
+WIKIDATA_PROPERTY:P1557	biolink:manifestation_of
+WIKIDATA_PROPERTY:P156	biolink:precedes
+WIKIDATA_PROPERTY:P2175	biolink:treats
+WIKIDATA_PROPERTY:P2176	biolink:treated_by
+WIKIDATA_PROPERTY:P225	biolink:in_taxon_label
+WIKIDATA_PROPERTY:P2283	biolink:has_participant
+WIKIDATA_PROPERTY:P2293	biolink:genetically_associated_with
+WIKIDATA_PROPERTY:P2701	biolink:format
+WIKIDATA_PROPERTY:P274	biolink:has_chemical_formula
+WIKIDATA_PROPERTY:P275	biolink:license
+WIKIDATA_PROPERTY:P276	biolink:location_of
+WIKIDATA_PROPERTY:P279	biolink:subclass_of
+WIKIDATA_PROPERTY:P2888	biolink:same_as
+WIKIDATA_PROPERTY:P304	biolink:pages
+WIKIDATA_PROPERTY:P361	biolink:part_of
+WIKIDATA_PROPERTY:P433	biolink:issue
+WIKIDATA_PROPERTY:P478	biolink:volume
+WIKIDATA_PROPERTY:P50	biolink:author
+WIKIDATA_PROPERTY:P527	biolink:has_part
+WIKIDATA_PROPERTY:P577	biolink:creation_date
+WIKIDATA_PROPERTY:P684	biolink:orthologous_to
+WIKIDATA_PROPERTY:P688	biolink:has_gene_product
+WIKIDATA_PROPERTY:P703	biolink:in_taxon
+WIKIDATA_PROPERTY:P828	biolink:caused_by
+WIKIDATA_PROPERTY:P854	biolink:iri
+WIKIDATA_PROPERTY:P98	biolink:editor
+XAO:0000000	biolink:anatomical_entity
+XCO:0000000	biolink:exposure_event
+XPO:00000000	biolink:phenotypic_feature
+ZFA:0100000	biolink:anatomical_entity
+ZP:00000000	biolink:phenotypic_feature
+biolink:AccessibleDnaRegion	biolink:accessible_dna_region
+biolink:Activity	biolink:activity
+biolink:ActivityAndBehavior	biolink:activity_and_behavior
+biolink:AdministrativeEntity	biolink:administrative_entity
+biolink:Agent	biolink:agent
+biolink:AgentTypeEnum	biolink:agent_type_enum
+biolink:AnatomicalEntity	biolink:anatomical_entity
+biolink:AnatomicalEntityHasPartAnatomicalEntityAssociation	biolink:anatomical_entity_has_part_anatomical_entity_association
+biolink:AnatomicalEntityPartOfAnatomicalEntityAssociation	biolink:anatomical_entity_part_of_anatomical_entity_association
+biolink:AnatomicalEntityToAnatomicalEntityAssociation	biolink:anatomical_entity_to_anatomical_entity_association
+biolink:AnatomicalEntityToAnatomicalEntityOntogenicAssociation	biolink:anatomical_entity_to_anatomical_entity_ontogenic_association
+biolink:Annotation	biolink:annotation
+biolink:ApprovalStatusEnum	biolink:approval_status_enum
+biolink:Article	biolink:article
+biolink:Association	biolink:association
+biolink:AssociationBasisEnum	biolink:association_basis_enum
+biolink:Attribute	biolink:attribute
+biolink:Bacterium	biolink:bacterium
+biolink:Behavior	biolink:behavior
+biolink:BehaviorToBehavioralFeatureAssociation	biolink:behavior_to_behavioral_feature_association
+biolink:BehavioralExposure	biolink:behavioral_exposure
+biolink:BehavioralFeature	biolink:behavioral_feature
+biolink:BehavioralOutcome	biolink:behavioral_outcome
+biolink:BinaryRelationEnum	biolink:binary_relation_enum
+biolink:BiologicalEntity	biolink:biological_entity
+biolink:BiologicalProcess	biolink:biological_process
+biolink:BiologicalProcessOrActivity	biolink:biological_process_or_activity
+biolink:BiologicalProcessOrActivityToAnatomicalEntityAssociation	biolink:biological_process_or_activity_to_anatomical_entity_association
+biolink:BiologicalProcessOrActivityToBiologicalProcessOrActivityAssociation	biolink:biological_process_or_activity_to_biological_process_or_activity_association
+biolink:BiologicalProcessOrActivityToGeneOrGeneProductOrGeneFamilyAssociation	biolink:biological_process_or_activity_to_gene_or_gene_product_or_gene_family_association
+biolink:BiologicalSequence	biolink:biological_sequence
+biolink:BiologicalSex	biolink:biological_sex
+biolink:BioticExposure	biolink:biotic_exposure
+biolink:Book	biolink:book
+biolink:BookChapter	biolink:book_chapter
+biolink:Case	biolink:case
+biolink:CaseToDiseaseAssociation	biolink:case_to_disease_association
+biolink:CaseToEntityAssociationMixin	biolink:case_to_entity_association_mixin
+biolink:CaseToGeneAssociation	biolink:case_to_gene_association
+biolink:CaseToPhenotypicFeatureAssociation	biolink:case_to_phenotypic_feature_association
+biolink:CaseToVariantAssociation	biolink:case_to_variant_association
+biolink:CausalGeneToDiseaseAssociation	biolink:causal_gene_to_disease_association
+biolink:CausalMechanismQualifierEnum	biolink:causal_mechanism_qualifier_enum
+biolink:Cell	biolink:cell
+biolink:CellLine	biolink:cell_line
+biolink:CellLineAsAModelOfDiseaseAssociation	biolink:cell_line_as_a_model_of_disease_association
+biolink:CellLineToDiseaseOrPhenotypicFeatureAssociation	biolink:cell_line_to_disease_or_phenotypic_feature_association
+biolink:CellLineToEntityAssociationMixin	biolink:cell_line_to_entity_association_mixin
+biolink:CellularComponent	biolink:cellular_component
+biolink:CellularOrganism	biolink:cellular_organism
+biolink:ChemicalAffectsBiologicalEntityAssociation	biolink:chemical_affects_biological_entity_association
+biolink:ChemicalAffectsGeneAssociation	biolink:chemical_affects_gene_association
+biolink:ChemicalEntity	biolink:chemical_entity
+biolink:ChemicalEntityAssessesNamedThingAssociation	biolink:chemical_entity_assesses_named_thing_association
+biolink:ChemicalEntityDerivativeEnum	biolink:chemical_entity_derivative_enum
+biolink:ChemicalEntityOrGeneOrGeneProduct	biolink:chemical_entity_or_gene_or_gene_product
+biolink:ChemicalEntityOrGeneOrGeneProductRegulatesGeneAssociation	biolink:chemical_entity_or_gene_or_gene_product_regulates_gene_association
+biolink:ChemicalEntityOrProteinOrPolypeptide	biolink:chemical_entity_or_protein_or_polypeptide
+biolink:ChemicalEntityToBiologicalProcessAssociation	biolink:chemical_entity_to_biological_process_association
+biolink:ChemicalEntityToChemicalDerivationAssociation	biolink:chemical_entity_to_chemical_derivation_association
+biolink:ChemicalEntityToChemicalEntityAssociation	biolink:chemical_entity_to_chemical_entity_association
+biolink:ChemicalEntityToDiseaseOrPhenotypicFeatureAssociation	biolink:chemical_entity_to_disease_or_phenotypic_feature_association
+biolink:ChemicalEntityToEntityAssociationMixin	biolink:chemical_entity_to_entity_association_mixin
+biolink:ChemicalEntityToPathwayAssociation	biolink:chemical_entity_to_pathway_association
+biolink:ChemicalExposure	biolink:chemical_exposure
+biolink:ChemicalFormulaValue	biolink:chemical_formula_value
+biolink:ChemicalGeneInteractionAssociation	biolink:chemical_gene_interaction_association
+biolink:ChemicalGeneSensitivityAssociation	biolink:chemical_gene_sensitivity_association
+biolink:ChemicalMixture	biolink:chemical_mixture
+biolink:ChemicalOrDrugOrTreatment	biolink:chemical_or_drug_or_treatment
+biolink:ChemicalOrDrugOrTreatmentAdverseEventAssociation	biolink:chemical_or_drug_or_treatment_adverse_event_association
+biolink:ChemicalOrDrugOrTreatmentSideEffectAssociation	biolink:chemical_or_drug_or_treatment_side_effect_association
+biolink:ChemicalOrDrugOrTreatmentToDiseaseOrPhenotypicFeatureAssociation	biolink:chemical_or_drug_or_treatment_to_disease_or_phenotypic_feature_association
+biolink:ChemicalOrGeneOrGeneProductFormOrVariantEnum	biolink:chemical_or_gene_or_gene_product_form_or_variant_enum
+biolink:ChemicalRole	biolink:chemical_role
+biolink:ChemicalToEntityAssociationMixin	biolink:chemical_to_entity_association_mixin
+biolink:ChiSquaredAnalysisResult	biolink:chi_squared_analysis_result
+biolink:ClinicalApprovalStatusEnum	biolink:clinical_approval_status_enum
+biolink:ClinicalAttribute	biolink:clinical_attribute
+biolink:ClinicalCourse	biolink:clinical_course
+biolink:ClinicalEntity	biolink:clinical_entity
+biolink:ClinicalFinding	biolink:clinical_finding
+biolink:ClinicalIntervention	biolink:clinical_intervention
+biolink:ClinicalMeasurement	biolink:clinical_measurement
+biolink:ClinicalModifier	biolink:clinical_modifier
+biolink:ClinicalTrial	biolink:clinical_trial
+biolink:ClinicalTrialAgeStageEnum	biolink:clinical_trial_age_stage_enum
+biolink:ClinicalTrialStatusEnum	biolink:clinical_trial_status_enum
+biolink:CodingSequence	biolink:coding_sequence
+biolink:Cohort	biolink:cohort
+biolink:CommonDataElement	biolink:common_data_element
+biolink:ComplexChemicalExposure	biolink:complex_chemical_exposure
+biolink:ComplexMolecularMixture	biolink:complex_molecular_mixture
+biolink:ConceptCountAnalysisResult	biolink:concept_count_analysis_result
+biolink:ConfidenceLevel	biolink:confidence_level
+biolink:ContributorAssociation	biolink:contributor_association
+biolink:CorrelatedGeneToDiseaseAssociation	biolink:correlated_gene_to_disease_association
+biolink:Dataset	biolink:dataset
+biolink:DatasetDistribution	biolink:dataset_distribution
+biolink:DatasetSummary	biolink:dataset_summary
+biolink:DatasetVersion	biolink:dataset_version
+biolink:Device	biolink:device
+biolink:DiagnosticAid	biolink:diagnostic_aid
+biolink:DirectionQualifierEnum	biolink:direction_qualifier_enum
+biolink:Disease	biolink:disease
+biolink:DiseaseAssociatedWithResponseToChemicalEntityAssociation	biolink:disease_associated_with_response_to_chemical_entity_association
+biolink:DiseaseOrPhenotypicFeature	biolink:disease_or_phenotypic_feature
+biolink:DiseaseOrPhenotypicFeatureExposure	biolink:disease_or_phenotypic_feature_exposure
+biolink:DiseaseOrPhenotypicFeatureOutcome	biolink:disease_or_phenotypic_feature_outcome
+biolink:DiseaseOrPhenotypicFeatureToEntityAssociationMixin	biolink:disease_or_phenotypic_feature_to_entity_association_mixin
+biolink:DiseaseOrPhenotypicFeatureToGeneticInheritanceAssociation	biolink:disease_or_phenotypic_feature_to_genetic_inheritance_association
+biolink:DiseaseOrPhenotypicFeatureToLocationAssociation	biolink:disease_or_phenotypic_feature_to_location_association
+biolink:DiseaseToDiseaseAssociation	biolink:disease_to_disease_association
+biolink:DiseaseToEntityAssociationMixin	biolink:disease_to_entity_association_mixin
+biolink:DiseaseToExposureEventAssociation	biolink:disease_to_exposure_event_association
+biolink:DiseaseToPhenotypicFeatureAssociation	biolink:disease_to_phenotypic_feature_association
+biolink:Drug	biolink:drug
+biolink:DrugAvailabilityEnum	biolink:drug_availability_enum
+biolink:DrugDeliveryEnum	biolink:drug_delivery_enum
+biolink:DrugExposure	biolink:drug_exposure
+biolink:DrugLabel	biolink:drug_label
+biolink:DrugToEntityAssociationMixin	biolink:drug_to_entity_association_mixin
+biolink:DrugToGeneAssociation	biolink:drug_to_gene_association
+biolink:DrugToGeneInteractionExposure	biolink:drug_to_gene_interaction_exposure
+biolink:DruggableGeneCategoryEnum	biolink:druggable_gene_category_enum
+biolink:DruggableGeneToDiseaseAssociation	biolink:druggable_gene_to_disease_association
+biolink:Edge	biolink:edge
+biolink:EffectTypeEnum	biolink:effect_type_enum
+biolink:Entity	biolink:entity
+biolink:EntityToDiseaseAssociation	biolink:entity_to_disease_association
+biolink:EntityToDiseaseAssociationMixin	biolink:entity_to_disease_association_mixin
+biolink:EntityToDiseaseOrPhenotypicFeatureAssociationMixin	biolink:entity_to_disease_or_phenotypic_feature_association_mixin
+biolink:EntityToExposureEventAssociationMixin	biolink:entity_to_exposure_event_association_mixin
+biolink:EntityToFeatureOrDiseaseQualifiersMixin	biolink:entity_to_feature_or_disease_qualifiers_mixin
+biolink:EntityToFeatureOrGeneQualifiersMixin	biolink:entity_to_feature_or_gene_qualifiers_mixin
+biolink:EntityToFeatureOrVariantQualifiersMixin	biolink:entity_to_feature_or_variant_qualifiers_mixin
+biolink:EntityToOutcomeAssociationMixin	biolink:entity_to_outcome_association_mixin
+biolink:EntityToPhenotypicFeatureAssociation	biolink:entity_to_phenotypic_feature_association
+biolink:EntityToPhenotypicFeatureAssociationMixin	biolink:entity_to_phenotypic_feature_association_mixin
+biolink:EnvironmentalExposure	biolink:environmental_exposure
+biolink:EnvironmentalFeature	biolink:environmental_feature
+biolink:EnvironmentalFoodContaminant	biolink:environmental_food_contaminant
+biolink:EnvironmentalProcess	biolink:environmental_process
+biolink:EpidemiologicalOutcome	biolink:epidemiological_outcome
+biolink:EpigenomicEntity	biolink:epigenomic_entity
+biolink:Event	biolink:event
+biolink:Evidence	biolink:evidence
+biolink:EvidenceType	biolink:evidence_type
+biolink:Exon	biolink:exon
+biolink:ExonToTranscriptRelationship	biolink:exon_to_transcript_relationship
+biolink:ExposureEvent	biolink:exposure_event
+biolink:ExposureEventToOutcomeAssociation	biolink:exposure_event_to_outcome_association
+biolink:ExposureEventToPhenotypicFeatureAssociation	biolink:exposure_event_to_phenotypic_feature_association
+biolink:FDAIDAAdverseEventEnum	biolink:f_d_a_i_d_a_adverse_event_enum
+biolink:FDA_adverse_event_level	biolink:f_d_a_adverse_event_level
+biolink:FDA_regulatory_approvals	biolink:f_d_a_regulatory_approvals
+biolink:FeatureOrDiseaseQualifiersToEntityMixin	biolink:feature_or_disease_qualifiers_to_entity_mixin
+biolink:Food	biolink:food
+biolink:FoodAdditive	biolink:food_additive
+biolink:FrequencyQualifierMixin	biolink:frequency_qualifier_mixin
+biolink:FrequencyQuantifier	biolink:frequency_quantifier
+biolink:FrequencyValue	biolink:frequency_value
+biolink:FunctionalAssociation	biolink:functional_association
+biolink:Fungus	biolink:fungus
+biolink:Gene	biolink:gene
+biolink:GeneAffectsChemicalAssociation	biolink:gene_affects_chemical_association
+biolink:GeneAsAModelOfDiseaseAssociation	biolink:gene_as_a_model_of_disease_association
+biolink:GeneExpressionMixin	biolink:gene_expression_mixin
+biolink:GeneFamily	biolink:gene_family
+biolink:GeneFamilyToGeneOrGeneProductOrGeneFamilyAssociation	biolink:gene_family_to_gene_or_gene_product_or_gene_family_association
+biolink:GeneGroupingMixin	biolink:gene_grouping_mixin
+biolink:GeneHasVariantThatContributesToDiseaseAssociation	biolink:gene_has_variant_that_contributes_to_disease_association
+biolink:GeneOrGeneProduct	biolink:gene_or_gene_product
+biolink:GeneOrGeneProductOrChemicalEntityAspectEnum	biolink:gene_or_gene_product_or_chemical_entity_aspect_enum
+biolink:GeneOrGeneProductOrChemicalPartQualifierEnum	biolink:gene_or_gene_product_or_chemical_part_qualifier_enum
+biolink:GeneOrGeneProductOrGeneFamily	biolink:gene_or_gene_product_or_gene_family
+biolink:GeneOrGeneProductOrGeneFamilyToAnatomicalEntityAssociation	biolink:gene_or_gene_product_or_gene_family_to_anatomical_entity_association
+biolink:GeneOrGeneProductOrGeneFamilyToBiologicalProcessOrActivityAssociation	biolink:gene_or_gene_product_or_gene_family_to_biological_process_or_activity_association
+biolink:GeneProductIsoformMixin	biolink:gene_product_isoform_mixin
+biolink:GeneProductMixin	biolink:gene_product_mixin
+biolink:GeneRegulatesGeneAssociation	biolink:gene_regulates_gene_association
+biolink:GeneToDiseaseAssociation	biolink:gene_to_disease_association
+biolink:GeneToDiseasePredicateEnum	biolink:gene_to_disease_predicate_enum
+biolink:GeneToEntityAssociationMixin	biolink:gene_to_entity_association_mixin
+biolink:GeneToExpressionSiteAssociation	biolink:gene_to_expression_site_association
+biolink:GeneToGeneAssociation	biolink:gene_to_gene_association
+biolink:GeneToGeneCoexpressionAssociation	biolink:gene_to_gene_coexpression_association
+biolink:GeneToGeneFamilyAssociation	biolink:gene_to_gene_family_association
+biolink:GeneToGeneHomologyAssociation	biolink:gene_to_gene_homology_association
+biolink:GeneToGeneProductRelationship	biolink:gene_to_gene_product_relationship
+biolink:GeneToGoTermAssociation	biolink:gene_to_go_term_association
+biolink:GeneToPathwayAssociation	biolink:gene_to_pathway_association
+biolink:GeneToPhenotypicFeatureAssociation	biolink:gene_to_phenotypic_feature_association
+biolink:GeneToPhenotypicFeaturePredicateEnum	biolink:gene_to_phenotypic_feature_predicate_enum
+biolink:GeneticInheritance	biolink:genetic_inheritance
+biolink:Genome	biolink:genome
+biolink:GenomicBackgroundExposure	biolink:genomic_background_exposure
+biolink:GenomicEntity	biolink:genomic_entity
+biolink:GenomicSequenceLocalization	biolink:genomic_sequence_localization
+biolink:Genotype	biolink:genotype
+biolink:GenotypeAsAModelOfDiseaseAssociation	biolink:genotype_as_a_model_of_disease_association
+biolink:GenotypeToDiseaseAssociation	biolink:genotype_to_disease_association
+biolink:GenotypeToEntityAssociationMixin	biolink:genotype_to_entity_association_mixin
+biolink:GenotypeToGeneAssociation	biolink:genotype_to_gene_association
+biolink:GenotypeToGenotypePartAssociation	biolink:genotype_to_genotype_part_association
+biolink:GenotypeToPhenotypicFeatureAssociation	biolink:genotype_to_phenotypic_feature_association
+biolink:GenotypeToVariantAssociation	biolink:genotype_to_variant_association
+biolink:GenotypicSex	biolink:genotypic_sex
+biolink:GeographicExposure	biolink:geographic_exposure
+biolink:GeographicLocation	biolink:geographic_location
+biolink:GeographicLocationAtTime	biolink:geographic_location_at_time
+biolink:GrossAnatomicalStructure	biolink:gross_anatomical_structure
+biolink:Haplotype	biolink:haplotype
+biolink:Hospitalization	biolink:hospitalization
+biolink:HospitalizationOutcome	biolink:hospitalization_outcome
+biolink:Human	biolink:human
+biolink:IceesStudyResult	biolink:icees_study_result
+biolink:IndividualOrganism	biolink:individual_organism
+biolink:InformationContentEntity	biolink:information_content_entity
+biolink:InformationContentEntityToNamedThingAssociation	biolink:information_content_entity_to_named_thing_association
+biolink:Invertebrate	biolink:invertebrate
+biolink:IriType	biolink:iri_type
+biolink:JournalArticle	biolink:journal_article
+biolink:KnowledgeGraph	biolink:knowledge_graph
+biolink:KnowledgeLevelEnum	biolink:knowledge_level_enum
+biolink:LabelType	biolink:label_type
+biolink:LifeStage	biolink:life_stage
+biolink:LogOddsAnalysisResult	biolink:log_odds_analysis_result
+biolink:LogicalInterpretationEnum	biolink:logical_interpretation_enum
+biolink:MacromolecularComplex	biolink:macromolecular_complex
+biolink:MacromolecularMachineHasSubstrateAssociation	biolink:macromolecular_machine_has_substrate_association
+biolink:MacromolecularMachineMixin	biolink:macromolecular_machine_mixin
+biolink:MacromolecularMachineToBiologicalProcessAssociation	biolink:macromolecular_machine_to_biological_process_association
+biolink:MacromolecularMachineToCellularComponentAssociation	biolink:macromolecular_machine_to_cellular_component_association
+biolink:MacromolecularMachineToEntityAssociationMixin	biolink:macromolecular_machine_to_entity_association_mixin
+biolink:MacromolecularMachineToMolecularActivityAssociation	biolink:macromolecular_machine_to_molecular_activity_association
+biolink:Mammal	biolink:mammal
+biolink:MappingCollection	biolink:mapping_collection
+biolink:MaterialSample	biolink:material_sample
+biolink:MaterialSampleDerivationAssociation	biolink:material_sample_derivation_association
+biolink:MaterialSampleToDiseaseOrPhenotypicFeatureAssociation	biolink:material_sample_to_disease_or_phenotypic_feature_association
+biolink:MaterialSampleToEntityAssociationMixin	biolink:material_sample_to_entity_association_mixin
+biolink:MicroRNA	biolink:micro_r_n_a
+biolink:ModelToDiseaseAssociationMixin	biolink:model_to_disease_association_mixin
+biolink:MolecularActivity	biolink:molecular_activity
+biolink:MolecularActivityToChemicalEntityAssociation	biolink:molecular_activity_to_chemical_entity_association
+biolink:MolecularActivityToMolecularActivityAssociation	biolink:molecular_activity_to_molecular_activity_association
+biolink:MolecularActivityToPathwayAssociation	biolink:molecular_activity_to_pathway_association
+biolink:MolecularEntity	biolink:molecular_entity
+biolink:MolecularMixture	biolink:molecular_mixture
+biolink:MortalityOutcome	biolink:mortality_outcome
+biolink:NamedThing	biolink:named_thing
+biolink:NamedThingAssociatedWithLikelihoodOfNamedThingAssociation	biolink:named_thing_associated_with_likelihood_of_named_thing_association
+biolink:NarrativeText	biolink:narrative_text
+biolink:Node	biolink:node
+biolink:NoncodingRNAProduct	biolink:noncoding__r_n_a_product
+biolink:NucleicAcidEntity	biolink:nucleic_acid_entity
+biolink:NucleicAcidSequenceMotif	biolink:nucleic_acid_sequence_motif
+biolink:NucleosomeModification	biolink:nucleosome_modification
+biolink:ObservedExpectedFrequencyAnalysisResult	biolink:observed_expected_frequency_analysis_result
+biolink:Occurrent	biolink:occurrent
+biolink:Onset	biolink:onset
+biolink:OntologyClass	biolink:ontology_class
+biolink:OrganismAttribute	biolink:organism_attribute
+biolink:OrganismTaxon	biolink:organism_taxon
+biolink:OrganismTaxonToEntityAssociation	biolink:organism_taxon_to_entity_association
+biolink:OrganismTaxonToEnvironmentAssociation	biolink:organism_taxon_to_environment_association
+biolink:OrganismTaxonToOrganismTaxonAssociation	biolink:organism_taxon_to_organism_taxon_association
+biolink:OrganismTaxonToOrganismTaxonInteraction	biolink:organism_taxon_to_organism_taxon_interaction
+biolink:OrganismTaxonToOrganismTaxonSpecialization	biolink:organism_taxon_to_organism_taxon_specialization
+biolink:OrganismToOrganismAssociation	biolink:organism_to_organism_association
+biolink:OrganismalEntity	biolink:organismal_entity
+biolink:OrganismalEntityAsAModelOfDiseaseAssociation	biolink:organismal_entity_as_a_model_of_disease_association
+biolink:Outcome	biolink:outcome
+biolink:PairwiseGeneToGeneInteraction	biolink:pairwise_gene_to_gene_interaction
+biolink:PairwiseMolecularInteraction	biolink:pairwise_molecular_interaction
+biolink:Patent	biolink:patent
+biolink:PathognomonicityQuantifier	biolink:pathognomonicity_quantifier
+biolink:PathologicalAnatomicalExposure	biolink:pathological_anatomical_exposure
+biolink:PathologicalAnatomicalOutcome	biolink:pathological_anatomical_outcome
+biolink:PathologicalAnatomicalStructure	biolink:pathological_anatomical_structure
+biolink:PathologicalEntityMixin	biolink:pathological_entity_mixin
+biolink:PathologicalProcess	biolink:pathological_process
+biolink:PathologicalProcessExposure	biolink:pathological_process_exposure
+biolink:PathologicalProcessOutcome	biolink:pathological_process_outcome
+biolink:Pathway	biolink:pathway
+biolink:PercentageFrequencyValue	biolink:percentage_frequency_value
+biolink:PhaseEnum	biolink:phase_enum
+biolink:Phenomenon	biolink:phenomenon
+biolink:PhenotypicFeature	biolink:phenotypic_feature
+biolink:PhenotypicFeatureToDiseaseAssociation	biolink:phenotypic_feature_to_disease_association
+biolink:PhenotypicFeatureToEntityAssociationMixin	biolink:phenotypic_feature_to_entity_association_mixin
+biolink:PhenotypicFeatureToPhenotypicFeatureAssociation	biolink:phenotypic_feature_to_phenotypic_feature_association
+biolink:PhenotypicQuality	biolink:phenotypic_quality
+biolink:PhenotypicSex	biolink:phenotypic_sex
+biolink:PhysicalEntity	biolink:physical_entity
+biolink:PhysicalEssence	biolink:physical_essence
+biolink:PhysicalEssenceOrOccurrent	biolink:physical_essence_or_occurrent
+biolink:PhysiologicalProcess	biolink:physiological_process
+biolink:PlanetaryEntity	biolink:planetary_entity
+biolink:Plant	biolink:plant
+biolink:Polypeptide	biolink:polypeptide
+biolink:PopulationOfIndividualOrganisms	biolink:population_of_individual_organisms
+biolink:PopulationToPopulationAssociation	biolink:population_to_population_association
+biolink:PosttranslationalModification	biolink:posttranslational_modification
+biolink:PredicateMapping	biolink:predicate_mapping
+biolink:PreprintPublication	biolink:preprint_publication
+biolink:Procedure	biolink:procedure
+biolink:ProcessRegulatesProcessAssociation	biolink:process_regulates_process_association
+biolink:ProcessedMaterial	biolink:processed_material
+biolink:Protein	biolink:protein
+biolink:ProteinDomain	biolink:protein_domain
+biolink:ProteinFamily	biolink:protein_family
+biolink:ProteinIsoform	biolink:protein_isoform
+biolink:ProteinLigandAssayResult	biolink:protein_ligand_assay_result
+biolink:Publication	biolink:publication
+biolink:QuantityValue	biolink:quantity_value
+biolink:Quotient	biolink:quotient
+biolink:RNAProduct	biolink:r_n_a_product
+biolink:RNAProductIsoform	biolink:r_n_a_product_isoform
+biolink:RNA_product	biolink:r_n_a_product
+biolink:RNA_product_isoform	biolink:r_n_a_product_isoform
+biolink:ReactionDirectionEnum	biolink:reaction_direction_enum
+biolink:ReactionSideEnum	biolink:reaction_side_enum
+biolink:ReactionToCatalystAssociation	biolink:reaction_to_catalyst_association
+biolink:ReactionToParticipantAssociation	biolink:reaction_to_participant_association
+biolink:ReagentTargetedGene	biolink:reagent_targeted_gene
+biolink:RegulatoryRegion	biolink:regulatory_region
+biolink:RelationshipQuantifier	biolink:relationship_quantifier
+biolink:RelationshipType	biolink:relationship_type
+biolink:RelativeFrequencyAnalysisResult	biolink:relative_frequency_analysis_result
+biolink:ResearchPhaseEnum	biolink:research_phase_enum
+biolink:ResourceRoleEnum	biolink:resource_role_enum
+biolink:ResponseEnum	biolink:response_enum
+biolink:ResponseTargetEnum	biolink:response_target_enum
+biolink:RetrievalSource	biolink:retrieval_source
+biolink:SensitivityQuantifier	biolink:sensitivity_quantifier
+biolink:SequenceAssociation	biolink:sequence_association
+biolink:SequenceEnum	biolink:sequence_enum
+biolink:SequenceFeatureRelationship	biolink:sequence_feature_relationship
+biolink:SequenceVariant	biolink:sequence_variant
+biolink:SequenceVariantModulatesTreatmentAssociation	biolink:sequence_variant_modulates_treatment_association
+biolink:Serial	biolink:serial
+biolink:SeverityValue	biolink:severity_value
+biolink:SiRNA	biolink:si_r_n_a
+biolink:SmallMolecule	biolink:small_molecule
+biolink:Snv	biolink:snv
+biolink:SocioeconomicAttribute	biolink:socioeconomic_attribute
+biolink:SocioeconomicExposure	biolink:socioeconomic_exposure
+biolink:SocioeconomicOutcome	biolink:socioeconomic_outcome
+biolink:SpecificityQuantifier	biolink:specificity_quantifier
+biolink:StatisticalSignificanceQualifierEnum	biolink:statistical_significance_qualifier_enum
+biolink:StrandEnum	biolink:strand_enum
+biolink:Study	biolink:study
+biolink:StudyPopulation	biolink:study_population
+biolink:StudyResult	biolink:study_result
+biolink:StudyVariable	biolink:study_variable
+biolink:SubjectOfInvestigation	biolink:subject_of_investigation
+biolink:SymbolType	biolink:symbol_type
+biolink:TaxonToTaxonAssociation	biolink:taxon_to_taxon_association
+biolink:TaxonomicRank	biolink:taxonomic_rank
+biolink:TextMiningStudyResult	biolink:text_mining_study_result
+biolink:ThingWithTaxon	biolink:thing_with_taxon
+biolink:TimeType	biolink:time_type
+biolink:Transcript	biolink:transcript
+biolink:TranscriptToGeneRelationship	biolink:transcript_to_gene_relationship
+biolink:TranscriptionFactorBindingSite	biolink:transcription_factor_binding_site
+biolink:Treatment	biolink:treatment
+biolink:Unit	biolink:unit
+biolink:UnitPrefix	biolink:unit_prefix
+biolink:VariantAsAModelOfDiseaseAssociation	biolink:variant_as_a_model_of_disease_association
+biolink:VariantToDiseaseAssociation	biolink:variant_to_disease_association
+biolink:VariantToEntityAssociationMixin	biolink:variant_to_entity_association_mixin
+biolink:VariantToGeneAssociation	biolink:variant_to_gene_association
+biolink:VariantToGeneExpressionAssociation	biolink:variant_to_gene_expression_association
+biolink:VariantToPhenotypicFeatureAssociation	biolink:variant_to_phenotypic_feature_association
+biolink:VariantToPopulationAssociation	biolink:variant_to_population_association
+biolink:Vertebrate	biolink:vertebrate
+biolink:Virus	biolink:virus
+biolink:WebPage	biolink:web_page
+biolink:Zygosity	biolink:zygosity
+biolink:accessible_dna_region
+biolink:active_in
+biolink:actively_involved_in
+biolink:actively_involves
+biolink:activity
+biolink:activity_and_behavior
+biolink:acts_upstream_of
+biolink:acts_upstream_of_negative_effect
+biolink:acts_upstream_of_or_within
+biolink:acts_upstream_of_or_within_negative_effect
+biolink:acts_upstream_of_or_within_positive_effect
+biolink:acts_upstream_of_positive_effect
+biolink:address
+biolink:adjusted_p_value
+biolink:administrative_entity
+biolink:adverse_event_of
+biolink:affected_by
+biolink:affects
+biolink:affects_likelihood_of
+biolink:affects_sensitivity_to
+biolink:affiliation
+biolink:agent
+biolink:agent_type
+biolink:aggregate_statistic
+biolink:aggregator_knowledge_source
+biolink:allelic_requirement
+biolink:ameliorates_condition
+biolink:amount_or_activity_decreased_by
+biolink:amount_or_activity_increased_by
+biolink:anatomical_context_qualifier
+biolink:anatomical_entity
+biolink:anatomical_entity_has_part_anatomical_entity_association
+biolink:anatomical_entity_part_of_anatomical_entity_association
+biolink:anatomical_entity_to_anatomical_entity_association
+biolink:anatomical_entity_to_anatomical_entity_ontogenic_association
+biolink:animal_model_available_from
+biolink:annotation
+biolink:applied_to_treat
+biolink:article
+biolink:aspect_qualifier
+biolink:associated_environmental_context
+biolink:associated_with
+biolink:associated_with_decreased_likelihood_of
+biolink:associated_with_increased_likelihood_of
+biolink:associated_with_likelihood_of
+biolink:associated_with_resistance_to
+biolink:associated_with_response_to
+biolink:associated_with_sensitivity_to
+biolink:association
+biolink:association_basis_qualifier
+biolink:association_slot
+biolink:attribute
+biolink:author
+biolink:authors
+biolink:available_from
+biolink:bacterium
+biolink:base_coordinate
+biolink:behavior
+biolink:behavior_to_behavioral_feature_association
+biolink:behavioral_exposure
+biolink:behavioral_feature
+biolink:behavioral_outcome
+biolink:beneficial_in_models_for
+biolink:binds
+biolink:biological_entity
+biolink:biological_process
+biolink:biological_process_or_activity
+biolink:biological_process_or_activity_to_anatomical_entity_association
+biolink:biological_process_or_activity_to_biological_process_or_activity_association
+biolink:biological_process_or_activity_to_gene_or_gene_product_or_gene_family_association
+biolink:biological_role_mixin
+biolink:biological_sequence
+biolink:biological_sex
+biolink:biomarker_for
+biolink:biotic_exposure
+biolink:bonferonni_adjusted_p_value
+biolink:book
+biolink:book_chapter
+biolink:boolean
+biolink:broad_match
+biolink:broad_matches
+biolink:broad_synonym
+biolink:can_be_carried_out_by
+biolink:capable_of
+biolink:case
+biolink:case_to_disease_association
+biolink:case_to_entity_association_mixin
+biolink:case_to_gene_association
+biolink:case_to_phenotypic_feature_association
+biolink:case_to_variant_association
+biolink:catalyst_qualifier
+biolink:catalyzes
+biolink:category
+biolink:causal_gene_to_disease_association
+biolink:causal_mechanism_qualifier
+biolink:caused_by
+biolink:causes
+biolink:cell
+biolink:cell_line
+biolink:cell_line_as_a_model_of_disease_association
+biolink:cell_line_to_disease_or_phenotypic_feature_association
+biolink:cell_line_to_entity_association_mixin
+biolink:cellular_component
+biolink:cellular_organism
+biolink:chapter
+biolink:chembl_assay_description
+biolink:chembl_availability_type
+biolink:chembl_binding_site_comment
+biolink:chembl_binding_site_name
+biolink:chembl_black_box_warning
+biolink:chembl_chirality
+biolink:chembl_confidence_score
+biolink:chembl_drug_warning
+biolink:chembl_mechanism_of_action_comment
+biolink:chembl_mechanism_of_action_description
+biolink:chembl_mutation
+biolink:chembl_mutation_accession
+biolink:chembl_natural_product
+biolink:chembl_prodrug
+biolink:chembl_selectivity_comment
+biolink:chemical_affects_biological_entity_association
+biolink:chemical_affects_gene_association
+biolink:chemical_entity
+biolink:chemical_entity_assesses_named_thing_association
+biolink:chemical_entity_or_drug_or_treatment
+biolink:chemical_entity_or_gene_or_gene_product
+biolink:chemical_entity_or_gene_or_gene_product_regulates_gene_association
+biolink:chemical_entity_or_protein_or_polypeptide
+biolink:chemical_entity_to_biological_process_association
+biolink:chemical_entity_to_chemical_derivation_association
+biolink:chemical_entity_to_chemical_entity_association
+biolink:chemical_entity_to_disease_or_phenotypic_feature_association
+biolink:chemical_entity_to_entity_association_mixin
+biolink:chemical_entity_to_pathway_association
+biolink:chemical_exposure
+biolink:chemical_formula_value
+biolink:chemical_gene_interaction_association
+biolink:chemical_gene_sensitivity_association
+biolink:chemical_mixture
+biolink:chemical_or_drug_or_treatment
+biolink:chemical_or_drug_or_treatment_adverse_event_association
+biolink:chemical_or_drug_or_treatment_side_effect_association
+biolink:chemical_or_drug_or_treatment_to_disease_or_phenotypic_feature_association
+biolink:chemical_role
+biolink:chemical_role_mixin
+biolink:chemical_to_entity_association_mixin
+biolink:chemically_similar_to
+biolink:chi_squared_analysis_result
+biolink:chi_squared_dof
+biolink:chi_squared_p
+biolink:chi_squared_statistic
+biolink:clinical_approval_status
+biolink:clinical_attribute
+biolink:clinical_course
+biolink:clinical_entity
+biolink:clinical_finding
+biolink:clinical_intervention
+biolink:clinical_measurement
+biolink:clinical_modifier
+biolink:clinical_modifier_qualifier
+biolink:clinical_trial
+biolink:clinical_trial_age_range
+biolink:clinical_trial_age_stage
+biolink:clinical_trial_brief_title
+biolink:clinical_trial_conditions
+biolink:clinical_trial_enrollment
+biolink:clinical_trial_enrollment_type
+biolink:clinical_trial_intervention_boxed_warning
+biolink:clinical_trial_intervention_model
+biolink:clinical_trial_interventions
+biolink:clinical_trial_overall_status
+biolink:clinical_trial_phase
+biolink:clinical_trial_primary_purpose
+biolink:clinical_trial_start_date
+biolink:clinical_trial_tested_intervention
+biolink:clinical_trial_time_perspective
+biolink:close_match
+biolink:coding_sequence
+biolink:coexists_with
+biolink:coexpressed_with
+biolink:cohort
+biolink:colocalizes_with
+biolink:common_data_element
+biolink:completed_by
+biolink:complex_chemical_exposure
+biolink:complex_molecular_mixture
+biolink:composed_primarily_of
+biolink:concept_count_analysis_result
+biolink:concept_count_object
+biolink:concept_count_subject
+biolink:concept_pair_count
+biolink:condition_ameliorated_by
+biolink:condition_associated_with_gene
+biolink:condition_exacerbated_by
+biolink:condition_predisposed_by
+biolink:condition_promoted_by
+biolink:confidence_level
+biolink:consumed_by
+biolink:consumes
+biolink:contains_process
+biolink:context_qualifier
+biolink:contraindicated_in
+biolink:contributes_to
+biolink:contribution_from
+biolink:contributor
+biolink:contributor_association
+biolink:correlated_gene_to_disease_association
+biolink:correlated_with
+biolink:created_with
+biolink:creation_date
+biolink:curie
+biolink:dataset
+biolink:dataset_count
+biolink:dataset_distribution
+biolink:dataset_download_url
+biolink:dataset_summary
+biolink:dataset_version
+biolink:date
+biolink:date_or_datetime
+biolink:datetime
+biolink:decimal
+biolink:decreased_amount_in
+biolink:decreased_likelihood_associated_with
+biolink:decreases_amount_or_activity_of
+biolink:decreases_sensitivity_to
+biolink:deprecated
+biolink:derivative_qualifier
+biolink:derives_from
+biolink:derives_into
+biolink:description
+biolink:develops_from
+biolink:develops_into
+biolink:device
+biolink:dgidb_evidence_score
+biolink:dgidb_interaction_score
+biolink:dgidb_relative_drug_specificity_score
+biolink:dgidb_relative_gene_specificity_score
+biolink:diagnoses
+biolink:diagnostic_aid
+biolink:direction_qualifier
+biolink:directly_physically_interacts_with
+biolink:disease
+biolink:disease_associated_with_response_to_chemical_entity_association
+biolink:disease_context_qualifier
+biolink:disease_has_basis_in
+biolink:disease_has_location
+biolink:disease_or_phenotypic_feature
+biolink:disease_or_phenotypic_feature_exposure
+biolink:disease_or_phenotypic_feature_outcome
+biolink:disease_or_phenotypic_feature_to_entity_association_mixin
+biolink:disease_or_phenotypic_feature_to_genetic_inheritance_association
+biolink:disease_or_phenotypic_feature_to_location_association
+biolink:disease_to_disease_association
+biolink:disease_to_entity_association_mixin
+biolink:disease_to_exposure_event_association
+biolink:disease_to_phenotypic_feature_association
+biolink:diseases_confidence_score
+biolink:disrupted_by
+biolink:disrupts
+biolink:distribution_download_url
+biolink:double
+biolink:download_url
+biolink:drug
+biolink:drug_exposure
+biolink:drug_label
+biolink:drug_regulatory_status_world_wide
+biolink:drug_rep_hub_disease_area
+biolink:drug_to_entity_association_mixin
+biolink:drug_to_gene_association
+biolink:drug_to_gene_interaction_exposure
+biolink:druggable_gene_category
+biolink:druggable_gene_to_disease_association
+biolink:edges
+biolink:editor
+biolink:effect_size
+biolink:effect_type
+biolink:elevate_to_prediction
+biolink:enabled_by
+biolink:enables
+biolink:end_coordinate
+biolink:end_interbase_coordinate
+biolink:entity
+biolink:entity_to_disease_association
+biolink:entity_to_disease_association_mixin
+biolink:entity_to_disease_or_phenotypic_feature_association_mixin
+biolink:entity_to_exposure_event_association_mixin
+biolink:entity_to_feature_or_disease_qualifiers_mixin
+biolink:entity_to_feature_or_gene_qualifiers_mixin
+biolink:entity_to_feature_or_variant_qualifiers_mixin
+biolink:entity_to_outcome_association_mixin
+biolink:entity_to_phenotypic_feature_association
+biolink:entity_to_phenotypic_feature_association_mixin
+biolink:environmental_exposure
+biolink:environmental_feature
+biolink:environmental_food_contaminant
+biolink:environmental_process
+biolink:epidemiological_outcome
+biolink:epigenomic_entity
+biolink:equivalent_identifiers
+biolink:event
+biolink:evidence
+biolink:evidence_count
+biolink:evidence_type
+biolink:exacerbates_condition
+biolink:exact_match
+biolink:exact_matches
+biolink:exact_synonym
+biolink:exon
+biolink:exon_to_transcript_relationship
+biolink:expected_count
+biolink:exposure_additional_condition
+biolink:exposure_duration
+biolink:exposure_end_age
+biolink:exposure_event
+biolink:exposure_event_to_outcome_association
+biolink:exposure_event_to_phenotypic_feature_association
+biolink:exposure_magnitude
+biolink:exposure_route
+biolink:exposure_start_age
+biolink:exposure_type
+biolink:exposure_vehicle
+biolink:expressed_in
+biolink:expresses
+biolink:expression_site
+biolink:extraction_confidence_score
+biolink:feature_or_disease_qualifiers_to_entity_mixin
+biolink:fisher_exact_odds_ratio
+biolink:fisher_exact_p
+biolink:float
+biolink:food
+biolink:food_additive
+biolink:food_component_of
+biolink:form_or_variant_qualifier
+biolink:format
+biolink:frequency_qualifier
+biolink:frequency_qualifier_mixin
+biolink:frequency_quantifier
+biolink:frequency_value
+biolink:full_name
+biolink:functional_association
+biolink:fungus
+biolink:gene
+biolink:gene2phenotype_confidence_category
+biolink:gene_affects_chemical_association
+biolink:gene_as_a_model_of_disease_association
+biolink:gene_associated_with_condition
+biolink:gene_expression_mixin
+biolink:gene_family
+biolink:gene_family_to_gene_or_gene_product_or_gene_family_association
+biolink:gene_fusion_with
+biolink:gene_grouping_mixin
+biolink:gene_has_variant_that_contributes_to_disease_association
+biolink:gene_or_gene_product
+biolink:gene_or_gene_product_or_gene_family
+biolink:gene_or_gene_product_or_gene_family_to_anatomical_entity_association
+biolink:gene_or_gene_product_or_gene_family_to_biological_process_or_activity_association
+biolink:gene_product_isoform_mixin
+biolink:gene_product_mixin
+biolink:gene_product_of
+biolink:gene_regulates_gene_association
+biolink:gene_to_disease_association
+biolink:gene_to_entity_association_mixin
+biolink:gene_to_expression_site_association
+biolink:gene_to_gene_association
+biolink:gene_to_gene_coexpression_association
+biolink:gene_to_gene_family_association
+biolink:gene_to_gene_homology_association
+biolink:gene_to_gene_product_relationship
+biolink:gene_to_go_term_association
+biolink:gene_to_pathway_association
+biolink:gene_to_phenotypic_feature_association
+biolink:genetic_association
+biolink:genetic_inheritance
+biolink:genetic_neighborhood_of
+biolink:genetically_associated_with
+biolink:genetically_interacts_with
+biolink:genome
+biolink:genome_build
+biolink:genomic_background_exposure
+biolink:genomic_entity
+biolink:genomic_sequence_localization
+biolink:genotype
+biolink:genotype_as_a_model_of_disease_association
+biolink:genotype_to_disease_association
+biolink:genotype_to_entity_association_mixin
+biolink:genotype_to_gene_association
+biolink:genotype_to_genotype_part_association
+biolink:genotype_to_phenotypic_feature_association
+biolink:genotype_to_variant_association
+biolink:genotypic_sex
+biolink:geographic_exposure
+biolink:geographic_location
+biolink:geographic_location_at_time
+biolink:gross_anatomical_structure
+biolink:haplotype
+biolink:has_active_component
+biolink:has_active_ingredient
+biolink:has_adverse_event
+biolink:has_attribute
+biolink:has_attribute_type
+biolink:has_author
+biolink:has_binary_relation
+biolink:has_biological_sequence
+biolink:has_biological_sex
+biolink:has_biomarker
+biolink:has_catalyst
+biolink:has_chemical_formula
+biolink:has_chemical_role
+biolink:has_completed
+biolink:has_confidence_level
+biolink:has_confidence_score
+biolink:has_constituent
+biolink:has_contraindication
+biolink:has_contributor
+biolink:has_count
+biolink:has_dataset
+biolink:has_decreased_amount
+biolink:has_device
+biolink:has_distribution
+biolink:has_drug
+biolink:has_editor
+biolink:has_evidence
+biolink:has_evidence_of_type
+biolink:has_excipient
+biolink:has_food_component
+biolink:has_frameshift_variant
+biolink:has_gene
+biolink:has_gene_or_gene_product
+biolink:has_gene_product
+biolink:has_increased_amount
+biolink:has_input
+biolink:has_manifestation
+biolink:has_member
+biolink:has_metabolite
+biolink:has_missense_variant
+biolink:has_mode_of_inheritance
+biolink:has_molecular_consequence
+biolink:has_nearby_variant
+biolink:has_negative_upstream_actor
+biolink:has_negative_upstream_or_within_actor
+biolink:has_non_coding_variant
+biolink:has_nonsense_variant
+biolink:has_not_completed
+biolink:has_numeric_value
+biolink:has_nutrient
+biolink:has_output
+biolink:has_part
+biolink:has_participant
+biolink:has_percentage
+biolink:has_phenotype
+biolink:has_plasma_membrane_part
+biolink:has_positive_upstream_actor
+biolink:has_positive_upstream_or_within_actor
+biolink:has_preventative_intervention
+biolink:has_procedure
+biolink:has_provider
+biolink:has_publisher
+biolink:has_qualitative_value
+biolink:has_quantitative_value
+biolink:has_quotient
+biolink:has_receptor
+biolink:has_route
+biolink:has_sequence_location
+biolink:has_sequence_variant
+biolink:has_side_effect
+biolink:has_splice_site_variant
+biolink:has_stressor
+biolink:has_studies
+biolink:has_study_results
+biolink:has_substrate
+biolink:has_supporting_studies
+biolink:has_synonymous_variant
+biolink:has_target
+biolink:has_taxonomic_rank
+biolink:has_topic
+biolink:has_total
+biolink:has_unit
+biolink:has_unit_prefix
+biolink:has_upstream_actor
+biolink:has_upstream_or_within_actor
+biolink:has_variant_part
+biolink:has_zygosity
+biolink:hgvs_nomenclature
+biolink:highest_FDA_approval_status	biolink:highest__f_d_a_approval_status
+biolink:homologous_to
+biolink:hospitalization
+biolink:hospitalization_outcome
+biolink:human
+biolink:icees_study_result
+biolink:id
+biolink:in_cell_population_with
+biolink:in_clinical_trials_for
+biolink:in_complex_with
+biolink:in_linkage_disequilibrium_with
+biolink:in_pathway_with
+biolink:in_preclinical_trials_for
+biolink:in_taxon
+biolink:in_taxon_label
+biolink:increased_amount_of
+biolink:increased_likelihood_associated_with
+biolink:increases_amount_or_activity_of
+biolink:increases_sensitivity_to
+biolink:indirectly_physically_interacts_with
+biolink:individual_organism
+biolink:information_content
+biolink:information_content_entity
+biolink:information_content_entity_to_named_thing_association
+biolink:ingest_date
+biolink:inheritance
+biolink:intact_confidence_value
+biolink:integer
+biolink:interacting_molecules_category
+biolink:interacts_with
+biolink:interbase_coordinate
+biolink:invertebrate
+biolink:iri
+biolink:iri_type
+biolink:is_active_ingredient_of
+biolink:is_chemical_role_of
+biolink:is_diagnosed_by
+biolink:is_excipient_of
+biolink:is_frameshift_variant_of
+biolink:is_input_of
+biolink:is_metabolite
+biolink:is_metabolite_of
+biolink:is_missense_variant_of
+biolink:is_molecular_consequence_of
+biolink:is_nearby_variant_of
+biolink:is_non_coding_variant_of
+biolink:is_nonsense_variant_of
+biolink:is_output_of
+biolink:is_sequence_variant_of
+biolink:is_side_effect_of
+biolink:is_splice_site_variant_of
+biolink:is_substrate_of
+biolink:is_supplement
+biolink:is_synonymous_variant_of
+biolink:is_toxic
+biolink:iso_abbreviation
+biolink:issue
+biolink:journal_article
+biolink:jsonpath
+biolink:jsonpointer
+biolink:keywords
+biolink:knowledge_graph
+biolink:knowledge_level
+biolink:knowledge_source
+biolink:label_type
+biolink:lacks_part
+biolink:latitude
+biolink:license
+biolink:life_stage
+biolink:likelihood_affected_by
+biolink:likelihood_associated_with
+biolink:ln_ratio
+biolink:ln_ratio_confidence_interval
+biolink:located_in
+biolink:location_of
+biolink:location_of_disease
+biolink:log_odds_analysis_result
+biolink:log_odds_ratio
+biolink:log_odds_ratio_95_ci
+biolink:logical_interpretation
+biolink:longitude
+biolink:macromolecular_complex
+biolink:macromolecular_machine_has_substrate_association
+biolink:macromolecular_machine_mixin
+biolink:macromolecular_machine_to_biological_process_association
+biolink:macromolecular_machine_to_cellular_component_association
+biolink:macromolecular_machine_to_entity_association_mixin
+biolink:macromolecular_machine_to_molecular_activity_association
+biolink:mammal
+biolink:manifestation_of
+biolink:mapped_predicate
+biolink:mapping_collection
+biolink:material_sample
+biolink:material_sample_derivation_association
+biolink:material_sample_to_disease_or_phenotypic_feature_association
+biolink:material_sample_to_entity_association_mixin
+biolink:max_research_phase
+biolink:max_tolerated_dose
+biolink:mechanism_of_action
+biolink:member_of
+biolink:mentioned_by
+biolink:mentions
+biolink:mesh_terms
+biolink:microRNA	biolink:micro_r_n_a
+biolink:missing_from
+biolink:mode_of_inheritance_of
+biolink:model_of
+biolink:model_organism_database
+biolink:model_to_disease_association_mixin
+biolink:models
+biolink:models_demonstrating_benefits_for
+biolink:molecular_activity
+biolink:molecular_activity_to_chemical_entity_association
+biolink:molecular_activity_to_molecular_activity_association
+biolink:molecular_activity_to_pathway_association
+biolink:molecular_entity
+biolink:molecular_mixture
+biolink:mortality_outcome
+biolink:name
+biolink:named_thing
+biolink:named_thing_associated_with_likelihood_of_named_thing_association
+biolink:narrative_text
+biolink:narrow_match
+biolink:narrow_matches
+biolink:narrow_synonym
+biolink:ncname
+biolink:negated
+biolink:negatively_correlated_with
+biolink:node_property
+biolink:nodeidentifier
+biolink:nodes
+biolink:noncoding_RNA_product	biolink:noncoding__r_n_a_product
+biolink:not_completed_by
+biolink:nucleic_acid_entity
+biolink:nucleic_acid_sequence_motif
+biolink:nucleosome_modification
+biolink:number_of_cases
+biolink:nutrient_of
+biolink:object
+biolink:object_activity_qualifier
+biolink:object_aspect_qualifier
+biolink:object_category
+biolink:object_category_closure
+biolink:object_closure
+biolink:object_context_qualifier
+biolink:object_derivative_qualifier
+biolink:object_direction_qualifier
+biolink:object_feature_name
+biolink:object_form_or_variant_qualifier
+biolink:object_label_closure
+biolink:object_location_in_text
+biolink:object_namespace
+biolink:object_part_qualifier
+biolink:object_process_qualifier
+biolink:object_specialization_qualifier
+biolink:objectidentifier
+biolink:observed_expected_frequency_analysis_result
+biolink:occurrent
+biolink:occurs_in
+biolink:occurs_in_disease
+biolink:occurs_together_in_literature_with
+biolink:onset
+biolink:onset_qualifier
+biolink:ontology_class
+biolink:opposite_of
+biolink:organism_attribute
+biolink:organism_taxon
+biolink:organism_taxon_to_entity_association
+biolink:organism_taxon_to_environment_association
+biolink:organism_taxon_to_organism_taxon_association
+biolink:organism_taxon_to_organism_taxon_interaction
+biolink:organism_taxon_to_organism_taxon_specialization
+biolink:organism_to_organism_association
+biolink:organismal_entity
+biolink:organismal_entity_as_a_model_of_disease_association
+biolink:original_object
+biolink:original_predicate
+biolink:original_subject
+biolink:orthologous_to
+biolink:outcome
+biolink:overlaps
+biolink:pAC50	biolink:p_a_c50
+biolink:pEC50	biolink:p_e_c50
+biolink:pIC50	biolink:p_i_c50
+biolink:pKd	biolink:p_kd
+biolink:pKi	biolink:p_ki
+biolink:pKoff	biolink:p_koff
+biolink:pKon	biolink:p_kon
+biolink:pXC50	biolink:p_x_c50
+biolink:p_value
+biolink:pages
+biolink:pairwise_gene_to_gene_interaction
+biolink:pairwise_molecular_interaction
+biolink:paralogous_to
+biolink:part_of
+biolink:part_qualifier
+biolink:participates_in
+biolink:patent
+biolink:pathognomonicity_quantifier
+biolink:pathological_anatomical_exposure
+biolink:pathological_anatomical_outcome
+biolink:pathological_anatomical_structure
+biolink:pathological_entity_mixin
+biolink:pathological_process
+biolink:pathological_process_exposure
+biolink:pathological_process_outcome
+biolink:pathway
+biolink:percentage_frequency_value
+biolink:pharmacologically_interacts_with
+biolink:phase
+biolink:phenomenon
+biolink:phenotype_of
+biolink:phenotypic_feature
+biolink:phenotypic_feature_to_disease_association
+biolink:phenotypic_feature_to_entity_association_mixin
+biolink:phenotypic_feature_to_phenotypic_feature_association
+biolink:phenotypic_quality
+biolink:phenotypic_sex
+biolink:phenotypic_state
+biolink:physical_entity
+biolink:physical_essence
+biolink:physical_essence_or_occurrent
+biolink:physically_interacts_with
+biolink:physiological_process
+biolink:planetary_entity
+biolink:plant
+biolink:plasma_membrane_part_of
+biolink:polypeptide
+biolink:population_context_qualifier
+biolink:population_of_individual_organisms
+biolink:population_to_population_association
+biolink:positively_correlated_with
+biolink:posttranslational_modification
+biolink:preceded_by
+biolink:precedes
+biolink:predicate
+biolink:predicate_mapping
+biolink:predicate_mappings
+biolink:predisposes_to_condition
+biolink:preprint_publication
+biolink:preventative_for_condition
+biolink:primarily_composed_of
+biolink:primary_knowledge_source
+biolink:procedure
+biolink:process_qualifier
+biolink:process_regulates_process_association
+biolink:processed_material
+biolink:produced_by
+biolink:produces
+biolink:promotes_condition
+biolink:protein
+biolink:protein_domain
+biolink:protein_family
+biolink:protein_isoform
+biolink:protein_ligand_assay_result
+biolink:provided_by
+biolink:provider
+biolink:publication
+biolink:publication_type
+biolink:publications
+biolink:published_in
+biolink:publisher
+biolink:qualified_predicate
+biolink:qualifier
+biolink:qualifiers
+biolink:quantifier_qualifier
+biolink:quantity_value
+biolink:quotient
+biolink:reaction_balanced
+biolink:reaction_direction
+biolink:reaction_side
+biolink:reaction_to_catalyst_association
+biolink:reaction_to_participant_association
+biolink:reagent_targeted_gene
+biolink:regulated_by
+biolink:regulates
+biolink:regulatory_region
+biolink:related_condition
+biolink:related_synonym
+biolink:related_to
+biolink:related_to_at_concept_level
+biolink:related_to_at_instance_level
+biolink:relation
+biolink:relationship_quantifier
+biolink:relationship_type
+biolink:relative_frequency_analysis_result
+biolink:relative_frequency_object
+biolink:relative_frequency_object_confidence_interval
+biolink:relative_frequency_subject
+biolink:relative_frequency_subject_confidence_interval
+biolink:resistance_associated_with
+biolink:resource_id
+biolink:resource_role
+biolink:response_associated_with
+biolink:response_context_qualifier
+biolink:response_target_context_qualifier
+biolink:retrieval_source
+biolink:retrieval_source_ids
+biolink:retrieved_on
+biolink:rights
+biolink:routes_of_delivery
+biolink:same_as
+biolink:samples
+biolink:semmed_agreement_count
+biolink:sensitivity_affected_by
+biolink:sensitivity_associated_with
+biolink:sensitivity_decreased_by
+biolink:sensitivity_increased_by
+biolink:sensitivity_quantifier
+biolink:sequence_association
+biolink:sequence_feature_relationship
+biolink:sequence_localization_attribute
+biolink:sequence_location_of
+biolink:sequence_variant
+biolink:sequence_variant_modulates_treatment_association
+biolink:sequence_variant_qualifier
+biolink:serial
+biolink:severity_qualifier
+biolink:severity_value
+biolink:sex_qualifier
+biolink:siRNA	biolink:si_r_n_a
+biolink:signor_confidence_score
+biolink:similar_to
+biolink:small_molecule
+biolink:snv
+biolink:socioeconomic_attribute
+biolink:socioeconomic_exposure
+biolink:socioeconomic_outcome
+biolink:source_logo
+biolink:source_record_urls
+biolink:source_web_page
+biolink:sources
+biolink:sparqlpath
+biolink:specialization_qualifier
+biolink:species_context_qualifier
+biolink:specificity_quantifier
+biolink:stage_qualifier
+biolink:start_coordinate
+biolink:start_interbase_coordinate
+biolink:statement_qualifier
+biolink:statistical_significance_qualifier
+biolink:stoichiometry
+biolink:strand
+biolink:string
+biolink:stringdb_coexpression_score
+biolink:stringdb_combined_score
+biolink:stringdb_experimental_score
+biolink:studied_to_treat
+biolink:study
+biolink:study_cohort
+biolink:study_context
+biolink:study_date_range
+biolink:study_metadata
+biolink:study_method_description
+biolink:study_method_types
+biolink:study_population
+biolink:study_result
+biolink:study_size
+biolink:study_variable
+biolink:subclass_of
+biolink:subject
+biolink:subject_activity_qualifier
+biolink:subject_aspect_qualifier
+biolink:subject_category
+biolink:subject_category_closure
+biolink:subject_closure
+biolink:subject_context_qualifier
+biolink:subject_derivative_qualifier
+biolink:subject_direction_qualifier
+biolink:subject_feature_name
+biolink:subject_form_or_variant_qualifier
+biolink:subject_label_closure
+biolink:subject_location_in_text
+biolink:subject_namespace
+biolink:subject_of_investigation
+biolink:subject_of_treatment_application_or_study_for_treatment_by
+biolink:subject_part_qualifier
+biolink:subject_process_qualifier
+biolink:subject_specialization_qualifier
+biolink:subsets
+biolink:summary
+biolink:superclass_of
+biolink:support_graphs
+biolink:supporting_data_set
+biolink:supporting_data_source
+biolink:supporting_document_type
+biolink:supporting_document_year
+biolink:supporting_documents
+biolink:supporting_study_cohort
+biolink:supporting_study_context
+biolink:supporting_study_date_range
+biolink:supporting_study_metadata
+biolink:supporting_study_method_description
+biolink:supporting_study_method_types
+biolink:supporting_study_size
+biolink:supporting_text
+biolink:supporting_text_section_type
+biolink:symbol
+biolink:symbol_type
+biolink:synonym
+biolink:systematic_synonym
+biolink:target_for
+biolink:taxon
+biolink:taxon_of
+biolink:taxon_to_taxon_association
+biolink:taxonomic_rank
+biolink:temporal_context_qualifier
+biolink:temporal_interval_qualifier
+biolink:temporally_related_to
+biolink:tested_by_clinical_trials_of
+biolink:tested_by_preclinical_trials_of
+biolink:testing
+biolink:text_mining_study_result
+biolink:thing_with_taxon
+biolink:time
+biolink:time_type
+biolink:timepoint
+biolink:total_sample_size
+biolink:trade_name
+biolink:transcribed_from
+biolink:transcribed_to
+biolink:transcript
+biolink:transcript_to_gene_relationship
+biolink:transcription_factor_binding_site
+biolink:translates_to
+biolink:translation_of
+biolink:translator_minimal
+biolink:treated_by
+biolink:treated_in_studies_by
+biolink:treatment
+biolink:treatment_applications_from
+biolink:treats
+biolink:treats_or_applied_or_studied_to_treat
+biolink:type
+biolink:unit
+biolink:unit_prefix
+biolink:update_date
+biolink:upstream_resource_ids
+biolink:uri
+biolink:uriorcurie
+biolink:url
+biolink:variant_as_a_model_of_disease_association
+biolink:variant_part_of
+biolink:variant_to_disease_association
+biolink:variant_to_entity_association_mixin
+biolink:variant_to_gene_association
+biolink:variant_to_gene_expression_association
+biolink:variant_to_phenotypic_feature_association
+biolink:variant_to_population_association
+biolink:version
+biolink:version_of
+biolink:vertebrate
+biolink:virus
+biolink:volume
+biolink:was_tested_for_effect_of
+biolink:was_tested_for_effect_on
+biolink:web_page
+biolink:xenologous_to
+biolink:xref
+biolink:z_score
+biolink:zygosity
+bioschemas:ChemicalSubstance	biolink:small_molecule
+bioschemas:MolecularEntity	biolink:molecular_entity
+bioschemas:Protein	biolink:protein
+bioschemas:Taxon	biolink:organism_taxon
+bioschemas:gene	biolink:gene
+dcat:Distribution	biolink:dataset_distribution
+dcat:downloadURL	biolink:distribution_download_url
+dcid:Allele	biolink:sequence_variant
+dcid:BiologicalSpecies	biolink:organism_taxon
+dcid:ChemicalCompound	biolink:chemical_mixture
+dcid:Chromosome	biolink:genomic_sequence_localization
+dcid:Dataset	biolink:dataset
+dcid:Disease	biolink:disease
+dcid:DiseaseSymptomAssociation	biolink:disease_to_phenotypic_feature_association
+dcid:Drug	biolink:drug
+dcid:Gene	biolink:gene
+dcid:GenomeAnnotation	biolink:genomic_sequence_localization
+dcid:GenomeAssemblyUnit	biolink:genome
+dcid:GeologicalEvent	biolink:geographic_exposure
+dcid:IceStoremEvent	biolink:geographic_exposure
+dcid:LakeEffectSnowEvent	biolink:geographic_exposure
+dcid:LandslideEvent	biolink:geographic_exposure
+dcid:MarineDenseFogEvent	biolink:geographic_exposure
+dcid:MarineLighteningEvent	biolink:geographic_exposure
+dcid:MarineStrongWindEvent	biolink:geographic_exposure
+dcid:MarineThunderstormWindEvent	biolink:geographic_exposure
+dcid:MeSHTerm	biolink:mesh_terms
+dcid:MedicalProcedure	biolink:procedure
+dcid:ProteinProteinInteraction	biolink:pairwise_gene_to_gene_interaction
+dcid:RNATranscript	biolink:transcript
+dcid:StormEvent	biolink:geographic_exposure
+dcid:StormSurgeTideEvent	biolink:geographic_exposure
+dcid:StrongWindEvent	biolink:geographic_exposure
+dcid:Thing	biolink:named_thing
+dcid:ThunderstormWindEvent	biolink:geographic_exposure
+dcid:TornadoEvent	biolink:geographic_exposure
+dcid:TropicalDepressionEvent	biolink:geographic_exposure
+dcid:WinterStoremEvent	biolink:geographic_exposure
+dct:Agent	biolink:agent
+dct:abstract	biolink:summary
+dct:contributor	biolink:contributor
+dct:createdOn	biolink:creation_date
+dct:creator	biolink:author
+dct:format	biolink:format
+dct:isVersionOf	biolink:version_of
+dct:issued	biolink:ingest_date
+dct:license	biolink:license
+dct:publisher	biolink:publisher
+dct:rights	biolink:rights
+dct:title	biolink:name
+dctypes:Dataset	biolink:dataset
+fabio:JournalArticle	biolink:journal_article
+fabio:Patent	biolink:patent
+fabio:Preprint	biolink:preprint_publication
+fabio:WebPage	biolink:web_page
+fabio:article	biolink:article
+faldo:location	biolink:has_sequence_location
+foaf:Person	biolink:individual_organism
+foaf:topic	biolink:has_topic
+gff3:Alias	biolink:synonym
+gff3:Dbxref	biolink:xref
+gff3:Description	biolink:description
+gff3:ID	biolink:id
+gff3:Name	biolink:name
+gff3:end	biolink:end_coordinate
+gff3:phase	biolink:phase
+gff3:start	biolink:start_coordinate
+gff3:type	biolink:type
+gpi:DB_Object_ID	biolink:id
+gpi:DB_Object_Name	biolink:name
+gpi:DB_Object_Symbol	biolink:symbol
+gpi:DB_Object_Synonyms	biolink:synonym
+gpi:DB_Object_Type	biolink:type
+gpi:DB_Xrefs	biolink:xref
+oboInOwl:ObsoleteClass	biolink:deprecated
+oboInOwl:hasBroadSynonym	biolink:broad_synonym
+oboInOwl:hasDbXref	biolink:close_match
+oboInOwl:hasExactSynonym	biolink:exact_synonym
+oboInOwl:hasNarrowSynonym	biolink:narrow_synonym
+oboInOwl:hasRelatedSynonym	biolink:related_synonym
+oboInOwl:inSubset	biolink:subsets
+orphanet:317343	biolink:causes
+orphanet:317344	biolink:causes
+orphanet:317346	biolink:causes
+orphanet:317348	biolink:actively_involved_in
+orphanet:317349	biolink:actively_involved_in
+orphanet:327767	biolink:actively_involved_in
+orphanet:410295	biolink:causes
+orphanet:410296	biolink:causes
+orphanet:465410	biolink:biomarker_for
+orphanet:C016	biolink:has_attribute
+orphanet:C017	biolink:has_attribute
+os:LogicalInterpretation	biolink:logical_interpretation
+owl:Axiom	biolink:association
+owl:Class	biolink:ontology_class
+owl:annotatedProperty	biolink:predicate
+owl:annotatedSource	biolink:subject
+owl:annotatedTarget	biolink:object
+owl:equivalentClass	biolink:same_as
+owl:sameAs	biolink:same_as
+owl:topObjectProperty	biolink:related_to
+owl:versionInfo	biolink:version
+pav:createdWith	biolink:created_with
+pav:providedBy	biolink:knowledge_source
+pav:retrievedOn	biolink:retrieved_on
+pav:version	biolink:version
+prov:Activity	biolink:activity
+prov:Agent	biolink:agent
+qud:unit	biolink:has_unit
+rdf:Statement	biolink:association
+rdfs:subClassOf	biolink:subclass_of
+rdfs:subPropertyOf	biolink:subclass_of
+schema:Class	biolink:ontology_class
+schema:dataset	biolink:dataset
+skos:altLabel	biolink:synonym
+skos:broadMatch	biolink:broad_match
+skos:closeMatch	biolink:close_match
+skos:definitions	biolink:description
+skos:exactMatch	biolink:exact_match
+skos:narrowMatch	biolink:narrow_match
+wgs:lat	biolink:latitude
+wgs:long	biolink:longitude

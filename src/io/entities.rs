@@ -515,6 +515,11 @@ fn imported_signature(model: &Model) -> Vec<(Kind, String)> {
     }
 }
 
+/// Every entity of the ontologies `model` was read with the imports of.
+pub(crate) fn of_the_imports(model: &Model) -> impl Iterator<Item = (Kind, String)> + '_ {
+    model.imports_closure.iter().flat_map(|closure| closure.signature.iter().filter_map(|key| key_entity(key)))
+}
+
 /// The `kind\0IRI` key of an entity in `Model::imports_closure`.
 pub(crate) fn closure_key(kind: Kind, iri: &str) -> String {
     format!("{}\0{iri}", key_name(kind))

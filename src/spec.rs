@@ -2070,17 +2070,37 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         root_files: Vec<String>,
     },
-    /// Replace temporary IDs with definitive ones from a named ID range
-    /// (KGCL `mint`).
+    /// Replace temporary IDs with definitive ones from a range of IDs (KGCL
+    /// `mint`).
     Mint {
         temp_id_prefix: String,
-        id_range_name: String,
+        /// What a definitive ID begins with, for a range that this step states and
+        /// no ID-range file does: from `min_id` to the number before `max_id`, or
+        /// 1000 numbers, of `pad_width` digits, or 7.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minted_id_prefix: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pad_width: Option<String>,
+        /// Whose range of the ID-range file the IDs are of; `auto-minter` where
+        /// this says nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id_range_name: Option<String>,
         /// The ID-range file the IDs are drawn from. A command that names none
         /// draws from the one file named `*-idranges.owl` beside the edit file,
         /// and the file states that pattern: a build where it names no file, or
         /// more than one, fails.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         id_ranges: Vec<String>,
+        /// The annotation property that links a definitive ID to the temporary one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minted_from_property: Option<String>,
+        /// The temporary terms stay, as deprecated ones.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep_deprecated: bool,
     },
     /// Merge the axioms that are the same but for their annotations, inject subset
     /// and synonym-type subproperty declarations, and annotate the ontology with
@@ -4340,7 +4360,7 @@ const DATA_FIELDS: [&str; 18] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 116] = [
+const STATED_FIELDS: [&str; 121] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4401,7 +4421,11 @@ const STATED_FIELDS: [&str; 116] = [
     "lower_terms",
     "mappings",
     "matching",
+    "max_id",
     "method",
+    "min_id",
+    "minted_from_property",
+    "minted_id_prefix",
     "name",
     "needs",
     "new",
@@ -4418,6 +4442,7 @@ const STATED_FIELDS: [&str; 116] = [
     "output_not_translated",
     "output_source_changed",
     "overrides",
+    "pad_width",
     "parameter",
     "paths",
     "precious",
@@ -4950,10 +4975,26 @@ impl StepSpec {
                     root_files: root_files.clone(),
                 }
             }
-            Op::Mint { temp_id_prefix, id_range_name, id_ranges } => StepSpec::Mint {
+            Op::Mint {
+                temp_id_prefix,
+                minted_id_prefix,
+                min_id,
+                max_id,
+                pad_width,
+                id_range_name,
+                id_ranges,
+                minted_from_property,
+                keep_deprecated,
+            } => StepSpec::Mint {
                 temp_id_prefix: temp_id_prefix.clone(),
+                minted_id_prefix: minted_id_prefix.clone(),
+                min_id: min_id.clone(),
+                max_id: max_id.clone(),
+                pad_width: pad_width.clone(),
                 id_range_name: id_range_name.clone(),
                 id_ranges: id_ranges.clone(),
+                minted_from_property: minted_from_property.clone(),
+                keep_deprecated: *keep_deprecated,
             },
             Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => StepSpec::Prefixes {
                 prefixes: prefixes.clone(),
@@ -5232,9 +5273,27 @@ impl StepSpec {
                     root_files,
                 })
             }
-            StepSpec::Mint { temp_id_prefix, id_range_name, id_ranges } => {
-                Step::Op(Op::Mint { temp_id_prefix, id_range_name, id_ranges })
-            }
+            StepSpec::Mint {
+                temp_id_prefix,
+                minted_id_prefix,
+                min_id,
+                max_id,
+                pad_width,
+                id_range_name,
+                id_ranges,
+                minted_from_property,
+                keep_deprecated,
+            } => Step::Op(Op::Mint {
+                temp_id_prefix,
+                minted_id_prefix,
+                min_id,
+                max_id,
+                pad_width,
+                id_range_name,
+                id_ranges,
+                minted_from_property,
+                keep_deprecated,
+            }),
             StepSpec::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => {
                 Step::Op(Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix })
             }
@@ -9049,7 +9108,14 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "8e7bdda1ebdf88f4";
+        //
+        // A `mint` step may state its range (`minted_id_prefix`, `min_id`, `max_id`,
+        // `pad_width`) and name nobody's (`id_range_name`), and an older build refuses one
+        // that names none. It ignores that the step keeps the temporary terms
+        // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
+        // for `netrc`, the floor stays, and the release that ships them is the version to
+        // raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "85b12ef6ae652765";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

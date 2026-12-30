@@ -1,0 +1,3 @@
+id	subject	predicate	object	relation	knowledge_source	mixed	tab	zero
+urn:uuid:	HP:0000118	biolink:subclass_of	HP:0000001	rdfs:subClassOf	edges.json			
+urn:uuid:	HP:0000118	biolink:part_of	HP:0000001	BFO:0000050	edges.json	x|{'k': 'it\'s|"so"', 'l': [1, Decimal('2.5')]}	a b|c 	0
