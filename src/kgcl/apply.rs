@@ -542,6 +542,7 @@ impl<'m> Patcher<'m> {
         };
         added.extend(said.iter().map(|(property, iri)| self.asserted(node, property, self.iri_value(iri), BTreeSet::new())));
 
+        let mut added: Vec<Edit> = added.into_iter().map(Edit::Add).collect();
         let class = (kind::CLASS, node.to_string());
         let defines = |ac: &Axiom| described(&ac.component).is_some_and(|about| about.contains(&class));
         if profile.undefine {
@@ -554,7 +555,8 @@ impl<'m> Patcher<'m> {
                 Some(replacement) => {
                     for ac in refer.filter(|ac| is_of_classes(&ac.component)) {
                         removed.push(ac);
-                        added.push(in_place_of(ac, kind::CLASS, node, replacement, &self.model.build));
+                        let is = in_place_of(ac, kind::CLASS, node, replacement, &self.model.build);
+                        added.push(Edit::Become { was: ac.clone(), is });
                     }
                 }
                 // Which of several is meant is for a person to say.
@@ -564,7 +566,7 @@ impl<'m> Patcher<'m> {
                 })),
             }
         }
-        removed.into_iter().map(|ac| Edit::Remove(ac.clone())).chain(added.into_iter().map(Edit::Add)).collect()
+        removed.into_iter().map(|ac| Edit::Remove(ac.clone())).chain(added).collect()
     }
 
     /// What becomes of the annotations of a node that is obsoleted: those the profile keeps

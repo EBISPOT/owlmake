@@ -1,0 +1,157 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/shared-data-range#"
+     xml:base="http://example.org/shared-data-range"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/shared-data-range"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/shared-data-range#p -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/shared-data-range#p">
+        <rdfs:range rdf:nodeID="genid1"/>
+    </owl:ObjectProperty>
+    <owl:Class rdf:nodeID="genid1">
+        <owl:unionOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/shared-data-range#A"/>
+            <rdf:Description rdf:about="http://example.org/shared-data-range#B"/>
+        </owl:unionOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared-data-range#p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:nodeID="genid1"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/shared-data-range#d -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/shared-data-range#d">
+        <rdfs:range rdf:nodeID="genid5"/>
+    </owl:DatatypeProperty>
+    <rdfs:Datatype rdf:nodeID="genid5">
+        <owl:oneOf>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                <rdf:first>x</rdf:first>
+                <rdf:rest>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                        <rdf:first>y</rdf:first>
+                        <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                    </rdf:Description>
+                </rdf:rest>
+            </rdf:Description>
+        </owl:oneOf>
+    </rdfs:Datatype>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared-data-range#d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:nodeID="genid5"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared-data-range#d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:nodeID="genid5"/>
+        <rdfs:comment>b</rdfs:comment>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared-data-range#e -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/shared-data-range#e">
+        <rdfs:range>
+            <rdfs:Datatype>
+                <owl:datatypeComplementOf rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+            </rdfs:Datatype>
+        </rdfs:range>
+        <rdfs:range rdf:nodeID="genid11"/>
+    </owl:DatatypeProperty>
+    <rdfs:Datatype rdf:nodeID="genid11">
+        <owl:onDatatype rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+        <owl:withRestrictions rdf:parseType="Collection">
+            <rdf:Description>
+                <xsd:minInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</xsd:minInclusive>
+            </rdf:Description>
+        </owl:withRestrictions>
+    </rdfs:Datatype>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared-data-range#e"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:nodeID="genid11"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/shared-data-range#f -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/shared-data-range#f">
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/shared-data-range#f"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+        <rdfs:comment>a</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/shared-data-range#A -->
+
+    <owl:Class rdf:about="http://example.org/shared-data-range#A"/>
+    
+
+
+    <!-- http://example.org/shared-data-range#B -->
+
+    <owl:Class rdf:about="http://example.org/shared-data-range#B"/>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

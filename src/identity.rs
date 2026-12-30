@@ -88,10 +88,7 @@ fn in_one_order(c: &Component<RcStr>) -> Option<Component<RcStr>> {
 
 /// The form in which `ac` is compared: two axioms are one where this is the same.
 pub(crate) fn compared(ac: &Axiom) -> Cow<'_, Axiom> {
-    let form = match strings::untyped(ac) {
-        Cow::Owned(_) if strings::reorders(ac) => Cow::Borrowed(ac),
-        form => form,
-    };
+    let form = strings::placed(ac);
     match in_one_order(&form.component) {
         Some(component) => Cow::Owned(Axiom { component, ann: form.ann.clone() }),
         None => form,

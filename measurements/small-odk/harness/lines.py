@@ -20,3 +20,10 @@ o=open("/home/user/small-odk/lines.tsv","w")
 for l in open("/home/user/small-odk/survey.tsv"):
     r=l.split("\t")[0].split("/")[1]
     for c,a in own.get(r,[("qc",R6+"test "+F),("release",R6+"prepare_release "+F)])+more.get(r,[]): o.write(f"{r}\t{c}\t{a}\n")
+# the lines of these workflows that the table above leaves out; steps that build on each other are one line
+F2="IMP=false PAT=true MIR=false "
+late=[("zebrafish-phenotype-ontology","own_release","TODAY=2026-12-30 IMP=false PAT=false MIR=false COMP=false prepare_release_fast && make zfin_exports"),
+("zebrafish-phenotype-ontology","update","refresh_zfin_data && make -B zp_labels.csv && make "+F2+"COMP=false zp_pipeline_prepare_data && make "+F2+"COMP=true templates patterns && make IMP=true PAT=false MIR=true COMP=false refresh-merged && make "+F2+"COMP=true patterns && make -B zp_labels.csv && make IMP=false PAT=false MIR=false test"),
+("obo-relations","template",R6+"merge_template"),
+("pbpko","own_release","VERSION=2026-12-30 prepare_release_fast && make VERSION=2026-12-30 metadata_release_test && cp ../../pbpko.owl . && make release_diff && rm -f pbpko.owl")]
+for x in late: o.write("\t".join(x)+"\n")

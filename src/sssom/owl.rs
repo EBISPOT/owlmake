@@ -28,6 +28,7 @@ use super::axioms::{deprecated, describe_as, labels_for_sets, Annots, Axiom, Axi
 use super::typed::format::Format;
 use super::typed::rules::{Filter, First, Ontology, Rules};
 use super::typed::{read, write, Mapping, Namespaces, Of, Prefixes, Set};
+use crate::io::lone_members;
 use crate::model::{Model, Str};
 
 const OIO: &str = "http://www.geneontology.org/formats/oboInOwl#";
@@ -751,7 +752,7 @@ pub fn inject(model: Option<Model>, args: &[String], goes_on: bool) -> Result<Mo
         m.plain_literals_typed = true;
         for (_, axs) in out.iter() {
             for ax in axs {
-                m.ont.insert(ax.clone());
+                lone_members::make(&mut m, ax.clone());
             }
         }
         if let Some(iri) = opts.one("bridge_iri") {
@@ -799,7 +800,10 @@ pub fn inject(model: Option<Model>, args: &[String], goes_on: bool) -> Result<Mo
             true => axiom,
             false => crate::strings::typed(&axiom).into_owned(),
         };
-        held.insert(&mut m.ont, axiom);
+        let made = lone_members::made_with_one(&axiom);
+        if held.insert(&mut m.ont, axiom) {
+            m.made_of_one.extend(made);
+        }
     }
     // A mapping set exported as an ontology is that set: its id is the ontology's
     // IRI and what it says of itself annotates the ontology.
@@ -970,7 +974,7 @@ fn write_dispatched(
         m.new_document_format();
         m.plain_literals_typed = true;
         for ax in axs {
-            m.ont.insert(ax.clone());
+            lone_members::make(&mut m, ax.clone());
         }
         // `add-axiom: <Manchester>` entries (e.g. the taxon-constraint axiom that
         // makes a species bridge sound).

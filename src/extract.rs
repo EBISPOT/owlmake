@@ -253,30 +253,6 @@ fn all_indices(comps: &[Component<RcStr>]) -> Vec<usize> {
     (0..comps.len()).collect()
 }
 
-/// The named individuals in a module's LOGICAL signature, ignoring individual
-/// declarations (which are what the caller is deciding) and annotation
-/// subjects/values (an annotation subject is an `IRI`, not an entity).
-fn individual_signature_of(module: &Model) -> HashSet<String> {
-    use horned_owl::model::NamedIndividual;
-    use horned_owl::visitor::immutable::{Visit, Walk};
-
-    #[derive(Default)]
-    struct Inds(HashSet<String>);
-    impl Visit<RcStr> for Inds {
-        fn visit_named_individual(&mut self, i: &NamedIndividual<RcStr>) {
-            self.0.insert(i.0.as_ref().to_string());
-        }
-    }
-    let mut walk = Walk::new(Inds::default());
-    for ac in module.ont.iter() {
-        if matches!(ac.component, Component::DeclareNamedIndividual(_)) {
-            continue;
-        }
-        walk.component(&ac.component);
-    }
-    walk.into_visit().0
-}
-
 /// The assertional (ABox) axioms — the ones `--individuals exclude` removes from
 /// the candidate set before locality runs.
 fn is_abox(comp: &Component<RcStr>) -> bool {
@@ -405,8 +381,8 @@ fn build_output(
     out
 }
 
-/// Apply `--individuals` to a module extracted from `model`: `exclude` declares an
-/// individual only where an axiom names it as one, and `minimal` and
+/// Apply `--individuals` to a module extracted from `model`: `exclude` keeps no axiom
+/// of individuals alone, and `minimal` and
 /// `definitions` add individuals back with what is said of them.
 fn select_individuals(model: &Model, mut module: Model, opts: &ExtractOptions) -> Model {
     if opts.individuals == Individuals::Include {
@@ -414,26 +390,13 @@ fn select_individuals(model: &Model, mut module: Model, opts: &ExtractOptions) -
     }
     module = crate::cmd::select::retain(module, |comp| !is_abox(comp));
     if opts.individuals == Individuals::Exclude {
-        // An axiom of individuals alone, such as one enumeration below another,
-        // says something of them and of nothing else.
-        let of_individuals = |comp: &Component<RcStr>| {
+        // An axiom of individuals alone, such as one enumeration below another, says
+        // something of them and of nothing else. So does a declaration of one, also of
+        // one that another axiom of the module names: what is written declares that,
+        // and a later command that takes the axiom out leaves nothing of it.
+        return crate::cmd::select::retain(module, |comp| {
             let signature = sig::typed_signature(comp);
-            !signature.is_empty() && signature.iter().all(|(kind, _)| *kind == sig::kind::NAMED_INDIVIDUAL)
-        };
-        module = crate::cmd::select::retain(module, |comp| {
-            matches!(comp, Component::DeclareNamedIndividual(_)) || !of_individuals(comp)
-        });
-        // The LOGICAL signature, not every IRI the module mentions: an individual
-        // that is only the SUBJECT of an annotation assertion is not in it (an
-        // annotation subject is an `IRI`, not an entity), so ENVO_01001862 — which
-        // reaches ECTO's merged import through three annotation assertions and
-        // nothing else — keeps no declaration. ECTO's `IAO_0000078 ≡
-        // ObjectOneOf(IAO_0000002 …)` does name its members, and the module
-        // declares all nine.
-        let named = individual_signature_of(&module);
-        return crate::cmd::select::retain(module, |comp| match comp {
-            Component::DeclareNamedIndividual(d) => named.contains(d.0 .0.as_ref()),
-            _ => true,
+            signature.is_empty() || signature.iter().any(|(kind, _)| *kind != sig::kind::NAMED_INDIVIDUAL)
         });
     }
 

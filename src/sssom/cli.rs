@@ -880,7 +880,7 @@ fn cmd_reconcile_prefixes(rest: &[String]) -> Result<i32> {
         .val("reconcile_prefix_file")
         .context("sssom reconcile-prefixes: --reconcile-prefix-file is required")?;
     let text = std::fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
-    let stated: serde_yaml::Value = serde_yaml::from_str(&text).with_context(|| format!("parsing {file}"))?;
+    let stated = super::io::yaml_value(&text, Behaviour::KeyStatedTwiceIsLostInParse).with_context(|| format!("parsing {file}"))?;
     let pairs = |key: &str| -> Result<BTreeMap<String, String>> {
         let pairs = stated.get(key).with_context(|| format!("{file} has no `{key}`"))?;
         serde_yaml::from_value(pairs.clone()).with_context(|| format!("reading `{key}` of {file}"))

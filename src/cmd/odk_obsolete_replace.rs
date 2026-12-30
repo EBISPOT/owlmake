@@ -110,13 +110,14 @@ fn replace(model: &Model, of: u8, obsolete: &str, replacement: &str) -> Vec<Chan
         if lost(ac) {
             changes.push(Change::Remove(ac.clone()));
         } else if annotates {
-            if let Some(renamed) = changes::annotated_in_place_of(ac, obsolete, replacement, build) {
+            if let Some(is) = changes::annotated_in_place_of(ac, obsolete, replacement, build) {
                 changes.push(Change::Remove(ac.clone()));
-                rewritten.push(Change::Add(renamed));
+                rewritten.push(Change::Become { was: ac.clone(), is });
             }
         } else if typed_signature(&ac.component).iter().any(|(kind, iri)| *kind == of && iri == obsolete) {
             changes.push(Change::Remove(ac.clone()));
-            rewritten.push(Change::Add(changes::in_place_of(ac, of, obsolete, replacement, build)));
+            let is = changes::in_place_of(ac, of, obsolete, replacement, build);
+            rewritten.push(Change::Become { was: ac.clone(), is });
         }
     }
     changes.extend(rewritten);

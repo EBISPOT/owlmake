@@ -115,3 +115,25 @@ pato	components	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-
 pato	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 obo-relations	fast	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
 obo-relations	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-phenotype-ontology	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+phipo	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+ecocore	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+drosophila-phenotype-ontology	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+hancestro	imports	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+ogms	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+hancestro	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+drosophila-developmental-ontology	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+c-elegans-development-ontology	full	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+cell-ontology	qc	test IMP=false PAT=false MIR=false
+cell-ontology	diff	IMP=FALSE PAT=FALSE MIR=FALSE cl-base.owl
+cell-ontology	allocate	allocate-definitive-ids
+cell-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+bio-attribute-ontology	qc	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+bio-attribute-ontology	qc_patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false MIR=false
+bio-attribute-ontology	definitions	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true ../patterns/definitions.owl
+bio-attribute-ontology	release	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+environmental-exposure-ontology	patterns	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+zebrafish-phenotype-ontology	own_release	TODAY=2026-12-30 IMP=false PAT=false MIR=false COMP=false prepare_release_fast && make zfin_exports
+zebrafish-phenotype-ontology	update	refresh_zfin_data && make -B zp_labels.csv && make IMP=false PAT=true MIR=false COMP=false zp_pipeline_prepare_data && make IMP=false PAT=true MIR=false COMP=true templates patterns && make IMP=true PAT=false MIR=true COMP=false refresh-merged && make IMP=false PAT=true MIR=false COMP=true patterns && make -B zp_labels.csv && make IMP=false PAT=false MIR=false test
+obo-relations	template	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' merge_template
+pbpko	own_release	VERSION=2026-12-30 prepare_release_fast && make VERSION=2026-12-30 metadata_release_test && cp ../../pbpko.owl . && make release_diff && rm -f pbpko.owl

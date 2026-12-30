@@ -11,6 +11,7 @@ use horned_owl::model::{ClassExpression as CE, Component, DataProperty, DataRang
 use horned_owl::model::{ObjectPropertyExpression as OPE, SubObjectPropertyExpression as SOPE};
 
 use crate::extract::Sigma;
+use crate::io::lone_members::is_of_one;
 use crate::sig::kind;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
@@ -29,6 +30,17 @@ pub(crate) enum Locality {
 pub(crate) struct Reading<'a> {
     pub sigma: &'a Sigma,
     pub locality: Locality,
+}
+
+/// Whether the members of a set share nothing, whatever those that are not `empty` hold: one
+/// of them at most is not. What is apart from itself is empty, so the only member of a set has
+/// to be.
+fn are_apart<T: PartialEq>(members: &[T], empty: impl Fn(&T) -> bool) -> bool {
+    let mut others = members.iter().filter(|member| !empty(member));
+    match others.next() {
+        None => true,
+        Some(one) => others.all(|other| other == one) && !is_of_one(members),
+    }
 }
 
 impl Reading<'_> {
@@ -51,22 +63,19 @@ impl Reading<'_> {
     /// so are the axioms no rule looks into: a datatype definition, a key, and
     /// same and different individuals.
     pub fn is_local(&self, comp: &Component<RcStr>) -> bool {
-        // At most one of the parts of a disjointness is not empty.
-        let disjoint = |outside: usize, parts: usize| self.bot() && parts - outside <= 1;
         match comp {
             Component::SubClassOf(ax) => self.is_bot(&ax.sub) || self.is_top(&ax.sup),
             Component::EquivalentClasses(ax) => {
-                ax.0.len() == 1 || ax.0.iter().all(|c| self.is_bot(c)) || ax.0.iter().all(|c| self.is_top(c))
+                is_of_one(&ax.0) || ax.0.iter().all(|c| self.is_bot(c)) || ax.0.iter().all(|c| self.is_top(c))
             }
-            Component::DisjointClasses(ax) => ax.0.iter().filter(|c| !self.is_bot(c)).count() <= 1,
+            Component::DisjointClasses(ax) => are_apart(&ax.0, |c| self.is_bot(c)),
             // The class is outside the signature, and the parts are all empty, or
             // under ⊤ one of them is everything.
             Component::DisjointUnion(ax) => {
                 let mut parts = ax.1.iter().filter(|part| !self.is_bot(part));
-                let all_but_one = match (parts.next(), parts.next()) {
-                    (None, _) => true,
-                    (Some(part), None) => !self.bot() && self.is_top(part),
-                    _ => false,
+                let all_but_one = match parts.next() {
+                    None => true,
+                    Some(part) => !self.bot() && self.is_top(part) && parts.all(|other| other == part),
                 };
                 !self.sigma.has(kind::CLASS, ax.0 .0.as_ref()) && all_but_one
             }
@@ -76,10 +85,8 @@ impl Reading<'_> {
                 (SOPE::ObjectPropertyExpression(sub), true) => self.outside(sub),
                 (SOPE::ObjectPropertyChain(chain), true) => chain.iter().any(|p| self.outside(p)),
             },
-            Component::EquivalentObjectProperties(ax) => ax.0.len() == 1 || ax.0.iter().all(|p| self.outside(p)),
-            Component::DisjointObjectProperties(ax) => {
-                disjoint(ax.0.iter().filter(|p| self.outside(p)).count(), ax.0.len())
-            }
+            Component::EquivalentObjectProperties(ax) => is_of_one(&ax.0) || ax.0.iter().all(|p| self.outside(p)),
+            Component::DisjointObjectProperties(ax) => self.bot() && are_apart(&ax.0, |p| self.outside(p)),
             Component::InverseObjectProperties(ax) => self.outside(&ax.0) && self.outside(&ax.1),
             Component::ObjectPropertyDomain(ax) => (self.bot() && self.outside(&ax.ope)) || self.is_top(&ax.ce),
             Component::ObjectPropertyRange(ax) => (self.bot() && self.outside(&ax.ope)) || self.is_top(&ax.ce),
@@ -95,10 +102,8 @@ impl Reading<'_> {
             Component::IrreflexiveObjectProperty(ax) => self.bot() && self.outside(&ax.0),
 
             Component::SubDataPropertyOf(ax) => self.data_outside(if self.bot() { &ax.sub } else { &ax.sup }),
-            Component::EquivalentDataProperties(ax) => ax.0.len() == 1 || ax.0.iter().all(|p| self.data_outside(p)),
-            Component::DisjointDataProperties(ax) => {
-                disjoint(ax.0.iter().filter(|p| self.data_outside(p)).count(), ax.0.len())
-            }
+            Component::EquivalentDataProperties(ax) => is_of_one(&ax.0) || ax.0.iter().all(|p| self.data_outside(p)),
+            Component::DisjointDataProperties(ax) => self.bot() && are_apart(&ax.0, |p| self.data_outside(p)),
             Component::DataPropertyDomain(ax) => (self.bot() && self.data_outside(&ax.dp)) || self.is_top(&ax.ce),
             Component::DataPropertyRange(ax) => (self.bot() && self.data_outside(&ax.dp)) || is_top_datatype(&ax.dr),
             Component::FunctionalDataProperty(ax) => self.bot() && self.data_outside(&ax.0),

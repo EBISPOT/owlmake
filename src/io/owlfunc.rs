@@ -586,31 +586,32 @@ fn cmp_sope(a: &SOPE<RcStr>, b: &SOPE<RcStr>) -> Ordering {
 }
 
 /// One component in functional syntax, on one line: its set-valued operands
-/// in canonical order, and every IRI in full but those of the five built-in
-/// namespaces, which are CURIEs.
+/// in canonical order, the member of a set of one twice, and every IRI in full
+/// but those of the five built-in namespaces, which are CURIEs.
 pub(crate) fn render_component_line(ac: &AnnotatedComponent<RcStr>) -> String {
     use horned_owl::io::ofn::writer::AsFunctional;
-    let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-    let ac = AnnotatedComponent { component, ann: ac.ann.clone() };
-    ac.as_functional_with_prefixes(&crate::io::ofn_prefix_block(&Default::default(), None)).to_string()
+    in_canonical_order(ac, true).as_functional_with_prefixes(&crate::io::ofn_prefix_block(&Default::default(), None)).to_string()
+}
+
+/// `ac` with its set-valued operands in canonical order, and the member of a set of one
+/// twice where the syntax asks for two.
+fn in_canonical_order(ac: &AnnotatedComponent<RcStr>, two: bool) -> AnnotatedComponent<RcStr> {
+    let ordered = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
+    let twice = if two { crate::io::lone_members::twice(&ordered) } else { None };
+    AnnotatedComponent { component: twice.unwrap_or(ordered), ann: ac.ann.clone() }
 }
 
 /// One component in the functional writer's simple style, on one line: its
-/// set-valued operands in canonical order, and every IRI in full but those of
-/// the five built-in namespaces, which are CURIEs.
+/// set-valued operands in canonical order, a set of one with its one member, and
+/// every IRI in full but those of the five built-in namespaces, which are CURIEs.
 pub(crate) fn render_component_simple(ac: &AnnotatedComponent<RcStr>) -> String {
-    render_component_styled(ac, horned_owl::io::ofn::writer::Style::Simple)
+    render_styled(&in_canonical_order(ac, false), horned_owl::io::ofn::writer::Style::Simple)
 }
 
 /// One component as the functional writer writes it outside any frame, every
 /// entity, and every IRI it names as an object, written by `names`.
 pub(crate) fn render_component_named(ac: &AnnotatedComponent<RcStr>, names: &dyn Fn(&str) -> String) -> String {
-    render_component_styled(ac, horned_owl::io::ofn::writer::Style::Named(names))
-}
-
-fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::writer::Style<'_>) -> String {
-    let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-    render_styled(&AnnotatedComponent { component, ann: ac.ann.clone() }, style)
+    render_styled(&in_canonical_order(ac, true), horned_owl::io::ofn::writer::Style::Named(names))
 }
 
 /// [`render_component_simple`], with the operands in the order `ac` has them in.
@@ -623,7 +624,8 @@ fn render_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::wri
     ac.as_functional_styled(&crate::io::ofn_prefix_block(&Default::default(), None), style).to_string()
 }
 
-/// Write `ont` as a functional document. `declare` holds the entities the document
+/// Write `ont` as a functional document. An axiom about a set of one member has it twice
+/// in `ont`, since the syntax asks for two. `declare` holds the entities the document
 /// declares although the ontology does not, or `None` where it declares every one of
 /// its signature, and `leading` the entities whose section the assertions about their
 /// IRI go to ([`leading_entities`](crate::io::entities::leading_entities)). `order` is that
@@ -701,7 +703,7 @@ pub fn render_owl_axioms(
     }
     let mut ont = crate::model::Onto::new();
     for ac in untranslatable {
-        let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
+        let component = crate::io::lone_members::in_canonical_order(&ac.component);
         ont.insert(AnnotatedComponent { component, ann: ac.ann.clone() });
     }
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
