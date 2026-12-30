@@ -3656,10 +3656,24 @@ fn of_its_own(rule: &mut Option<crate::plan::OwnRule>) -> [Option<&mut Vec<Strin
 ///
 /// A name is one path in plain text, and no other target's: which of two rules makes a file,
 /// where a run gives them one name, is stated by no plan.
+///
+/// A target that pattern targets alone make ([`has_no_rule_of_its_own`]) is no rule beside
+/// another: it is a file that a target needs and a run names. What needs it is given the
+/// name, and the run looks for that among the targets and the pattern targets as for any
+/// other, the one that states the file under the default among them.
+///
+/// [`has_no_rule_of_its_own`]: crate::plan::stems::has_no_rule_of_its_own
 pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &Path) -> Result<Option<Plan>> {
     use crate::plan::{bind_params, is_plain_folder, param_refs, plain_name};
-    let targets = || plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets).map(|a| a.target.as_str());
+    let stated = || plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets);
+    let targets = || stated().map(|a| a.target.as_str());
     let of_a_run: Vec<&str> = targets().filter(|target| !param_refs(target).is_empty()).collect();
+    let mut looked_for: std::collections::BTreeSet<&str> = Default::default();
+    for a in stated().filter(|a| !param_refs(&a.target).is_empty()) {
+        if crate::plan::stems::has_no_rule_of_its_own(plan, a)? {
+            looked_for.insert(&a.target);
+        }
+    }
     let stops_with = |name: &str, value: &str| {
         let is_it = |(of, case): &(String, crate::plan::Case)| match case {
             crate::plan::Case::Unnamed => of == name && given(name).is_none(),
@@ -3672,6 +3686,11 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
     let value = |name: &str| given(name).unwrap_or_else(|| default(name));
     let mut named: std::collections::BTreeMap<String, String> = Default::default();
     for target in &of_a_run {
+        // A run that names no value needs no file by it.
+        if looked_for.contains(target) && param_refs(target).into_iter().any(|name| given(name).is_none()) {
+            named.insert(target.to_string(), bind_params(target, &|name| Ok(value(name)))?);
+            continue;
+        }
         let mut said = Vec::new();
         for name in param_refs(target) {
             let value = value(name);
@@ -3695,7 +3714,9 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
                  one that opens with a `.`"
             );
         }
-        if targets().any(|other| other == bound) || named.values().any(|other| *other == bound) {
+        let has_its_name = |(target, name): (&String, &String)| *name == bound && !looked_for.contains(target.as_str());
+        let is_anothers = targets().any(|other| other == bound) || named.iter().any(has_its_name);
+        if is_anothers && !looked_for.contains(target) {
             bail!(
                 "{said} names the target `{target}` `{bound}`, which another rule of the build makes: give a value that names \
                  a file of its own"
@@ -3706,12 +3727,69 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
     if named.is_empty() {
         return Ok(None);
     }
-    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
-        .context("internal: a plan did not serialize while its targets were named")?;
+    refuse_one_name_for_two_needs(plan, &named, &looked_for, given)?;
+    let mut spec = OwlmakeSpec::from_plan(plan);
+    spec.targets.retain(|target| !looked_for.contains(target.target.as_str()));
+    // Which of them the run keeps is settled as it makes them, and one that the plan states
+    // under the default is kept where a rule names it by what the run gives.
+    let of_the_run = |target: &&&str| param_refs(target).into_iter().all(|name| given(name).is_some());
+    let goes = |target: &str| {
+        let of_cases = spec.transient_target_cases.iter().flat_map(|case| &case.targets);
+        spec.transient_targets.iter().chain(of_cases).any(|name| name == target)
+    };
+    let kept: Vec<&String> =
+        looked_for.iter().filter(of_the_run).filter(|target| !goes(target)).map(|target| &named[*target]).collect();
+    let settle = |names: &mut Vec<String>| {
+        names.retain(|name| !looked_for.contains(name.as_str()) && !kept.contains(&name));
+    };
+    settle(&mut spec.transient_targets);
+    spec.transient_target_cases.iter_mut().for_each(|case| settle(&mut case.targets));
+    for group in spec.refresh_groups.iter_mut().flatten() {
+        group.targets.retain(|target| !looked_for.contains(target.as_str()));
+    }
+    let mut value =
+        serde_json::to_value(spec).context("internal: a plan did not serialize while its targets were named")?;
     rewrite_strings(&mut value, &|text| named.get(text).cloned().unwrap_or_else(|| text.to_string()));
     let bound: OwlmakeSpec =
         serde_json::from_value(value).context("internal: a plan did not read back while its targets were named")?;
     Ok(Some(bound.into_plan(dir)))
+}
+
+/// Refuse a run that gives two of the files a target of `plan` needs one name, where one of them
+/// at least is among `looked_for`: a target needs a file once, and its steps name each of the two
+/// (`cat {param:path X}.in b.in`). `named` has the name of each target that a run names, and
+/// `given` is the value the run gives a parameter.
+fn refuse_one_name_for_two_needs(
+    plan: &Plan,
+    named: &std::collections::BTreeMap<String, String>,
+    looked_for: &std::collections::BTreeSet<&str>,
+    given: &dyn Fn(&str) -> Option<String>,
+) -> Result<()> {
+    use crate::plan::{param_refs, BranchOf, Case};
+    let is_another_runs = |of: &BranchOf| {
+        let is_not = |(name, case): &(String, Case)| (*case == Case::Unnamed) == given(name).is_some();
+        of.cases().is_some_and(|cases| cases.iter().any(is_not))
+    };
+    for a in plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets) {
+        let of_this_run = a.branches.iter().filter(|branch| !is_another_runs(&branch.of)).map(|branch| &branch.needs);
+        for needs in std::iter::once(&a.needs).chain(of_this_run) {
+            let mut there: std::collections::BTreeMap<&str, &str> = Default::default();
+            for need in needs {
+                let name = named.get(need).unwrap_or(need);
+                let Some(other) = there.insert(name, need) else { continue };
+                let Some(of_the_run) = [need, other].into_iter().find(|need| looked_for.contains(need)) else { continue };
+                let said: Vec<String> =
+                    param_refs(of_the_run).iter().map(|name| format!("`{name}={}`", given(name).unwrap_or_default())).collect();
+                bail!(
+                    "{} names the file `{of_the_run}` `{name}`, which `{}` needs beside it, and its steps would have it \
+                     twice: give a value that names a file of its own",
+                    said.join(", "),
+                    a.target,
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `plan` with every reference to a parameter replaced by the value this run
@@ -10115,6 +10193,37 @@ mod parameter_tests {
         }
         // A run that names no value is stopped, whatever its targets are called.
         assert!(named(None).is_ok());
+    }
+
+    /// A file that a target needs and a run names, and that a pattern target makes, is what the
+    /// plan has by that name: the target that states it under the default, one with a rule of its
+    /// own, or what the pattern target makes. No run is refused for it, whether or not it names
+    /// a value. One that would have a target need the file twice is.
+    #[test]
+    fn a_file_a_pattern_target_makes_is_looked_for_by_what_a_run_gives() {
+        let text = "use_builtin_rules: false\ndefault_targets: [out.txt]\nparameters: {X: {default: d}}\ntargets:\n\
+                    - {target: d.in, steps: [{op: shell, command: 'echo d.in > d.in'}], branches: [{given: [{parameter: X}], missing_rule: true}]}\n\
+                    - {target: '{param:X}.in', missing_rule: true, branches: [{given: [{parameter: X}], steps: [{op: shell, command: 'echo {param:path X}.in > {param:path X}.in'}], by_pattern: true}]}\n\
+                    - {target: '{stem}.in', steps: [{op: shell, command: 'echo {stem}.in > {stem}.in'}]}\n\
+                    - {target: own.in, steps: [{op: shell, command: 'echo own > own.in'}]}\n\
+                    - {target: out.txt, needs: [d.in, e.in], steps: [{op: shell, command: 'cat d.in e.in > out.txt'}], \
+                    branches: [{given: [{parameter: X}], needs: ['{param:X}.in', e.in], steps: [{op: shell, command: 'cat {param:path X}.in e.in > out.txt'}]}]}\n";
+        let named = |value: Option<&str>| -> Result<Plan> {
+            let plan = serde_yaml::from_str::<OwlmakeSpec>(text)?.into_plan(Path::new("."));
+            Ok(name_targets(&plan, &|_| value.map(str::to_string), Path::new("."))?.unwrap_or(plan))
+        };
+        for value in [None, Some("d"), Some("own"), Some("other"), Some("./other")] {
+            let plan = named(value).unwrap_or_else(|e| panic!("{value:?}: {e:#}"));
+            let targets: Vec<&str> = plan.artefacts.iter().chain(&plan.prerequisites).map(|a| a.target.as_str()).collect();
+            assert_eq!(targets, ["d.in", "own.in", "out.txt"], "{value:?}");
+            let out = plan.prerequisites.iter().find(|a| a.target == "out.txt").unwrap();
+            // What needs it is stated by the name in the case of a run that gives one.
+            let needs = value.map_or(&out.needs, |_| &out.branches[0].needs);
+            let name = crate::plan::plain_name(value.unwrap_or("d"));
+            assert_eq!(*needs, [format!("{name}.in"), "e.in".to_string()], "{value:?}");
+        }
+        let refused = named(Some("e")).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refused.contains("`X=e` names the file `{param:X}.in` `e.in`, which `out.txt` needs beside it"), "{refused}");
     }
 
     #[test]

@@ -1,0 +1,2 @@
+X=other :: exit 0 :: Makefile:16: warning: overriding recipe for target 'other.out' Makefile:13: warning: ignoring old recipe for target 'other.out'
+MODE=m :: exit 2 :: Makefile:6: *** set X.  Stop.
