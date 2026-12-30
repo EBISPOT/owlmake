@@ -116,8 +116,7 @@ pub fn step(
     if !construct_macros.is_empty() {
         let q = crate::sparql::Queryable::from_model(&model)?;
         for (subj, query) in &construct_macros {
-            let rdf = q
-                .construct(query, oxigraph::io::RdfFormat::RdfXml)
+            let rdf = constructed_triples(&q, query)
                 .with_context(|| format!("expand: the OMO:0002000 query of <{subj}>"))?;
             let constructed = parse_constructed(&rdf)
                 .with_context(|| format!("expand: reading what the OMO:0002000 query of <{subj}> constructs"))?;
@@ -196,7 +195,18 @@ pub fn step(
     Ok(Some(model))
 }
 
-/// Parse RDF/XML bytes (the output of a CONSTRUCT) into a Model by round-tripping
+/// The graph a macro's query gives, as N-Triples, which name every blank node. The ones
+/// the query's template makes are named by the solution they are made in, so one ontology
+/// always expands to the same bytes.
+fn constructed_triples(q: &crate::sparql::Queryable, query: &str) -> anyhow::Result<Vec<u8>> {
+    match crate::cmd::query::result_graph(q, query)? {
+        Some(graph) => Ok(crate::io::jena_ttl::write_ntriples(&graph)),
+        // The query engine reports what is wrong with a query of no such graph.
+        None => q.construct(query, oxigraph::io::RdfFormat::NTriples),
+    }
+}
+
+/// Parse N-Triples (the output of a CONSTRUCT) into a Model by round-tripping
 /// through a temp file, so the triples are mapped to OWL axioms by the RDF reader.
 fn parse_constructed(rdf: &[u8]) -> anyhow::Result<Model> {
     use std::io::Write;
@@ -208,7 +218,7 @@ fn parse_constructed(rdf: &[u8]) -> anyhow::Result<Model> {
         .unwrap_or(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let mut path = std::env::temp_dir();
-    path.push(format!("owlmake-expand-{}-{nanos}-{n}.owl", std::process::id()));
+    path.push(format!("owlmake-expand-{}-{nanos}-{n}.nt", std::process::id()));
     {
         let mut f = std::fs::File::create(&path)?;
         f.write_all(rdf)?;

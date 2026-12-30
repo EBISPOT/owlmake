@@ -15406,6 +15406,28 @@ fn expand_runs_construct_macros_alone() {
     assert!(!out.exists(), "a failed expand wrote its output");
 }
 
+/// The blank nodes a macro's query makes have the same numbers each time `expand` runs,
+/// and in one of the orders ROBOT 1.9.11 gives them, which are chance there.
+/// `scripts/gen_expanded_nodes_fixture.sh` records those.
+#[test]
+fn an_ontology_expands_to_the_same_blank_nodes_each_time() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expanded-nodes");
+    let of_robot: Vec<String> = std::fs::read_dir(dir.join("robot"))
+        .unwrap()
+        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect();
+    let out = tmp("expanded-nodes.ofn");
+    let mut first: Option<String> = None;
+    for _ in 0..12 {
+        let run = bin().args(["expand", "-i"]).arg(dir.join("nodes.ofn")).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        assert!(of_robot.contains(&written), "no file ROBOT writes: {written}");
+        assert_eq!(first.get_or_insert_with(|| written.clone()), &written, "two runs of one command differ");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
 /// A command that reads its input without merging the imports banners each
 /// entity with the label the imports give it: `annotate`, alone and chained
 /// into `convert`, and `query --update` write `diff-imports.ofn`'s `:A` as
