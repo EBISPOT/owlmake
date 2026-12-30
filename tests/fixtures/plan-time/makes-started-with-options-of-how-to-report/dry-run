@@ -1,0 +1,24 @@
+exit 0
+MAKEFLAGS= make -s a.txt
+MAKEFLAGS= make b.txt --no-print-directory V=1
+echo "b.txt [$MAKEFLAGS][$MFLAGS]" > b.txt
+make b.next
+echo "b.next [$MAKEFLAGS][$MFLAGS]" > b.next
+cat b.next >> b.txt
+MAKEFLAGS= make -sk c.txt
+MAKEFLAGS= make -l 4 -Oline d.txt
+echo "d.txt [$MAKEFLAGS][$MFLAGS]" > d.txt
+make d.next
+echo "d.next [$MAKEFLAGS][$MFLAGS]" > d.next
+cat d.next >> d.txt
+MAKEFLAGS= make e.txt -w -B
+echo "e.txt [$MAKEFLAGS][$MFLAGS]" > e.txt
+make e.next
+echo "e.next [$MAKEFLAGS][$MFLAGS]" > e.next
+cat e.next >> e.txt
+MAKEFLAGS= make f.txt
+echo "f.txt [$MAKEFLAGS][$MFLAGS]" > f.txt
+make f.next
+echo "f.next [$MAKEFLAGS][$MFLAGS]" > f.next
+cat f.next >> f.txt
+cat a.txt b.txt c.txt d.txt e.txt f.txt > out.txt

@@ -520,6 +520,17 @@ pub struct TransientCase {
     pub targets: Vec<String>,
     /// Those it keeps.
     pub kept: Vec<String>,
+    /// The names and the patterns that are precious to it beside those of
+    /// [`Plan::precious`], and those of these that are not.
+    pub precious: Vec<String>,
+    pub not_precious: Vec<String>,
+}
+
+impl TransientCase {
+    /// Whether the run differs from any other in a file or a target.
+    pub fn says_something(&self) -> bool {
+        [&self.targets, &self.kept, &self.precious, &self.not_precious].into_iter().any(|names| !names.is_empty())
+    }
 }
 
 /// Have `transient`, the files a build does not keep, be those a run does not keep that
@@ -534,6 +545,18 @@ pub fn take_transient_cases(transient: &mut Vec<String>, cases: &[TransientCase]
         // A file may be among the names of a pattern and stated by its own as well, and one
         // line that keeps it is enough.
         transient.retain(|target| !case.kept.contains(target));
+    }
+}
+
+/// Have `precious` be the names and patterns that are precious to a run that turns the
+/// switches on that `on` says, as [`take_transient_cases`] does of the files it does not keep.
+pub fn take_precious_cases(precious: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
+    let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
+    of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
+    for case in of_the_run {
+        precious.retain(|name| !case.not_precious.contains(name));
+        let more = case.precious.iter().filter(|name| !precious.contains(name)).cloned().collect::<Vec<_>>();
+        precious.extend(more);
     }
 }
 
@@ -1119,23 +1142,21 @@ impl ArtefactPlan {
 
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
-    /// stands once, and is order-only only where each says so.
+    /// stands once, where it is named first, and is order-only only where each says so.
     pub fn joined_to(mut self, own: &OwnRule) -> ArtefactPlan {
         let among = |list: &[String], n: &str| list.iter().any(|m| listing::same_prerequisite(m, n));
-        let (order_only, mut needs): (Vec<String>, Vec<String>) =
-            self.needs.into_iter().partition(|n| self.order_only.contains(n));
-        let of_own = |n: &String| among(&own.needs, n) && !among(&own.order_only, n);
-        let (needed_too, mut order_only): (Vec<String>, Vec<String>) = order_only.into_iter().partition(of_own);
-        needs.extend(needed_too);
+        self.order_only.retain(|n| !among(&own.needs, n) || among(&own.order_only, n));
         for n in &own.needs {
-            if !among(&needs, n) && !among(&order_only, n) {
-                if among(&own.order_only, n) { &mut order_only } else { &mut needs }.push(n.clone());
+            if !among(&self.needs, n) {
+                self.needs.push(n.clone());
+                if among(&own.order_only, n) {
+                    self.order_only.push(n.clone());
+                }
             }
         }
-        let first = needs.first().map(|first| listing::first_prerequisite(first, &self.target));
+        let first = self.needs.iter().find(|n| !self.order_only.contains(n));
+        let first = first.map(|first| listing::first_prerequisite(first, &self.target));
         self.input = self.input.or(first);
-        self.needs = needs.into_iter().chain(order_only.iter().cloned()).collect();
-        self.order_only = order_only;
         self.own_rule = Some(own.clone());
         self
     }
@@ -1217,8 +1238,9 @@ pub struct ImportPlan {
     /// again only where what the mirror is made from is newer than the module, as what a
     /// phony target makes always is.
     pub mirror_intermediate: bool,
-    /// The rule that makes the mirror stands whatever `MIR` is. A run that turns the switch
-    /// off makes the mirror by that rule all the same, and `--keep mirrors` keeps it.
+    /// The rule that makes the mirror stands whatever `MIR` is, or the plan is written with
+    /// the switch off and has the rule. A run that turns the switch off makes the mirror by
+    /// that rule all the same, and `--keep mirrors` keeps it.
     pub mirror_outside_its_switch: bool,
     /// A rule of the mirror's own makes it, from files or from nothing
     /// (`mirror/obi.owl:`), by steps that do not name it as what they write: a script,
@@ -1236,6 +1258,11 @@ pub struct ImportPlan {
     /// recipe runs and does nothing: the mirror stands, there or not. The mirror is of the
     /// `imports` group as well then ([`RefreshGroup`]).
     pub mirror_tests_imports: bool,
+    /// How the mirror is made under other values of the switches, where another rule makes
+    /// it there: a pattern rule outside `ifeq ($(MIR),true)`, with a rule of the mirror's
+    /// own inside, or the half of an `else`. Where no rule does, and the plan's own is none
+    /// that the run keeps the mirror from, a case says so.
+    pub mirror_branches: Vec<MirrorBranch>,
     /// The switches of this run select another recipe for the target of the module than
     /// `steps` are written from ([`crate::spec::bind_switches`]): one that does nothing
     /// (`if [ $(IMP) = true ]` under `IMP=false`), or what another half of the
@@ -1243,7 +1270,53 @@ pub struct ImportPlan {
     pub by_its_rule: bool,
 }
 
+/// The mirror of an import as a run under other values of the switches makes it, each field
+/// as [`ImportPlan`] has it.
+#[derive(Clone, Debug)]
+pub struct MirrorBranch {
+    /// The values of the switches that select it.
+    pub of: BranchOf,
+    pub source: String,
+    pub mirror_steps: Vec<Step>,
+    pub mirror_inputs: Vec<String>,
+    pub mirror_order_only: Vec<String>,
+    pub mirror_intermediate: bool,
+    pub mirror_outside_its_switch: bool,
+    pub mirror_by_its_age: bool,
+    pub mirror_by_pattern: bool,
+    pub mirror_tests_imports: bool,
+}
+
 impl ImportPlan {
+    /// Make the mirror as `branch` says, in place of what the import says itself.
+    pub fn take_mirror(&mut self, branch: MirrorBranch) {
+        self.source = branch.source;
+        self.mirror_steps = branch.mirror_steps;
+        self.mirror_inputs = branch.mirror_inputs;
+        self.mirror_order_only = branch.mirror_order_only;
+        self.mirror_intermediate = branch.mirror_intermediate;
+        self.mirror_outside_its_switch = branch.mirror_outside_its_switch;
+        self.mirror_by_its_age = branch.mirror_by_its_age;
+        self.mirror_by_pattern = branch.mirror_by_pattern;
+        self.mirror_tests_imports = branch.mirror_tests_imports;
+    }
+
+    /// The mirror as the import says it is made itself, as the case `of`.
+    pub fn mirror_as(&self, of: BranchOf) -> MirrorBranch {
+        MirrorBranch {
+            of,
+            source: self.source.clone(),
+            mirror_steps: self.mirror_steps.clone(),
+            mirror_inputs: self.mirror_inputs.clone(),
+            mirror_order_only: self.mirror_order_only.clone(),
+            mirror_intermediate: self.mirror_intermediate,
+            mirror_outside_its_switch: self.mirror_outside_its_switch,
+            mirror_by_its_age: self.mirror_by_its_age,
+            mirror_by_pattern: self.mirror_by_pattern,
+            mirror_tests_imports: self.mirror_tests_imports,
+        }
+    }
+
     /// A mirror the repository keeps for its own targets, made into no module:
     /// UBERON fetches nineteen taxon anatomies this way and reads each from
     /// `mirror/<id>.owl` in rules of its own. The entry carries the fetch and
@@ -2580,6 +2653,7 @@ impl Plan {
         let targets = self.artefacts.iter().chain(&self.prerequisites).chain(&self.pattern_targets);
         targets
             .flat_map(|a| a.branches.iter().map(|branch| &branch.of))
+            .chain(self.imports.iter().flat_map(|i| i.mirror_branches.iter().map(|branch| &branch.of)))
             .chain(self.default_target_cases.iter().map(|case| &case.of))
             .chain(self.exported_cases.iter().map(|case| &case.of))
             .chain(self.transient_target_cases.iter().map(|case| &case.of))
@@ -2673,6 +2747,7 @@ impl Plan {
         let targets = self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets);
         let cases = targets
             .flat_map(|a| a.branches.iter_mut().map(|branch| &mut branch.of))
+            .chain(self.imports.iter_mut().flat_map(|i| i.mirror_branches.iter_mut().map(|branch| &mut branch.of)))
             .chain(self.default_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.exported_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.transient_target_cases.iter_mut().map(|case| &mut case.of))
