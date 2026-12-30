@@ -1,0 +1,4 @@
+exit 0
+make -f sub.mk part.txt
+echo "two: 2" > part.txt
+cat part.txt > handed.txt
