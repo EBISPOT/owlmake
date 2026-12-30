@@ -1,0 +1,121 @@
+Prefix(:=<http://purl.obolibrary.org/obo/x.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+<http://purl.obolibrary.org/obo/x/2026/x.owl>
+Import(<http://purl.obolibrary.org/obo/x/imported.owl>)
+Annotation(rdfs:comment "the ontology itself")
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+Declaration(Class(obo:X_4))
+Declaration(Class(obo:X_5))
+Declaration(Class(obo:X_6))
+Declaration(Class(obo:X_7))
+Declaration(Class(obo:X_8))
+Declaration(Class(obo:Y_1))
+Declaration(Class(obo:Y_2))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(ObjectProperty(obo:X_p))
+Declaration(ObjectProperty(obo:X_q))
+Declaration(NamedIndividual(obo:X_i))
+Declaration(NamedIndividual(obo:X_j))
+Declaration(AnnotationProperty(obo:IAO_0000115))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:hasExactSynonym))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:BFO_0000050 (obo:BFO_0000050)
+
+TransitiveObjectProperty(obo:BFO_0000050)
+
+# Object Property: obo:X_p (obo:X_p)
+
+SubObjectPropertyOf(obo:X_p obo:BFO_0000050)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (whole)
+
+AnnotationAssertion(rdfs:label obo:X_1 "whole")
+
+# Class: obo:X_2 (upper)
+
+AnnotationAssertion(Annotation(oio:hasDbXref "X:ref") obo:IAO_0000115 obo:X_2 "The upper one.")
+AnnotationAssertion(rdfs:label obo:X_2 "upper")
+SubClassOf(obo:X_2 ObjectSomeValuesFrom(obo:BFO_0000050 obo:X_1))
+DisjointClasses(obo:X_2 obo:X_6)
+
+# Class: obo:X_3 (middle)
+
+AnnotationAssertion(oio:hasExactSynonym obo:X_3 "in between")
+AnnotationAssertion(rdfs:label obo:X_3 "middle")
+SubClassOf(Annotation(rdfs:comment "said twice") obo:X_3 obo:X_2)
+
+# Class: obo:X_4 (lower)
+
+AnnotationAssertion(rdfs:label obo:X_4 "lower")
+SubClassOf(obo:X_4 obo:X_3)
+
+# Class: obo:X_5 (part of lower)
+
+AnnotationAssertion(rdfs:label obo:X_5 "part of lower")
+SubClassOf(obo:X_5 ObjectSomeValuesFrom(obo:BFO_0000050 obo:X_3))
+SubClassOf(obo:X_5 ObjectSomeValuesFrom(obo:X_p obo:X_4))
+
+# Class: obo:X_6 (old)
+
+AnnotationAssertion(rdfs:label obo:X_6 "old")
+AnnotationAssertion(owl:deprecated obo:X_6 "true"^^xsd:boolean)
+SubClassOf(obo:X_6 obo:X_8)
+
+# Class: obo:X_7 (defined)
+
+AnnotationAssertion(rdfs:label obo:X_7 "defined")
+EquivalentClasses(obo:X_7 ObjectIntersectionOf(obo:X_4 ObjectSomeValuesFrom(obo:BFO_0000050 obo:X_1)))
+
+# Class: obo:X_8 (labelled where it is imported from)
+
+SubClassOf(obo:X_8 obo:X_2)
+
+# Class: obo:Y_1 (of another space)
+
+AnnotationAssertion(rdfs:label obo:Y_1 "of another space")
+SubClassOf(obo:Y_1 obo:X_4)
+
+# Class: obo:Y_2 (obo:Y_2)
+
+SubClassOf(obo:Y_2 obo:Y_1)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: obo:X_i (obo:X_i)
+
+ClassAssertion(obo:X_2 obo:X_i)
+ObjectPropertyAssertion(obo:BFO_0000050 obo:X_i obo:X_j)
+
+# Individual: obo:X_j (obo:X_j)
+
+ClassAssertion(obo:X_8 obo:X_j)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(obo:X_p obo:X_q) obo:BFO_0000050)
+)

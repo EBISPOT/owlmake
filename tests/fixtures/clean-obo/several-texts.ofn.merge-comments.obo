@@ -1,0 +1,21 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: a
+name: b
+def: "A line." []
+def: "A line. " []
+def: "A line.  " []
+
+[Term]
+id: X:2
+comment: m n l k
+
+[Term]
+id: X:3
+def: "x" []
+def: "y" []
+def: "z" []
+

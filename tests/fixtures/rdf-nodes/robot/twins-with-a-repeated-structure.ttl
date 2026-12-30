@@ -1,0 +1,222 @@
+@prefix : <http://e.org/o#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://e.org/o> .
+
+<http://e.org/o> rdf:type owl:Ontology .
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://e.org/o#p
+:p rdf:type owl:ObjectProperty .
+
+
+###  http://e.org/o#q
+:q rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://e.org/o#A
+:A rdf:type owl:Class ;
+   rdfs:subClassOf _:genid1 .
+
+_:genid1 owl:intersectionOf ( [ rdf:type owl:Restriction ;
+                                 owl:onProperty :p ;
+                                 owl:someValuesFrom [ owl:intersectionOf ( :C
+                                                                           [ rdf:type owl:Restriction ;
+                                                                             owl:onProperty :q ;
+                                                                             owl:someValuesFrom :X
+                                                                           ]
+                                                                         ) ;
+                                                      rdf:type owl:Class
+                                                    ]
+                               ]
+                               [ rdf:type owl:Restriction ;
+                                 owl:onProperty :p ;
+                                 owl:someValuesFrom [ owl:intersectionOf ( :D
+                                                                           [ rdf:type owl:Restriction ;
+                                                                             owl:onProperty :q ;
+                                                                             owl:someValuesFrom :X
+                                                                           ]
+                                                                         ) ;
+                                                      rdf:type owl:Class
+                                                    ]
+                               ]
+                             ) ;
+          rdf:type owl:Class .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid1 ;
+   rdfs:comment "c"
+ ] .
+
+
+###  http://e.org/o#A-after
+:A-after rdf:type owl:Class ;
+         rdfs:subClassOf _:genid15 .
+
+_:genid15 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :A-after .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :A-after ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid15 ;
+   rdfs:comment "after"
+ ] .
+
+
+###  http://e.org/o#B
+:B rdf:type owl:Class ;
+   rdfs:subClassOf [ owl:intersectionOf ( [ rdf:type owl:Restriction ;
+                                            owl:onProperty :p ;
+                                            owl:someValuesFrom [ owl:intersectionOf ( :C
+                                                                                      [ rdf:type owl:Restriction ;
+                                                                                        owl:onProperty :q ;
+                                                                                        owl:someValuesFrom :X
+                                                                                      ]
+                                                                                    ) ;
+                                                                 rdf:type owl:Class
+                                                               ]
+                                          ]
+                                          [ rdf:type owl:Restriction ;
+                                            owl:onProperty :p ;
+                                            owl:someValuesFrom [ owl:intersectionOf ( :D
+                                                                                      [ rdf:type owl:Restriction ;
+                                                                                        owl:onProperty :q ;
+                                                                                        owl:someValuesFrom :X
+                                                                                      ]
+                                                                                    ) ;
+                                                                 rdf:type owl:Class
+                                                               ]
+                                          ]
+                                        ) ;
+                     rdf:type owl:Class
+                   ] .
+
+
+###  http://e.org/o#B-after
+:B-after rdf:type owl:Class ;
+         rdfs:subClassOf _:genid30 .
+
+_:genid30 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :B-after .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :B-after ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid30 ;
+   rdfs:comment "after"
+ ] .
+
+
+###  http://e.org/o#C
+:C rdf:type owl:Class .
+
+
+###  http://e.org/o#C-after
+:C-after rdf:type owl:Class ;
+         rdfs:subClassOf _:genid32 .
+
+_:genid32 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :C-after .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C-after ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid32 ;
+   rdfs:comment "after"
+ ] .
+
+
+###  http://e.org/o#D
+:D rdf:type owl:Class ;
+   owl:equivalentClass [ owl:intersectionOf ( [ rdf:type owl:Restriction ;
+                                                owl:onProperty :p ;
+                                                owl:someValuesFrom [ owl:intersectionOf ( :B
+                                                                                          [ rdf:type owl:Restriction ;
+                                                                                            owl:onProperty :q ;
+                                                                                            owl:someValuesFrom :X
+                                                                                          ]
+                                                                                        ) ;
+                                                                     rdf:type owl:Class
+                                                                   ]
+                                              ]
+                                              [ rdf:type owl:Restriction ;
+                                                owl:onProperty :p ;
+                                                owl:someValuesFrom [ owl:intersectionOf ( :C
+                                                                                          [ rdf:type owl:Restriction ;
+                                                                                            owl:onProperty :q ;
+                                                                                            owl:someValuesFrom :X
+                                                                                          ]
+                                                                                        ) ;
+                                                                     rdf:type owl:Class
+                                                                   ]
+                                              ]
+                                            ) ;
+                         rdf:type owl:Class
+                       ] .
+
+
+###  http://e.org/o#D-after
+:D-after rdf:type owl:Class ;
+         rdfs:subClassOf _:genid47 .
+
+_:genid47 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :D-after .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :D-after ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid47 ;
+   rdfs:comment "after"
+ ] .
+
+
+###  http://e.org/o#X
+:X rdf:type owl:Class ;
+   rdfs:subClassOf _:genid49 .
+
+_:genid49 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :X .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :X ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid49 ;
+   rdfs:comment "z"
+ ] .
+
+
+###  http://e.org/o#X-after
+:X-after rdf:type owl:Class ;
+         rdfs:subClassOf _:genid51 .
+
+_:genid51 rdf:type owl:Restriction ;
+           owl:onProperty :p ;
+           owl:someValuesFrom :X-after .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :X-after ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid51 ;
+   rdfs:comment "after"
+ ] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi
