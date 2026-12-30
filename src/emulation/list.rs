@@ -81,6 +81,9 @@ behaviours! {
     OboLosesDeclarations("What is declared and not used, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Leaves out the declaration.";
         "Writes it in `owl-axioms`.";
+    OboRefusedIsEmpty("The file of a refused conversion to OBO"): Fault(Invalid), Robot, EVERY;
+        "Leaves an empty file, which reads as an ontology that says nothing.";
+        "Leaves no file.";
     OboOnlyInAnAndIsSome("`only` inside an `and`, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes a class below `R some X and R only Y` with `relationship: R Y`, which reads as `R some Y`.";
         "Writes `relationship: R Y {all_only=\"true\"}`.";

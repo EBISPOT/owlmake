@@ -110,3 +110,26 @@ fn nothing_emulated_has_none_of_the_faults() {
     }
     assert!(wrong.is_empty(), "not the correct result:\n{}", wrong.join("\n"));
 }
+
+/// An ontology that has no OBO file, as one with two labels of a class has none, leaves
+/// none. The tools leave an empty one.
+#[test]
+fn a_refused_obo_file_is_not_there() {
+    let om = env!("CARGO_BIN_EXE_om");
+    let dir = scratch::dir().join("obo-refused");
+    std::fs::create_dir_all(&dir).unwrap();
+    let written = dir.join("two-labels.obo");
+    for (emulated, left) in std::iter::once(("", None)).chain(RELEASES.iter().map(|(_, args)| (*args, Some(0)))) {
+        std::fs::write(&written, "format-version: 1.2\n").unwrap();
+        let ran = Command::new(om)
+            .args(emulated.split_whitespace())
+            .args(["convert", "-i"])
+            .arg(fixture().join("inputs/obo-two-labels.ofn"))
+            .arg("-o")
+            .arg(&written)
+            .output()
+            .unwrap();
+        assert!(!ran.status.success() && String::from_utf8_lossy(&ran.stderr).contains("multiple name tags"));
+        assert_eq!(std::fs::metadata(&written).ok().map(|file| file.len()), left, "{emulated:?}");
+    }
+}

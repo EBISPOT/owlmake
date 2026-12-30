@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 64 entries, 37 faults and 27 conventions.
+The list has 65 entries, 38 faults and 27 conventions.
 
 ## ROBOT
 
@@ -83,6 +83,13 @@ The list has 64 entries, 37 faults and 27 conventions.
 
 - The tool: Leaves out the declaration.
 - owlmake: Writes it in `owl-axioms`.
+
+### The file of a refused conversion to OBO
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves an empty file, which reads as an ontology that says nothing.
+- owlmake: Leaves no file.
 
 ### `only` inside an `and`, in an OBO file
 
