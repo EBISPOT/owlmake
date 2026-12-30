@@ -1,0 +1,12 @@
+kept.part: TOP=two three ALL=all STEM=of the pattern HIDDEN=every NAMED=
+  VB=[] VC=none SEEN= reads two three, all, of the pattern, of the pattern
+taken.part: TOP=none ALL=none STEM=of the pattern HIDDEN=every NAMED=
+  VB=[] VC=none SEEN= reads top, mine still, of the pattern, of the pattern
+patterned.part: TOP=none ALL=all STEM=its own HIDDEN=every NAMED=
+  VB=[] VC=none SEEN= reads top, all, its own, of the pattern
+defaulted.part: TOP=none ALL=all STEM=of the pattern HIDDEN=every NAMED=
+  VB=[] VC=none SEEN= reads top, all, of the pattern, of the pattern
+nested.part: TOP=none ALL=all STEM=of the pattern HIDDEN=every NAMED=
+  VB=[<>] VC=<[]> SEEN= reads top, all, of the pattern, of the pattern
+at-once.part: TOP=none ALL=all STEM=of the pattern HIDDEN=every NAMED=
+  VB=[] VC=none SEEN=sees the target's reads top, all, of the pattern, of the pattern

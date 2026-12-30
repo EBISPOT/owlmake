@@ -1,0 +1,12 @@
+exit 0
+`head -1 which.txt` backquotes > out.txt
+"`head -1 which.txt`" quoted >> out.txt
+./two.sh shell >> out.txt
+./two.sh assigned >> out.txt
+./one.sh folder >> out.txt
+`echo .`/one.sh part >> out.txt
+X=1 `head -1 which.txt` behind an assignment | cat >> out.txt
+echo said >> out.txt; `head -1 which.txt` second >> out.txt && `echo echo` third >> out.txt
+false || `head -1 which.txt` answers >> out.txt
+`head -1 which.txt` may fail >> out.txt
+if true; then `head -1 which.txt` inside >> out.txt; fi

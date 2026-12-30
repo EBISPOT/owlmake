@@ -1,0 +1,3 @@
+X=b :: `X=b` names the file `{param:X}.in` `b.in`, which `two.txt` needs beside it
+X=q ; Y=q :: `q.in`, which `two.txt` needs beside it
+X=a b :: `X=a b` is part of the name of the target `{param:X}.in`
