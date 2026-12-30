@@ -1,0 +1,23 @@
+@prefix X: <http://example.org/x_> .
+@prefix Y: <http://example.org/y_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+
+<https://example.org/m> a sssom:MappingSet ;
+    dcterms:license <https://example.org/lic> ;
+    sssom:mappings [ a owl:Axiom ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:1 ;
+            owl:annotatedTarget Y:1 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:predicate_modifier sssom:NegatedPredicate ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:2 ;
+            owl:annotatedTarget Y:2 ;
+            sssom:mapping_justification semapv:LexicalMatching ] .
+
+

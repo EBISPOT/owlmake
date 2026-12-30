@@ -1430,15 +1430,17 @@ pub(crate) fn literals_by_text() -> bool {
 }
 
 /// This thread writes a document of `model`'s profile until the value returned is
-/// dropped: [`literals_by_text`] and [`literal_parts`] answer for it.
+/// dropped: [`literals_by_text`], [`literal_parts`] and
+/// [`annotations`](crate::io::stated_order::annotations) answer for it.
 pub(crate) fn in_the_profile_of(model: &Model) -> impl Drop {
-    struct Before(bool);
-    impl Drop for Before {
+    struct Before<P>(bool, #[allow(dead_code)] P);
+    impl<P> Drop for Before<P> {
         fn drop(&mut self) {
             OWLAPI_456.with(|c| c.set(self.0));
         }
     }
-    Before(OWLAPI_456.with(|c| c.replace(model.owlapi_456)))
+    let annotations = crate::io::stated_order::writing(model);
+    Before(OWLAPI_456.with(|c| c.replace(model.owlapi_456)), annotations)
 }
 
 /// This thread orders literals as a document of `model` does, until the value returned is
@@ -2599,7 +2601,7 @@ fn annotation_nodes(
     roots: &mut Vec<(u64, String)>,
     prefixes: &[(String, String)],
 ) {
-    let mut sorted: Vec<&horned_owl::model::Annotation<RcStr>> = anns.iter().collect();
+    let mut sorted = crate::io::stated_order::annotations(anns);
     sorted.sort_by(|a, b| {
         a.ap.0
             .as_ref()
@@ -6922,10 +6924,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // The node an annotated axiom of ANOTHER predicate gave this structure is
         // this edge's object only where the numbering pass shared it, on
         // identity; otherwise the edge has an object of its own.
-        let shared_node = |ce: &CE<RcStr>, map: &Genids| {
-            map.get(&ce_sig(ce))
-                .filter(|_| reused_sigs.is_some_and(|r| r.contains(&crate::io::genid::ce_sig(ce))))
-                .cloned()
+        let shared_node = |pred: &'static str, ce: &CE<RcStr>, map: &Genids, annotated: &[String]| {
+            let sig = crate::io::genid::ce_sig(ce);
+            let of_axiom = (!genid_pass.stated_with.is_empty())
+                .then(|| genid_pass.stated_with.get(&(iri.clone(), pred, sig.clone())))
+                .flatten();
+            match of_axiom {
+                Some(id) => Some(format!("genid{id}")).filter(|gid| annotated.contains(gid)),
+                None => map.get(&ce_sig(ce)).filter(|_| reused_sigs.is_some_and(|r| r.contains(&sig))).cloned(),
+            }
         };
         let annotated_eq_sigs: HashSet<String> = eqs
             .iter()
@@ -6979,7 +6986,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         // triple too.
                     } else if !seen_plain_anon_eq.insert(sig.clone()) {
                         WRITER_SKIPS.with(|c| c.set(c.get() + 1));
-                    } else if let Some(gid) = shared_node(eq, &map) {
+                    } else if let Some(gid) = shared_node(EQUIV_PROP, eq, &map, &ann_q) {
                         body.push_str(&format!("        <owl:equivalentClass rdf:nodeID=\"{gid}\"/>\n"));
                     } else {
                         // A chain's member holds the pair it is the subject of.
@@ -7070,7 +7077,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         // `relationship:` twins).
                     } else if !seen_plain_anon.insert(sig.clone()) {
                         WRITER_SKIPS.with(|c| c.set(c.get() + 1));
-                    } else if let Some(gid) = shared_node(sup, &map) {
+                    } else if let Some(gid) = shared_node(SUB_PROP, sup, &map, &ann_q) {
                         body.push_str(&format!(
                             "        <rdfs:subClassOf rdf:nodeID=\"{gid}\"/>\n"
                         ));
@@ -7102,7 +7109,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     continue;
                 }
             }
-            match shared_node(dj, &map) {
+            match shared_node("http://www.w3.org/2002/07/owl#disjointWith", dj, &map, &ann_q) {
                 Some(gid) => body.push_str(&format!("        <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n")),
                 None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &operand_map)),
             }

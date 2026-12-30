@@ -1,0 +1,4 @@
+exit 0
+robot merge -i in.owl \
+	unmerge -i extra.owl \
+	annotate --ontology-iri http://example.org/out.owl --output out.owl

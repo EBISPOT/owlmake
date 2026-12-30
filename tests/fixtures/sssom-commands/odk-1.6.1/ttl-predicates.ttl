@@ -1,0 +1,101 @@
+@prefix X: <http://example.org/x_> .
+@prefix Y: <http://example.org/y_> .
+@prefix Z: <http://example.org/z_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix ns1: <http://purl.org/pav/> .
+@prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix orcid: <https://orcid.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/p> a sssom:MappingSet ;
+    dcterms:creator orcid:1,
+        orcid:2 ;
+    dcterms:license <https://example.org/lic> ;
+    dcterms:title "The P set" ;
+    sssom:mapping_tool "tool one" ;
+    sssom:mappings [ a owl:Axiom ;
+            ns1:authoredBy orcid:3 ;
+            owl:annotatedProperty skos:broadMatch ;
+            owl:annotatedSource X:2 ;
+            owl:annotatedTarget Y:2 ;
+            sssom:confidence 5e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "two" ;
+            sssom:subject_source Z:s ],
+        [ a owl:Axiom ;
+            ns1:authoredBy orcid:3 ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:3 ;
+            owl:annotatedTarget Y:3 ;
+            sssom:confidence "NaN"^^xsd:double ;
+            sssom:mapping_justification semapv:ManualMappingCuration ;
+            sssom:predicate_modifier sssom:NegatedPredicate ;
+            sssom:subject_label "three" ;
+            sssom:subject_source Z:s ],
+        [ a owl:Axiom ;
+            ns1:authoredBy orcid:3,
+                orcid:4 ;
+            rdfs:comment "why" ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:1 ;
+            owl:annotatedTarget Y:1 ;
+            sssom:confidence 9e-01 ;
+            sssom:mapping_justification semapv:ManualMappingCuration ;
+            sssom:subject_label "one" ;
+            sssom:subject_source Z:s ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty oboInOwl:hasDbXref ;
+            owl:annotatedSource X:7 ;
+            owl:annotatedTarget Y:7 ;
+            sssom:confidence 7e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "seven" ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty owl:equivalentClass ;
+            owl:annotatedSource X:6 ;
+            owl:annotatedTarget Y:6 ;
+            sssom:confidence 7e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "six" ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty rdfs:seeAlso ;
+            owl:annotatedSource X:8 ;
+            owl:annotatedTarget Y:8 ;
+            sssom:confidence 7e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "eight" ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty rdfs:subClassOf ;
+            owl:annotatedSource X:5 ;
+            owl:annotatedTarget Y:5 ;
+            sssom:confidence 7e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "five" ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty skos:closeMatch ;
+            owl:annotatedSource X:9 ;
+            owl:annotatedTarget X:10 ;
+            sssom:confidence 7e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "nine" ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty skos:narrowMatch ;
+            owl:annotatedSource Y:4 ;
+            owl:annotatedTarget X:4 ;
+            sssom:confidence 7e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "four" ],
+        [ a owl:Axiom ;
+            owl:annotatedProperty skos:relatedMatch ;
+            owl:annotatedSource X:9 ;
+            owl:annotatedTarget Y:9 ;
+            sssom:confidence 7e-01 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:subject_label "nine" ] .
+
+

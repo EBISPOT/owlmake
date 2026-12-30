@@ -368,15 +368,20 @@ impl Renamer {
         for slot in slots {
             let Some(mut ac) = self.slots[slot].take() else { continue };
             self.index(slot, &ac, false);
-            let place = self.stated_order.take(&ac);
+            let (place, annotations) = self.stated_order.take(&ac);
+            // An annotation is renamed as one of the axiom is.
+            let renamed = |a: Annotation<RcStr>| {
+                let mut alone = AnnotatedComponent { component: ac.component.clone(), ann: BTreeSet::from([a]) };
+                replace_iris(&mut alone, &rename, &self.build);
+                alone.ann
+            };
+            let annotations = annotations.into_iter().map(|list| list.into_iter().flat_map(renamed).collect()).collect();
             replace_iris(&mut ac, &rename, &self.build);
             if let Component::Rule(rule) = &mut ac.component {
                 crate::owlapi_hash::rehash_atoms(&mut rule.body, self.order);
                 crate::owlapi_hash::rehash_atoms(&mut rule.head, self.order);
             }
-            if let Some(place) = place {
-                self.stated_order.put(&ac, place);
-            }
+            self.stated_order.put(&ac, place, annotations);
             self.index(slot, &ac, true);
             self.slots[slot] = Some(ac);
             self.rewritten.insert(slot);

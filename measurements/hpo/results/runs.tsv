@@ -1,0 +1,89 @@
+case	side	exit	seconds	peak_gb	binary	line
+case_combo1	odk	0	175	2.0		make hp-base.owl IMP=false MIR=true PAT=true COMP=false
+case_combo1	om	0	21	0.5	1297bd4e5a0d	om make hp-base.owl IMP=false MIR=true PAT=true COMP=false
+case_combo2	odk	0	925	3.5		make hp.obo custom_reports IMP=false MIR=false PAT=true
+case_combo2	om	0	65	1.2	1297bd4e5a0d	om make hp.obo custom_reports IMP=false MIR=false PAT=true
+case_edit	odk	2	367	2.5		make test IMP=false PAT=false MIR=false
+case_edit	om	2	31	0.8	1297bd4e5a0d	om make test IMP=false PAT=false MIR=false
+case_edit2	odk	0	393	2.2		make test IMP=false PAT=false MIR=false
+case_edit2	om	0	134	1.2	1297bd4e5a0d	om make test IMP=false PAT=false MIR=false
+case_importterms	odk	0	1326	6.3		make no-mirror-refresh-merged
+case_importterms	om	0	239	3.7	dd4cd7f3bd50	om make no-mirror-refresh-merged
+case_table	odk	0	149	2.1		make ../patterns/definitions.owl IMP=false MIR=false
+case_table	om	0	11	0.4	1297bd4e5a0d	om make ../patterns/definitions.owl IMP=false MIR=false
+case_template	odk	0	57	1.5		make merge_template MERGE_TEMPLATE_FILE=tmp/new_terms.tsv
+case_template	om	0	11	0.5	1297bd4e5a0d	om make merge_template MERGE_TEMPLATE_FILE=tmp/new_terms.tsv
+case_template2	odk	0	370	1.7		make merge_template hp.obo IMP=false PAT=false MIR=false MERGE_TEMPLATE_FILE=tmp/new_terms.tsv
+case_template2	om	0	45	0.5	1297bd4e5a0d	om make merge_template hp.obo IMP=false PAT=false MIR=false MERGE_TEMPLATE_FILE=tmp/new_terms.tsv
+definitions	odk	0	38	1.8		make IMP=false IMP_LARGE=false GITHUB_ACTION=true ../patterns/definitions.owl
+definitions	om	0	5	0.3	dd4cd7f3bd50	om make IMP=false IMP_LARGE=false GITHUB_ACTION=true ../patterns/definitions.owl
+diff	odk	0	110	1.6		make IMP=FALSE PAT=FALSE MIR=FALSE hp.obo -B
+diff	om	0	34	0.5	1297bd4e5a0d	om make IMP=FALSE PAT=FALSE MIR=FALSE hp.obo -B
+fast	odk	2	3671	3.5		make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast -B
+fast	om	0	339	1.6	1297bd4e5a0d	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast -B
+full	odk	0	3379	8.3		make prepare_release
+full	om	0	645	3.5	dd4cd7f3bd50	om make prepare_release
+hpoa	odk	2	1	0.0		make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa -B
+hpoa	om	2	1	0.0	1297bd4e5a0d	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa -B
+hpoaclean	odk	2	1	0.0		make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa_clean -B
+hpoaclean	om	2	2	0.0	1297bd4e5a0d	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true hpoa_clean -B
+imports	odk	0	1475	10.4		make GITHUB_ACTION=true refresh-imports
+imports	om	0	331	3.7	dd4cd7f3bd50	om make GITHUB_ACTION=true refresh-imports
+nlb	odk	0	1	0.0		make no_line_breaks
+nlb	om	0	3	0.0	1297bd4e5a0d	om make no_line_breaks
+qc2	odk	0	3667	2.7		make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' qc IMP=false PAT=false
+qc2	om	0	148	1.2	1297bd4e5a0d	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' qc IMP=false PAT=false
+own_altids	odk	0	43	1.5		make update-alternative-ids-and-merge
+own_altids	om	0	14	0.4	1297bd4e5a0d	om make update-alternative-ids-and-merge
+own_americanize	odk	0	3	0.1		make americanize
+own_americanize	om	0	4	0.1	1297bd4e5a0d	om make americanize
+own_annotypes	odk	0	42	3.1		make annotation_types.txt
+own_annotypes	om	0	15	0.7	1297bd4e5a0d	om make annotation_types.txt
+own_british	odk	0	98	2.0		make add_british_language_synonyms
+own_british	om	0	39	1.2	1297bd4e5a0d	om make add_british_language_synonyms
+own_calcified	odk	0	22	1.3		make reports/calcified-phenotypes.tsv
+own_calcified	om	0	6	0.3	1297bd4e5a0d	om make reports/calcified-phenotypes.tsv
+own_chem	odk	0	42	1.7		make hpop
+own_chem	om	0	11	0.5	1297bd4e5a0d	om make hpop
+own_counts	odk	0	93	2.0		make counts
+own_counts	om	0	21	0.4	1297bd4e5a0d	om make counts
+own_eqs	odk	0	37	1.6		make migrate_eqs_to_edit
+own_eqs	om	0	20	0.7	1297bd4e5a0d	om make migrate_eqs_to_edit
+own_explain	odk	0	36	1.7		make explain_unsat
+own_explain	om	0	15	0.8	1297bd4e5a0d	om make explain_unsat
+own_fetchcalc	odk	0	2	0.0		make calcified
+own_fetchcalc	om	0	2	0.0	1297bd4e5a0d	om make calcified
+own_foreign	odk	0	57	2.2		make hp_foreign_obsoletes.csv -B
+own_foreign	om	0	17	1.2	1297bd4e5a0d	om make hp_foreign_obsoletes.csv -B
+own_iconv	odk	0	1	0.0		make iconv
+own_iconv	om	0	2	0.0	1297bd4e5a0d	om make iconv
+own_idranges	odk	0	1	0.0		make validate_idranges validate-all-tsv
+own_idranges	om	0	2	0.1	1297bd4e5a0d	om make validate_idranges validate-all-tsv
+own_inferred	odk	0	99	2.3		make reports/inferred-phenotype-classification.tsv
+own_inferred	om	0	33	0.8	1297bd4e5a0d	om make reports/inferred-phenotype-classification.tsv
+own_labels	odk	0	63	2.3		make hp_labels.csv
+own_labels	om	0	18	1.2	1297bd4e5a0d	om make hp_labels.csv
+own_mergeann	odk	0	29	1.3		make merge_annotation_assertions
+own_mergeann	om	0	14	0.6	1297bd4e5a0d	om make merge_annotation_assertions
+own_migratedefs	odk	0	41	1.6		make migrate_definitions_to_edit PAT=false
+own_migratedefs	om	0	11	0.3	1297bd4e5a0d	om make migrate_definitions_to_edit PAT=false
+own_normalize	odk	0	17	1.3		make normalize_src
+own_normalize	om	0	7	0.3	1297bd4e5a0d	om make normalize_src
+own_patclasses	odk	0	6	0.1		make patternised_classes.txt PAT=false
+own_patclasses	om	0	1	0.0	1297bd4e5a0d	om make patternised_classes.txt PAT=false
+own_patsub	odk	0	99	2.4		make patternised_classes.txt tmp/hp_pattern_subclasses.owl PAT=false
+own_patsub	om	0	14	0.6	1297bd4e5a0d	om make patternised_classes.txt tmp/hp_pattern_subclasses.owl PAT=false
+own_reassemble	odk	0	1	0.0		make rm_defs re-assemble
+own_reassemble	om	0	1	0.0	1297bd4e5a0d	om make rm_defs re-assemble
+own_rmforeign	odk	0	2	0.0		make remove_foreign_declarations
+own_rmforeign	om	0	2	0.0	1297bd4e5a0d	om make remove_foreign_declarations
+own_rmpat	odk	0	6	0.1		make remove_patternised_classes PAT=false
+own_rmpat	om	0	1	0.0	1297bd4e5a0d	om make remove_patternised_classes PAT=false
+own_rmredundant	odk	0	85	3.1		make remove_redundant_synonyms
+own_rmredundant	om	0	18	0.5	1297bd4e5a0d	om make remove_redundant_synonyms
+own_showrel	odk	0	1	0.0		make show_release_assets
+own_showrel	om	0	1	0.0	1297bd4e5a0d	om make show_release_assets
+own_umls	odk	0	1	0.0		make remove_umls_xrefs
+own_umls	om	0	1	0.0	1297bd4e5a0d	om make remove_umls_xrefs
+own_xrefs	odk	0	22	1.6		make reports/hp_xrefs.csv
+own_xrefs	om	0	6	0.4	1297bd4e5a0d	om make reports/hp_xrefs.csv
