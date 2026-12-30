@@ -35,8 +35,8 @@ use spargebra::term::{GroundTerm, NamedNodePattern, TermPattern, TriplePattern};
 
 use super::jena_order as jo;
 use super::{
-    any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, term_to_string,
-    term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
+    any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, tables,
+    term_to_string, term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -59,7 +59,7 @@ pub(super) struct Asked<'a> {
 impl<'a> Asked<'a> {
     /// The query `sparql`. `None` for one that is no `SELECT`.
     pub fn of(q: &'a Queryable, sparql: &'a str) -> Result<Option<Asked<'a>>> {
-        let pattern = PreparedQuery::select_pattern(sparql)?;
+        let pattern = PreparedQuery::select_pattern(q, sparql)?;
         Ok(pattern.map(|pattern| Asked { q, sparql, pattern, shown: Vec::new(), whole: selects_all(sparql) }))
     }
 
@@ -287,7 +287,7 @@ fn no_text(e: &mut Expression, blank: &Vars, whole: bool) -> bool {
 fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
     let Some((select, every_variable)) = Select::read(asked, pattern) else { return Ok(None) };
     let q = asked.q;
-    let query = PreparedQuery::parse_as(asked.sparql, |_| every_variable)?;
+    let query = PreparedQuery::parse_as(q, asked.sparql, |_| every_variable)?;
     let mut places = Places::new(q, None);
     let mut found: Vec<(Vec<u32>, Vec<Option<Term>>)> = Vec::new();
     // Of the solutions a `DISTINCT` shows alike the first one stays, and it alone is held,
@@ -302,7 +302,7 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
             let mut place = Vec::new();
             places.of(&select.plan, &solution, &mut place);
             let columns = select.columns.iter().chain(&select.others);
-            let row = columns.map(|c| solution.get(c.as_str()).cloned()).collect();
+            let row = columns.map(|c| solution.get(c.as_str()).cloned().map(|term| q.as_held(term))).collect();
             if !distinct {
                 found.push((place, row));
                 continue;
@@ -1605,7 +1605,7 @@ enum Plan {
 /// The variable that the solutions of the two sides of a join are matched by. One of the
 /// second side is matched with those of the first that have its value, then with those that
 /// have none.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Key {
     variable: String,
     /// The mark that says whether a solution of the first side has a value, where some have
@@ -1613,7 +1613,12 @@ struct Key {
     told: Option<String>,
     told_of_the_second: Option<String>,
     /// The places of the values, for a solution of the second side that has none.
-    order: FxHashMap<OrderObject, u32>,
+    order: FxHashMap<Term, u32>,
+    /// In a graph of tables, the marks of each variable the sides share. A solution of the
+    /// second side is matched by all it has of them: with those of the first side that have
+    /// them too, then with those that have none, then with those that have some, and of each
+    /// kind in the order of [`Key::order`].
+    each: Option<Vec<(Option<String>, Option<String>)>>,
 }
 
 #[derive(Debug)]
@@ -1649,7 +1654,13 @@ enum Before {
 impl<'a> Bindings<'a> {
     /// Where nothing stands before a part.
     fn none(&self) -> Bindings<'a> {
-        Bindings { fixed: Vars::new(), maybe: Vars::new(), told: self.told.clone(), asked: self.asked, before: Before::Parts(Vec::new()) }
+        Bindings {
+            fixed: Vars::new(),
+            maybe: Vars::new(),
+            told: self.told.clone(),
+            asked: self.asked,
+            before: Before::Parts(Vec::new()),
+        }
     }
 
     /// The same for a part that is asked anew for each solution so far.
@@ -1880,7 +1891,7 @@ fn each_solution(
     let every: Vars = variables.iter().map(|v| v.as_str().to_string()).collect();
     let pattern = GraphPattern::Project { inner: Box::new(pattern), variables };
     let q = bound.asked.q;
-    let query = PreparedQuery::parse_as(bound.asked.sparql, |_| pattern).ok()?;
+    let query = PreparedQuery::parse_as(q, bound.asked.sparql, |_| pattern).ok()?;
     let mut places = Places::new(q, None);
     let store = q.store_for(&query).ok()?;
     let evaluated = query.evaluate(store, |results| {
@@ -1952,7 +1963,24 @@ fn join_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
     let (binds, _) = first_solution(vec![b.clone()], bound)?;
     let firm = Usage::of(b).fixed;
     let shared = |v: &String| binds.contains(v) && !bound.told.values().any(|mark| mark == v);
-    let v = match first_solution(left.clone(), bound)? {
+    let tables = bound.asked.q.tables.is_some();
+    let first = first_solution(left.clone(), bound)?;
+    let each = tables.then(|| {
+        let of_the_first: Vars = bound.fixed.union(&bound.maybe).cloned().collect();
+        let sides = Usage::of(b).visible();
+        let marks = |v: &String| (bound.told.get(v).cloned(), bound.told.get(&of_the_second(v)).cloned());
+        sides.intersection(&of_the_first).map(marks).collect::<Vec<_>>()
+    });
+    if tables {
+        // The first solutions of the two sides tell what the first side is put in order by.
+        let by: Vec<&String> = first.0.iter().filter(|v| shared(v)).collect();
+        match by.len() {
+            0 => return Some(Key { each, ..Key::default() }),
+            1 => {}
+            _ => return None,
+        }
+    }
+    let v = match first {
         (_, Some(order)) => order.into_iter().find(shared)?,
         (first, None) => {
             let mut shared = first.into_iter().filter(shared);
@@ -1961,8 +1989,10 @@ fn join_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
     };
     let either = (bound.told.get(&v).cloned(), bound.told.get(&of_the_second(&v)).cloned());
     let mut order = FxHashMap::default();
-    if !firm.contains(&v) {
-        either.1.as_ref()?;
+    if !firm.contains(&v) || each.as_ref().is_some_and(|each| each.len() > 1) {
+        if !firm.contains(&v) {
+            either.1.as_ref()?;
+        }
         // One that has no such value is matched with every solution of `a`: by the slots of
         // the values, then as they came.
         let mut held: FxHashMap<Term, Vec<u32>> = FxHashMap::default();
@@ -1978,20 +2008,19 @@ fn join_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
                 Entry::Occupied(_) => {}
             }
         })?;
-        let mut values: Vec<(Vec<u32>, OrderObject)> =
-            held.into_iter().filter_map(|(value, place)| Some((place, object_of(bound.asked.q, &value)?))).collect();
+        let mut values: Vec<(Vec<u32>, Term)> = held.into_iter().map(|(value, place)| (place, value)).collect();
         values.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        let slots = crate::owlapi_hash::java_hashset_capacity(values.len()).max(32);
-        let of_the_name = jo::node_hash(scope::as_written(&v));
-        let mut slotted: Vec<(usize, OrderObject)> = Vec::with_capacity(values.len());
+        let slots = crate::owlapi_hash::java_hashset_capacity(values.len()).max(if tables { 16 } else { 32 });
+        let of_the_name = bound.asked.q.hash_of_name(scope::as_written(&v));
+        let mut slotted: Vec<(usize, Term)> = Vec::with_capacity(values.len());
         for (_, value) in values {
-            let hash = 31 ^ 17 ^ of_the_name ^ bound.asked.q.order.object_hash(value)?;
+            let hash = 31 ^ 17 ^ of_the_name ^ bound.asked.q.hash_of(&value)?;
             slotted.push((jo::group_slot(if hash < 0 { !hash } else { hash }, slots), value));
         }
         slotted.sort_by_key(|(slot, _)| *slot);
         order.extend(slotted.into_iter().zip(0..).map(|((_, value), at)| (value, at)));
     }
-    Some(Key { variable: v, told: either.0, told_of_the_second: either.1, order })
+    Some(Key { variable: v, told: either.0, told_of_the_second: either.1, order, each })
 }
 
 /// The name [`Reader::told`] has a variable of the second side of a join under.
@@ -2029,7 +2058,8 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
                     Before::Several => return None,
                     Before::Parts(before) => {
                         let (binds, _) = first_solution(before, bound)?;
-                        let first = some.iter().enumerate().filter(|(_, v)| binds.contains(**v)).map(|(at, _)| 1 << at).sum::<usize>();
+                        let bound = some.iter().enumerate().filter(|(_, v)| binds.contains(**v));
+                        let first = bound.map(|(at, _)| 1 << at).sum::<usize>();
                         let order = orders[first].clone();
                         orders.fill(order);
                     }
@@ -2254,6 +2284,17 @@ impl<'a> Places<'a> {
         match plan {
             Plan::Statements(lookups) => {
                 for (nodes, by) in lookups {
+                    // Where a statement stands in a table is told by its nodes.
+                    if self.q.tables.is_some() && self.graph.is_none() {
+                        let place_of = |node: &Node| match node {
+                            Node::Var(v) => solution.get(v.as_str()).map(tables::table_place),
+                            Node::Named(_) | Node::Type(_) => Some(0),
+                        };
+                        if let [Some(s), Some(p), Some(o)] = nodes.each_ref().map(place_of) {
+                            place.extend(tables::statement_place(*by, [s, p, o]));
+                        }
+                        continue;
+                    }
                     let [Some(s), Some(p), Some(o)] = [0, 1, 2].map(|i| self.value(&nodes[i], solution)) else {
                         continue;
                     };
@@ -2287,12 +2328,21 @@ impl<'a> Places<'a> {
             }
             Plan::Matched(key) => {
                 let has = |mark: &Option<String>| mark.as_ref().is_none_or(|mark| tells(solution, mark));
+                if let Some(each) = &key.each {
+                    let by = each.iter().filter(|(_, second)| has(second));
+                    let by: Vec<bool> = by.map(|(first, _)| has(first)).collect();
+                    let (with, without) = (by.contains(&true), by.contains(&false));
+                    let value = solution.get(key.variable.as_str()).filter(|_| has(&key.told));
+                    place.push(if !without { 0 } else if !with { 1 } else { 2 });
+                    place.push(value.and_then(|value| key.order.get(value).copied()).unwrap_or(NO_PLACE));
+                    return;
+                }
                 place.push(match (has(&key.told), has(&key.told_of_the_second)) {
                     (false, _) => NO_PLACE,
                     (true, true) => 0,
                     (true, false) => {
-                        let value = solution.get(key.variable.as_str()).and_then(|value| object_of(self.q, value));
-                        value.and_then(|value| key.order.get(&value).copied()).unwrap_or(NO_PLACE)
+                        let value = solution.get(key.variable.as_str());
+                        value.and_then(|value| key.order.get(value).copied()).unwrap_or(NO_PLACE)
                     }
                 });
             }
@@ -2373,6 +2423,20 @@ impl<'a> Places<'a> {
             _ => None,
         };
         let (q, graph) = (self.q, self.graph);
+        if q.tables.is_some() {
+            let starts = self.paths.entry((path, OrderObject::Node(NO_PLACE), true)).or_insert_with(|| {
+                let starts = starting_set(q, path, true).unwrap_or_else(|| {
+                    q.every_statement(None).into_iter().flat_map(|(s, _, o)| [OrderObject::Node(s), o]).collect()
+                });
+                let mut places = FxHashMap::default();
+                for node in starts {
+                    let next = places.len() as u32;
+                    places.entry(node).or_insert(next);
+                }
+                places
+            });
+            return starts.get(&node).copied().unwrap_or(NO_PLACE);
+        }
         if let Some((p, backwards)) = step {
             let starts = self.paths.entry((path, OrderObject::Node(NO_PLACE), true)).or_insert_with(|| {
                 let mut places = FxHashMap::default();
@@ -2396,6 +2460,31 @@ impl<'a> Places<'a> {
             by_hash(q, all, 1024)
         });
         nodes.get(&node).copied().unwrap_or(NO_PLACE)
+    }
+}
+
+/// The nodes that a path with neither end bound is walked from in a graph of tables: those
+/// its first step has at its beginning, `forwards` or not. `None` for every node, which one
+/// that may have no step is walked from.
+fn starting_set(q: &Queryable, path: &PropertyPathExpression, forwards: bool) -> Option<Vec<OrderObject>> {
+    use PropertyPathExpression as P;
+    match path {
+        P::NamedNode(p) => {
+            let p = q.order.id(p.as_str()).map(OrderObject::Node);
+            let bunch = p.map(|p| q.bunch(None, Bound::Predicate, p)).unwrap_or_default();
+            Some(bunch.into_iter().map(|(s, _, o)| if forwards { OrderObject::Node(s) } else { o }).collect())
+        }
+        P::Reverse(path) => starting_set(q, path, !forwards),
+        P::Sequence(first, _) => starting_set(q, first, forwards),
+        P::Alternative(one, other) => {
+            Some([starting_set(q, one, forwards)?, starting_set(q, other, forwards)?].concat())
+        }
+        P::OneOrMore(step) => match &**step {
+            P::NamedNode(_) => starting_set(q, step, forwards),
+            P::Reverse(step) => starting_set(q, step, !forwards),
+            _ => None,
+        },
+        P::ZeroOrMore(_) | P::ZeroOrOne(_) | P::NegatedPropertySet(_) => None,
     }
 }
 

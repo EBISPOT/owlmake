@@ -7751,7 +7751,8 @@ fn annotations_of_the_annotations_of_an_ontology_are_written_in_their_order() {
 #[test]
 fn an_annotation_that_annotates_itself_is_refused() {
     let head = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix ex: <http://example.org/> .\n\
-                <http://example.org/o> a owl:Ontology .\nex:p a owl:AnnotationProperty .\nex:a a owl:Class ; ex:p \"x\" .\n";
+                <http://example.org/o> a owl:Ontology .\nex:p a owl:AnnotationProperty .\n\
+                ex:a a owl:Class ; ex:p \"x\" .\n";
     let block = |node: &str, kind: &str, of: &str| {
         format!(
             "{node} a owl:{kind} ; owl:annotatedSource {of} ; owl:annotatedProperty ex:p ; \
@@ -7790,7 +7791,8 @@ fn an_annotation_that_annotates_itself_is_refused() {
     // One that no axiom has is not read, and is in nobody's way.
     let input = tmp("self-annotation-of-nothing.ttl");
     std::fs::write(&input, format!("{head}{}", block("_:n", "Annotation", "_:n"))).unwrap();
-    let run = bin().args(["convert", "-i"]).arg(&input).arg("-o").arg(tmp("self-annotation-of-nothing.owl")).output().unwrap();
+    let out = tmp("self-annotation-of-nothing.owl");
+    let run = bin().args(["convert", "-i"]).arg(&input).arg("-o").arg(out).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
 
@@ -16251,7 +16253,9 @@ fn arq_names_blank_nodes_alike_on_every_run() {
             String::from_utf8(run.stdout).unwrap()
         };
         let first = run();
-        assert!(first.contains("_:b0") && !first.contains("genid"), "{query}:\n{first}");
+        // A graph has a label for a node that several of its statements name, and no other.
+        let named = !query.starts_with("CONSTRUCT { ?x :of");
+        assert!(first.contains("_:b0") == named && !first.contains("genid"), "{query}:\n{first}");
         if let Some(want) = want {
             assert_eq!(first, want, "{query}");
         }
@@ -19399,7 +19403,36 @@ fn arq_sorts_values_of_several_kinds() {
     // an IRI and the texts `10`, `1x` and `é`.
     let construct = "PREFIX : <http://ex/> CONSTRUCT { ?s :v ?v } { ?s :v ?v } ORDER BY ?v LIMIT 1 OFFSET 3";
     let run = bin().args(["arq", "--data"]).arg(fixtures.join("data.ttl")).args(["-e", construct]).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "<http://ex/c> <http://ex/v> \"é\" .\n");
+    let prefixes = "PREFIX :    <http://ex/>\nPREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n";
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("{prefixes}\n:c      :v      \"é\" .\n"));
+}
+
+/// `om arq` gives rows that nothing sorts in the order the tables of its graph have their
+/// statements in, groups in that of the hashes of what they share, and writes a graph as
+/// Turtle: the prefixes of the query and of the data, and a block for each subject, the last
+/// one stated first. The answers are those of Jena `arq` 6.2.0
+/// (scripts/gen_arq_tables_fixture.sh).
+#[test]
+fn arq_answers_in_the_order_of_its_tables_and_writes_a_graph_in_blocks() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-tables");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
+    let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
+    assert_eq!(answers.len(), queries.lines().count());
+    let mut wrong = Vec::new();
+    for (at, (query, recorded)) in queries.lines().zip(answers).enumerate() {
+        let asked = tmp(&format!("arq-tables-{at}.rq"));
+        std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
+        let mut om = bin();
+        let run = om.args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(&asked);
+        let run = run.output().unwrap();
+        assert!(run.status.success(), "{query}: {}", String::from_utf8_lossy(&run.stderr));
+        let given = String::from_utf8(run.stdout).unwrap();
+        if given != recorded {
+            wrong.push(format!("{}: {query}\n--- recorded\n{recorded}--- given\n{given}", at + 1));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and

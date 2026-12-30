@@ -658,7 +658,8 @@ impl<'a> Definitions<'a> {
         }
         let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| statements.term(name)).collect();
         let mut stated_of: FxHashMap<Term, Vec<(Term, Term)>> = FxHashMap::default();
-        for (s, p, o) in left(statements, &alone, &again).filter(|(s, p, _)| either_way.contains(p) && statements.is_blank(*s)) {
+        let stated = left(statements, &alone, &again);
+        for (s, p, o) in stated.filter(|(s, p, _)| either_way.contains(p) && statements.is_blank(*s)) {
             let Object::Node(entity) = o else { continue };
             let said = uses.get(&s).is_some_and(|uses| uses.iter().any(|(e, q, _)| (*e, *q) == (entity, p)));
             if !statements.is_blank(entity) && !said {
@@ -766,7 +767,8 @@ impl<'a> Definitions<'a> {
                 d,
                 Defines::IntersectionOf | Defines::UnionOf | Defines::OneOf | Defines::OfData(WITH_RESTRICTIONS)
             );
-            Some(format!("{d:?}{TOKEN}{}", if list { self.whole_set(*o, depth + 1)? } else { self.whole(*o, depth + 1)? }))
+            let object = if list { self.whole_set(*o, depth + 1)? } else { self.whole(*o, depth + 1)? };
+            Some(format!("{d:?}{TOKEN}{object}"))
         };
         let mut parts = of.iter().map(part).collect::<Option<Vec<String>>>()?;
         parts.sort();
@@ -819,17 +821,21 @@ impl<'a> Definitions<'a> {
         let term = |name: &str| self.statements.term(&format!("http://www.w3.org/1999/02/22-rdf-syntax-ns#{name}"));
         let (Some(first), Some(rest)) = (term("first"), term("rest")) else { return };
         let mut gone: Vec<(Term, Term)> = Vec::new();
-        for (node, uses) in self.uses.iter().filter(|(node, uses)| uses.len() > 1 || self.stated_of.contains_key(node)) {
+        let elsewhere = |node: &Term, uses: &Vec<_>| uses.len() > 1 || self.stated_of.contains_key(node);
+        for (node, uses) in self.uses.iter().filter(|(node, uses)| elsewhere(node, uses)) {
             let mut known = None;
             for (cell, _, _) in uses.iter().filter(|(_, p, _)| *p == first) {
                 let mut seen = HashSet::from([*cell]);
                 let mut at = *cell;
                 // Back from the cell to the first of its list.
-                while let Some((before, ..)) =
-                    self.uses.get(&at).and_then(|uses| uses.iter().find(|(before, p, _)| *p == rest && seen.insert(*before)))
-                {
-                    at = *before;
-                    let Some(member) = self.object(at, Defines::First).and_then(|member| self.blank(member)) else { continue };
+                let mut before = |at: &Term| {
+                    let mut uses = self.uses.get(at)?.iter();
+                    uses.find(|(before, p, _)| *p == rest && seen.insert(*before)).map(|(before, ..)| *before)
+                };
+                while let Some(cell_before) = before(&at) {
+                    at = cell_before;
+                    let member = self.object(at, Defines::First).and_then(|member| self.blank(member));
+                    let Some(member) = member else { continue };
                     let known = known.get_or_insert_with(|| self.node(*node, 0));
                     if known.is_some() && self.node(member, 0) == *known {
                         gone.push((*node, *cell));
@@ -856,7 +862,8 @@ impl<'a> Definitions<'a> {
     /// property.
     fn expression(&self, node: Term) -> bool {
         let of_no_expression = |d: &Defines| matches!(d, Defines::First | Defines::Rest | Defines::InverseOf);
-        let mut of = self.of.get(&node).into_iter().flatten().map(|(d, _)| d).filter(|d| !matches!(d, Defines::OfData(_)));
+        let of = self.of.get(&node).into_iter().flatten().map(|(d, _)| d);
+        let mut of = of.filter(|d| !matches!(d, Defines::OfData(_)));
         of.next().is_some_and(|d| !of_no_expression(d) && !of.any(of_no_expression))
     }
 

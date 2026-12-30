@@ -102,8 +102,8 @@ impl Twins {
         }
         let canonical = |c: &Component<RcStr>| super::canonical_component(c).unwrap_or_else(|| c.clone());
         let may_be_twice = |c: &Component<RcStr>| if self.over_nodes { is_logical(c) } else { is_of_members(c) };
-        let annotated: FxHashSet<Component<RcStr>> =
-            ont.iter().filter(|ac| !ac.ann.is_empty() && may_be_twice(&ac.component)).map(|ac| canonical(&ac.component)).collect();
+        let annotated = ont.iter().filter(|ac| !ac.ann.is_empty() && may_be_twice(&ac.component));
+        let annotated: FxHashSet<Component<RcStr>> = annotated.map(|ac| canonical(&ac.component)).collect();
         if self.over_nodes {
             let bare = ont.iter().filter(|ac| ac.ann.is_empty() && is_logical(&ac.component));
             let bare: Vec<AnnotatedComponent<RcStr>> =

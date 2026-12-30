@@ -1156,7 +1156,7 @@ fn sniff(bytes: &[u8]) -> Option<Format> {
     if trimmed.starts_with('<') && leading_iri_term(trimmed) {
         return Some(Format::Turtle);
     }
-    if trimmed.starts_with("_:") {
+    if trimmed.starts_with("_:") || trimmed.starts_with("[ ") {
         return Some(Format::Turtle);
     }
     if trimmed.starts_with("<?xml") || trimmed.starts_with("<rdf:") || trimmed.starts_with('<') {
