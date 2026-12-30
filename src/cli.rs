@@ -1272,6 +1272,12 @@ fn segment(
             segments.push(seg);
             break;
         }
+        // What `babelon` does is the word right after it, and `merge` and `convert`
+        // name a command of their own anywhere else.
+        if name == "babelon" && argv.get(i).is_some_and(|word| matches!(word.as_str(), "convert" | "merge")) {
+            seg.push(argv[i].clone());
+            i += 1;
+        }
 
         while i < argv.len() {
             let tok = &argv[i];
