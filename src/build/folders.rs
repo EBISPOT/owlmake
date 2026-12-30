@@ -21,8 +21,8 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 use super::dry_run::plain;
-use crate::plan::plain_name;
 use super::Repo;
+use crate::plan::plain_name;
 
 /// What this run has found of the files it looks for.
 #[derive(Default)]
