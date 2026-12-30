@@ -684,6 +684,11 @@ pub struct Capture {
     /// in a run under every one of them, and in no other. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub under: std::collections::BTreeMap<String, String>,
+    /// The capture is what a variable is, of its name: every step that reads the variable
+    /// refers to this, and a run whose command line gives the variable a value gives them
+    /// that. The command runs in such a run as well. Of a plan's own captures alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub given_by_command_line: bool,
     /// The cases of the parameters it runs under, each a choice of cases a run has all of
     /// (`[[{parameter: VERBOSE, value: '1'}]]`): it runs where one of them is the run's, and
     /// in every run where there is none here. Of a plan's own captures alone.
@@ -821,7 +826,8 @@ pub enum CaptureWord {
         only: Option<super::listing::Only>,
         /// The words made for one name: `{each:path}` is the name,
         /// `{each:file}` its last part, `{each:stem}` its last part without
-        /// the extension the pattern ends in.
+        /// the extension the pattern ends in, and `{each:match}` what the
+        /// pattern's `*` stands for in it.
         r#as: Vec<String>,
     },
     /// Those of the files these words name that are newer than the target as its recipe
@@ -933,6 +939,7 @@ impl Capture {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: None,
             under: Default::default(),
             given: Vec::new(),
@@ -986,6 +993,7 @@ impl Capture {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: Some(message),
             under: Default::default(),
             given: Vec::new(),

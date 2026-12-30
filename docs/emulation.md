@@ -1,0 +1,431 @@
+# What owlmake does otherwise for an ODK release
+
+<!-- Made from src/emulation/list.rs by `om __emulation-page`. Change the list, not this page. -->
+
+owlmake gives the correct result. Where the tool of an ODK release gives another, owlmake gives that one
+only in a build whose `owlmake.yaml` states the release:
+
+```yaml
+emulate_odk_version: 1.6.1
+```
+
+or, for a repository with a ROBOT of its own, `emulate_robot_version: 1.9.8`. `om` run by hand, and a file that
+states neither, do nothing of what is listed here under what the tool does.
+
+A **fault** is where the tool is wrong: it loses a statement, changes what the ontology says, writes a file that
+is not valid for its format, or refuses a valid input. A **convention** is where neither is: an order, a layout,
+the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.5 has ROBOT 1.9.5, 1.5.1 and
+1.5.2 have 1.9.6, 1.5.4 has 1.9.7, 1.6 has 1.9.8, 1.6.1 has 1.9.10 and 1.7 has 1.9.11. A file that states a
+release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
+release before 1.5 has what 1.5 has.
+
+The list has 55 entries, 27 faults and 28 conventions.
+
+## ROBOT
+
+### Individuals in an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes no frame for an individual: its type is lost, and what relates it to another is left to `owl-axioms`.
+- owlmake: Writes an `[Instance]` frame for each named individual.
+
+### Reading an OBO file with `[Instance]` frames
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Stops at the first `[Instance]` frame and keeps what stands before it.
+- owlmake: Reads the frame and what follows it.
+
+### An individual's relation to a class, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out that an individual is an instance of `p some F`.
+- owlmake: Writes the edge from the individual to F by p, as it does for a class.
+
+### Annotations of a synonym or a definition, in OBO Graphs JSON
+
+*fault: loses a statement; ODK 1.6*
+
+- The tool: Leaves out what annotates the axiom of a synonym, a cross-reference or another property value, such as its source.
+- owlmake: Writes it as the `meta` of that element.
+
+### Prefixes XML cannot declare, in RDF/XML
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Declares every prefix of the ontology, also `1n` or an `xml` of another namespace, and no XML reader takes the file.
+- owlmake: Leaves such a prefix out, and makes another where a property needs one.
+
+### Characters XML does not have, in RDF/XML and OWL/XML
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a control character of a text as it is, and no XML reader takes the file.
+- owlmake: Fails and names the character and where it stands, since no XML document can hold it.
+
+### Prefixes after `query --update`
+
+*convention; ODK 1.6*
+
+- The tool: Writes only the prefixes a name of the updated ontology uses.
+- owlmake: Keeps the prefixes of the document.
+
+### The layout of a Markdown or an HTML diff
+
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
+
+- The tool: Lists the changes of a frame by the kind of their axioms alone.
+- owlmake: Lists them by the axioms as they are written.
+
+### The built-in prefix map of ROBOT 1.9.5
+
+*convention; ODK 1.5*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.5 has, without `AfPO`, `GALLONT`, `OCCO` and `SLSO`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
+### The built-in prefix map of ROBOT 1.9.6 and 1.9.7
+
+*convention; ODK 1.5.1 to 1.5.4*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.6 and 1.9.7 have, without `BMONT`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
+### The built-in prefix map of ROBOT 1.9.8
+
+*convention; ODK 1.6 alone*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.8 has.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
+### The built-in prefix map of ROBOT 1.9.9 and 1.9.10
+
+*convention; ODK 1.6.1*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.9 and 1.9.10 have, where `CHEMINF`, `FMA`, `MAMO` and `SWO` are OBO namespaces.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
+## The plugins of ROBOT
+
+### IDs `kgcl:mint` takes for free
+
+*fault: changes what is said; ODK 1.6, 1.6.1*
+
+- The tool: Gives a new term an ID that a term of an imported ontology has.
+- owlmake: Leaves out the IDs of the imports.
+
+### Replacing an annotation property with `odk:obsolete-replace`
+
+*fault: loses a statement; ODK 1.6.1, 1.7*
+
+- The tool: Leaves what is annotated with the obsolete property as it is.
+- owlmake: Has the replacement there.
+
+### `term replaced by` as `odk:obsolete-replace` writes it
+
+*fault: changes what is said; ODK 1.6.1, 1.7*
+
+- The tool: Names the replacement by a text, the last part of its IRI.
+- owlmake: Names it by its IRI.
+
+### Labels of imported terms in a KGCL change
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses a change that names a term by a label only an import gives it.
+- owlmake: Finds the term.
+
+### Annotations whose value is a term that `kgcl:apply` deletes
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves them, so they name a term there is not.
+- owlmake: Removes them with the term.
+
+### Removing a definition or a synonym that a term has several times
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Removes one of those in no language, and leaves the others.
+- owlmake: Removes every one the change is about.
+
+## OWLTools
+
+### `only` in an OBO file of `owltools` or `ontology-release-runner`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.
+- owlmake: Writes `relationship: R X {all_only="true"}`.
+
+### How the classes of a subset are related, in `ontology-release-runner`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.
+- owlmake: Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.
+
+## SSSOM-Java (`sssom-cli` and the `sssom:` commands of ROBOT)
+
+### `sssom:inject --direct` with a mapping of `owl:equivalentClass`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: States the object equivalent to itself, which says nothing: only the declaration of the object is left.
+- owlmake: States the subject and the object equivalent.
+
+### A variable a rule of `sssom-cli` sets
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Does not know the variable without a `set_var()` ahead of the rules: `%{V}` stands for nothing, also for the mappings the rule gives it a value for.
+- owlmake: Fills in the value the rule gives it.
+
+### A value a slot cannot have, filled in from a mapping
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Empties the slot: `assign("mapping_date", "%{subject_label}")` takes the date away where the label is none.
+- owlmake: Leaves the value that was there.
+
+### An item with a `|` in a list of a mapping set
+
+*fault: changes what is said; ODK 1.6, 1.6.1*
+
+- The tool: Writes the `|` as it is, so that the item reads back as two.
+- owlmake: Writes it as `\|`, and reads that as part of the item.
+
+### The match type `Logical` of an early mapping set
+
+*fault: changes what is said; ODK 1.6, 1.6.1*
+
+- The tool: Reads it as `semapv:LogicalMatching`, a justification there is not.
+- owlmake: Reads it as `semapv:LogicalReasoning`.
+
+### Taking a number off a mapping
+
+*fault: changes what is said; ODK 1.6, 1.6.1*
+
+- The tool: Leaves a confidence as it is where a rule assigns it an empty value.
+- owlmake: Takes it off the mapping.
+
+### A placeholder no mapping has a value for
+
+*fault: changes what is said; ODK 1.6*
+
+- The tool: Writes the placeholder itself, `%{name}`, into the text.
+- owlmake: Writes nothing in its place.
+
+### The ontology made of a mapping set
+
+*fault: loses a statement; ODK 1.6*
+
+- The tool: Leaves it without the identifier of the set and without what the set says of itself.
+- owlmake: Gives it the identifier for its IRI, and annotates it.
+
+### The kind of the two sides of a mapping
+
+*fault: changes what is said; ODK 1.6, 1.6.1*
+
+- The tool: Takes each side for a class, also where the set says it is a property.
+- owlmake: Takes it for what the set says it is, and for a class where it says nothing.
+
+### The rules and the slots SSSOM-Java has in ODK 1.6
+
+*convention; ODK 1.6*
+
+- The tool: Knows the slots, functions and arguments of its version: `check_subject_existence()`, `%{subject_curie}` and a third argument of `set_var()`, and no `%{serial}`, `%{hash}` or `record_id`. It annotates an axiom with the slots' own names, and orders mappings by the values alone.
+- owlmake: Knows those of SSSOM-Java 1.13.5.
+
+### The options, rules and formats SSSOM-Java has up to ODK 1.6.1
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Knows the options, functions, slots and formats of its version: `edit()`, the long `%{hash}`, a quoted `sssom_version`, and no compressed file, `confidence()` filter or `review_date`. It knows the inverse of fewer predicates.
+- owlmake: Knows those of SSSOM-Java 1.13.5.
+
+## sssom
+
+### A mapping with no confidence, in Turtle
+
+*fault: changes what is said; ODK 1.6.1*
+
+- The tool: Says that its confidence is `NaN` where another mapping of the set has one.
+- owlmake: Says nothing of it.
+
+### The version of the SSSOM schema in ODK 1.6
+
+*convention; ODK 1.6*
+
+- The tool: Reads and writes a set by the first version of the schema: its slots and its nine justifications, `pav:authoredOn` for a mapping's date, and an address as a text.
+- owlmake: Uses the version ODK 1.7 has.
+
+### The version of the SSSOM schema up to ODK 1.6.1
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Has no `review_date` and no `reviewer_agreement`.
+- owlmake: Uses the version ODK 1.7 has.
+
+### The prefix map of ODK 1.6
+
+*convention; ODK 1.6*
+
+- The tool: Shortens and expands CURIEs by the extended prefix map of its image.
+- owlmake: Uses the maps of ODK 1.7.
+
+### The prefix maps of ODK 1.6.1
+
+*convention; ODK 1.6.1*
+
+- The tool: Shortens and expands CURIEs by the extended prefix map of its image, and `sssom parse` by the one it holds itself.
+- owlmake: Uses the maps of ODK 1.7.
+
+### Characters outside ASCII in the header of a set
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Writes each as its YAML escape.
+- owlmake: Writes it as it is.
+
+### What all the mappings of a set have alike
+
+*convention; ODK 1.6*
+
+- The tool: Leaves a value in the header or in the column it was given in, and a merged set does not name the sets it is made of.
+- owlmake: Says of each mapping what the header says of all, and lifts what every mapping says into the header.
+
+### Turning a mapping of `rdfs:subClassOf` round
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Turns it into one of `sssom:superClassOf`.
+- owlmake: Has no inverse for it.
+
+### Mappings turned round in an ontology made of a set
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Turns those of `sssom:superClassOf` alone.
+- owlmake: Turns every mapping `sssom invert` turns.
+
+### The order `sssom parse` has the mappings of an ontology in, in ODK 1.6
+
+*convention; ODK 1.6*
+
+- The tool: Orders them by a hash over the 46 slots a mapping has there.
+- owlmake: Orders them by a hash over the 52 slots a mapping has in ODK 1.7.
+
+### The order `sssom parse` has the mappings of an ontology in, in ODK 1.6.1
+
+*convention; ODK 1.6.1*
+
+- The tool: Orders them by a hash over the 49 slots a mapping has there.
+- owlmake: Orders them by a hash over the 52 slots a mapping has in ODK 1.7.
+
+## dosdp-tools
+
+### `permutations` in a pattern
+
+*fault: loses a statement; ODK 1.6, 1.6.1*
+
+- The tool: Reads them and makes no annotation of them.
+- owlmake: Makes the annotations they state.
+
+### Data variables in the logical text of a pattern
+
+*fault: loses a statement; ODK 1.6, 1.6.1*
+
+- The tool: Quotes the value of a data variable in logical text as if it were a name, and leaves the axiom out without a word.
+- owlmake: Fills it in as it is, and takes one that is an IRI for the value of an annotation.
+
+### Texts in an ontology made from a pattern
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Writes `^^xsd:string` behind each.
+- owlmake: Leaves the datatype out, as functional syntax may.
+
+## KGX
+
+### Annotations of an edge in `kgx transform`
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Writes all of them in one cell, `meta`, as the graph has them.
+- owlmake: Writes a column for each.
+
+### The maps of KGX up to ODK 1.6.1
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Takes prefixes, predicates and categories from the maps of its version.
+- owlmake: Takes them from those of ODK 1.7, and a prefix from the longest namespace that fits.
+
+### The columns of synonyms in `kgx transform`
+
+*convention; ODK 1.6*
+
+- The tool: Names them `exact_synonyms`, `broad_synonyms` and so on, after the other columns.
+- owlmake: Names them `exact_synonym`, `broad_synonym` and so on, and has them lead.
+
+## babelon
+
+### Rows that stand twice in `babelon merge`
+
+*convention; ODK 1.6*
+
+- The tool: Writes a row as often as its tables have it.
+- owlmake: Writes it once.
+
+## Semantic SQL
+
+### Relations in an ontology database
+
+*fault: loses a statement; ODK 1.6*
+
+- The tool: Passes over the range of a property, and over an axiom with an `only` or an at-most restriction in it, so the relations that follow from them are missing.
+- owlmake: Reads them.
+
+## Jena's `arq`
+
+### The answers of `arq`
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Orders rows that nothing sorts, and the subjects of a graph, by the hashes of Jena 4.9.0, and a token or a name as a string. A graph opens with `@prefix`, a count is `Count = 4` and an `ASK` answers `Ask => Yes`.
+- owlmake: Orders them by those of Jena 6.2.0, which ODK 1.7 has. A graph opens with `PREFIX`, a count is `4` and an `ASK` answers `yes`.
+
+## tsvalid
+
+### Where `tsvalid` writes what it finds
+
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
+
+- The tool: Writes it to standard output.
+- owlmake: Writes it to standard error.
+
+## GNU Make
+
+### The environment of a `$(shell …)`
+
+*convention; ODK 1.7*
+
+- The tool: Gives it that of the recipe: what the build exports and what the command line assigns.
+- owlmake: Gives it the environment the run was started with.
+
+### Files that appear while a build runs
+
+*convention; ODK 1.7*
+
+- The tool: Finds a file in a folder it has read already.
+- owlmake: Reads each folder once and goes by what it found there.
+
+### `MAKEOVERRIDES` in the environment of a recipe
+
+*convention; ODK 1.7*
+
+- The tool: Leaves it out.
+- owlmake: Has it there.

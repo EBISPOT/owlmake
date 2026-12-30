@@ -1,0 +1,2 @@
+$ bash -e /home/user/mondo/tools/prep/table.sh
+make dosdp-merge-poisoning

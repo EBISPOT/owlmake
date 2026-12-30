@@ -7,7 +7,7 @@
 //! - DATA: the extended prefix map, and the profile of the standard report. owlmake has the
 //!   bytes, so the file is never missing: it is written into a folder of the run when a
 //!   recipe comes to read it, and the recipe reads it there. The map is that of the release
-//!   the build writes as ([`Release`]).
+//!   the build writes as ([`crate::emulation`]).
 //! - PLUGINS of the ontology command. owlmake has the commands of each as its own and loads
 //!   no plugin, so there is nothing it could write in their place: a build that needs the
 //!   file of one is refused by its name.
@@ -16,7 +16,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::sssom::release::Release;
 
 /// A file of the image that owlmake has the bytes of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,7 +49,7 @@ impl Data {
 
     fn bytes(self) -> &'static str {
         match self {
-            Data::PrefixMap => Release::current().image_prefix_map(),
+            Data::PrefixMap => crate::sssom::prefix_maps::of_the_image(),
             Data::ReportProfile => crate::report::PROFILE,
         }
     }

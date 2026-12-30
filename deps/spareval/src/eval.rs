@@ -2795,15 +2795,27 @@ pub enum LiteralOrder {
     AsWritten,
     /// By what they are first: strings, language-tagged strings, numbers, booleans, points
     /// in time (`xsd:dateTime` and the parts of a date), dates, times, durations, and then
-    /// all others, those whose text their datatype has no value for among them.
-    ByKind,
+    /// all others, those whose text their datatype has no value for among them. A literal
+    /// of a type derived from `xsd:string` is a string where `derived_strings` says so, and
+    /// one of `xsd:normalizedString` always.
+    ByKind { derived_strings: bool },
 }
 
 /// The place [`LiteralOrder::ByKind`] gives the kind of a literal.
-fn kind_of_literal(literal: &SortedTerm) -> u8 {
+fn kind_of_literal(literal: &SortedTerm, derived_strings: bool) -> u8 {
+    const DERIVED: [&str; 7] = ["ID", "IDREF", "NCName", "NMTOKEN", "Name", "language", "token"];
     match &literal.value {
         ExpressionTerm::StringLiteral(_) => 0,
         ExpressionTerm::OtherTypedLiteral { datatype, .. } if *datatype == xsd::NORMALIZED_STRING => 0,
+        ExpressionTerm::OtherTypedLiteral { datatype, .. }
+            if derived_strings
+                && datatype
+                    .as_str()
+                    .strip_prefix("http://www.w3.org/2001/XMLSchema#")
+                    .is_some_and(|name| DERIVED.contains(&name)) =>
+        {
+            0
+        }
         ExpressionTerm::LangStringLiteral { .. } => 1,
         #[cfg(feature = "sparql-12")]
         ExpressionTerm::DirLangStringLiteral { .. } => 1,
@@ -2888,8 +2900,8 @@ fn parts_of_duration(duration: &SortedTerm) -> Option<(bool, bool)> {
 /// Two literals in sort order: by value where both hold one kind of value and
 /// the values differ, as written otherwise.
 fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: LiteralOrder) -> Ordering {
-    if literals == LiteralOrder::ByKind {
-        let kinds = kind_of_literal(a).cmp(&kind_of_literal(b));
+    if let LiteralOrder::ByKind { derived_strings } = literals {
+        let kinds = kind_of_literal(a, derived_strings).cmp(&kind_of_literal(b, derived_strings));
         if kinds != Ordering::Equal {
             return kinds;
         }
@@ -2912,11 +2924,11 @@ fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: LiteralOrder) -> Order
         (
             ExpressionTerm::StringLiteral(a) | ExpressionTerm::OtherTypedLiteral { value: a, .. },
             ExpressionTerm::StringLiteral(b) | ExpressionTerm::OtherTypedLiteral { value: b, .. },
-        ) if literals == LiteralOrder::ByKind => Some(cmp_text(a, b)),
+        ) if literals != LiteralOrder::AsWritten => Some(cmp_text(a, b)),
         // How long a month is depends on the month, so two durations of other parts have
         // no order of their own.
-        _ if literals == LiteralOrder::ByKind
-            && kind_of_literal(a) == 7
+        _ if literals != LiteralOrder::AsWritten
+            && kind_of_literal(a, false) == 7
             && parts_of_duration(a) != parts_of_duration(b) =>
         {
             None
@@ -2952,8 +2964,8 @@ pub fn cmp_as_written(a: &Literal, b: &Literal, literals: LiteralOrder) -> Order
     }
     let ahead = match (literals, a.language(), b.language()) {
         (LiteralOrder::AsWritten, ..) => Ordering::Equal,
-        (LiteralOrder::ByKind, Some(la), Some(lb)) => cmp_tags(la, lb),
-        (LiteralOrder::ByKind, ..) => kind(a).cmp(&kind(b)),
+        (LiteralOrder::ByKind { .. }, Some(la), Some(lb)) => cmp_tags(la, lb),
+        (LiteralOrder::ByKind { .. }, ..) => kind(a).cmp(&kind(b)),
     };
     ahead
         .then_with(|| cmp_text(a.value(), b.value()))

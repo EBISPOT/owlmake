@@ -204,6 +204,11 @@ Elsewhere a run that gives several names is refused by name, and the plan is wri
 with the list as the configuration has it: beside another prerequisite, for a
 variable a conditional tests or decides, and for one given a default (`?=`). There a run
 may give one name. One assigned below the rule takes none.
+A variable the configuration assigns the name of one file may stand beside other
+prerequisites too, where the recipe does not ask for all of them (`$^`), and an ontology
+command may name the file by the variable: MONDO's `merge_template: $(MERGE_TEMPLATE)`, with
+`--template $(MERGE_TEMPLATE)`. A run then gives one name and no more, and the plan says so
+(`one_file`).
 
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
@@ -264,7 +269,10 @@ Its value may be made of other variables: ODK's
 then refers to those of them a run gives a value (`default: 'v{version}'`,
 `default: '{param:KEPT} b.txt'`), so a run that names one of them changes it, and holds
 the text of the others. One whose value holds what a command prints, the names of files,
-the target or a switch stays a variable the plan is written under.
+the target or a switch stays a variable the plan is written under. One that is
+what a command prints as the build starts, and nothing else (`TAG := $(shell git describe)`), a
+command line may give: every step that reads it refers to that capture, and the plan says so of
+the capture (`given_by_command_line`). The command runs in such a run too.
 
 A recipe may add to a variable that is the run's to give, or that has a default in plain
 text: `$(eval NAME += more)`. That adds to what the environment gives it, and to the default
@@ -300,12 +308,12 @@ its environment than in a recipe's (`environment`). In any other build (GNU Make
 environment the run was started with: nothing the command line assigns and nothing exported is
 in it.
 
-A value made of the target being built (`export AT = $@`), and one a line gives a
-single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
-its recipe (`op: export`). The make of ODK 1.7 takes a target's lines about its exports
-another way, and a build that follows it does: what one line says of the environment
-stands until another says otherwise (`x.txt: export V = 1`, then `x.txt: V = 2`), and one
-may say `unexport`. A variable the configuration marks `unexport` is stated
+A value made of the target being built (`export AT = $@`), which may be a default too
+(`export AT ?= $@`), and one a line gives a single target (`x.txt: NAME = own`), is stated
+by that target, as a step that leads its recipe (`op: export`). The make of ODK 1.7 takes a
+target's lines about its exports another way, and a build that follows it does: what one line
+says of the environment stands until another says otherwise (`x.txt: export V = 1`, then
+`x.txt: V = 2`), and one may say `unexport`. A variable the configuration marks `unexport` is stated
 as `false`: no step's process has it, whatever a run gives it. One that it assigns
 and does not export has its value in a step's environment only where the run's
 environment has the variable, as make has it; the plan states that (`replaces`) for
@@ -527,7 +535,8 @@ A make a recipe starts in another directory (`cd diffs && make all`, `$(MAKE) -C
 diffs all`) builds what that directory says. Where it has a Makefile of its own it is
 a build of its own, with a plan file of its own beside it (`diffs/owlmake.yaml`):
 `--regenerate` writes that one with the plan of the build that starts it, so neither
-needs its Makefile. The plan file at the root of a repository is that of its ontology
+needs its Makefile. A rule for a pattern (`build-%`, by `cd sources/$* && make all`) has one
+written for each such directory there is. The plan file at the root of a repository is that of its ontology
 directory alone. A directory with neither a Makefile nor a plan file refuses such a
 make, which is what make does, where a person may name a target of the repository
 from any folder of it.
@@ -841,6 +850,30 @@ switches of the `odk-1.5` build end in a blank (`IMP = true # …`), which `ifeq
 tells from `true` and `ifeq ($(strip $(IMP)),true)` does not; and
 ODK ignores a key it does not know, where a committed `owlmake.yaml` refuses one.
 
+## What a tool gets wrong
+
+**owlmake gives the correct result. It gives a tool's wrong one only in a build
+whose plan emulates an ODK release whose tool has that fault**
+(`emulate_odk_version`, `emulate_robot_version`)**, and every fault it reproduces
+is in one list**, `src/emulation/list.rs`.
+
+A tool is wrong where it loses a statement, changes what the ontology says, writes
+a file that is not valid for its format, refuses a valid input, or answers at
+random. The order of lines, the numbering of unnamed things and the layout of a
+file are conventions and no faults: owlmake has the tool's.
+
+- **Code asks the list and never a release.** What reproduces a fault stands under
+  `Behaviour::NAME.is_reproduced()`, and the entry of that name says which tool has
+  it, in which releases, what the tool does and what owlmake does without
+  emulation. So the list cannot fall behind the code. A person reads it as
+  `docs/emulation.md`, which is made from it.
+- **A release is entered for a fault once its tool was run and seen to have it.**
+- **A difference where the tool is wrong is no question for the owner.** owlmake's
+  result stays and nothing is done, or a repository that emulates a release needs
+  the tool's bytes and it becomes an entry in the list.
+- A test that holds owlmake to a tool's bytes on an input the tool spoils states
+  the release it emulates.
+
 ## owlmake ships nothing
 
 A repo built with owlmake has no ROBOT, no ODK, no Java, no `dicer-cli`, no
@@ -1038,8 +1071,8 @@ than it saves. When a better shape presents itself:
 - **rename, restructure and delete plan fields freely.** No aliases, no
   migration shims, no "accept both spellings for now". A compatibility path
   carried forward is permanent confusion bought with nothing.
-- **change command behaviour to match ROBOT** without staging it. If owlmake
-  currently does the wrong thing, the fix is the whole fix.
+- **change command behaviour to match ROBOT**, where ROBOT is right, without staging
+  it. If owlmake currently does the wrong thing, the fix is the whole fix.
 - **do not add a deprecation cycle.** Delete the thing.
 
 Two pieces of machinery survive this, for reasons that are not compatibility:

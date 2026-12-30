@@ -1,0 +1,6 @@
+$ git tag v2026-12-01
+make all-metrics-tables
+make create-general-mondo-stats-all
+make create-rare-mondo-stats-all
+make create-synonym-mondo-stats-all
+make create-emc-mondo-stats-all

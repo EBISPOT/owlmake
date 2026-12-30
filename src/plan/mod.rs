@@ -18,11 +18,31 @@ pub mod stems;
 pub mod step;
 pub mod text;
 
+use crate::emulation::{Behaviour, Emulation};
 use std::fmt;
 
 pub use listing::Each;
 pub use shell::RecipeShell;
 pub use step::{Op, Step};
+
+/// The catalog an ontology command reads beside a document it opens, where it is told of
+/// none.
+pub const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+
+/// What a step states for its catalog where the command is told of none and opens a file of
+/// another folder than the ontology's: each file finds its imports by the catalog in its
+/// own folder, and by none where that folder has none.
+pub const CATALOG_BESIDE_EACH: &str = "{folder}/catalog-v001.xml";
+
+/// The catalog in the folder of `file`, where that is another folder than the ontology's.
+/// An IRI has none.
+pub fn catalog_beside(file: &str) -> Option<String> {
+    if file.contains("://") {
+        return None;
+    }
+    let folder = std::path::Path::new(file.trim_start_matches("./")).parent()?.to_str()?;
+    (!folder.is_empty()).then(|| CATALOG_BESIDE_EACH.replace("{folder}", folder))
+}
 use step as robot;
 
 /// Whether a recipe's steps leave nothing at `target`: there is at least one
@@ -762,6 +782,25 @@ impl Plan {
                 }
             }
             a.steps.retain(|step| !matches!(step, step::Step::Export { exported } if exported.is_empty()));
+        }
+    }
+
+    /// Take out of the mirrors, in a run that turns their switch off (`off`), each file the
+    /// plan has a rule for whose recipe tests the switch itself (`if [ $(MIR) = true ];
+    /// then curl …`). The rule stands under either value, and its recipe says what is done:
+    /// it is no file the run has nothing to make by. A run that has the group made again
+    /// reaches every member.
+    ///
+    /// Asked of the plan before a run's values are given to its steps.
+    pub fn leave_to_their_recipes(&mut self, off: &dyn Fn(&str) -> bool) {
+        let (artefacts, prerequisites) = (&self.artefacts, &self.prerequisites);
+        for group in self.refresh_groups.iter_mut().filter(|g| g.name == "mirrors" && off(&g.flag)) {
+            let tests_it = |target: &String| {
+                let rule = artefacts.iter().chain(prerequisites).find(|a| a.target == *target && !a.missing_rule);
+                let refers = |text: &str| param_refs(text).into_iter().any(|name| name.trim_end() == group.flag);
+                rule.is_some_and(|a| crate::spec::step_texts(&a.steps).iter().any(|(_, _, text)| refers(text)))
+            };
+            group.targets.retain(|target| !tests_it(target));
         }
     }
 
@@ -1894,6 +1933,10 @@ pub struct Parameter {
     /// read a `%` or a `\` of the value itself: a run that gives one with either is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_pattern: bool,
+    /// The value is the name of a file that a target needs beside others, or that a step names
+    /// by itself (`template --template $(TABLE)`): a run gives it one name and no more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub one_file: bool,
     /// The build configuration assigns the variable itself, and only its
     /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the
@@ -2713,12 +2756,12 @@ pub struct Plan {
     /// `None` where the repo states neither a tool version nor a release: its
     /// outputs then follow owlmake's own conventions, which are the current
     /// generation's in both of the behaviours above and write named individuals
-    /// besides ([`crate::io::obo::set_instance_frames`]).
+    /// besides ([`crate::emulation`]).
     pub emulate_robot_version: Option<(u32, u32, u32)>,
     /// The ODK release this repo's outputs were made under, when the repo states
     /// one. It settles more than the tool version does — which extended prefix map
     /// a recipe copies and which one `sssom parse` holds
-    /// ([`crate::sssom::release::Release`]) — so where a repo names it, this is the fact the build obeys and
+    /// ([`crate::emulation`]) — so where a repo names it, this is the fact the build obeys and
     /// `emulate_robot_version` follows from it. `None` for a repo that ships its
     /// own tool and names only that.
     pub emulate_odk_version: Option<(u32, u32, u32)>,
@@ -3094,19 +3137,20 @@ impl Plan {
     /// it found there ([`crate::build::Folders`]): in a build that follows no ODK release,
     /// or one before 1.7.
     pub fn folders_read_once(&self) -> bool {
-        !self.follows_odk_1_7()
+        !self.emulation().reproduces(Behaviour::FoldersAreReadAgain)
     }
 
     /// Whether a command a build runs for what it prints has the environment of a recipe, what
     /// the build exports and the assignments of the run in it: in a build that follows ODK 1.7.
     /// In any other it has the environment the run was started with.
     pub fn exports_to_captures(&self) -> bool {
-        self.follows_odk_1_7()
+        self.emulation().reproduces(Behaviour::CapturesHaveTheRecipesEnvironment)
     }
 
-    /// Whether this build runs as the image of ODK 1.7 runs one.
-    pub fn follows_odk_1_7(&self) -> bool {
-        self.emulate_odk_version.is_some_and(|release| release >= (1, 7, 0))
+    /// The releases this build writes as. What it does otherwise for them is asked of
+    /// [`crate::emulation`], by the name of the behaviour.
+    pub fn emulation(&self) -> Emulation {
+        Emulation::of(self.emulate_odk_version, self.emulate_robot_version)
     }
 
     /// All gaps that block the requested release: the components' and those of the

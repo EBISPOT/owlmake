@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
-use super::release::Release;
+use crate::emulation::Behaviour;
 
 /// A version of the SSSOM standard, as a set states it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,12 +75,12 @@ pub struct Slot {
     of_1_0_to_1_6: bool,
     /// Whether a set states it for all of its mappings.
     pub propagated: bool,
-    /// The release that has it first.
-    release: Release,
+    /// The releases that do not have it yet.
+    unknown_to: Option<Behaviour>,
 }
 
 const fn slot(name: &'static str, kind: Kind) -> Slot {
-    Slot { name, kind, list: false, since: Version::V1_0, of_1_0_to_1_6: false, propagated: false, release: Release::V1_6_0 }
+    Slot { name, kind, list: false, since: Version::V1_0, of_1_0_to_1_6: false, propagated: false, unknown_to: None }
 }
 
 impl Slot {
@@ -100,14 +100,19 @@ impl Slot {
         self.propagated = true;
         self
     }
-    const fn from(mut self, release: Release) -> Slot {
-        self.release = release;
+    const fn unknown_to(mut self, releases: Behaviour) -> Slot {
+        self.unknown_to = Some(releases);
         self
+    }
+
+    /// Whether the release this writes as has the slot.
+    fn is_known(&self) -> bool {
+        !self.unknown_to.is_some_and(Behaviour::is_reproduced)
     }
 
     /// The version of the standard that has the slot first.
     pub fn since(&self) -> Version {
-        if self.of_1_0_to_1_6 && Release::current() == Release::V1_6_0 {
+        if self.of_1_0_to_1_6 && Behaviour::SssomJavaOf1_6.is_reproduced() {
             Version::V1_0
         } else {
             self.since
@@ -119,7 +124,7 @@ use Kind::*;
 
 /// The slots of a mapping, in the order its columns are written.
 static MAPPING_SLOTS: [Slot; 51] = [
-    slot("record_id", Entity).of_1_1().from(Release::V1_6_1),
+    slot("record_id", Entity).of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
     slot("subject_id", Entity),
     slot("subject_label", Text),
     slot("subject_category", Text),
@@ -147,15 +152,15 @@ static MAPPING_SLOTS: [Slot; 51] = [
     slot("mapping_provider", Uri),
     slot("mapping_source", Entity),
     slot("mapping_cardinality", Cardinality),
-    slot("cardinality_scope", Text).list().of_1_1().from(Release::V1_6_1),
+    slot("cardinality_scope", Text).list().of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
     slot("mapping_tool", Text),
-    slot("mapping_tool_id", Entity).of_1_1().from(Release::V1_6_1),
+    slot("mapping_tool_id", Entity).of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
     slot("mapping_tool_version", Text),
     slot("mapping_date", Date),
     slot("publication_date", Date),
-    slot("review_date", Date).of_1_1().from(Release::V1_7),
+    slot("review_date", Date).of_1_1().unknown_to(Behaviour::SssomJavaOf1_6_1),
     slot("confidence", Number(0, 1)),
-    slot("reviewer_agreement", Number(-1, 1)).of_1_1().from(Release::V1_7),
+    slot("reviewer_agreement", Number(-1, 1)).of_1_1().unknown_to(Behaviour::SssomJavaOf1_6_1),
     slot("curation_rule", Entity).list(),
     slot("curation_rule_text", Text).list(),
     slot("subject_match_field", Entity).list(),
@@ -167,7 +172,7 @@ static MAPPING_SLOTS: [Slot; 51] = [
     slot("similarity_measure", Text),
     slot("see_also", Uri).list(),
     slot("issue_tracker_item", Entity),
-    slot("derived_from", Entity).list().of_1_1().from(Release::V1_7),
+    slot("derived_from", Entity).list().of_1_1().unknown_to(Behaviour::SssomJavaOf1_6_1),
     slot("other", Text),
     slot("comment", Text),
 ];
@@ -180,7 +185,7 @@ static SET_SLOTS: [Slot; 35] = [
     slot("mapping_set_source", Uri).list(),
     slot("mapping_set_title", Text),
     slot("mapping_set_description", Text),
-    slot("mapping_set_confidence", Number(0, 1)).of_1_1().from(Release::V1_6_1),
+    slot("mapping_set_confidence", Number(0, 1)).of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
     slot("creator_id", Entity).list(),
     slot("creator_label", Text).list(),
     slot("license", Uri),
@@ -192,9 +197,9 @@ static SET_SLOTS: [Slot; 35] = [
     slot("object_source_version", Text).propagated(),
     slot("predicate_type", EntityType).propagated().of_1_1(),
     slot("mapping_provider", Uri).propagated(),
-    slot("cardinality_scope", Text).list().propagated().of_1_1().from(Release::V1_6_1),
+    slot("cardinality_scope", Text).list().propagated().of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
     slot("mapping_tool", Text).propagated(),
-    slot("mapping_tool_id", Entity).propagated().of_1_1().from(Release::V1_6_1),
+    slot("mapping_tool_id", Entity).propagated().of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
     slot("mapping_tool_version", Text).propagated(),
     slot("mapping_date", Date).propagated(),
     slot("publication_date", Date),
@@ -203,8 +208,8 @@ static SET_SLOTS: [Slot; 35] = [
     slot("subject_preprocessing", Entity).list().propagated(),
     slot("object_preprocessing", Entity).list().propagated(),
     slot("similarity_measure", Text).propagated().of_1_1().of_1_0_to_1_6(),
-    slot("curation_rule", Entity).list().propagated().of_1_1().from(Release::V1_6_1),
-    slot("curation_rule_text", Text).list().propagated().of_1_1().from(Release::V1_6_1),
+    slot("curation_rule", Entity).list().propagated().of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
+    slot("curation_rule_text", Text).list().propagated().of_1_1().unknown_to(Behaviour::SssomJavaOf1_6),
     slot("see_also", Uri).list(),
     slot("issue_tracker", Uri),
     slot("other", Text),
@@ -227,8 +232,7 @@ impl Of {
             Of::Set => &SET_SLOTS[..SET_SLOTS.len() - 1],
             Of::Mapping => &MAPPING_SLOTS,
         };
-        let release = Release::current();
-        (0u8..).zip(table).filter(move |(_, slot)| slot.release <= release)
+        (0u8..).zip(table).filter(|(_, slot)| slot.is_known())
     }
 
     /// The slot of a name.
@@ -240,7 +244,7 @@ impl Of {
         });
         let at = *NAMES[(self == Of::Mapping) as usize].get(name)?;
         let slot = self.at(at);
-        (slot.release <= Release::current()).then_some((at, slot))
+        slot.is_known().then_some((at, slot))
     }
 
     /// The slot of a number.
@@ -339,8 +343,7 @@ impl ValueType {
             Some("double" | "float") => ValueType::Double,
             Some("boolean") => ValueType::Boolean,
             Some("date") => ValueType::Date,
-            Some("datetime") => ValueType::DateTime,
-            Some("dateTime") if Release::current() >= Release::V1_7 => ValueType::DateTime,
+            Some("dateTime" | "datetime") => ValueType::DateTime,
             Some("anyURI") => ValueType::Uri,
             _ => ValueType::Other,
         }
@@ -355,8 +358,7 @@ impl ValueType {
             ValueType::Double => "double",
             ValueType::Boolean => "boolean",
             ValueType::Date => "date",
-            ValueType::DateTime if Release::current() >= Release::V1_7 => "dateTime",
-            ValueType::DateTime => "datetime",
+            ValueType::DateTime => "dateTime",
             ValueType::Uri => "anyURI",
         };
         format!("{XSD}{name}")
@@ -488,7 +490,7 @@ impl Mapping {
             ["https://w3id.org/semapv/vocab/crossSpeciesNarrowMatch", "https://w3id.org/semapv/vocab/crossSpeciesBroadMatch"],
         ];
         let predicate = self.text("predicate_id")?;
-        let of_1_7: &[&str] = if Release::current() >= Release::V1_7 { &SAME_SINCE_1_7 } else { &[] };
+        let of_1_7: &[&str] = if Behaviour::SssomJavaOf1_6_1.is_reproduced() { &[] } else { &SAME_SINCE_1_7 };
         SAME.iter().chain(of_1_7).find(|same| **same == predicate).copied().or_else(|| {
             PAIRS.iter().find_map(|[one, other]| match predicate {
                 p if p == *one => Some(*other),
@@ -528,10 +530,10 @@ impl Mapping {
     fn piece(&self, at: u8) -> String {
         let name = Of::Mapping.at(at).name;
         let value = self.slots.get(at).map(Value::spelled);
-        match Release::current() {
-            Release::V1_6_0 => value.unwrap_or_default() + ",",
-            Release::V1_6_1 => format!("{}={}, ", in_camel_case(name), value.as_deref().unwrap_or("null")),
-            Release::V1_7 => value.map(|value| format!("{name}={value},")).unwrap_or_default(),
+        match () {
+            () if Behaviour::SssomJavaOf1_6.is_reproduced() => value.unwrap_or_default() + ",",
+            () if Behaviour::SssomJavaOf1_6_1.is_reproduced() => format!("{}={}, ", in_camel_case(name), value.as_deref().unwrap_or("null")),
+            () => value.map(|value| format!("{name}={value},")).unwrap_or_default(),
         }
     }
 
@@ -545,13 +547,13 @@ impl Mapping {
             Some(ordered.map(|property| each(property, &extensions[property].text)).collect::<Vec<_>>())
         };
         let pair = |property: &str, value: &str| format!("{property}={value}");
-        match Release::current() {
-            Release::V1_6_0 => said(pair).map(|all| format!("{{{}}}", all.join(", "))).unwrap_or_default(),
-            Release::V1_6_1 => match said(pair) {
+        match () {
+            () if Behaviour::SssomJavaOf1_6.is_reproduced() => said(pair).map(|all| format!("{{{}}}", all.join(", "))).unwrap_or_default(),
+            () if Behaviour::SssomJavaOf1_6_1.is_reproduced() => match said(pair) {
                 Some(all) => format!("extensions={{{}}})", all.join(", ")),
                 None => "extensions=null)".to_string(),
             },
-            Release::V1_7 => match said(|property, value| format!("{property}={value},")) {
+            () => match said(|property, value| format!("{property}={value},")) {
                 Some(all) if !all.is_empty() => format!("extensions={{{}}})", all.concat()),
                 _ => ")".to_string(),
             },
@@ -741,7 +743,7 @@ impl Set {
     /// Have each mapping say what the set says of all of them, and the set no longer, but for
     /// a slot some mapping has of its own.
     pub fn propagate(&mut self) {
-        let version = if Release::current() >= Release::V1_7 { self.version } else { Version::LATEST };
+        let version = if Behaviour::SssomJavaOf1_6_1.is_reproduced() { Version::LATEST } else { self.version };
         for (of_set, of_mapping) in Set::propagated(version) {
             let Some(value) = self.slots.get(of_set).cloned() else { continue };
             if self.mappings.iter().any(|mapping| mapping.slots.get(of_mapping).is_some()) {
@@ -923,7 +925,7 @@ fn needs_1_1(slot: &Slot, value: &Value) -> bool {
             (Kind::EntityType, Some(kind)) => kind == "composed entity expression",
             (Kind::Cardinality, Some(cardinality)) => cardinality == "0:0",
             (Kind::Entity, Some(iri)) if slot.name == "mapping_justification" => {
-                Release::current() >= Release::V1_7 && justification(iri) == Some(Version::V1_1)
+                !Behaviour::SssomJavaOf1_6_1.is_reproduced() && justification(iri) == Some(Version::V1_1)
             }
             _ => false,
         }
@@ -962,7 +964,7 @@ const ENTITY_TYPES: [(&str, &str, &str); 12] = [
 /// The name of a kind of entity, given by its name, its IRI or the CURIE of that.
 pub fn entity_type(text: &str) -> Option<&'static str> {
     // ODK 1.6 names a data property by `owl:DataProperty`, which OWL does not have.
-    if Release::current() < Release::V1_7 && matches!(text, "owl:DataProperty" | "http://www.w3.org/2002/07/owl#DataProperty") {
+    if Behaviour::SssomJavaOf1_6_1.is_reproduced() && matches!(text, "owl:DataProperty" | "http://www.w3.org/2002/07/owl#DataProperty") {
         return Some("owl data property");
     }
     ENTITY_TYPES.iter().find(|(name, iri, curie)| !text.is_empty() && [*name, *iri, *curie].contains(&text)).map(|(name, ..)| *name)

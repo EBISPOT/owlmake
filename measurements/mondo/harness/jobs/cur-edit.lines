@@ -1,0 +1,3 @@
+$ bash -e /home/user/mondo/tools/prep/edit.sh
+make IMP=false MIR=false PAT=false GITHUB_ACTION=true mondo-base.obo sparql_test_edit reports/robot-report-mondo-tags-reasoned.owl.tsv
+! make NORM && mv NORM mondo-edit.obo

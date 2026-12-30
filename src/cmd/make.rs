@@ -544,6 +544,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let groups = said.rebuild.iter().map(|g| (g, true)).chain(said.keep.iter().map(|g| (g, false)));
         make_vars.groups.extend(groups.map(|(group, on)| (group.clone(), on)));
     }
+    let imports_said = options.imports.as_deref().or(handed_down.options.imports.as_deref());
+    make_vars.imports_cached = imports_said == Some("cached");
     // The assignments are NOT written into owlmake's own environment. They belong
     // to the recipes that read them, so they are carried on `ExecOpts` and applied
     // per spawn — a process-global `set_var` would make this run's invocation
@@ -680,7 +682,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         makeflags(flags, &reporting, &options, &make_vars.written),
         &make_vars.written,
         make_vars.level(),
-        full_plan.follows_odk_1_7(),
+        full_plan.emulation().reproduces(crate::emulation::Behaviour::OverridesAreNotExported),
     );
     make_vars.env.extend(of_this_make);
 
@@ -1210,6 +1212,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // together, and what comes between them runs between them — the order a
     // caller lists its goals in is part of what it asked for.
     let mut artefact_err: Option<anyhow::Error> = None;
+    // What ended the run before its last goal, where artefacts were being made.
+    let mut ended_by: Option<anyhow::Error> = None;
     let mut defaulted_built = false;
     // The goals that are neither targets nor files, each with what is said of it.
     let mut no_targets: Vec<(&String, String)> = Vec::new();
@@ -1297,7 +1301,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 artefact_err = Some(e);
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                ended_by = Some(e);
+                break;
+            }
         }
     }
     // A target left half made fails the run, whether or not another fails with it.
@@ -1307,8 +1314,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // Whatever this run wrote on its way to something else and does not keep —
     // excluding the targets the caller named, which are goals rather than
     // intermediates however the plan classifies them. What a goal needs is none:
-    // `all: out.txt` keeps no `out.txt` the build says it removes.
+    // `all: out.txt` keeps no `out.txt` the build says it removes. A build that failed
+    // removes them too.
     build::sweep_transients(&repo, &full_plan, &goals, &there_before, dry_run);
+    if let Some(e) = ended_by {
+        return Err(e);
+    }
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();
         if let Some(e) = &artefact_err {
@@ -1562,12 +1573,15 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
+    let gives = |name: &str| run.all.iter().any(|(given, _)| given == name);
+    plan = spec::give_captures(&plan, &gives, &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
     pattern_targets_of_the_run(&mut plan, run);
     // A variable is what the configuration makes it under this run's switches.
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
+    plan.leave_to_their_recipes(&|flag| on.get(flag) == Some(&false));
     // And it stops under those its lines stop it under.
     plan.stops.retain(|stop| stop.under.iter().all(|(flag, value)| on.get(flag) == Some(&crate::plan::is_on(value))));
     // Where a run gives what a recipe of the build does, a default is the one it has then.
@@ -1587,7 +1601,18 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
         let text = release.iter().fold(text.to_string(), |text, (reference, value)| text.replace(reference, value));
         crate::plan::text::read(&text).into_owned()
     };
-    let (values, named) = run_parameters(&plan, &run.all, &bound)?;
+    let (mut values, named) = run_parameters(&plan, &run.all, &bound)?;
+    // An option that turns a switch off, or on, is the switch given that value: a recipe
+    // that tests it (`if [ $(MIR) = true ]`) finds it so too.
+    let switches = plan.switches();
+    for (name, value) in values.iter_mut().filter(|(name, _)| switches.contains(name.as_str()) && !named.contains_key(name)) {
+        let cached = || (name == "IMP" && run.imports_cached).then_some(false);
+        let Some(on) = run.option(name).or_else(cached) else { continue };
+        let said = on.to_string();
+        if plan.turned_on(name, value) != on && plan.turned_on(name, &said) == on {
+            *value = said;
+        }
+    }
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
     let mut plan = spec::bind_cases(plan, &values, &named, &bound);
@@ -2375,6 +2400,14 @@ fn run_parameters(
                  whether `{name}` is defined, and the plan is written for a run in which it is."
             );
         }
+        let is_one_name = || value.split_whitespace().count() == 1 && !value.contains(['*', '?', '[']);
+        if parameter.one_file && from != "the plan" && !is_one_name() {
+            bail!(
+                "`{name}={value}`, from {from}, asks for a build this plan does not describe: a target needs the file \
+                 `{name}` names beside others, or a step names it by itself, and the plan is written for a value that \
+                 is the name of one."
+            );
+        }
         if parameter.no_pattern && from != "the plan" && value.contains(['%', '\\']) {
             bail!(
                 "`{name}={value}`, from {from}, asks for a build this plan does not describe: the configuration puts \
@@ -2791,6 +2824,9 @@ struct MakeVars {
     /// it: `--rebuild` and `--keep`, and those of the make that started this one
     /// after them.
     groups: Vec<(String, bool)>,
+    /// `--imports cached`: a recipe that tests the switch of the imports finds it off. The
+    /// module there is is kept as [`GroupOptions::imports`] says.
+    imports_cached: bool,
 }
 
 impl MakeVars {

@@ -498,7 +498,8 @@ pub fn take_or_load_no_imports(
 pub fn reset_invocation_options() {
     crate::io::set_run_options(crate::io::RunOptions::default());
     crate::io::net::set_run_assignments(&[]);
-    crate::build::set_emulation(None);
+    crate::emulation::set(None);
+    crate::io::obo::leave_individuals_to_axioms(false);
 }
 
 /// A failure a command has already reported on the console in its own words.
