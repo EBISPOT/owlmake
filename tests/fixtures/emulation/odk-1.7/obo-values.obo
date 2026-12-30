@@ -5,4 +5,6 @@ ontology: x
 [Term]
 id: X:1
 name: x1
+xref: A:1 "b"
+creation_date: 2020-01-01T00:00:00Z
 

@@ -38,6 +38,8 @@ mod said;
 use said::Axiom;
 
 const OBO_BASE: &str = "http://purl.obolibrary.org/obo/";
+/// The ontology of a document that has no `ontology:` line.
+const NO_ONTOLOGY: &str = "TEMP";
 const OIO: &str = "http://www.geneontology.org/formats/oboInOwl#";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
@@ -1191,11 +1193,11 @@ fn read<R: BufRead>(reader: R, written: bool) -> Result<(SetOntology<RcStr>, Vec
     // Header → ontology id + annotations. A document with no `ontology:` line
     // is the ontology `TEMP`, and `TEMP` is the idspace its bare local names
     // resolve in.
-    let ontology_id: &str = header.get("ontology").unwrap_or("TEMP");
+    let ontology_id: &str = header.get("ontology").unwrap_or(NO_ONTOLOGY);
     document(|d| d.default_id_space = format!("{OBO_BASE}{ontology_id}#"));
     {
         let iri = match header.get("ontology") {
-            None => format!("{OBO_BASE}TEMP"),
+            None => format!("{OBO_BASE}{NO_ONTOLOGY}"),
             Some(name) => ontology_iri(name),
         };
         // `data-version:` is the version IRI relative to the ontology id (the
@@ -4107,8 +4109,9 @@ fn dc_untranslatable(ops: &[CE<RcStr>]) -> bool {
 }
 
 /// The first and last members, in canonical order, of an equivalence or
-/// disjointness of object properties that has two or more members, every one a
-/// named property; `None` otherwise, when the axiom has no OBO clause.
+/// disjointness of two object properties, or of more where the run reproduces a
+/// clause of those, every one a named property; `None` otherwise, when the axiom has
+/// no OBO clause.
 fn property_ends(members: &[OPE<RcStr>]) -> Option<(String, String)> {
     if members.len() < 2 || members.len() > 2 && !Behaviour::OboKeepsTwoOfSeveralRelations.is_reproduced() {
         return None;
@@ -4171,7 +4174,8 @@ fn sop_untranslatable(
                 || matches!(ax.sup, OPE::InverseObjectProperty(_))
                 || top_or_bottom(&ax.sup)
         }
-        // A side that is top or bottom is written nowhere, not even here.
+        // One with a side that is top or bottom has no line, and is among what the
+        // lines leave (see `save`).
         SOPE::ObjectPropertyExpression(sub) if top_or_bottom(sub) || top_or_bottom(&ax.sup) => false,
         SOPE::ObjectPropertyExpression(OPE::ObjectProperty(_)) => {
             matches!(ax.sup, OPE::InverseObjectProperty(_))
@@ -4421,8 +4425,7 @@ fn unspellable_property_value(ann: &Annotation<RcStr>) -> bool {
 /// object property the document declares, other than the top and bottom ones;
 /// each declared annotation property with an `oboInOwl:is_metadata_tag`
 /// assertion; and, where the writer spells [Instance] frames, each named
-/// individual. Another subject's assertions are written nowhere — neither as a
-/// clause nor in `owl-axioms` — and do not start a frame.
+/// individual. Another subject's assertions have no line and do not start a frame.
 fn translated_subjects(model: &Model) -> HashSet<String> {
     let metadata_tag = format!("{OIO}is_metadata_tag");
     let tagged: HashSet<&str> = model
@@ -4570,8 +4573,8 @@ fn collect_untranslatable<'a>(
             // `instance_of:` and an object property assertion as `relationship:`
             // when every entity in it is named. Anything else — a class
             // expression, an anonymous individual, an inverse property — has no
-            // OBO spelling. With no [Instance] frames, a class assertion is dropped
-            // and an object property assertion has no spelling at all.
+            // OBO spelling. With no [Instance] frames neither has one, and a class
+            // assertion is among what the lines leave (see `save`).
             Component::ClassAssertion(ax) => {
                 instances && !matches!((&ax.ce, &ax.i), (CE::Class(_), Individual::Named(_)))
             }
@@ -4899,7 +4902,7 @@ thread_local! {
 /// A frame may carry at most one of its single-valued tags: a term with two
 /// definitions cannot be written as OBO, nor a [Typedef] (each frame is paired
 /// with whether it is one) with two domains. The document is refused before a
-/// line of it is written, so what the caller finds at the output path is empty.
+/// line of it is written.
 /// Clauses that come out identical are one clause: a label stated plain, as an
 /// `xsd:string` and with a language tag is one `name:`.
 fn check_frame_structure<'a>(frames: impl Iterator<Item = (&'a str, &'a SubjData, Stanza2)>) -> Result<()> {
@@ -5213,6 +5216,17 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             }
             in_header = rewritten.iter().collect();
         }
+        // Functional syntax states no axiom with a language that is none, such as `25 °c`.
+        let before = in_header.len();
+        if !Behaviour::OboLosesLanguages.is_reproduced() {
+            in_header.retain(|ac| !crate::strings::has_no_such_language(ac));
+        }
+        if in_header.len() < before {
+            eprintln!(
+                "warning: {} statements have a text in a language whose name is none: the OBO file has the text alone",
+                before - in_header.len()
+            );
+        }
         let labels = (model.obo_axioms_labelled && !in_header.is_empty()).then(|| crate::io::comment_labels(model));
         if let Some(block) = crate::io::owlfunc::render_owl_axioms(&in_header, model, labels.as_ref())? {
             document.header.push(HeaderClause::new("owl-axioms", &block, None, escape_name(&block)));
@@ -5448,7 +5462,11 @@ fn render(
         // fourteen `*-minimal.obo` subsets are written from ontologies that carry
         // no IRI, and each has a bare `ontology: ` line.
         let short = ont_iri.as_deref().map(ontology_tag).unwrap_or_default();
-        header.push(HeaderClause::new("ontology", &short, None, escape_name(&short)));
+        // The reader calls an ontology that states no name `TEMP`.
+        let unnamed = short == NO_ONTOLOGY && !Behaviour::OboIdsLoseTheAddress.is_reproduced();
+        if !unnamed {
+            header.push(HeaderClause::new("ontology", &short, None, escape_name(&short)));
+        }
     }
     if let Some(dv) = data_version_tag(ont_iri.as_deref(), ont_version_iri.as_deref()) {
         header.push(HeaderClause::new("data-version", &dv, None, escape_name(&dv)));
@@ -5977,9 +5995,12 @@ pub(crate) fn data_version(ont_iri: Option<&str>, version_iri: Option<&str>) -> 
 
 /// What the `ontology:` tag of the document says: the ontology's name ([`ontology_name`]),
 /// and its IRI where the reader takes the name for another.
+///
+/// [`NO_ONTOLOGY`] is what no tag says.
 fn ontology_tag(iri: &str) -> String {
     let name = ontology_name(iri);
-    if Behaviour::OboIdsLoseTheAddress.is_reproduced() || ontology_iri(&name) == iri {
+    let read = if name == NO_ONTOLOGY { format!("{OBO_BASE}{NO_ONTOLOGY}") } else { ontology_iri(&name) };
+    if Behaviour::OboIdsLoseTheAddress.is_reproduced() || read == iri {
         name
     } else {
         iri.to_string()
@@ -6182,7 +6203,7 @@ fn record_ac(
         }
         // A named individual's class assertion is an `instance_of:` clause of its
         // [Instance] frame. `ClassAssertion(owl:Thing x)` is vacuous, as `is_a:
-        // owl:Thing` is, and writes nothing.
+        // owl:Thing` is, and has no line.
         Component::ClassAssertion(ca) if writes_instances() => {
             if let (CE::Class(c), Individual::Named(i)) = (&ca.ce, &ca.i) {
                 let subject = i.0.as_ref().to_string();
@@ -6485,11 +6506,10 @@ fn record_ac(
                 let e = data.entry(named[0].to_string()).or_default();
                 e.disjoint_from.push((ctx.id(named[1]), axanns.clone(), hash));
             } else if named.len() >= 3 && Behaviour::OboKeepsTwoOfSeveralRelations.is_reproduced() {
-                // A nary DisjointClasses maps to a SINGLE `disjoint_from:` clause,
-                // on the first two members in IRI order (namespace, then local
-                // name) — `DisjointClasses(A B C)` in any input order yields
-                // `A disjoint_from B`. The other pairs are dropped, as OBO has no
-                // nary disjoint form.
+                // OBO has no nary disjoint form, and the axiom is in `owl-axioms`. It
+                // has a `disjoint_from:` clause as well where the run reproduces that,
+                // on the first two members in IRI order (namespace, then local name):
+                // `DisjointClasses(A B C)` in any input order is `A disjoint_from B`.
                 let mut sorted = named.clone();
                 sorted.sort_unstable_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
                 classes.insert(sorted[0].to_string());
@@ -6510,8 +6530,7 @@ fn record_ac(
             match (&sp.sub, &sp.sup) {
                 // `R ⊑ S` is `is_a: S` on R. A side that is owl:topObjectProperty or
                 // owl:bottomObjectProperty, or a super-property in the OWL
-                // namespace, writes nothing at all — no clause and no `owl-axioms`
-                // entry (RO_0015001 in CL's import closure is `⊑
+                // namespace, has no clause (RO_0015001 in CL's import closure is `⊑
                 // owl:topObjectProperty`).
                 (SOPE::ObjectPropertyExpression(OPE::ObjectProperty(sub)), OPE::ObjectProperty(sup)) => {
                     let silent = is_top_or_bottom_property(sub.0.as_ref())
@@ -6568,8 +6587,7 @@ fn record_ac(
         }
         // A domain or range that is a named class is that clause. One that is
         // owl:Thing or owl:Nothing still starts the property's frame, while the
-        // axiom itself goes to `owl-axioms`. A class expression as domain writes
-        // nothing anywhere.
+        // axiom itself goes to `owl-axioms`, as one that is a class expression does.
         Component::ObjectPropertyDomain(pd) => {
             if let (OPE::ObjectProperty(p), CE::Class(c)) = (&pd.ope, &pd.ce) {
                 let e = typedef_frame(obj_props, property_axioms, p.0.as_ref());
@@ -6596,9 +6614,9 @@ fn record_ac(
             }
         }
         // An equivalence or disjointness of object properties is one clause of
-        // its first member's [Typedef], naming its last member: of three or more,
-        // the members between are written nowhere. One with an inverse member
-        // goes to `owl-axioms:` instead (see `property_ends`).
+        // its first member's [Typedef], naming its last member. One of three or
+        // more, or with an inverse member, goes to `owl-axioms:` instead (see
+        // `property_ends`).
         Component::EquivalentObjectProperties(eq) => {
             if let Some((first, last)) = property_ends(&eq.0) {
                 let e = typedef_frame(obj_props, property_axioms, &first);

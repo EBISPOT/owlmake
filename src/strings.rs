@@ -93,6 +93,20 @@ pub(crate) fn line_breaks(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// Whether a text of `ac` is in a language whose tag is none: one is letters, and then letters
+/// and digits behind each `-`.
+pub(crate) fn has_no_such_language(ac: &Axiom) -> bool {
+    any(ac, |l| match l {
+        Literal::Language { lang, .. } => {
+            let (first, others) = lang.split_once('-').map_or((lang.as_str(), None), |(first, rest)| (first, Some(rest)));
+            let is_first = !first.is_empty() && first.bytes().all(|b| b.is_ascii_alphabetic());
+            let is_other = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric());
+            !(is_first && others.is_none_or(|others| others.split('-').all(is_other)))
+        }
+        _ => false,
+    })
+}
+
 /// Whether a text of `ac` has a carriage return.
 pub(crate) fn has_return(ac: &Axiom) -> bool {
     any(ac, |l| l.literal().contains('\r'))

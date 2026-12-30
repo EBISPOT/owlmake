@@ -4711,7 +4711,7 @@ fn a_cleaned_document_is_one_file_of_its_recipe() {
         }
         for (goal, succeeds) in [("all", true), ("refused.obo", false)] {
             let out = std::process::Command::new(BIN)
-                .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "make", "-B", goal])
+                .args(["make", "-B", goal])
                 .current_dir(&dir)
                 .output()
                 .expect("running om");
@@ -4728,6 +4728,8 @@ fn a_cleaned_document_is_one_file_of_its_recipe() {
         }
     };
     std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    // The image whose ROBOT runs the recipes, which the plan emulates.
+    std::fs::write(dir.join("odk.sh"), "docker run --rm -ti obolibrary/odkfull:v1.6.1 \"$@\"\n").unwrap();
     make("from the Makefile");
     let planned = std::process::Command::new(BIN)
         .args(["make", "--regenerate", "--plan-only"])
@@ -5420,7 +5422,7 @@ fn a_chains_prefix_options_bind_for_each_of_its_commands() {
          \x20         - {property: 'baz:r', value: z}\n",
     );
     let built = ["stamped.ofn", "stamped.obo", "filtered.ofn"];
-    let (ok, err) = make_own_plan(&root, &targets, &built);
+    let (ok, err) = make_own_plan_stating(&root, "emulate_odk_version: 1.7.0\n", &targets, &built);
     assert!(ok, "the build failed:\n{err}");
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
     for (target, robot) in built.iter().zip([

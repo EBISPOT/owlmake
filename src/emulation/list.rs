@@ -106,7 +106,7 @@ behaviours! {
         "Writes the address as a text, and a text as an address where a line holds addresses.";
         "Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.";
     OboDropsValues("Values a line cannot have, in an OBO file"): Fault(Loses), Robot, EVERY;
-        "Leaves out `owl:deprecated false`, a `date` that is none, an `oboInOwl:id` other than the frame's, the datatype of a value whose line is a text, and one of two statements that come to one line.";
+        "Leaves out `owl:deprecated false`, a `date` that is none, an `oboInOwl:id` other than the frame's, the datatype of a value whose line is a text, a relation below `owl:topObjectProperty`, and one of two statements that come to one line.";
         "Writes `is_obsolete: false`, and the others in `owl-axioms`.";
     OboLosesDeclared("A class or a relation that is only declared, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Leaves it out.";
