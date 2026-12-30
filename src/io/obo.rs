@@ -5511,8 +5511,8 @@ fn record_ac(
             ann_props.insert(ap.0 .0.as_ref().to_string());
         }
         // Individuals are recorded only when the writer spells them as [Instance]
-        // frames (see `INSTANCE_FRAMES`); otherwise these three fall through to the
-        // arm that ignores them.
+        // frames (see [`Behaviour::OboLosesIndividuals`]); otherwise these three fall
+        // through to the arm that ignores them.
         Component::DeclareNamedIndividual(ni) if writes_instances() => {
             individuals.insert(ni.0 .0.as_ref().to_string());
         }
