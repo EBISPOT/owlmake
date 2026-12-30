@@ -1,0 +1,16 @@
+Makefile
+cut.txt
+imports/a_import.owl
+imports/y_import.owl
+imports/z_import.owl
+mirror/.gitkeep
+mirror/a.owl
+mirror/y.owl
+mirror/z.owl
+out.txt
+runs.txt
+tmp/mirror-y.owl
+tmp/mirror-z.owl
+up/a.ofn
+up/y.ofn
+up/z.ofn

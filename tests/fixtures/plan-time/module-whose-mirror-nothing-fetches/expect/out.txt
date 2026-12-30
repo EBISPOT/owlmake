@@ -1,0 +1,17 @@
+Ontology(<http://example.org/y-kept>)
+Ontology(<http://example.org/z-kept>)
+out.txt
+runs.txt
+
+mirror:
+Ontology(<http://example.org/y>)
+Ontology(<http://example.org/z>)
+Ontology(<http://example.org/z>)
+nothing makes the mirror of z
+nothing to cut from
+made mirror/a.owl
+made imports/a_import.owl
+fetched y
+made imports/y_import.owl
+fetched z
+made imports/z_import.owl
