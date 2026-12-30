@@ -11122,15 +11122,15 @@ impl MakeModel {
                 self.give_what_the_run_does(line, &mut out);
                 continue;
             }
-            // One for the names of a pattern gives nothing where the build has the variable.
-            if line.how.yields && is_pattern(&line.of) && !line.adds && self.has_a_value_for_all(&line.name) {
-                continue;
-            }
             // A default for the names of one pattern gives nothing where a line for another
             // has, but says whether the variable is exported and `private`. A target's own
             // lines give it its variables whatever those for patterns do.
             if let Some(own) = out.get_mut(&line.name).filter(|_| line.how.yields && is_pattern(&line.of)) {
                 (own.how.private, own.how.export) = (line.how.private, line.how.export);
+                continue;
+            }
+            // One for the names of a pattern gives nothing where the build has the variable.
+            if line.how.yields && is_pattern(&line.of) && !line.adds && self.has_a_value_for_all(&line.name) {
                 continue;
             }
             // What is said of the environment once this line is read, of a variable that had
@@ -12426,6 +12426,9 @@ impl MakeModel {
             **exported && !self.vars.contains_key(*name) && !MAKES_OWN.contains(&name.as_str())
         });
         for name in unset.map(|(name, _)| name).filter(|name| crate::plan::is_parameter_name(name)) {
+            if out.get(name).is_some_and(Exported::is_withheld) {
+                continue;
+            }
             let value = self.value_of_the_builds(name, &autos, 0);
             out.insert(name.clone(), Exported::Text(self.written(&value, &mut Captures::default(), Some(""))));
         }
