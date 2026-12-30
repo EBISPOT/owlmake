@@ -1,0 +1,12 @@
+Makefile
+a.more
+c.more
+d.more
+names.txt
+others.txt
+out.txt
+tables/a.tsv
+tables/c.tsv
+tables/d.tsv
+x.other
+y.other
