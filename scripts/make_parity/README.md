@@ -1,0 +1,78 @@
+# Small Makefiles beside GNU Make
+
+`compare.py` runs each Makefile of a set three ways: with GNU Make, with `om make` and the Makefile there, and with
+`om make` from the plan alone. It compares the files left behind, the lines printed and the exit status.
+
+```sh
+cargo build --profile fast
+mkdir -p /tmp/sets && cd /tmp/sets
+python3 <repo>/scripts/make_parity/sets/both.py                                   # writes both.txt
+OM=<repo>/target/fast/om CMPFLAGS=none python3 <repo>/scripts/make_parity/compare.py both.txt > both.new
+tail -1 both.new                                                                  # {'ok': …, 'DIFF': …, 'REFUSED': …}
+python3 <repo>/scripts/make_parity/changed.py both.old both.new                   # what one binary lost against another
+python3 <repo>/scripts/make_parity/compare.py both.txt CASE… -v                   # some cases, with the plan
+<repo>/scripts/make_parity/plans.sh OM REPOS OUT                                  # the plans of real repositories
+```
+
+- `OM` is the binary, `MAKE` the make (4.3 was the measure), `PAR` how many cases run at once (6).
+- `CMPFLAGS=none` leaves what is printed out of the comparison. Every count below was taken so.
+- Folders are compared as files are; `owlmake.yaml` and the Makefiles are not.
+- `pmod.py` reads `both.txt` and is run after `both.py`, in the same folder. `q.py` prints its set: `q.py > q.txt`.
+  Every other one writes `<name>.txt` where it is run. The random ones have a fixed seed.
+
+## The sets, and what came out as make's
+
+On 0fcb9748, but where a commit is named.
+
+| Set | Makefiles | Builds | As make's | What it is |
+|---|---|---|---|---|
+| `both.py` | 216 | 4,752 | 4,746 | A fetching recipe that tests `MIR`, `IMP` or both, each default, each `else` (#1154) |
+| `asks.py` | 384 | 12,288 | 12,048 | That test in the mirror's rule or in the name's, under a conditional or not |
+| `pmod.py` | 144 | 3,168 | 3,168 | The Makefiles of `both` with the module made by a pattern rule |
+| `nor.py` | 104 | 1,872 | 1,816 | A mirror's rule without a recipe |
+| `way.py` | 286 | 3,132 | 3,128 | Files on the way under switches (#1071) |
+| `mo2.py` | 240 | 6,528 | 6,528 | Two switches (#1106); reads `mo.py` beside it |
+| `mo.py` | 448 | 8,064 | 8,064 | Another rule, or none, for a mirror under the other value of `MIR`. On b101cfe4 |
+| `gm.py` | 272 | 5,984 | 5,984 | Mirrors. On b101cfe4 |
+| `grp.py` | 150 | 3,600 | 3,600 | One recipe for several targets (#1070). On b101cfe4 |
+| `ord.py` | 220 | 2,200 | 2,200 | The order things are made in (#1107). On b101cfe4 |
+| `int.py` | 260 | 3,640 | 3,500 | `.INTERMEDIATE`, `.SECONDARY` and files that are there: the third line of #1186. On b101cfe4 |
+| `q.py` | 256 | 2,048 | 1,460 | A default a line gives a target; 80 are refused by name. On b101cfe4 |
+| `say.py` | 192 | 4,224 | 4,182 | A rule that only prints for a mirror (#1124); the 42 others are all `-j2` |
+| `job.py` | 24 | 3,456 | 3,280 | Releases under one to three jobs (#1038); takes about 12 minutes |
+| `i1088.txt` | 6 | 66 | 64 | `private` defaults (#1088); two are refused by name. On b101cfe4 |
+| `two.txt` | 8 | 128 | 126 to 128 | One recipe, two targets; `-j4` writes one log in either order. On b101cfe4 |
+| `found.txt` | 7 | | | Known differences, a small Makefile for each: #1218, four of the five lines of #1219 (the fifth is of `--list-targets`), and two for the third line of #1186 |
+
+Small differences move between two runs of one binary where recipes run side by side and write one log (`two`, `say`):
+run the case again on both binaries before calling it lost.
+
+## A mirror's rule and `MIR`
+
+A run with `MIR=false` has one of two mirrors, and the plan says which:
+
+- **Its rule goes.** A conditional on `MIR` holds the rule. The run has no rule for the mirror, and what needs one that
+  is not there fails. The plan says nothing of it (the flags below are false).
+- **Its rule stands and does nothing.** No conditional holds it and its recipe asks for `MIR` as it runs. The run goes
+  past the mirror, there or not. This is `mirror_tests_its_switch: true`.
+
+`mirror_outside_its_switch` says that a run with `MIR` off makes the mirror by its rule all the same, and may stand
+beside the other (OBA's `mirror/obi.owl` under `MIR=false`). `mirror_tests_imports` says that the recipe asks for `IMP`,
+and says nothing of `MIR`.
+
+| Where | What it does |
+|---|---|
+| `mirror_tests_its_switch`, `attach_mirror_branches`, `made_by_nothing` in `src/odk/planner.rs` | Say which it is, and state each case of the switches whole (`mirror_branches`) |
+| `ImportPlan`, `MirrorBranch` in `src/plan/mod.rs` | A case with needs and no steps is a rule without a recipe (`mirror_has_no_recipe`); one with neither is no rule |
+| `ruleless`, `has_no_mirror_rule` in `src/build/mod.rs` | Which mirrors and modules a run has no rule for |
+| `mirror_targets` in `src/cmd/make.rs` | What `--list-targets` leaves out |
+
+Take the flag from the rule as it is in the run and not from the recipe alone: a flag that said "the recipe asks for
+`IMP`" for both lost 68 builds of `mo2`.
+
+## The third line of #1186, cut down
+
+`file_reached_through_a_missing_intermediate_small` in `found.txt`: `f.y` is there, `f.z` is not, both are on an
+`.INTERMEDIATE` line, and `%.z: %.y` is a pattern rule. make removes `f.y` at the end and `om` keeps it. With an
+explicit rule for `f.y` both keep it. With a second prerequisite of `f.t` (the case above it) make makes that one before
+`f.y` under `-B`, and `om` after.
