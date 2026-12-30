@@ -1052,11 +1052,14 @@ fn rule_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
     }
 }
 
-/// The pin of the target that fetches the mirror of `imp` (`mirror-chebi`), where that
+/// The pin of the name that fetches the mirror of `imp` (`mirror-chebi`), where that
 /// stands under a switch and the mirror's own rule does not. The rule stays in play then,
-/// and makes nothing.
+/// and makes nothing. A name that the mirror is made from as from any other target is none:
+/// the mirror fails for want of it.
 fn fetch_pin(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<Pin> {
-    rule_pin(repo, imp).is_none().then(|| kept_with_its_group(repo, &mirror_name(&imp.id)))?
+    let name = mirror_name(&imp.id);
+    let is_a_part = rule_pin(repo, imp).is_none() && !imp.mirror_inputs.contains(&name);
+    is_a_part.then(|| kept_with_its_group(repo, &name))?
 }
 
 /// Whether this run keeps the mirror of `imp` as it is ([`mirror_pin`]).
@@ -1407,13 +1410,9 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
 /// asked when the mirror's turn comes: a recipe before it may have written the file.
 fn has_no_mirror_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let is_a_mirror = |input: &str| repo.plan.imports.iter().any(|i| names_one_file(repo, &mirror_file(repo.plan, i), input));
-    // A name the run turned the rule of off is there or cannot be had.
-    let is_kept = |input: &str| {
-        !repo.plan.is_phony(input) && !repo.there(&repo.dir.join(input)) && pinned_by(repo, input).is_some_and(|pin| pin.explicit)
-    };
     let mut named = imp.mirror_inputs.iter().chain(&imp.mirror_order_only);
     imp.has_no_mirror_rule()
-        || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(input) && (!can_be_had(repo, input) || is_kept(input))))
+        || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(input) && !can_be_had(repo, input)))
 }
 
 /// Whether `target` is the one module every import is in, the plan states a rule for it,
@@ -2439,7 +2438,7 @@ impl<'r> Release<'r> {
         each_need(repo, looked_at.each(repo), |Looked { need, by, .. }| {
             on_the_way.look(repo);
             if !can_be_had(repo, need) {
-                return Err(no_rule(need, by));
+                return Err(cannot_be_had(repo, need, by));
             }
             needed_by(by, self.prerequisite(need, &a.target))
         })?;
@@ -2700,7 +2699,7 @@ impl<'r> Release<'r> {
             // A prerequisite nothing makes fails the target however new its own file
             // is.
             if !can_be_had(repo, need) {
-                return Err(no_rule(need, by));
+                return Err(cannot_be_had(repo, need, by));
             }
             needed_by(by, self.prerequisite(need, target))
         })?;
@@ -3332,6 +3331,9 @@ fn import_module_is_stale(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str
     let mut inputs = module_made_from(repo, imp, name, Prerequisites::Normal);
     inputs.extend(crate::plan::gaps::step_term_files(&imp.steps));
     inputs.iter().any(|p| {
+        if repo.is_always_made(p) {
+            return true;
+        }
         let file = repo.target_file(p).unwrap_or_else(|| repo.dir.join(p));
         repo.modified(&file).map_or_else(|| !skip_missing_intermediate(repo, name, p), |t| t > out)
     })
@@ -3624,7 +3626,7 @@ fn import_rule_prerequisites(
             return if is_it { Ok(()) } else { ensure_import_module(repo, module, pre, seen).map(|_| ()) };
         }
         if !can_be_had(repo, pre) {
-            return Err(no_rule(pre, target));
+            return Err(cannot_be_had(repo, pre, target));
         }
         let built_by_recipe = repo.target(pre).is_some_and(|a| a.has_a_recipe() && !a.missing_rule);
         if !built_by_recipe || mirror_import_for(repo, pre).is_some() {
@@ -3648,14 +3650,25 @@ fn import_rule_prerequisites(
 /// makes by its own engines and serves from its own bytes is made, a phony name
 /// needs no file, and one the run takes as given (`--assume-new`) counts as there. So does
 /// the plan's own file: a run that writes nothing may hold a plan that is in none.
+///
+/// What the run turned the switch of off is not made, and is there or cannot be had.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
     repo.there(&repo.dir.join(need))
         || crate::spec::is_a_plan_file(Path::new(need))
-        || repo.target(need).is_some()
+        || (repo.target(need).is_some() && pinned_by(repo, need).is_none_or(|pin| !pin.explicit))
         || repo.plan.is_phony(need)
         || image::is_served(need)
         || patterns::is_product(repo, need)
         || mirror_import_for(repo, need).is_some()
+}
+
+/// The error of `need`, which `by` needs and which cannot be had ([`can_be_had`]): it names
+/// the switch that leaves the run no rule for it, where one does.
+fn cannot_be_had(repo: &Repo, need: &str, by: &str) -> anyhow::Error {
+    match pinned_by(repo, need).filter(|pin| pin.explicit && repo.target(need).is_some()) {
+        Some(pin) => pin.absent(need).context(format!("what `{by}` needs")),
+        None => no_rule(need, by),
+    }
 }
 
 /// The first of what `a` needs, order-only or not, that is not there and that
@@ -3669,7 +3682,7 @@ fn unmade<'a>(repo: &Repo, a: &'a ArtefactPlan) -> Option<&'a String> {
 /// target of its own.
 fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()> {
     match unmade(repo, a) {
-        Some(need) => Err(no_rule(need, &a.target)),
+        Some(need) => Err(cannot_be_had(repo, need, &a.target)),
         None => Ok(()),
     }
 }
@@ -3900,7 +3913,7 @@ fn make_by_a_rule(
         // `mirror/hancestro.owl` and then its term list, and without the mirror neither
         // is written. One before it may have left the file.
         if !can_be_had(repo, pre) {
-            return Err(no_rule(pre, by));
+            return Err(cannot_be_had(repo, pre, by));
         }
         Ok(())
     };
@@ -7346,7 +7359,7 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
                 true => format!("mirror-{}", imp.id),
                 false => mirror_file(repo.plan, imp),
             };
-            return Err(no_rule(input, &by));
+            return Err(cannot_be_had(repo, input, &by));
         }
         if repo.target(input).is_some() {
             let mut seen = std::collections::HashSet::new();
