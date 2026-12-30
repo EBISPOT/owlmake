@@ -377,16 +377,22 @@ def _chain_unmerge(self, *, input: Optional[Sequence[StrOrPath]] = None, second_
 Chain.unmerge = _chain_unmerge
 
 
-def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, id_ranges: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Allocate definitive IDs for temporary ones from a named ID range (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
+def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, minted_id_prefix: Optional[StrOrPath] = None, min_id: Optional[StrOrPath] = None, max_id: Optional[StrOrPath] = None, pad_width: Optional[StrOrPath] = None, id_range_file: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, minted_from_property: Optional[StrOrPath] = None, keep_deprecated: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Allocate definitive IDs for temporary ones from a range of IDs (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    temp_id_prefix: (--temp-id-prefix) [required] IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is reassigned a definitive ID
-    id_range_name: (--id-range-name) [required] Name (the `allocatedto` owner) of the ID range to draw definitive IDs from, e.g. `Automation` (KGCL `--id-range-name`)
-    id_ranges: (--id-ranges) The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting next to the input file (or in the current directory when piped)
+    temp_id_prefix: (--temp-id-prefix) IRI prefix that marks a temporary ID, e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is given a definitive ID
+    minted_id_prefix: (--minted-id-prefix) What the IRI of a definitive ID begins with, for a range that no ID policy states. Needs `--min-id`
+    min_id: (--min-id) The first number of the range that `--minted-id-prefix` is for
+    max_id: (--max-id) The number above the last one of that range (default: 1000 numbers)
+    pad_width: (--pad-width) How many digits an ID of that range has (default: 7)
+    id_range_file: (--id-range-file) The ID policy to draw definitive IDs from. Defaults to the one `*-idranges.owl` in the folder the command runs in
+    id_range_name: (--id-range-name) Name (the `allocatedto` owner) of the ID range of that policy, e.g. `Automation` (default: `auto-minter`)
+    minted_from_property: (--minted-from-property) The annotation property that links a definitive ID to the temporary one it replaces, as an IRI
+    keep_deprecated: (--keep-deprecated) Keep the temporary terms, as deprecated ones
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -404,8 +410,14 @@ def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = Non
         "output": output,
         "format": format,
         "temp_id_prefix": temp_id_prefix,
+        "minted_id_prefix": minted_id_prefix,
+        "min_id": min_id,
+        "max_id": max_id,
+        "pad_width": pad_width,
+        "id_range_file": id_range_file,
         "id_range_name": id_range_name,
-        "id_ranges": id_ranges,
+        "minted_from_property": minted_from_property,
+        "keep_deprecated": keep_deprecated,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -420,16 +432,22 @@ def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = Non
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, id_ranges: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
-    """Allocate definitive IDs for temporary ones from a named ID range (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
+def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, minted_id_prefix: Optional[StrOrPath] = None, min_id: Optional[StrOrPath] = None, max_id: Optional[StrOrPath] = None, pad_width: Optional[StrOrPath] = None, id_range_file: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, minted_from_property: Optional[StrOrPath] = None, keep_deprecated: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Allocate definitive IDs for temporary ones from a range of IDs (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    temp_id_prefix: (--temp-id-prefix) [required] IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is reassigned a definitive ID
-    id_range_name: (--id-range-name) [required] Name (the `allocatedto` owner) of the ID range to draw definitive IDs from, e.g. `Automation` (KGCL `--id-range-name`)
-    id_ranges: (--id-ranges) The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting next to the input file (or in the current directory when piped)
+    temp_id_prefix: (--temp-id-prefix) IRI prefix that marks a temporary ID, e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is given a definitive ID
+    minted_id_prefix: (--minted-id-prefix) What the IRI of a definitive ID begins with, for a range that no ID policy states. Needs `--min-id`
+    min_id: (--min-id) The first number of the range that `--minted-id-prefix` is for
+    max_id: (--max-id) The number above the last one of that range (default: 1000 numbers)
+    pad_width: (--pad-width) How many digits an ID of that range has (default: 7)
+    id_range_file: (--id-range-file) The ID policy to draw definitive IDs from. Defaults to the one `*-idranges.owl` in the folder the command runs in
+    id_range_name: (--id-range-name) Name (the `allocatedto` owner) of the ID range of that policy, e.g. `Automation` (default: `auto-minter`)
+    minted_from_property: (--minted-from-property) The annotation property that links a definitive ID to the temporary one it replaces, as an IRI
+    keep_deprecated: (--keep-deprecated) Keep the temporary terms, as deprecated ones
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -447,8 +465,14 @@ def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[Str
         "output": output,
         "format": format,
         "temp_id_prefix": temp_id_prefix,
+        "minted_id_prefix": minted_id_prefix,
+        "min_id": min_id,
+        "max_id": max_id,
+        "pad_width": pad_width,
+        "id_range_file": id_range_file,
         "id_range_name": id_range_name,
-        "id_ranges": id_ranges,
+        "minted_from_property": minted_from_property,
+        "keep_deprecated": keep_deprecated,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,

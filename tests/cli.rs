@@ -21157,3 +21157,39 @@ fn subset_answers_a_query_by_the_names_it_has() {
     }
     assert_eq!(answered, 14);
 }
+
+/// `babelon` is told what to do by the word after it, `merge` and `convert` among them,
+/// and the ontology commands of those names are the next ones of a chain.
+#[test]
+fn babelon_is_told_what_to_do_by_the_word_after_it() {
+    let header = "source_language\tsource_value\tsubject_id\tpredicate_id\ttranslation_language\ttranslation_value\n";
+    let row = |id: &str, value: &str| format!("en\tCold\t{id}\trdfs:label\tfr\t{value}\n");
+    let (fr, more, out) = (tmp("babelon-fr.tsv"), tmp("babelon-more.tsv"), tmp("babelon-merged.tsv"));
+    std::fs::write(&fr, format!("{header}{0}{0}", row("HP:0000002", "rhume"))).unwrap();
+    std::fs::write(&more, format!("{header}{}{}", row("HP:0000002", "rhume"), row("HP:0000001", "tout"))).unwrap();
+    let run = bin().args(["babelon", "merge"]).args([&fr, &more]).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        format!("{header}{}{}", row("HP:0000001", "tout"), row("HP:0000002", "rhume"))
+    );
+    // A build that follows ODK 1.6 has every row, and one that follows 1.6.1 has each once.
+    for (release, times) in [("1.6.0", 3), ("1.6.1", 1)] {
+        let emulated = ["__emulate-robot-version=", &format!("__emulate-odk-version={release}")];
+        let run = bin().args(emulated).args(["babelon", "merge"]).args([&fr, &more]).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap().matches("\trhume\n").count(), times, "{release}");
+    }
+
+    let owl = tmp("babelon-fr.ofn");
+    let run = bin()
+        .args(["babelon", "convert"])
+        .arg(&fr)
+        .args(["annotate", "--ontology-iri", "http://example.org/fr.owl", "convert", "-o"])
+        .arg(&owl)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&owl).unwrap();
+    assert!(text.contains("Ontology(<http://example.org/fr.owl>") && text.contains("\"rhume\"@fr"), "{text}");
+}
