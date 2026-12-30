@@ -2927,7 +2927,9 @@ impl Genids {
                 if c_star { self.by_clause[2] += 1; }
                 if c_key { self.by_clause[3] += 1; }
                 let identity = carried_here || c_star || c_key;
-                let reuse = !self.desharded_sigs.contains(&sup_sig) && (c_sub || identity);
+                // That one structure stands twice inside it changes nothing between two
+                // axioms of one statement.
+                let reuse = c_sub || (identity && !self.desharded_sigs.contains(&sup_sig));
                 if carried_here {
                     self.carried_used.insert(sup_sig.clone());
                 }

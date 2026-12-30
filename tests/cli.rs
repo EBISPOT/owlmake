@@ -6543,7 +6543,7 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(dir);
     let mut wrong = Vec::new();
     for (command, input, expected) in cases {
-        let out = tmp(&format!("{}-{expected}", dir.file_name().unwrap().to_string_lossy()));
+        let out = tmp(&format!("{}-{}", dir.file_name().unwrap().to_string_lossy(), expected.replace('/', "-")));
         let run = bin().args(command.split(' ')).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{command} {input}: {}", String::from_utf8_lossy(&run.stderr));
         let written = std::fs::read_to_string(&out).unwrap();
@@ -6579,6 +6579,45 @@ fn a_relaxed_superclass_is_one_node_with_the_conjunct_it_is_made_of() {
 #[test]
 fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
     assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
+}
+
+/// Five things of an OBO frame, as ROBOT 1.9.11 writes them
+/// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
+/// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other; a
+/// shorthand is the id of a property and of nothing else; classes or properties with one id
+/// are one frame, and the first of them by IRI gives the name in a comment; an `IAO_id` with
+/// the frame's id is no clause; and the clauses of an intersection that differ in their
+/// qualifiers alone come in the order of its operands.
+#[test]
+fn a_frame_has_the_clauses_of_every_tag_in_order() {
+    assert_fixture_writes(
+        "obo-frame-clauses",
+        &[
+            ("convert --check false", "tags.ofn", "tags.robot.obo"),
+            ("convert --check false", "shorthands.ofn", "shorthands.robot.obo"),
+            ("convert --check false", "two-properties-of-one-id.ofn", "two-properties-of-one-id.robot.obo"),
+            ("convert --check false", "classes-of-one-id.ofn", "classes-of-one-id.robot.obo"),
+            ("convert --check false", "operands-of-one-value.ofn", "operands-of-one-value.robot.obo"),
+        ],
+    );
+}
+
+/// Where a class has several names, definitions or comments, a cleaned OBO document has the
+/// one without a language if there is one such, and otherwise the first in the natural
+/// order, which depends on whether the format the document was read from gives an untagged
+/// literal a datatype. Comments that are joined come in that order. As ROBOT writes both
+/// (`scripts/gen_clean_obo_fixture.sh`).
+#[test]
+fn a_cleaned_document_keeps_the_first_text_in_the_natural_order() {
+    assert_fixture_writes(
+        "clean-obo",
+        &[
+            ("convert --check false --clean-obo strict", "several-texts.ofn", "several-texts.ofn.strict.obo"),
+            ("convert --check false --clean-obo strict", "several-texts.owl", "several-texts.owl.strict.obo"),
+            ("convert --check false --clean-obo merge-comments", "several-texts.ofn", "several-texts.ofn.merge-comments.obo"),
+            ("convert --check false --clean-obo merge-comments", "several-texts.owl", "several-texts.owl.merge-comments.obo"),
+        ],
+    );
 }
 
 /// An id that holds a brace is written with the brace escaped in every
@@ -7385,6 +7424,16 @@ fn a_list_whose_cells_have_iris_is_read() {
 fn a_list_of_several_things_and_an_axiom_its_annotation_states_are_read() {
     assert_rdf_nodes_as_robot("shared-lists.ttl");
     assert_rdf_nodes_as_robot("equal-lists.ttl");
+}
+
+/// Two axioms that differ in their annotations alone are one statement of one node, one
+/// structure standing twice inside it or not.
+#[test]
+fn twin_axioms_with_a_repeated_structure_have_one_node() {
+    assert_fixture_writes(
+        "rdf-nodes",
+        &[("convert", "twins-with-a-repeated-structure.ofn", "robot/twins-with-a-repeated-structure.owl")],
+    );
 }
 
 /// Two uses of one list whose cells have IRIs have all of it, both of them.
