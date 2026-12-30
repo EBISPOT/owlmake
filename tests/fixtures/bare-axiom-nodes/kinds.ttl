@@ -1,0 +1,29 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix x: <http://e.org/> .
+# Each statement is annotated with nothing by one node, and with something by another.
+<http://e.org/o> a owl:Ontology .
+x:p a owl:AnnotationProperty . x:op a owl:ObjectProperty . x:dp a owl:DatatypeProperty .
+x:B a owl:Class .
+# the declaration of a class
+x:A a owl:Class .
+[] a owl:Axiom ; owl:annotatedSource x:A ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:Class .
+[] a owl:Axiom ; owl:annotatedSource x:A ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:Class ; x:p "d" .
+# facts of individuals
+x:i a owl:NamedIndividual , x:A ; x:op x:j ; x:dp 1 . x:j a owl:NamedIndividual .
+[] a owl:Axiom ; owl:annotatedSource x:i ; owl:annotatedProperty rdf:type ; owl:annotatedTarget x:A .
+[] a owl:Axiom ; owl:annotatedSource x:i ; owl:annotatedProperty rdf:type ; owl:annotatedTarget x:A ; x:p "t" .
+[] a owl:Axiom ; owl:annotatedSource x:i ; owl:annotatedProperty x:op ; owl:annotatedTarget x:j .
+[] a owl:Axiom ; owl:annotatedSource x:i ; owl:annotatedProperty x:op ; owl:annotatedTarget x:j ; x:p "o" .
+[] a owl:Axiom ; owl:annotatedSource x:i ; owl:annotatedProperty x:dp ; owl:annotatedTarget 1 .
+[] a owl:Axiom ; owl:annotatedSource x:i ; owl:annotatedProperty x:dp ; owl:annotatedTarget 1 ; x:p "v" .
+# an equivalence, and a property's axioms
+x:A owl:equivalentClass x:B .
+[] a owl:Axiom ; owl:annotatedSource x:A ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget x:B .
+[] a owl:Axiom ; owl:annotatedSource x:A ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget x:B ; x:p "e" .
+x:op a owl:TransitiveProperty ; rdfs:domain x:A .
+[] a owl:Axiom ; owl:annotatedSource x:op ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:TransitiveProperty .
+[] a owl:Axiom ; owl:annotatedSource x:op ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:TransitiveProperty ; x:p "tr" .
+[] a owl:Axiom ; owl:annotatedSource x:op ; owl:annotatedProperty rdfs:domain ; owl:annotatedTarget x:A .
+[] a owl:Axiom ; owl:annotatedSource x:op ; owl:annotatedProperty rdfs:domain ; owl:annotatedTarget x:A ; x:p "do" .

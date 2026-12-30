@@ -1,0 +1,5 @@
+$ zcat -f /home/user/mondo/runs/omimgenes-qc/odk/keep/1/src/ontology/mondo-edit.obo* > mondo-edit.obo && mkdir -p tmp/v1 tmp/v2 tmp/v3
+make GITHUB_ACTION=true IMP=false PAT=false mondo-tags-reasoned.owl
+! robot --catalog catalog-v001.xml verify -i mondo-tags-reasoned.owl --queries $(find ../sparql/qc -name qc-multiple-gene-associations.sparql -o -name qc-subclass-relation-no-source.sparql) -O tmp/v1
+! robot --catalog catalog-v001.xml verify -i mondo-tags-reasoned.owl --queries $(find ../sparql/qc -name qc-multiple-gene-associations.sparql -o -name qc-subclass-relation-no-source.sparql) -O tmp/v2
+! robot --catalog catalog-v001.xml verify -i mondo-tags-reasoned.owl --queries $(find ../sparql/qc -name qc-multiple-gene-associations.sparql -o -name qc-subclass-relation-no-source.sparql) -O tmp/v3

@@ -1,0 +1,6 @@
+make GITHUB_ACTION=true IMP=false PAT=false update-doid-mappings -B
+make GITHUB_ACTION=true IMP=false PAT=false update-ordo-mappings -B
+make GITHUB_ACTION=true IMP=false PAT=false update-omim-mappings -B
+make GITHUB_ACTION=true IMP=false PAT=false update-ncit-mappings -B
+make GITHUB_ACTION=true IMP=false PAT=false update-icd10cm-mappings -B
+make GITHUB_ACTION=true IMP=false PAT=false update-icd10who-mappings -B

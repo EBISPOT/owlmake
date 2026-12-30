@@ -11,7 +11,7 @@
 //! plan states both texts, and what decides between them
 //! ([`crate::plan::step::Choice`]).
 
-use super::{hold, pieces, Autos, Captures, Held, HeldKind, MakeModel, Piece, CURDIR};
+use super::{hold, holds_command, pieces, Autos, Captures, Held, HeldKind, MakeModel, Piece, CURDIR};
 use crate::plan::step::{Capture, CaptureWord, Choice};
 use crate::plan::{listing, VERSION_REF};
 
@@ -258,7 +258,8 @@ impl MakeModel {
     /// `$(realpath NAMES)` and `$(abspath NAMES)`, as `name` says: each of `names` from
     /// the root. The first follows the links there are and leaves out a name no file
     /// has, so the build finds it out; the second is made of the text alone, and only
-    /// what the run knows of it is left to the run.
+    /// what the run knows of it is left to the run. The directory the build runs in and
+    /// those above it are there, and either gives the one path of each.
     pub(super) fn absolute(&self, name: &str, names: &str) -> String {
         let plain = |piece: &Piece| matches!(piece, Piece::Text(_));
         if name == "abspath" && pieces(names).iter().all(plain) {
@@ -266,6 +267,11 @@ impl MakeModel {
             if let Some(words) = from_the_root {
                 return words.join(" ");
             }
+        }
+        match self.directory_named(names).as_deref() {
+            Some("") => return hold(HeldKind::Param, CURDIR, ""),
+            Some(above) => return self.substitution(HeldKind::Expanded, &format!("{PATH_OF}{above}")),
+            None => {}
         }
         let names: String = pieces(names)
             .into_iter()
@@ -279,6 +285,61 @@ impl MakeModel {
             _ => format!("for f in {names}; do realpath -ms \"$f\"; done"),
         };
         self.substitution(HeldKind::Expanded, &command)
+    }
+
+    /// The directory `held` is the path of, as it is named from the one the build runs in,
+    /// where it is that one (nothing) or one above it (`../..`): `$(CURDIR)`, what `pwd`
+    /// prints, and what [`MakeModel::absolute`] makes of either. A plan states what stands
+    /// under it from there, whatever a run gives the variable it is, so none may.
+    fn directory_of(&self, held: &Held) -> Option<String> {
+        let command = match held.kind {
+            HeldKind::Param => return (held.key == CURDIR).then(String::new),
+            HeldKind::Expanded | HeldKind::Stripped => held.command.clone(),
+            HeldKind::Named => self.named_command(&held.key),
+            _ => return None,
+        };
+        let directory = match command.trim() {
+            "pwd" => "",
+            command => command.strip_prefix(PATH_OF).filter(|above| above.split('/').all(|part| part == ".."))?,
+        };
+        if held.kind == HeldKind::Named {
+            self.more_than_a_variable.borrow_mut().insert(held.key.clone());
+        }
+        Some(directory.to_string())
+    }
+
+    /// The directory `names` is one name of, as [`MakeModel::directory_of`] says it: one it
+    /// says, with nothing but `.` and `..` under it (`$(CURDIR)/../../`).
+    fn directory_named(&self, names: &str) -> Option<String> {
+        let read = pieces(names.trim());
+        let (held, under) = match &read[..] {
+            [Piece::Held(held)] => (held, ""),
+            [Piece::Held(held), Piece::Text(under)] if under.starts_with('/') => (held, *under),
+            _ => return None,
+        };
+        let steps_up = under.split('/').filter(|part| !matches!(*part, "" | "."));
+        if steps_up.clone().any(|part| part != "..") {
+            return None;
+        }
+        let directory = self.directory_of(held)?;
+        let all: Vec<&str> = directory.split('/').filter(|part| !part.is_empty()).chain(steps_up).collect();
+        Some(all.join("/"))
+    }
+
+    /// The path made of `held` and `under`, what stands after it there, from the directory the
+    /// build runs in, where it is one under that directory or under one above it.
+    pub(super) fn path_from_here(&self, held: &Held, under: &str) -> Option<String> {
+        if !under.is_empty() && !under.starts_with('/') || holds_command(under) {
+            return None;
+        }
+        let directory = self.directory_of(held)?;
+        let under = under.trim_start_matches('/');
+        Some(match (directory.is_empty(), under.is_empty()) {
+            (true, true) => ".".to_string(),
+            (true, false) => under.to_string(),
+            (false, true) => directory,
+            (false, false) => format!("{directory}/{under}"),
+        })
     }
 
     /// The capture that makes the choice `h` in a recipe of `target`. The commands of
@@ -300,6 +361,7 @@ impl MakeModel {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: None,
             under: Default::default(),
             given: Vec::new(),
@@ -362,6 +424,10 @@ fn quoted(text: &str) -> String {
     let special = |c: char| "\\'\"`$&|;<>()*?[]#!~".contains(c);
     text.chars().flat_map(|c| special(c).then_some('\\').into_iter().chain([c])).collect()
 }
+
+/// The command that prints the path of a directory above the one the build runs in
+/// ([`MakeModel::absolute`]).
+const PATH_OF: &str = "readlink -f ";
 
 /// `word` from the root, with its `.` and `..` worked out. `None` where it leaves the
 /// directory the build runs in, whose own path the run knows.

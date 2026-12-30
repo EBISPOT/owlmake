@@ -7580,6 +7580,127 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
     }
 }
 
+/// A command that names no catalog finds the imports of each file it opens by the
+/// `catalog-v001.xml` in the folder of that file, and by none where that folder has none,
+/// though the repository's other lines name the one of its own folder. The files are what
+/// GNU Make and ROBOT 1.9.8 write (`scripts/gen_catalog_beside_fixture.sh`): owlmake writes
+/// the same by hand, in a build with the Makefile, and in one from the plan alone.
+#[test]
+fn a_command_that_names_no_catalog_reads_the_one_beside_each_file() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalog-beside");
+    let read = |file: std::path::PathBuf| std::fs::read_to_string(file).ok();
+    let makefile = read(fixture.join("Makefile")).unwrap();
+    let goals = makefile.lines().find_map(|l| l.strip_prefix("all: ")).unwrap().split(' ');
+    let goals: Vec<&str> = goals.collect();
+    let laid_out = |name: &str| {
+        let dir = workdir(name);
+        for folder in ["", "there", "none"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            for file in std::fs::read_dir(fixture.join(folder)).unwrap().map(|f| f.unwrap().path()) {
+                if file.is_file() {
+                    std::fs::copy(&file, dir.join(folder).join(file.file_name().unwrap())).unwrap();
+                }
+            }
+        }
+        dir
+    };
+    let om = |dir: &std::path::Path, args: &[&str]| {
+        std::process::Command::new(BIN).args(args).current_dir(dir).output().unwrap()
+    };
+    let held = |dir: &std::path::Path, how: &str, said: &str| {
+        for goal in &goals {
+            assert_eq!(read(dir.join(goal)), read(fixture.join("robot").join(goal)), "{goal} {how}:\n{said}");
+        }
+    };
+    let dir = laid_out("catalog_beside");
+    let out = om(&dir, &["make", "-k", "all"]);
+    assert!(!out.status.success(), "`none.ofn` has no catalog to find its import by");
+    held(&dir, "with the Makefile", &String::from_utf8_lossy(&out.stderr));
+
+    let dir = laid_out("catalog_beside_plan");
+    let out = om(&dir, &["make", "--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = om(&dir, &["make", "-k", "all"]);
+    held(&dir, "from the plan alone", &String::from_utf8_lossy(&out.stderr));
+}
+
+/// A `query --update` that works over a dataset on disk (`--temporary-file true`) is of the
+/// ontology the command before it left, as one in memory is, and so is the command after
+/// it. The files are what ROBOT 1.9.8 writes (`scripts/gen_update_on_disk_fixture.sh`):
+/// owlmake writes the same by hand and as the steps of a build from the plan alone.
+#[test]
+fn an_update_on_disk_is_of_the_ontology_in_hand() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/update-on-disk");
+    let lines = std::fs::read_to_string(fixture.join("lines.txt")).unwrap();
+    let lines: Vec<(&str, &str)> = lines.lines().map(|l| l.split_once(' ').unwrap()).collect();
+    let laid_out = |name: &str| {
+        let dir = workdir(name);
+        for file in ["a.ofn", "b.ofn", "seen.ru", "up.ru"] {
+            std::fs::copy(fixture.join(file), dir.join(file)).unwrap();
+        }
+        dir
+    };
+    let held = |dir: &std::path::Path, how: &str, said: &str| {
+        for (made, line) in &lines {
+            let read = |file: std::path::PathBuf| std::fs::read_to_string(file).ok();
+            assert_eq!(read(dir.join(made)), read(fixture.join("robot").join(made)), "robot {line} ({how})\n{said}");
+        }
+    };
+    let dir = laid_out("update_on_disk_by_hand");
+    for (_, line) in &lines {
+        run(&format!("robot {line}"), &dir);
+    }
+    held(&dir, "by hand", "");
+
+    let dir = laid_out("update_on_disk_in_a_build");
+    let names: Vec<&str> = lines.iter().map(|(made, _)| *made).collect();
+    let mut makefile = format!("all: {}\n", names.join(" "));
+    for (made, line) in &lines {
+        makefile += &format!("{made}:\n\trobot {line}\n");
+    }
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let om = |args: &[&str]| std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+    let out = om(&["make", "--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = om(&["make", "-k", "all"]);
+    held(&dir, "in a build", &String::from_utf8_lossy(&out.stderr));
+}
+
+/// `java`, `perl` and `amm` are the machine's but for the programs owlmake serves through
+/// them, in the recipe of a make that a recipe starts as well, however deep.
+#[test]
+fn a_make_that_a_recipe_starts_runs_the_programs_of_the_machine() {
+    let dir = workdir("programs_of_the_machine");
+    for name in ["java", "perl", "amm"] {
+        let program = dir.join("bin").join(name);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\necho the {name} of the machine: \"$@\"\n")).unwrap();
+        assert!(std::process::Command::new("chmod").arg("+x").arg(&program).status().unwrap().success());
+    }
+    let runs = "out.txt:\n\tfor p in java perl amm; do $$p -a 'b c'; done > $@\n";
+    std::fs::create_dir_all(dir.join("sub/sub")).unwrap();
+    std::fs::write(dir.join("sub/sub/Makefile"), runs).unwrap();
+    std::fs::write(dir.join("sub/Makefile"), format!("{runs}one:\n\tcd sub && $(MAKE) out.txt && cp out.txt ..\n")).unwrap();
+    let makefile = format!(
+        "{runs}one:\n\tcd sub && $(MAKE) out.txt && cp out.txt ..\n\
+         two:\n\tcd sub && $(MAKE) one && cp out.txt ..\n"
+    );
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let path = format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap());
+    let expected = "the java of the machine: -a b c\nthe perl of the machine: -a b c\nthe amm of the machine: -a b c\n";
+    for goal in ["out.txt", "one", "two"] {
+        let _ = std::fs::remove_file(dir.join("out.txt"));
+        // A program that is looked for in a circle is looked for without end.
+        let mut om = std::process::Command::new("timeout");
+        let out = om.args(["60", BIN, "make", goal]).current_dir(&dir).env("PATH", &path).output().unwrap();
+        assert!(out.status.success(), "{goal}: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), expected, "{goal}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Lines that name a program by what only the shell knows as it runs them, or that hand a
 /// path to a script, each with others like it that name something else.
 const NAMED_AS_IT_RUNS: &[&str] = &[

@@ -146,6 +146,9 @@ pub struct Repo<'a> {
     /// ([`dry_run`]). Whatever asks the walk of a build whether a file is there, or
     /// how old it is, asks [`Repo::there`] and [`Repo::modified`].
     dry_run: Option<&'a Pretended>,
+    /// Whether a failure has ended the run: no recipe starts then, those of the targets
+    /// that others are waiting for among them.
+    ended: schedule::Ended,
     /// How many targets may be built at once. One builds them in sequence on
     /// the calling thread — the goals in the order given, each after what it
     /// needs; more builds every target whose prerequisites are done, in that
@@ -233,6 +236,7 @@ impl<'a> Repo<'a> {
             claims: &repo.claims,
             folders: &repo.folders,
             dry_run: opts.dry_run.then_some(&repo.pretended),
+            ended: Default::default(),
             // What a run would do is said in the order one job does it.
             jobs: if opts.dry_run { 1 } else { opts.jobs.max(1) },
             assume_new: opts.assume_new.clone(),
@@ -280,8 +284,9 @@ impl<'a> Repo<'a> {
     /// Run `make`, which makes `target` at `file`, and the files the plan says it makes
     /// with it. One it leaves unfinished goes: in any build when the run is interrupted,
     /// and where the plan says so ([`Plan::delete_on_error`]) when `make` fails, but for a
-    /// run that goes on past what fails.
+    /// run that goes on past what fails. A run that a failure has ended makes nothing.
     fn making<T>(&self, target: &str, file: &Path, make: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.ended.refuse()?;
         let running = self.begin_making(target, file)?;
         let made = make();
         if made.is_err() && self.plan.delete_on_error && !self.ignore_errors {
@@ -1021,9 +1026,18 @@ fn mirror_made_of_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 /// has run and there is no mirror.
 fn mirror_rule_makes_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     match rule_pin(repo, imp) {
-        Some(_) if repo.mirrors_pinned && decided_by_mir(repo, &mirror_file(repo.plan, imp)) => imp.mirror_tests_its_switch,
-        Some(_) => pinned_by_the_imports(repo, imp),
+        Some(_) => recipe_tests_the_switch_that_is_off(repo, imp),
         None => fetch_pin(repo, imp).is_some() || Step::say_alone(&imp.mirror_steps) || made_no_mirror(repo, imp),
+    }
+}
+
+/// Whether this run has a switch off that the recipe of the mirror of `imp` tests itself
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`],
+/// [`crate::plan::ImportPlan::mirror_tests_its_switch`]): its rule stands, and does nothing.
+fn recipe_tests_the_switch_that_is_off(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    match repo.mirrors_pinned && decided_by_mir(repo, &mirror_file(repo.plan, imp)) {
+        true => imp.mirror_tests_its_switch,
+        false => pinned_by_the_imports(repo, imp),
     }
 }
 
@@ -1979,11 +1993,11 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         let queue = goals_first(plan, &opts.goals, &buildable);
         let mut graph = artefact_graph(plan, &makers, &queue);
         graph.deps.iter_mut().for_each(Vec::clear);
-        schedule::run(&graph, 1, opts.keep_going, |at| release.artefact(queue[at]))
+        schedule::run(&graph, 1, opts.keep_going, &repo.ended, |at| release.artefact(queue[at]))
     } else {
         let (stages, graph) = release.side_by_side(artefact_graph(plan, &makers, &buildable), &stands);
         crate::progress::set_parallel(true);
-        let outcomes = schedule::run(&graph, repo.jobs, opts.keep_going, |at| release.make_stage(stages[at]));
+        let outcomes = schedule::run(&graph, repo.jobs, opts.keep_going, &repo.ended, |at| release.make_stage(stages[at]));
         crate::progress::set_parallel(false);
         outcomes
     };
@@ -2450,6 +2464,7 @@ impl<'r> Release<'r> {
         // (perl/grep/sed, an `if`/`for` construct, a `jq`/`sssom` call, …) runs
         // where it sits, so an otherwise-native artefact keeps the in-memory path
         // for every step around it.
+        repo.ended.refuse()?;
         let stage = self.stage_of(a);
         match run_artefact(repo, a, &self.catalog, &self.work, &self.opts.output_dir, out) {
             Ok(()) => {
@@ -3372,7 +3387,8 @@ fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String
 /// fails for want of it.
 fn made_by_its_rule(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> Result<bool> {
     let whatever_imp_is = repo.imports_off && !decided_by_imp(repo, name);
-    if repo.target(name).is_none() || imp.by_its_rule || whatever_imp_is || imp.opens().is_some() || mirror_not_there(repo, imp).is_some() {
+    let opens_another = || imp.opens().is_some_and(|file| !names_one_file(repo, file, &mirror_file(repo.plan, imp)));
+    if repo.target(name).is_none() || imp.by_its_rule || whatever_imp_is || opens_another() || mirror_not_there(repo, imp).is_some() {
         return Ok(repo.target(name).is_some());
     }
     Ok(repo.missing_for(name)?.is_some_and(|missing| !can_be_had(repo, &missing)))
@@ -3877,12 +3893,20 @@ fn make_by_a_rule(
                 }
                 r
             };
-            let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &job);
+            let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &repo.ended, &job);
+            let mut not_started = None;
             for (i, outcome) in outcomes.into_iter().enumerate() {
-                seen.insert(to_build[i].need.clone());
-                if let schedule::Outcome::Failed(e) = outcome {
-                    failures.push((to_build[i].need.clone(), e));
+                let pre = to_build[i].need;
+                seen.insert(pre.clone());
+                match outcome {
+                    schedule::Outcome::Failed(e) => failures.push((pre.clone(), e)),
+                    schedule::Outcome::Unstarted => not_started = not_started.or(Some(pre)),
+                    schedule::Outcome::Done => {}
                 }
+            }
+            // What failed is another builder's to say, where it is none of these.
+            if let (Some(pre), true) = (not_started, failures.is_empty()) {
+                failures.push((pre.clone(), schedule::NotStarted.into()));
             }
             return;
         }
@@ -4083,6 +4107,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // variable expansion; what a command of theirs prints is put in when the
     // target's capture step has run (`steps_with_captures`).
     if a.has_a_recipe() {
+        repo.ended.refuse()?;
         if repo.builds() {
             status!("make: running target `{target}`");
         }
@@ -4861,6 +4886,16 @@ fn cut_import_module(
         status!("import: the recipe of `{}` tests what this run turns off, and does nothing", imp.output);
         return Ok(());
     }
+
+    // A pipeline whose first command opens the mirror by a catalog of its own says so: the
+    // mirror is opened once, by that.
+    let (steps, opened_by) = match steps {
+        [Step::Boundary { input: Some(file), catalog: Some(named) }, rest @ ..] if names_one_file(repo, file, &mirror_file(repo.plan, imp)) => {
+            (rest, Some(OpenedBy::for_file(repo, named, Some(src_path))))
+        }
+        _ => (steps, None),
+    };
+    let catalog = opened_by.as_ref().map_or(catalog, |by| &by.catalog);
 
     // What the module is made of is what its steps make of the source. The plan's
     // `exclude_iri_patterns` are what the MERGED import leaves out.
@@ -6201,7 +6236,14 @@ fn run_cli_robot_step(
             _ => argv.extend(["--catalog".to_string(), arg_path(&gained.catalog)]),
         }
     }
-    if !argv.iter().any(|a| a == "--catalog") {
+    if let Some(at) = argv.windows(2).position(|w| w[0] == "--catalog" && w[1] == crate::plan::CATALOG_BESIDE_EACH) {
+        // The file the line names is in a folder of the repository, wherever the command is
+        // given its ontology from.
+        argv.drain(at..at + 2);
+        let file = args.windows(2).find(|w| matches!(w[0].as_str(), "--input" | "-i")).map(|w| w[1].as_str());
+        let beside = file.and_then(crate::plan::catalog_beside).map(|beside| repo.dir.join(beside));
+        argv.extend(beside.filter(|b| repo.is_file(b)).into_iter().flat_map(|b| ["--catalog".to_string(), arg_path(&b)]));
+    } else if !argv.iter().any(|a| a == "--catalog") {
         if let Some(cat) = repo.plan.catalog_file.as_deref() {
             let p = repo.dir.join(cat);
             if p.exists() {
@@ -6619,6 +6661,23 @@ impl OpenedBy {
         let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
         OpenedBy { catalog, _through }
     }
+
+    /// The catalog a step names, for the document it opens at `file`: the file it names, or
+    /// the one beside the document ([`crate::plan::CATALOG_BESIDE_EACH`]), which a folder
+    /// may well be without.
+    fn for_file(repo: &Repo, named: &str, file: Option<&Path>) -> OpenedBy {
+        if named != crate::plan::CATALOG_BESIDE_EACH {
+            return OpenedBy::catalog(repo, named);
+        }
+        let folder = file.and_then(Path::parent).filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(&repo.dir);
+        let path = folder.join(crate::plan::CONVENTIONAL_CATALOG);
+        let catalog = match repo.is_file(&path) {
+            true => read_catalog(folder, &path),
+            false => BTreeMap::new(),
+        };
+        let _through = crate::io::imports::read_through(planned_places(repo, &catalog));
+        OpenedBy { catalog, _through }
+    }
 }
 
 /// The imports closure of the ontology a pipeline works on, read when a step or
@@ -6737,7 +6796,8 @@ fn run_steps(
                 crate::io::reset_anon_counter();
                 // The one before is put back first.
                 drop(opened_by.take());
-                opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
+                let opens = input.as_deref().filter(|input| !is_url(input)).map(|input| repo.dir.join(input));
+                opened_by = named.as_deref().map(|named| OpenedBy::for_file(repo, named, opens.as_deref()));
                 let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
                     Some(first) => {
@@ -7053,8 +7113,10 @@ fn make_the_claimed_mirror(
 ) -> Result<()> {
     // Where the mirror's rule is in play, the files it is made from come first,
     // as the prerequisites of any target do: the mirror is then dated against,
-    // and built from, inputs that are themselves up to date.
-    if pin.is_none() {
+    // and built from, inputs that are themselves up to date. A rule whose recipe
+    // tests the switches is in play under either value of them: with one off the
+    // recipe does nothing, and what the rule needs is made all the same.
+    if pin.is_none() || recipe_tests_the_switch_that_is_off(repo, imp) {
         update_mirror_inputs(repo, imp)?;
     }
     if pin.is_none() && imp.mirror_has_no_recipe() {
@@ -8682,7 +8744,8 @@ fn run_read_steps(
                 crate::io::reset_anon_counter();
                 // The one before is put back first.
                 drop(opened_by.take());
-                opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
+                let opens = input.as_deref().filter(|input| !is_url(input)).map(|input| repo.dir.join(input));
+                opened_by = named.as_deref().map(|named| OpenedBy::for_file(repo, named, opens.as_deref()));
                 let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
                     Some(first) => {
@@ -9708,7 +9771,8 @@ fn run_op(
         } => {
             // What the merge opens itself is read by the catalog it names, from where
             // the model's own imports have been read by the pipeline's.
-            let by_its_own = || own_catalog.as_deref().map(|file| OpenedBy::catalog(repo, file));
+            let by_its_own =
+                |(path, _): &(Option<PathBuf>, &String)| own_catalog.as_deref().map(|named| OpenedBy::for_file(repo, named, path.as_deref()));
             let opts = crate::cmd::merge::MergeOptions::of(
                 *include_annotations,
                 *collapse_import_closure != Some(false),
@@ -9755,6 +9819,7 @@ fn run_op(
             // resolves `$<` through `resolve_input` (which may hand back a file of
             // the output directory) and this op through `step_input`, so the
             // two spellings of one file need not match.
+            let mut opened_first: Option<OpenedBy> = None;
             let opened = match model.read_from.take() {
                 // With no ontology to merge into, the first input is the one the
                 // others are merged into.
@@ -9762,7 +9827,8 @@ fn run_op(
                     let Some(first) = sources.first() else {
                         bail!("MISSING INPUT ERROR at least one --input is required")
                     };
-                    model = read(first, catalog)?;
+                    opened_first = by_its_own(first);
+                    model = read(first, opened_first.as_ref().map_or(catalog, |by| &by.catalog))?;
                     Some(0)
                 }
                 Some(crate::model::ReadFrom::File(from)) => from.canonicalize().ok().and_then(|from| {
@@ -9774,8 +9840,13 @@ fn run_op(
                 None => None,
             };
             if let Some(opened) = opened {
-                sources.remove(opened);
+                let first = sources.remove(opened);
+                // The file the pipeline opened finds its imports as the others do.
+                if own_catalog.as_deref() == Some(crate::plan::CATALOG_BESIDE_EACH) && opened_first.is_none() {
+                    opened_first = by_its_own(&first);
+                }
             }
+            let catalog = opened_first.as_ref().map_or(catalog, |by| &by.catalog);
             // The files `doc` imports, at every depth, each with the IRI that names it.
             let closure_of = |doc: &crate::model::Model, catalog: &BTreeMap<String, PathBuf>| {
                 import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
@@ -9832,9 +9903,9 @@ fn run_op(
                 let mut opened = std::mem::take(&mut model.opened);
                 let imports = read_closure(Some(&mut model), &mut opened, files, &changed)?;
                 crate::cmd::merge::merge_imports(&mut model, &mut held, imports);
-                let own = by_its_own();
-                let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
+                    let own = by_its_own(source);
+                    let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                     let mut other = read(source, catalog)?;
                     let files = closure_of(&other, catalog)?;
                     let imports = read_closure(None, &mut other.opened, files, &Default::default())?;
@@ -9876,9 +9947,9 @@ fn run_op(
                     lend_closure(repo, &mut model, catalog)?;
                 }
                 let mut rest = Vec::new();
-                let own = by_its_own();
-                let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
+                    let own = by_its_own(source);
+                    let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                     let mut doc = read(source, catalog)?;
                     let imports = read_closure(&doc, catalog)?;
                     doc.opened.read_imports(named(&imports).into_iter());
@@ -9896,19 +9967,24 @@ fn run_op(
             merged.mark_root_changed();
             merged
         }
-        Op::Unmerge { catalog: Some(own), second_input, matching } => {
-            let by = OpenedBy::catalog(repo, own);
-            let op = Op::Unmerge { second_input: second_input.clone(), matching: matching.clone(), catalog: None };
+        Op::Unmerge { catalog: Some(own), second_input: Some(input), matching: None } => {
+            let file = step_input(repo, input, "unmerge input")?;
+            let by = OpenedBy::for_file(repo, own, file.as_deref());
+            let op = Op::Unmerge { second_input: Some(input.clone()), matching: None, catalog: None };
             run_op(repo, &op, model, &by.catalog, work, closure, pipeline_input, written)?
         }
-        Op::Unmerge { matching: Some(pattern), .. } => {
+        Op::Unmerge { matching: Some(pattern), catalog: own, .. } => {
             // The files a pattern names are the ones there are now.
             let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
             if model.unopened {
                 let Some(first) = files.next() else { bail!("MISSING INPUT ERROR at least one --input is required") };
                 model = open_file(&first)?;
             }
-            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, open_file(&file)?))?
+            files.try_fold(model, |model, file| {
+                let by = own.as_deref().map(|named| OpenedBy::for_file(repo, named, Some(&file)));
+                let catalog = by.as_ref().map_or(catalog, |by| &by.catalog);
+                unmerge_model(repo, catalog, model, open_file(&file)?)
+            })?
         }
         Op::Unmerge { second_input, matching: None, .. } => {
             match second_input.as_deref() {
@@ -10485,8 +10561,8 @@ fn run_op(
                 })?;
             }
             // Under `--tdb` the queries are of the document the pipeline read, and not of
-            // the ontology it hands over.
-            let document = pipeline_input.filter(|_| *tdb).map(Path::to_path_buf);
+            // the ontology it hands over. An update is of the ontology in hand, on disk or not.
+            let document = pipeline_input.filter(|_| *tdb && updates.is_empty()).map(Path::to_path_buf);
             // Updates (transform the model), SELECTs (write result tables) and
             // the queries that name no output in one pass; owlmake's query engine
             // handles them all.
@@ -11347,6 +11423,7 @@ mod capture_tests {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: None,
             under: Default::default(),
             given: Vec::new(),

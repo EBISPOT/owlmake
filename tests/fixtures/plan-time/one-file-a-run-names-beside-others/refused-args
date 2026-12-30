@@ -1,0 +1,3 @@
+TABLE=data/a.tsv data/b.tsv :: TABLE
+TABLE= :: TABLE
+TABLE=data/none.tsv :: merge_template

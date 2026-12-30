@@ -3688,6 +3688,31 @@ pub fn bind_blanks(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &Pa
     Ok(Some(spec.into_plan(dir)))
 }
 
+/// `plan` as a run builds it that `gives` a variable a value which is otherwise what a command
+/// prints ([`crate::plan::step::Capture::given_by_command_line`]): what refers to the capture
+/// refers to a parameter of the build. The command runs, and nothing reads what it prints.
+/// `None` where the run gives none of them one.
+pub fn give_captures(plan: &Plan, gives: &dyn Fn(&str) -> bool, dir: &Path) -> Result<Option<Plan>> {
+    let given = plan.captures.iter().filter(|(name, capture)| capture.given_by_command_line && gives(name));
+    let given: Vec<(String, bool)> = given.map(|(name, capture)| (name.clone(), capture.word)).collect();
+    if given.is_empty() {
+        return Ok(None);
+    }
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
+        .context("internal: a plan did not serialize while a run gave what its captures print")?;
+    for (name, _) in &given {
+        substitute(&mut value, &crate::plan::step::capture_ref(name), &crate::plan::param_ref(name));
+    }
+    let spec: OwlmakeSpec = serde_json::from_value(value)
+        .context("internal: a plan did not read back while a run gave what its captures print")?;
+    let mut plan = spec.into_plan(dir);
+    for (name, word) in given {
+        plan.assigned.remove(&name);
+        plan.parameters.insert(name, crate::plan::Parameter { word, command_line_only: true, ..Default::default() });
+    }
+    Ok(Some(plan))
+}
+
 /// Leave out of the `imports` group, in a run that turns its switch off, each import module
 /// whose recipe tests that switch itself (`if [ $(IMP) = true ]`). Such a rule stands under
 /// either value, and the recipe says what it does then, so the module is made by it
@@ -6059,6 +6084,7 @@ fn could_be_path(tok: &str) -> bool {
         && !tok.starts_with('-')
         && !tok.contains(':')
         && !tok.contains('*')
+        && tok != crate::plan::CATALOG_BESIDE_EACH
         && (tok.contains('/') || tok.contains(HELD_FILE) || PATH_SUFFIXES.iter().any(|s| tok.ends_with(s)))
 }
 
@@ -7622,6 +7648,7 @@ mod tests {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: None,
             under: Default::default(),
             given: Vec::new(),
@@ -9357,6 +9384,10 @@ mod format_floor_tests {
         // (`given`). An older build knows no such key there and refuses the file, so the
         // floor stays.
         //
+        // It may say that it is what a variable is, which a command line may give another
+        // value (`given_by_command_line`), and a parameter that its value is the name of one
+        // file (`one_file`). An older build refuses either key, so the floor stays.
+        //
         // A repository's plugins are an option (`robot_plugins`), which `all_robot_plugins`
         // reads. An older build refuses the key by its name, so the floor stays.
         //
@@ -9402,7 +9433,7 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "3cd289068b312fb5";
+        const PLAN_SCHEMA_DIGEST: &str = "5c3c7d7b2ee25efb";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9753,6 +9784,7 @@ mod round_trip_tests {
                             word: false,
                             single_quoted: true,
                             prints_nothing: true,
+                            given_by_command_line: false,
                             message: Some(crate::plan::step::Message::Warning("{capture:1} lines".into())),
                             under: [("MIR".to_string(), "false".to_string())].into(),
                             given: vec![crate::plan::Given::of(&[("WHO".to_string(), crate::plan::Case::Other)])],

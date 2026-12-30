@@ -1,0 +1,11 @@
+exit 0
+robot template --prefix "X: http://example.org/" --merge-before --input edit.ofn --template data/b.tsv \
+	--output new.ofn
+mv new.ofn edit.ofn
+mkdir -p tmp
+cut -f1 data/b.tsv > tmp/removed.txt
+echo "without:" > tmp/update.txt
+cat tmp/removed.txt >> tmp/update.txt
+robot template --input edit.ofn --template data/b.tsv --output obsolete.ofn
+cat tmp/update.txt > obsolete.txt
+echo "of data/b.tsv" >> obsolete.txt

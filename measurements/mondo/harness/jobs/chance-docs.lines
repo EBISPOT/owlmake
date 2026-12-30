@@ -1,0 +1,8 @@
+$ mkdir -p tmp && cp /home/user/mondo/chance4/r.ru /home/user/mondo/chance4/mondo.owl /home/user/mondo/chance4/edit.owl tmp/
+! robot --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab1.obo
+! robot --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab2.obo
+! robot --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab3.obo
+! robot --catalog catalog-v001.xml query --input tmp/mondo.owl --format csv --query ../sparql/reports/dump-mondo-terms.sparql tmp/dump1.csv
+! robot --catalog catalog-v001.xml query --input tmp/mondo.owl --format csv --query ../sparql/reports/dump-mondo-terms.sparql tmp/dump2.csv
+! robot --catalog catalog-v001.xml query -f tsv --use-graphs true -i tmp/edit.owl -s ../sparql/reports/term-stats.sparql tmp/stats1.tsv
+! robot --catalog catalog-v001.xml query -f tsv --use-graphs true -i tmp/edit.owl -s ../sparql/reports/term-stats.sparql tmp/stats2.tsv

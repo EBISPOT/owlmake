@@ -1,0 +1,1 @@
+make GITHUB_ACTION=true IMP=false PAT=false update-synonyms-sync -B

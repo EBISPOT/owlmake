@@ -1,0 +1,5 @@
+Ontology(<http://example.org/a.owl>
+Import(<file:///nowhere/dep.owl>)
+Declaration(Class(<http://example.org/A>))
+SubClassOf(<http://example.org/A> <http://example.org/D>)
+)

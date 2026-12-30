@@ -1,0 +1,3 @@
+$ mkdir -p tmp/pub && cp /home/user/mondo/chance4/r.ru tmp/ && cp /home/user/mondo/chance4/pub/*.owl /home/user/mondo/chance4/pub/catalog.xml tmp/pub/
+! om --catalog tmp/pub/catalog.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab1.obo
+! om --catalog catalog-v001.xml merge -i mondo-edit.obo --collapse-import-closure false query --update tmp/r.ru convert -f obo --check false -o tmp/lab2.obo

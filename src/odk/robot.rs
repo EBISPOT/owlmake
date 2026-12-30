@@ -8,6 +8,7 @@
 pub use crate::plan::step::*;
 use crate::build::recipe::FileOp;
 use crate::cmd::Switch;
+use crate::plan::{catalog_beside, CATALOG_BESIDE_EACH};
 use std::path::{Path, PathBuf};
 
 const SUBCOMMANDS: &[&str] = &[
@@ -1525,16 +1526,25 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     }
     // A catalog named before any command is the one every command of the chain
     // opens its documents by, whatever a command names itself. The one `$(ROBOT)`
-    // names is the plan's own, which a step has no need to say; a line that starts
-    // another program and names none has the conventional one.
+    // names is the plan's own, which a step has no need to say; a line that names
+    // none opens a file by the catalog in the folder of that file.
     let ahead = launcher_catalog(&toks[..i]);
     let plans_own = launcher_catalog(&tokenize(robot_prefix));
     let unnamed = plans_own.as_ref().map(|_| super::planner::CONVENTIONAL_CATALOG.to_string());
-    let opened_by = |own: Option<String>| {
-        ahead.clone().or(own).or_else(|| unnamed.clone()).filter(|file| plans_own.as_ref() != Some(file))
+    let opened_by = |own: Option<String>, opens: Option<&str>| {
+        ahead
+            .clone()
+            .or(own)
+            .or_else(|| match opens.and_then(catalog_beside) {
+                Some(_) => Some(CATALOG_BESIDE_EACH.to_string()),
+                None => unnamed.clone(),
+            })
+            .filter(|file| plans_own.as_ref() != Some(file))
     };
-    // The catalog of the document the chain works on, where that is not the plan's.
+    // The catalog of the document the chain works on, where that is not the plan's, and
+    // the file it is in.
     let mut chain_catalog: Option<String> = None;
+    let mut chain_opened: Option<String> = None;
     // The options the model's context is made of as the next command starts.
     let mut in_force = PrefixOptions::default();
     // Whether an input has been named yet: the chain's first is the input of
@@ -1593,7 +1603,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
                 let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
-                steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
+                steps.push(Step::Boundary { input: None, catalog: opened_by(own, None) });
             }
             // A `query` that makes a dataset's folder and nothing else hands nothing on: the
             // command after it opens a document of its own, as a chain's first does.
@@ -1660,12 +1670,23 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // beside a file are for a line that names the first and an input that is a file.
         // Such a line runs as it is written.
         of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
-        let own_document = opened_by(own.clone());
+        // A command that names no catalog finds the imports of each file by the one beside
+        // that file. `merge` and `unmerge` say so themselves of the files they open.
+        let files = || {
+            let given = opts.iter().filter(|(k, _)| matches!(k.as_str(), "--input" | "-i" | "--inputs"));
+            given.filter_map(|(_, v)| v.first()).map(String::as_str)
+        };
+        let beside_each = ahead.is_none() && own.is_none() && files().any(|file| catalog_beside(file).is_some());
+        // Which of the files a listing names is the first is known when the command runs,
+        // and there may be none: the command opens it, and no step before it.
+        let named_file = opens.clone().filter(|file| !beside_each || !crate::plan::listing::holds_stand_in(file));
+        let own_document = opened_by(own.clone(), named_file.as_deref());
         if first_command {
             chain_catalog = own_document.clone();
+            chain_opened = named_file.clone();
             // The document that is opened ahead of all others is the rule's input, which a step
             // names where it has a catalog of its own.
-            if let Some(input) = opens.as_ref().filter(|_| chain_catalog.is_some() || after_a_dataset) {
+            if let Some(input) = named_file.as_ref().filter(|_| chain_catalog.is_some() || after_a_dataset) {
                 steps.push(Step::Boundary { input: Some(input.clone()), catalog: chain_catalog.clone() });
             }
             input_named &= !after_a_dataset;
@@ -1678,13 +1699,23 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 let plans_own = || plans_own.clone().unwrap_or_else(|| super::planner::CONVENTIONAL_CATALOG.to_string());
                 *catalog = Some(own_document.clone().unwrap_or_else(plans_own));
             }
+            // The step that opens the chain says so of a file that is alone.
+            if beside_each && (!first_command || named_file.is_none() || files().count() > 1) {
+                *catalog = Some(CATALOG_BESIDE_EACH.to_string());
+            }
             catalog_is_read = true;
         }
         // A command run from its own command line reads its document again, so that
         // line names the catalog it is read by. A `diff` that opens the chain names
         // two documents instead, and its line stands as it is.
         if let Step::OwlmakeCli { args, .. } = &mut step {
-            let catalog = if opens.is_some() { &own_document } else { &chain_catalog };
+            // The ontology of the chain is in no file of the folder it was opened in: the
+            // command is told of the catalog there.
+            let chains = match chain_catalog.as_deref() {
+                Some(CATALOG_BESIDE_EACH) => chain_opened.as_deref().and_then(catalog_beside),
+                other => other.map(str::to_string),
+            };
+            let catalog = if opens.is_some() { &own_document } else { &chains };
             if *catalog != own && !(first_command && opens.is_none()) {
                 while let Some(at) = args.iter().position(|a| a == "--catalog") {
                     args.drain(at..(at + 2).min(args.len()));
@@ -1709,7 +1740,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             // One that names no input finds no ontology's labels: it starts from
             // none, whatever the recipe has at hand.
             if first_command && !given("--input") && !given("--input-iri") {
-                steps.push(Step::Boundary { input: None, catalog: opened_by(None) });
+                steps.push(Step::Boundary { input: None, catalog: opened_by(None, None) });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
             // and goes on with the merge. The command that opens the chain writes
@@ -1742,7 +1773,17 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // own, and that of a pattern's files one.
         let mut subtractions: Vec<Step> = Vec::new();
         if let Step::Op(Op::Unmerge { second_input, matching, catalog }) = &mut step {
-            let of = |second_input, matching| Step::Op(Op::Unmerge { second_input, matching, catalog: catalog.clone() });
+            // Each says what is so of its own files: one of the ontology's folder has the
+            // catalog there, which is said where the chain opened by another.
+            let stated = catalog.take();
+            let by = |file: &str| match stated.as_deref() == Some(CATALOG_BESIDE_EACH) && catalog_beside(file).is_none() {
+                true => chain_catalog.as_ref().map(|_| super::planner::CONVENTIONAL_CATALOG.to_string()),
+                false => stated.clone(),
+            };
+            let of = |second_input: Option<String>, matching: Option<String>| {
+                let catalog = second_input.as_deref().or(matching.as_deref()).and_then(&by);
+                Step::Op(Op::Unmerge { second_input, matching, catalog })
+            };
             let named = |keys: &[&str]| -> Vec<String> {
                 opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
             };
@@ -1751,6 +1792,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
             let pattern = named(&["--inputs"]).into_iter().next();
             *second_input = subtracted.next();
+            *catalog = second_input.as_deref().or(pattern.as_deref()).and_then(&by);
             subtractions.extend(subtracted.map(|input| of(Some(input), None)));
             match second_input {
                 None => *matching = pattern,
@@ -4765,13 +4807,17 @@ mod tests {
             })
             .expect("the tolerated command is a step that may fail");
         match cmd {
-            [Step::Op(Op::Query { selects, .. })] => assert_eq!(
-                selects,
-                &[(
-                    "../sparql/hgnc_terms.sparql".to_string(),
-                    "imports/mondo_import.owl.hgnc.tsv".to_string()
-                )]
-            ),
+            // The line names no catalog, and its file is in another folder.
+            [Step::Boundary { input: Some(input), catalog: Some(catalog) }, Step::Op(Op::Query { selects, .. })] => {
+                assert_eq!((input.as_str(), catalog.as_str()), ("imports/mondo_import.owl.tmp.owl", CATALOG_BESIDE_EACH));
+                assert_eq!(
+                    selects,
+                    &[(
+                        "../sparql/hgnc_terms.sparql".to_string(),
+                        "imports/mondo_import.owl.hgnc.tsv".to_string()
+                    )]
+                );
+            }
             other => panic!("expected a native query, got {other:?}"),
         }
         assert!(

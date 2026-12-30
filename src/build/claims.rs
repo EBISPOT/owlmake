@@ -426,10 +426,22 @@ pub(crate) enum Claimed<'a> {
     Circular(Circular),
 }
 
+/// What a builder is told of a target that another builder of the run did not make.
+#[derive(Debug)]
+pub(crate) struct FailedEarlier(String);
+
+impl std::fmt::Display for FailedEarlier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "`{}` failed earlier in this run", self.0)
+    }
+}
+
+impl std::error::Error for FailedEarlier {}
+
 impl Claimed<'_> {
     /// The error a path that reaches a target whose build failed answers with.
     pub(crate) fn failed(key: &str) -> anyhow::Error {
-        anyhow::anyhow!("`{}` failed earlier in this run", shown(key))
+        FailedEarlier(shown(key).to_string()).into()
     }
 }
 
