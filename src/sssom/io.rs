@@ -221,7 +221,7 @@ pub fn write_table(ms: &MappingSet, sep: char, condense: bool, sort: bool) -> Re
     let mut out = String::new();
     if !meta.is_empty() {
         let meta = meta.into_iter().map(|(k, v)| (serde_yaml::Value::String(k), v)).collect();
-        let unicode = super::release::Release::current().writes_unicode();
+        let unicode = !crate::emulation::Behaviour::HeaderEscapesUnicode.is_reproduced();
         let yaml = super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode);
         for line in yaml.lines().filter(|line| !line.is_empty() && *line != "---") {
             out.push_str("# ");
@@ -465,7 +465,7 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
         }
         ms.dates.extend(dates_in(ext));
     }
-    let converter = Converter::merged_with_metadata(&ms.curie_map, super::release::Release::current());
+    let converter = Converter::merged_with_metadata(&ms.curie_map, crate::emulation::Emulation::current());
 
     let Some(graphs) = v.get("graphs").and_then(|g| g.as_array()) else {
         bail!("obographs-json: no `graphs` array found");

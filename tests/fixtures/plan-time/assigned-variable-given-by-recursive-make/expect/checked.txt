@@ -1,1 +1,1 @@
-checked data.tsv
+checked data.tsv of data.tsv rules.txt

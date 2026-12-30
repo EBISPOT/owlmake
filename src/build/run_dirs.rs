@@ -27,7 +27,7 @@ use anyhow::Result;
 /// What the name of a run's directory under a build directory starts with.
 const WORK: &str = ".owlmake-work-";
 /// What the name of a run's directory under the temporary directory starts with.
-const SHIMS: &str = "owlmake-shims-";
+pub(super) const SHIMS: &str = "owlmake-shims-";
 /// The file in each directory that the run which made it holds locked.
 const LOCK: &str = ".lock";
 

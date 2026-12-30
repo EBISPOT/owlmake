@@ -1,0 +1,12 @@
+source_language	source_value	subject_id	predicate_id	translation_language	translation_value	translation_status	translation_confidence	translator	translation_type	my_notes
+en	All	HP:0000001	rdfs:label	nl	Alle	OFFICIAL	1	orcid:0000-0002-1373-1705	TRANSLATION	mine
+en	All	HP:0000001	rdfs:label	pt-BR	Todos	CANDIDATE	0.5			
+en	All	HP:0000001	rdfs:label	de	Alle	CANDIDATE				
+en	"The ""root"""	HP:0000001	IAO:0000115	nl	"De ""wortel"" (alles)"	CANDIDATE	0.00001		CORRECTION	
+en	Root	HP:0000001	oboInOwl:hasExactSynonym	nl	Wortel 	CANDIDATE				
+en	Root	HP:0000001	oboInOwl:hasRelatedSynonym	ja	根	CANDIDATE				
+en	No language	HP:0000002	rdfs:label		Zonder taal	OFFICIAL				
+en	Small letters	hp:0000004	rdfs:label	nl	Kleine letters	OFFICIAL				
+en	Of others	MESH:D004194	skos:altLabel	fr	maladie	OFFICIAL				
+en	An address	http://example.org/a#b	http://example.org/p#q	fr	adresse	UNDER_REVIEW				
+en	None by it	OMIM:100100	MONDO:note	fr	l'une	OFFICIAL				

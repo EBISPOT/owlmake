@@ -36,13 +36,12 @@ pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers) -> Result<(Or
     // which of them there are.
     let ordered = modifiers.accumulates || modifiers.cut_inside;
     let in_order = if ordered { grouped(asked).ok().flatten() } else { None };
-    let pattern = in_order.as_ref().map_or(&asked.pattern, |g| &g.pattern);
     if !modifiers.sorts {
-        if let Some(rows) = by_slot(asked, modifiers, pattern, in_order.as_ref())? {
+        if let Some(rows) = by_slot(asked, modifiers, in_order.as_ref())? {
             return Ok((rows, true));
         }
     }
-    let rows = answered(asked, pattern.clone())?;
+    let rows = answered(asked, in_order.map_or_else(|| asked.pattern.clone(), |g| g.whole()))?;
     let in_order = modifiers.sorts || rows.rows.len() < 2;
     Ok((rows, in_order))
 }
@@ -55,17 +54,25 @@ pub(super) fn answered(asked: &Asked, pattern: GraphPattern) -> Result<Ordered> 
     }
 }
 
-/// The rows of `pattern`, the query's own or one over solutions in order, as the
-/// table of groups hands them back.
-fn by_slot(
-    asked: &Asked,
-    modifiers: &SolutionModifiers,
-    pattern: &GraphPattern,
-    in_order: Option<&Grouped>,
-) -> Result<Option<Ordered>> {
-    // Every row, with a column after the query's own for each variable it groups
-    // on and does not show.
-    let mut every = every_row(pattern.clone());
+/// The groups of a query: its rows, and what each of them is a group of.
+struct Groups {
+    /// How many columns are the query's own. Those after them are the variables it groups
+    /// on and does not show.
+    own: usize,
+    columns: Vec<String>,
+    rows: Vec<Vec<Option<Term>>>,
+    /// The column of each variable it groups on, and the name the table of groups has for
+    /// it.
+    cols: Vec<usize>,
+    names: Vec<String>,
+    /// The values each group shares, those of the groups left out among them, where the
+    /// query leaves any out.
+    all: Option<Vec<Vec<Option<Term>>>>,
+}
+
+/// The groups of `pattern`, the query's own or one over solutions in order.
+fn groups_of(asked: &Asked, modifiers: &SolutionModifiers, pattern: GraphPattern) -> Result<Option<Groups>> {
+    let mut every = every_row(pattern);
     let GraphPattern::Project { inner, variables } = &mut every else { return Ok(None) };
     let own = variables.len();
     let Some(group) = own_group(inner) else { return Ok(None) };
@@ -86,18 +93,39 @@ fn by_slot(
     if modifiers.reduced && variables.len() > own {
         return Ok(None);
     }
-    let Ordered { mut columns, rows } = answered(asked, every)?;
+    let Ordered { columns, rows } = answered(asked, every)?;
     let cols: Vec<usize> = keys.iter().filter_map(|k| columns.iter().position(|c| c == k.as_str())).collect();
     if cols.len() < keys.len() {
         return Ok(None);
     }
+    let all = count.map(|every_group| answered(asked, every_group)).transpose()?.map(|found| found.rows);
+    Ok(Some(Groups { own, columns, rows, cols, names, all }))
+}
+
+/// The rows of the query, whose solutions in order are those of `in_order`, as the table of
+/// groups hands them back.
+fn by_slot(asked: &Asked, modifiers: &SolutionModifiers, in_order: Option<&Grouped>) -> Result<Option<Ordered>> {
+    let lots = in_order.map_or_else(|| vec![None], |g| g.lots().into_iter().map(|lot| Some((g, lot))).collect());
+    let mut found: Option<Groups> = None;
+    for lot in lots {
+        let pattern = lot.map_or_else(|| asked.pattern.clone(), |(g, places)| g.over(&places));
+        let Some(more) = groups_of(asked, modifiers, pattern)? else { return Ok(None) };
+        match &mut found {
+            None => found = Some(more),
+            Some(found) => {
+                found.rows.extend(more.rows);
+                found.all.iter_mut().zip(more.all).for_each(|(all, more)| all.extend(more));
+            }
+        }
+    }
+    let Some(Groups { own, mut columns, rows, cols, names, all }) = found else { return Ok(None) };
 
     // The values each group shares, in the order of `keys`: of every group, and of the
     // group of each row.
     let own_keys: Vec<Vec<Option<Term>>> =
         rows.iter().map(|row| cols.iter().map(|&c| row[c].clone()).collect()).collect();
-    let mut groups = match count {
-        Some(every_group) => answered(asked, every_group)?.rows,
+    let mut groups = match all {
+        Some(all) => all,
         None => {
             let mut seen = HashSet::new();
             own_keys.iter().filter(|key| seen.insert(*key)).cloned().collect()

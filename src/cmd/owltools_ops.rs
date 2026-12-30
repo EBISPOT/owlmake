@@ -1886,7 +1886,8 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
 }
 
 /// `owltools --set-ontology-id [-v VERSION] IRI`: the ontology's IRI, and its
-/// version IRI, which it has none of where none is given.
+/// version IRI, which it has none of where none is given. A relative one is made
+/// absolute ([`crate::model::ontology_iri_as_made`]).
 pub(crate) fn set_ontology_id(model: &mut Model, iri: &str, version: Option<&str>) {
     let old: Vec<_> =
         model.ont.iter().filter(|ac| matches!(ac.component, Component::OntologyID(_))).cloned().collect();
@@ -1894,8 +1895,8 @@ pub(crate) fn set_ontology_id(model: &mut Model, iri: &str, version: Option<&str
         model.ont.remove(&id);
     }
     model.ont.insert(Component::OntologyID(horned_owl::model::OntologyID {
-        iri: Some(model.build.iri(iri)),
-        viri: version.map(|v| model.build.iri(v)),
+        iri: crate::model::ontology_iri_as_made(&model.build, iri),
+        viri: version.and_then(|v| crate::model::ontology_iri_as_made(&model.build, v)),
     }));
 }
 
@@ -2710,10 +2711,7 @@ fn run_reasoner(mut model: Model, asked: &Reasoning) -> Result<Option<Model>> {
     if asked.assert_implied {
         crate::cmd::owltools_subset::on_its_own(&mut model, |model| {
             for axiom in implied {
-                match crate::io::lone_members::twice(&axiom) {
-                    Some(_) => crate::io::lone_members::make(model, axiom),
-                    None => _ = model.ont.insert(axiom),
-                }
+                crate::io::lone_members::make(model, axiom.into());
             }
         });
     }

@@ -1,0 +1,1 @@
+[sub/deep.txt] [deep.txt in sub from other.txt] [other] [sub/deep.txt]

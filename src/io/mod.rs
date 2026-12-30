@@ -22,6 +22,7 @@ use horned_owl::curie::PrefixMapping;
 
 use horned_owl::io::ParserConfiguration;
 
+use crate::emulation::Behaviour;
 use crate::identity::Stated;
 use crate::model::{CmOnto, Model, Onto};
 pub use limits::Limits;
@@ -114,8 +115,10 @@ pub mod owx;
 mod prefix_names;
 mod rdf_frames;
 pub mod rdf_graph;
+pub(crate) mod graph_ttl;
 pub(crate) mod rdfxml;
 mod ofn_read;
+mod xml_characters;
 mod xml_entities;
 pub(crate) mod shared_key;
 pub mod turtle;
@@ -2905,8 +2908,14 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     // build in which a file should differ from the artefact shape a release
     // carries.
     PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
-    write_file(model, &mut pw, fmt)
-        .with_context(|| format!("writing {}", path.display()))?;
+    if let Err(refused) = write_file(model, &mut pw, fmt) {
+        // The part of a document ahead of a character it cannot hold is no document.
+        let is_file = std::fs::symlink_metadata(path).is_ok_and(|found| found.is_file());
+        if is_file && refused.downcast_ref().is_some_and(xml_characters::is_refusal) {
+            let _ = std::fs::remove_file(path);
+        }
+        return Err(refused.context(format!("writing {}", path.display())));
+    }
     pw.finish().with_context(|| format!("writing {}", path.display()))?;
     // The companion, once the bytes it describes are on disk. Its fingerprint is
     // over those bytes, so anything that rewrites this path afterwards — another
@@ -3021,7 +3030,17 @@ pub enum RdfXmlWriter {
 /// Write `model` as a file states it: RDF/XML in its full-fidelity layout, and a
 /// document of either XML format with its namespaces as entities where the run
 /// asks for them.
-fn write_file<W: Write>(model: &mut Model, mut writer: W, fmt: Format) -> Result<()> {
+///
+/// A document of an XML format that would hold a character XML has not is refused: there is
+/// no way to write it.
+fn write_file<W: Write>(model: &mut Model, writer: W, fmt: Format) -> Result<()> {
+    if matches!(fmt, Format::RdfXml | Format::OwlXml) && !Behaviour::XmlHoldsAnyCharacter.is_reproduced() {
+        return write_document(model, xml_characters::Checked(writer), fmt);
+    }
+    write_document(model, writer, fmt)
+}
+
+fn write_document<W: Write>(model: &mut Model, mut writer: W, fmt: Format) -> Result<()> {
     if !run_options().xml_entities || !matches!(fmt, Format::RdfXml | Format::OwlXml) {
         return write_to_with(model, writer, fmt, RdfXmlWriter::Owlapi);
     }

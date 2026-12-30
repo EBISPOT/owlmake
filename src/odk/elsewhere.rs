@@ -202,6 +202,34 @@ fn started_by(steps: &[Step], out: &mut Vec<(MakeStarted, Vec<String>)>) {
     }
 }
 
+/// What stands for the text a pattern target's name gives, in the name of a directory.
+const ANY_NAME: char = '\u{e000}';
+
+/// `steps` of a pattern target, with [`ANY_NAME`] for the text its name gives.
+fn for_any_name(steps: &[Step]) -> Vec<Step> {
+    let any = ANY_NAME.to_string();
+    let marked = crate::spec::rewrite_step_strings(steps, &mut |_, _, text| Ok(Some(text.replace(crate::plan::stems::STEM, &any))));
+    marked.unwrap_or_else(|_| steps.to_vec())
+}
+
+/// The directories `folder` may be from `dir`: the one it names, or each there is of a name
+/// that has any text for [`ANY_NAME`].
+fn directories_named(dir: &Path, folder: &Path) -> Vec<PathBuf> {
+    let mut found = vec![dir.to_path_buf()];
+    for part in folder.components() {
+        let part = part.as_os_str().to_string_lossy();
+        found = match part.split_once(ANY_NAME) {
+            None => found.iter().map(|at| at.join(&*part)).collect(),
+            Some((before, after)) => {
+                let is_one = |name: &str| name.len() > before.len() + after.len() && name.starts_with(before) && name.ends_with(after);
+                let there = found.iter().filter_map(|at| std::fs::read_dir(at).ok()).flatten().flatten();
+                there.filter(|entry| entry.file_name().to_str().is_some_and(is_one)).map(|entry| entry.path()).collect()
+            }
+        };
+    }
+    found
+}
+
 impl OdkRepo {
     /// The releases of the ODK and of its ontology command that the repository's own build
     /// says it follows, where this is another build than that: the release that
@@ -225,7 +253,9 @@ impl OdkRepo {
     }
 
     /// The builds that the recipes of `plan`, which is this one's, start a make for, where
-    /// each has a configuration, and so a plan file, of its own.
+    /// each has a configuration, and so a plan file, of its own. A recipe for a pattern
+    /// (`build-%`, by `cd sources/$* && make all`) starts one in each directory there is of
+    /// such a name.
     pub fn builds_started(&self, plan: &Plan) -> Vec<Build> {
         let builds: BTreeSet<Build> = self.makes_of_other_builds(plan).into_iter().map(|(build, _)| build).collect();
         builds.into_iter().filter(Build::is_configured).collect()
@@ -235,12 +265,16 @@ impl OdkRepo {
     /// by its build and its words.
     fn makes_of_other_builds(&self, plan: &Plan) -> Vec<(Build, Vec<String>)> {
         let mut makes = Vec::new();
-        plan.recipes().for_each(|steps| started_by(steps, &mut makes));
+        plan.recipes().for_each(|steps| started_by(&for_any_name(steps), &mut makes));
         let own = self.as_named();
         // One that names neither a directory nor a file is for the build a make runs here.
         let is_own = |make: &MakeStarted| self.build_files.is_empty() && *make == MakeStarted::default();
         let makes = makes.into_iter().filter(|(make, _)| !is_own(make));
-        let makes = makes.map(|(make, words)| (Build::of(&real(&self.dir.join(&make.folder)), &make.files), words));
+        let makes = makes.flat_map(|(make, words)| {
+            let words: Vec<String> = words.iter().map(|word| word.replace(ANY_NAME, crate::plan::stems::STEM)).collect();
+            let of = move |dir: PathBuf| (Build::of(&real(&dir), &make.files), words.clone());
+            directories_named(&self.dir, &make.folder).into_iter().map(of)
+        });
         makes.filter(|(build, _)| *build != own).collect()
     }
 

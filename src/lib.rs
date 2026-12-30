@@ -196,6 +196,7 @@ pub mod context;
 pub mod cli;
 pub mod diff;
 pub mod dosdp;
+pub mod emulation;
 pub mod extract;
 pub(crate) mod mireot;
 pub(crate) mod hash_table;

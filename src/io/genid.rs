@@ -755,9 +755,7 @@ impl Genids {
                 _ => None,
             })
             .collect();
-        if self.nodes_of_one_graph {
-            imports.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
-        }
+        imports.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
         for import in imports {
             self.state(&node, "http://www.w3.org/2002/07/owl#imports", &Node::Iri(import));
         }

@@ -6,8 +6,8 @@
 //! nothing, and adding one makes the ontology state it as well.
 
 use horned_owl::model::{
-    AnnotatedComponent, AnnotationValue, Build, Class, ClassExpression, Component, DataProperty, Individual, NamedIndividual,
-    ObjectProperty, ObjectPropertyExpression, RcStr, SubObjectPropertyExpression, IRI,
+    AnnotatedComponent, AnnotationProperty, AnnotationValue, Build, Class, ClassExpression, Component, DataProperty,
+    Individual, NamedIndividual, ObjectProperty, ObjectPropertyExpression, RcStr, SubObjectPropertyExpression, IRI,
 };
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
@@ -23,7 +23,7 @@ pub(crate) enum Change {
     Add(Axiom),
     Remove(Axiom),
     /// Add `is`, which is what `was` becomes with one entity in the place of another
-    /// ([`in_place_of`]).
+    /// ([`in_place_of`], [`annotated_in_place_of`]).
     Become { was: Axiom, is: Axiom },
 }
 
@@ -114,6 +114,28 @@ pub(crate) fn in_place_of(ac: &Axiom, kind: u8, from: &str, to: &str, build: &Bu
     let mut walk = WalkMut::new(Once::default());
     walk.component(&mut ac.component);
     ac
+}
+
+/// `ac` with the annotation property `to` wherever it has `from`, in what it states and in
+/// what annotates it; `None` where it does not have it.
+pub(crate) fn annotated_in_place_of(ac: &Axiom, from: &str, to: &str, build: &Build<RcStr>) -> Option<Axiom> {
+    struct Property<'a>(&'a str, IRI<RcStr>);
+    impl VisitMut<RcStr> for Property<'_> {
+        fn visit_annotation_property(&mut self, e: &mut AnnotationProperty<RcStr>) {
+            if e.0.as_ref() == self.0 {
+                e.0 = self.1.clone();
+            }
+        }
+    }
+    let mut changed = ac.clone();
+    let mut walk = WalkMut::new(Property(from, build.iri(to)));
+    walk.component(&mut changed.component);
+    let renamed = |mut annotation| {
+        walk.annotation(&mut annotation);
+        annotation
+    };
+    changed.ann = ac.ann.iter().cloned().map(renamed).collect();
+    (changed != *ac).then_some(changed)
 }
 
 struct Replace<'a> {

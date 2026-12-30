@@ -104,13 +104,20 @@ pub(crate) fn note_made(made: &mut HashSet<Axiom>, before: &Axiom, after: &Axiom
     }
 }
 
-/// Have `model` hold `axiom`, which says of one thing that it is the same as itself, for the
-/// entry of what it names.
-pub(crate) fn make(model: &mut Model, axiom: C<RcStr>) {
-    let ac = AnnotatedComponent::from(axiom);
-    let stated = twice(&ac.component).map(|component| AnnotatedComponent { component, ann: ac.ann.clone() });
-    if !stated.is_some_and(|stated| model.ont.i().contains(&stated)) && model.ont.insert(ac.clone()) {
-        model.made_of_one.insert(ac);
+/// `ac` as [`Model::made_of_one`] has it, where it says of one thing that it is the same as
+/// itself and has it once, as a command makes such an axiom; `None` for any other.
+pub(crate) fn made_with_one(ac: &Axiom) -> Option<Axiom> {
+    once(ac).filter(|once| once == ac)
+}
+
+/// Have `model` hold `ac`, an axiom that a command makes. One [`made_with_one`] is there for
+/// the entry of what it names.
+pub(crate) fn make(model: &mut Model, ac: Axiom) {
+    let made = made_with_one(&ac);
+    let stated = made.as_ref().and_then(|made| twice(&made.component));
+    let stated = stated.map(|component| AnnotatedComponent { component, ann: ac.ann.clone() });
+    if !stated.is_some_and(|stated| model.ont.i().contains(&stated)) && model.ont.insert(ac) {
+        model.made_of_one.extend(made);
     }
 }
 

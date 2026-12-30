@@ -3,7 +3,7 @@
 //! Every IRI read is compressed through a CHAIN of prefix maps, not through the
 //! SSSOM built-in map alone: `sssom parse -C merged` chains the `-m` file's
 //! `curie_map`, then the six SSSOM built-ins, then the extended prefix map of
-//! the release the build writes as ([`Release::parse_prefix_map`]).
+//! the release the build writes as ([`prefix_maps::of_parse`]).
 //!
 //! That EPM is where
 //! `RO`, `BFO`, `SCTID: http://snomed.info/id/` and the rest of MONDO's mapping
@@ -22,7 +22,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::release::Release;
+use super::prefix_maps;
+use crate::emulation::Emulation;
 
 /// One `curies` record: a canonical prefix and URI prefix, plus the synonyms
 /// that resolve to them.
@@ -114,9 +115,23 @@ impl Converter {
         Converter { records: out }
     }
 
+    /// [`Converter::sssom_default`] of the release this process writes as, made once.
+    pub fn standing() -> &'static Converter {
+        static MADE: std::sync::Mutex<Vec<(&str, &Converter)>> = std::sync::Mutex::new(Vec::new());
+        let emulated = Emulation::current();
+        let map = prefix_maps::of_parse(emulated);
+        let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, standing)) = made.iter().find(|(of, _)| std::ptr::eq(*of, map)) {
+            return standing;
+        }
+        let standing: &Converter = Box::leak(Box::new(Converter::sssom_default(emulated)));
+        made.push((map, standing));
+        standing
+    }
+
     /// The standing chain of a release: the SSSOM built-ins, then its EPM.
-    pub fn sssom_default(release: Release) -> Converter {
-        let epm: Vec<Record> = serde_json::from_str(release.parse_prefix_map()).unwrap_or_default();
+    pub fn sssom_default(emulated: Emulation) -> Converter {
+        let epm: Vec<Record> = serde_json::from_str(prefix_maps::of_parse(emulated)).unwrap_or_default();
         // `_get_default_converter` drops any record whose prefix is not an
         // NCName, and any prefix synonym that is not one.
         let epm: Vec<Record> = epm
@@ -136,15 +151,15 @@ impl Converter {
     /// `ensure_converter(prefix_map)` for a NON-empty map, then `_merge_converter`
     /// under `-C merged`: the metadata's own map is chained behind the built-ins
     /// and ahead of the default map.
-    pub fn merged_with_metadata(curie_map: &BTreeMap<String, String>, release: Release) -> Converter {
+    pub fn merged_with_metadata(curie_map: &BTreeMap<String, String>, emulated: Emulation) -> Converter {
         if curie_map.is_empty() {
-            return Converter::sssom_default(release);
+            return Converter::sssom_default(emulated);
         }
         let meta = Converter::chain(vec![
             Converter::from_prefix_map(SSSOM_BUILT_IN.iter().copied()),
             Converter::from_prefix_map(curie_map.iter().map(|(p, u)| (p.clone(), u.clone()))),
         ]);
-        Converter::chain(vec![meta, Converter::sssom_default(release)])
+        Converter::chain(vec![meta, Converter::sssom_default(emulated)])
     }
 
     /// `safe_compress`: the CURIE for `uri`, or `None` when no URI prefix in the
@@ -194,6 +209,23 @@ impl Converter {
         Some(format!("{}:{local}", canonical.prefix))
     }
 
+    /// Each canonical prefix with its namespace, in the order of the chain.
+    pub fn prefixes(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.records.iter().map(|r| (r.prefix.as_str(), r.uri_prefix.as_str()))
+    }
+
+    /// The IRI the CURIE `curie` is: by its prefix, by one that is a synonym, or by either in
+    /// other letters (`hp:0000001`).
+    pub fn expand(&self, curie: &str) -> Option<String> {
+        let (prefix, local) = curie.split_once(':')?;
+        let by = |same: &dyn Fn(&str) -> bool| {
+            let canonical = self.records.iter().find(|r| same(&r.prefix));
+            canonical.or_else(|| self.records.iter().find(|r| r.prefix_synonyms.iter().any(|s| same(s))))
+        };
+        let record = by(&|p| p == prefix).or_else(|| by(&|p| p.eq_ignore_ascii_case(prefix)))?;
+        Some(format!("{}{local}", record.uri_prefix))
+    }
+
     /// The URI prefix `prefix` is declared with — what the written `curie_map`
     /// carries for it.
     pub fn uri_prefix(&self, prefix: &str) -> Option<&str> {
@@ -221,8 +253,8 @@ mod tests {
 
     #[test]
     fn epm_supplies_what_the_metadata_does_not() {
-        for release in [Release::V1_6_0, Release::V1_6_1, Release::V1_7] {
-            let c = Converter::sssom_default(release);
+        for release in [(1, 6, 0), (1, 6, 1), (1, 7, 0)] {
+            let c = Converter::sssom_default(Emulation::of(Some(release), None));
             // MONDO's config declares none of these; the bundled EPM does, and the
             // ODK's own `tmp/mondo-extracted.sssom.tsv` compresses all three.
             assert_eq!(c.compress("http://purl.obolibrary.org/obo/RO_0002162").as_deref(), Some("RO:0002162"));
@@ -243,10 +275,10 @@ mod tests {
         // The namespace of `EC`, and whether the obo-style spelling of an OMIM entry is a
         // synonym of it: where it is not, it falls to the `obo` record.
         for (release, ec, obo_omim) in [
-            (Release::V1_6_1, "https://www.enzyme-database.org/query.php?ec=", "obo:OMIM_607208"),
-            (Release::V1_7, "https://purl.expasy.org/enzyme/EC/", "OMIM:607208"),
+            ((1, 6, 1), "https://www.enzyme-database.org/query.php?ec=", "obo:OMIM_607208"),
+            ((1, 7, 0), "https://purl.expasy.org/enzyme/EC/", "OMIM:607208"),
         ] {
-            let c = Converter::merged_with_metadata(&m, release);
+            let c = Converter::merged_with_metadata(&m, Emulation::of(Some(release), None));
             assert_eq!(c.uri_prefix("OMIM"), Some("https://omim.org/entry/"));
             assert_eq!(c.uri_prefix("EC"), Some(ec));
             for (uri, curie) in [

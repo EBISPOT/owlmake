@@ -1,0 +1,4 @@
+own.part: AT=none NAME=cli, reads 'cli'
+keeps.part: AT=none NAME=none, reads ''
+other.part: AT=none NAME=none, reads ''
+after

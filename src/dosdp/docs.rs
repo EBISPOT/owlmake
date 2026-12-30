@@ -41,7 +41,7 @@ use horned_owl::model::{
 
 use super::render::{self, Prefixes};
 use super::table::{self, Row, TableFormat};
-use super::{ordered_keys, parse_pattern, scala_map_key_order, scala_mutable_set_order, writes_as_0_20, Restrict};
+use super::{ordered_keys, parse_pattern, scala_map_key_order, scala_mutable_set_order, data_in_logic, Restrict};
 use crate::io::manchester_write::{axiom_text, object_text, Layout, Names, Object};
 use crate::io::natural_order::NaturalOrder;
 use crate::model::Model;
@@ -246,7 +246,7 @@ fn page(pattern_yaml: &str, data: &str, location: &str, cx: &Supplied) -> Result
 
     let b: Build<RcStr> = Build::new();
     let readable = render::Readable { labels: &placeholders, index: &cx.index };
-    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, &cx.opts.prefixes, readable, writes_as_0_20())?;
+    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, &cx.opts.prefixes, readable, data_in_logic())?;
     renderer.check_readable()?;
     let options = render::RowOptions { restrict_axioms: Restrict::All, restrict_axioms_column: None, generate_defined_class: false };
     let (logical, annotation) = renderer.render(&row, &options)?;

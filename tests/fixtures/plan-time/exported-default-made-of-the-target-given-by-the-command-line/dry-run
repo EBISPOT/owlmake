@@ -1,0 +1,8 @@
+exit 0
+echo "[$WHO] [$FROM] [$SEEN]" > out.txt
+sh -c 'echo "$WHO"' >> out.txt
+mkdir -p sub
+echo "[$WHO] [$FROM] [$SEEN] [cli]" > sub/deep.txt
+echo "[$WHO] [$FROM] [$SEEN]" > one.seen
+echo "[$WHO] [$FROM]" > own.txt
+echo "[$WHO]" > all

@@ -2,9 +2,8 @@
 //!
 //! Every axiom of the ontology that has the obsolete entity in it has the replacement there
 //! instead, its declaration too. The obsolete entity is declared again, and is said to be
-//! deprecated and, under `term replaced by` (`IAO:0100001`), what replaces it, by the last
-//! part of its IRI. It loses its labels, comments and definitions for a label of its own,
-//! `obsolete` and the label it had, and the replacement has that label as an exact synonym,
+//! deprecated and, under `term replaced by` (`IAO:0100001`), what replaces it. It loses its labels,
+//! comments and definitions for a label of its own, `obsolete` and the label it had, and the replacement has that label as an exact synonym,
 //! with the obsolete entity as its cross-reference. Any other annotation of the obsolete
 //! entity stays with it.
 //!
@@ -24,6 +23,7 @@ use horned_owl::model::{
 
 use crate::changes::{self, Change};
 use crate::cmd::CommonArgs;
+use crate::emulation::Behaviour;
 use crate::model::{Model, Str, OWL_DEPRECATED};
 use crate::sig::{kind, typed_signature};
 
@@ -91,8 +91,8 @@ fn kind_of_both(model: &Model, obsolete: &str, replacement: &str) -> Result<u8> 
     }
 }
 
-/// The changes that obsolete one entity of `kind` in favour of another.
-fn replace(model: &Model, kind: u8, obsolete: &str, replacement: &str) -> Vec<Change> {
+/// The changes that obsolete one entity, `of` a kind, in favour of another.
+fn replace(model: &Model, of: u8, obsolete: &str, replacement: &str) -> Vec<Change> {
     let build = &model.build;
     let lost = |ac: &AnnotatedComponent<Str>| {
         matches!(&ac.component, C::AnnotationAssertion(ax)
@@ -102,14 +102,21 @@ fn replace(model: &Model, kind: u8, obsolete: &str, replacement: &str) -> Vec<Ch
     let own = || model.ont.iter().filter(|ac| !model.imported_components.contains(ac));
     let labels = crate::io::entities::labels_in_order(model, own());
     let label = labels.get(obsolete).and_then(|labels| labels.iter().find_map(|label| text_of(label)));
+    // What is annotated with a property that is obsoleted is annotated with its replacement.
+    let annotates = of == kind::ANNOTATION_PROPERTY && !Behaviour::ObsoletePropertyStaysInUse.is_reproduced();
     let mut changes = Vec::new();
     let mut rewritten = Vec::new();
     for ac in own() {
         if lost(ac) {
             changes.push(Change::Remove(ac.clone()));
-        } else if typed_signature(&ac.component).iter().any(|(of, iri)| *of == kind && iri == obsolete) {
+        } else if annotates {
+            if let Some(is) = changes::annotated_in_place_of(ac, obsolete, replacement, build) {
+                changes.push(Change::Remove(ac.clone()));
+                rewritten.push(Change::Become { was: ac.clone(), is });
+            }
+        } else if typed_signature(&ac.component).iter().any(|(kind, iri)| *kind == of && iri == obsolete) {
             changes.push(Change::Remove(ac.clone()));
-            let is = changes::in_place_of(ac, kind, obsolete, replacement, build);
+            let is = changes::in_place_of(ac, of, obsolete, replacement, build);
             rewritten.push(Change::Become { was: ac.clone(), is });
         }
     }
@@ -128,7 +135,7 @@ fn replace(model: &Model, kind: u8, obsolete: &str, replacement: &str) -> Vec<Ch
         });
         Change::Add(AnnotatedComponent { component, ann })
     };
-    changes.push(Change::Add(declaration(kind, build.iri(obsolete)).into()));
+    changes.push(Change::Add(declaration(of, build.iri(obsolete)).into()));
     let yes = Literal::Datatype { literal: "true".to_string(), datatype_iri: build.iri(XSD_BOOLEAN) };
     changes.push(assertion(obsolete, OWL_DEPRECATED, AnnotationValue::Literal(yes), BTreeSet::new()));
     let named = label.map_or_else(|| last_part(obsolete).replace('_', ":"), str::to_string);
@@ -137,7 +144,11 @@ fn replace(model: &Model, kind: u8, obsolete: &str, replacement: &str) -> Vec<Ch
         let from = annotation(DB_XREF, text(last_part(obsolete)));
         changes.push(assertion(replacement, EXACT_SYNONYM, text(label), [from].into()));
     }
-    changes.push(assertion(obsolete, REPLACED_BY, text(last_part(replacement)), BTreeSet::new()));
+    let by = match Behaviour::ReplacementIsNamedInAText.is_reproduced() {
+        true => text(last_part(replacement)),
+        false => AnnotationValue::IRI(build.iri(replacement)),
+    };
+    changes.push(assertion(obsolete, REPLACED_BY, by, BTreeSet::new()));
     changes
 }
 

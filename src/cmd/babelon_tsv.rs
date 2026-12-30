@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use unicode_width::UnicodeWidthStr;
 
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// The columns a babelon translation defines, in declaration order.
 /// `--drop-unknown-columns` is a membership test against this list, not a
@@ -228,11 +228,17 @@ fn float_cell(cell: &str) -> String {
     cell.trim().parse().map_or_else(|_| quote_field(cell), format_float)
 }
 
-/// The float spelling these tables carry: an integral value keeps a single
-/// trailing zero (`1` → `1.0`), anything else takes the shortest round-tripping
-/// form.
+/// The float spelling these tables carry: an integral value keeps a single trailing zero
+/// (`1` → `1.0`), one that is very small or very large has an exponent (`1e-05`), and
+/// anything else takes the shortest form that reads back as it.
 pub(crate) fn format_float(x: f64) -> String {
-    if x.fract() == 0.0 && x.abs() < 1e16 {
+    if x != 0.0 && x.is_finite() && !(1e-4..1e16).contains(&x.abs()) {
+        let short = format!("{x:e}");
+        let (digits, exponent) = short.split_once('e').unwrap_or((&short, "0"));
+        let (sign, exponent) = exponent.strip_prefix('-').map_or(('+', exponent), |exponent| ('-', exponent));
+        return format!("{digits}e{sign}{exponent:0>2}");
+    }
+    if x.fract() == 0.0 {
         format!("{x:.1}")
     } else {
         format!("{x}")
@@ -252,8 +258,7 @@ pub(crate) fn quote_field(s: &str) -> String {
 }
 
 /// Merge babelon tables: concatenate the inputs, (by default) sort, and keep the
-/// first of each set of identical rows, where the release this process writes as does
-/// ([`Release::merges_identical_rows`]).
+/// first of each set of identical rows.
 ///
 /// Rows are compared last, so two that differ only in a column `--drop-unknown-columns`
 /// leaves out are one.
@@ -293,7 +298,7 @@ pub fn merge(
     if drop_unknown {
         df.drop_unknown_columns();
     }
-    if Release::current().merges_identical_rows() {
+    if !Behaviour::IdenticalRowsStay.is_reproduced() {
         df.drop_duplicates();
     }
     Ok(df)

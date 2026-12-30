@@ -1,0 +1,2 @@
+[cli] [out.txt in . from in.txt] [given]
+cli

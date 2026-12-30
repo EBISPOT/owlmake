@@ -12,7 +12,7 @@ use anyhow::{bail, Result};
 
 use super::rules::{Filter, Ontology};
 use super::{hash, Mapping, Namespaces, Of, Prefixes, Value};
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// A variable: the values it has, each for the mappings of a filter.
 #[derive(Default)]
@@ -230,13 +230,14 @@ impl<'a> Format<'a> {
         if let Some(variable) = names.variables.borrow().get(name) {
             return Ok(Source::Variable(variable.clone()));
         }
-        match (name, Release::current()) {
-            ("serial", Release::V1_6_1 | Release::V1_7) => return Ok(Source::Serial(names.serial.clone())),
-            ("hash", Release::V1_6_1 | Release::V1_7) => return Ok(Source::Hash(hash::hash)),
-            ("legacy_hash", Release::V1_7) => return Ok(Source::Hash(hash::long_hash)),
-            ("mapping_sameness_id", Release::V1_7) => return Ok(Source::Hash(hash::sameness)),
+        let (of_1_6, of_1_6_1) = (Behaviour::SssomJavaOf1_6.is_reproduced(), Behaviour::SssomJavaOf1_6_1.is_reproduced());
+        match name {
+            "serial" if !of_1_6 => return Ok(Source::Serial(names.serial.clone())),
+            "hash" if !of_1_6 => return Ok(Source::Hash(hash::hash)),
+            "legacy_hash" if !of_1_6_1 => return Ok(Source::Hash(hash::long_hash)),
+            "mapping_sameness_id" if !of_1_6_1 => return Ok(Source::Hash(hash::sameness)),
             // In ODK 1.6 the rules of `sssom:inject` have a name for the CURIE of a side.
-            ("subject_curie" | "object_curie", Release::V1_6_0) if names.ontology.is_some() => {
+            "subject_curie" | "object_curie" if of_1_6 && names.ontology.is_some() => {
                 let slot = if name == "subject_curie" { "subject_id" } else { "object_id" };
                 return Ok(Source::Curie(Of::Mapping.slot(slot).expect("a mapping has the slot").0));
             }
@@ -268,8 +269,7 @@ impl<'a> Format<'a> {
                         let extension = extensions.and_then(|extensions| extensions.get(name).or_else(|| extensions.get(property)));
                         match extension {
                             Some(extension) => Filled::Value(Value::Text(extension.text.clone())),
-                            // A name no mapping has is left as it stands in ODK 1.6.0.
-                            None if Release::current() == Release::V1_6_0 => Filled::Value(Value::Text(format!("%{{{name}}}"))),
+                            None if Behaviour::PlaceholderOfNothing.is_reproduced() => Filled::Value(Value::Text(format!("%{{{name}}}"))),
                             None => Filled::Nothing,
                         }
                     }
@@ -383,7 +383,7 @@ fn printed(format: &str, value: &Filled) -> String {
     });
     match wrong {
         // In ODK 1.6 a value a conversion cannot print is left as it is.
-        Some(_) if Release::current() == Release::V1_6_0 => value.text(),
+        Some(_) if Behaviour::SssomJavaOf1_6.is_reproduced() => value.text(),
         Some(wrong) => wrong,
         None => text.into_owned(),
     }

@@ -1,7 +1,7 @@
 //! `kgx transform` — the OBO Graph JSON → KGX TSV export that gives a release its
 //! `<ont>_nodes.tsv` / `<ont>_edges.tsv` pair (and the same pair per subset).
 //!
-//! What it writes depends on the ODK release it writes as ([`Release`]), and is
+//! What it writes depends on the ODK release it writes as ([`crate::emulation`]), and is
 //! data-driven once these facts are pinned down:
 //!
 //! * **The prefix map in force during a transform is the release's**
@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
 
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// The prefix map in force during a transform before ODK 1.7 (biolink, owlstar,
 /// MONARCH, MONARCH_NODE and the empty prefix).
@@ -66,14 +66,11 @@ pub struct Args {
     /// kgx sub-command. Only `transform` is implemented — it is the only one the
     /// release path runs.
     pub action: String,
-    /// Input files (kgx takes them positionally after the flags).
-    #[arg(short = 'i', long = "input", value_name = "FILE")]
-    pub input: Vec<PathBuf>,
     /// Input serialization (`obojson`).
-    #[arg(long = "input-format")]
+    #[arg(short = 'i', long = "input-format")]
     pub input_format: Option<String>,
     /// Output serialization (`tsv`).
-    #[arg(long = "output-format")]
+    #[arg(short = 'f', long = "output-format")]
     pub output_format: Option<String>,
     /// Output BASE name: kgx writes `<base>_nodes.tsv` and `<base>_edges.tsv`.
     #[arg(short = 'o', long = "output")]
@@ -81,7 +78,7 @@ pub struct Args {
     /// Accepted for CLI compatibility; kgx defaults it to `|`.
     #[arg(long = "list-delimiter", default_value = "|")]
     pub list_delimiter: String,
-    /// Positional input files.
+    /// The OBO graphs to transform.
     #[arg(value_name = "INPUTS")]
     pub inputs: Vec<PathBuf>,
 }
@@ -119,12 +116,10 @@ fn run_args(args: &Args) -> Result<()> {
         .output
         .clone()
         .ok_or_else(|| anyhow::anyhow!("kgx transform: --output <BASE> is required"))?;
-    let mut inputs = args.input.clone();
-    inputs.extend(args.inputs.clone());
-    if inputs.is_empty() {
+    if args.inputs.is_empty() {
         bail!("kgx transform: no input file given");
     }
-    transform(&inputs, &base, &args.list_delimiter)
+    transform(&args.inputs, &base, &args.list_delimiter)
 }
 
 /// A prefix map, kept as (prefix, namespace) pairs so `contract_uri` can break
@@ -170,8 +165,8 @@ struct Prefixes {
 }
 
 impl Prefixes {
-    fn new(release: Release) -> Self {
-        let of_1_7 = release >= Release::V1_7;
+    fn new() -> Self {
+        let of_1_7 = !Behaviour::KgxMapsOf1_6_1.is_reproduced();
         Prefixes {
             runtime: load_map(if of_1_7 { RUNTIME_PREFIX_MAP_1_7 } else { RUNTIME_PREFIX_MAP }),
             fallback: vec![load_map(MONARCH_CONTEXT), load_map(OBO_CONTEXT)],
@@ -198,8 +193,8 @@ impl Prefixes {
 struct Predicates(HashMap<&'static str, &'static str>);
 
 impl Predicates {
-    fn new(release: Release) -> Self {
-        let table = if release >= Release::V1_7 { PREDICATES_1_7 } else { PREDICATES };
+    fn new() -> Self {
+        let table = if Behaviour::KgxMapsOf1_6_1.is_reproduced() { PREDICATES } else { PREDICATES_1_7 };
         Predicates(table.lines().map(|line| line.split_once('\t').unwrap_or((line, line))).collect())
     }
 
@@ -409,8 +404,8 @@ struct Categories {
 }
 
 impl Categories {
-    fn new(release: Release) -> Self {
-        let splits_at_every_sign = release >= Release::V1_7;
+    fn new() -> Self {
+        let splits_at_every_sign = !Behaviour::KgxMapsOf1_6_1.is_reproduced();
         let table = if splits_at_every_sign { CATEGORIES_1_7 } else { CATEGORIES };
         let mut categories = Categories {
             splits_at_every_sign,
@@ -532,19 +527,18 @@ const HAS_OBO_NAMESPACE: &str = "http://www.geneontology.org/formats/oboInOwl#ha
 const SKOS_EXACT_MATCH: &str = "http://www.w3.org/2004/02/skos/core#exactMatch";
 
 /// The columns that lead a node file, in their order.
-fn leading_node_columns(release: Release) -> Vec<&'static str> {
+fn leading_node_columns() -> Vec<&'static str> {
     let mut leading = vec!["id", "category", "name", "description", "xref", "provided_by", "synonym"];
-    if release >= Release::V1_6_1 {
+    if !Behaviour::SynonymColumnsInThePlural.is_reproduced() {
         leading.extend(["exact_synonym", "broad_synonym", "narrow_synonym", "related_synonym"]);
     }
     leading
 }
 
 fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
-    let release = Release::current();
-    let pm = Prefixes::new(release);
-    let predicates = Predicates::new(release);
-    let categories = Categories::new(release);
+    let pm = Prefixes::new();
+    let predicates = Predicates::new();
+    let categories = Categories::new();
     let mut lists = Lists::new();
     let mut graph = EdgeGraph::default();
     let mut node_cols: BTreeSet<String> = BTreeSet::new();
@@ -567,7 +561,7 @@ fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
             .unwrap_or_default();
         for g in &graphs {
             for n in g.get("nodes").and_then(|x| x.as_array()).into_iter().flatten() {
-                if let Some((id, r)) = read_node(n, &pm, &categories, &provided_by, release) {
+                if let Some((id, r)) = read_node(n, &pm, &categories, &provided_by) {
                     // A column stays even when every value in it is empty: a node with any
                     // `synonyms` at all contributes all five synonym properties, so a graph
                     // with only exact synonyms has the other columns too, all blank.
@@ -579,7 +573,7 @@ fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
         }
         for g in &graphs {
             for e in g.get("edges").and_then(|x| x.as_array()).into_iter().flatten() {
-                if let Some(r) = read_edge(e, &pm, &predicates, &provided_by, release) {
+                if let Some(r) = read_edge(e, &pm, &predicates, &provided_by) {
                     let r = lists.read(r);
                     edge_cols.extend(r.keys().cloned());
                     graph.add_edge(r);
@@ -607,7 +601,7 @@ fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
     }
     let edge_rows: Vec<Row> = edges.into_iter().map(|r| lists.written(r, delim)).collect();
 
-    let ncols = order_columns(&leading_node_columns(release), &node_cols);
+    let ncols = order_columns(&leading_node_columns(), &node_cols);
     let ecols = order_columns(
         &["id", "subject", "predicate", "object", "category", "relation", "provided_by"],
         &edge_cols,
@@ -729,7 +723,6 @@ fn read_node(
     pm: &Prefixes,
     categories: &Categories,
     provided_by: &str,
-    release: Release,
 ) -> Option<(String, Record)> {
     let id = text_of(n, "id")?;
     let curie = pm.contract(id);
@@ -752,8 +745,7 @@ fn read_node(
         }
         if meta.get("synonyms").is_some() {
             put("synonym", syns(meta, None));
-            // The column of a scope is in the plural in ODK 1.6.
-            let plural = if release >= Release::V1_6_1 { "" } else { "s" };
+            let plural = if Behaviour::SynonymColumnsInThePlural.is_reproduced() { "s" } else { "" };
             for (scope, pred) in [
                 ("exact", "hasExactSynonym"),
                 ("related", "hasRelatedSynonym"),
@@ -792,7 +784,6 @@ fn read_edge(
     pm: &Prefixes,
     predicates: &Predicates,
     provided_by: &str,
-    release: Release,
 ) -> Option<Record> {
     let (sub, pred, obj) = (text_of(e, "sub")?, text_of(e, "pred")?, text_of(e, "obj")?);
     let mut row = Record::new();
@@ -816,13 +807,13 @@ fn read_edge(
     row.insert("predicate".to_string(), text(predicate));
     row.insert("relation".to_string(), text(relation));
     row.insert("object".to_string(), text(pm.contract(obj)));
-    let annotated = release >= Release::V1_7;
-    if let Some(meta) = e.get("meta").filter(|_| annotated) {
+    let raw = Behaviour::EdgeAnnotationsAreRaw.is_reproduced();
+    if let Some(meta) = e.get("meta").filter(|_| !raw) {
         row.extend(edge_annotations(meta, pm));
     }
     // Any other key on the edge record is carried through.
     for (k, v) in e.as_object().into_iter().flatten() {
-        if matches!(k.as_str(), "sub" | "pred" | "obj") || k == "meta" && annotated {
+        if matches!(k.as_str(), "sub" | "pred" | "obj") || k == "meta" && !raw {
             continue;
         }
         row.extend(property(v).map(|value| (k.clone(), value)));

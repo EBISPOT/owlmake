@@ -1,0 +1,4 @@
+$ bash -e /home/user/mondo/tools/prep/template.sh
+make merge_template
+! make merge_template MERGE_TEMPLATE="modules/measured_template.tsv"
+! make NORM && mv NORM mondo-edit.obo

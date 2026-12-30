@@ -213,6 +213,9 @@ fn alike(name: &str, bytes: &[u8]) -> String {
     }
 }
 
+/// The lines whose answer the tool of ODK 1.7 spoils, which a run that emulates it gives.
+const SPOILED: &[&str] = &["odk_obsolete-replace"];
+
 #[test]
 fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {
     let mapping = mapping();
@@ -221,7 +224,10 @@ fn what_a_line_of_the_mapping_runs_does_what_the_odk_does() {
         let (own, through) = mapping.translated(&line);
         let dir = repository(&format!("mapped_{name}"));
         let before = files(&dir);
-        let ran = run(&own, &dir);
+        let ran = match SPOILED.contains(&&*name) {
+            true => run(&own.replacen("om ", "om __emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0 ", 1), &dir),
+            false => run(&own, &dir),
+        };
         let answer = fixtures().join("odk-1.7/answers").join(&name);
         let mut expected = if answer.is_dir() { files(&answer) } else { BTreeMap::new() };
         let failed = expected.remove("failed").is_some();

@@ -1,0 +1,9 @@
+Makefile
+all
+in.txt
+one.seen
+one.txt
+other.txt
+out.txt
+own.txt
+sub/deep.txt

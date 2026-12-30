@@ -1,2 +1,2 @@
 exit 0
-echo "" > out.txt; sh say.sh >> out.txt
+echo "data/a.tsv data/c.tsv" > out.txt; sh say.sh >> out.txt

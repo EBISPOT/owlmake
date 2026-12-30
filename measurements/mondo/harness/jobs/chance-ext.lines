@@ -1,0 +1,10 @@
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/omim-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/doid-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/ncit-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-rare-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/omim-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/doid-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/ncit-subset.owl -B
+! make GITHUB_ACTION=true IMP=false PAT=false tmp/orphanet-rare-subset.owl -B

@@ -1,0 +1,7 @@
+Prefix(:=<http://purl.obolibrary.org/obo/EX_>)
+Ontology(<http://purl.obolibrary.org/obo/ex.owl>
+Declaration(Class(:1))
+Declaration(Class(:2))
+Declaration(ObjectProperty(:3))
+Declaration(ObjectProperty(:4))
+)

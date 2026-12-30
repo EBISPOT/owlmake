@@ -14,7 +14,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use super::release::Release;
+use crate::emulation::Behaviour;
 use super::typed::format::{Format as Formatted, Names};
 use super::axioms::{deprecated, labels_for_sets};
 use super::typed::read::{self, Checked, Compression, Format};
@@ -119,7 +119,7 @@ struct Given {
 
 impl Given {
     fn read(args: &[String]) -> Result<Given> {
-        let recent: &[_] = if Release::current() >= Release::V1_7 { OPTIONS_OF_1_7 } else { &[] };
+        let recent: &[_] = if Behaviour::SssomJavaOf1_6_1.is_reproduced() { &[] } else { OPTIONS_OF_1_7 };
         let known = || OPTIONS.iter().chain(recent);
         let mut given = Given { options: Vec::new(), sets: Vec::new() };
         let mut args = args.iter();
@@ -247,7 +247,7 @@ impl Update {
         let flags: Vec<&str> = flags.map(|flags| flags.split(',').collect()).unwrap_or_default();
         let has = |flag: &str| flags.contains(&flag);
         // Which side it is says nothing of what is taken.
-        let kind = has("type") && Release::current() >= Release::V1_7;
+        let kind = has("type") && !Behaviour::SssomJavaOf1_6_1.is_reproduced();
         let said = has("label") || has("source") || has("existence") || kind;
         let sides = match (has("subject"), has("object")) {
             (true, false) => vec!["subject"],

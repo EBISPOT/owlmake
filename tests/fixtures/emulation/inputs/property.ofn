@@ -1,0 +1,11 @@
+Prefix(:=<http://purl.obolibrary.org/obo/EX_>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/ex.owl>
+Declaration(Class(:0000001))
+Declaration(AnnotationProperty(:0000002))
+Declaration(AnnotationProperty(:0000003))
+AnnotationAssertion(rdfs:label :0000002 "p")
+AnnotationAssertion(rdfs:label :0000003 "q")
+AnnotationAssertion(:0000002 :0000001 "x")
+AnnotationAssertion(rdfs:comment :0000001 :0000002)
+)

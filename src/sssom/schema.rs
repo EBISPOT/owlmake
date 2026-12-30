@@ -4,7 +4,7 @@
 //! has more slots and gives a few of the first another IRI or another kind of value. A
 //! command that reads a set takes from it the slots its release has.
 
-use super::release::Release;
+use crate::emulation::Behaviour;
 
 pub(super) const OWL: &str = "http://www.w3.org/2002/07/owl#";
 pub(super) const SSSOM: &str = "https://w3id.org/sssom/";
@@ -33,73 +33,74 @@ pub(super) enum Of {
 }
 
 /// The slots of the schema: the IRI of each where it is not the slot's name in
-/// [`SSSOM`], what it holds, what has it, and the first release whose schema has it there.
-const SLOTS: &[(&str, &str, Range, Of, Release)] = {
+/// [`SSSOM`], what it holds, what has it, and the releases whose schema does not have it there.
+const SLOTS: &[(&str, &str, Range, Of, Option<Behaviour>)] = {
     use Of::*;
     use Range::*;
-    use Release::*;
+    const NOT_IN_1_6: Option<Behaviour> = Some(Behaviour::SetSchemaOf1_6);
+    const NOT_BEFORE_1_7: Option<Behaviour> = Some(Behaviour::SetSchemaOf1_6_1);
     &[
-        ("author_id", "pav:authoredBy", Entity, Mapping, V1_6_0),
-        ("author_label", "", Text, Mapping, V1_6_0),
-        ("cardinality_scope", "", Text, Either, V1_6_1),
-        ("comment", "rdfs:comment", Text, Either, V1_6_0),
-        ("confidence", "", Number, Mapping, V1_6_0),
-        ("creator_id", "dcterms:creator", Entity, Either, V1_6_0),
-        ("creator_label", "", Text, Either, V1_6_0),
-        ("curation_rule", "", Entity, Mapping, V1_6_0),
-        ("curation_rule", "", Entity, Set, V1_6_1),
-        ("curation_rule_text", "", Text, Mapping, V1_6_0),
-        ("curation_rule_text", "", Text, Set, V1_6_1),
-        ("issue_tracker", "", Address, Set, V1_6_0),
-        ("issue_tracker_item", "", Entity, Mapping, V1_6_0),
-        ("license", "dcterms:license", Address, Either, V1_6_0),
-        ("mapping_cardinality", "", Text, Mapping, V1_6_0),
-        ("mapping_date", "dcterms:created", Date, Either, V1_6_0),
-        ("mapping_justification", "", Entity, Mapping, V1_6_0),
-        ("mapping_provider", "", Address, Either, V1_6_0),
-        ("mapping_set_confidence", "", Number, Set, V1_6_1),
-        ("mapping_set_description", "dcterms:description", Text, Set, V1_6_0),
-        ("mapping_set_id", "", Address, Set, V1_6_0),
-        ("mapping_set_source", "prov:wasDerivedFrom", Address, Set, V1_6_0),
-        ("mapping_set_title", "dcterms:title", Text, Set, V1_6_0),
-        ("mapping_set_version", "owl:versionInfo", Text, Set, V1_6_0),
-        ("mapping_source", "", Entity, Mapping, V1_6_0),
-        ("mapping_tool", "", Text, Either, V1_6_0),
-        ("mapping_tool_id", "", Entity, Either, V1_6_1),
-        ("mapping_tool_version", "", Text, Either, V1_6_0),
-        ("match_string", "", Text, Mapping, V1_6_0),
-        ("object_category", "", Text, Mapping, V1_6_0),
-        ("object_id", "owl:annotatedTarget", Entity, Mapping, V1_6_0),
-        ("object_label", "", Text, Mapping, V1_6_0),
-        ("object_match_field", "", Entity, Either, V1_6_0),
-        ("object_preprocessing", "", Entity, Either, V1_6_0),
-        ("object_source", "", Entity, Either, V1_6_0),
-        ("object_source_version", "", Text, Either, V1_6_0),
-        ("object_type", "", EntityType, Either, V1_6_0),
-        ("other", "", Text, Either, V1_6_0),
-        ("predicate_id", "owl:annotatedProperty", Entity, Mapping, V1_6_0),
-        ("predicate_label", "", Text, Mapping, V1_6_0),
-        ("predicate_modifier", "", Modifier, Mapping, V1_6_0),
-        ("predicate_type", "", EntityType, Either, V1_6_1),
-        ("publication_date", "dcterms:issued", Date, Either, V1_6_0),
-        ("record_id", "", Entity, Mapping, V1_6_1),
-        ("review_date", "", Date, Mapping, V1_7),
-        ("reviewer_agreement", "", Number, Mapping, V1_7),
-        ("reviewer_id", "", Entity, Mapping, V1_6_0),
-        ("reviewer_label", "", Text, Mapping, V1_6_0),
-        ("see_also", "rdfs:seeAlso", Address, Either, V1_6_0),
-        ("similarity_measure", "", Text, Mapping, V1_6_0),
-        ("similarity_measure", "", Text, Set, V1_6_1),
-        ("similarity_score", "", Number, Mapping, V1_6_0),
-        ("sssom_version", "", Version, Set, V1_6_1),
-        ("subject_category", "", Text, Mapping, V1_6_0),
-        ("subject_id", "owl:annotatedSource", Entity, Mapping, V1_6_0),
-        ("subject_label", "", Text, Mapping, V1_6_0),
-        ("subject_match_field", "", Entity, Either, V1_6_0),
-        ("subject_preprocessing", "", Entity, Either, V1_6_0),
-        ("subject_source", "", Entity, Either, V1_6_0),
-        ("subject_source_version", "", Text, Either, V1_6_0),
-        ("subject_type", "", EntityType, Either, V1_6_0),
+        ("author_id", "pav:authoredBy", Entity, Mapping, None),
+        ("author_label", "", Text, Mapping, None),
+        ("cardinality_scope", "", Text, Either, NOT_IN_1_6),
+        ("comment", "rdfs:comment", Text, Either, None),
+        ("confidence", "", Number, Mapping, None),
+        ("creator_id", "dcterms:creator", Entity, Either, None),
+        ("creator_label", "", Text, Either, None),
+        ("curation_rule", "", Entity, Mapping, None),
+        ("curation_rule", "", Entity, Set, NOT_IN_1_6),
+        ("curation_rule_text", "", Text, Mapping, None),
+        ("curation_rule_text", "", Text, Set, NOT_IN_1_6),
+        ("issue_tracker", "", Address, Set, None),
+        ("issue_tracker_item", "", Entity, Mapping, None),
+        ("license", "dcterms:license", Address, Either, None),
+        ("mapping_cardinality", "", Text, Mapping, None),
+        ("mapping_date", "dcterms:created", Date, Either, None),
+        ("mapping_justification", "", Entity, Mapping, None),
+        ("mapping_provider", "", Address, Either, None),
+        ("mapping_set_confidence", "", Number, Set, NOT_IN_1_6),
+        ("mapping_set_description", "dcterms:description", Text, Set, None),
+        ("mapping_set_id", "", Address, Set, None),
+        ("mapping_set_source", "prov:wasDerivedFrom", Address, Set, None),
+        ("mapping_set_title", "dcterms:title", Text, Set, None),
+        ("mapping_set_version", "owl:versionInfo", Text, Set, None),
+        ("mapping_source", "", Entity, Mapping, None),
+        ("mapping_tool", "", Text, Either, None),
+        ("mapping_tool_id", "", Entity, Either, NOT_IN_1_6),
+        ("mapping_tool_version", "", Text, Either, None),
+        ("match_string", "", Text, Mapping, None),
+        ("object_category", "", Text, Mapping, None),
+        ("object_id", "owl:annotatedTarget", Entity, Mapping, None),
+        ("object_label", "", Text, Mapping, None),
+        ("object_match_field", "", Entity, Either, None),
+        ("object_preprocessing", "", Entity, Either, None),
+        ("object_source", "", Entity, Either, None),
+        ("object_source_version", "", Text, Either, None),
+        ("object_type", "", EntityType, Either, None),
+        ("other", "", Text, Either, None),
+        ("predicate_id", "owl:annotatedProperty", Entity, Mapping, None),
+        ("predicate_label", "", Text, Mapping, None),
+        ("predicate_modifier", "", Modifier, Mapping, None),
+        ("predicate_type", "", EntityType, Either, NOT_IN_1_6),
+        ("publication_date", "dcterms:issued", Date, Either, None),
+        ("record_id", "", Entity, Mapping, NOT_IN_1_6),
+        ("review_date", "", Date, Mapping, NOT_BEFORE_1_7),
+        ("reviewer_agreement", "", Number, Mapping, NOT_BEFORE_1_7),
+        ("reviewer_id", "", Entity, Mapping, None),
+        ("reviewer_label", "", Text, Mapping, None),
+        ("see_also", "rdfs:seeAlso", Address, Either, None),
+        ("similarity_measure", "", Text, Mapping, None),
+        ("similarity_measure", "", Text, Set, NOT_IN_1_6),
+        ("similarity_score", "", Number, Mapping, None),
+        ("sssom_version", "", Version, Set, NOT_IN_1_6),
+        ("subject_category", "", Text, Mapping, None),
+        ("subject_id", "owl:annotatedSource", Entity, Mapping, None),
+        ("subject_label", "", Text, Mapping, None),
+        ("subject_match_field", "", Entity, Either, None),
+        ("subject_preprocessing", "", Entity, Either, None),
+        ("subject_source", "", Entity, Either, None),
+        ("subject_source_version", "", Text, Either, None),
+        ("subject_type", "", EntityType, Either, None),
     ]
 };
 
@@ -119,16 +120,16 @@ pub(super) const SCHEMA_PREFIXES: &[(&str, &str)] = &[
     ("semapv", "https://w3id.org/semapv/vocab/"),
 ];
 
-/// The IRI of `slot` and what it holds, where the schema of `release` gives `of` the slot.
-pub(super) fn slot_of(slot: &str, of: Of, release: Release) -> Option<(String, Range)> {
-    let mut named = SLOTS.iter().filter(|(name, _, _, has, since)| {
-        *name == slot && (*has == of || *has == Of::Either) && release >= *since
+/// The IRI of `slot` and what it holds, where the schema of the release this writes as gives `of` the slot.
+pub(super) fn slot_of(slot: &str, of: Of) -> Option<(String, Range)> {
+    let mut named = SLOTS.iter().filter(|(name, _, _, has, unknown_to)| {
+        *name == slot && (*has == of || *has == Of::Either) && !unknown_to.is_some_and(Behaviour::is_reproduced)
     });
     let (_, iri, range, _, _) = named.next()?;
-    let (iri, range) = match (slot, release) {
-        ("mapping_date", Release::V1_6_0) => ("pav:authoredOn", *range),
-        ("publication_date", Release::V1_6_0) => ("dcterms:created", *range),
-        ("see_also", Release::V1_6_0) => (*iri, Range::Text),
+    let (iri, range) = match (slot, Behaviour::SetSchemaOf1_6.is_reproduced()) {
+        ("mapping_date", true) => ("pav:authoredOn", *range),
+        ("publication_date", true) => ("dcterms:created", *range),
+        ("see_also", true) => (*iri, Range::Text),
         _ => (*iri, *range),
     };
     let iri = match iri.split_once(':') {
@@ -162,7 +163,7 @@ pub(super) fn entity_type(text: &str) -> Option<String> {
     is_one.contains(&local.as_str()).then(|| format!("{namespace}{local}"))
 }
 
-/// Whether the schema of `release` gives `of` the slot.
-pub(super) fn has_slot(slot: &str, of: Of, release: Release) -> bool {
-    slot_of(slot, of, release).is_some() || of == Of::Set && slot == "extension_definitions"
+/// Whether the schema of the release this writes as gives `of` the slot.
+pub(super) fn has_slot(slot: &str, of: Of) -> bool {
+    slot_of(slot, of).is_some() || of == Of::Set && slot == "extension_definitions"
 }

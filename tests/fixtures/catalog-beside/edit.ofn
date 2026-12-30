@@ -1,0 +1,4 @@
+Ontology(<http://example.org/edit.owl>
+Import(<file:///nowhere/dep.owl>)
+Declaration(Class(<http://example.org/E>))
+)
