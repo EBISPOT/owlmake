@@ -22,6 +22,7 @@ mod patterns;
 mod scope;
 mod dataset;
 mod sorted;
+mod tables;
 pub(crate) use groups::groups;
 pub(crate) use order::{rows as rows_in_order, solutions as solutions_in_order};
 use order::Ordered;
@@ -179,8 +180,11 @@ pub struct Queryable {
     /// The default graph and each graph by its name, for a query that names graphs.
     /// Of several graphs, `store` holds this.
     by_name: std::cell::OnceCell<crate::Behind<Store>>,
-    /// The prefixes a dataset on disk keeps of its document, which a graph made of it has.
+    /// The prefixes a dataset on disk keeps of its document, and those of the files `om arq`
+    /// reads, which a graph made of it has.
     prefixes: Vec<(String, String)>,
+    /// The tables `om arq` answers from ([`tables`]).
+    tables: Option<tables::Tables>,
 }
 
 /// A graph a query can name.
@@ -201,9 +205,11 @@ struct StatementOrder {
     names: Vec<Str>,
     ids: rustc_hash::FxHashMap<Str, u32>,
     statements: Vec<(u32, u32, OrderObject)>,
-    /// The numbers of the nodes, where the graph is a dataset on disk: it reads its
-    /// statements in the order of those.
+    /// The numbers of the nodes, where the graph is a dataset on disk or one of tables: it
+    /// reads its statements in the order of those.
     numbers: Option<dataset::Numbers>,
+    /// The hashes of the nodes, where the graph is one of tables.
+    hashes: rustc_hash::FxHashMap<OrderObject, i32>,
     /// The statements' positions, grouped by subject, by predicate and by object
     /// and in order within each group; each made when it is first asked for.
     by: [std::cell::OnceCell<Vec<u32>>; 3],
@@ -297,6 +303,9 @@ impl StatementOrder {
     }
 
     fn object_hash(&self, object: OrderObject) -> Option<i32> {
+        if let Some(hash) = self.hashes.get(&object) {
+            return Some(*hash);
+        }
         match object {
             OrderObject::Node(id) => self.hash(id),
             OrderObject::Literal(value, _) => value,
@@ -428,7 +437,7 @@ impl Updated {
             // A store holds each statement once.
             graph.add_new(subject, quad.predicate.as_str(), object);
         }
-        write_pretty(&graph, &[], Dialect::Query).ok_or_else(|| anyhow!("the updated graph is written as no Turtle"))
+        Ok(write_pretty(&graph, &[], Dialect::Query))
     }
 }
 
@@ -630,6 +639,7 @@ impl Queryable {
             union_of: Vec::new(),
             by_name: Default::default(),
             prefixes: Vec::new(),
+            tables: None,
         })
     }
 
@@ -674,12 +684,67 @@ impl Queryable {
         }
         union_of.sort_by_key(|graph| slot(jena_order::node_hash(&graph.name)));
         let store = crate::Behind::new(store);
-        Ok(Queryable { store, order, name: String::new(), union_of, by_name: Default::default(), prefixes: Vec::new() })
+        Ok(Queryable {
+            store,
+            order,
+            name: String::new(),
+            union_of,
+            by_name: Default::default(),
+            prefixes: Vec::new(),
+            tables: None,
+        })
     }
 
     /// Whether the graph is a dataset on disk ([`dataset`]).
     fn on_disk(&self) -> bool {
-        self.order.numbers.is_some()
+        self.order.numbers.is_some() && self.tables.is_none()
+    }
+
+    /// How a query's text is read, and how its literals are sorted.
+    fn reading(&self) -> (SparqlParser, LiteralOrder) {
+        match &self.tables {
+            Some(tables) => (SparqlParser::new().with_language_tags(tables.spell), LiteralOrder::ByKind),
+            None => (SparqlParser::new(), LiteralOrder::AsWritten),
+        }
+    }
+
+    /// The hash of a node, or of a literal by its value ([`literal_value_hash`]). `None` for
+    /// one with no hash of its own from run to run.
+    pub(crate) fn hash_of(&self, term: &Term) -> Option<i32> {
+        if self.tables.is_some() {
+            return Some(tables::node_hash(term));
+        }
+        match term {
+            Term::NamedNode(n) => Some(jena_order::node_hash(n.as_str().strip_prefix("_:").unwrap_or(n.as_str()))),
+            Term::BlankNode(b) => Some(jena_order::node_hash(b.as_str())),
+            Term::Literal(l) => literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some()),
+            #[allow(unreachable_patterns)]
+            _ => None,
+        }
+    }
+
+    /// The hash of a variable.
+    fn hash_of_name(&self, name: &str) -> i32 {
+        let hash = jena_order::java_string_hash(name);
+        if self.tables.is_some() { hash } else { hash.wrapping_mul(31) }
+    }
+
+    /// A term of a solution as the graph has it.
+    fn as_held(&self, term: Term) -> Term {
+        match term {
+            Term::Literal(literal) if self.tables.is_some() => self.literal_as_held(&literal).into(),
+            term => term,
+        }
+    }
+
+    /// A literal of a query as the graph has it.
+    pub(crate) fn literal_as_held(&self, literal: &oxigraph::model::Literal) -> oxigraph::model::Literal {
+        match (&self.tables, literal.language()) {
+            (Some(tables), Some(tag)) => {
+                oxigraph::model::Literal::new_language_tagged_literal_unchecked(literal.value(), (tables.spell)(tag))
+            }
+            _ => literal.clone(),
+        }
     }
 
     /// The prefixes a graph that `sparql` makes has: the dataset's, and the query's own.
@@ -703,7 +768,7 @@ impl Queryable {
     /// The store that answers `query`.
     fn store_for(&self, query: &PreparedQuery) -> Result<&Store> {
         use oxigraph::model::{NamedNode, Quad};
-        if !query.names_graphs || !self.union_of.is_empty() || self.on_disk() {
+        if !query.names_graphs || !self.union_of.is_empty() || self.on_disk() || self.tables.is_some() {
             return Ok(&self.store);
         }
         if let Some(store) = self.by_name.get() {
@@ -782,12 +847,15 @@ impl Queryable {
     /// of a `SELECT` are in the order its `ORDER BY` puts them ([`sorted`]).
     fn answer(&self, sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<Answer> {
         let mut sorting = None;
-        let query = PreparedQuery::parse_as(sparql, |pattern| match sorted::Sorting::read(rewrite(pattern), sparql, LiteralOrder::AsWritten) {
-            Ok((read, solutions)) => {
-                sorting = Some((read, solutions.clone()));
-                solutions
+        let (_, literals) = self.reading();
+        let query = PreparedQuery::parse_as(self, sparql, |pattern| {
+            match sorted::Sorting::read(rewrite(pattern), sparql, literals) {
+                Ok((read, solutions)) => {
+                    sorting = Some((read, solutions.clone()));
+                    solutions
+                }
+                Err(pattern) => pattern,
             }
-            Err(pattern) => pattern,
         })?;
         let store = self.store_for(&query)?;
         let answer = query.evaluate(store, |results| {
@@ -798,7 +866,8 @@ impl Queryable {
                     let mut rows = Vec::new();
                     for solution in solutions {
                         let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
-                        rows.push((0..columns.len()).map(|i| solution.get(i).cloned()).collect());
+                        let term = |i: usize| solution.get(i).cloned().map(|term| self.as_held(term));
+                        rows.push((0..columns.len()).map(term).collect());
                     }
                     Answer::Solutions(Ordered { columns, rows })
                 }
@@ -1316,16 +1385,11 @@ pub mod jena_order {
         (h & 0x7fff_ffff) % capacity
     }
 
-    /// The hash of a solution binding over `(variable name, node hash)` pairs —
-    /// the key a GROUP BY groups on. Seeded, then XOR-folded, so the order the
-    /// variables are visited in does not matter.
-    pub fn binding_hash(entries: &[(&str, i32)]) -> i32 {
-        let mut h: i32 = 0xC0;
-        for (var, node) in entries {
-            h ^= java_string_hash(var).wrapping_mul(31);
-            h ^= *node;
-        }
-        h
+    /// The hash of a solution binding over pairs of a variable's hash and a node's — the
+    /// key a GROUP BY groups on. Seeded, then XOR-folded, so the order the variables are
+    /// visited in does not matter.
+    pub fn binding_hash(entries: &[(i32, i32)]) -> i32 {
+        entries.iter().fold(0xC0, |hash, (variable, node)| hash ^ variable ^ node)
     }
 
     /// The order the subjects of a graph are read back in, given their node
@@ -1405,12 +1469,14 @@ pub(crate) struct PreparedQuery {
 
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
-        PreparedQuery::parse_as(sparql, |pattern| pattern)
+        PreparedQuery::parse_by(SparqlParser::new(), SparqlEvaluator::new(), sparql, |pattern| pattern)
     }
 
     /// The pattern of a `SELECT`. `None` for a query of another form.
-    fn select_pattern(sparql: &str) -> Result<Option<GraphPattern>> {
-        let query = SparqlParser::new()
+    fn select_pattern(q: &Queryable, sparql: &str) -> Result<Option<GraphPattern>> {
+        let query = q
+            .reading()
+            .0
             .parse_query(&coerce_having_aliases(sparql))
             .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
         Ok(match query {
@@ -1419,31 +1485,14 @@ impl PreparedQuery {
         })
     }
 
-    /// The query as `om arq` answers it, and what the `ORDER BY` of a `SELECT` does to the
-    /// rows it gives: each language tag is read as `spell` spells it, and literals are
-    /// sorted by what they are first.
-    pub(crate) fn parse_for_arq(sparql: &str, spell: fn(&str) -> String) -> Result<(PreparedQuery, RowOrder)> {
-        let (parser, literals) = (SparqlParser::new().with_language_tags(spell), LiteralOrder::ByKind);
-        let selects = PreparedQuery::select_pattern(sparql)?.is_some();
-        let mut sorting = None;
-        let query = PreparedQuery::parse_by(parser, SparqlEvaluator::new().with_literal_order(literals), sparql, |pattern| {
-            if !selects {
-                return pattern;
-            }
-            match sorted::Sorting::read(pattern, sparql, literals) {
-                Ok((read, solutions)) => {
-                    sorting = Some(read);
-                    solutions
-                }
-                Err(pattern) => pattern,
-            }
-        })?;
-        Ok((query, RowOrder(sorting)))
-    }
-
-    /// The query with `rewrite` applied to its pattern.
-    fn parse_as(sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<PreparedQuery> {
-        PreparedQuery::parse_by(SparqlParser::new(), SparqlEvaluator::new(), sparql, rewrite)
+    /// The query as `q` answers it, with `rewrite` applied to its pattern.
+    fn parse_as(
+        q: &Queryable,
+        sparql: &str,
+        rewrite: impl FnOnce(GraphPattern) -> GraphPattern,
+    ) -> Result<PreparedQuery> {
+        let (parser, literals) = q.reading();
+        PreparedQuery::parse_by(parser, SparqlEvaluator::new().with_literal_order(literals), sparql, rewrite)
     }
 
     fn parse_by(
@@ -1488,24 +1537,6 @@ impl PreparedQuery {
         consumed
     }
 }
-
-/// What the `ORDER BY` of a query has done to the rows it gives, and what follows it.
-pub(crate) struct RowOrder(Option<sorted::Sorting>);
-
-impl RowOrder {
-    /// The columns and the rows of the query, from those of the pattern it is evaluated as.
-    pub(crate) fn apply(self, columns: Vec<String>, rows: Rows) -> (Vec<String>, Rows) {
-        let found = order::Ordered { columns, rows };
-        let Ordered { columns, rows } = match self.0 {
-            Some(sorting) => sorting.apply(found),
-            None => found,
-        };
-        (columns, rows)
-    }
-}
-
-/// The rows of a table, a term or nothing in each column.
-type Rows = Vec<Vec<Option<Term>>>;
 
 /// Apply the update `sparql` to `store`, parsed as [`PreparedQuery`] parses a
 /// query.
@@ -2045,6 +2076,23 @@ fn any_part(pattern: &GraphPattern, is: &impl Fn(&GraphPattern) -> bool) -> bool
         }
 }
 
+/// The IRIs a query names, and whether it follows the statements of the graph itself: by a
+/// property path, or to describe a node.
+fn named_in(sparql: &str, spell: fn(&str) -> String) -> (Vec<String>, bool) {
+    let parser = SparqlParser::new().with_language_tags(spell);
+    // What is wrong with one that does not parse is told where it is answered.
+    let Ok(query) = parser.parse_query(&coerce_having_aliases(sparql)) else { return Default::default() };
+    let (Query::Select { pattern, .. }
+    | Query::Construct { pattern, .. }
+    | Query::Describe { pattern, .. }
+    | Query::Ask { pattern, .. }) = &query;
+    let follows = matches!(query, Query::Describe { .. })
+        || any_part(pattern, &|part| matches!(part, GraphPattern::Path { .. }));
+    let written = query.to_string();
+    let iris = written.split('<').skip(1).filter_map(|rest| Some(rest.split_once('>')?.0.to_string()));
+    (iris.collect(), follows)
+}
+
 /// The [`SolutionModifiers`] of a query's pattern, or a subquery's.
 fn modifiers_of(pattern: &GraphPattern) -> SolutionModifiers {
     let sorts_anywhere = any_part(pattern, &|p| matches!(p, GraphPattern::OrderBy { .. }));
@@ -2343,6 +2391,7 @@ SELECT ?entity ?property ?value WHERE {
             union_of: Vec::new(),
             by_name: Default::default(),
             prefixes: Vec::new(),
+            tables: None,
         };
         let sparql = "SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s <http://x/p> ?o } \
                       GROUP BY ?s HAVING (?n > 1)";

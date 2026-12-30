@@ -211,16 +211,26 @@ fn axiom_index(c: &Component<RcStr>) -> i32 {
 /// `SubClassOf` built from one of these operands gets a whole fresh subtree.
 /// Only the axiom's own class expressions are walked, never its annotations.
 pub(crate) fn has_shared_structure(c: &Component<RcStr>) -> bool {
+    has_one_twice(&component_class_expressions(c))
+}
+
+/// Whether `expressions`, those of one axiom, have the same anonymous class expression
+/// more than once ([`has_shared_structure`]).
+pub(crate) fn has_one_twice(expressions: &[&CE<RcStr>]) -> bool {
     fn anonymous<'a>(ce: &'a CE<RcStr>, found: &mut Vec<&'a CE<RcStr>>) {
         if !matches!(ce, CE::Class(_)) {
             found.push(ce);
         }
-        for sub in sub_expressions(ce) {
-            anonymous(sub, found);
+        // The operands of an expression are a set.
+        let operands = sub_expressions(ce);
+        for (at, sub) in operands.iter().enumerate() {
+            if !operands[..at].contains(sub) {
+                anonymous(sub, found);
+            }
         }
     }
     let mut found = Vec::new();
-    for ce in component_class_expressions(c) {
+    for ce in expressions {
         anonymous(ce, &mut found);
     }
     if found.len() < 16 {
@@ -355,10 +365,11 @@ pub struct Genids {
     /// pass never shared (or inline where it did).
     pub reused: HashMap<String, std::collections::HashSet<String>>,
     /// The nodes that lie inside an expression an axiom of an owner states and that another
-    /// axiom has too (`Model::shared_occurrences`): by the owner and the signature of the
-    /// expression, the signature of each and its id. An expression of the same structure
-    /// inside another axiom of the owner is another object.
-    pub held_inside: HashMap<(String, String), HashMap<String, u64>>,
+    /// axiom has too (`Model::shared_occurrences`, `Model::cross_shared`): by the owner and
+    /// the signature of the expression, for each predicate it is stated with, the signature of
+    /// each node and its id. An expression of the same structure that another axiom of the
+    /// owner states is another object.
+    pub held_inside: HashMap<(String, String), Vec<(&'static str, HashMap<String, u64>)>>,
     /// The node an axiom of an owner states with a predicate, by the owner, the predicate
     /// and the expression's signature, where the source names that node from another place
     /// too and the owner has another node of the same signature.
@@ -453,6 +464,9 @@ pub struct Genids {
     held_by_axioms: bool,
     /// The axiom being translated, as the holder of such a node.
     holder: Option<String>,
+    /// Whether the axiom being translated has one structure twice, so that no node of it is
+    /// one the source names from another place ([`has_shared_structure`]).
+    copied_whole: bool,
     /// group -> the node of the atom that several rules have.
     atom_nodes: std::collections::HashMap<u64, u64>,
     /// Group of the re-link currently being translated, if any.
@@ -582,7 +596,7 @@ pub struct Genids {
     cur_axiom: Option<u64>,
     /// The signature of the expression the axiom being translated states, where the axiom
     /// has a node in common with another.
-    stating: Option<String>,
+    stating: Option<(&'static str, String)>,
     /// The axioms about each anonymous individual, in the order they are
     /// numbered where it is first reached: those it is the subject of — a class
     /// assertion, a property assertion or negative assertion, a sameness or
@@ -1118,7 +1132,11 @@ impl Genids {
             self.span_intern.get(&(g, ce_sig(ce))).or_else(|| self.cross_intern.get(&g)).copied()
         });
         match node {
-            Some(node) => self.state_again(ce, node),
+            Some(node) => {
+                self.state_again(ce, node);
+                self.hold_inside(ce, node);
+                self.hold_nodes_of(ce);
+            }
             None => self.spend_list_cells(ce, id),
         }
     }
@@ -1126,7 +1144,7 @@ impl Genids {
     /// The group of `ce`, inside another expression of the current entity, where the
     /// source names its node from another place too.
     fn group_inside(&self, ce: &CE<RcStr>) -> Option<u64> {
-        if self.cross_shared.is_empty() {
+        if self.cross_shared.is_empty() || self.copied_whole {
             return None;
         }
         let inside = self.cross_shared.get(&shared_key::inside(&self.cur_owner, &shared_key::of(ce)?));
@@ -1136,7 +1154,7 @@ impl Genids {
     /// The axiom `c` as the holder of nodes it has in common with others. One that has one
     /// structure twice has none ([`has_shared_structure`]).
     fn as_holder(&self, c: &Component<RcStr>) -> Option<String> {
-        if !self.held_by_axioms || has_shared_structure(c) {
+        if !self.held_by_axioms || self.copied_whole {
             return None;
         }
         shared_key::axiom(c)
@@ -1424,6 +1442,8 @@ impl Genids {
                     eprintln!("  [trace {}] REUSE-span genid{id}", self.cur_owner);
                 }
                 self.state_again(ce, id);
+                self.hold_inside(ce, id);
+                self.hold_nodes_of(ce);
                 return Some(id);
             }
             // A cross-owner group is ONE node whichever member reaches it first,
@@ -1440,12 +1460,15 @@ impl Genids {
                 }
                 self.state_again(ce, id);
                 self.span_intern.insert((g, ce_sig(ce)), id);
+                self.hold_inside(ce, id);
+                self.hold_nodes_of(ce);
                 return Some(id);
             }
             let out = self.translate_ce_fresh(ce);
             if let Some(id) = out {
                 self.span_intern.insert((g, ce_sig(ce)), id);
                 self.stated_in.insert(id, self.graph_seq);
+                self.hold_inside(ce, id);
             }
             return out;
         }
@@ -1459,11 +1482,47 @@ impl Genids {
         self.translate_ce_fresh(ce)
     }
 
+    /// The nodes the expression being stated has inside it, of [`Self::held_inside`].
+    fn held_by_the_stated(&mut self) -> &mut HashMap<String, u64> {
+        let (pred, stating) = self.stating.clone().unwrap_or_default();
+        let held = self.held_inside.entry((self.cur_owner.clone(), stating)).or_default();
+        let at = held.iter().position(|(with, _)| *with == pred).unwrap_or(held.len());
+        if at == held.len() {
+            held.push((pred, HashMap::new()));
+        }
+        &mut held[at].1
+    }
+
+    /// Record what the expression an axiom states has inside it, where the expression is a node
+    /// that an axiom before it has, and so is not translated for this one.
+    fn hold_what_is_reused(&mut self, ac: &AnnotatedComponent<RcStr>) {
+        let Some((pred, stating)) = self.stating.clone().filter(|_| self.holder.is_some()) else { return };
+        let held = self.held_inside.get(&(self.cur_owner.clone(), stating));
+        if held.is_some_and(|held| held.iter().any(|(with, _)| *with == pred)) {
+            return;
+        }
+        for ce in component_class_expressions(&ac.component) {
+            self.hold_nodes_of(ce);
+        }
+    }
+
+    /// Record of each node that the source names from another place too and that lies in `ce`
+    /// that the expression being stated has it inside.
+    fn hold_nodes_of(&mut self, ce: &CE<RcStr>) {
+        for inner in anonymous_descendants(ce) {
+            let Some(group) = self.group_inside(inner) else { continue };
+            let node = self.span_intern.get(&(group, ce_sig(inner))).or_else(|| self.cross_intern.get(&group));
+            if let Some(node) = node.copied() {
+                self.hold_inside(inner, node);
+            }
+        }
+    }
+
     /// Record that the expression being stated has `ce`, the node `id`, inside it.
     fn hold_inside(&mut self, ce: &CE<RcStr>, id: u64) {
         let sig = ce_sig(ce);
-        if let Some(stating) = self.stating.clone().filter(|stating| *stating != sig) {
-            self.held_inside.entry((self.cur_owner.clone(), stating)).or_default().insert(sig, id);
+        if self.stating.as_ref().is_some_and(|(_, stating)| *stating != sig) {
+            self.held_by_the_stated().insert(sig, id);
         }
     }
 
@@ -1509,6 +1568,11 @@ impl Genids {
         let record = std::mem::take(&mut self.record_operands);
         if !matches!(ce, CE::Class(_)) {
             let s = ce_sig(ce);
+            // An expression stated anew holds what is inside it and nothing of another of its
+            // text.
+            if self.stating.as_ref().is_some_and(|(_, stating)| *stating == s) {
+                self.held_by_the_stated();
+            }
             if !self.seen_sigs.insert(s.clone()) {
                 self.dup_alloc += 1;
                 if self.dup_log.len() < 60000 {
@@ -2569,6 +2633,7 @@ fn walk_in(
                 g.rule_ids.push(id);
                 g.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
                 let _written = crate::io::stated_order::writing_axiom(ac);
+                g.copied_whole = !g.cross_shared.is_empty() && has_shared_structure(&ac.component);
                 g.holder = g.as_holder(&ac.component);
                 g.translate_node_annotations(id, &ac.ann);
                 for v in r.body.iter().chain(&r.head).flat_map(atom_variables) {
@@ -2878,6 +2943,7 @@ impl Genids {
         let _written = crate::io::stated_order::writing_axiom(ac);
         self.axiom_depth += 1;
         self.translate_axiom_nodes(owner, ac);
+        self.hold_what_is_reused(ac);
         self.axiom_depth -= 1;
         self.cur_anon_axiom = None;
         // …and, its own statements made, reaches the anonymous individuals it
@@ -2909,9 +2975,9 @@ impl Genids {
         // An axiom in which one anonymous structure appears twice is copied
         // whole before it is translated, so nothing in it is the object another
         // axiom holds, whatever the record says.
-        self.axiom_shared = if self.shared_occurrences.is_empty()
-            || has_shared_structure(&ac.component)
-        {
+        let sharing = !self.shared_occurrences.is_empty() || !self.cross_shared.is_empty();
+        self.copied_whole = sharing && has_shared_structure(&ac.component);
+        self.axiom_shared = if self.shared_occurrences.is_empty() || self.copied_whole {
             HashMap::new()
         } else {
             self.shared_occurrences
@@ -2919,12 +2985,15 @@ impl Genids {
                 .map(|nodes| shared_groups(nodes, &ac.component))
                 .unwrap_or_default()
         };
+        self.holder = self.as_holder(&ac.component);
         self.stating = match &ac.component {
-            _ if self.axiom_shared.is_empty() => None,
-            Component::SubClassOf(ax) => Some(ce_sig(&ax.sup)),
-            Component::EquivalentClasses(ax) => {
-                let mut anonymous = ax.0.iter().filter(|c| !matches!(c, CE::Class(_)));
-                anonymous.next().filter(|_| anonymous.next().is_none()).map(ce_sig)
+            _ if self.axiom_shared.is_empty() && self.holder.is_none() => None,
+            Component::SubClassOf(ax) => Some((P_SUBCLASS, ce_sig(&ax.sup))),
+            Component::EquivalentClasses(horned_owl::model::EquivalentClasses(ops))
+            | Component::DisjointClasses(horned_owl::model::DisjointClasses(ops)) => {
+                let pred = if matches!(ac.component, Component::EquivalentClasses(_)) { P_EQUIV } else { P_DISJOINT };
+                let mut anonymous = ops.iter().filter(|c| !matches!(c, CE::Class(_)));
+                anonymous.next().filter(|_| anonymous.next().is_none()).map(|ce| (pred, ce_sig(ce)))
             }
             _ => None,
         };
@@ -2935,7 +3004,6 @@ impl Genids {
         // other arm must start clean.
         self.span_pending = None;
         self.cross_pending = None;
-        self.holder = self.as_holder(&ac.component);
         self.cur_axiom = ac.ann.iter().any(|a| !a.ann.is_empty()).then(|| axiom_identity(ac));
         match &ac.component {
             Component::SubClassOf(ax) => {
@@ -4202,7 +4270,7 @@ impl Genids {
     /// UBERON_0000013 one `part_of some UBERON_0002410` between them, and taking
     /// two ids there moves every later blank node along by one.
     fn arm_cross_group(&mut self, owner: &str, ce: &CE<RcStr>, annotated: bool) {
-        if self.cross_shared.is_empty() {
+        if self.cross_shared.is_empty() || self.copied_whole {
             return;
         }
         let Some(k) = shared_key::of(ce) else { return };
@@ -4230,6 +4298,7 @@ impl Genids {
     /// this class ([`crate::model::Model::owl_shared_owners`]).
     fn source_shares(&self, ce: &CE<RcStr>) -> bool {
         !self.owner_shared_in_source.is_empty()
+            && !self.copied_whole
             && shared_key::of(ce).is_some_and(|k| self.owner_shared_in_source.contains(&k))
     }
 
