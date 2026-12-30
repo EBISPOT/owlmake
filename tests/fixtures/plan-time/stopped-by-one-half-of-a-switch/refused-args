@@ -1,0 +1,3 @@
+X=a ; SAID=kept and a :: `SAID` the value `made and a`
+MIR=false ; X=a ; SAID=made and a :: `SAID` the value `kept and a`
+X=a ; SAID=q :: SAID=q

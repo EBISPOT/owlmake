@@ -11,6 +11,9 @@ fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/babelon")
 }
 
+/// What the Makefile of the fixture makes.
+const MADE_BY_THE_BUILD: [&str; 6] = ["line.owl", "line.json", "loop.owl", "merged.ofn", "merged.owl", "read.ofn"];
+
 /// The files of the fixture in a folder of its own.
 fn files(name: &str) -> PathBuf {
     let dir = scratch::dir().join(name);
@@ -30,6 +33,15 @@ fn lines(dir: &Path, name: &str) -> Vec<String> {
     std::fs::read_to_string(dir.join(name)).unwrap().lines().map(str::to_string).collect()
 }
 
+/// The subjects of a Turtle document with those that have no IRI, the last of it, in the
+/// order of their text: `babelon` has them in another order each time.
+fn with_axioms_in_order(document: &str) -> String {
+    let (unnamed, named): (Vec<&str>, Vec<&str>) = document.split("\n\n").partition(|subject| subject.starts_with("[]"));
+    let sorted: std::collections::BTreeSet<&str> = unnamed.iter().copied().collect();
+    assert_eq!(sorted.len(), unnamed.len(), "two axioms alike");
+    named.into_iter().chain(sorted).collect::<Vec<_>>().join("\n\n")
+}
+
 #[test]
 fn each_command_writes_what_babelon_does() {
     let dir = files("recorded");
@@ -42,10 +54,16 @@ fn each_command_writes_what_babelon_does() {
     }
     for file in std::fs::read_dir(recorded).unwrap().flatten() {
         let name = file.file_name().into_string().unwrap();
-        let (ours, theirs) = (std::fs::read(dir.join(&name)).ok(), std::fs::read(file.path()).ok());
+        if MADE_BY_THE_BUILD.contains(&name.as_str()) {
+            continue;
+        }
+        let text = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+        let (mut ours, mut theirs) = (text(dir.join(&name)), text(file.path()));
+        if name.ends_with(".owl") {
+            (ours, theirs) = (with_axioms_in_order(&ours), with_axioms_in_order(&theirs));
+        }
         if ours != theirs {
-            let text = |bytes: Option<Vec<u8>>| bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-            wrong.push(format!("{name}:\nowlmake  {:?}\nrecorded {:?}", text(ours), text(theirs)));
+            wrong.push(format!("{name}:\nowlmake  {ours:?}\nrecorded {theirs:?}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -91,6 +109,11 @@ fn a_command_that_cannot_be_done_fails_by_name() {
         ("parse no-unit.xliff -o x.babelon.tsv", "it has no `trans-unit`"),
         ("parse units.obo -o x.babelon.tsv", "`units.obo` is no `.xliff` file"),
         ("statistics units.xliff", "the table has no column `source_language`"),
+        ("convert no-source.babelon.tsv -t json -o x.babelon.tsv", "row 1 has no `source_language`"),
+        ("convert no-such-status.babelon.tsv -t owl -o x.babelon.tsv", "`DONE` is no `translation_status` (row 1)"),
+        ("convert no-language.babelon.tsv -t owl -o x.babelon.tsv", "the `translation_language` of row 1 is no tag of a language: `n_l`"),
+        ("convert translated.babelon.tsv -t ttl -o x.babelon.tsv", "`ttl` is none of the formats it writes (json, owl)"),
+        ("convert convert.babelon.tsv -t json --drop-unknown-columns false -o x.babelon.tsv", "babelon has no column `my_notes`"),
         (
             "-q translate to-translate.babelon.tsv -o x.babelon.tsv",
             "1 of its 3 rows have no translation, the first the rdfs:label of HP:0000003 (`Short`). A translation service \
@@ -118,7 +141,28 @@ fn a_line_of_a_recipe_runs_as_it_is_written() {
     let ran = babelon(&dir, "-q merge translated.babelon.tsv --drop-unknown-columns True --sort-tables false -o merged.tsv");
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     assert_eq!(lines(&dir, "merged.tsv"), lines(&fixture().join("recorded"), "again.babelon.tsv"));
-    let ran = babelon(&dir, "-vvv convert translated.babelon.tsv -t json -o table.json");
+    let ran = babelon(&dir, "-vvv convert convert.babelon.tsv -t json -o table.json");
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     assert!(lines(&dir, "table.json")[0].starts_with('{'));
+}
+
+/// A recipe's `babelon convert` writes what the command does, whether it is a line of its own
+/// or started by a loop, and a command after it works on the ontology it wrote.
+#[test]
+fn a_build_makes_of_a_table_what_make_does() {
+    let dir = files("recipe");
+    let ran = Command::new(env!("CARGO_BIN_EXE_om")).current_dir(&dir).args(["make", "all"]).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let mut wrong = Vec::new();
+    for made in MADE_BY_THE_BUILD {
+        let read = |dir: &Path| {
+            let text = std::fs::read_to_string(dir.join(made)).unwrap();
+            if matches!(made, "line.owl" | "loop.owl") { with_axioms_in_order(&text) } else { text }
+        };
+        let (ours, theirs) = (read(&dir), read(&fixture().join("recorded")));
+        if ours != theirs {
+            wrong.push(format!("{made}:\nowlmake\n{ours}\nrecorded\n{theirs}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

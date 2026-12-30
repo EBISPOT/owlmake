@@ -114,6 +114,13 @@ impl Converter {
         Converter { records: out }
     }
 
+    /// [`Converter::sssom_default`] of the release this process writes as, made once.
+    pub fn standing() -> &'static Converter {
+        static OF_A_RELEASE: [std::sync::OnceLock<Converter>; 3] = [const { std::sync::OnceLock::new() }; 3];
+        let release = Release::current();
+        OF_A_RELEASE[release as usize].get_or_init(|| Converter::sssom_default(release))
+    }
+
     /// The standing chain of a release: the SSSOM built-ins, then its EPM.
     pub fn sssom_default(release: Release) -> Converter {
         let epm: Vec<Record> = serde_json::from_str(release.parse_prefix_map()).unwrap_or_default();
@@ -192,6 +199,23 @@ impl Converter {
             r.prefix == prefix || r.prefix_synonyms.iter().any(|s| s == prefix)
         })?;
         Some(format!("{}:{local}", canonical.prefix))
+    }
+
+    /// Each canonical prefix with its namespace, in the order of the chain.
+    pub fn prefixes(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.records.iter().map(|r| (r.prefix.as_str(), r.uri_prefix.as_str()))
+    }
+
+    /// The IRI the CURIE `curie` is: by its prefix, by one that is a synonym, or by either in
+    /// other letters (`hp:0000001`).
+    pub fn expand(&self, curie: &str) -> Option<String> {
+        let (prefix, local) = curie.split_once(':')?;
+        let by = |same: &dyn Fn(&str) -> bool| {
+            let canonical = self.records.iter().find(|r| same(&r.prefix));
+            canonical.or_else(|| self.records.iter().find(|r| r.prefix_synonyms.iter().any(|s| same(s))))
+        };
+        let record = by(&|p| p == prefix).or_else(|| by(&|p| p.eq_ignore_ascii_case(prefix)))?;
+        Some(format!("{}{local}", record.uri_prefix))
     }
 
     /// The URI prefix `prefix` is declared with — what the written `curie_map`

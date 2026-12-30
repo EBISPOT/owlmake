@@ -60,7 +60,10 @@ impl MakeModel {
                     self.tests.borrow_mut().entry(held.key.clone()).or_default();
                     match self.is_assumed_named(&held.key) {
                         true => hold(HeldKind::Param, &held.key, ""),
-                        false => default,
+                        false => {
+                            self.taken_in_these_runs.borrow_mut().insert(held.key.clone());
+                            held.as_read(default)
+                        }
                     }
                 }
             };

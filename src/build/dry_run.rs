@@ -652,18 +652,3 @@ pub(super) fn say_removed(files: &[&String]) {
         say(&format!("rm {}", files.iter().map(|f| command::word(f)).collect::<Vec<_>>().join(" ")));
     }
 }
-
-/// Print that a build would put the release artefacts it made where they are
-/// published.
-pub fn say_published(repo: &OdkRepo, plan: &Plan) {
-    let made = |a: &&ArtefactPlan| {
-        let file = repo.dir.join(&a.target);
-        repo.pretended.made(&file).is_some() || file.exists()
-    };
-    let published: Vec<String> = plan.published().filter(made).map(|a| command::word(&a.target)).collect();
-    if !published.is_empty() {
-        let up = repo.dir.strip_prefix(&repo.root).map_or(0, |d| d.components().count());
-        let root = if up == 0 { repo.root.to_string_lossy().into_owned() } else { vec![".."; up].join("/") };
-        say(&format!("cp {} {}", published.join(" "), command::word(&root)));
-    }
-}
