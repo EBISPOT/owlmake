@@ -318,7 +318,7 @@ impl Rule {
     /// target's own rule, gives it to need after what the pattern rule does. A
     /// name both give stands first where the pattern rule gives it, and is order-only
     /// only where each says so.
-    fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
+    pub(super) fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
         let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
         let (needed_too, order_only): (Vec<String>, Vec<String>) =
             self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
@@ -1119,7 +1119,7 @@ impl ReadingARecipe<'_> {
         let mut gives = std::collections::BTreeMap::new();
         let mut overrides = std::collections::BTreeSet::new();
         for (name, AssignedInARecipe { variable, overrides: over }) in autos.assigned() {
-            if !make.handed.get(&name).is_some_and(|handed| others_than(&handed.to, self.target)) {
+            if !make.handed.get(&name).is_some_and(|handed| make.others_than(&handed.to, self.target)) {
                 continue;
             }
             // A value each recipe that reads it expands for itself, or made of what a
@@ -1194,12 +1194,6 @@ pub(super) struct Handed {
     pub to: std::collections::BTreeSet<String>,
 }
 
-/// Whether a recipe of one of `targets` is run besides that of `target`: that of
-/// another, or of another name where `target` stands for several.
-fn others_than(targets: &std::collections::BTreeSet<String>, target: &str) -> bool {
-    let stands_for_several = |t: &str| t.contains(crate::plan::stems::MARK) || crate::plan::listing::holds_stand_in(t);
-    targets.iter().any(|t| t != target || stands_for_several(t))
-}
 
 /// What one resolution of a configuration is made under, besides the
 /// configuration itself.
@@ -4028,13 +4022,15 @@ impl MakeModel {
     /// pattern rule its name fits, whose recipe then has those prerequisites after
     /// the pattern rule's own. A phony name is no file and no pattern rule is for
     /// it, a rule whose recipe is empty (`target: ;`) has one, and a target a plan
-    /// file states whole is made as the file says.
+    /// file states whole is made as the file says. Of several rules each is one that a
+    /// pattern rule may give a recipe.
     ///
     /// Asked once, when every rule has been read.
     pub(super) fn join_pattern_rules(&mut self) {
         let mut joined = HashMap::new();
         for (target, own) in &self.rules {
             if !own.recipe.is_empty()
+                || !own.several.is_empty()
                 || self.phony.contains(target)
                 || self.stated.contains(target)
                 || self.made_by.contains_key(target)
@@ -4495,6 +4491,29 @@ impl MakeModel {
         self.by_recipes.borrow_mut().read.entry(name.to_string()).or_default().insert(target.to_string());
     }
 
+    /// Whether a recipe of one of `targets` is run besides that of `target`: that of
+    /// another, of another name where `target` stands for several, or of another of the
+    /// rules `target` has.
+    fn others_than(&self, targets: &std::collections::BTreeSet<String>, target: &str) -> bool {
+        let stands_for_several = |t: &str| t.contains(crate::plan::stems::MARK) || crate::plan::listing::holds_stand_in(t);
+        targets.iter().any(|t| t != target || stands_for_several(t) || self.is_run_rule_by_rule(t))
+    }
+
+    /// Whether `target` has several rules of which each is run for reasons of its own. Rules
+    /// that need nothing are all run each time.
+    pub(super) fn is_run_rule_by_rule(&self, target: &str) -> bool {
+        self.rules.get(target).filter(|rule| !rule.several.is_empty()).is_some_and(|rule| {
+            !rule.prereqs.is_empty()
+                || !rule.order_only.is_empty()
+                || (rule.several.iter().any(|one| one.recipe.is_empty()) && self.a_pattern_gives_a_recipe(target))
+        })
+    }
+
+    /// Whether a pattern rule may give a recipe to a rule for `target` that has none.
+    pub(super) fn a_pattern_gives_a_recipe(&self, target: &str) -> bool {
+        self.pattern_rules_for(target).iter().any(|(rule, _)| !rule.recipe.is_empty() || self.states(rule))
+    }
+
     /// The variables one recipe of the configuration assigns (`$(eval NAME := …)`)
     /// and another reads, as far as its recipes have been read. A recipe that reads
     /// one is read with it as what the run has ([`HeldKind::Given`]), which every
@@ -4514,7 +4533,7 @@ impl MakeModel {
             if by_recipes.read_by_a_process.iter().any(holds) {
                 to.extend(by_recipes.start_a_process.iter().cloned());
             }
-            if to.iter().any(|target| others_than(by, target)) {
+            if to.iter().any(|target| self.others_than(by, target)) {
                 let passing = handed.entry(name.clone()).or_default();
                 passing.by.extend(by.iter().cloned());
                 passing.to.extend(to.iter().cloned());
@@ -4642,7 +4661,7 @@ impl MakeModel {
     /// where no other recipe assigns it.
     fn taken(&self, name: &str, and_a_blank: bool, autos: &Autos, depth: usize) -> Option<String> {
         let target = autos.recipe_of()?;
-        self.handed.get(name).filter(|handed| others_than(&handed.by, target))?;
+        self.handed.get(name).filter(|handed| self.others_than(&handed.by, target))?;
         self.read.borrow_mut().insert(name.to_string());
         let key = format!("{name}{}", if and_a_blank { " " } else { "" });
         let default = match self.left_to_the_run(name) && crate::plan::is_parameter_name(name) {

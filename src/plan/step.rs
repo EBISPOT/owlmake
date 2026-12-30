@@ -1099,13 +1099,24 @@ pub enum Step {
     /// of all of them.
     ///
     /// `input`, `side_effect_only` and `stdout_file` say of this rule what the fields of
-    /// those names say of a target one rule makes.
+    /// those names say of a target one rule makes, and `gives` and `overrides` what
+    /// [`crate::plan::RecipeVariables`] says of its recipe: the rules after it take what it
+    /// gives, as other recipes do, in a run that runs it.
+    ///
+    /// `by_pattern` is set of a rule that has no recipe, where a pattern target may give it one:
+    /// a run gives it that of the pattern target its name is made by for the files there are,
+    /// and what that needs before the rule's own `needs`
+    /// ([`crate::plan::stems::choose_for_the_files`]). Where there is none the rule makes what
+    /// it needs and does nothing more.
     Rule {
         needs: Vec<String>,
         order_only: Vec<String>,
         input: Option<String>,
         side_effect_only: bool,
         stdout_file: Option<String>,
+        gives: std::collections::BTreeMap<String, Option<String>>,
+        overrides: std::collections::BTreeSet<String>,
+        by_pattern: bool,
     },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
@@ -1359,8 +1370,14 @@ impl Step {
             Step::Export { exported } => {
                 format!("export {}", exported.keys().map(String::as_str).collect::<Vec<_>>().join(" "))
             }
-            Step::Rule { needs, .. } if needs.is_empty() => "── next rule, which needs nothing".to_string(),
-            Step::Rule { needs, .. } => format!("── next rule, from {}", needs.join(" ")),
+            Step::Rule { needs, by_pattern, .. } => {
+                let from = match needs.is_empty() {
+                    true => "which needs nothing".to_string(),
+                    false => format!("from {}", needs.join(" ")),
+                };
+                let recipe = if *by_pattern { ", with the recipe of a pattern target that fits" } else { "" };
+                format!("── next rule, {from}{recipe}")
+            }
             Step::OwlmakeCli { name, .. } => format!("om {name}"),
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),

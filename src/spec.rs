@@ -2416,6 +2416,17 @@ pub enum StepSpec {
         /// As a target's own `stdout_file`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stdout_file: Option<String>,
+        /// As `gives` of a target's own `recipe_variables`.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        gives: std::collections::BTreeMap<String, Option<String>>,
+        /// As `overrides` of a target's own `recipe_variables`.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+        overrides: std::collections::BTreeSet<String>,
+        /// This rule has no recipe. A run gives it that of the pattern target that makes the
+        /// target for the files there are, with what that needs before its own `needs`, and
+        /// none where there is no such pattern target.
+        #[serde(default, skip_serializing_if = "is_false")]
+        by_pattern: bool,
     },
     /// An ontology subcommand owlmake implements on its CLI but not as a pipeline
     /// op; executed by invoking the owlmake binary's matching subcommand with
@@ -4048,7 +4059,7 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 17] = [
+const DATA_FIELDS: [&str; 18] = [
     "environment",
     "exported",
     "value",
@@ -4060,6 +4071,7 @@ const DATA_FIELDS: [&str; 17] = [
     "base_iri",
     "drop_axiom_annotations",
     "args",
+    "gives",
     "prefix",
     // The texts of a choice between two.
     "if",
@@ -4076,7 +4088,7 @@ const DATA_FIELDS: [&str; 17] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 113] = [
+const STATED_FIELDS: [&str; 114] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4152,6 +4164,7 @@ const STATED_FIELDS: [&str; 113] = [
     "output_dir",
     "output_not_translated",
     "output_source_changed",
+    "overrides",
     "parameter",
     "paths",
     "precious",
@@ -4335,13 +4348,18 @@ impl StepSpec {
             Step::Refused { message } => StepSpec::Refused { message: message.clone() },
             Step::Capture { commands } => StepSpec::Capture { commands: commands.clone() },
             Step::Export { exported } => StepSpec::Export { exported: exported.clone() },
-            Step::Rule { needs, order_only, input, side_effect_only, stdout_file } => StepSpec::Rule {
-                needs: needs.clone(),
-                order_only: order_only.clone(),
-                input: input.clone(),
-                side_effect_only: *side_effect_only,
-                stdout_file: stdout_file.clone(),
-            },
+            Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern } => {
+                StepSpec::Rule {
+                    needs: needs.clone(),
+                    order_only: order_only.clone(),
+                    input: input.clone(),
+                    side_effect_only: *side_effect_only,
+                    stdout_file: stdout_file.clone(),
+                    gives: gives.clone(),
+                    overrides: overrides.clone(),
+                    by_pattern: *by_pattern,
+                }
+            }
             Step::OwlmakeCli { name, args, environment, not_started_in_dry_run } => {
                 let command = match environment.is_empty() {
                     true => CliCommand::Named(name.clone()),
@@ -5138,8 +5156,8 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::Export { exported } => Step::Export { exported },
-            StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file } => {
-                Step::Rule { needs, order_only, input, side_effect_only, stdout_file }
+            StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern } => {
+                Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern }
             }
             StepSpec::OwlmakeCli { command, args, not_started_in_dry_run } => {
                 let (name, environment) = match command {
@@ -8579,7 +8597,7 @@ mod format_floor_tests {
         //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d170fc6b3b4f450a";
+        const PLAN_SCHEMA_DIGEST: &str = "c92f89ab9b67a783";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8687,9 +8705,21 @@ mod round_trip_tests {
                         input: Some("a.txt".into()),
                         side_effect_only: true,
                         stdout_file: Some("tmp/said.txt".into()),
+                        gives: [("V".to_string(), Some("1".to_string())), ("W".to_string(), None)].into(),
+                        overrides: ["V".to_string()].into(),
+                        by_pattern: false,
                     },
                     Step::Shell { command: "./say.sh a.txt".into(), requires: vec![], not_started_in_dry_run: false },
-                    Step::Rule { needs: vec![], order_only: vec![], input: None, side_effect_only: false, stdout_file: None },
+                    Step::Rule {
+                        needs: vec![],
+                        order_only: vec![],
+                        input: None,
+                        side_effect_only: false,
+                        stdout_file: None,
+                        gives: Default::default(),
+                        overrides: Default::default(),
+                        by_pattern: true,
+                    },
                     Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![], not_started_in_dry_run: true },
                 ],
                 ..ArtefactSpec::named("tmp/log.txt").into_plan()

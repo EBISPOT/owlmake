@@ -3150,6 +3150,8 @@ fn own_rule_of(repo: &OdkRepo, make: &super::makefile::MakeModel, target: &str) 
 /// What the plan says of the rule of its own a target has beside the pattern
 /// target that makes it ([`ArtefactPlan::own_rule`]). `None` for a target no
 /// pattern rule makes, that has no rule of its own, or that is refused.
+///
+/// Of a target with several rules, a pattern target makes it by one of them ([`Step::Rule`]).
 fn own_rule_beside(repo: &OdkRepo, make: &MakeModel, target: &ArtefactPlan) -> Option<crate::plan::OwnRule> {
     if make.joined_rules(&target.target).is_empty() {
         return target.own_rule.clone();
@@ -3418,7 +3420,7 @@ fn plan_rule_alone(
             intermediate: false,
         });
     }
-    if !rule.several.is_empty() && !rule.recipe.is_empty() {
+    if !rule.several.is_empty() && (!rule.recipe.is_empty() || make.a_pattern_gives_a_recipe(target)) {
         return plan_several(repo, make, robot_prefix, target, rule);
     }
     let _own = make.reading_for(target);
@@ -3778,55 +3780,21 @@ fn plan_several(
     target: &str,
     rule: &super::makefile::Rule,
 ) -> Option<ArtefactPlan> {
-    use crate::plan::listing::same_prerequisite;
+    use crate::plan::{listing::same_prerequisite, RecipeVariables};
     // A variable one of the recipes assigns is the next one's to read. Rules that need
-    // nothing are all run each time, and are one recipe.
-    if may_pass_variables(make, rule) && !need_anything(rule) {
+    // nothing are all run each time, and are one recipe. Of others each gives what it assigns
+    // to those after it where it is run.
+    if may_pass_variables(make, rule) && !make.is_run_rule_by_rule(target) {
         let one = super::makefile::Rule { several: Vec::new(), ..rule.clone() };
         return plan_rule_read(repo, make, robot_prefix, target, Some((&one, None)));
     }
     let mut whole: Option<ArtefactPlan> = None;
-    // Those a rule needs that are not order-only, of every rule so far.
-    let mut normal: Vec<String> = Vec::new();
     for one in &rule.several {
-        let planned = plan_rule_read(repo, make, robot_prefix, target, Some((one, None)))?;
-        let of_one = planned.needs.iter().filter(|need| !planned.order_only.contains(need));
-        normal.extend(of_one.cloned());
-        let begins = Step::Rule {
-            needs: planned.needs.clone(),
-            order_only: planned.order_only.clone(),
-            input: planned.input.clone(),
-            side_effect_only: planned.side_effect_only,
-            stdout_file: planned.stdout_file.clone(),
-        };
-        let steps = std::iter::once(begins).chain(planned.steps);
-        let Some(whole) = whole.as_mut() else {
-            let (input, stdout_file) = (None, None);
-            let steps = steps.collect();
-            whole = Some(ArtefactPlan { input, stdout_file, side_effect_only: false, always: false, steps, ..planned });
-            continue;
-        };
-        whole.steps.extend(steps);
-        whole.gaps.extend(planned.gaps);
-        for (all, own) in [(&mut whole.needs, planned.needs), (&mut whole.order_only, planned.order_only)] {
-            for need in own {
-                if !all.iter().any(|n| same_prerequisite(n, &need)) {
-                    all.push(need);
-                }
-            }
-        }
-        whole.own_variables.extend(planned.own_variables);
-        whole.recipe_variables.takes.extend(planned.recipe_variables.takes);
-        whole.recipe_variables.holds.extend(planned.recipe_variables.holds);
+        let mut planned = plan_rule_read(repo, make, robot_prefix, target, Some((one, None)))?;
+        planned.by_pattern = (one.recipe.is_empty() && make.a_pattern_gives_a_recipe(target)).then_some(true);
+        whole.get_or_insert_with(|| planned.with_no_rules()).and_by(planned);
     }
-    let mut whole = whole?;
-    whole.order_only.retain(|need| !normal.iter().any(|n| same_prerequisite(n, need)));
-    Some(whole)
-}
-
-/// Whether any of the several rules `rule` holds needs anything.
-fn need_anything(rule: &super::makefile::Rule) -> bool {
-    !rule.prereqs.is_empty() || !rule.order_only.is_empty()
+    whole
 }
 
 /// Whether a recipe of the several rules `rule` holds may assign a variable that the
@@ -3842,24 +3810,7 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
     let target = planned.target.as_str();
     let shown = crate::plan::stems::spelled(target);
     let mut why = Vec::new();
-    if let Some(rule) = make.rules.get(target).filter(|rule| !rule.several.is_empty()) {
-        let several = format!("`{shown}` has {} double-colon rules", rule.several.len());
-        if !rule.recipe.is_empty() && may_pass_variables(make, rule) && need_anything(rule) {
-            why.push(format!(
-                "{several}, and the recipe of one of them assigns a variable (`$(eval …)`): whether the next one has \
-                 it depends on whether that one was run"
-            ));
-        }
-        let recipes = make.made_by_patterns(target).into_iter().map(|(rule, ..)| rule);
-        let by_a_pattern = !make.phony.contains(target)
-            && recipes.chain(make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule)).any(|r| !r.recipe.is_empty());
-        if by_a_pattern && rule.several.iter().any(|one| one.recipe.is_empty()) {
-            why.push(format!(
-                "{several}, one of them with no recipe, which a pattern rule then gives it: a plan has a pattern \
-                 rule make a target, and not one of its several rules"
-            ));
-        }
-    }
+    why.extend(a_recipe_of_its_own(repo, make, robot_prefix, planned));
     let exported = planned.steps.iter().filter_map(|step| match step {
         Step::Export { exported } => Some(exported),
         _ => None,
@@ -3884,6 +3835,37 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
     }
     why.extend(given_to_what_it_needs(repo, make, robot_prefix, target, &planned.needs, &own).refuses);
     why
+}
+
+/// Why a rule of `planned` that a pattern rule gives a recipe ([`Step::Rule`]) has another
+/// than the plan states for every name of the pattern, if one does. The recipe may name all
+/// the rule needs, or read a variable that a line gives the target.
+fn a_recipe_of_its_own(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &ArtefactPlan) -> Option<String> {
+    let target = planned.target.as_str();
+    let rule = make.rules.get(target).filter(|rule| !rule.several.is_empty())?;
+    let shown = crate::plan::stems::spelled(target);
+    let several = format!("`{shown}` has {} double-colon rules, one of them with no recipe", rule.several.len());
+    let by_patterns = planned.rules()?.into_iter().zip(&rule.several).filter(|(one, _)| one.by_pattern == Some(true));
+    for (one, rule) in by_patterns {
+        let own = crate::plan::OwnRule { needs: one.needs, order_only: one.order_only };
+        for (pattern, stem) in make.pattern_rules_for(target).into_iter().filter(|(by, _)| !by.recipe.is_empty()) {
+            let by = |rule| plan_rule_read(repo, make, robot_prefix, target, Some((rule, Some(stem.clone()))));
+            let (alone, joined) = (by(pattern)?, by(&pattern.with_own(rule, &stem))?);
+            let pattern = pattern.targets.join(" ");
+            if !patterns::made_alike(&joined, &alone.joined_to(&own)) {
+                return Some(format!(
+                    "{several}, and the recipe the pattern rule for `{pattern}` gives it names all that rule needs"
+                ));
+            }
+            if let Some(name) = make.own_variables(target).keys().next() {
+                return Some(format!(
+                    "{several}, which the pattern rule for `{pattern}` gives one, and the line `{shown}: … {name} = …` \
+                     gives the target a variable of its own"
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// Refuse the plan where a line gives `target`, which owlmake makes with an

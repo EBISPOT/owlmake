@@ -323,6 +323,13 @@ switch and compares it with a boolean word: `ifeq ($(DEEP),true)` inside
 conditionals, in the same half of a block, and a build that no plan can state with it
 as a switch holds it to its default.
 
+A target may have several rules, each run for what it needs itself (`x:: a` and `x:: b`). The
+plan states them in order (`op: rule`), and what the recipe of one assigns (`$(eval V := 1)`)
+is there for those after it in a run that runs that one (`gives`). One with no recipe takes that
+of the pattern target that makes the name for the files there are (`by_pattern`). It is refused
+by name where that recipe names all the rule needs (`$^`), or a line gives the target a variable
+of its own.
+
 A rule for any name at all (`%: %.sh`) makes a name that is asked for, or that a rule of its own
 names, and none that a pattern rule needs, and no pattern rule is used twice on the way to a
 name. Nor does it make one whose name says what kind of file it is: one that fits another

@@ -951,6 +951,13 @@ impl OwnRule {
 }
 
 impl ArtefactPlan {
+    /// Whether a recipe of the target gives a variable a value for the recipes run after it
+    /// ([`RecipeVariables::gives`]).
+    pub fn gives_variables(&self) -> bool {
+        let of_a_rule = |step: &Step| matches!(step, Step::Rule { gives, .. } if !gives.is_empty());
+        !self.recipe_variables.gives.is_empty() || self.steps.iter().any(of_a_rule)
+    }
+
     /// Whether the target has a recipe to run, one that only gives variables a value
     /// among them.
     pub fn has_a_recipe(&self) -> bool {
@@ -999,14 +1006,23 @@ impl ArtefactPlan {
         let mut rules: Vec<ArtefactPlan> = Vec::new();
         for step in &self.steps {
             match (step, rules.last_mut()) {
-                (Step::Rule { needs, order_only, input, side_effect_only, stdout_file }, _) => {
+                (
+                    Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern },
+                    _,
+                ) => {
                     rules.push(ArtefactPlan {
+                        recipe_variables: RecipeVariables {
+                            gives: gives.clone(),
+                            overrides: overrides.clone(),
+                            ..self.recipe_variables.clone()
+                        },
                         needs: needs.clone(),
                         order_only: order_only.clone(),
                         input: input.clone(),
                         side_effect_only: *side_effect_only,
                         stdout_file: stdout_file.clone(),
                         always: needs.is_empty(),
+                        by_pattern: by_pattern.then_some(true),
                         steps: Vec::new(),
                         gaps: Vec::new(),
                         branches: Vec::new(),
@@ -1021,6 +1037,56 @@ impl ArtefactPlan {
             }
         }
         Some(rules)
+    }
+
+    /// This target with no rule yet, for [`ArtefactPlan::and_by`] to give it several.
+    pub fn with_no_rules(&self) -> ArtefactPlan {
+        let RecipeVariables { takes, holds, .. } = self.recipe_variables.clone();
+        ArtefactPlan {
+            input: None,
+            needs: Vec::new(),
+            order_only: Vec::new(),
+            steps: Vec::new(),
+            gaps: Vec::new(),
+            side_effect_only: false,
+            stdout_file: None,
+            always: false,
+            by_pattern: None,
+            recipe_variables: RecipeVariables { takes, holds, ..Default::default() },
+            ..self.clone()
+        }
+    }
+
+    /// Add `one`, this target as one more of its several rules makes it, after those there
+    /// are ([`Step::Rule`]).
+    pub fn and_by(&mut self, one: ArtefactPlan) {
+        for need in &one.needs {
+            let is_it = |name: &String| listing::same_prerequisite(name, need);
+            let dates = !one.order_only.contains(need);
+            match self.needs.iter().any(is_it) {
+                true if dates => self.order_only.retain(|name| !is_it(name)),
+                true => {}
+                false => {
+                    self.order_only.extend((!dates).then(|| need.clone()));
+                    self.needs.push(need.clone());
+                }
+            }
+        }
+        self.steps.push(Step::Rule {
+            needs: one.needs,
+            order_only: one.order_only,
+            input: one.input,
+            side_effect_only: one.side_effect_only,
+            stdout_file: one.stdout_file,
+            gives: one.recipe_variables.gives,
+            overrides: one.recipe_variables.overrides,
+            by_pattern: one.by_pattern == Some(true),
+        });
+        self.steps.extend(one.steps);
+        self.gaps.extend(one.gaps);
+        self.own_variables.extend(one.own_variables);
+        self.recipe_variables.takes.extend(one.recipe_variables.takes);
+        self.recipe_variables.holds.extend(one.recipe_variables.holds);
     }
 
     /// The name a line of the build configuration calls this by: the one name an entry
@@ -2477,13 +2543,13 @@ impl Plan {
             .iter()
             .chain(&self.prerequisites)
             .chain(&self.pattern_targets)
-            .any(|a| !a.recipe_variables.gives.is_empty());
+            .any(ArtefactPlan::gives_variables);
         let made = |target: &str| targets.get(target).map(|a| (*a).clone()).or_else(|| made_by_a_pattern(target));
         one_gives
             && reaches(
                 goals,
                 &|target| made(target).map(|a| a.needs).unwrap_or_default(),
-                &|target| made(target).is_some_and(|a| !a.recipe_variables.gives.is_empty()),
+                &|target| made(target).is_some_and(|a| a.gives_variables()),
             )
     }
 

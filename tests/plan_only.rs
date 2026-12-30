@@ -6250,6 +6250,48 @@ fn each_of_a_targets_rules_is_run_for_what_it_needs_itself() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A variable that the recipe of one of a target's rules assigns is there for the rules after
+/// it in a run that runs that one, and a rule with no recipe is run by that of the pattern rule
+/// that fits, for what it needs and what the pattern rule needs. The lines `log.txt` holds after
+/// each run are those GNU Make 4.3 leaves.
+#[test]
+fn a_rule_gives_the_next_what_it_assigns_and_takes_a_pattern_rules_recipe() {
+    let root = scratch("rules_that_pass_on");
+    let makefile = "log.txt:: a.in\n\t$(eval V := 1)echo a >> $@\n\
+                    log.txt:: b.in\n\techo V=$(V) >> $@\nlog.txt:: c.in\n\
+                    %.txt: %.src\n\techo from-$< >> $@\n";
+    let runs: [(&[&str], &str); 6] = [
+        (&[], "a V=1 from-log.src"),
+        (&[], "a V=1 from-log.src"),
+        (&["b.in"], "a V=1 from-log.src V="),
+        (&["a.in", "c.in"], "a V=1 from-log.src V= a from-log.src"),
+        (&["log.src"], "a V=1 from-log.src V= a from-log.src from-log.src"),
+        (&["a.in", "b.in"], "a V=1 from-log.src V= a from-log.src from-log.src a V=1"),
+    ];
+    let files = ["a.in", "b.in", "c.in", "log.src"];
+    write(&root.join("Makefile"), makefile);
+    files.iter().for_each(|name| write(&root.join(name), name));
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let dated = |name: &str, at: std::time::SystemTime| {
+        std::fs::File::options().append(true).open(root.join(name)).unwrap().set_modified(at).unwrap();
+    };
+    let an_hour = std::time::Duration::from_secs(3600);
+    for (at, (newer, left)) in runs.iter().enumerate() {
+        newer.iter().for_each(|name| dated(name, std::time::SystemTime::now() + an_hour));
+        let out = om(&["log.txt"]);
+        let told = format!("run {}:\n{}", at + 1, String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{told}");
+        let lines = std::fs::read_to_string(root.join("log.txt")).unwrap();
+        assert_eq!(lines.split_whitespace().collect::<Vec<_>>().join(" "), *left, "{told}");
+        // What the next run finds is older than what this one made.
+        files.iter().for_each(|name| dated(name, std::time::SystemTime::now() - an_hour));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// What make does with a rule and no plan states is refused by name, for the
 /// target it is about: nothing is made on the way to it, it is refused however new
 /// a file of its name is, and under `-k` every other target is made. With the
@@ -6264,15 +6306,15 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "x.txt: V = one\nx.txt: mid.txt Makefile\n\tcp $< $@\nmid.txt: need.txt\n\tcp $< $@\nneed.txt:\n\techo $(V) > $@\n",
             "the line `x.txt: … V = …` gives `V` to all it needs as well, and the recipe of `need.txt` reads it",
         ),
-        // Whether the second has `V` depends on whether the first was run.
+        // The first is run by the recipe of the pattern rule, which names what that rule needs.
         (
-            "x.txt:: need.txt\n\t$(eval V := 1)echo a >> $@\nx.txt:: other.txt\n\techo $(V) >> $@\nneed.txt:\n\techo need > $@\n",
-            "`x.txt` has 2 double-colon rules, and the recipe of one of them assigns a variable (`$(eval …)`)",
+            "x.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcat $^ > $@\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules, one of them with no recipe, and the recipe the pattern rule for `%.txt` \
+             gives it names all that rule needs",
         ),
-        // The first is run by the recipe of the pattern rule.
         (
-            "x.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcp $< $@\nneed.txt:\n\techo need > $@\n",
-            "`x.txt` has 2 double-colon rules, one of them with no recipe, which a pattern rule then gives it",
+            "x.txt: V = one\nx.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcp $< $@\nneed.txt:\n\techo need > $@\n",
+            "and the line `x.txt: … V = …` gives the target a variable of its own",
         ),
         (
             "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo $$V > $@\n",

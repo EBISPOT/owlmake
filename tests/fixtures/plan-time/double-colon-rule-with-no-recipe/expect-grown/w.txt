@@ -1,0 +1,2 @@
+first
+pattern w.in w
