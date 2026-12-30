@@ -1,0 +1,17 @@
+# curie_map:
+#   OBA: http://purl.obolibrary.org/obo/OBA_
+#   oio: http://www.geneontology.org/formats/oboInOwl#
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://w3id.org/sssom/license/unspecified
+# mapping_set_id: https://w3id.org/sssom/mappings/9a5df4b2-85bc-4a10-ba74-8e5d63b87e49
+# mapping_tool: oaklib
+# subject_match_field:
+# - oio:hasRelatedSynonym
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	confidence	object_match_field	match_string
+OBA:0000002	Body  Weight	skos:closeMatch	OBA:0000003	weight	semapv:LexicalMatching	0.5	oio:hasExactSynonym	weight
+OBA:0000002	Body  Weight	skos:closeMatch	OBA:0000003	weight	semapv:LexicalMatching	0.5	rdfs:label	weight

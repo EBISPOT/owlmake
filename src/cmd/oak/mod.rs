@@ -1,0 +1,86 @@
+//! The commands of `runoak` that read an ontology's SQL database.
+//!
+//! The input is a database `om semsql make` writes (`X.db`, `sqlite:X.db`), or the
+//! ontology it is written from (`sqlite:X.owl`), whose database then stands beside it and
+//! is written again where the ontology is newer.
+
+pub mod annotate;
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension};
+
+/// What a term is called: its label, then its synonyms.
+pub(super) const ALIASES: [&str; 7] = [
+    "rdfs:label",
+    "oio:hasRelatedSynonym",
+    "oio:hasNarrowSynonym",
+    "oio:hasExactSynonym",
+    "oio:hasBroadSynonym",
+    "skos:altLabel",
+    "IAO:0000118",
+];
+
+/// An ontology's SQL database, open for reading.
+pub(super) struct Ontology {
+    db: Connection,
+}
+
+impl Ontology {
+    pub(super) fn open(selector: &str) -> Result<Ontology> {
+        let db = database(selector)?;
+        if !db.is_file() {
+            bail!("no such database `{}`", db.display());
+        }
+        let connection = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .with_context(|| format!("opening {}", db.display()))?;
+        Ok(Ontology { db: connection })
+    }
+
+    /// The rows `sql` gives for `values`, each made into what `read` takes from it.
+    pub(super) fn rows<T>(
+        &self,
+        sql: &str,
+        values: &[&str],
+        read: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>> {
+        let mut statement = self.db.prepare_cached(sql)?;
+        let rows = statement.query_map(params_from_iter(values), read)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(super) fn label(&self, id: &str) -> Result<Option<String>> {
+        let mut statement = self.db.prepare_cached("SELECT value FROM rdfs_label_statement WHERE subject = ?")?;
+        Ok(statement.query_row([id], |row| row.get(0)).optional()?.flatten())
+    }
+}
+
+/// `?, ?, …`, one for each of `count` values.
+pub(super) fn holes(count: usize) -> String {
+    vec!["?"; count].join(", ")
+}
+
+/// The database `selector` names. That of an ontology is written first where there is none,
+/// or the ontology is newer.
+fn database(selector: &str) -> Result<PathBuf> {
+    let (scheme, path) = match selector.split_once(':') {
+        Some((scheme, path)) => (Some(scheme), path),
+        None => (None, selector),
+    };
+    let of = |extension: &str| path.ends_with(extension);
+    match scheme {
+        None | Some("sqlite") if of(".db") => Ok(PathBuf::from(path)),
+        Some("sqlite") if of(".owl") => {
+            let owl = Path::new(path);
+            let db = owl.with_extension("db");
+            let written = |path: &Path| std::fs::metadata(path).and_then(|file| file.modified());
+            let of_owl = written(owl).with_context(|| format!("reading {path}"))?;
+            if written(&db).map_or(true, |of_db| of_db < of_owl) {
+                crate::semsql::make(&db)?;
+            }
+            Ok(db)
+        }
+        _ => bail!("unsupported input selector `{selector}` (sqlite:<file>.owl, sqlite:<file>.db or <file>.db)"),
+    }
+}

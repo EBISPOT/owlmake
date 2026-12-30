@@ -1,0 +1,78 @@
+id: AllOntologies
+ontologies:
+- id: obo:left.owl
+  version: obo:left/releases/2026-01-01/left.owl
+was_generated_by:
+  started_at_time: '2026-12-30T19:56:29.456335'
+  was_associated_with: OAK
+  acted_on_behalf_of: root
+class_count: 6
+deprecated_class_count: 1
+non_deprecated_class_count: 5
+class_count_with_text_definitions: 2
+class_count_without_text_definitions: 4
+object_property_count: 0
+annotation_property_count: 0
+named_individual_count: 0
+subset_count: 1
+rdf_triple_count: 32
+subclass_of_axiom_count: 6
+equivalent_classes_axiom_count: 1
+edge_count_by_predicate:
+  BFO:0000050:
+    facet: BFO:0000050
+    filtered_count: 1
+  rdfs:subClassOf:
+    facet: rdfs:subClassOf
+    filtered_count: 5
+distinct_synonym_count: 3
+synonym_statement_count: 3
+synonym_statement_count_by_predicate:
+  oio:hasExactSynonym:
+    facet: oio:hasExactSynonym
+    filtered_count: 2
+  oio:hasRelatedSynonym:
+    facet: oio:hasRelatedSynonym
+    filtered_count: 1
+class_count_by_subset:
+  obo:left#slim:
+    facet: obo:left#slim
+    filtered_count: 2
+mapping_statement_count_by_predicate:
+  oio:hasDbXref:
+    facet: oio:hasDbXref
+    filtered_count: 1
+  skos:exactMatch:
+    facet: skos:exactMatch
+    filtered_count: 0
+mapping_statement_count_by_object_source:
+  VT:
+    facet: VT
+    filtered_count: 2
+mapping_statement_count_subject_by_object_source:
+  VT:
+    facet: VT
+    filtered_count: 2
+contributor_summary:
+  base64:U29tZSBPbmU=:
+    contributor_id: base64:U29tZSBPbmU=
+    contributor_name: Some One
+    role_counts:
+      dcterms:contributor:
+        facet: dcterms:contributor
+        filtered_count: 1
+  orcid:0000-0002-7356-1779:
+    contributor_id: orcid:0000-0002-7356-1779
+    role_counts:
+      dcterms:contributor:
+        facet: dcterms:contributor
+        filtered_count: 1
+  base64:Y2pt:
+    contributor_id: base64:Y2pt
+    contributor_name: cjm
+    role_counts:
+      oio:created_by:
+        facet: oio:created_by
+        filtered_count: 2
+merged_class_query: 0
+deprecated_property_count: 0

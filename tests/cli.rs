@@ -19947,6 +19947,72 @@ fn relation_graph_writes_the_links_of_a_property() {
     refused(&[], "Ontology(<http://example.org/o> Import(<file:///no/such/import.owl>))", "/no/such/import.owl");
 }
 
+/// A folder with the ontologies, the names and the mappings that `om runoak` is held to the
+/// ODK over (scripts/gen_runoak_fixture.sh).
+fn runoak_folder(name: &str) -> std::path::PathBuf {
+    let recorded = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/runoak");
+    let folder = tmp(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    for file in ["left.owl", "right.owl", "terms.txt", "left-right.sssom.tsv"] {
+        std::fs::copy(recorded.join(file), folder.join(file)).unwrap();
+    }
+    folder
+}
+
+/// What the ODK of `release` wrote to `file`.
+fn runoak_recorded(release: &str, file: &str) -> String {
+    let recorded = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/runoak");
+    std::fs::read_to_string(recorded.join(format!("odk-{release}")).join(file)).unwrap()
+}
+
+/// What `om` with `args` prints, run in `folder`.
+fn runoak(folder: &std::path::Path, args: &[&str]) -> String {
+    let ran = bin().current_dir(folder).args(args).output().unwrap();
+    assert!(ran.status.success(), "{args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+    String::from_utf8(ran.stdout).unwrap()
+}
+
+/// That `om` with `args` fails and says `says`.
+fn runoak_refuses(folder: &std::path::Path, args: &[&str], says: &str) {
+    let ran = bin().current_dir(folder).args(args).output().unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(!ran.status.success() && said.contains(says), "{args:?}: {said}");
+}
+
+/// `runoak annotate --matches-whole-text` writes what the ODK writes, but for a line with a
+/// `_` or a `%`, which names the terms that have that character in their names and no other.
+#[test]
+fn runoak_annotate_names_the_terms_a_line_is_a_name_of() {
+    let folder = runoak_folder("runoak-annotate");
+    fn of<'a>(input: &[&'a str]) -> Vec<&'a str> {
+        let line = ["annotate", "--matches-whole-text", "--text-file", "terms.txt", "-O", "csv"];
+        [&["runoak"], input, &line].concat()
+    }
+    for release in ["1.6", "1.7"] {
+        let recorded = runoak_recorded(release, "annotate.tsv");
+        let expected: String = recorded.split_inclusive('\n').filter(|row| !row.contains("\ttr_it\t")).collect();
+        assert!(expected.len() < recorded.len());
+        assert_eq!(runoak(&folder, &of(&["--stacktrace", "--input", "sqlite:left.owl"])), expected);
+        let to_a_file = [&of(&["-i", "left.db"])[..], &["-o", "out.tsv"]].concat();
+        assert_eq!(runoak(&folder, &to_a_file), "");
+        assert_eq!(std::fs::read_to_string(folder.join("out.tsv")).unwrap(), expected);
+    }
+
+    runoak_refuses(&folder, &["runoak", "annotate", "--matches-whole-text"], "no --input given ahead of `annotate`");
+    runoak_refuses(&folder, &of(&["-i", "sqlite:none.db"]), "no such database `none.db`");
+    for service in ["bioportal:", "gilda:", "sqlite:obo:oba"] {
+        runoak_refuses(&folder, &of(&["-i", service]), &format!("unsupported input selector `{service}`"));
+    }
+    runoak_refuses(
+        &folder,
+        &["runoak", "-i", "left.db", "annotate", "--text-file", "terms.txt"],
+        "`annotate` needs `--matches-whole-text`",
+    );
+    runoak_refuses(&folder, &[&of(&["-i", "left.db"])[..], &["--lexical-index-file", "x"]].concat(), "unsupported option `--lexical-index-file`");
+    runoak_refuses(&folder, &[&of(&["-i", "left.db"])[..], &["red"]].concat(), "unsupported argument `red` of `annotate`");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.

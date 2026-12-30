@@ -1,0 +1,12 @@
+#curie_map:
+#  OBA: http://purl.obolibrary.org/obo/OBA_
+#  VT: http://purl.obolibrary.org/obo/VT_
+#mapping_set_id: https://example.org/m
+#license: https://example.org/l
+subject_id	predicate_id	object_id	mapping_justification
+OBA:0000001	skos:exactMatch	VT:0000001	semapv:ManualMappingCuration
+OBA:0000002	skos:exactMatch	VT:0000002	semapv:ManualMappingCuration
+OBA:0000003	skos:exactMatch	VT:0000003	semapv:ManualMappingCuration
+OBA:0000003	skos:broadMatch	VT:0000005	semapv:ManualMappingCuration
+OBA:0000004	skos:exactMatch	VT:0000004	semapv:ManualMappingCuration
+OBA:0000006	skos:exactMatch	VT:0000006	semapv:ManualMappingCuration
