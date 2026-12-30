@@ -68,7 +68,7 @@ fn limits(program: &str) -> Option<String> {
         "runoak" => only(runoak::COMMANDS),
         "semsql" => only(&[semsql::COMMAND]),
         "sssom" => Some(format!("all but its {}", crate::sssom::cli::NOT_RUN.join(", "))),
-        "sssom-cli" | "owltools" | "relation-graph" | release_runner::NAME => Some("not every option: one it has not is refused by name".into()),
+        "sssom-cli" | "owltools" | "relation-graph" | "j2" | release_runner::NAME => Some("not every option: one it has not is refused by name".into()),
         _ => None,
     }
 }

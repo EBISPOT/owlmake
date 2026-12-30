@@ -1,0 +1,22 @@
+metrics:
+  iri: http://purl.obolibrary.org/obo/oba.owl
+  none: null
+  axioms: 175000
+  el: true
+  dl: false
+  half: 0.5
+  whole: 3.0
+  small: 0.0001
+  big: 123456789012.25
+  text: "é \"5\" <b>"
+  counts:
+    OBA: 12
+    BFO: 3
+    '007': x
+    12: y
+ontologies:
+- id: obo:oba.owl
+  version: obo:oba/2026-01-01/oba.owl
+  parts: [a, 1, two words]
+- id: obo:left.owl
+  parts: []

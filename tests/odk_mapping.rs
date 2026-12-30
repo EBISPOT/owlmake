@@ -355,7 +355,7 @@ fn what_the_mapping_says_is_not_in_om_is_refused() {
         }
     }
     let of_options: Vec<&Row> = mapping.rows.iter().filter(|row| row.note.contains("refused by name")).collect();
-    assert_eq!(of_options.len(), 4, "{of_options:?}");
+    assert_eq!(of_options.len(), 5, "{of_options:?}");
     std::fs::write(dir.join("a.ofn"), read(fixtures().join("src/ontology/a.ofn"))).unwrap();
     for row in of_options {
         let command = row.om.strip_prefix("om ").unwrap().strip_suffix(" ARGS").unwrap();

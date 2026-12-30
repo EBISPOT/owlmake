@@ -61,6 +61,7 @@ kgx	kgx transform --input-format obojson --output-format tsv -o out in.json
 dicer-cli	dicer-cli policy --assume-manchester --show-owlapi-error x-idranges.owl
 runoak	runoak -i pronto:c.obo ontology-metadata
 relation-graph	relation-graph --ontology-file a.ofn --property http://purl.obolibrary.org/obo/BFO_0000050 --output-file out.nt --mode rdf
+j2	j2 page.md.jinja2 page.yml > page.md
 odk-helper	odk-helper context2csv context.json
 babelon	babelon merge fr.babelon.tsv de.babelon.tsv -o out.tsv
 babelon_convert	babelon convert fr.babelon.tsv --output-format json -o out.json

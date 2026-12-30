@@ -20102,6 +20102,42 @@ fn runoak_statistics_counts_the_terms_of_a_prefix() {
     runoak_refuses(&folder, &[&line[..], &["--group-by-prefix"]].concat(), "unsupported option `--group-by-prefix`");
 }
 
+/// `j2 TEMPLATE DATA.yml` prints what that of the ODK does, and refuses by its name what it
+/// has not, wherever in the template it stands.
+#[test]
+fn j2_fills_a_template_with_the_values_of_a_file() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/j2");
+    let printed = runoak(&fixtures, &["j2", "metrics.md.jinja2", "metrics.yml"]);
+    for release in ["1.6", "1.7"] {
+        assert_eq!(printed, std::fs::read_to_string(fixtures.join(format!("metrics.odk-{release}.md"))).unwrap());
+    }
+
+    let folder = tmp("j2");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("d.yml"), "a: 1\nm: {k: [1]}\nempty: []\n").unwrap();
+    for (template, says) in [
+        ("x\n{{ b }}", "line 2: `b` is undefined"),
+        ("{{ m.x }}", "`m.x` is undefined"),
+        ("{{ m.x|upper }}", "`m.x` is undefined"),
+        ("{{ b.x|default('c') }}", "`b` is undefined"),
+        ("{{ a|lower }}", "the filter `lower` with 0 arguments is unsupported"),
+        ("{{ a + 1 }}", "unsupported `+ 1`"),
+        ("{{ m.k }}", "a list or a mapping is unsupported as text"),
+        ("{{ m.keys() }}", "the call of `keys` is unsupported"),
+        ("{% for x in empty %}{{ loop.index }}{% endfor %}", "`loop` is unsupported"),
+        ("{% for x in empty %}{% if a %}{% endfor %}", "`if` is unsupported"),
+        ("{% for x in empty %}", "has no `endfor`"),
+        ("{% endfor %}", "line 1: `endfor` ends nothing"),
+        ("{# a #}", "a comment is unsupported"),
+        ("{{ a", "`{{` has no `}}`"),
+    ] {
+        std::fs::write(folder.join("t"), template).unwrap();
+        runoak_refuses(&folder, &["j2", "t", "d.yml"], says);
+    }
+    runoak_refuses(&folder, &["j2", "--undefined", "t", "d.yml"], "unsupported option `--undefined`");
+    runoak_refuses(&folder, &["j2", "t", "d.json"], "unsupported format of `d.json`");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.
