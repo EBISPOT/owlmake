@@ -12,8 +12,9 @@ use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use spareval::LiteralOrder;
 use spargebra::algebra::{Expression, GraphPattern};
-use spargebra::{Query, SparqlParser};
+use spargebra::{GraphUpdateOperation, Query, SparqlParser};
 
+use crate::emulation::Behaviour;
 use crate::model::{Model, Str};
 
 mod groups;
@@ -25,7 +26,7 @@ mod sorted;
 mod tables;
 pub(crate) use groups::groups;
 pub(crate) use order::{rows as rows_in_order, solutions as solutions_in_order};
-use order::Ordered;
+use order::{by_value, Ordered};
 
 /// The Jena node hash of a literal: `label.hashCode() * 31`, where the label
 /// hashes its PARSED value, not its lexical form.
@@ -382,15 +383,38 @@ impl StatementOrder {
 /// A model's graph in a store, for updates to change, and the order its statements
 /// went in.
 pub(crate) struct Updated {
-    pub(crate) store: Store,
-    order: StatementOrder,
+    graph: Queryable,
 }
 
 impl Updated {
     pub(crate) fn of(model: &mut Model) -> Result<Updated> {
         let store = new_store()?;
         let order = load_graph(&store, model, |_| true, 0, None)?;
-        Ok(Updated { store, order })
+        Ok(Updated { graph: Queryable::of(store, order, graph_name(model, 0)) })
+    }
+
+    /// Apply the update `sparql`, parsed as [`PreparedQuery`] parses a query.
+    pub(crate) fn apply(&self, sparql: &str) -> Result<()> {
+        let store = &*self.graph.store;
+        let mut update = SparqlParser::new()
+            .parse_update(&coerce_having_aliases(sparql))
+            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+        for operation in &mut update.operations {
+            if let GraphUpdateOperation::DeleteInsert { pattern, .. } = operation {
+                **pattern = by_value::pattern(&self.graph, sparql, std::mem::take(pattern));
+            }
+        }
+        patterns::route_update(&mut update).map_err(|why| anyhow!("{why}"))?;
+        let text = update.to_string();
+        let makes_nodes = text.contains("_:") || text.to_ascii_uppercase().contains("BNODE");
+        let patterns = Arc::new(patterns::Patterns::default());
+        let applied = patterns.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
+        patterns.finish()?;
+        applied.map_err(|e| anyhow!("{e}"))?;
+        if makes_nodes {
+            number_made_nodes(store)?;
+        }
+        Ok(())
     }
 
     /// The graph as Turtle, as it is written after the updates: the statements
@@ -399,7 +423,7 @@ impl Updated {
     pub(crate) fn turtle(self) -> Result<Vec<u8>> {
         use crate::io::jena_ttl::{write_pretty, Dialect, JNode, JenaGraph};
         use oxigraph::model::{GraphNameRef, NamedOrBlankNode};
-        let Updated { store, order } = self;
+        let Queryable { store, order, .. } = self.graph;
         let mut at: rustc_hash::FxHashMap<(u32, u32, OrderObject), u32> = Default::default();
         at.reserve(order.statements.len());
         for (i, statement) in order.statements.iter().enumerate() {
@@ -463,13 +487,17 @@ pub(crate) fn jena_node(term: &Term) -> Option<crate::io::jena_ttl::JNode> {
     })
 }
 
+/// The store a graph goes into. A pattern that asks for `1` is answered with `1` alone, and
+/// one that asks for a text finds it under its language tag in any letters.
 fn new_store() -> Result<Store> {
-    Store::matching_values().map_err(|e| anyhow!("store init: {e}"))
+    let store = match Behaviour::QueriesFindNumbersByValue.is_reproduced() {
+        true => Store::matching_values(),
+        false => Store::matching_language_tags(),
+    };
+    store.map_err(|e| anyhow!("store init: {e}"))
 }
 
-/// The statements of a model's graph and their order. The store they go into finds
-/// a literal by its value: a pattern that asks for `1` is answered with `01` too.
-/// (`arq` reads its data into a graph of terms, where `1` finds `1` alone.)
+/// The statements of a model's graph and their order.
 ///
 /// A blank node is named for its number in the graph, `genid` and the number
 /// counted on from `blanks`. `ORDER BY` puts two blank nodes in the order of their
@@ -631,16 +659,20 @@ impl Queryable {
     pub fn from_lent_model(model: &mut Model) -> Result<Queryable> {
         let store = new_store()?;
         let order = Queryable::read_into(&store, model, 0, None)?;
-        let store = crate::Behind::new(store);
-        Ok(Queryable {
-            store,
+        Ok(Queryable::of(store, order, graph_name(model, 0)))
+    }
+
+    /// A graph alone, by its name.
+    fn of(store: Store, order: StatementOrder, name: String) -> Queryable {
+        Queryable {
+            store: crate::Behind::new(store),
             order,
-            name: graph_name(model, 0),
+            name,
             union_of: Vec::new(),
             by_name: Default::default(),
             prefixes: Vec::new(),
             tables: None,
-        })
+        }
     }
 
     /// A graph for each of `documents`, an ontology and what it imports. The query's
@@ -854,13 +886,14 @@ impl Queryable {
         let mut sorting = None;
         let (_, literals) = self.reading();
         let query = PreparedQuery::parse_as(self, sparql, |pattern| {
-            match sorted::Sorting::read(rewrite(pattern), sparql, literals) {
+            let pattern = match sorted::Sorting::read(rewrite(pattern), sparql, literals) {
                 Ok((read, solutions)) => {
                     sorting = Some((read, solutions.clone()));
                     solutions
                 }
                 Err(pattern) => pattern,
-            }
+            };
+            by_value::pattern(self, sparql, pattern)
         })?;
         let store = self.store_for(&query)?;
         let answer = query.evaluate(store, |results| {
@@ -1053,7 +1086,7 @@ impl Queryable {
     /// `fmt` (Turtle by default). Errors if the query is not a CONSTRUCT/DESCRIBE
     /// (i.e. does not yield a graph).
     pub fn construct(&self, sparql: &str, fmt: oxigraph::io::RdfFormat) -> Result<Vec<u8>> {
-        let query = PreparedQuery::parse(sparql)?;
+        let query = PreparedQuery::parse_as(self, sparql, |pattern| by_value::pattern(self, sparql, pattern))?;
         let store = self.store_for(&query)?;
         query.evaluate(store, |results| match results {
             QueryResults::Graph(triples) => {
@@ -1462,7 +1495,7 @@ enum Answer {
 /// A query parsed the way owlmake evaluates every query: its text through
 /// [`coerce_having_aliases`], and each `REGEX` and `REPLACE` in it evaluated by
 /// owlmake ([`patterns`]).
-/// [`update`] parses an update the same way. No other path hands a query or an
+/// [`Updated::apply`] parses an update the same way. No other path hands a query or an
 /// update to the engine (`tests/architecture.rs`), so no command reads one
 /// differently from another.
 pub(crate) struct PreparedQuery {
@@ -1541,25 +1574,6 @@ impl PreparedQuery {
         self.patterns.finish()?;
         consumed
     }
-}
-
-/// Apply the update `sparql` to `store`, parsed as [`PreparedQuery`] parses a
-/// query.
-pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
-    let mut update = SparqlParser::new()
-        .parse_update(&coerce_having_aliases(sparql))
-        .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
-    patterns::route_update(&mut update).map_err(|why| anyhow!("{why}"))?;
-    let text = update.to_string();
-    let makes_nodes = text.contains("_:") || text.to_ascii_uppercase().contains("BNODE");
-    let patterns = Arc::new(patterns::Patterns::default());
-    let applied = patterns.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
-    patterns.finish()?;
-    applied.map_err(|e| anyhow!("{e}"))?;
-    if makes_nodes {
-        number_made_nodes(store)?;
-    }
-    Ok(())
 }
 
 /// Name each blank node an update made as the graph's own are named, `genid` and

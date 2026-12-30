@@ -657,6 +657,7 @@ impl Optimizer {
                         #[cfg(feature = "sep-0006")]
                         {
                             output = if is_fit_for_for_loop_join(&next, input_types, &output_types)
+                                && !looks_up_after_binding(&as_written[next_id], &exact)
                             {
                                 // A for-loop join evaluates its right side once per
                                 // left solution WITH the left's variables bound, so
@@ -965,6 +966,30 @@ fn is_fit_for_for_loop_join(
         | GraphPattern::Slice { .. }
         | GraphPattern::Project { .. }
         | GraphPattern::Group { .. } => false,
+    }
+}
+
+/// Whether `pattern` has a [`GraphPattern::Lateral`] of the query's own that looks one of
+/// `variables` up in its second side. That side finds what the first one gives by its value.
+/// Such a pattern is answered on its own where its solutions are joined by their terms.
+#[cfg(feature = "sep-0006")]
+fn looks_up_after_binding(pattern: &GraphPattern, variables: &[Variable]) -> bool {
+    match pattern {
+        GraphPattern::Lateral { left, right, .. } => {
+            variables.iter().any(|v| right.looks_up(v))
+                || looks_up_after_binding(left, variables)
+                || looks_up_after_binding(right, variables)
+        }
+        GraphPattern::Join { left, right, .. } | GraphPattern::LeftJoin { left, right, .. } => {
+            looks_up_after_binding(left, variables) || looks_up_after_binding(right, variables)
+        }
+        GraphPattern::Union { inner } => inner.iter().any(|p| looks_up_after_binding(p, variables)),
+        GraphPattern::Filter { inner, .. }
+        | GraphPattern::Extend { inner, .. }
+        | GraphPattern::Project { inner, .. }
+        | GraphPattern::Distinct { inner }
+        | GraphPattern::Reduced { inner } => looks_up_after_binding(inner, variables),
+        _ => false,
     }
 }
 

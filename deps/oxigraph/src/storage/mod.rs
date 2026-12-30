@@ -1,5 +1,6 @@
 use crate::model::{GraphNameRef, NamedOrBlankNodeRef, QuadRef};
 pub use crate::storage::error::{CorruptionError, LoaderError, SerializerError, StorageError};
+pub use crate::storage::memory::Matching;
 use crate::storage::memory::{
     MemoryDecodingGraphIterator, MemoryStorage, MemoryStorageBulkLoader, MemoryStorageReader,
     MemoryStorageTransaction, QuadIterator,
@@ -69,9 +70,9 @@ impl Storage {
     }
 
     #[expect(clippy::unnecessary_wraps)]
-    pub fn matching_values() -> Result<Self, StorageError> {
+    pub fn matching(matching: Matching) -> Result<Self, StorageError> {
         Ok(Self {
-            kind: StorageKind::Memory(MemoryStorage::matching_values()),
+            kind: StorageKind::Memory(MemoryStorage::matching(matching)),
         })
     }
 
@@ -267,12 +268,26 @@ impl<'a> StorageReader<'a> {
         }
     }
 
-    /// Whether triple patterns match a literal by its value.
-    pub fn matches_values(&self) -> bool {
+    /// The value `term` is found by, where triple patterns find it by one.
+    pub fn value(
+        &self,
+        term: &EncodedTerm,
+        lookup: &impl StrLookup,
+    ) -> Result<Option<EncodedTerm>, StorageError> {
+        match &self.kind {
+            #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
+            StorageReaderKind::RocksDb(_) => Ok(None),
+            StorageReaderKind::Memory(reader) => reader.value(term, lookup),
+        }
+    }
+
+    /// Whether two objects of quads are two literals without a language of one value
+    /// that patterns find both by.
+    pub fn has_two_of_a_value(&self) -> bool {
         match &self.kind {
             #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
             StorageReaderKind::RocksDb(_) => false,
-            StorageReaderKind::Memory(reader) => reader.matches_values(),
+            StorageReaderKind::Memory(reader) => reader.has_two_of_a_value(),
         }
     }
 

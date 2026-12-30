@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 61 entries, 35 faults and 26 conventions.
+The list has 62 entries, 36 faults and 26 conventions.
 
 ## ROBOT
 
@@ -83,6 +83,13 @@ The list has 61 entries, 35 faults and 26 conventions.
 
 - The tool: Removes every `SubClassOf` between two named classes, except between two that nothing can be in.
 - owlmake: Removes those another way through the hierarchy says too, as it does with `hermit`.
+
+### Numbers and dates written in two ways, in a query
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Finds `2.50` and `2.500` where a pattern asks for `2.5`, and joins two patterns by them. An `OPTIONAL` or a `MINUS` that is answered on its own, and a `VALUES` after a pattern, join a number as it is written.
+- owlmake: Joins a number, a date or a boolean as it is written in every part of a query, as SPARQL does. A `FILTER` compares them by value.
 
 ### Prefixes after `query --update`
 

@@ -1,0 +1,412 @@
+==> 1 <==
+?s	?v	?t
+<http://x.org/E>	1.0	<http://x.org/E>
+<http://x.org/D>	2.5	<http://x.org/D>
+<http://x.org/D>	2.5	<http://x.org/A>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/C>	2.5	<http://x.org/D>
+<http://x.org/C>	2.5	<http://x.org/A>
+<http://x.org/C>	2.5	<http://x.org/C>
+<http://x.org/A>	2.50	<http://x.org/D>
+<http://x.org/A>	2.50	<http://x.org/A>
+<http://x.org/A>	2.50	<http://x.org/C>
+<http://x.org/F>	2.500	<http://x.org/D>
+<http://x.org/F>	2.500	<http://x.org/A>
+<http://x.org/F>	2.500	<http://x.org/C>
+<http://x.org/D>	01	<http://x.org/E>
+<http://x.org/D>	2.5	<http://x.org/D>
+<http://x.org/D>	2.5	<http://x.org/A>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/B>	01	<http://x.org/E>
+<http://x.org/A>	2.5	<http://x.org/D>
+<http://x.org/A>	2.5	<http://x.org/A>
+<http://x.org/A>	2.5	<http://x.org/C>
+<http://x.org/A>	1.0	<http://x.org/E>
+==> 2 <==
+?s	?v	?t
+<http://x.org/F>	2.500	<http://x.org/D>
+<http://x.org/F>	2.500	<http://x.org/A>
+<http://x.org/F>	2.500	<http://x.org/C>
+<http://x.org/E>	1.0	<http://x.org/E>
+<http://x.org/E>	2.5	<http://x.org/D>
+<http://x.org/E>	2.5	<http://x.org/C>
+<http://x.org/E>	2.50	<http://x.org/A>
+<http://x.org/D>	01	<http://x.org/E>
+<http://x.org/D>	2.5	<http://x.org/D>
+<http://x.org/D>	2.5	<http://x.org/A>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/C>	1.0	<http://x.org/E>
+<http://x.org/C>	2.5	<http://x.org/D>
+<http://x.org/C>	2.5	<http://x.org/C>
+<http://x.org/C>	2.50	<http://x.org/A>
+<http://x.org/B>	01	<http://x.org/E>
+<http://x.org/A>	2.5	<http://x.org/D>
+<http://x.org/A>	2.5	<http://x.org/A>
+<http://x.org/A>	2.5	<http://x.org/C>
+<http://x.org/A>	1.0	<http://x.org/E>
+==> 3 <==
+?s	?v
+<http://x.org/E>	1.0
+==> 4 <==
+?s	?u	?v
+<http://x.org/F>	<http://x.org/F>	01
+<http://x.org/F>	<http://x.org/C>	01
+<http://x.org/F>	<http://x.org/E>	2.50
+<http://x.org/F>	<http://x.org/E>	2.50
+<http://x.org/F>	<http://x.org/C>	2.50
+<http://x.org/F>	<http://x.org/F>	2.50
+<http://x.org/E>	<http://x.org/E>	2.50
+<http://x.org/E>	<http://x.org/E>	2.50
+<http://x.org/E>	<http://x.org/C>	2.50
+<http://x.org/E>	<http://x.org/F>	2.50
+<http://x.org/E>	<http://x.org/E>	2.5
+<http://x.org/E>	<http://x.org/E>	2.5
+<http://x.org/E>	<http://x.org/C>	2.5
+<http://x.org/E>	<http://x.org/F>	2.5
+<http://x.org/C>	<http://x.org/F>	1
+<http://x.org/C>	<http://x.org/C>	1
+<http://x.org/C>	<http://x.org/E>	2.5
+<http://x.org/C>	<http://x.org/E>	2.5
+<http://x.org/C>	<http://x.org/C>	2.5
+<http://x.org/C>	<http://x.org/F>	2.5
+==> 5 <==
+==> 6 <==
+?u	?v	?s	?w
+<http://x.org/E>	1.0	<http://x.org/D>	2.5
+<http://x.org/E>	1.0	<http://x.org/A>	2.50
+<http://x.org/D>	2.5	<http://x.org/D>	2.5
+<http://x.org/D>	2.5	<http://x.org/A>	2.50
+<http://x.org/C>	2.5	<http://x.org/D>	2.5
+<http://x.org/C>	2.5	<http://x.org/A>	2.50
+<http://x.org/A>	2.50	<http://x.org/D>	2.5
+<http://x.org/A>	2.50	<http://x.org/A>	2.50
+==> 7 <==
+?s	?t	?v
+<http://x.org/C>	<http://x.org/F>	2.5
+<http://x.org/C>	<http://x.org/D>	2.5
+<http://x.org/C>	<http://x.org/A>	2.5
+==> 8 <==
+?v	?s
+01	<http://x.org/F>
+2.5	<http://x.org/E>
+2.5	<http://x.org/C>
+==> 9 <==
+?v	?w
+2.50	1
+1	2.5
+2.5	2.5
+==> 10 <==
+?v
+01
+==> 11 <==
+?s	?v	?u
+<http://x.org/D>	01	<http://x.org/F>
+<http://x.org/B>	01	<http://x.org/F>
+<http://x.org/D>	2.5	<http://x.org/E>
+<http://x.org/A>	2.5	<http://x.org/E>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/A>	2.5	<http://x.org/C>
+==> 12 <==
+?t	?w	?s	?v
+<http://x.org/F>	2.500	<http://x.org/A>	2.50
+==> 13 <==
+?s	?v
+<http://x.org/C>	1
+<http://x.org/C>	1
+<http://x.org/C>	1
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/F>	01
+<http://x.org/F>	01
+<http://x.org/F>	01
+<http://x.org/F>	2.50
+<http://x.org/F>	2.50
+<http://x.org/F>	2.50
+==> 14 <==
+?t	?v	?s
+<http://x.org/E>	1.0	<http://x.org/E>
+<http://x.org/D>	2.5	<http://x.org/D>
+<http://x.org/A>	2.5	<http://x.org/D>
+<http://x.org/C>	2.5	<http://x.org/D>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/A>	2.5	<http://x.org/C>
+<http://x.org/C>	2.5	<http://x.org/C>
+<http://x.org/D>	2.50	<http://x.org/A>
+<http://x.org/A>	2.50	<http://x.org/A>
+<http://x.org/C>	2.50	<http://x.org/A>
+==> 15 <==
+?s	?v	?t
+<http://x.org/D>	2.5	<http://x.org/E>
+<http://x.org/D>	2.5	<http://x.org/E>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/D>	2.5	<http://x.org/F>
+==> 16 <==
+?t	?v	?u
+<http://x.org/F>	2.500	<http://x.org/C>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/A>	2.5	<http://x.org/C>
+==> 17 <==
+?v
+2.50
+2.500
+01
+2.5
+1.0
+==> 18 <==
+?s	?v	?t
+<http://x.org/C>	1	<http://x.org/E>
+<http://x.org/C>	2.5	<http://x.org/D>
+<http://x.org/C>	2.5	<http://x.org/A>
+<http://x.org/C>	2.5	<http://x.org/C>
+==> 19 <==
+?v	?w	?u
+2.50	1	<http://x.org/E>
+2.50	1	<http://x.org/E>
+2.50	1	<http://x.org/C>
+2.50	1	<http://x.org/F>
+2.5	2.5	<http://x.org/E>
+2.5	2.5	<http://x.org/E>
+2.5	2.5	<http://x.org/C>
+2.5	2.5	<http://x.org/F>
+==> 20 <==
+?s	?v
+<http://x.org/A>	2.5
+<http://x.org/A>	2.5
+<http://x.org/A>	2.500
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.500
+<http://x.org/D>	2.5
+<http://x.org/D>	2.5
+<http://x.org/D>	2.500
+<http://x.org/E>	01
+<http://x.org/E>	01
+<http://x.org/E>	1.0
+==> 21 <==
+?v	?w	?s
+2.50	1	<http://x.org/D>
+2.50	1	<http://x.org/A>
+2.5	2.5	<http://x.org/D>
+2.50	2.5	<http://x.org/A>
+==> 22 <==
+?u	?v	?s
+<http://x.org/F>	2.500	<http://x.org/F>
+<http://x.org/F>	2.500	<http://x.org/C>
+<http://x.org/D>	2.5	<http://x.org/F>
+<http://x.org/D>	2.5	<http://x.org/C>
+<http://x.org/A>	2.5	<http://x.org/F>
+<http://x.org/A>	2.5	<http://x.org/C>
+==> 23 <==
+?s	?v	?w
+<http://x.org/F>	2.500	2.500
+==> 24 <==
+?t	?v	?s	?u
+<http://x.org/D>	2.5	<http://x.org/D>	
+<http://x.org/C>	2.5	<http://x.org/D>	
+<http://x.org/D>	2.5	<http://x.org/A>	
+<http://x.org/C>	2.5	<http://x.org/A>	
+<http://x.org/E>	1.0	<http://x.org/A>	
+==> 25 <==
+?s	?v
+<http://x.org/A>	2.50
+<http://x.org/A>	2.50
+<http://x.org/C>	2.5
+<http://x.org/C>	2.50
+<http://x.org/D>	2.5
+<http://x.org/D>	2.50
+<http://x.org/E>	1.0
+==> 26 <==
+?v	?b4	?t
+2.5	2.5	<http://x.org/F>
+==> 27 <==
+?v	?w	?s
+2.50	1	<http://x.org/F>
+2.50	1	<http://x.org/D>
+2.50	1	<http://x.org/A>
+2.500	2.5	<http://x.org/F>
+01	2.5	<http://x.org/B>
+==> 28 <==
+?v
+2.50
+2.5
+==> 29 <==
+?s	?v
+<http://x.org/A>	
+<http://x.org/A>	
+<http://x.org/A>	
+<http://x.org/D>	
+<http://x.org/D>	
+==> 30 <==
+?v
+2.50
+2.500
+01
+2.5
+1.0
+==> 31 <==
+?t	?v	?s	?w	?b4
+<http://x.org/F>	2.50	<http://x.org/F>	01	2.5
+<http://x.org/F>	2.50	<http://x.org/F>	2.50	2.5
+<http://x.org/E>	2.50	<http://x.org/F>	01	2.5
+<http://x.org/E>	2.50	<http://x.org/F>	2.50	2.5
+<http://x.org/E>	2.5	<http://x.org/F>	01	2.5
+<http://x.org/E>	2.5	<http://x.org/F>	2.50	2.5
+<http://x.org/C>	2.5	<http://x.org/F>	01	2.5
+<http://x.org/C>	2.5	<http://x.org/F>	2.50	2.5
+==> 32 <==
+?v	?t	?w
+2.5	<http://x.org/F>	01
+2.5	<http://x.org/F>	2.50
+2.5	<http://x.org/E>	2.50
+2.5	<http://x.org/E>	2.5
+2.5	<http://x.org/C>	1
+2.5	<http://x.org/C>	2.5
+==> 33 <==
+?t	?v	?s
+<http://x.org/F>	01	
+<http://x.org/C>	1	
+	2.500	<http://x.org/F>
+	01	<http://x.org/D>
+	2.5	<http://x.org/D>
+	01	<http://x.org/B>
+	2.5	<http://x.org/A>
+	1.0	<http://x.org/A>
+==> 34 <==
+?v	?u
+01	<http://x.org/D>
+01	<http://x.org/A>
+01	<http://x.org/C>
+1	<http://x.org/D>
+1	<http://x.org/A>
+1	<http://x.org/C>
+==> 35 <==
+?s	?v
+<http://x.org/A>	01
+<http://x.org/A>	2.5
+<http://x.org/A>	2.5
+<http://x.org/A>	2.5
+<http://x.org/B>	01
+<http://x.org/D>	01
+<http://x.org/D>	2.5
+<http://x.org/D>	2.5
+<http://x.org/D>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+==> 36 <==
+?t	?w	?v
+<http://x.org/D>	1	2.50
+<http://x.org/A>	1	2.50
+<http://x.org/D>	2.5	2.5
+<http://x.org/A>	2.5	2.50
+==> 37 <==
+?s	?v
+<http://x.org/C>	1.0
+<http://x.org/C>	1.0
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.5
+<http://x.org/C>	2.50
+<http://x.org/C>	2.50
+<http://x.org/C>	2.50
+<http://x.org/C>	2.50
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.5
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/E>	2.50
+<http://x.org/F>	1.0
+<http://x.org/F>	1.0
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.5
+<http://x.org/F>	2.50
+<http://x.org/F>	2.50
+<http://x.org/F>	2.50
+<http://x.org/F>	2.50
+==> 38 <==
+?t	?v	?s	?w
+<http://x.org/D>	2.5	<http://x.org/D>	01
+<http://x.org/D>	2.5	<http://x.org/D>	2.5
+<http://x.org/C>	2.5	<http://x.org/D>	01
+<http://x.org/C>	2.5	<http://x.org/D>	2.5
+<http://x.org/A>	2.50	<http://x.org/A>	2.5
+<http://x.org/A>	2.50	<http://x.org/A>	1.0
+==> 39 <==
+?v
+2.50
+2.5
+==> 40 <==
+?v	?w	?s
+2.50	1	<http://x.org/D>
+2.50	1	<http://x.org/B>
+2.50	1	<http://x.org/A>
+1	2.5	<http://x.org/D>
+1	2.5	<http://x.org/B>
+1	2.5	<http://x.org/A>
+2.5	2.5	<http://x.org/D>
+2.5	2.5	<http://x.org/B>
+2.5	2.5	<http://x.org/A>
+==> 41 <==
+?t	?v	?u	?s
+<http://x.org/C>	2.5		<http://x.org/F>
+<http://x.org/C>	2.5		<http://x.org/D>
+<http://x.org/C>	2.5		<http://x.org/A>
+	01	<http://x.org/D>	<http://x.org/D>
+	01	<http://x.org/D>	<http://x.org/B>
+	01	<http://x.org/D>	<http://x.org/A>
+	2.5	<http://x.org/D>	<http://x.org/F>
+	2.5	<http://x.org/D>	<http://x.org/D>
+	2.5	<http://x.org/D>	<http://x.org/A>
+	01	<http://x.org/B>	<http://x.org/D>
+	01	<http://x.org/B>	<http://x.org/B>
+	01	<http://x.org/B>	<http://x.org/A>
+	2.5	<http://x.org/A>	<http://x.org/F>
+	2.5	<http://x.org/A>	<http://x.org/D>
+	2.5	<http://x.org/A>	<http://x.org/A>
+	1.0	<http://x.org/A>	<http://x.org/D>
+	1.0	<http://x.org/A>	<http://x.org/B>
+	1.0	<http://x.org/A>	<http://x.org/A>
+==> 42 <==
+?v
+1
+2.5
+2.500
+01
+1.0

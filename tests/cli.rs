@@ -15994,23 +15994,29 @@ PREFIX o: <http://other.org/>
     }
 }
 
-/// Asks `document` each query of `queries.txt` in a folder of `tests/fixtures`, after what
-/// `prefixes.sparql` declares, `on_disk` with `--tdb true`, and holds the answers to the ones `answers.out` records: the
-/// header and the rows, in their order or, where the script that records them says so
-/// (`sorted`), in the order of their text.
+/// [`assert_answers`] with the answers of `answers.out`, by default.
 fn assert_queries_answered(folder: &str, document: &str, on_disk: bool, sorted: bool) {
+    assert_answers(folder, document, "answers.out", &[], on_disk, sorted);
+}
+
+/// Asks `document` each query of `queries.txt` in a folder of `tests/fixtures`, after what
+/// `prefixes.sparql` declares, as the `release` it names, `on_disk` with `--tdb true`, and
+/// holds the answers to the ones the file `recorded` has: the header and the rows, in their
+/// order or, where the script that records them says so (`sorted`), in the order of their text.
+fn assert_answers(folder: &str, document: &str, recorded: &str, release: &[&str], on_disk: bool, sorted: bool) {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
     let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
-    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
+    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read(recorded));
     let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
     assert_eq!(answers.len(), queries.lines().count());
     let ask = |at: usize, query: &str| -> Option<String> {
-        let (asked, written) = (tmp(&format!("{folder}-{at}.rq")), tmp(&format!("{folder}-{at}.tsv")));
+        let run = format!("{folder}-{recorded}-{at}");
+        let (asked, written) = (tmp(&format!("{run}.rq")), tmp(&format!("{run}.tsv")));
         std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
         let mut om = bin();
-        om.args(["query", "-i"]).arg(fixtures.join(document)).arg("--query").args([&asked, &written]);
+        om.args(release).args(["query", "-i"]).arg(fixtures.join(document)).arg("--query").args([&asked, &written]);
         if on_disk {
-            om.args(["--tdb", "true", "--tdb-directory"]).arg(tmp(&format!("{folder}-{at}.tdb")));
+            om.args(["--tdb", "true", "--tdb-directory"]).arg(tmp(&format!("{run}.tdb")));
         }
         let out = om.output().unwrap();
         assert!(out.status.success(), "{query}\n{}", String::from_utf8_lossy(&out.stderr));
@@ -16039,9 +16045,23 @@ fn assert_queries_answered(folder: &str, document: &str, on_disk: bool, sorted: 
 /// was looked up by. Two sides that are compared, as two `VALUES` blocks, a subquery with
 /// a `LIMIT`, and what an `OPTIONAL` or an `EXISTS` holds of its own, join by the same
 /// term alone: `1` is not `01`. scripts/gen_query_joins_fixture.sh records the solutions.
+/// So it is in a build that emulates a release.
 #[test]
 fn query_joins_terms_by_value_only_where_it_looks_one_up() {
-    assert_queries_answered("query-joins", "values.ttl", false, true);
+    assert_answers("query-joins", "values.ttl", "answers.out", &ODK_1_7, false, true);
+}
+
+/// A query joins a number as it is written in every part of it: `2.5` with `2.5`, and with
+/// `2.50` nowhere. The rows are those of the document and the queries with each number as a
+/// text. In a build that emulates a release a pattern finds `2.50` for `2.5`: beside another
+/// pattern, after an `OPTIONAL`, a `UNION`, a `VALUES` or a subquery, and in an `OPTIONAL`,
+/// but not where a side with a `MINUS` or a `VALUES` is answered on its own, and the row has
+/// the number of the part that gives it first. scripts/gen_query_numbers_fixture.sh records
+/// both.
+#[test]
+fn a_query_joins_a_number_as_it_is_written_and_by_its_value_where_it_emulates_a_release() {
+    assert_answers("query-numbers", "numbers.ttl", "as-written.out", &[], false, true);
+    assert_answers("query-numbers", "numbers.ttl", "answers.out", &ODK_1_7, false, false);
 }
 
 /// A part of a query after an `OPTIONAL` is looked up by a variable of it in the rows
@@ -16049,10 +16069,11 @@ fn query_joins_terms_by_value_only_where_it_looks_one_up() {
 /// in different orders. A `REDUCED` drops a row like the one before it and no other, of a
 /// query and of a subquery. A plain subquery after a pattern is looked up as a pattern is,
 /// by a number's value, and one with a `LIMIT` is compared, by the number as it is
-/// written. Aggregates of nothing are a row. scripts/gen_query_answers_fixture.sh records the rows.
+/// written, in a build that emulates a release. Aggregates of nothing are a row.
+/// scripts/gen_query_answers_fixture.sh records the rows.
 #[test]
 fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neighbours() {
-    assert_queries_answered("query-parts", "classes.ttl", false, false);
+    assert_answers("query-parts", "classes.ttl", "answers.out", &ODK_1_7, false, false);
 }
 
 /// The first row that reaches several patterns decides the order they are asked in, by what
@@ -16383,8 +16404,10 @@ fn select_star_has_the_columns_in_the_order_the_query_names_them() {
     }
 }
 
-/// What a build that follows ODK 1.6 has ahead of each of its commands.
+/// What a build that follows an ODK release has ahead of each of its commands.
 const ODK_1_6: [&str; 2] = ["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"];
+const ODK_1_6_1: [&str; 2] = ["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"];
+const ODK_1_7: [&str; 2] = ["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
 
 /// `om arq --results tsv` writes the variables whether or not there is a row, and
 /// a number or a boolean bare where Turtle has it so. The expected tables are Jena
@@ -16574,13 +16597,22 @@ fn query_writes_every_triple_of_a_subject_that_has_many() {
 
 /// A literal keeps the spelling and the datatype it has in the document, and two
 /// spellings of one number or time are two terms: two rows, two groups, two to
-/// `DISTINCT` and to `MINUS`, and in a `VALUES` or a subquery's join. An operator
-/// compares their value, and so does a triple pattern whose object is known, be it
-/// written in the query or bound by the pattern before it. The expected files are
-/// ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+/// `DISTINCT` and to `MINUS`, and in a join. An operator compares their value. In a build
+/// that emulates a release a triple pattern whose object is known finds them by it too, be
+/// the object written in the query or bound by the pattern before it. The files are ROBOT
+/// 1.9.10's (ODK v1.6.1), the same three times over.
 #[test]
-fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
+fn query_keeps_the_spelling_of_a_number() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-spellings");
+    let ask = |name: &str, release: &[&str]| {
+        let out = tmp(&format!("spellings-{name}-{}.tsv", release.len()));
+        let mut om = bin();
+        om.args(release).args(["query", "-i"]).arg(fixtures.join("spellings.ofn")).arg("--query");
+        let run = om.arg(fixtures.join(format!("{name}.sparql"))).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let robot = |name: &str| std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap();
     for name in [
         "rows",
         "counts",
@@ -16590,31 +16622,31 @@ fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
         "handed-on",
         "aggregated",
         "compared",
-        "constant",
-        "constants",
-        "joined",
-        "joined-back",
-        "optional",
-        "not-exists",
         "minus",
-        "values",
         "subquery",
     ] {
-        let out = tmp(&format!("spellings-{name}.tsv"));
-        let run = bin()
-            .args(["query", "-i"])
-            .arg(fixtures.join("spellings.ofn"))
-            .arg("--query")
-            .arg(fixtures.join(format!("{name}.sparql")))
-            .arg(&out)
-            .output()
-            .unwrap();
-        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
-        assert_eq!(
-            std::fs::read_to_string(&out).unwrap(),
-            std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap(),
-            "{name}"
-        );
+        assert_eq!(ask(name, &[]), robot(name), "{name}");
+        assert_eq!(ask(name, &ODK_1_6_1), robot(name), "{name} as ODK 1.6.1");
+    }
+    let (t, date) = ("<http://example.org/T>", "\"2020-01-01T00:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime>");
+    let offset = "\"2020-01-01T00:00:00+00:00\"^^<http://www.w3.org/2001/XMLSchema#dateTime>";
+    let short = "\"2\"^^<http://www.w3.org/2001/XMLSchema#short>";
+    let double = "\"2.5\"^^<http://www.w3.org/2001/XMLSchema#double>";
+    let s = t.replace('T', "S");
+    for (name, as_written) in [
+        ("constant", String::new()),
+        ("constants", "?n\n0\n".to_string()),
+        ("joined", format!("?v\t?t\n1\t{t}\n{date}\t{t}\n")),
+        ("joined-back", format!("?v\t?t\n1\t{s}\n{date}\t{s}\n")),
+        (
+            "optional",
+            format!("?v\t?t\n01\t\n1\t{t}\n1.0\t\n1.50\t\n{short}\t\n{double}\t\n{offset}\t\n{date}\t{t}\n"),
+        ),
+        ("not-exists", format!("?v\n01\n1.0\n1.50\n{short}\n{double}\n{offset}\n")),
+        ("values", format!("?v\t?s\n1\t{s}\n")),
+    ] {
+        assert_eq!(ask(name, &[]), as_written, "{name}");
+        assert_eq!(ask(name, &ODK_1_6_1), robot(name), "{name} as ODK 1.6.1");
     }
 }
 

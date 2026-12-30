@@ -81,6 +81,9 @@ behaviours! {
     JfactLosesTheHierarchy("`reduce --named-classes-only true` with the `jfact` reasoner"): Fault(Loses), Robot, EVERY;
         "Removes every `SubClassOf` between two named classes, except between two that nothing can be in.";
         "Removes those another way through the hierarchy says too, as it does with `hermit`.";
+    QueriesFindNumbersByValue("Numbers and dates written in two ways, in a query"): Fault(Changes), Robot, EVERY;
+        "Finds `2.50` and `2.500` where a pattern asks for `2.5`, and joins two patterns by them. An `OPTIONAL` or a `MINUS` that is answered on its own, and a `VALUES` after a pattern, join a number as it is written.";
+        "Joins a number, a date or a boolean as it is written in every part of a query, as SPARQL does. A `FILTER` compares them by value.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";

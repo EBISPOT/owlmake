@@ -106,9 +106,9 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
 
     fn is_match(&self, a: &EncodedTerm, b: &EncodedTerm) -> Result<bool, StorageError> {
         Ok(a == b
-            || self.reader.matches_values() && {
-                let value = a.value(self)?;
-                value.is_some() && value == b.value(self)?
+            || {
+                let value = self.reader.value(a, self)?;
+                value.is_some() && value == self.reader.value(b, self)?
             })
     }
 

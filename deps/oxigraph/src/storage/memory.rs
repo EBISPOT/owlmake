@@ -40,25 +40,32 @@ struct Content {
     last_quad_by_graph_name:
         DashMap<EncodedTerm, (Weak<QuadListNode>, u64), BuildHasherDefault<FxHasher>>,
     graphs: DashMap<EncodedTerm, VersionRange>,
+    /// What a triple pattern finds beside the term it names.
+    matching: Matching,
     /// By value, the literals of that value an object of a quad has been that are
-    /// not encoded as it. A quad since removed leaves its literal here. `None` where
-    /// triple patterns match terms and not values.
-    spellings: Option<DashMap<EncodedTerm, Vec<EncodedTerm>, BuildHasherDefault<FxHasher>>>,
+    /// not encoded as it, of the ones `matching` says are found by it. A quad since
+    /// removed leaves its literal here.
+    spellings: DashMap<EncodedTerm, Vec<EncodedTerm>, BuildHasherDefault<FxHasher>>,
+}
+
+/// What a triple pattern finds beside the term it names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Matching {
+    /// Nothing.
+    Terms,
+    /// The same text with its language tag in other letters.
+    LanguageTags,
+    /// Every literal of the same value.
+    Values,
 }
 
 impl MemoryStorage {
     pub fn new() -> Self {
-        Self::with_spellings(None)
+        Self::matching(Matching::Terms)
     }
 
-    /// A storage whose triple patterns match a literal by its value.
-    pub fn matching_values() -> Self {
-        Self::with_spellings(Some(DashMap::default()))
-    }
-
-    fn with_spellings(
-        spellings: Option<DashMap<EncodedTerm, Vec<EncodedTerm>, BuildHasherDefault<FxHasher>>>,
-    ) -> Self {
+    /// A storage whose triple patterns find what `matching` says.
+    pub fn matching(matching: Matching) -> Self {
         Self {
             content: Arc::new(Content {
                 quad_set: DashSet::default(),
@@ -68,7 +75,8 @@ impl MemoryStorage {
                 last_quad_by_object: DashMap::default(),
                 last_quad_by_graph_name: DashMap::default(),
                 graphs: DashMap::default(),
-                spellings,
+                matching,
+                spellings: DashMap::default(),
             }),
             id2str: Arc::new(DashMap::default()),
             version_counter: Arc::new(AtomicUsize::new(0)),
@@ -218,9 +226,31 @@ impl<'a> MemoryStorageReader<'a> {
         }
     }
 
-    /// Whether triple patterns match a literal by its value.
-    pub fn matches_values(&self) -> bool {
-        self.storage.content.spellings.is_some()
+    /// The value `term` is found by, where triple patterns find it by one.
+    pub fn value(
+        &self,
+        term: &EncodedTerm,
+        lookup: &impl StrLookup,
+    ) -> Result<Option<EncodedTerm>, StorageError> {
+        match self.storage.content.matching {
+            Matching::Terms => Ok(None),
+            Matching::LanguageTags if !term.is_language_tagged() => Ok(None),
+            Matching::LanguageTags | Matching::Values => term.value(lookup),
+        }
+    }
+
+    /// Whether two objects of quads are two numbers, or two other literals without a
+    /// language, of one value that patterns find both by.
+    pub fn has_two_of_a_value(&self) -> bool {
+        self.storage.content.matching == Matching::Values
+            && self.storage.content.spellings.iter().any(|entry| {
+                !entry.key().is_language_tagged()
+                    && (entry.value().len() > 1
+                        || self
+                            .quads_for_pattern(None, None, Some(entry.key()), None)
+                            .next()
+                            .is_some())
+            })
     }
 
     /// The other terms a quad may have as its object that are literals of the value
@@ -231,13 +261,13 @@ impl<'a> MemoryStorageReader<'a> {
         term: &EncodedTerm,
         lookup: &impl StrLookup,
     ) -> Result<Vec<EncodedTerm>, StorageError> {
-        let Some(spellings) = &self.storage.content.spellings else {
+        let Some(value) = self.value(term, lookup)? else {
             return Ok(Vec::new());
         };
-        let Some(value) = term.value(lookup)? else {
-            return Ok(Vec::new());
-        };
-        let mut terms = spellings
+        let mut terms = self
+            .storage
+            .content
+            .spellings
             .view(&value, |_, spellings| spellings.clone())
             .unwrap_or_default();
         terms.push(value);
@@ -549,13 +579,11 @@ impl MemoryStorageTransaction<'_> {
         content.quad_set.insert(Arc::clone(&node));
 
         let quad = &node.quad;
-        if let Some(spellings) = &content.spellings {
-            if let Ok(Some(value)) = quad.object.value(storage) {
-                if value != quad.object {
-                    let mut spellings = spellings.entry(value).or_default();
-                    if !spellings.contains(&quad.object) {
-                        spellings.push(quad.object.clone());
-                    }
+        if let Ok(Some(value)) = storage.snapshot().value(&quad.object, storage) {
+            if value != quad.object {
+                let mut spellings = content.spellings.entry(value).or_default();
+                if !spellings.contains(&quad.object) {
+                    spellings.push(quad.object.clone());
                 }
             }
         }

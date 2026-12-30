@@ -26,3 +26,5 @@
 1.6 1.6.1 1.7|different.owl|owltools different.ofn -o -f owl different.owl
 1.6 1.6.1 1.7|different.ttl|owltools different.ofn -o -f ttl different.ttl
 1.6 1.6.1 1.7|jfact.ofn|robot reduce -i hierarchy.ofn --reasoner jfact --named-classes-only true -o jfact.ofn
+1.6 1.6.1 1.7|lengths.tsv|robot query -i numbers.ofn --query lengths.rq lengths.tsv
+1.6 1.6.1 1.7|lengths.ofn|robot query -i numbers.ofn --update lengths.ru -o lengths.ofn

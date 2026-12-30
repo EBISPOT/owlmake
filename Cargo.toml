@@ -342,10 +342,11 @@ spareval = { path = "deps/spareval" }
 # `"1"^^xsd:integer` are one term, `"1.50"` comes back as `1.5` and an
 # `xsd:short` as an `xsd:integer`. Here a literal is held as a value only where
 # the value is written the same way (`restores` in
-# deps/oxigraph/src/storage/numeric_encoder.rs). A store made with
-# `Store::matching_values` still finds a literal under every spelling of its
-# value when a query's pattern asks for one (`same_value` in
-# deps/oxigraph/src/storage/memory.rs). RocksDB and HTTP, which owlmake does not
+# deps/oxigraph/src/storage/numeric_encoder.rs). What a query's pattern finds
+# beside the literal it asks for is said when a store is made (`Matching` in
+# deps/oxigraph/src/storage/memory.rs): the same text with its language tag in other
+# letters (`Store::matching_language_tags`), or a literal under every spelling of
+# its value (`Store::matching_values`). RocksDB and HTTP, which owlmake does not
 # build, are kept as upstream has them.
 oxigraph = { path = "deps/oxigraph" }
 # fancy-regex (the backtracking engine under owlmake's reading of
