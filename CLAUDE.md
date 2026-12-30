@@ -528,7 +528,8 @@ plan is resolved, so a curator who adds one has it in the next build. Of a step'
 such as an option repeated for each (`--link-annotation dc:source $(url)`), the file is read as
 the recipe is about to run, since a target may need it. A name that is one word of a file is a
 reference to it (`{file:version.txt}`), and is refused by name where the file holds several.
-The words in another order (`$(sort …)`) and the folder one of them names are refused by name too.
+The words in another order (`$(sort …)`), the folder one of them names, and the files of a
+pattern that a file holds (`$(wildcard $(shell cat F))`) are refused by name too.
 `$(file <NAME)` as text of a recipe is the text of the file as the recipe starts.
 
 What a file cannot state that way refuses the plan by name (P5): a conditional
