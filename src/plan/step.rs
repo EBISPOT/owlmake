@@ -1341,6 +1341,31 @@ impl Step {
         }
     }
 
+    /// Whether `steps` say something and do nothing (`echo "Not refreshing $@"`).
+    pub(crate) fn say_alone(steps: &[Step]) -> bool {
+        use crate::build::recipe::FileOp;
+        !steps.is_empty() && steps.iter().all(|step| matches!(step, Step::File(FileOp::Print { dst: None, .. }) | Step::NextLine))
+    }
+
+    /// Whether the step runs an ontology command, by itself or in a line a shell runs, or
+    /// holds one that does.
+    pub(crate) fn runs_an_ontology_command(&self) -> bool {
+        let any = |steps: &[Step]| steps.iter().any(Step::runs_an_ontology_command);
+        let in_line = |line: &str| {
+            let words = line.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')));
+            words.into_iter().any(|word| matches!(word, "robot" | "robot.jar" | "owltools"))
+        };
+        match self {
+            Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+            Step::OwlmakeCli { name, .. } => name != "make",
+            Step::MayFail(steps) => any(steps),
+            Step::OrElse { steps, command, .. } => any(steps) || in_line(command),
+            Step::Branch { then_steps, else_steps, .. } => any(then_steps) || any(else_steps),
+            Step::Shell { command, .. } => in_line(command),
+            _ => false,
+        }
+    }
+
     /// Human-readable gaps contributed by this step (empty when fully covered).
     pub fn gaps(&self) -> Vec<String> {
         match self {

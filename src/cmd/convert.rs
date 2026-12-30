@@ -278,14 +278,17 @@ const IAO_DEFINITION: &str = "http://purl.obolibrary.org/obo/IAO_0000115";
 /// language-agnostic — a non-literal value, or a literal with no language tag —
 /// that one is kept whatever the values say, which is what makes a
 /// multi-lingual ontology keep its untagged English label. Otherwise the
-/// assertions are put in axiom order and the first is kept, so two untagged
-/// definitions resolve to the lexically smaller one.
+/// assertions are put in the natural order of axioms and the first is kept: of two
+/// untagged definitions the one whose text comes first, and of a tagged and an untagged
+/// one of a document whose untagged literals have no datatype too. A definition stated
+/// twice with other annotations resolves to the first of those annotation sets.
 ///
 /// Dropping the axiom rather than filtering at write time also fixes the `!
 /// label` comments, which must name the surviving label: `is_a: BFO:0000017 !
 /// realizable`, not `! realizable entity`.
 fn drop_single_valued_extras(model: &mut crate::model::Model, properties: &[&str]) {
     use horned_owl::model::MutableOntology;
+    let order = model.natural_order();
     let mut groups: std::collections::BTreeMap<
         String,
         Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>>,
@@ -309,9 +312,7 @@ fn drop_single_valued_extras(model: &mut crate::model::Model, properties: &[&str
         let keep = if agnostic.len() == 1 {
             agnostic[0]
         } else {
-            (0..acs.len())
-                .min_by_key(|&i| (axiom_order(value_of(&acs[i])), annotation_order(&acs[i])))
-                .unwrap_or(0)
+            (0..acs.len()).min_by(|&i, &j| order.axiom(&acs[i], &acs[j])).unwrap_or(0)
         };
         for (i, ac) in acs.iter().enumerate() {
             if i != keep {
@@ -340,47 +341,6 @@ fn is_language_tagged(v: &AnnotationValue<horned_owl::model::RcStr>) -> bool {
     )
 }
 
-/// The sort key that orders two annotation assertions sharing a subject and a
-/// property: an IRI value before a literal before an anonymous individual, and
-/// literals by (datatype, lexical form, language).
-fn axiom_order(v: &AnnotationValue<horned_owl::model::RcStr>) -> (u8, String, String, String) {
-    use horned_owl::model::Literal;
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    const PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral";
-    match v {
-        AnnotationValue::IRI(i) => (0, String::new(), i.as_ref().to_string(), String::new()),
-        AnnotationValue::Literal(l) => {
-            let (dt, lang) = match l {
-                Literal::Simple { .. } => (XSD_STRING.to_string(), String::new()),
-                Literal::Language { lang, .. } => (PLAIN_LITERAL.to_string(), lang.clone()),
-                Literal::Datatype { datatype_iri, .. } => {
-                    (datatype_iri.as_ref().to_string(), String::new())
-                }
-            };
-            (1, dt, l.literal().clone(), lang)
-        }
-        AnnotationValue::AnonymousIndividual(a) => {
-            (2, String::new(), a.0.as_ref().to_string(), String::new())
-        }
-    }
-}
-
-/// The tie-break when two assertions carry the SAME value: their own axiom
-/// annotations, in order. A definition reified twice — once `hasDbXref
-/// "GOC:curators"` and once `"GOC:go_curators"` — resolves to the first of those
-/// annotation sets, so the `def:` clause stays put across runs.
-fn annotation_order(
-    ac: &horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>,
-) -> Vec<(String, (u8, String, String, String))> {
-    let mut v: Vec<(String, (u8, String, String, String))> = ac
-        .ann
-        .iter()
-        .map(|a| (a.ap.0.as_ref().to_string(), axiom_order(&a.av)))
-        .collect();
-    v.sort();
-    v
-}
-
 /// `--clean-obo merge-comments`: every `rdfs:comment` on a subject becomes one
 /// assertion whose value is the comments joined by a single space in axiom order,
 /// unioning their axiom annotations. A subject with a non-literal comment is left
@@ -388,6 +348,7 @@ fn annotation_order(
 fn merge_comments(model: &mut crate::model::Model) {
     use horned_owl::model::{Annotation, AnnotationAssertion, Literal};
 
+    let order = model.natural_order();
     let acs: Vec<_> = model.ont.iter().cloned().collect();
     let mut by_subject: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
     for (i, ac) in acs.iter().enumerate() {
@@ -407,7 +368,7 @@ fn merge_comments(model: &mut crate::model::Model) {
             continue;
         }
         let mut parts: Vec<usize> = idxs.clone();
-        parts.sort_by_key(|&i| (axiom_order(value_of(&acs[i])), annotation_order(&acs[i])));
+        parts.sort_by(|&i, &j| order.axiom(&acs[i], &acs[j]));
         let joined = parts
             .iter()
             .map(|&i| lexical(value_of(&acs[i])))

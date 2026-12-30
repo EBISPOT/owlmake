@@ -2966,6 +2966,31 @@ fn a_mirror_made_from_files_is_a_file_like_any_other() {
     }
 }
 
+/// A mirror that is not made leaves no folder that a build of its own rules would not: where
+/// what it is made from is not there, where its recipe fails, and where a switch turned off
+/// takes its rule. A rule that makes the folder makes it. The folders are GNU Make 4.3's.
+#[test]
+fn a_mirror_that_is_not_made_leaves_no_folder() {
+    let module = "MIR = true\nIMPORTS = z\nimports/%_import.owl: mirror/%.owl\n\tcat $< > $@\n";
+    let there = [("x.txt", "x"), ("imports/z_terms.txt", "z")];
+    for (name, rules, args, is_left) in [
+        ("folder-no-input", "mirror/z.owl: gone.txt\n\tcat $< > $@\n", &["mirror/z.owl"][..], false),
+        ("folder-recipe-fails", "mirror/z.owl: x.txt\n\tfalse\n", &["imports/z_import.owl"], false),
+        ("folder-of-a-rule", "mirror/z.owl: x.txt | mirror\n\tfalse\nmirror:\n\tmkdir -p $@\n", &["mirror/z.owl"], true),
+        ("folder-no-rule", "ifeq ($(MIR),true)\nmirror/z.owl: x.txt\n\tcat $< > $@\nendif\n", &["MIR=false", "mirror/z.owl"], false),
+    ] {
+        let dir = workdir(name);
+        for (file, text) in there {
+            std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        std::fs::write(dir.join("Makefile"), format!("{module}{rules}")).unwrap();
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        assert!(!out.status.success(), "{name}: the build makes no mirror and says that it did");
+        assert_eq!(dir.join("mirror").exists(), is_left, "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
 /// The test of a recipe's `if` is its shell's to run where an ontology command follows,
 /// so a run gives its variable another value: in a rule of any name, and in the one that
 /// fetches a mirror and that another target needs.
@@ -3367,6 +3392,46 @@ fn a_target_that_needs_one_that_failed_is_not_remade() {
             assert!(err.contains(why), "{case}: the build does not say why `product.obo` is not made:\n{err}");
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+}
+
+/// A command that opens the edit file reads the modules that file imports, which no rule
+/// says. A file made by one after a module is made in the sequence of the run is made of that
+/// module, and not of the one there was, with two jobs as with one.
+#[test]
+fn a_file_made_from_the_edit_file_has_the_modules_of_the_run() {
+    let makefile = "ONT = x\nSRC = x-edit.ofn\nIMPORTS = a\nASSETS = first.owl merged.ofn\n\n\
+                    first.owl: imports/a_import.owl\n\tcp imports/a_import.owl first.owl\n\n\
+                    merged.ofn: x-edit.ofn\n\trobot merge -i x-edit.ofn -o merged.ofn\n\n\
+                    imports/a_import.owl: mirror/a.owl\n\tsleep 1\n\tcat mirror/a.owl > imports/a_import.owl\n";
+    let module = |class: &str| {
+        format!("Ontology(<http://example.org/imports/a_import.owl>\nDeclaration(Class(<http://example.org/{class}>))\n)\n")
+    };
+    for jobs in ["-j1", "-j2"] {
+        let dir = workdir(&format!("modules-of-the-run{jobs}"));
+        std::fs::create_dir(dir.join("imports")).unwrap();
+        std::fs::create_dir(dir.join("mirror")).unwrap();
+        for (file, text) in [
+            ("Makefile", makefile.to_string()),
+            ("x-edit.ofn", "Ontology(<http://example.org/x.owl>\nImport(<http://example.org/imports/a_import.owl>)\n)\n".to_string()),
+            (
+                "catalog-v001.xml",
+                "<?xml version=\"1.0\"?>\n<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+                 <uri name=\"http://example.org/imports/a_import.owl\" uri=\"imports/a_import.owl\"/>\n</catalog>\n"
+                    .to_string(),
+            ),
+            ("imports/a_import.owl", module("Old")),
+        ] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let old = std::fs::File::options().write(true).open(dir.join("imports/a_import.owl")).unwrap();
+        old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+        std::fs::write(dir.join("mirror/a.owl"), module("New")).unwrap();
+        let (ok, said) = make_within(&dir, &[jobs, "first.owl", "merged.ofn"], 60).expect("building");
+        assert!(ok, "{jobs}:\n{said}");
+        let merged = std::fs::read_to_string(dir.join("merged.ofn")).unwrap();
+        assert!(merged.contains("example.org/New") && !merged.contains("example.org/Old"), "{jobs}:\n{merged}\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

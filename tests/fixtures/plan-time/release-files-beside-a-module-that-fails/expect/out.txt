@@ -1,0 +1,17 @@
+# without -k
+beside.txt
+needs-none.owl
+out.txt
+src.txt
+
+imports:
+# under -k
+beside.txt
+needs-none.owl
+out.txt
+src.txt
+
+imports:
+source
+Ontology(<http://example.org/c>)
+Ontology(<http://example.org/b>)

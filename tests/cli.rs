@@ -6543,7 +6543,7 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(dir);
     let mut wrong = Vec::new();
     for (command, input, expected) in cases {
-        let out = tmp(&format!("{}-{expected}", dir.file_name().unwrap().to_string_lossy()));
+        let out = tmp(&format!("{}-{}", dir.file_name().unwrap().to_string_lossy(), expected.replace('/', "-")));
         let run = bin().args(command.split(' ')).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{command} {input}: {}", String::from_utf8_lossy(&run.stderr));
         let written = std::fs::read_to_string(&out).unwrap();
@@ -6554,6 +6554,136 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What `relax --include-subclass-of true` makes of a superclass holds the conjunct it was
+/// made of, or the filler of the cardinality it weakens, so the two axioms have one node for
+/// it. A superclass that is stated with an annotation is another axiom than the one made of
+/// it, and one that is a named class is left as it is. As ROBOT 1.9.11 writes both documents
+/// (`scripts/gen_relaxed_superclasses_fixture.sh`).
+#[test]
+fn a_relaxed_superclass_is_one_node_with_the_conjunct_it_is_made_of() {
+    assert_fixture_writes(
+        "relaxed-superclasses",
+        &[
+            ("relax --include-subclass-of true", "superclasses.ofn", "relaxed.robot.ofn"),
+            ("relax --include-subclass-of true", "superclasses.ofn", "relaxed.robot.owl"),
+        ],
+    );
+}
+
+/// An OBO document has an `idspace:` line for a prefix whose namespace goes on from that
+/// of OWL, RDF, RDFS, XSD or XML, and none for those five, nor for the OBO PURL space, one
+/// in it or one around it. As ROBOT 1.9.11 writes the document
+/// (`scripts/gen_obo_idspaces_fixture.sh`).
+#[test]
+fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
+    assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
+}
+
+/// Six things of an OBO frame, as ROBOT 1.9.11 writes them
+/// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
+/// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other; a
+/// shorthand is the id of a property and of nothing else; classes or properties with one id
+/// are one frame, and the first of them by IRI gives the name in a comment; an `IAO_id` with
+/// the frame's id is no clause; the clauses of an intersection that differ in their
+/// qualifiers alone come in the order of its operands; and two texts that differ only by a
+/// language or a datatype are one clause, but for a `property_value:`.
+#[test]
+fn a_frame_has_the_clauses_of_every_tag_in_order() {
+    assert_fixture_writes(
+        "obo-frame-clauses",
+        &[
+            ("convert --check false", "tags.ofn", "tags.robot.obo"),
+            ("convert --check false", "shorthands.ofn", "shorthands.robot.obo"),
+            ("convert --check false", "two-properties-of-one-id.ofn", "two-properties-of-one-id.robot.obo"),
+            ("convert --check false", "classes-of-one-id.ofn", "classes-of-one-id.robot.obo"),
+            ("convert --check false", "operands-of-one-value.ofn", "operands-of-one-value.robot.obo"),
+            ("convert --check false", "equal-clauses.ofn", "equal-clauses.robot.obo"),
+        ],
+    );
+}
+
+/// Where a class has several names, definitions or comments, a cleaned OBO document has the
+/// one without a language if there is one such, and otherwise the first in the natural
+/// order, which depends on whether the format the document was read from gives an untagged
+/// literal a datatype. Comments that are joined come in that order. As ROBOT writes both
+/// (`scripts/gen_clean_obo_fixture.sh`).
+#[test]
+fn a_cleaned_document_keeps_the_first_text_in_the_natural_order() {
+    assert_fixture_writes(
+        "clean-obo",
+        &[
+            ("convert --check false --clean-obo strict", "several-texts.ofn", "several-texts.ofn.strict.obo"),
+            ("convert --check false --clean-obo strict", "several-texts.owl", "several-texts.owl.strict.obo"),
+            ("convert --check false --clean-obo merge-comments", "several-texts.ofn", "several-texts.ofn.merge-comments.obo"),
+            ("convert --check false --clean-obo merge-comments", "several-texts.owl", "several-texts.owl.merge-comments.obo"),
+        ],
+    );
+}
+
+/// A definition that `flybase:rewrite-def` writes has the annotations of the placeholder it
+/// stands for, and one that is copied from another term those of the copied one too. Terms
+/// are looked up in the imports as well. As release 0.2.2 of the plugin writes them
+/// (`scripts/gen_rewrite_def_fixture.sh`).
+#[test]
+fn a_rewritten_definition_keeps_the_annotations_it_had() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rewrite-def");
+    let rewrite = "flybase:rewrite-def --dot-definitions --sub-definitions";
+    for (options, expected) in [
+        (vec!["--filter-prefix", "X"], "rewritten.robot.ofn"),
+        (
+            vec!["--null-definitions", "--no-ids", "--add-annotation", "oboInOwl:hasDbXref FBC:Autogenerated"],
+            "annotated.robot.ofn",
+        ),
+    ] {
+        let out = tmp(&format!("rewrite-def-{expected}"));
+        let run = bin()
+            .arg("--catalog")
+            .arg(dir.join("catalog-v001.xml"))
+            .args(rewrite.split(' '))
+            .arg("-i")
+            .arg(dir.join("edit.ofn"))
+            .args(options)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(dir.join(expected)).unwrap(),
+            "{expected}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A label that two classes have, or two properties, one of the ontology and one of its
+/// import, names the one that comes last in the order a hash set holds the entities of both.
+/// As ROBOT 1.9.10 builds `template-labels` (`scripts/gen_template_labels_fixture.sh`).
+#[test]
+fn a_label_of_two_entities_names_the_last_of_them_in_a_template() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/template-labels");
+    let out = tmp("template-labels.ofn");
+    let run = bin()
+        .arg("--catalog")
+        .arg(dir.join("catalog-v001.xml"))
+        .args(["template", "--ontology-iri", "http://purl.obolibrary.org/obo/z.owl"])
+        .arg("-i")
+        .arg(dir.join("edit.ofn"))
+        .arg("--template")
+        .arg(dir.join("rows.tsv"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(dir.join("rows.robot.ofn")).unwrap()
+    );
+    let _ = std::fs::remove_file(&out);
 }
 
 /// An id that holds a brace is written with the brace escaped in every
@@ -7360,6 +7490,16 @@ fn a_list_whose_cells_have_iris_is_read() {
 fn a_list_of_several_things_and_an_axiom_its_annotation_states_are_read() {
     assert_rdf_nodes_as_robot("shared-lists.ttl");
     assert_rdf_nodes_as_robot("equal-lists.ttl");
+}
+
+/// Two axioms that differ in their annotations alone are one statement of one node, one
+/// structure standing twice inside it or not.
+#[test]
+fn twin_axioms_with_a_repeated_structure_have_one_node() {
+    assert_fixture_writes(
+        "rdf-nodes",
+        &[("convert", "twins-with-a-repeated-structure.ofn", "robot/twins-with-a-repeated-structure.owl")],
+    );
 }
 
 /// Two uses of one list whose cells have IRIs have all of it, both of them.
@@ -17741,6 +17881,7 @@ fn owltools_merges_the_imports_closure_and_axiom_annotations() {
         .arg(fixtures.join("main.obo"))
         .args(["--merge-imports-closure", "--merge-axiom-annotations", "-o", "-f", "obo"])
         .arg(&out)
+        .current_dir(&fixtures)
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -17766,6 +17907,7 @@ fn owltools_takes_axiom_annotations_off_an_ontology_that_imports() {
             .args(["--remove-axiom-annotations", "-o"])
             .args(format)
             .arg(&out)
+            .current_dir(&fixtures)
             .output()
             .unwrap();
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -17793,6 +17935,7 @@ fn owltools_removes_the_axiom_annotations_of_an_ontology_that_imports() {
         .arg(fixtures.join("root.ofn"))
         .args(["--remove-axiom-annotations", "-o"])
         .arg(&out)
+        .current_dir(&fixtures)
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -20557,6 +20700,7 @@ fn owltools_extracts_properties() {
             .args(options)
             .arg("-o")
             .arg(out)
+            .current_dir(&fixtures)
             .output()
             .unwrap()
     };
@@ -20622,6 +20766,94 @@ fn owltools_gives_an_extracted_property_its_label_as_a_shorthand() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Run `line`, what follows `owltools` on a shell's line, in a copy of
+/// `tests/fixtures/owltools-operations`, with OUT the file `name`: what it says on
+/// standard error, and the folder.
+fn owltools_operation(name: &str, line: &str) -> (std::process::Output, std::path::PathBuf) {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-operations");
+    let dir = tmp(&format!("owltools-operation-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in std::fs::read_dir(&fixtures).unwrap().map(|file| file.unwrap()) {
+        if !file.file_name().to_string_lossy().contains(".owltools.") {
+            std::fs::copy(file.path(), dir.join(file.file_name())).unwrap();
+        }
+    }
+    let ran = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("\"$OM\" owltools {}", line.replace("OUT", name)))
+        .env("OM", env!("CARGO_BIN_EXE_om"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    (ran, dir)
+}
+
+/// Each operation of `owltools` on the command lines of
+/// `tests/fixtures/owltools-operations/commands.txt`, which are those the ontology
+/// repositories have. The files are what the real `owltools` writes
+/// (`scripts/gen_owltools_operations_fixture.sh`).
+#[test]
+fn owltools_does_what_the_repositories_ask_of_it() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-operations");
+    let commands = std::fs::read_to_string(fixtures.join("commands.txt")).unwrap();
+    let mut wrong = Vec::new();
+    for line in commands.lines() {
+        let (name, rest) = line.split_once('\t').unwrap();
+        let (stem, extension) = name.rsplit_once('.').unwrap();
+        let (ran, dir) = owltools_operation(name, rest);
+        let written = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let recorded = std::fs::read_to_string(fixtures.join(format!("{stem}.owltools.{extension}"))).unwrap();
+        if written != recorded {
+            wrong.push(format!("{name}: {}", String::from_utf8_lossy(&ran.stderr)));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `owltools` refuses what it does not do, by its name: a subset by properties that
+/// would lose an axiom it was not told to, an option or a type of axiom it has not, and
+/// a catalog that is not there.
+#[test]
+fn owltools_says_what_it_does_not_do() {
+    for (line, said) in [
+        ("--use-catalog edit.ofn --make-subset-by-properties BFO:0000050 -o OUT", "`-f` removes them, `-n` keeps them"),
+        ("--use-catalog edit.ofn --copy-axioms -l -m OUT", "`--copy-axioms` is not implemented"),
+        ("--use-catalog edit.ofn --extract-module -d X:2 // -o OUT", "--extract-module -d is not supported"),
+        ("--use-catalog edit.ofn --remove-axioms -t Nothing -o OUT", "`Nothing` is no type of axiom"),
+        ("--catalog-xml none.xml edit.ofn -o OUT", "there is no file none.xml"),
+    ] {
+        let (ran, dir) = owltools_operation("refused.owl", line);
+        let error = String::from_utf8_lossy(&ran.stderr);
+        assert!(!ran.status.success() && error.contains(said), "{line}: {error}");
+        assert!(!dir.join("refused.owl").exists(), "{line}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// `owltools --external-mappings-files` writes a file for each database, with a line
+/// for each class that is not obsolete and has a cross-reference to it, by reference
+/// and class. As the real `owltools` writes them, but for the time.
+#[test]
+fn owltools_lists_the_cross_references_to_each_database() {
+    let (ran, dir) = owltools_operation(
+        "unused",
+        "--use-catalog edit.ofn --external-mappings-files -o . --label-prefix X: --externals EC RHEA //",
+    );
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let ec = read("ec2go");
+    let (made, lines) = ec.split_once('\n').unwrap();
+    assert!(made.starts_with("! Generated on 2") && made.ends_with("Z from the ontology 'x' with data version: '2026'"), "{made}");
+    assert_eq!(
+        lines,
+        "!\nEC:1.10 > X:part of lower ; X:5\nEC:1.2.3 > X:middle ; X:3\nEC:1.2.3 > X:lower ; X:4\n"
+    );
+    assert_eq!(read("rhea2go").lines().skip(1).collect::<Vec<_>>(), ["!"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `owltools --extract-mingraph` makes a new ontology of the class graph: the
 /// subclass and equivalence axioms, the labels, and the object properties those
 /// axioms use. `--idspace` keeps the classes of one id space and those above
@@ -20637,6 +20869,7 @@ fn owltools_extracts_the_class_graph() {
             .arg(fixtures.join("root.ofn"))
             .args(options.split_whitespace())
             .arg(out)
+            .current_dir(&fixtures)
             .output()
             .unwrap()
     };
@@ -20712,14 +20945,6 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
             "{expected}"
         );
         let _ = std::fs::remove_file(&out);
-    }
-    // What it does without `-r`, and with `-p`, owlmake does not do and says so.
-    let out = tmp("tbox-refused.owl");
-    for options in [&["--remove-annotation-assertions", "-l", "-o"][..], &["--remove-annotation-assertions", "-r", "-p", "X:a", "-o"]] {
-        let ran = run("relations.ofn", options, &out);
-        assert_eq!(ran.status.code(), Some(1), "{options:?}");
-        assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
-        assert!(!out.exists(), "{options:?}");
     }
 }
 

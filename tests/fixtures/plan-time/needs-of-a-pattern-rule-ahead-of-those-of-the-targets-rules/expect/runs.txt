@@ -1,0 +1,13 @@
+b.a
+s1
+s2
+pattern b.x of b.a
+s3
+own b.x of s3
+c.a
+s4
+s5
+pattern c.x of c.a
+d.a
+pattern d.x of d.a
+pattern d.x of d.a

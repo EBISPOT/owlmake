@@ -1,0 +1,11 @@
+format-version: 1.2
+idspace: ex http://e.org/ 
+idspace: owla http://www.w3.org/2002/07/owl#versionIRI%20rdf: 
+idspace: owlc http://www.w3.org/2002/07/owl 
+idspace: rdfa http://www.w3.org/1999/02/22-rdf-syntax-ns#type 
+idspace: rdfsa http://www.w3.org/2000/01/rdf-schema#label 
+idspace: xmla http://www.w3.org/XML/1998/namespace/a 
+idspace: xmlc http://www.w3.org/XML/1998/namespace# 
+idspace: xsda http://www.w3.org/2001/XMLSchema#string 
+ontology: http://e.org/o
+

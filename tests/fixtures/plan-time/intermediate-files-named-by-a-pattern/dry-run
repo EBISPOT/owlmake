@@ -1,0 +1,8 @@
+exit 0
+cat f.x > f.y
+cat f.y > f.t
+cat h.in > h.y
+cat g.x > g.y
+cat g.y h.y > g.t
+cat f.t g.t > out.txt
+rm f.y g.y

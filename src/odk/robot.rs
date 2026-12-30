@@ -132,11 +132,14 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// `-k` goes on past one that fails, `-S` does not, and `-i` goes on past a line that
 /// does.
 ///
-/// What says how make reports and schedules is dropped, alone or among letters
-/// written together (`-sB`): silence, directory chatter, the rules make brings of its
-/// own, and the number of jobs, which is the run's to say. So is the build
-/// configuration the line names (`-f`), which is what the plan stands in for; another
-/// file is a build of its own, and stays.
+/// So does what says how make reports, which the recipes of that make find in `MAKEFLAGS`:
+/// each option of it once, ahead of the others, as [`make_options::plain`] reads them.
+///
+/// The number of jobs is dropped, alone or among letters written together (`-kj8`): it is
+/// the run's to say. So is the build configuration the line names (`-f`), which is what the
+/// plan stands in for; another file is a build of its own, and stays.
+///
+/// [`make_options::plain`]: crate::cmd::make_options::plain
 fn make_args(words: &[String]) -> Vec<String> {
     // Named beside a directory, a file is that directory's.
     let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
@@ -147,7 +150,11 @@ fn make_args(words: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut words = crate::cmd::make_options::plain(words).into_iter();
     'words: while let Some(word) = words.next() {
-        if word.starts_with(crate::cmd::make_options::REPORTING) || word.starts_with("--jobs=") {
+        if let Some(said) = word.strip_prefix(crate::cmd::make_options::REPORTING) {
+            out.push(said.trim_start_matches('=').to_string());
+            continue;
+        }
+        if word.starts_with("--jobs=") {
             continue;
         }
         if word == "--jobs" {
@@ -3612,18 +3619,18 @@ mod tests {
     use super::*;
 
     /// What a recipe gives a make it starts reaches `om make` where it says which
-    /// recipes run, wherever on the line it stands, and what says how make reports
-    /// or schedules does not.
+    /// recipes run or how to report, wherever on the line it stands, and the number of
+    /// jobs does not.
     #[test]
     fn a_recursive_make_keeps_the_options_that_say_which_recipes_run() {
         let args = |line: &str| make_args(&tokenize(line)).join(" ");
         assert_eq!(args("a.txt -B"), "a.txt -B");
         assert_eq!(args("-B IMP=false a.txt"), "-B IMP=false a.txt");
         assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
-        assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
-        assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
-        assert_eq!(args("--trace -l 4 a.txt -Oline --debug=b -d -kS"), "a.txt -k -S");
-        assert_eq!(args("-i a.txt -si --ignore-errors"), "-i a.txt -i --ignore-errors");
+        assert_eq!(args("-sB a.txt -ks"), "-s -B a.txt -k");
+        assert_eq!(args("a.txt -s -r -R -w --no-print-directory"), "-s -r -R --no-print-directory a.txt");
+        assert_eq!(args("--trace -l 4 a.txt -Oline --debug=b -kS"), "--trace -l4 -Oline --debug=b a.txt -k -S");
+        assert_eq!(args("-i a.txt -si --ignore-errors"), "-s -i a.txt -i --ignore-errors");
         assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
         assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
         // The number of `-j` is told from a target by being one.
@@ -3632,7 +3639,7 @@ mod tests {
         assert_eq!(args("-C sub -W in.txt"), "-C sub -W in.txt");
         // The configuration the plan is written from is what a make reads anyway, and
         // another file is another build, as is one of another directory.
-        for named in ["-f Makefile", "-fMakefile", "-sf ./Makefile", "--file=Makefile", "--makefile Makefile", "--file Makefile"] {
+        for named in ["-f Makefile", "-fMakefile", "-f ./Makefile", "--file=Makefile", "--makefile Makefile", "--file Makefile"] {
             assert_eq!(args(&format!("a.txt {named} b.txt")), "a.txt b.txt", "{named}");
         }
         assert_eq!(args("-Bf Makefile a.txt"), "-B a.txt");

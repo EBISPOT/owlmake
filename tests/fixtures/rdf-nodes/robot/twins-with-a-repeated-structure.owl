@@ -1,0 +1,291 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://e.org/o#"
+     xml:base="http://e.org/o"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://e.org/o"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/o#p -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/o#p"/>
+    
+
+
+    <!-- http://e.org/o#q -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/o#q"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/o#A -->
+
+    <owl:Class rdf:about="http://e.org/o#A">
+        <rdfs:subClassOf rdf:nodeID="genid1"/>
+    </owl:Class>
+    <owl:Class rdf:nodeID="genid1">
+        <owl:intersectionOf rdf:parseType="Collection">
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/o#p"/>
+                <owl:someValuesFrom>
+                    <owl:Class>
+                        <owl:intersectionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://e.org/o#C"/>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/o#q"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/o#X"/>
+                            </owl:Restriction>
+                        </owl:intersectionOf>
+                    </owl:Class>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/o#p"/>
+                <owl:someValuesFrom>
+                    <owl:Class>
+                        <owl:intersectionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://e.org/o#D"/>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/o#q"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/o#X"/>
+                            </owl:Restriction>
+                        </owl:intersectionOf>
+                    </owl:Class>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </owl:intersectionOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/o#A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid1"/>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/o#A-after -->
+
+    <owl:Class rdf:about="http://e.org/o#A-after">
+        <rdfs:subClassOf rdf:nodeID="genid15"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid15">
+        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/o#A-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/o#A-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid15"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/o#B -->
+
+    <owl:Class rdf:about="http://e.org/o#B">
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+                        <owl:someValuesFrom>
+                            <owl:Class>
+                                <owl:intersectionOf rdf:parseType="Collection">
+                                    <rdf:Description rdf:about="http://e.org/o#C"/>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://e.org/o#q"/>
+                                        <owl:someValuesFrom rdf:resource="http://e.org/o#X"/>
+                                    </owl:Restriction>
+                                </owl:intersectionOf>
+                            </owl:Class>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+                        <owl:someValuesFrom>
+                            <owl:Class>
+                                <owl:intersectionOf rdf:parseType="Collection">
+                                    <rdf:Description rdf:about="http://e.org/o#D"/>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://e.org/o#q"/>
+                                        <owl:someValuesFrom rdf:resource="http://e.org/o#X"/>
+                                    </owl:Restriction>
+                                </owl:intersectionOf>
+                            </owl:Class>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://e.org/o#B-after -->
+
+    <owl:Class rdf:about="http://e.org/o#B-after">
+        <rdfs:subClassOf rdf:nodeID="genid30"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid30">
+        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/o#B-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/o#B-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid30"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/o#C -->
+
+    <owl:Class rdf:about="http://e.org/o#C"/>
+    
+
+
+    <!-- http://e.org/o#C-after -->
+
+    <owl:Class rdf:about="http://e.org/o#C-after">
+        <rdfs:subClassOf rdf:nodeID="genid32"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid32">
+        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/o#C-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/o#C-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid32"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/o#D -->
+
+    <owl:Class rdf:about="http://e.org/o#D">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+                        <owl:someValuesFrom>
+                            <owl:Class>
+                                <owl:intersectionOf rdf:parseType="Collection">
+                                    <rdf:Description rdf:about="http://e.org/o#B"/>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://e.org/o#q"/>
+                                        <owl:someValuesFrom rdf:resource="http://e.org/o#X"/>
+                                    </owl:Restriction>
+                                </owl:intersectionOf>
+                            </owl:Class>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+                        <owl:someValuesFrom>
+                            <owl:Class>
+                                <owl:intersectionOf rdf:parseType="Collection">
+                                    <rdf:Description rdf:about="http://e.org/o#C"/>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://e.org/o#q"/>
+                                        <owl:someValuesFrom rdf:resource="http://e.org/o#X"/>
+                                    </owl:Restriction>
+                                </owl:intersectionOf>
+                            </owl:Class>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://e.org/o#D-after -->
+
+    <owl:Class rdf:about="http://e.org/o#D-after">
+        <rdfs:subClassOf rdf:nodeID="genid47"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid47">
+        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/o#D-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/o#D-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid47"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/o#X -->
+
+    <owl:Class rdf:about="http://e.org/o#X">
+        <rdfs:subClassOf rdf:nodeID="genid49"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid49">
+        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/o#X"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/o#X"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid49"/>
+        <rdfs:comment>z</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/o#X-after -->
+
+    <owl:Class rdf:about="http://e.org/o#X-after">
+        <rdfs:subClassOf rdf:nodeID="genid51"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid51">
+        <owl:onProperty rdf:resource="http://e.org/o#p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/o#X-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/o#X-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid51"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

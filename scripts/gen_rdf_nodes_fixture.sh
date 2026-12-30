@@ -25,7 +25,7 @@ set -euo pipefail
 export ROBOT_JAVA_ARGS=-Xmx1G
 mkdir -p robot
 for input in named-blocks.ttl named-blocks-xml.owl named-lists.ttl shared-lists.ttl equal-lists.ttl \
-             named-definitions.ttl equivalent-kinds.ttl lists-with-an-inverse.ttl copied-inverses.ttl \
+             named-definitions.ttl equivalent-kinds.ttl lists-with-an-inverse.ttl copied-inverses.ttl twins-with-a-repeated-structure.ofn \
              blocks-without-parts.ttl shared-annotation-nodes.owl written-alike.ofn; do
   for format in ofn owl ttl; do
     out="robot/${input%.*}.$format"

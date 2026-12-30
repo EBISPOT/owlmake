@@ -1,0 +1,14 @@
+exit 0
+make MIR=true imports/a_import.owl imports/b_import.owl imports/c_import.owl
+echo fetched >> runs.txt
+cat upstream.ofn > mirror/a.owl
+echo upstream to mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat upstream.ofn > mirror/b.owl
+echo upstream to mirror/b.owl >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+cat imports/*_import.owl runs.txt > out.txt

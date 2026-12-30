@@ -1,0 +1,2 @@
+e.txt [Bw][-Bw]
+e.next [Bw][-Bw]

@@ -1,0 +1,36 @@
+Prefix(:=<http://purl.obolibrary.org/obo/other.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/other.owl>
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:Z_1))
+Declaration(Class(obo:Z_2))
+Declaration(ObjectProperty(obo:BFO_0000050))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (obo:X_1)
+
+SubClassOf(obo:X_1 obo:Z_1)
+
+# Class: obo:Z_1 (above the whole)
+
+AnnotationAssertion(rdfs:label obo:Z_1 "above the whole")
+
+# Class: obo:Z_2 (obo:Z_2)
+
+SubClassOf(obo:Z_2 ObjectSomeValuesFrom(obo:BFO_0000050 obo:Z_1))
+
+
+)
