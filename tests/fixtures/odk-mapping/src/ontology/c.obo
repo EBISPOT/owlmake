@@ -1,0 +1,12 @@
+format-version: 1.2
+data-version: 2026-01-01
+ontology: x
+
+[Term]
+id: X:0000002
+name: leg
+
+[Term]
+id: X:0000003
+name: hind leg
+is_a: X:0000002 ! leg

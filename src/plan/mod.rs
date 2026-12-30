@@ -3270,6 +3270,78 @@ fn op_label(s: &Step) -> Option<&'static str> {
     }
 }
 
+/// A target as the plan is printed: its name, what it is made from, and its steps.
+fn write_target(f: &mut fmt::Formatter<'_>, a: &ArtefactPlan) -> fmt::Result {
+    let mark = if a.missing_rule {
+        "?"
+    } else if a.gaps.is_empty() && a.absent.is_empty() {
+        "✓"
+    } else {
+        "✗"
+    };
+    let from = a.input.as_ref().map(|i| format!("   ⟵ {i}")).unwrap_or_default();
+    writeln!(f, "║ [{mark}] {}{from}", a.target)?;
+    match a.missing_rule {
+        true => writeln!(f, "║       ({})", no_rule_gap()),
+        false => write_steps(f, &a.steps, 1),
+    }
+}
+
+/// Steps as the plan is printed, one on a line, each by the name of what it does, and a line
+/// a shell runs in full. Those a step holds are under it.
+fn write_steps(f: &mut fmt::Formatter<'_>, steps: &[Step], depth: usize) -> fmt::Result {
+    let indent = " ".repeat(3 + 4 * depth);
+    for s in steps {
+        let bullet = match s {
+            Step::Op(_) => "•",
+            Step::File(_) | Step::Jq(_) | Step::Sssom(_) => "◦",
+            Step::Shell { .. } => "›",
+            // Covered, but run by invoking owlmake's own subcommand rather
+            // than threaded through the pipeline — not a gap, so not `✗`.
+            Step::OwlmakeCli { .. } => "▪",
+            Step::Partial { .. }
+            | Step::UnsupportedSubcommand(_)
+            | Step::UnsupportedOptions { .. }
+            | Step::Refused { .. } => "✗",
+            Step::Inert(_)
+            | Step::Boundary { .. }
+            | Step::NextLine
+            | Step::Capture { .. }
+            | Step::Export { .. }
+            | Step::Rule { .. }
+            | Step::Branch { .. }
+            | Step::MayFail(_)
+            | Step::OrElse { .. } => "·",
+        };
+        match s {
+            Step::Branch { condition, then_steps, else_steps } => {
+                writeln!(f, "║{indent}{bullet} if {}", on_one_line(&condition.describe()))?;
+                write_steps(f, then_steps, depth + 1)?;
+                if !else_steps.is_empty() {
+                    writeln!(f, "║{indent}{bullet} else")?;
+                    write_steps(f, else_steps, depth + 1)?;
+                }
+            }
+            Step::MayFail(command) => {
+                writeln!(f, "║{indent}{bullet} may fail")?;
+                write_steps(f, command, depth + 1)?;
+            }
+            Step::OrElse { steps, command, .. } => {
+                writeln!(f, "║{indent}{bullet} or else {}", on_one_line(command))?;
+                write_steps(f, steps, depth + 1)?;
+            }
+            Step::Shell { command, .. } => writeln!(f, "║{indent}{bullet} sh: {}", on_one_line(command))?,
+            _ => writeln!(f, "║{indent}{bullet} {}", on_one_line(&s.label()))?,
+        }
+    }
+    Ok(())
+}
+
+/// `text` with its lines on one.
+fn on_one_line(text: &str) -> String {
+    text.lines().map(str::trim).collect::<Vec<_>>().join(" ")
+}
+
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "╔═ owlmake ODK release plan ═══════════════════════════════════════")?;
@@ -3288,6 +3360,7 @@ impl fmt::Display for Plan {
             let status = if imp.cached { "cached" } else { "DOWNLOAD" };
             if imp.is_mirror_only() {
                 writeln!(f, "║   {:<12} mirror   [{}] {}", imp.id, status, imp.source)?;
+                write_steps(f, &imp.mirror_steps, 1)?;
                 continue;
             }
             writeln!(f, "║   {:<12} {:<8} [{}] {}", imp.id, imp.method(), status, imp.source)?;
@@ -3295,19 +3368,8 @@ impl fmt::Display for Plan {
             if !seeds.is_empty() {
                 writeln!(f, "║       seed: {}", seeds.join(", "))?;
             }
-            let extra: Vec<&str> = imp
-                .steps
-                .iter()
-                .filter_map(|s| match s {
-                    Step::Op(robot::Op::Remove(_)) => Some("remove"),
-                    Step::Op(robot::Op::Rename { .. }) => Some("rename"),
-                    Step::Shell { .. } | Step::Jq(_) | Step::Sssom(_) => Some("shell"),
-                    _ => None,
-                })
-                .collect();
-            if !extra.is_empty() {
-                writeln!(f, "║       steps: {}", extra.join(" → "))?;
-            }
+            write_steps(f, &imp.mirror_steps, 1)?;
+            write_steps(f, &imp.steps, 1)?;
             for g in &imp.absent {
                 writeln!(f, "║       ⚠ {g}")?;
             }
@@ -3337,34 +3399,11 @@ impl fmt::Display for Plan {
             }
         }
         writeln!(f, "╠─ artefacts")?;
-        for a in &self.artefacts {
-            let mark = if a.missing_rule {
-                "?"
-            } else if a.gaps.is_empty() && a.absent.is_empty() {
-                "✓"
-            } else {
-                "✗"
-            };
-            writeln!(f, "║ [{mark}] {}{}", a.target,
-                a.input.as_ref().map(|i| format!("   ⟵ {i}")).unwrap_or_default())?;
-            if a.missing_rule {
-                writeln!(f, "║       ({})", no_rule_gap())?;
-                continue;
-            }
-            for s in &a.steps {
-                let bullet = match s {
-                    Step::Op(_) => "•",
-                    Step::File(_) | Step::Jq(_) | Step::Sssom(_) => "◦",
-                    Step::Inert(_) => "·",
-                    Step::Shell { .. } => "›",
-                    // Covered, but run by invoking owlmake's own subcommand rather
-                    // than threaded through the pipeline — not a gap, so not `✗`.
-                    Step::OwlmakeCli { .. } => "▪",
-                    _ => "✗",
-                };
-                writeln!(f, "║       {bullet} {}", s.label())?;
-            }
-        }
+        self.artefacts.iter().try_for_each(|a| write_target(f, a))?;
+        writeln!(f, "╠─ other targets ({})", self.prerequisites.len())?;
+        self.prerequisites.iter().try_for_each(|a| write_target(f, a))?;
+        writeln!(f, "╠─ pattern targets ({}), each for any name of its form", self.pattern_targets.len())?;
+        self.pattern_targets.iter().try_for_each(|a| write_target(f, a))?;
         let gaps = self.blocking_gaps();
         writeln!(f, "╠─ coverage")?;
         // Tools the build shells out to that owlmake neither bundles nor knows.
