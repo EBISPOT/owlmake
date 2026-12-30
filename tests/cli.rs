@@ -6581,14 +6581,20 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
     assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
 }
 
-/// Six things of an OBO frame, as ROBOT 1.9.11 writes them
+/// Ten things of an OBO frame, as ROBOT 1.9.11 writes them
 /// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
-/// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other; a
-/// shorthand is the id of a property and of nothing else; classes or properties with one id
-/// are one frame, and the first of them by IRI gives the name in a comment; an `IAO_id` with
-/// the frame's id is no clause; the clauses of an intersection that differ in their
-/// qualifiers alone come in the order of its operands; and two texts that differ only by a
-/// language or a datatype are one clause, but for a `property_value:`.
+/// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other,
+/// and so is a tag of a property that a class has (`is_transitive`); of two such tags in
+/// one slot of the set the frame's tags are in, the one the annotations have first is ahead;
+/// a shorthand is the id of a property and of nothing else, not of a class with the
+/// property's IRI, nor in an annotation whose value is the IRI (`replaced_by:`); classes or
+/// properties with one id are one frame, and the first of them by IRI gives the name in a
+/// comment; an `IAO_id` with the frame's id is no clause; the clauses of an intersection
+/// that differ in their qualifiers alone come in the order of its operands; two texts that
+/// differ only by a language or a datatype are one clause, but for a `property_value:`, and
+/// those that differ in their qualifiers as well come in the order of their axioms' set; and
+/// a merged class or property is an `alt_id:` in the frame of the id its replacement is
+/// stated by, with a frame of its own for the axioms about it alone.
 #[test]
 fn a_frame_has_the_clauses_of_every_tag_in_order() {
     assert_fixture_writes(
@@ -6600,8 +6606,37 @@ fn a_frame_has_the_clauses_of_every_tag_in_order() {
             ("convert --check false", "classes-of-one-id.ofn", "classes-of-one-id.robot.obo"),
             ("convert --check false", "operands-of-one-value.ofn", "operands-of-one-value.robot.obo"),
             ("convert --check false", "equal-clauses.ofn", "equal-clauses.robot.obo"),
+            ("convert --check false", "every-last-tag.ofn", "every-last-tag.robot.obo"),
+            ("convert --check false", "property-tags-of-a-class.ofn", "property-tags-of-a-class.robot.obo"),
+            ("convert --check false", "class-and-property.ofn", "class-and-property.robot.obo"),
+            ("convert --check false", "pointers-to-properties.ofn", "pointers-to-properties.robot.obo"),
+            ("convert --check false", "definitions-by-language.ofn", "definitions-by-language.robot.obo"),
+            ("convert --check false", "merged-terms.ofn", "merged-terms.robot.obo"),
         ],
     );
+}
+
+/// A merged term with two replacements is an `alt_id:` of the one its annotations hold last,
+/// as ROBOT 1.9.11 writes it. ROBOT leaves the other out of the document; here it is in
+/// `owl-axioms:`, with whatever else is said of the term, so reading the document gives both
+/// back.
+#[test]
+fn a_merged_term_keeps_every_replacement() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-frame-clauses");
+    let (obo, back) = (tmp("two-replacements.obo"), tmp("two-replacements.back.ofn"));
+    for (input, output) in [(&dir.join("two-replacements.ofn"), &obo), (&obo, &back)] {
+        let run = bin().arg("convert").arg("-i").arg(input).arg("-o").arg(output).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    }
+    let written = std::fs::read_to_string(&obo).unwrap();
+    let robot = std::fs::read_to_string(dir.join("two-replacements.robot.obo")).unwrap();
+    let frames: Vec<&str> = written.lines().filter(|line| !line.starts_with("owl-axioms: ")).collect();
+    assert_eq!(frames, robot.lines().collect::<Vec<_>>());
+    let read = std::fs::read_to_string(&back).unwrap();
+    for replacement in ["X_1", "X_2"] {
+        let stated = ["IAO_0100001", "X_3", replacement].map(|id| format!("<http://purl.obolibrary.org/obo/{id}>")).join(" ");
+        assert_eq!(read.matches(&stated).count(), 1, "{stated} is not in\n{read}");
+    }
 }
 
 /// Where a class has several names, definitions or comments, a cleaned OBO document has the
