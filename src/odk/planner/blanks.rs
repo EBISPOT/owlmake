@@ -161,7 +161,7 @@ fn describe(repo: &OdkRepo, only: &[String], plan: &mut Plan, names: &[String]) 
         for (name, default) in of_the_set.defaults {
             plan.parameters.entry(name).or_default().defaults_given.push(default);
         }
-        super::add_branches(plan, branches);
+        super::add_branches(plan, branches, &of_the_set.covered);
         plan.default_target_cases.extend(goal);
         plan.exported_cases.extend(exported);
         plan.recipe_assignments.push(values);

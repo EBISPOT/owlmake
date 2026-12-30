@@ -1,0 +1,8 @@
+table c
+table d
+table a
+more c.more
+more d.more
+more a.more
+tables/c.tsv first
+--name c --name d --name a
