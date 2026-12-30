@@ -26,6 +26,7 @@ use horned_owl::model::{
     SubObjectPropertyExpression as SOPE,
 };
 
+use crate::emulation::Behaviour;
 use crate::io::owlfunc::{cmp_ce, cmp_component, cmp_individual};
 use crate::io::rdf_graph::{Graph, Kind, Node, Reader, Recording, Statement};
 use crate::io::shared_key;
@@ -3129,6 +3130,10 @@ impl Genids {
                     }
                 }
             }
+            // A property equivalent to itself alone is no statement, and what annotates
+            // the axiom has none to be about.
+            Component::EquivalentObjectProperties(ax) if ordered_opes(&ax.0).len() < 2 => {}
+            Component::EquivalentDataProperties(ax) if ax.0.iter().all(|d| *d == ax.0[0]) => {}
             // Three or more equivalent data properties are their consecutive
             // pairs, taken in the order of a hash set of those pairs.
             Component::EquivalentDataProperties(ax)
@@ -3571,12 +3576,11 @@ impl Genids {
                     for m in &ax.0 {
                         self.object(m);
                     }
-                    // Where each graph numbers its own nodes, a difference of named
-                    // individuals has its annotations only where one of them is
-                    // annotated.
-                    let left_out = all_named(&ax.0) && ac.ann.iter().all(|a| a.ann.is_empty());
-                    if !(self.nodes_of_one_graph && left_out) {
+                    let lost = self.nodes_of_one_graph && Behaviour::DifferencesLoseTheirAnnotations.is_reproduced();
+                    if !lost {
                         self.translate_node_annotations(node, &ac.ann);
+                    } else if ac.ann.iter().any(|a| !a.ann.is_empty()) {
+                        self.called_nodes.insert(node);
                     }
                     self.also_from_individuals(&ax.0);
                 } else {

@@ -16,7 +16,10 @@ use horned_owl::model::{
     Literal, ObjectPropertyExpression as OPE, PropertyExpression, RcStr, SubObjectPropertyExpression as SOPE,
 };
 
+use crate::emulation::Behaviour;
 use crate::owlapi_hash::iri_cmp;
+
+const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 
 // ---------------------------------------------------------------------------
 // Ordering: type indexes and total comparisons
@@ -623,6 +626,33 @@ fn render_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::wri
     ac.as_functional_styled(&crate::io::ofn_prefix_block(&Default::default(), None), style).to_string()
 }
 
+/// Functional syntax has a disjoint union of two classes and more. State each union in `ont`
+/// of one class, or of none, as the equivalence it is, to that class or to `owl:Nothing`.
+fn state_small_unions(ont: &mut crate::model::Onto) {
+    use horned_owl::model::{EquivalentClasses, MutableOntology};
+    if Behaviour::SmallUnionsAreNotReadable.is_reproduced() {
+        return;
+    }
+    let small = |ac: &&AnnotatedComponent<RcStr>| {
+        matches!(&ac.component, Component::DisjointUnion(union) if union.1.iter().all(|member| *member == union.1[0]))
+    };
+    let small: Vec<AnnotatedComponent<RcStr>> = ont.iter().filter(small).cloned().collect();
+    for ac in small {
+        let Component::DisjointUnion(union) = &ac.component else { continue };
+        let nothing = || CE::Class(horned_owl::model::Build::new().class(OWL_NOTHING));
+        let member = union.1.first().cloned().unwrap_or_else(nothing);
+        let equivalence = EquivalentClasses(vec![CE::Class(union.0.clone()), member]);
+        let stated = AnnotatedComponent { component: equivalence.into(), ann: ac.ann.clone() };
+        status!(
+            "WARN: functional syntax has no disjoint union of fewer than two classes; {} is written as {}",
+            render_component_line(&ac),
+            render_component_line(&stated)
+        );
+        ont.take(&ac);
+        ont.insert(stated);
+    }
+}
+
 /// Write `ont` as a functional document. `declare` holds the entities the document
 /// declares although the ontology does not, or `None` where it declares every one of
 /// its signature, and `leading` the entities whose section the assertions about their
@@ -641,6 +671,7 @@ pub(crate) fn write_document(
 ) -> anyhow::Result<()> {
     use horned_owl::io::ofn::writer::{write_full, AsFunctional};
     use horned_owl::model::MutableOntology;
+    state_small_unions(&mut ont);
     let twins = crate::io::stated_order::Lines::of(order, &ont, prefixes);
     if !twins.is_empty() {
         let mut document: Vec<u8> = Vec::new();

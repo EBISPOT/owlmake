@@ -8713,19 +8713,79 @@ fn a_difference_of_one_individual_is_an_all_different_node() {
 /// `owl:AllDisjointProperties` node in that property's frame, numbered among
 /// the frame's other nodes; an equivalence of one property not at all. As
 /// ROBOT 1.9.11 converts `set-axioms-of-one` and `disjoint-union-of-none`, in
-/// functional syntax, RDF/XML, Turtle and OBO.
+/// functional syntax, RDF/XML, Turtle and OBO, where its release is emulated:
+/// functional syntax has no such disjoint union.
 #[test]
 fn set_axioms_of_one_member_are_written_as_robot_writes_them() {
     for source in ["set-axioms-of-one.ofn", "disjoint-union-of-none.owl"] {
         let name = source.rsplit_once('.').unwrap().0;
         for ext in ["ofn", "owl", "ttl", "obo"] {
+            let out = tmp(&format!("{name}.{ext}"));
+            let run = bin()
+                .args(["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0", "convert", "-i"])
+                .arg(robot_fixture(source))
+                .arg("-o")
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
             assert_eq!(
-                convert_fixture(source, &format!("{name}.{ext}"), &[]),
+                std::fs::read_to_string(&out).unwrap(),
                 fixture_text(&format!("{name}.robot.{ext}")),
                 "{name}.{ext}"
             );
+            let _ = std::fs::remove_file(&out);
         }
     }
+}
+
+/// A class that is the disjoint union of no classes, or of one, is written in
+/// functional syntax, and in the `owl-axioms:` of an OBO file, as what it is
+/// equivalent to, so the file is read again. The command says which axiom it
+/// wrote so.
+#[test]
+fn a_disjoint_union_of_none_is_read_back() {
+    for ext in ["ofn", "obo"] {
+        let written = tmp(&format!("small-unions-written.{ext}"));
+        let source = robot_fixture("disjoint-union-of-none.owl");
+        let run = bin().args(["convert", "-i"]).arg(source).arg("-o").arg(&written).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{said}");
+        assert!(said.contains("DisjointUnion(<http://example.org/disjoint-union-of-none#U> ) is written as"), "{said}");
+        let read = tmp(&format!("small-unions-read-from-{ext}.ofn"));
+        let run = bin().args(["convert", "-i"]).arg(&written).arg("-o").arg(&read).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(&read).unwrap();
+        for equivalence in ["EquivalentClasses(:U owl:Nothing)", "EquivalentClasses(:B :V)"] {
+            assert!(text.lines().any(|line| line == equivalence), "{equivalence} from {ext}:\n{text}");
+        }
+        let _ = (std::fs::remove_file(&written), std::fs::remove_file(&read));
+    }
+}
+
+/// An equivalence of properties that a rename makes one is gone with what
+/// annotates it: no query after the rename finds the annotation, and no file
+/// has it. As ROBOT 1.9.11 answers `one-property.rq` over `one-property.ofn`
+/// after `rename --mappings one-property.tsv`, and writes it in Turtle.
+#[test]
+fn an_equivalence_a_rename_leaves_one_property_of_is_gone_with_its_annotation() {
+    let (rows, turtle) = (tmp("one-property.csv"), tmp("one-property.ttl"));
+    let run = bin()
+        .args(["rename", "--allow-duplicates", "true", "-i"])
+        .arg(robot_fixture("one-property.ofn"))
+        .arg("--mappings")
+        .arg(robot_fixture("one-property.tsv"))
+        .args(["query", "--query"])
+        .arg(robot_fixture("one-property.rq"))
+        .arg(&rows)
+        .args(["convert", "-o"])
+        .arg(&turtle)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&rows).unwrap(), fixture_text("one-property.robot.csv"));
+    assert_eq!(std::fs::read_to_string(&turtle).unwrap(), fixture_text("one-property.robot.ttl"));
+    let _ = (std::fs::remove_file(&rows), std::fs::remove_file(&turtle));
 }
 
 /// Anonymous individuals that name only each other, with nothing else naming
@@ -20846,15 +20906,26 @@ fn owltools_names_each_support_ontology_it_merges() {
 
 /// `owltools` states individuals that are the same, or that differ, in RDF/XML as the
 /// real one does (`owltools individuals.ofn -o OUT`): a difference is an
-/// `owl:AllDifferent` among the general axioms, however many it names and without its
-/// annotations; a sameness is an `owl:sameAs` for each pair of its members, and an
-/// annotated one is one block in the frame of each.
+/// `owl:AllDifferent` among the general axioms, however many it names; a sameness is an
+/// `owl:sameAs` for each pair of its members, and an annotated one is one block in the
+/// frame of each. The real one leaves out what annotates a difference, and so does owlmake
+/// where it emulates the release.
 #[test]
 fn owltools_states_which_individuals_are_the_same_and_which_differ() {
-    assert_eq!(
-        owltools_in("owltools-profile", &["individuals.ofn", "-o", "individuals.owltools.owl"]),
-        fixture_in("owltools-profile", "individuals.owltools.owl")
-    );
+    let written = fixture_in("owltools-profile", "individuals.owltools.owl");
+    let out = tmp("individuals-emulated.owl");
+    let run = bin()
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile"))
+        .args(["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0", "owltools", "individuals.ofn", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), written);
+    let _ = std::fs::remove_file(&out);
+    let own = owltools_in("owltools-profile", &["individuals.ofn", "-o", "individuals.owltools.owl"]);
+    let added: Vec<&str> = own.lines().filter(|line| !written.lines().any(|stated| stated == *line)).collect();
+    assert_eq!(added, ["        <obo:a>4</obo:a>", "        <obo:a>3</obo:a>"]);
 }
 
 /// An expression that a source names once for several annotated axioms is one

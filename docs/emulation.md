@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 57 entries, 31 faults and 26 conventions.
+The list has 60 entries, 34 faults and 26 conventions.
 
 ## ROBOT
 
@@ -62,6 +62,20 @@ The list has 57 entries, 31 faults and 26 conventions.
 
 - The tool: Writes a control character of a text as it is, and no XML reader takes the file.
 - owlmake: Fails and names the character and where it stands, since no XML document can hold it.
+
+### A disjoint union of one class or of none, in functional syntax and in the `owl-axioms` of an OBO file
+
+*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes `DisjointUnion(:V :B)` and `DisjointUnion(:U )`. The syntax asks for two classes, and no reader takes the file, its own included.
+- owlmake: Writes what they say, `EquivalentClasses(:V :B)` and `EquivalentClasses(:U owl:Nothing)`, and says so.
+
+### Two expressions that are disjoint or equivalent, in Manchester syntax
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves the axiom out where neither of the two is a named class.
+- owlmake: Writes it in a `DisjointClasses:` or an `EquivalentClasses:` section of its own.
 
 ### Prefixes after `query --update`
 
@@ -143,6 +157,13 @@ The list has 57 entries, 31 faults and 26 conventions.
 
 - The tool: Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.
 - owlmake: Writes `relationship: R X {all_only="true"}`.
+
+### What annotates a statement that individuals are different, in RDF/XML and Turtle of `owltools`
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves the annotations out.
+- owlmake: Writes them.
 
 ### How the classes of a subset are related, in `ontology-release-runner`
 

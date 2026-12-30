@@ -20,3 +20,8 @@
 1.6 1.6.1 1.7|concept-map.json|sssom convert scored.sssom.tsv -O fhir_json -o concept-map.json
 1.6 1.6.1 1.7|sources.json|sssom convert scored.sssom.tsv -O ontoportal_json -o sources.json
 1.6 1.6.1 1.7|dated.json|sssom convert dated.sssom.tsv -O ontoportal_json -o dated.json
+1.6 1.6.1 1.7|small-unions.ofn|robot convert -i small-unions.owl -o small-unions.ofn
+1.6 1.6.1 1.7|small-unions.obo|robot convert -i small-unions.owl -o small-unions.obo
+1.6 1.6.1 1.7|unnamed-pairs.omn|robot convert -i unnamed-pairs.ofn -o unnamed-pairs.omn
+1.6 1.6.1 1.7|different.owl|owltools different.ofn -o -f owl different.owl
+1.6 1.6.1 1.7|different.ttl|owltools different.ofn -o -f ttl different.ttl

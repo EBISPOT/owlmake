@@ -72,6 +72,12 @@ behaviours! {
     XmlHoldsAnyCharacter("Characters XML does not have, in RDF/XML and OWL/XML"): Fault(Invalid), Robot, EVERY;
         "Writes a control character of a text as it is, and no XML reader takes the file.";
         "Fails and names the character and where it stands, since no XML document can hold it.";
+    SmallUnionsAreNotReadable("A disjoint union of one class or of none, in functional syntax and in the `owl-axioms` of an OBO file"): Fault(Invalid), Robot, EVERY;
+        "Writes `DisjointUnion(:V :B)` and `DisjointUnion(:U )`. The syntax asks for two classes, and no reader takes the file, its own included.";
+        "Writes what they say, `EquivalentClasses(:V :B)` and `EquivalentClasses(:U owl:Nothing)`, and says so.";
+    UnnamedPairsAreLost("Two expressions that are disjoint or equivalent, in Manchester syntax"): Fault(Loses), Robot, EVERY;
+        "Leaves the axiom out where neither of the two is a named class.";
+        "Writes it in a `DisjointClasses:` or an `EquivalentClasses:` section of its own.";
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";
@@ -109,6 +115,9 @@ behaviours! {
     OnlyIsWrittenAsSome("`only` in an OBO file of `owltools` or `ontology-release-runner`"): Fault(Changes), Owltools, EVERY;
         "Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.";
         "Writes `relationship: R X {all_only=\"true\"}`.";
+    DifferencesLoseTheirAnnotations("What annotates a statement that individuals are different, in RDF/XML and Turtle of `owltools`"): Fault(Loses), Owltools, EVERY;
+        "Leaves the annotations out.";
+        "Writes them.";
     SubsetsStateOtherRelations("How the classes of a subset are related, in `ontology-release-runner`"): Fault(Changes), Owltools, EVERY;
         "Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.";
         "Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.";
