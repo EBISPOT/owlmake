@@ -3336,10 +3336,11 @@ impl Ctx {
     fn id(&self, iri: &str) -> String {
         self.id_impl(iri, true)
     }
-    /// Like `id` but never abbreviates to an `oboInOwl:shorthand`. The *value* of a
-    /// `property_value:` is a plain CURIE (`BSPO:0000096`,
-    /// `UBPROP:0000113`) even when the referenced entity has a shorthand
-    /// (`anterior_to`, `dental_formula`); the predicate position still uses `id`.
+    /// Like `id` but never abbreviates to an `oboInOwl:shorthand`. An IRI that is the
+    /// *value* of an annotation is a plain CURIE in every clause (`BSPO:0000096`,
+    /// `UBPROP:0000113`, `xref: dc:creator`) even when the entity it names has a shorthand
+    /// (`anterior_to`, `dental_formula`, `dc-creator`); the predicate position still uses
+    /// `id`.
     fn curie(&self, iri: &str) -> String {
         self.id_impl(iri, false)
     }
@@ -4128,7 +4129,7 @@ fn conflicting_ids<'a>(ctx: &Ctx, model: &'a Model) -> Vec<&'a horned_owl::model
             let AnnotationSubject::IRI(subject) = &aa.subject else { return false };
             let stated = match &aa.ann.av {
                 AnnotationValue::Literal(l) => l.literal().clone(),
-                AnnotationValue::IRI(i) => ctx.id(i),
+                AnnotationValue::IRI(i) => ctx.curie(i),
                 AnnotationValue::AnonymousIndividual(_) => return false,
             };
             aa.ann.ap.0.as_ref() == id
@@ -6199,11 +6200,7 @@ fn record_annotation(
                 }
             }
             Some(tag) if RELATION_TAGS.contains(&tag) => {
-                let value = match &ann.av {
-                    AnnotationValue::IRI(i) => ctx.id(i.as_ref()),
-                    _ => val,
-                };
-                e.tag_values.push((tag.to_string(), value, axanns.clone()));
+                e.tag_values.push((tag.to_string(), val, axanns.clone()));
             }
             _ => match prop {
                 // `IAO:0000231` on a deprecated class records the obsolescence
@@ -6215,10 +6212,6 @@ fn record_annotation(
                 // clause here is harmless there and correct everywhere else.
                 IAO_OBSOLESCENCE_REASON => {
                     e.obsolescence_reason = Some(val.clone());
-                    let val = match &ann.av {
-                        AnnotationValue::IRI(i) => ctx.curie(i.as_ref()),
-                        _ => val,
-                    };
                     e.property_values.push((ctx.id(prop), val, is_iri, dt, axanns.clone(), hash()));
                 }
                 IAO_ANTISYMMETRIC if val == "true" || val == "false" => {
@@ -6229,10 +6222,6 @@ fn record_annotation(
                 IAO_EXPAND_EXPRESSION_TO => e.expand_expression_to.push((val, axanns.clone())),
                 IAO_EXPAND_ASSERTION_TO => e.expand_assertion_to.push((val, axanns.clone())),
                 _ if is_iri && ctx.metadata_tags.contains(prop) => {
-                    let val = match &ann.av {
-                        AnnotationValue::IRI(i) => ctx.curie(i.as_ref()),
-                        _ => val,
-                    };
                     // An annotation assertion with an IRI value on a [Term] is a
                     // `relationship:` iff the property is a metadata tag (it
                     // carries `oboInOwl:is_metadata_tag`), else a
@@ -6244,13 +6233,7 @@ fn record_annotation(
                     e.rel_or_pv.push((ctx.id(prop), val, axanns.clone(), hash()));
                 }
                 _ => {
-                    // Everything else is an OBO `property_value:`. An IRI value is a
-                    // plain CURIE, never a shorthand (`seeAlso UBPROP:0000113`, not
-                    // `seeAlso dental_formula`).
-                    let val = match &ann.av {
-                        AnnotationValue::IRI(i) => ctx.curie(i.as_ref()),
-                        _ => val,
-                    };
+                    // Everything else is an OBO `property_value:`.
                     e.property_values.push((ctx.id(prop), val, is_iri, dt, axanns.clone(), hash()));
                 }
             },
@@ -6415,7 +6398,7 @@ fn ann_value_ctx(ctx: &Ctx, av: &AnnotationValue<RcStr>) -> (String, bool, Optio
                 (literal.clone(), false, dt)
             }
         },
-        AnnotationValue::IRI(i) => (ctx.id(i.as_ref()), true, None),
+        AnnotationValue::IRI(i) => (ctx.curie(i.as_ref()), true, None),
         AnnotationValue::AnonymousIndividual(a) => (anon_node_id(a.0.as_ref()), false, None),
     }
 }

@@ -6581,10 +6581,11 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
     assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
 }
 
-/// Seven things of an OBO frame, as ROBOT 1.9.11 writes them
+/// Eight things of an OBO frame, as ROBOT 1.9.11 writes them
 /// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
 /// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other; a
-/// shorthand is the id of a property and of nothing else; classes or properties with one id
+/// shorthand is the id of a property and of nothing else, and no clause has it for an address
+/// that is the value of an annotation; classes or properties with one id
 /// are one frame, and the first of them by IRI gives the name in a comment; an `IAO_id` with
 /// the frame's id is no clause; the clauses of an intersection that differ in their
 /// qualifiers alone come in the order of its operands; two texts that differ only by a
@@ -6603,6 +6604,7 @@ fn a_frame_has_the_clauses_of_every_tag_in_order() {
             ("convert --check false", "operands-of-one-value.ofn", "operands-of-one-value.robot.obo"),
             ("convert --check false", "equal-clauses.ofn", "equal-clauses.robot.obo"),
             ("convert --check false", "chains.ofn", "chains.robot.obo"),
+            ("convert --check false", "addresses-with-a-shorthand.ofn", "addresses-with-a-shorthand.robot.obo"),
         ],
     );
 }
