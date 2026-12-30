@@ -311,6 +311,14 @@ impl Read {
         self.keep(|at, _| places.next_if_eq(&at).is_none());
     }
 
+    /// State of each of `nodes` that it has the IRI `mark` for the property `mark`, after what
+    /// the document states.
+    pub(crate) fn state_of_each(&mut self, nodes: &[Term], mark: &str) {
+        let term = self.statements.names.len() as Term;
+        self.statements.names.push(mark.into());
+        self.statements.statements.extend(nodes.iter().map(|node| (*node, term, Object::Node(term))));
+    }
+
     /// Leave out the statements `keep` does not keep, of each of which it is told where it
     /// is, and what it states. The order names statements by where they are, so what it
     /// names after one of them moves up.

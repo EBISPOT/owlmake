@@ -1,0 +1,397 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:xsd="http://www.w3.org/2001/XMLSchema#" xmlns:t="http://example.org/t#" xmlns:ex="http://example.org/">
+  <rdf:Description rdf:about="http://example.org/t"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Ontology"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C01"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C02"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C03"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C04"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C05"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C06"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C07"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C08"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C09"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C10"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C11"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C12"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C13"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C14"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C15"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C16"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C17"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C18"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C19"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C20"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C21"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C22"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C23"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C24"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C25"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C26"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C27"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p1"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p2"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p3"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p4"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p5"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p6"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p7"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p8"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#d1"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DatatypeProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#d2"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DatatypeProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#d3"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DatatypeProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#d4"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DatatypeProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#d5"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DatatypeProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#d6"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DatatypeProperty"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D1"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D2"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D3"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i1"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i2"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i3"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i4"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i5"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i6"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i7"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i8"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i9"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i10"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i11"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i12"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n0"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n1"><rdf:first>a</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n1"><rdf:rest rdf:nodeID="n2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n2"><rdf:first>b</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n2"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n0"><owl:oneOf rdf:nodeID="n1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n3"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n4"><rdf:first>a</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n4"><rdf:rest rdf:nodeID="n5"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n5"><rdf:first>b</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n5"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n3"><owl:oneOf rdf:nodeID="n4"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D1"><owl:equivalentClass rdf:nodeID="n0"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D1"><owl:equivalentClass rdf:nodeID="n3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n6"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n6"><owl:annotatedSource rdf:resource="http://example.org/t#D1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n6"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n6"><owl:annotatedTarget rdf:nodeID="n3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n6"><rdfs:comment>a datatype, of values</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n7"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n7"><owl:onDatatype rdf:resource="http://www.w3.org/2001/XMLSchema#int"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n8"><xsd:minInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">3</xsd:minInclusive></rdf:Description>
+  <rdf:Description rdf:nodeID="n9"><xsd:maxInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">9</xsd:maxInclusive></rdf:Description>
+  <rdf:Description rdf:nodeID="n10"><rdf:first rdf:nodeID="n8"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n10"><rdf:rest rdf:nodeID="n11"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n11"><rdf:first rdf:nodeID="n9"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n11"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n7"><owl:withRestrictions rdf:nodeID="n10"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n12"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n12"><owl:onDatatype rdf:resource="http://www.w3.org/2001/XMLSchema#int"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n13"><xsd:minInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">3</xsd:minInclusive></rdf:Description>
+  <rdf:Description rdf:nodeID="n14"><xsd:maxInclusive rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">9</xsd:maxInclusive></rdf:Description>
+  <rdf:Description rdf:nodeID="n15"><rdf:first rdf:nodeID="n13"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n15"><rdf:rest rdf:nodeID="n16"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n16"><rdf:first rdf:nodeID="n14"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n16"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n12"><owl:withRestrictions rdf:nodeID="n15"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D2"><owl:equivalentClass rdf:nodeID="n7"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D2"><owl:equivalentClass rdf:nodeID="n12"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n17"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n17"><owl:annotatedSource rdf:resource="http://example.org/t#D2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n17"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n17"><owl:annotatedTarget rdf:nodeID="n12"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n17"><rdfs:comment>a datatype, of facets</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n18"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n19"><rdf:first>a</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n19"><rdf:rest rdf:nodeID="n20"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n20"><rdf:first>b</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n20"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n18"><owl:oneOf rdf:nodeID="n19"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n21"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n22"><rdf:first>b</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n22"><rdf:rest rdf:nodeID="n23"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n23"><rdf:first>a</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n23"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n21"><owl:oneOf rdf:nodeID="n22"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#D3"><owl:equivalentClass rdf:nodeID="n18"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n24"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n24"><owl:annotatedSource rdf:resource="http://example.org/t#D3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n24"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n24"><owl:annotatedTarget rdf:nodeID="n21"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n24"><rdfs:comment>a datatype, with its values in another order</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n25"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n26"><rdf:first rdf:resource="http://example.org/t#C01"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n26"><rdf:rest rdf:nodeID="n27"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n27"><rdf:first rdf:resource="http://example.org/t#C02"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n27"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n25"><owl:members rdf:nodeID="n26"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n28"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n28"><owl:annotatedSource rdf:resource="http://example.org/t#C02"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n28"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n28"><owl:annotatedTarget rdf:resource="http://example.org/t#C01"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n28"><rdfs:comment>two disjoint classes</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n29"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointProperties"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n30"><rdf:first rdf:resource="http://example.org/t#p1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n30"><rdf:rest rdf:nodeID="n31"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n31"><rdf:first rdf:resource="http://example.org/t#p2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n31"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n29"><owl:members rdf:nodeID="n30"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n32"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n32"><owl:annotatedSource rdf:resource="http://example.org/t#p1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n32"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n32"><owl:annotatedTarget rdf:resource="http://example.org/t#p2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n32"><rdfs:comment>two disjoint object properties</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n33"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointProperties"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n34"><rdf:first rdf:resource="http://example.org/t#d1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n34"><rdf:rest rdf:nodeID="n35"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n35"><rdf:first rdf:resource="http://example.org/t#d2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n35"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n33"><owl:members rdf:nodeID="n34"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n36"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n36"><owl:annotatedSource rdf:resource="http://example.org/t#d1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n36"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n36"><owl:annotatedTarget rdf:resource="http://example.org/t#d2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n36"><rdfs:comment>two disjoint data properties</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n37"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n38"><rdf:first rdf:resource="http://example.org/t#i1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n38"><rdf:rest rdf:nodeID="n39"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n39"><rdf:first rdf:resource="http://example.org/t#i2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n39"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n37"><owl:distinctMembers rdf:nodeID="n38"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n40"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n40"><owl:annotatedSource rdf:resource="http://example.org/t#i1"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n40"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#differentFrom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n40"><owl:annotatedTarget rdf:resource="http://example.org/t#i2"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n40"><rdfs:comment>two different individuals</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n41"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n41"><owl:onProperty rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n41"><owl:someValuesFrom rdf:resource="http://example.org/t#C04"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n42"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n43"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n43"><owl:onProperty rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n43"><owl:someValuesFrom rdf:resource="http://example.org/t#C04"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n44"><rdf:first rdf:resource="http://example.org/t#C03"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n44"><rdf:rest rdf:nodeID="n45"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n45"><rdf:first rdf:nodeID="n43"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n45"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n42"><owl:members rdf:nodeID="n44"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C03"><owl:disjointWith rdf:nodeID="n41"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n46"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n46"><owl:annotatedSource rdf:resource="http://example.org/t#C03"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n46"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n46"><owl:annotatedTarget rdf:nodeID="n41"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n46"><rdfs:comment>a class and an expression that are disjoint</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n47"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n48"><rdf:first rdf:resource="http://example.org/t#C05"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n48"><rdf:rest rdf:nodeID="n49"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n49"><rdf:first rdf:resource="http://example.org/t#C06"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n49"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n47"><owl:members rdf:nodeID="n48"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n47"><rdfs:comment>a node with an annotation</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n50"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n51"><rdf:first rdf:resource="http://example.org/t#C05"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n51"><rdf:rest rdf:nodeID="n52"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n52"><rdf:first rdf:resource="http://example.org/t#C06"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n52"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n50"><owl:members rdf:nodeID="n51"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n53"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n54"><rdf:first rdf:resource="http://example.org/t#C07"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n54"><rdf:rest rdf:nodeID="n55"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n55"><rdf:first rdf:resource="http://example.org/t#C08"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n55"><rdf:rest rdf:nodeID="n56"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n56"><rdf:first rdf:resource="http://example.org/t#C09"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n56"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n53"><owl:members rdf:nodeID="n54"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n53"><rdfs:comment>a node with an annotation</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n57"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n58"><rdf:first rdf:resource="http://example.org/t#C07"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n58"><rdf:rest rdf:nodeID="n59"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n59"><rdf:first rdf:resource="http://example.org/t#C08"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n59"><rdf:rest rdf:nodeID="n60"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n60"><rdf:first rdf:resource="http://example.org/t#C09"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n60"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n57"><owl:members rdf:nodeID="n58"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n61"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointProperties"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n62"><rdf:first rdf:resource="http://example.org/t#p4"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n62"><rdf:rest rdf:nodeID="n63"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n63"><rdf:first rdf:resource="http://example.org/t#p5"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n63"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n61"><owl:members rdf:nodeID="n62"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n61"><rdfs:comment>a node with an annotation</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n64"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointProperties"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n65"><rdf:first rdf:resource="http://example.org/t#p4"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n65"><rdf:rest rdf:nodeID="n66"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n66"><rdf:first rdf:resource="http://example.org/t#p5"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n66"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n64"><owl:members rdf:nodeID="n65"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n67"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n68"><rdf:first rdf:resource="http://example.org/t#i3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n68"><rdf:rest rdf:nodeID="n69"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n69"><rdf:first rdf:resource="http://example.org/t#i4"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n69"><rdf:rest rdf:nodeID="n70"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n70"><rdf:first rdf:resource="http://example.org/t#i5"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n70"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n67"><owl:members rdf:nodeID="n68"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n67"><rdfs:comment>a node with an annotation</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n71"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n72"><rdf:first rdf:resource="http://example.org/t#i3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n72"><rdf:rest rdf:nodeID="n73"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n73"><rdf:first rdf:resource="http://example.org/t#i4"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n73"><rdf:rest rdf:nodeID="n74"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n74"><rdf:first rdf:resource="http://example.org/t#i5"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n74"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n71"><owl:members rdf:nodeID="n72"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n75"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n75"><owl:sourceIndividual rdf:resource="http://example.org/t#i6"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n75"><owl:assertionProperty rdf:resource="http://example.org/t#p6"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n75"><owl:targetIndividual rdf:resource="http://example.org/t#i7"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n75"><rdfs:comment>a node with an annotation</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n76"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n76"><owl:sourceIndividual rdf:resource="http://example.org/t#i6"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n76"><owl:assertionProperty rdf:resource="http://example.org/t#p6"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n76"><owl:targetIndividual rdf:resource="http://example.org/t#i7"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n77"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n77"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n77"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:nodeID="n78"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n78"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n78"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C10"><rdfs:subClassOf rdf:nodeID="n77"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C10"><rdfs:subClassOf rdf:nodeID="n78"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n79"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n79"><owl:annotatedSource rdf:resource="http://example.org/t#C10"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n79"><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n79"><owl:annotatedTarget rdf:nodeID="n78"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n79"><rdfs:comment>a superclass that holds a value</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n80"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n80"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n80"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:nodeID="n81"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n81"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n81"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C11"><owl:equivalentClass rdf:nodeID="n80"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n81"><owl:equivalentClass rdf:resource="http://example.org/t#C11"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n82"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n82"><owl:annotatedSource rdf:nodeID="n81"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n82"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n82"><owl:annotatedTarget rdf:resource="http://example.org/t#C11"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n82"><rdfs:comment>an equivalence stated from either side</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n83"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n83"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n84"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n85"><rdf:first>a</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n85"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n84"><owl:oneOf rdf:nodeID="n85"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n83"><owl:someValuesFrom rdf:nodeID="n84"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n86"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n86"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n87"><rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Datatype"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n88"><rdf:first>a</rdf:first></rdf:Description>
+  <rdf:Description rdf:nodeID="n88"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n87"><owl:oneOf rdf:nodeID="n88"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n86"><owl:someValuesFrom rdf:nodeID="n87"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C12"><owl:disjointWith rdf:nodeID="n83"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C12"><owl:disjointWith rdf:nodeID="n86"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n89"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n89"><owl:annotatedSource rdf:resource="http://example.org/t#C12"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n89"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n89"><owl:annotatedTarget rdf:nodeID="n86"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n89"><rdfs:comment>a disjointness over a range</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n90"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n90"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n90"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:nodeID="n91"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n91"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n91"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p7"><rdfs:domain rdf:nodeID="n90"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p7"><rdfs:domain rdf:nodeID="n91"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n92"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n92"><owl:annotatedSource rdf:resource="http://example.org/t#p7"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n92"><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n92"><owl:annotatedTarget rdf:nodeID="n91"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n92"><rdfs:comment>a domain</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n93"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n93"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n93"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:nodeID="n94"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n94"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n94"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p7"><rdfs:range rdf:nodeID="n93"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p7"><rdfs:range rdf:nodeID="n94"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n95"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n95"><owl:annotatedSource rdf:resource="http://example.org/t#p7"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n95"><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#range"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n95"><owl:annotatedTarget rdf:nodeID="n94"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n95"><rdfs:comment>a range</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n96"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n96"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n96"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:nodeID="n97"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n97"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n97"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i8"><rdf:type rdf:nodeID="n96"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#i8"><rdf:type rdf:nodeID="n97"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n98"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n98"><owl:annotatedSource rdf:resource="http://example.org/t#i8"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n98"><owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n98"><owl:annotatedTarget rdf:nodeID="n97"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n98"><rdfs:comment>a type</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n99"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n99"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n99"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:nodeID="n100"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n100"><owl:onProperty rdf:resource="http://example.org/t#d3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n100"><owl:hasValue>1</owl:hasValue></rdf:Description>
+  <rdf:Description rdf:nodeID="n99"><rdfs:subClassOf rdf:resource="http://example.org/t#C13"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n100"><rdfs:subClassOf rdf:resource="http://example.org/t#C13"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n101"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n101"><owl:annotatedSource rdf:nodeID="n100"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n101"><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n101"><owl:annotatedTarget rdf:resource="http://example.org/t#C13"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n101"><rdfs:comment>a general axiom</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n102"><rdf:first rdf:resource="http://example.org/t#C15"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n103"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n103"><owl:onProperty rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n103"><owl:someValuesFrom rdf:resource="http://example.org/t#C04"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n104"><rdf:first rdf:nodeID="n103"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n104"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n102"><rdf:rest rdf:nodeID="n104"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n105"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n105"><owl:onProperty rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n105"><owl:someValuesFrom rdf:resource="http://example.org/t#C04"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n106"><rdf:first rdf:resource="http://example.org/t#C15"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n106"><rdf:rest rdf:nodeID="n107"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n107"><rdf:first rdf:nodeID="n105"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n107"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C14"><owl:disjointUnionOf rdf:nodeID="n106"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C14"><owl:disjointUnionOf rdf:nodeID="n102"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n108"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n108"><owl:annotatedSource rdf:resource="http://example.org/t#C14"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n108"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointUnionOf"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n108"><owl:annotatedTarget rdf:nodeID="n102"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n108"><rdfs:comment>a union</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n109"><rdf:first rdf:resource="http://example.org/t#p8"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n110"><rdf:first rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n110"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n109"><rdf:rest rdf:nodeID="n110"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n111"><rdf:first rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n111"><rdf:rest rdf:nodeID="n112"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n112"><rdf:first rdf:resource="http://example.org/t#p8"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n112"><rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C16"><owl:hasKey rdf:nodeID="n111"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#C16"><owl:hasKey rdf:nodeID="n109"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n113"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n113"><owl:annotatedSource rdf:resource="http://example.org/t#C16"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n113"><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#hasKey"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n113"><owl:annotatedTarget rdf:nodeID="n109"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n113"><rdfs:comment>a key</rdfs:comment></rdf:Description>
+  <rdf:Description rdf:nodeID="n114"><owl:inverseOf rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n115"><owl:inverseOf rdf:resource="http://example.org/t#p3"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p8"><rdfs:subPropertyOf rdf:nodeID="n114"/></rdf:Description>
+  <rdf:Description rdf:about="http://example.org/t#p8"><rdfs:subPropertyOf rdf:nodeID="n115"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n116"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n116"><owl:annotatedSource rdf:resource="http://example.org/t#p8"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n116"><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n116"><owl:annotatedTarget rdf:nodeID="n115"/></rdf:Description>
+  <rdf:Description rdf:nodeID="n116"><rdfs:comment>the inverse of a property</rdfs:comment></rdf:Description>
+</rdf:RDF>

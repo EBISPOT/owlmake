@@ -1,0 +1,166 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/t#"
+     xml:base="http://example.org/t"
+     xmlns:t="http://example.org/t#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/t">
+        <owl:versionIRI rdf:resource="http://example.org/t/1"/>
+        <r>o2</r>
+        <s>o0</s>
+        <s>o1</s>
+        <rdfs:comment>o3</rdfs:comment>
+        <rdfs:comment>plain</rdfs:comment>
+    </owl:Ontology>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+                <owl:annotatedTarget>o1</owl:annotatedTarget>
+                <s>b</s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <r>3</r>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+                <owl:annotatedTarget>o1</owl:annotatedTarget>
+                <s>b</s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <r>5</r>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#r"/>
+                <owl:annotatedTarget>o2</owl:annotatedTarget>
+                <s>t</s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>t</owl:annotatedTarget>
+        <s>2</s>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#r"/>
+                <owl:annotatedTarget>o2</owl:annotatedTarget>
+                <s>t</s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>t</owl:annotatedTarget>
+        <r>1</r>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#r"/>
+                <owl:annotatedTarget>o2</owl:annotatedTarget>
+                <s>t</s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>t</owl:annotatedTarget>
+        <r>0</r>
+        <s>3</s>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+                <owl:annotatedTarget>o0</owl:annotatedTarget>
+                <s>b</s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <r>4</r>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+                <owl:annotatedTarget>o0</owl:annotatedTarget>
+                <s>b</s>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#s"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <r>3</r>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#comment"/>
+                <owl:annotatedTarget>o3</owl:annotatedTarget>
+                <r>6</r>
+                <r rdf:datatype="http://www.w3.org/2001/XMLSchema#int">7</r>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#r"/>
+        <owl:annotatedTarget rdf:datatype="http://www.w3.org/2001/XMLSchema#int">7</owl:annotatedTarget>
+        <s xml:lang="en">x</s>
+    </owl:Annotation>
+    <owl:Annotation>
+        <owl:annotatedSource>
+            <owl:Annotation>
+                <owl:annotatedSource rdf:resource="http://example.org/t"/>
+                <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#comment"/>
+                <owl:annotatedTarget>o3</owl:annotatedTarget>
+                <r>6</r>
+                <r rdf:datatype="http://www.w3.org/2001/XMLSchema#int">7</r>
+            </owl:Annotation>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://example.org/t#r"/>
+        <owl:annotatedTarget>6</owl:annotatedTarget>
+        <rdfs:comment rdf:resource="http://example.org/t#A"/>
+    </owl:Annotation>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/t#r -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/t#r"/>
+    
+
+
+    <!-- http://example.org/t#s -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/t#s"/>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

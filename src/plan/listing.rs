@@ -546,10 +546,18 @@ pub fn as_one_unit(words: &[&str]) -> Result<Vec<String>> {
 /// opens nor closes with text the other does not.
 pub fn could_name_one(a: &str, b: &str) -> bool {
     let plain = |p: &str| p.strip_prefix("./").unwrap_or(p).to_string();
-    let ((a_opens, a_closes), (b_opens, b_closes)) = (literal_ends(a), literal_ends(b));
-    let (a_opens, b_opens) = (plain(a_opens), plain(b_opens));
+    // A word that holds no stand-in is the one name it has.
+    let ends = |p: &str| {
+        let (opens, closes) = literal_ends(p);
+        let is_a_name = !holds_stand_in(p);
+        (plain(opens), if is_a_name { plain(p) } else { closes.to_string() }, is_a_name)
+    };
+    let ((a_opens, a_closes, a_is_a_name), (b_opens, b_closes, b_is_a_name)) = (ends(a), ends(b));
+    let holds = |name: &str, opens: &str, closes: &str| name.len() >= opens.len() + closes.len();
     (a_opens.starts_with(&b_opens) || b_opens.starts_with(&a_opens))
-        && (a_closes.ends_with(b_closes) || b_closes.ends_with(a_closes))
+        && (a_closes.ends_with(&b_closes) || b_closes.ends_with(&a_closes))
+        && (!a_is_a_name || b_is_a_name || holds(&a_opens, &b_opens, &b_closes))
+        && (!b_is_a_name || a_is_a_name || holds(&b_opens, &a_opens, &a_closes))
 }
 
 /// The prerequisites `words` of `target` as a build takes them: each file

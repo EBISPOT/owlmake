@@ -2591,6 +2591,18 @@ fn nested_source(node: &str) -> String {
     format!("        <owl:annotatedSource>\n{inner}        </owl:annotatedSource>\n")
 }
 
+/// The annotations of `anns` in the order they take their numbers.
+fn numbered_annotations(
+    anns: &BTreeSet<horned_owl::model::Annotation<RcStr>>,
+) -> Vec<&horned_owl::model::Annotation<RcStr>> {
+    let mut sorted = crate::io::stated_order::annotations(anns);
+    sorted.sort_by(|a, b| {
+        let by_property = a.ap.0.as_ref().cmp(b.ap.0.as_ref());
+        by_property.then_with(|| crate::io::owlfunc::cmp_annotation_value(&a.av, &b.av))
+    });
+    sorted
+}
+
 /// The roots among the nodes of `anns`, whose source is `source` and, after
 /// their own annotations, `more`. The nodes take `ids` in order: an annotation
 /// before those on it.
@@ -2602,14 +2614,7 @@ fn annotation_nodes(
     roots: &mut Vec<(u64, String)>,
     prefixes: &[(String, String)],
 ) {
-    let mut sorted = crate::io::stated_order::annotations(anns);
-    sorted.sort_by(|a, b| {
-        a.ap.0
-            .as_ref()
-            .cmp(b.ap.0.as_ref())
-            .then_with(|| crate::io::owlfunc::cmp_annotation_value(&a.av, &b.av))
-    });
-    for a in sorted {
+    for a in numbered_annotations(anns) {
         if a.ann.is_empty() {
             continue;
         }
@@ -2629,6 +2634,84 @@ fn annotation_nodes(
         } else {
             roots.push((id, node));
         }
+    }
+}
+
+/// The nodes [`annotation_nodes`] makes of `anns`, each with the node it annotates, `None`
+/// for `source`, in the order they take `ids`.
+fn annotation_sources(
+    anns: &BTreeSet<horned_owl::model::Annotation<RcStr>>,
+    source: Option<u64>,
+    ids: &mut impl Iterator<Item = u64>,
+    nodes: &mut Vec<(u64, Option<u64>)>,
+) {
+    for a in numbered_annotations(anns).into_iter().filter(|a| !a.ann.is_empty()) {
+        let Some(id) = ids.next() else { return };
+        nodes.push((id, source));
+        annotation_sources(&a.ann, Some(id), ids, nodes);
+    }
+}
+
+/// How many statements the graph of an ontology's header has. Two annotations that differ in
+/// what annotates them alone are one statement, and a node each.
+fn header_triples(model: &Model) -> usize {
+    fn of<'a>(annotations: impl Iterator<Item = &'a horned_owl::model::Annotation<RcStr>>) -> usize {
+        let mut stated = HashSet::new();
+        let nodes: usize = annotations
+            .map(|a| {
+                stated.insert((&a.ap, &a.av));
+                if a.ann.is_empty() { 0 } else { 4 + of(a.ann.iter()) }
+            })
+            .sum();
+        nodes + stated.len()
+    }
+    let others = |ac: &AnnotatedComponent<RcStr>| match &ac.component {
+        Component::OntologyID(id) => usize::from(id.viri.is_some()),
+        Component::Import(_) => 1,
+        _ => 0,
+    };
+    let annotations = model.ont.iter().filter_map(|ac| match &ac.component {
+        Component::OntologyAnnotation(oa) => Some(&oa.0),
+        _ => None,
+    });
+    1 + model.ont.iter().map(others).sum::<usize>() + of(annotations)
+}
+
+/// Put the annotation nodes of the ontology `iri` in the order in which a hash set of the
+/// `header` statements of its graph holds their `owl:annotatedSource` statements: by bucket,
+/// then as they were added.
+fn order_annotation_sources(nodes: &mut [(u64, Option<u64>)], iri: &str, header: usize) {
+    let capacity = crate::owlapi_hash::java_hashset_capacity(header) as u32;
+    let predicate = crate::owlapi_hash::iri_hash("http://www.w3.org/2002/07/owl#annotatedSource");
+    let ontology = crate::owlapi_hash::iri_hash(iri);
+    let hash = |node: u64| crate::owlapi_hash::java_string_hash(&format!("_:genid{node}"));
+    nodes.sort_by_cached_key(|&(node, source)| {
+        let object = source.map_or(ontology, hash);
+        let h = hash(node).wrapping_mul(37).wrapping_add(predicate.wrapping_mul(17)).wrapping_add(object) as u32;
+        ((h ^ (h >> 16)) & (capacity - 1), node)
+    });
+}
+
+/// Of the annotation nodes of an ontology, each with the node it annotates, those that
+/// nothing annotates, in the order they are written: those that annotate the ontology are
+/// each replaced by the nodes that annotate them, in the order of `nodes`, until none is left
+/// that is annotated.
+fn roots_of_the_ontology(nodes: &[(u64, Option<u64>)]) -> Vec<u64> {
+    let annotating = |source: Option<u64>| nodes.iter().filter(move |(_, of)| *of == source).map(|(node, _)| *node);
+    let mut roots: Vec<u64> = annotating(None).collect();
+    loop {
+        let mut next = Vec::with_capacity(roots.len());
+        for root in &roots {
+            let before = next.len();
+            next.extend(annotating(Some(*root)));
+            if next.len() == before {
+                next.push(*root);
+            }
+        }
+        if next == roots {
+            return roots;
+        }
+        roots = next;
     }
 }
 
@@ -6096,48 +6179,28 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         return Ok(left_out.iter().map(|ac| crate::io::owlfunc::render_component_line(ac)).collect());
     }
     let ont_iri = write_header_and_ontology(model, &written.declared, &prefixes, w)?;
-    // An annotation of the ontology that is annotated is a node of its own
-    // after the ontology's, whose source is the ontology. The nodes come in the
-    // order a hash set of the header's triples holds their `owl:annotatedSource`
-    // triples: by bucket, then as they were added.
-    let mut ontology_nested: Vec<&(horned_owl::model::Annotation<RcStr>, Vec<u64>)> =
-        genid_pass.ontology_nested.iter().collect();
-    if let (Some(iri), true) = (&ont_iri, ontology_nested.len() > 1) {
-        fn triples(a: &horned_owl::model::Annotation<RcStr>) -> usize {
-            1 + if a.ann.is_empty() { 0 } else { 4 + a.ann.iter().map(triples).sum::<usize>() }
-        }
-        let header: usize = 1 + model
-            .ont
-            .iter()
-            .map(|ac| match &ac.component {
-                Component::OntologyID(id) => usize::from(id.viri.is_some()),
-                Component::Import(_) => 1,
-                Component::OntologyAnnotation(oa) => triples(&oa.0),
-                _ => 0,
-            })
-            .sum::<usize>();
-        let cap = crate::owlapi_hash::java_hashset_capacity(header) as u32;
-        let pred = crate::owlapi_hash::iri_hash("http://www.w3.org/2002/07/owl#annotatedSource");
-        let object = crate::owlapi_hash::iri_hash(iri);
-        let bucket = |node: u64| {
-            let subject = crate::owlapi_hash::java_string_hash(&format!("_:genid{node}"));
-            let h = subject.wrapping_mul(37).wrapping_add(pred.wrapping_mul(17)).wrapping_add(object) as u32;
-            (h ^ (h >> 16)) & (cap - 1)
-        };
-        ontology_nested.sort_by_key(|(_, ids)| (bucket(ids[0]), ids[0]));
-    }
-    let mut header_roots = String::new();
-    for (a, ids) in ontology_nested {
+    // An annotation of the ontology that is annotated is a node of its own after the
+    // ontology's, whose source is the ontology.
+    let mut ontology_roots: HashMap<u64, String> = HashMap::new();
+    let mut nodes: Vec<(u64, Option<u64>)> = Vec::new();
+    for (a, ids) in &genid_pass.ontology_nested {
         let source = match &ont_iri {
             Some(iri) => format!("        <owl:annotatedSource rdf:resource=\"{}\"/>\n", esc_attr(iri)),
             None => format!("        <owl:annotatedSource rdf:nodeID=\"{ONTOLOGY_NODE}\"/>\n"),
         };
         let mut roots = Vec::new();
         let _written = crate::io::stated_order::writing_ontology_annotation(a);
-        annotation_nodes(&BTreeSet::from([a.clone()]), &source, "", &mut ids.iter().copied(), &mut roots, &prefixes);
-        for (_, root) in roots {
-            header_roots.push_str(&root);
-        }
+        let a = BTreeSet::from([a.clone()]);
+        annotation_nodes(&a, &source, "", &mut ids.iter().copied(), &mut roots, &prefixes);
+        ontology_roots.extend(roots);
+        annotation_sources(&a, None, &mut ids.iter().copied(), &mut nodes);
+    }
+    if let (Some(iri), true) = (&ont_iri, nodes.len() > 1) {
+        order_annotation_sources(&mut nodes, iri, header_triples(model));
+    }
+    let mut header_roots = String::new();
+    for root in roots_of_the_ontology(&nodes) {
+        header_roots.push_str(ontology_roots.get(&root).map_or("", String::as_str));
     }
     // Then the roots its anonymous individuals add to it, in node order, each
     // reification with the annotations of its annotations.
@@ -6871,12 +6934,17 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let mut map: Genids = Genids::new();
         let mut operand_map: Genids = Genids::new();
         let mut ann_q: Vec<String> = Vec::new();
-        let mut defs: Vec<(String, &CE<RcStr>)> = Vec::new();
+        let mut defs: Vec<(String, &'static str, &CE<RcStr>)> = Vec::new();
         // The writer's own signature of each annotated target, and its node, by the
-        // numbering pass's signature.
-        let mut named_nodes: HashMap<String, (String, String)> = HashMap::new();
+        // numbering pass's signature. Several of one signature may be nodes apart.
+        let mut named_nodes: HashMap<String, Vec<(String, String)>> = HashMap::new();
         let mut gi = 0usize;
-        for (ce, anns) in eqs.iter().chain(sups.iter()).chain(dj_ann_refs.iter()) {
+        let annotated = eqs
+            .iter()
+            .map(|of| (EQUIV_PROP, of))
+            .chain(sups.iter().map(|of| (SUB_PROP, of)))
+            .chain(dj_ann_refs.iter().map(|of| (DISJOINT_PROP, of)));
+        for (pred, (ce, anns)) in annotated {
             if matches!(ce, CE::Class(_)) || anns.is_empty() {
                 continue;
             }
@@ -6892,7 +6960,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 // the two happened to share a structure.
                 map.entry(ce_sig(ce)).or_insert_with(|| g.clone());
                 if !genid_pass.held_inside.is_empty() {
-                    named_nodes.entry(crate::io::genid::ce_sig(ce)).or_insert_with(|| (ce_sig(ce), g.clone()));
+                    named_nodes.entry(crate::io::genid::ce_sig(ce)).or_default().push((ce_sig(ce), g.clone()));
                 }
                 // `map` answers "did an annotated axiom already emit this structure
                 // as `rdf:nodeID`?", which suppresses a plain axiom's duplicate
@@ -6913,16 +6981,24 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }) {
                     operand_map.entry(ce_sig(ce)).or_insert_with(|| g.clone());
                 }
-                defs.push((g, ce));
+                defs.push((g, pred, ce));
             }
         }
-        // The operands of one expression that are references: those of every expression of the
-        // class, and the nodes this one holds that an annotated axiom gives a name.
-        let operands_of = |ce: &CE<RcStr>| -> Genids {
+        // The operands of the expression `ce`, stated with `pred`, that are references: those of
+        // every expression of the class, and the nodes this one holds that an annotated axiom
+        // gives a name.
+        // An axiom that has one structure twice has nodes of its own alone.
+        let operands_of = |pred: &str, ce: &CE<RcStr>| -> Genids {
             let mut operands = operand_map.clone();
+            if operands.is_empty() && genid_pass.held_inside.is_empty() || crate::io::genid::has_one_twice(&[ce]) {
+                return Genids::new();
+            }
             if !genid_pass.held_inside.is_empty() {
-                for (sig, id) in genid_pass.held_inside.get(&(iri.clone(), crate::io::genid::ce_sig(ce))).into_iter().flatten() {
-                    if let Some((own, node)) = named_nodes.get(sig).filter(|(_, node)| *node == format!("genid{id}")) {
+                let held = genid_pass.held_inside.get(&(iri.clone(), crate::io::genid::ce_sig(ce)));
+                let held = held.and_then(|held| held.iter().find(|(with, _)| *with == pred).or(held.first()));
+                for (sig, id) in held.into_iter().flat_map(|(_, nodes)| nodes) {
+                    let mut named = named_nodes.get(sig).into_iter().flatten();
+                    if let Some((own, node)) = named.find(|(_, node)| *node == format!("genid{id}")) {
                         operands.entry(own.clone()).or_insert_with(|| node.clone());
                     }
                 }
@@ -6994,7 +7070,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         equiv_reif.push_str(&node_line(pair_node(eq, anns)));
                         equiv_reif.push_str(&edge_reif(iri, EQUIV_PROP, &target, anns, prefixes));
                     } else {
-                        let inner = render_ce(eq, 12, &operands_of(eq));
+                        let inner = render_ce(eq, 12, &operands_of(EQUIV_PROP, eq));
                         body.push_str(&format!("        <owl:equivalentClass>\n{inner}        </owl:equivalentClass>\n"));
                     }
                 }
@@ -7013,7 +7089,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         // A chain's member holds the pair it is the subject of.
                         let inner = match chain_nested.get(&(iri.clone(), sig)) {
                             Some(node) => node.clone(),
-                            None => render_ce(eq, 12, &operands_of(eq)),
+                            None => render_ce(eq, 12, &operands_of(EQUIV_PROP, eq)),
                         };
                         if !inner.is_empty() {
                             body.push_str(&format!("        <owl:equivalentClass>\n{inner}        </owl:equivalentClass>\n"));
@@ -7082,7 +7158,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         let target = format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n");
                         sub_reif.push_str(&edge_reif(iri, SUB_PROP, &target, anns, prefixes));
                     } else {
-                        let inner = render_ce(sup, 12, &operands_of(sup));
+                        let inner = render_ce(sup, 12, &operands_of(SUB_PROP, sup));
                         body.push_str(&format!("        <rdfs:subClassOf>\n{inner}        </rdfs:subClassOf>\n"));
                     }
                 }
@@ -7103,7 +7179,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             "        <rdfs:subClassOf rdf:nodeID=\"{gid}\"/>\n"
                         ));
                     } else {
-                        let inner = render_ce(sup, 12, &operands_of(sup));
+                        let inner = render_ce(sup, 12, &operands_of(SUB_PROP, sup));
                         if !inner.is_empty() {
                             body.push_str(&format!("        <rdfs:subClassOf>\n{inner}        </rdfs:subClassOf>\n"));
                         }
@@ -7132,7 +7208,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             }
             match shared_node("http://www.w3.org/2002/07/owl#disjointWith", dj, &map, &ann_q) {
                 Some(gid) => body.push_str(&format!("        <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n")),
-                None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &operand_map)),
+                None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &operands_of(DISJOINT_PROP, dj))),
             }
         }
         // An annotated disjoint union is reified with its collection as the
@@ -7203,16 +7279,18 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // the body for `rdf:nodeID="genidN"` occurrences, dedup keeping first, and
         // emit each def in that order. (mondo restrictions are flat, so there is no
         // nested deferral to interleave.)
-        let def_by_gid: std::collections::HashMap<&str, &CE<RcStr>> =
-            defs.iter().map(|(g, ce)| (g.as_str(), *ce)).collect();
+        let mut def_by_gid: HashMap<&str, (&str, &CE<RcStr>)> = HashMap::new();
+        for (g, pred, ce) in &defs {
+            def_by_gid.entry(g.as_str()).or_insert((*pred, *ce));
+        }
         let mut seen_gid: std::collections::HashSet<&str> = std::collections::HashSet::new();
         let mut rest = body.as_str();
         while let Some(p) = rest.find("rdf:nodeID=\"") {
             let after_q = &rest[p + "rdf:nodeID=\"".len()..];
             let gid = &after_q[..after_q.find('"').unwrap_or(0)];
             if seen_gid.insert(gid) && emitted_defs.insert(gid.to_string()) {
-                if let Some(ce) = def_by_gid.get(gid) {
-                    let def = inject_nodeid(&render_ce(ce, 4, &operands_of(ce)), gid);
+                if let Some((pred, ce)) = def_by_gid.get(gid) {
+                    let def = inject_nodeid(&render_ce(ce, 4, &operands_of(pred, ce)), gid);
                     match chain_tail.get(gid) {
                         Some(pair) => anon_defs.push_str(&insert_before_close(&def, pair)),
                         None => anon_defs.push_str(&def),

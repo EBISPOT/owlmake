@@ -1,0 +1,1227 @@
+==> 1 <==
+?s	?u	?k	?w	?x
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c8>	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c8>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c8>	<http://ex/c0>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c7>	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c7>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c7>	<http://ex/c0>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c6>	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c6>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c6>	<http://ex/c0>
+<http://ex/c5>	<http://ex/c6>	"l5"	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l5"	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l5"	<http://ex/c4>	<http://ex/c0>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c2>	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c2>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c2>	<http://ex/c0>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c0>	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c0>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c0>	<http://ex/c0>
+<http://ex/c5>	<http://ex/c2>	"l4"	<http://ex/c8>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c2>	"l1"	<http://ex/c7>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c2>	"l3"	<http://ex/c6>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c2>	"l5"	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c2>	"l1"	<http://ex/c2>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c2>	"l3"	<http://ex/c0>	<http://ex/c5>
+==> 2 <==
+?s	?u	?k	?w	?x
+<http://ex/c5>	<http://ex/c6>	"l4"	"y"	<http://ex/c8>
+<http://ex/c5>	<http://ex/c6>	"l1"	"y"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l3"	"y"	<http://ex/c6>
+<http://ex/c5>	<http://ex/c6>	"l5"	"y"	<http://ex/c4>
+<http://ex/c5>	<http://ex/c6>	"l1"	"y"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c6>	"l3"	"y"	<http://ex/c0>
+<http://ex/c5>	<http://ex/c2>	"l4"	"y"	<http://ex/c8>
+<http://ex/c5>	<http://ex/c2>	"l1"	"y"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c2>	"l3"	"y"	<http://ex/c6>
+<http://ex/c5>	<http://ex/c2>	"l5"	"y"	<http://ex/c4>
+<http://ex/c5>	<http://ex/c2>	"l1"	"y"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c2>	"l3"	"y"	<http://ex/c0>
+==> 3 <==
+?s	?k	?u	?x	?w
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c4>	<http://ex/c0>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l0"	<http://ex/c6>	<http://ex/c4>	<http://ex/c4>
+<http://ex/c5>	"l5"	<http://ex/c2>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c5>	"l5"	<http://ex/c2>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c4>	<http://ex/c0>
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l0"	<http://ex/c2>	<http://ex/c4>	<http://ex/c4>
+==> 4 <==
+?s	?u	?k	?x
+<http://ex/c5>	<http://ex/c6>	"l5"	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c8>
+<http://ex/c5>	<http://ex/c6>	"l5"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c0>
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c5>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c6>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l0"	<http://ex/c4>
+<http://ex/c5>	<http://ex/c2>	"l5"	<http://ex/c5>
+<http://ex/c5>	<http://ex/c2>	"l3"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c2>	"l4"	<http://ex/c8>
+<http://ex/c5>	<http://ex/c2>	"l5"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c2>	"l4"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c2>	"l4"	<http://ex/c0>
+<http://ex/c5>	<http://ex/c2>	"l4"	<http://ex/c5>
+<http://ex/c5>	<http://ex/c2>	"l3"	<http://ex/c6>
+<http://ex/c5>	<http://ex/c2>	"l3"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c2>	"l0"	<http://ex/c4>
+==> 5 <==
+?s	?k	?u	?w	?x
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c5>	"y"
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c2>	"y"
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c8>	"y"
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c2>	"y"
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c7>	"y"
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c0>	"y"
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c5>	"y"
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c6>	"y"
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c7>	"y"
+<http://ex/c5>	"l0"	<http://ex/c6>	<http://ex/c4>	"y"
+<http://ex/c5>	"l5"	<http://ex/c2>	<http://ex/c5>	"y"
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c2>	"y"
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c8>	"y"
+<http://ex/c5>	"l5"	<http://ex/c2>	<http://ex/c2>	"y"
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c7>	"y"
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c0>	"y"
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c5>	"y"
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c6>	"y"
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c7>	"y"
+<http://ex/c5>	"l0"	<http://ex/c2>	<http://ex/c4>	"y"
+==> 6 <==
+?s	?n	?k	?u	?w	?x
+<http://ex/c5>		"l4"	<http://ex/c6>	"y"	<http://ex/c8>
+<http://ex/c5>		"l1"	<http://ex/c6>	"y"	<http://ex/c7>
+<http://ex/c5>		"l3"	<http://ex/c6>	"y"	<http://ex/c6>
+<http://ex/c5>		"l5"	<http://ex/c6>	"y"	<http://ex/c4>
+<http://ex/c5>		"l1"	<http://ex/c6>	"y"	<http://ex/c2>
+<http://ex/c5>		"l3"	<http://ex/c6>	"y"	<http://ex/c0>
+<http://ex/c5>		"l4"	<http://ex/c2>	"y"	<http://ex/c8>
+<http://ex/c5>		"l1"	<http://ex/c2>	"y"	<http://ex/c7>
+<http://ex/c5>		"l3"	<http://ex/c2>	"y"	<http://ex/c6>
+<http://ex/c5>		"l5"	<http://ex/c2>	"y"	<http://ex/c4>
+<http://ex/c5>		"l1"	<http://ex/c2>	"y"	<http://ex/c2>
+<http://ex/c5>		"l3"	<http://ex/c2>	"y"	<http://ex/c0>
+==> 7 <==
+?s	?l	?k	?u	?w	?x
+<http://ex/c5>	"l5"	"l5"	<http://ex/c6>	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l3"	<http://ex/c6>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l5"	<http://ex/c6>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c6>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c6>	<http://ex/c0>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c6>	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l3"	<http://ex/c6>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l0"	<http://ex/c6>	<http://ex/c4>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l5"	<http://ex/c2>	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l3"	<http://ex/c2>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c2>	<http://ex/c8>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l5"	<http://ex/c2>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c2>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c2>	<http://ex/c0>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c2>	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l3"	<http://ex/c2>	<http://ex/c6>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l3"	<http://ex/c2>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l0"	<http://ex/c2>	<http://ex/c4>	<http://ex/c4>
+<http://ex/c5>	"l4"	"l5"	<http://ex/c6>	<http://ex/c5>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l3"	<http://ex/c6>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l5"	<http://ex/c6>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c6>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c6>	<http://ex/c0>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c6>	<http://ex/c5>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l3"	<http://ex/c6>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l0"	<http://ex/c6>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l5"	<http://ex/c2>	<http://ex/c5>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l3"	<http://ex/c2>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c2>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l5"	<http://ex/c2>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c2>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c2>	<http://ex/c0>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c2>	<http://ex/c5>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l3"	<http://ex/c2>	<http://ex/c6>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l3"	<http://ex/c2>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c5>	"l4"	"l0"	<http://ex/c2>	<http://ex/c4>	<http://ex/c8>
+==> 8 <==
+?s	?v	?k	?w	?x
+<http://ex/c8>	<http://ex/c4>	"x"		
+<http://ex/c7>		"x"		
+<http://ex/c6>	<http://ex/c7>	"y"		
+<http://ex/c6>	<http://ex/c5>	"y"		
+<http://ex/c6>	<http://ex/c0>	"y"		
+<http://ex/c5>	<http://ex/c8>	"l4"	<http://ex/c8>	"l4"
+<http://ex/c5>	<http://ex/c8>	"l1"	<http://ex/c7>	"l4"
+<http://ex/c5>	<http://ex/c8>	"l3"	<http://ex/c6>	"l4"
+<http://ex/c5>	<http://ex/c8>	"l5"	<http://ex/c4>	"l4"
+<http://ex/c5>	<http://ex/c8>	"l1"	<http://ex/c2>	"l4"
+<http://ex/c5>	<http://ex/c8>	"l3"	<http://ex/c0>	"l4"
+<http://ex/c5>	<http://ex/c1>			
+<http://ex/c4>	<http://ex/c6>	"y"		
+<http://ex/c4>	<http://ex/c2>	"y"		
+<http://ex/c4>	<http://ex/c1>	"y"		
+<http://ex/c3>		"x"		
+<http://ex/c2>	<http://ex/c5>	"y"		
+<http://ex/c1>		"y"		
+<http://ex/c0>		"x"		
+==> 9 <==
+?s	?u	?j
+<http://ex/c8>	<http://ex/c5>	"x"
+<http://ex/c7>	<http://ex/c6>	"x"
+<http://ex/c6>	<http://ex/c4>	"y"
+<http://ex/c4>	<http://ex/c8>	"y"
+<http://ex/c3>	<http://ex/c8>	"x"
+<http://ex/c3>	<http://ex/c7>	"x"
+<http://ex/c3>	<http://ex/c6>	"x"
+<http://ex/c3>	<http://ex/c5>	"x"
+<http://ex/c3>	<http://ex/c4>	"x"
+<http://ex/c3>	<http://ex/c3>	"x"
+<http://ex/c3>	<http://ex/c2>	"x"
+<http://ex/c3>	<http://ex/c1>	"x"
+<http://ex/c3>	<http://ex/c0>	"x"
+<http://ex/c2>	<http://ex/c4>	"y"
+<http://ex/c1>	<http://ex/c5>	"y"
+<http://ex/c1>	<http://ex/c4>	"y"
+<http://ex/c0>	<http://ex/c6>	"x"
+==> 10 <==
+?s	?v	?w	?j
+<http://ex/c8>	<http://ex/c4>	"y"	"x"
+<http://ex/c7>	<http://ex/c8>	"x"	"x"
+<http://ex/c7>	<http://ex/c7>	"x"	"x"
+<http://ex/c7>	<http://ex/c6>	"y"	"x"
+<http://ex/c7>	<http://ex/c4>	"y"	"x"
+<http://ex/c7>	<http://ex/c3>	"x"	"x"
+<http://ex/c7>	<http://ex/c2>	"y"	"x"
+<http://ex/c7>	<http://ex/c1>	"y"	"x"
+<http://ex/c7>	<http://ex/c0>	"x"	"x"
+<http://ex/c6>	<http://ex/c7>	"x"	"y"
+<http://ex/c6>	<http://ex/c0>	"x"	"y"
+<http://ex/c4>	<http://ex/c6>	"y"	"y"
+<http://ex/c4>	<http://ex/c2>	"y"	"y"
+<http://ex/c4>	<http://ex/c1>	"y"	"y"
+<http://ex/c3>	<http://ex/c8>	"x"	"x"
+<http://ex/c3>	<http://ex/c7>	"x"	"x"
+<http://ex/c3>	<http://ex/c6>	"y"	"x"
+<http://ex/c3>	<http://ex/c4>	"y"	"x"
+<http://ex/c3>	<http://ex/c3>	"x"	"x"
+<http://ex/c3>	<http://ex/c2>	"y"	"x"
+<http://ex/c3>	<http://ex/c1>	"y"	"x"
+<http://ex/c3>	<http://ex/c0>	"x"	"x"
+<http://ex/c1>	<http://ex/c8>	"x"	"y"
+<http://ex/c1>	<http://ex/c7>	"x"	"y"
+<http://ex/c1>	<http://ex/c6>	"y"	"y"
+<http://ex/c1>	<http://ex/c4>	"y"	"y"
+<http://ex/c1>	<http://ex/c3>	"x"	"y"
+<http://ex/c1>	<http://ex/c2>	"y"	"y"
+<http://ex/c1>	<http://ex/c1>	"y"	"y"
+<http://ex/c1>	<http://ex/c0>	"x"	"y"
+<http://ex/c0>	<http://ex/c8>	"x"	"x"
+<http://ex/c0>	<http://ex/c7>	"x"	"x"
+<http://ex/c0>	<http://ex/c6>	"y"	"x"
+<http://ex/c0>	<http://ex/c4>	"y"	"x"
+<http://ex/c0>	<http://ex/c3>	"x"	"x"
+<http://ex/c0>	<http://ex/c2>	"y"	"x"
+<http://ex/c0>	<http://ex/c1>	"y"	"x"
+<http://ex/c0>	<http://ex/c0>	"x"	"x"
+==> 11 <==
+?s	?v	?j
+<http://ex/c8>	<http://ex/c4>	"x"
+<http://ex/c7>	<http://ex/c8>	"x"
+<http://ex/c7>	<http://ex/c7>	"x"
+<http://ex/c7>	<http://ex/c6>	"x"
+<http://ex/c7>	<http://ex/c5>	"x"
+<http://ex/c7>	<http://ex/c4>	"x"
+<http://ex/c7>	<http://ex/c3>	"x"
+<http://ex/c7>	<http://ex/c2>	"x"
+<http://ex/c7>	<http://ex/c1>	"x"
+<http://ex/c7>	<http://ex/c0>	"x"
+<http://ex/c6>	<http://ex/c7>	"y"
+<http://ex/c6>	<http://ex/c5>	"y"
+<http://ex/c6>	<http://ex/c0>	"y"
+<http://ex/c4>	<http://ex/c6>	"y"
+<http://ex/c4>	<http://ex/c2>	"y"
+<http://ex/c4>	<http://ex/c1>	"y"
+<http://ex/c3>	<http://ex/c8>	"x"
+<http://ex/c3>	<http://ex/c7>	"x"
+<http://ex/c3>	<http://ex/c6>	"x"
+<http://ex/c3>	<http://ex/c5>	"x"
+<http://ex/c3>	<http://ex/c4>	"x"
+<http://ex/c3>	<http://ex/c3>	"x"
+<http://ex/c3>	<http://ex/c2>	"x"
+<http://ex/c3>	<http://ex/c1>	"x"
+<http://ex/c3>	<http://ex/c0>	"x"
+<http://ex/c2>	<http://ex/c5>	"y"
+<http://ex/c1>	<http://ex/c8>	"y"
+<http://ex/c1>	<http://ex/c7>	"y"
+<http://ex/c1>	<http://ex/c6>	"y"
+<http://ex/c1>	<http://ex/c5>	"y"
+<http://ex/c1>	<http://ex/c4>	"y"
+<http://ex/c1>	<http://ex/c3>	"y"
+<http://ex/c1>	<http://ex/c2>	"y"
+<http://ex/c1>	<http://ex/c1>	"y"
+<http://ex/c1>	<http://ex/c0>	"y"
+<http://ex/c0>	<http://ex/c8>	"x"
+<http://ex/c0>	<http://ex/c7>	"x"
+<http://ex/c0>	<http://ex/c6>	"x"
+<http://ex/c0>	<http://ex/c5>	"x"
+<http://ex/c0>	<http://ex/c4>	"x"
+<http://ex/c0>	<http://ex/c3>	"x"
+<http://ex/c0>	<http://ex/c2>	"x"
+<http://ex/c0>	<http://ex/c1>	"x"
+<http://ex/c0>	<http://ex/c0>	"x"
+==> 12 <==
+?s	?k	?v	?x	?w
+<http://ex/c5>	"l5"	<http://ex/c8>	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l3"	<http://ex/c8>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l4"	<http://ex/c8>	<http://ex/c8>	<http://ex/c4>
+<http://ex/c5>	"l5"	<http://ex/c8>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l4"	<http://ex/c8>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l4"	<http://ex/c8>	<http://ex/c0>	<http://ex/c4>
+<http://ex/c5>	"l4"	<http://ex/c8>	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l3"	<http://ex/c8>	<http://ex/c6>	<http://ex/c4>
+<http://ex/c5>	"l3"	<http://ex/c8>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l0"	<http://ex/c8>	<http://ex/c4>	<http://ex/c4>
+==> 13 <==
+?s	?k	?l	?w	?x
+<http://ex/c5>	"l4"	"l5"	<http://ex/c8>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l5"	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l3"	"l5"	<http://ex/c6>	<http://ex/c4>
+<http://ex/c5>	"l5"	"l5"	<http://ex/c4>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l5"	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l3"	"l5"	<http://ex/c0>	<http://ex/c4>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c8>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c7>	<http://ex/c8>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c6>	<http://ex/c8>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c4>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c2>	<http://ex/c8>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c0>	<http://ex/c8>
+==> 14 <==
+?s	?u	?k	?w
+<http://ex/c5>	<http://ex/c6>	"l4"	<http://ex/c8>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c6>
+<http://ex/c5>	<http://ex/c6>	"l5"	<http://ex/c4>
+<http://ex/c5>	<http://ex/c6>	"l1"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c6>	"l3"	<http://ex/c0>
+<http://ex/c5>	<http://ex/c2>	"l4"	<http://ex/c8>
+<http://ex/c5>	<http://ex/c2>	"l1"	<http://ex/c7>
+<http://ex/c5>	<http://ex/c2>	"l3"	<http://ex/c6>
+<http://ex/c5>	<http://ex/c2>	"l5"	<http://ex/c4>
+<http://ex/c5>	<http://ex/c2>	"l1"	<http://ex/c2>
+<http://ex/c5>	<http://ex/c2>	"l3"	<http://ex/c0>
+==> 15 <==
+?s	?k	?u	?w	?x
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c5>	"l1"	<http://ex/c6>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c4>
+<http://ex/c5>	"l1"	<http://ex/c6>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c5>	"l3"	<http://ex/c6>	<http://ex/c4>	<http://ex/c0>
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c5>	"l1"	<http://ex/c2>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c5>	"l5"	<http://ex/c2>	<http://ex/c4>	<http://ex/c4>
+<http://ex/c5>	"l1"	<http://ex/c2>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c5>	"l3"	<http://ex/c2>	<http://ex/c4>	<http://ex/c0>
+==> 16 <==
+?s	?k	?l	?w	?x
+<http://ex/c5>	"l4"	"l5"	<http://ex/c5>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l5"	<http://ex/c5>	<http://ex/c7>
+<http://ex/c5>	"l3"	"l5"	<http://ex/c5>	<http://ex/c6>
+<http://ex/c5>	"l5"	"l5"	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l5"	<http://ex/c5>	<http://ex/c2>
+<http://ex/c5>	"l3"	"l5"	<http://ex/c5>	<http://ex/c0>
+<http://ex/c5>	"l4"	"l5"	<http://ex/c2>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l5"	<http://ex/c2>	<http://ex/c7>
+<http://ex/c5>	"l3"	"l5"	<http://ex/c2>	<http://ex/c6>
+<http://ex/c5>	"l5"	"l5"	<http://ex/c2>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l5"	<http://ex/c2>	<http://ex/c2>
+<http://ex/c5>	"l3"	"l5"	<http://ex/c2>	<http://ex/c0>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c8>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c8>	<http://ex/c7>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c8>	<http://ex/c6>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c8>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c8>	<http://ex/c2>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c8>	<http://ex/c0>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c7>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c7>	<http://ex/c7>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c7>	<http://ex/c6>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c7>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c7>	<http://ex/c2>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c7>	<http://ex/c0>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c5>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c5>	<http://ex/c7>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c5>	<http://ex/c6>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c5>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c5>	<http://ex/c2>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c5>	<http://ex/c0>
+<http://ex/c5>	"l4"	"l4"	<http://ex/c0>	<http://ex/c8>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c0>	<http://ex/c7>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c0>	<http://ex/c6>
+<http://ex/c5>	"l5"	"l4"	<http://ex/c0>	<http://ex/c4>
+<http://ex/c5>	"l1"	"l4"	<http://ex/c0>	<http://ex/c2>
+<http://ex/c5>	"l3"	"l4"	<http://ex/c0>	<http://ex/c0>
+==> 17 <==
+?s	?l	?w	?m
+<http://ex/c8>	"l4"	<http://ex/c8>	
+<http://ex/c7>	"l4"	<http://ex/c8>	
+<http://ex/c5>	"l4"	<http://ex/c8>	
+<http://ex/c0>	"l4"	<http://ex/c8>	
+<http://ex/c3>	"l4"	<http://ex/c8>	
+<http://ex/c1>	"l4"	<http://ex/c8>	
+<http://ex/c3>	"l1"	<http://ex/c7>	
+<http://ex/c1>	"l1"	<http://ex/c7>	
+<http://ex/c7>	"l3"	<http://ex/c6>	
+<http://ex/c6>	"l3"	<http://ex/c6>	
+<http://ex/c2>	"l3"	<http://ex/c6>	
+<http://ex/c3>	"l3"	<http://ex/c6>	
+<http://ex/c1>	"l3"	<http://ex/c6>	
+<http://ex/c5>	"l5"	<http://ex/c4>	
+<http://ex/c2>	"l5"	<http://ex/c4>	
+<http://ex/c3>	"l5"	<http://ex/c4>	
+<http://ex/c1>	"l5"	<http://ex/c4>	
+<http://ex/c3>	"l1"	<http://ex/c2>	
+<http://ex/c1>	"l1"	<http://ex/c2>	
+<http://ex/c7>	"l3"	<http://ex/c0>	
+<http://ex/c6>	"l3"	<http://ex/c0>	
+<http://ex/c2>	"l3"	<http://ex/c0>	
+<http://ex/c3>	"l3"	<http://ex/c0>	
+<http://ex/c1>	"l3"	<http://ex/c0>	
+<http://ex/c8>	"l4"		"x"
+<http://ex/c7>	"l3"		"x"
+<http://ex/c7>	"l4"		"x"
+<http://ex/c6>	"l3"		"y"
+<http://ex/c4>	"l0"		"y"
+<http://ex/c3>			"x"
+<http://ex/c2>	"l3"		"y"
+<http://ex/c2>	"l5"		"y"
+<http://ex/c1>			"y"
+<http://ex/c0>	"l4"		"x"
+==> 18 <==
+?s	?n	?w	?m
+<http://ex/c8>	"l4"	<http://ex/c8>	
+<http://ex/c5>	"l4"	<http://ex/c8>	
+<http://ex/c3>	"l4"	<http://ex/c8>	
+<http://ex/c1>	"l4"	<http://ex/c8>	
+<http://ex/c7>	"l1"	<http://ex/c7>	
+<http://ex/c2>	"l1"	<http://ex/c7>	
+<http://ex/c5>	"l1"	<http://ex/c7>	
+<http://ex/c3>	"l1"	<http://ex/c7>	
+<http://ex/c1>	"l1"	<http://ex/c7>	
+<http://ex/c6>	"l3"	<http://ex/c6>	
+<http://ex/c0>	"l3"	<http://ex/c6>	
+<http://ex/c5>	"l3"	<http://ex/c6>	
+<http://ex/c3>	"l3"	<http://ex/c6>	
+<http://ex/c1>	"l3"	<http://ex/c6>	
+<http://ex/c4>	"l5"	<http://ex/c4>	
+<http://ex/c5>	"l5"	<http://ex/c4>	
+<http://ex/c3>	"l5"	<http://ex/c4>	
+<http://ex/c1>	"l5"	<http://ex/c4>	
+<http://ex/c7>	"l1"	<http://ex/c2>	
+<http://ex/c2>	"l1"	<http://ex/c2>	
+<http://ex/c5>	"l1"	<http://ex/c2>	
+<http://ex/c3>	"l1"	<http://ex/c2>	
+<http://ex/c1>	"l1"	<http://ex/c2>	
+<http://ex/c6>	"l3"	<http://ex/c0>	
+<http://ex/c0>	"l3"	<http://ex/c0>	
+<http://ex/c5>	"l3"	<http://ex/c0>	
+<http://ex/c3>	"l3"	<http://ex/c0>	
+<http://ex/c1>	"l3"	<http://ex/c0>	
+<http://ex/c8>	"l4"		"x"
+<http://ex/c7>	"l1"		"x"
+<http://ex/c6>	"l3"		"y"
+<http://ex/c4>	"l5"		"y"
+<http://ex/c3>			"x"
+<http://ex/c2>	"l1"		"y"
+<http://ex/c1>			"y"
+<http://ex/c0>	"l3"		"x"
+==> 19 <==
+?s	?l
+<http://ex/c8>	"l4"
+<http://ex/c7>	"l4"
+<http://ex/c7>	"l3"
+<http://ex/c6>	"l3"
+<http://ex/c5>	"l5"
+<http://ex/c5>	"l4"
+<http://ex/c4>	"l0"
+<http://ex/c3>	"l5"
+<http://ex/c3>	"l3"
+<http://ex/c3>	"l4"
+<http://ex/c3>	"l5"
+<http://ex/c3>	"l4"
+<http://ex/c3>	"l3"
+<http://ex/c3>	"l0"
+<http://ex/c2>	"l5"
+<http://ex/c2>	"l3"
+<http://ex/c1>	"l5"
+<http://ex/c1>	"l3"
+<http://ex/c1>	"l4"
+<http://ex/c1>	"l5"
+<http://ex/c1>	"l4"
+<http://ex/c1>	"l3"
+<http://ex/c1>	"l0"
+<http://ex/c0>	"l4"
+==> 20 <==
+?s	?u
+<http://ex/c7>	<http://ex/c6>
+<http://ex/c6>	<http://ex/c4>
+<http://ex/c5>	<http://ex/c6>
+<http://ex/c5>	<http://ex/c2>
+<http://ex/c4>	<http://ex/c8>
+<http://ex/c3>	<http://ex/c6>
+<http://ex/c3>	<http://ex/c8>
+<http://ex/c3>	<http://ex/c4>
+<http://ex/c3>	<http://ex/c2>
+<http://ex/c3>	<http://ex/c6>
+<http://ex/c3>	<http://ex/c4>
+<http://ex/c3>	<http://ex/c6>
+<http://ex/c2>	<http://ex/c4>
+<http://ex/c1>	<http://ex/c4>
+<http://ex/c0>	<http://ex/c6>
+==> 21 <==
+?s	?l	?u	?m	?w
+<http://ex/c8>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c8>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c7>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c7>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c7>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c7>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c5>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c0>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c7>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c5>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c0>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c0>
+<http://ex/c5>	"l5"	<http://ex/c2>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c3>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c3>	"l4"	<http://ex/c8>	<http://ex/c8>	<http://ex/c4>
+<http://ex/c3>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c3>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c2>
+<http://ex/c3>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c3>	"l4"	<http://ex/c2>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c3>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c3>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+<http://ex/c3>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c6>
+<http://ex/c3>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c7>	<http://ex/c7>
+<http://ex/c3>	"l1"	<http://ex/c8>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c2>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c2>	<http://ex/c7>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c7>	<http://ex/c0>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c6>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c7>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c7>
+<http://ex/c3>	"l3"	<http://ex/c8>	<http://ex/c6>	<http://ex/c4>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c2>	<http://ex/c6>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c8>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c0>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c5>
+<http://ex/c3>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c3>	"l5"	<http://ex/c8>	<http://ex/c4>	<http://ex/c4>
+<http://ex/c3>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c3>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c3>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c3>	"l5"	<http://ex/c2>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c3>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c3>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c0>
+<http://ex/c3>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c3>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c2>	<http://ex/c7>
+<http://ex/c3>	"l1"	<http://ex/c8>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c2>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c2>	<http://ex/c2>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c2>	<http://ex/c0>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c6>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c2>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c7>
+<http://ex/c3>	"l3"	<http://ex/c8>	<http://ex/c0>	<http://ex/c4>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c2>	<http://ex/c0>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c8>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c0>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c5>
+<http://ex/c2>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c2>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c2>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c1>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c1>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c8>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c1>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c1>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c8>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c1>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c6>
+<http://ex/c1>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c2>
+<http://ex/c1>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c6>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c2>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c1>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c1>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c1>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c6>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c2>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c0>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c0>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c0>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+==> 22 <==
+?s	?l	?u	?m	?w
+<http://ex/c8>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c8>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c7>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c7>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c7>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c7>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c5>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c0>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c7>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c5>
+<http://ex/c7>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c0>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c6>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c0>
+<http://ex/c5>	"l5"	<http://ex/c2>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c5>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+<http://ex/c5>	"l4"	<http://ex/c2>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c3>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c3>	"l4"	<http://ex/c8>	<http://ex/c8>	<http://ex/c4>
+<http://ex/c3>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c3>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c2>
+<http://ex/c3>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c3>	"l4"	<http://ex/c2>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c3>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c3>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+<http://ex/c3>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c6>
+<http://ex/c3>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c7>	<http://ex/c7>
+<http://ex/c3>	"l1"	<http://ex/c8>	<http://ex/c7>	<http://ex/c4>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c2>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c2>	<http://ex/c7>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c7>	<http://ex/c0>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c6>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c7>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c7>
+<http://ex/c3>	"l3"	<http://ex/c8>	<http://ex/c6>	<http://ex/c4>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c2>	<http://ex/c6>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c8>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c0>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c6>	<http://ex/c5>
+<http://ex/c3>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c7>
+<http://ex/c3>	"l5"	<http://ex/c8>	<http://ex/c4>	<http://ex/c4>
+<http://ex/c3>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c3>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c3>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c3>	"l5"	<http://ex/c2>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c3>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c3>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c0>
+<http://ex/c3>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c3>	"l5"	<http://ex/c6>	<http://ex/c4>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c2>	<http://ex/c7>
+<http://ex/c3>	"l1"	<http://ex/c8>	<http://ex/c2>	<http://ex/c4>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c2>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c3>	"l1"	<http://ex/c2>	<http://ex/c2>	<http://ex/c5>
+<http://ex/c3>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c2>	<http://ex/c0>
+<http://ex/c3>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c6>
+<http://ex/c3>	"l1"	<http://ex/c6>	<http://ex/c2>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c7>
+<http://ex/c3>	"l3"	<http://ex/c8>	<http://ex/c0>	<http://ex/c4>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c3>	"l3"	<http://ex/c2>	<http://ex/c0>	<http://ex/c5>
+<http://ex/c3>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c8>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c0>
+<http://ex/c3>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c3>	"l3"	<http://ex/c6>	<http://ex/c0>	<http://ex/c5>
+<http://ex/c2>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c2>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c2>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c2>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c1>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c8>
+<http://ex/c1>	"l4"	<http://ex/c5>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c8>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c8>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c1>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c8>
+<http://ex/c1>	"l5"	<http://ex/c5>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c8>
+<http://ex/c1>	"l1"	<http://ex/c5>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c8>
+<http://ex/c1>	"l3"	<http://ex/c5>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c1>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c6>
+<http://ex/c1>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c2>
+<http://ex/c1>	"l4"	<http://ex/c4>	<http://ex/c8>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c6>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c2>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c7>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c6>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c2>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c6>	<http://ex/c1>
+<http://ex/c1>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c6>
+<http://ex/c1>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c2>
+<http://ex/c1>	"l5"	<http://ex/c4>	<http://ex/c4>	<http://ex/c1>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c6>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c2>
+<http://ex/c1>	"l1"	<http://ex/c4>	<http://ex/c2>	<http://ex/c1>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c6>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c2>
+<http://ex/c1>	"l3"	<http://ex/c4>	<http://ex/c0>	<http://ex/c1>
+<http://ex/c0>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c7>
+<http://ex/c0>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c5>
+<http://ex/c0>	"l4"	<http://ex/c6>	<http://ex/c8>	<http://ex/c0>
+==> 23 <==
+?s	?l	?w
+<http://ex/c8>	"l4"	<http://ex/c8>
+<http://ex/c8>	"l4"	<http://ex/c5>
+<http://ex/c8>	"l4"	<http://ex/c6>
+<http://ex/c8>	"l4"	<http://ex/c4>
+<http://ex/c8>	"l4"	<http://ex/c2>
+<http://ex/c7>	"l4"	<http://ex/c7>
+<http://ex/c7>	"l4"	<http://ex/c6>
+<http://ex/c7>	"l4"	<http://ex/c4>
+<http://ex/c7>	"l4"	<http://ex/c8>
+<http://ex/c7>	"l4"	<http://ex/c5>
+<http://ex/c7>	"l4"	<http://ex/c2>
+<http://ex/c7>	"l3"	<http://ex/c7>
+<http://ex/c7>	"l3"	<http://ex/c6>
+<http://ex/c7>	"l3"	<http://ex/c4>
+<http://ex/c7>	"l3"	<http://ex/c8>
+<http://ex/c7>	"l3"	<http://ex/c5>
+<http://ex/c7>	"l3"	<http://ex/c2>
+<http://ex/c6>	"l3"	<http://ex/c6>
+<http://ex/c6>	"l3"	<http://ex/c4>
+<http://ex/c6>	"l3"	<http://ex/c8>
+<http://ex/c6>	"l3"	<http://ex/c5>
+<http://ex/c6>	"l3"	<http://ex/c2>
+<http://ex/c5>	"l5"	<http://ex/c5>
+<http://ex/c5>	"l5"	<http://ex/c6>
+<http://ex/c5>	"l5"	<http://ex/c4>
+<http://ex/c5>	"l5"	<http://ex/c8>
+<http://ex/c5>	"l5"	<http://ex/c2>
+<http://ex/c5>	"l4"	<http://ex/c5>
+<http://ex/c5>	"l4"	<http://ex/c6>
+<http://ex/c5>	"l4"	<http://ex/c4>
+<http://ex/c5>	"l4"	<http://ex/c8>
+<http://ex/c5>	"l4"	<http://ex/c2>
+<http://ex/c4>	"l0"	<http://ex/c4>
+<http://ex/c4>	"l0"	<http://ex/c8>
+<http://ex/c4>	"l0"	<http://ex/c5>
+<http://ex/c4>	"l0"	<http://ex/c6>
+<http://ex/c4>	"l0"	<http://ex/c2>
+<http://ex/c2>	"l5"	<http://ex/c2>
+<http://ex/c2>	"l5"	<http://ex/c4>
+<http://ex/c2>	"l5"	<http://ex/c8>
+<http://ex/c2>	"l5"	<http://ex/c5>
+<http://ex/c2>	"l5"	<http://ex/c6>
+<http://ex/c2>	"l3"	<http://ex/c2>
+<http://ex/c2>	"l3"	<http://ex/c4>
+<http://ex/c2>	"l3"	<http://ex/c8>
+<http://ex/c2>	"l3"	<http://ex/c5>
+<http://ex/c2>	"l3"	<http://ex/c6>
+<http://ex/c0>	"l4"	<http://ex/c0>
+<http://ex/c0>	"l4"	<http://ex/c6>
+<http://ex/c0>	"l4"	<http://ex/c4>
+<http://ex/c0>	"l4"	<http://ex/c8>
+<http://ex/c0>	"l4"	<http://ex/c5>
+<http://ex/c0>	"l4"	<http://ex/c2>
+==> 24 <==
+?s	?u	?c
+<http://ex/c5>	<http://ex/c2>	1
+<http://ex/c3>	<http://ex/c2>	1
+<http://ex/c6>	<http://ex/c4>	3
+<http://ex/c2>	<http://ex/c4>	3
+<http://ex/c1>	<http://ex/c4>	3
+<http://ex/c3>	<http://ex/c4>	3
+<http://ex/c8>	<http://ex/c5>	2
+<http://ex/c1>	<http://ex/c5>	2
+<http://ex/c3>	<http://ex/c5>	2
+<http://ex/c7>	<http://ex/c6>	3
+<http://ex/c5>	<http://ex/c6>	3
+<http://ex/c0>	<http://ex/c6>	3
+<http://ex/c3>	<http://ex/c6>	3
+<http://ex/c4>	<http://ex/c8>	1
+<http://ex/c3>	<http://ex/c8>	1
+==> 25 <==
+?s	?u	?c	?j
+<http://ex/c5>	<http://ex/c2>	1	"x"
+<http://ex/c5>	<http://ex/c2>	1	"y"
+<http://ex/c3>	<http://ex/c2>	1	"x"
+<http://ex/c3>	<http://ex/c2>	1	"y"
+<http://ex/c6>	<http://ex/c4>	3	"x"
+<http://ex/c2>	<http://ex/c4>	3	"x"
+<http://ex/c1>	<http://ex/c4>	3	"x"
+<http://ex/c6>	<http://ex/c4>	3	"y"
+<http://ex/c2>	<http://ex/c4>	3	"y"
+<http://ex/c1>	<http://ex/c4>	3	"y"
+<http://ex/c3>	<http://ex/c4>	3	"x"
+<http://ex/c3>	<http://ex/c4>	3	"y"
+<http://ex/c8>	<http://ex/c5>	2	"x"
+<http://ex/c1>	<http://ex/c5>	2	"x"
+<http://ex/c8>	<http://ex/c5>	2	"y"
+<http://ex/c1>	<http://ex/c5>	2	"y"
+<http://ex/c3>	<http://ex/c5>	2	"x"
+<http://ex/c3>	<http://ex/c5>	2	"y"
+<http://ex/c7>	<http://ex/c6>	3	"x"
+<http://ex/c5>	<http://ex/c6>	3	"x"
+<http://ex/c0>	<http://ex/c6>	3	"x"
+<http://ex/c7>	<http://ex/c6>	3	"y"
+<http://ex/c5>	<http://ex/c6>	3	"y"
+<http://ex/c0>	<http://ex/c6>	3	"y"
+<http://ex/c3>	<http://ex/c6>	3	"x"
+<http://ex/c3>	<http://ex/c6>	3	"y"
+<http://ex/c4>	<http://ex/c8>	1	"x"
+<http://ex/c4>	<http://ex/c8>	1	"y"
+<http://ex/c3>	<http://ex/c8>	1	"x"
+<http://ex/c3>	<http://ex/c8>	1	"y"
+==> 26 <==
+?s	?u	?c
+<http://ex/c8>	<http://ex/c2>	1
+<http://ex/c7>	<http://ex/c2>	1
+<http://ex/c6>	<http://ex/c2>	1
+<http://ex/c5>	<http://ex/c2>	1
+<http://ex/c4>	<http://ex/c2>	1
+<http://ex/c2>	<http://ex/c2>	1
+<http://ex/c1>	<http://ex/c2>	1
+<http://ex/c0>	<http://ex/c2>	1
+<http://ex/c3>	<http://ex/c2>	1
+<http://ex/c8>	<http://ex/c4>	3
+<http://ex/c7>	<http://ex/c4>	3
+<http://ex/c6>	<http://ex/c4>	3
+<http://ex/c5>	<http://ex/c4>	3
+<http://ex/c4>	<http://ex/c4>	3
+<http://ex/c2>	<http://ex/c4>	3
+<http://ex/c1>	<http://ex/c4>	3
+<http://ex/c0>	<http://ex/c4>	3
+<http://ex/c3>	<http://ex/c4>	3
+<http://ex/c8>	<http://ex/c5>	2
+<http://ex/c7>	<http://ex/c5>	2
+<http://ex/c6>	<http://ex/c5>	2
+<http://ex/c5>	<http://ex/c5>	2
+<http://ex/c4>	<http://ex/c5>	2
+<http://ex/c2>	<http://ex/c5>	2
+<http://ex/c1>	<http://ex/c5>	2
+<http://ex/c0>	<http://ex/c5>	2
+<http://ex/c3>	<http://ex/c5>	2
+<http://ex/c8>	<http://ex/c6>	3
+<http://ex/c7>	<http://ex/c6>	3
+<http://ex/c6>	<http://ex/c6>	3
+<http://ex/c5>	<http://ex/c6>	3
+<http://ex/c4>	<http://ex/c6>	3
+<http://ex/c2>	<http://ex/c6>	3
+<http://ex/c1>	<http://ex/c6>	3
+<http://ex/c0>	<http://ex/c6>	3
+<http://ex/c3>	<http://ex/c6>	3
+<http://ex/c8>	<http://ex/c8>	1
+<http://ex/c7>	<http://ex/c8>	1
+<http://ex/c6>	<http://ex/c8>	1
+<http://ex/c5>	<http://ex/c8>	1
+<http://ex/c4>	<http://ex/c8>	1
+<http://ex/c2>	<http://ex/c8>	1
+<http://ex/c1>	<http://ex/c8>	1
+<http://ex/c0>	<http://ex/c8>	1
+<http://ex/c3>	<http://ex/c8>	1
+==> 27 <==
+?s	?u	?w	?j	?c
+<http://ex/c5>	<http://ex/c2>	<http://ex/c5>	"x"	1
+<http://ex/c3>	<http://ex/c2>	<http://ex/c5>	"x"	1
+<http://ex/c5>	<http://ex/c2>	<http://ex/c5>	"y"	1
+<http://ex/c3>	<http://ex/c2>	<http://ex/c5>	"y"	1
+<http://ex/c6>	<http://ex/c4>	<http://ex/c6>	"x"	3
+<http://ex/c6>	<http://ex/c4>	<http://ex/c2>	"x"	3
+<http://ex/c6>	<http://ex/c4>	<http://ex/c1>	"x"	3
+<http://ex/c3>	<http://ex/c4>	<http://ex/c1>	"x"	3
+<http://ex/c3>	<http://ex/c4>	<http://ex/c2>	"x"	3
+<http://ex/c3>	<http://ex/c4>	<http://ex/c6>	"x"	3
+<http://ex/c2>	<http://ex/c4>	<http://ex/c6>	"x"	3
+<http://ex/c2>	<http://ex/c4>	<http://ex/c2>	"x"	3
+<http://ex/c2>	<http://ex/c4>	<http://ex/c1>	"x"	3
+<http://ex/c1>	<http://ex/c4>	<http://ex/c6>	"x"	3
+<http://ex/c1>	<http://ex/c4>	<http://ex/c2>	"x"	3
+<http://ex/c1>	<http://ex/c4>	<http://ex/c1>	"x"	3
+<http://ex/c6>	<http://ex/c4>	<http://ex/c6>	"y"	3
+<http://ex/c6>	<http://ex/c4>	<http://ex/c2>	"y"	3
+<http://ex/c6>	<http://ex/c4>	<http://ex/c1>	"y"	3
+<http://ex/c3>	<http://ex/c4>	<http://ex/c1>	"y"	3
+<http://ex/c3>	<http://ex/c4>	<http://ex/c2>	"y"	3
+<http://ex/c3>	<http://ex/c4>	<http://ex/c6>	"y"	3
+<http://ex/c2>	<http://ex/c4>	<http://ex/c6>	"y"	3
+<http://ex/c2>	<http://ex/c4>	<http://ex/c2>	"y"	3
+<http://ex/c2>	<http://ex/c4>	<http://ex/c1>	"y"	3
+<http://ex/c1>	<http://ex/c4>	<http://ex/c6>	"y"	3
+<http://ex/c1>	<http://ex/c4>	<http://ex/c2>	"y"	3
+<http://ex/c1>	<http://ex/c4>	<http://ex/c1>	"y"	3
+<http://ex/c8>	<http://ex/c5>	<http://ex/c8>	"x"	2
+<http://ex/c8>	<http://ex/c5>	<http://ex/c1>	"x"	2
+<http://ex/c3>	<http://ex/c5>	<http://ex/c1>	"x"	2
+<http://ex/c3>	<http://ex/c5>	<http://ex/c8>	"x"	2
+<http://ex/c1>	<http://ex/c5>	<http://ex/c8>	"x"	2
+<http://ex/c1>	<http://ex/c5>	<http://ex/c1>	"x"	2
+<http://ex/c8>	<http://ex/c5>	<http://ex/c8>	"y"	2
+<http://ex/c8>	<http://ex/c5>	<http://ex/c1>	"y"	2
+<http://ex/c3>	<http://ex/c5>	<http://ex/c1>	"y"	2
+<http://ex/c3>	<http://ex/c5>	<http://ex/c8>	"y"	2
+<http://ex/c1>	<http://ex/c5>	<http://ex/c8>	"y"	2
+<http://ex/c1>	<http://ex/c5>	<http://ex/c1>	"y"	2
+<http://ex/c7>	<http://ex/c6>	<http://ex/c7>	"x"	3
+<http://ex/c7>	<http://ex/c6>	<http://ex/c5>	"x"	3
+<http://ex/c7>	<http://ex/c6>	<http://ex/c0>	"x"	3
+<http://ex/c5>	<http://ex/c6>	<http://ex/c7>	"x"	3
+<http://ex/c5>	<http://ex/c6>	<http://ex/c5>	"x"	3
+<http://ex/c5>	<http://ex/c6>	<http://ex/c0>	"x"	3
+<http://ex/c3>	<http://ex/c6>	<http://ex/c7>	"x"	3
+<http://ex/c3>	<http://ex/c6>	<http://ex/c0>	"x"	3
+<http://ex/c3>	<http://ex/c6>	<http://ex/c5>	"x"	3
+<http://ex/c0>	<http://ex/c6>	<http://ex/c7>	"x"	3
+<http://ex/c0>	<http://ex/c6>	<http://ex/c5>	"x"	3
+<http://ex/c0>	<http://ex/c6>	<http://ex/c0>	"x"	3
+<http://ex/c7>	<http://ex/c6>	<http://ex/c7>	"y"	3
+<http://ex/c7>	<http://ex/c6>	<http://ex/c5>	"y"	3
+<http://ex/c7>	<http://ex/c6>	<http://ex/c0>	"y"	3
+<http://ex/c5>	<http://ex/c6>	<http://ex/c7>	"y"	3
+<http://ex/c5>	<http://ex/c6>	<http://ex/c5>	"y"	3
+<http://ex/c5>	<http://ex/c6>	<http://ex/c0>	"y"	3
+<http://ex/c3>	<http://ex/c6>	<http://ex/c7>	"y"	3
+<http://ex/c3>	<http://ex/c6>	<http://ex/c0>	"y"	3
+<http://ex/c3>	<http://ex/c6>	<http://ex/c5>	"y"	3
+<http://ex/c0>	<http://ex/c6>	<http://ex/c7>	"y"	3
+<http://ex/c0>	<http://ex/c6>	<http://ex/c5>	"y"	3
+<http://ex/c0>	<http://ex/c6>	<http://ex/c0>	"y"	3
+<http://ex/c4>	<http://ex/c8>	<http://ex/c4>	"x"	1
+<http://ex/c3>	<http://ex/c8>	<http://ex/c4>	"x"	1
+<http://ex/c4>	<http://ex/c8>	<http://ex/c4>	"y"	1
+<http://ex/c3>	<http://ex/c8>	<http://ex/c4>	"y"	1
+==> 28 <==
+?s	?k	?v
+<http://ex/c8>	"x"	<http://ex/c4>
+<http://ex/c7>	"x"	
+<http://ex/c3>	"x"	
+<http://ex/c0>	"x"	
+<http://ex/c5>	"x"	<http://ex/c8>
+<http://ex/c5>	"x"	<http://ex/c1>
+<http://ex/c6>	"y"	<http://ex/c7>
+<http://ex/c6>	"y"	<http://ex/c5>
+<http://ex/c6>	"y"	<http://ex/c0>
+<http://ex/c4>	"y"	<http://ex/c6>
+<http://ex/c4>	"y"	<http://ex/c2>
+<http://ex/c4>	"y"	<http://ex/c1>
+<http://ex/c2>	"y"	<http://ex/c5>
+<http://ex/c1>	"y"	
+<http://ex/c5>	"y"	<http://ex/c8>
+<http://ex/c5>	"y"	<http://ex/c1>
+==> 29 <==
+?s	?l	?w
+<http://ex/c5>	"l5"	<http://ex/c5>
+<http://ex/c2>	"l5"	<http://ex/c5>
+<http://ex/c1>	"l5"	<http://ex/c5>
+<http://ex/c6>	"l3"	<http://ex/c2>
+<http://ex/c2>	"l3"	<http://ex/c2>
+<http://ex/c1>	"l3"	<http://ex/c2>
+<http://ex/c5>	"l4"	<http://ex/c8>
+<http://ex/c1>	"l4"	<http://ex/c8>
+<http://ex/c5>	"l5"	<http://ex/c2>
+<http://ex/c2>	"l5"	<http://ex/c2>
+<http://ex/c1>	"l5"	<http://ex/c2>
+<http://ex/c5>	"l4"	<http://ex/c7>
+<http://ex/c1>	"l4"	<http://ex/c7>
+<http://ex/c5>	"l4"	<http://ex/c0>
+<http://ex/c1>	"l4"	<http://ex/c0>
+<http://ex/c5>	"l4"	<http://ex/c5>
+<http://ex/c1>	"l4"	<http://ex/c5>
+<http://ex/c6>	"l3"	<http://ex/c6>
+<http://ex/c2>	"l3"	<http://ex/c6>
+<http://ex/c1>	"l3"	<http://ex/c6>
+<http://ex/c6>	"l3"	<http://ex/c7>
+<http://ex/c2>	"l3"	<http://ex/c7>
+<http://ex/c1>	"l3"	<http://ex/c7>
+<http://ex/c4>	"l0"	<http://ex/c4>
+<http://ex/c1>	"l0"	<http://ex/c4>
+==> 30 <==
+?s	?n	?z
+<http://ex/c8>	"l4"	"x"
+<http://ex/c8>	"l1"	"x"
+<http://ex/c8>	"l3"	"x"
+<http://ex/c8>	"l5"	"x"
+<http://ex/c8>	"l1"	"x"
+<http://ex/c8>	"l3"	"x"
+<http://ex/c7>	"l4"	"x"
+<http://ex/c7>	"l1"	"x"
+<http://ex/c7>	"l3"	"x"
+<http://ex/c7>	"l5"	"x"
+<http://ex/c7>	"l1"	"x"
+<http://ex/c7>	"l3"	"x"
+<http://ex/c6>	"l4"	"y"
+<http://ex/c6>	"l1"	"y"
+<http://ex/c6>	"l3"	"y"
+<http://ex/c6>	"l5"	"y"
+<http://ex/c6>	"l1"	"y"
+<http://ex/c6>	"l3"	"y"
+<http://ex/c4>	"l4"	"y"
+<http://ex/c4>	"l1"	"y"
+<http://ex/c4>	"l3"	"y"
+<http://ex/c4>	"l5"	"y"
+<http://ex/c4>	"l1"	"y"
+<http://ex/c4>	"l3"	"y"
+<http://ex/c3>	"l4"	"x"
+<http://ex/c3>	"l1"	"x"
+<http://ex/c3>	"l3"	"x"
+<http://ex/c3>	"l5"	"x"
+<http://ex/c3>	"l1"	"x"
+<http://ex/c3>	"l3"	"x"
+<http://ex/c2>	"l4"	"y"
+<http://ex/c2>	"l1"	"y"
+<http://ex/c2>	"l3"	"y"
+<http://ex/c2>	"l5"	"y"
+<http://ex/c2>	"l1"	"y"
+<http://ex/c2>	"l3"	"y"
+<http://ex/c1>	"l4"	"y"
+<http://ex/c1>	"l1"	"y"
+<http://ex/c1>	"l3"	"y"
+<http://ex/c1>	"l5"	"y"
+<http://ex/c1>	"l1"	"y"
+<http://ex/c1>	"l3"	"y"
+<http://ex/c0>	"l4"	"x"
+<http://ex/c0>	"l1"	"x"
+<http://ex/c0>	"l3"	"x"
+<http://ex/c0>	"l5"	"x"
+<http://ex/c0>	"l1"	"x"
+<http://ex/c0>	"l3"	"x"
+==> 31 <==
+?s	?n	?z
+<http://ex/c8>	"l4"	"x"
+<http://ex/c7>	"l1"	"x"
+<http://ex/c6>	"l3"	"y"
+<http://ex/c4>	"l5"	"y"
+<http://ex/c3>	"l4"	"x"
+<http://ex/c3>	"l1"	"x"
+<http://ex/c3>	"l3"	"x"
+<http://ex/c3>	"l5"	"x"
+<http://ex/c2>	"l1"	"y"
+<http://ex/c1>	"l4"	"y"
+<http://ex/c1>	"l1"	"y"
+<http://ex/c1>	"l3"	"y"
+<http://ex/c1>	"l5"	"y"
+<http://ex/c0>	"l3"	"x"
+==> 32 <==
+?s	?n	?j
+<http://ex/c8>	"l4"	"x"
+<http://ex/c8>	"l1"	"x"
+<http://ex/c8>	"l3"	"x"
+<http://ex/c8>	"l5"	"x"
+<http://ex/c8>	"l1"	"x"
+<http://ex/c8>	"l3"	"x"
+<http://ex/c7>	"l4"	"x"
+<http://ex/c7>	"l1"	"x"
+<http://ex/c7>	"l3"	"x"
+<http://ex/c7>	"l5"	"x"
+<http://ex/c7>	"l1"	"x"
+<http://ex/c7>	"l3"	"x"
+<http://ex/c6>	"l4"	"x"
+<http://ex/c6>	"l1"	"x"
+<http://ex/c6>	"l3"	"x"
+<http://ex/c6>	"l5"	"x"
+<http://ex/c6>	"l1"	"x"
+<http://ex/c6>	"l3"	"x"
+<http://ex/c5>	"l4"	"x"
+<http://ex/c5>	"l1"	"x"
+<http://ex/c5>	"l3"	"x"
+<http://ex/c5>	"l5"	"x"
+<http://ex/c5>	"l1"	"x"
+<http://ex/c5>	"l3"	"x"
+<http://ex/c4>	"l4"	"x"
+<http://ex/c4>	"l1"	"x"
+<http://ex/c4>	"l3"	"x"
+<http://ex/c4>	"l5"	"x"
+<http://ex/c4>	"l1"	"x"
+<http://ex/c4>	"l3"	"x"
+<http://ex/c3>	"l4"	"x"
+<http://ex/c3>	"l1"	"x"
+<http://ex/c3>	"l3"	"x"
+<http://ex/c3>	"l5"	"x"
+<http://ex/c3>	"l1"	"x"
+<http://ex/c3>	"l3"	"x"
+<http://ex/c2>	"l4"	"x"
+<http://ex/c2>	"l1"	"x"
+<http://ex/c2>	"l3"	"x"
+<http://ex/c2>	"l5"	"x"
+<http://ex/c2>	"l1"	"x"
+<http://ex/c2>	"l3"	"x"
+<http://ex/c1>	"l4"	"x"
+<http://ex/c1>	"l1"	"x"
+<http://ex/c1>	"l3"	"x"
+<http://ex/c1>	"l5"	"x"
+<http://ex/c1>	"l1"	"x"
+<http://ex/c1>	"l3"	"x"
+<http://ex/c0>	"l4"	"x"
+<http://ex/c0>	"l1"	"x"
+<http://ex/c0>	"l3"	"x"
+<http://ex/c0>	"l5"	"x"
+<http://ex/c0>	"l1"	"x"
+<http://ex/c0>	"l3"	"x"
+<http://ex/c8>	"l4"	"y"
+<http://ex/c8>	"l1"	"y"
+<http://ex/c8>	"l3"	"y"
+<http://ex/c8>	"l5"	"y"
+<http://ex/c8>	"l1"	"y"
+<http://ex/c8>	"l3"	"y"
+<http://ex/c7>	"l4"	"y"
+<http://ex/c7>	"l1"	"y"
+<http://ex/c7>	"l3"	"y"
+<http://ex/c7>	"l5"	"y"
+<http://ex/c7>	"l1"	"y"
+<http://ex/c7>	"l3"	"y"
+<http://ex/c6>	"l4"	"y"
+<http://ex/c6>	"l1"	"y"
+<http://ex/c6>	"l3"	"y"
+<http://ex/c6>	"l5"	"y"
+<http://ex/c6>	"l1"	"y"
+<http://ex/c6>	"l3"	"y"
+<http://ex/c5>	"l4"	"y"
+<http://ex/c5>	"l1"	"y"
+<http://ex/c5>	"l3"	"y"
+<http://ex/c5>	"l5"	"y"
+<http://ex/c5>	"l1"	"y"
+<http://ex/c5>	"l3"	"y"
+<http://ex/c4>	"l4"	"y"
+<http://ex/c4>	"l1"	"y"
+<http://ex/c4>	"l3"	"y"
+<http://ex/c4>	"l5"	"y"
+<http://ex/c4>	"l1"	"y"
+<http://ex/c4>	"l3"	"y"
+<http://ex/c3>	"l4"	"y"
+<http://ex/c3>	"l1"	"y"
+<http://ex/c3>	"l3"	"y"
+<http://ex/c3>	"l5"	"y"
+<http://ex/c3>	"l1"	"y"
+<http://ex/c3>	"l3"	"y"
+<http://ex/c2>	"l4"	"y"
+<http://ex/c2>	"l1"	"y"
+<http://ex/c2>	"l3"	"y"
+<http://ex/c2>	"l5"	"y"
+<http://ex/c2>	"l1"	"y"
+<http://ex/c2>	"l3"	"y"
+<http://ex/c1>	"l4"	"y"
+<http://ex/c1>	"l1"	"y"
+<http://ex/c1>	"l3"	"y"
+<http://ex/c1>	"l5"	"y"
+<http://ex/c1>	"l1"	"y"
+<http://ex/c1>	"l3"	"y"
+<http://ex/c0>	"l4"	"y"
+<http://ex/c0>	"l1"	"y"
+<http://ex/c0>	"l3"	"y"
+<http://ex/c0>	"l5"	"y"
+<http://ex/c0>	"l1"	"y"
+<http://ex/c0>	"l3"	"y"
+==> 33 <==
+?s	?u
+<http://ex/c6>	<http://ex/c4>
+<http://ex/c5>	<http://ex/c6>
+<http://ex/c5>	<http://ex/c2>
+<http://ex/c4>	<http://ex/c8>
+<http://ex/c2>	<http://ex/c4>
+<http://ex/c1>	<http://ex/c5>
+<http://ex/c1>	<http://ex/c4>
+==> 34 <==
+?s	?u	?c
+<http://ex/c5>	<http://ex/c2>	1
+<http://ex/c3>	<http://ex/c2>	1
+<http://ex/c6>	<http://ex/c4>	3
+<http://ex/c3>	<http://ex/c4>	3
+<http://ex/c3>	<http://ex/c4>	3
+<http://ex/c2>	<http://ex/c4>	3
+<http://ex/c1>	<http://ex/c4>	3
+<http://ex/c8>	<http://ex/c5>	2
+<http://ex/c3>	<http://ex/c5>	2
+<http://ex/c3>	<http://ex/c5>	2
+<http://ex/c1>	<http://ex/c5>	2
+<http://ex/c7>	<http://ex/c6>	3
+<http://ex/c5>	<http://ex/c6>	3
+<http://ex/c3>	<http://ex/c6>	3
+<http://ex/c3>	<http://ex/c6>	3
+<http://ex/c3>	<http://ex/c6>	3
+<http://ex/c0>	<http://ex/c6>	3
+<http://ex/c4>	<http://ex/c8>	1
+<http://ex/c3>	<http://ex/c8>	1

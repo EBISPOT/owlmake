@@ -14,7 +14,7 @@ use spargebra::algebra::{AggregateExpression, GraphPattern};
 
 use super::order::{grouped, mentioned, number_rows, Asked, Grouped, Ordered};
 use super::{
-    every_row, jena_order as jo, literal_value_hash, modifiers_of, own_group, term_to_tsv, Answer, OwnGroup,
+    every_row, jena_order as jo, modifiers_of, own_group, term_to_tsv, Answer, OwnGroup,
     QueryTable, Queryable, SolutionModifiers,
 };
 
@@ -134,7 +134,8 @@ fn by_slot(asked: &Asked, modifiers: &SolutionModifiers, in_order: Option<&Group
     let hash = |key: &Vec<Option<Term>>| -> Option<i32> {
         // An unbound value is not in the key at all.
         let bound = names.iter().zip(key).filter_map(|(name, term)| Some((name.as_str(), term.as_ref()?)));
-        let entries: Option<Vec<(&str, i32)>> = bound.map(|(name, term)| Some((name, term_hash(term)?))).collect();
+        let entry = |(name, term): (&str, &Term)| Some((asked.q.hash_of_name(name), asked.q.hash_of(term)?));
+        let entries: Option<Vec<(i32, i32)>> = bound.map(entry).collect();
         Some(jo::binding_hash(&entries?))
     };
     let Some(mut hashes) = groups.iter().map(hash).collect::<Option<Vec<i32>>>() else { return Ok(None) };
@@ -220,15 +221,4 @@ fn key_names(asked: &Asked, mut read: &GraphPattern, group: &OwnGroup) -> Vec<St
         format!(".{}", next - 1)
     };
     group.keys.iter().map(own_name).map(|name| asked.scoped(name)).collect()
-}
-
-/// The hash of a node, or of a literal by its value ([`literal_value_hash`]).
-fn term_hash(term: &Term) -> Option<i32> {
-    match term {
-        Term::NamedNode(n) => Some(jo::node_hash(n.as_str().strip_prefix("_:").unwrap_or(n.as_str()))),
-        Term::BlankNode(b) => Some(jo::node_hash(b.as_str())),
-        Term::Literal(l) => literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some()),
-        #[allow(unreachable_patterns)]
-        _ => None,
-    }
 }
