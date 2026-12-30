@@ -1,0 +1,23 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+
+[Term]
+id: X:2
+comment: c
+is_a: X:1
+relationship: four X:1
+relationship: three X:1
+property_value: four "lit" xsd:string
+property_value: seeAlso X:6
+
+[Typedef]
+id: four
+is_metadata_tag: true
+
+[Typedef]
+id: three
+

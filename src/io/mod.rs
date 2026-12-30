@@ -1224,18 +1224,20 @@ fn leading_iri_term(trimmed: &str) -> bool {
     }
 }
 
-/// Whether a namespace can stand behind an OBO `idspace:`. The OWL, RDF, RDFS,
-/// XSD and XML namespaces cannot; nor can the OBO PURL space, whose ids the
-/// OBO id rules already shorten, or any namespace that encloses it.
+/// Whether a namespace can stand behind an OBO `idspace:`. Those of OWL, RDF, RDFS,
+/// XSD and XML cannot, though one that goes on from any of them can; nor can the OBO
+/// PURL space, whose ids the OBO id rules already shorten, or any namespace in it or
+/// around it.
 pub(crate) fn idspace_namespace(ns: &str) -> bool {
     const OBO: &str = "http://purl.obolibrary.org/obo/";
-    !(ns.starts_with(OBO)
-        || OBO.starts_with(ns)
-        || ns.starts_with("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
-        || ns.starts_with("http://www.w3.org/2000/01/rdf-schema#")
-        || ns.starts_with("http://www.w3.org/2001/XMLSchema#")
-        || ns.starts_with("http://www.w3.org/2002/07/owl#")
-        || ns.starts_with("http://www.w3.org/XML/1998/namespace"))
+    const VOCABULARIES: [&str; 5] = [
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "http://www.w3.org/2000/01/rdf-schema#",
+        "http://www.w3.org/2001/XMLSchema#",
+        "http://www.w3.org/2002/07/owl#",
+        "http://www.w3.org/XML/1998/namespace",
+    ];
+    !(ns.starts_with(OBO) || OBO.starts_with(ns) || VOCABULARIES.contains(&ns))
 }
 
 /// The `idspace:` declarations an OBO rendering of `model` carries: the prefixes

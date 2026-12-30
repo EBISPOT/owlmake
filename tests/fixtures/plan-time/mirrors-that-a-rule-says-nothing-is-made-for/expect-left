@@ -1,0 +1,14 @@
+Makefile
+from-e.txt
+from-f.txt
+imports/.gitkeep
+imports/a_import.owl
+imports/b_import.owl
+imports/c_import.owl
+imports/d_import.owl
+keep-what-is-said.sh
+mirror/.gitkeep
+out.txt
+runs.txt
+said.txt
+up.ofn
