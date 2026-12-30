@@ -1,0 +1,1 @@
+echo "$PLAIN $MADE $LATE $SELF"

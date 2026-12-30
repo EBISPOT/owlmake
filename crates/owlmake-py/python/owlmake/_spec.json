@@ -17074,7 +17074,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states; any other file is a build of its own and is refused"
+          "help": "The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states. Any other file is a build of its own, whose plan file is `FILE.owlmake.yaml` in the directory the build runs in"
         },
         {
           "id": "rebuild",

@@ -1,0 +1,12 @@
+exit 0
+echo "early plain/made-other/cmdsimple////cmd/gone/env/" > a.txt
+echo "script plain made-other  me" >> a.txt
+echo "bang plain/made-other/cmdsimple////cmd/gone/env/" >> a.txt
+echo "lazy plain/made-other/cmdsimple//late//cmd//own/def" >> a.txt
+echo "at a.txt/a.txt" >> a.txt
+echo "b-plain/made-other/cmdsimple//late/b-b-plain-/cmd//own/def" > b.txt
+echo "me-b-plain/me-b-plain+/b.txt/b-plain made-other late me-b-plain" >> b.txt
+echo "plain/made-other/cmdsimple//late//cmd//own/def `echo $PLAIN`" > c.txt
+echo "given at level 1: SIMPLE=cmdsimple GIVEN=cmd" > d.txt
+echo "$MAKEOVERRIDES" >> d.txt
+cat a.txt b.txt c.txt d.txt > out.txt

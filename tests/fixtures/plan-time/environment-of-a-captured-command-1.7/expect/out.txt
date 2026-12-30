@@ -1,0 +1,10 @@
+early plain/made-other/cmdsimple////cmd/gone/env/
+script plain made-other  me
+bang plain/made-other/cmdsimple////cmd/gone/env/
+lazy plain/made-other/cmdsimple//late//cmd//own/def
+at a.txt/a.txt
+b-plain/made-other/cmdsimple//late/b-b-plain-/cmd//own/def
+me-b-plain/me-b-plain+/b.txt/b-plain made-other late me-b-plain
+plain/made-other/cmdsimple//late//cmd//own/def plain
+given at level 1: SIMPLE=cmdsimple GIVEN=cmd
+
