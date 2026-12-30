@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 61 entries, 34 faults and 27 conventions.
+The list has 62 entries, 35 faults and 27 conventions.
 
 ## ROBOT
 
@@ -69,6 +69,13 @@ The list has 61 entries, 34 faults and 27 conventions.
 
 - The tool: Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.
 - owlmake: Writes a short name only where it reads back as the address, and any other address in full.
+
+### `only` inside an `and`, in an OBO file
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a class below `R some X and R only Y` with `relationship: R Y`, which reads as `R some Y`.
+- owlmake: Writes `relationship: R Y {all_only="true"}`.
 
 ### An individual's relation to a class, in OBO Graphs JSON
 

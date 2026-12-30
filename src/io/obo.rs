@@ -5756,6 +5756,7 @@ fn record_ac(
                 // Clauses this ONE axiom contributes; deduped before they join the
                 // frame (see the note on the conjunction branch below).
                 let rel_start = e.relationships.len();
+                let only_in_and_is_said = !Behaviour::OboOnlyInAnAndIsSome.is_reproduced();
                 while let Some((sup, in_inter)) = queue.pop_front() {
                     match sup {
                         CE::Class(sup) => {
@@ -5789,12 +5790,11 @@ fn record_ac(
                         CE::ObjectAllValuesFrom { ope, bce } => {
                             if let (OPE::ObjectProperty(r), CE::Class(t)) = (ope, bce.as_ref()) {
                                 let mut q = gci_quals.clone();
-                                // …but ONLY when the universal is the whole
-                                // superclass. Inside a conjunction every conjunct
-                                // is a PLAIN `relationship:` clause:
+                                // Under a release that has it so, a conjunct is a
+                                // PLAIN `relationship:` clause all the same:
                                 //   C ⊑ (∃R.Y ⊓ ∀R.Z)  →  `R Y` and `R Z`, unqualified.
                                 let plain = ctx.owlapi_456 && Behaviour::OnlyIsWrittenAsSome.is_reproduced();
-                                if !in_inter && !plain {
+                                if (!in_inter || only_in_and_is_said) && !plain {
                                     q.push(("all_only".to_string(), "true".to_string()));
                                 }
                                 e.relationships.push((
@@ -5829,7 +5829,9 @@ fn record_ac(
                         _ => {}
                     }
                 }
-                // The conjuncts over one relation and filler are one clause: the
+                // Each conjunct is a clause of its own, which its qualifiers tell from
+                // another over the same relation and filler. Under a release that has
+                // it so, the conjuncts over one relation and filler are one clause: the
                 // first in the conjunction's order (an existential or a universal,
                 // then a minimum, an exact and a maximum cardinality) stands, and
                 // the others' qualifiers follow its own. MONDO's FOODON_03400229,
@@ -5848,7 +5850,10 @@ fn record_ac(
                         .unwrap_or(0)
                 });
                 for (r, t, anns, q, hash) in conjuncts {
-                    if e.relationships[rel_start..].iter().any(|(r2, t2, ..)| *r2 == r && *t2 == t) {
+                    let beside = |(r2, t2, _, q2, _): &(String, String, _, Vec<(String, String)>, i32)| {
+                        *r2 == r && *t2 == t && (!only_in_and_is_said || *q2 == q)
+                    };
+                    if e.relationships[rel_start..].iter().any(beside) {
                         e.absorbed.entry((r, t, hash)).or_default().push((anns, q));
                     } else {
                         e.relationships.push((r, t, anns, q, hash));

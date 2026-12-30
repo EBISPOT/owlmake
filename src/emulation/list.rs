@@ -75,6 +75,9 @@ behaviours! {
     OboIdsNameOtherAddresses("Short names in an OBO file"): Fault(Changes), Robot, EVERY;
         "Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.";
         "Writes a short name only where it reads back as the address, and any other address in full.";
+    OboOnlyInAnAndIsSome("`only` inside an `and`, in an OBO file"): Fault(Changes), Robot, EVERY;
+        "Writes a class below `R some X and R only Y` with `relationship: R Y`, which reads as `R some Y`.";
+        "Writes `relationship: R Y {all_only=\"true\"}`.";
     GraphLosesIndividualsRelations("An individual's relation to a class, in OBO Graphs JSON"): Fault(Loses), Robot, EVERY;
         "Leaves out that an individual is an instance of `p some F`.";
         "Writes the edge from the individual to F by p, as it does for a class.";
