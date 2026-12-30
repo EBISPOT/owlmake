@@ -5791,7 +5791,7 @@ pub fn schema_value() -> serde_json::Value {
         }
     });
     let made = "`{each:path}` is the name, `{each:file}` its last part, `{each:stem}` its last part without \
-                the extension the pattern ends in";
+                the extension the pattern ends in, `{each:match}` what the pattern's `*` stands for in it";
     let mut each = serde_json::json!({
         "description": "What is made for each file a pattern names when the plan is resolved, in the order of the names.",
         "type": "object",
@@ -6253,14 +6253,16 @@ fn is_literal_key(key: &str) -> bool {
 /// without anyone remembering to list it, which is the direction the mistake
 /// should fall.
 fn spell_paths(value: &mut serde_json::Value, dir: &Path) {
-    use crate::plan::listing::{FILE, STEM};
+    use crate::plan::listing::{FILE, MATCH, STEM};
     match value {
         serde_json::Value::String(s) => {
             use crate::plan::stem_values::{held, reference, spelled_values};
-            // The last part of a listed name stands in a path as a name does, and so
-            // does what a pattern target computes from its name.
-            let text = held(&s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM));
-            let spelled = paths_spelled(&text, dir).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+            // The last part of a listed name stands in a path as a name does, and so do
+            // what its pattern stands for in it and what a pattern target computes from
+            // its name.
+            let text = held(&s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM).replace(MATCH, HELD_MATCH));
+            let spelled =
+                paths_spelled(&text, dir).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM).replace(HELD_MATCH, MATCH);
             *s = spelled_values(&spelled, &reference);
         }
         serde_json::Value::Array(a) => {
@@ -6300,12 +6302,13 @@ fn spell_paths(value: &mut serde_json::Value, dir: &Path) {
     }
 }
 
-/// What stands for the words `{each:file}` and `{each:stem}` while the path
+/// What stands for the words `{each:file}`, `{each:stem}` and `{each:match}` while the path
 /// that holds them is spelled: one character each, part of no path, so that
 /// the path is read as a path. A path with the first in it names a file
 /// ([`could_be_path`]).
 const HELD_FILE: &str = "\u{E010}";
 const HELD_STEM: &str = "\u{E011}";
+const HELD_MATCH: &str = "\u{E012}";
 
 /// The one spelling of a pattern, or of a name a pattern leaves out: the directory it is
 /// written in is a path, and its last part is kept as it is written. The names a run
@@ -8015,6 +8018,7 @@ imports:
                 { "each": "./../patterns/default/*.tsv", "except": ["../ontology/../patterns/default/skip.tsv"], "as": "{each:path}" },
                 { "each": "../patterns/default/*.tsv", "as": "../ontology/../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "./*.md", "excluding": ["draft"], "as": ["-i", "./tmp/{each:file}"] },
+                { "each": "./hp-*.tsv", "as": "../ontology/made/{each:match}.txt" },
                 { "each": "{param:TSV}", "as": "{each:path}" },
                 { "each": "{words:./names.txt}", "as": ["{each:path}", "{each:path}.txt", "../made/{each:path}.tsv", "--name {each:path}"] },
             ],
@@ -8025,6 +8029,7 @@ imports:
                 { "each": "../patterns/default/*.tsv", "except": ["../patterns/default/skip.tsv"], "as": "{each:path}" },
                 { "each": "../patterns/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "*.md", "excluding": ["draft"], "as": ["-i", "tmp/{each:file}"] },
+                { "each": "hp-*.tsv", "as": "made/{each:match}.txt" },
                 { "each": "{param:TSV}", "as": "{each:path}" },
                 { "each": "{words:names.txt}", "as": ["{each:path}", "{each:path}.txt", "../made/{each:path}.tsv", "--name {each:path}"] },
             ],
@@ -9402,7 +9407,12 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "3cd289068b312fb5";
+        //
+        // What is made of a name may be made of what the pattern's `*` stands for in it
+        // (`{each:match}`). An older build takes the word for text, and a command that prints
+        // it does not say so. As for `netrc`, the floor stays, and the release that ships it
+        // is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "b682f393e2c2b6cd";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -821,7 +821,8 @@ pub enum CaptureWord {
         only: Option<super::listing::Only>,
         /// The words made for one name: `{each:path}` is the name,
         /// `{each:file}` its last part, `{each:stem}` its last part without
-        /// the extension the pattern ends in.
+        /// the extension the pattern ends in, and `{each:match}` what the
+        /// pattern's `*` stands for in it.
         r#as: Vec<String>,
     },
     /// Those of the files these words name that are newer than the target as its recipe
