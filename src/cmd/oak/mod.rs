@@ -5,6 +5,7 @@
 //! is written again where the ontology is newer.
 
 pub mod annotate;
+pub mod diff_via_mappings;
 pub mod lexmatch;
 
 use std::path::{Path, PathBuf};

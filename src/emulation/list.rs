@@ -205,6 +205,9 @@ behaviours! {
     IdenticalRowsStay("Rows that stand twice in `babelon merge`"): Convention, Babelon, &[V1_6];
         "Writes a row as often as its tables have it.";
         "Writes it once.";
+    ObjectsAreCountedAsSubjects("How many terms the object of a relation is mapped to, in `runoak diff-via-mappings`"): Fault(Changes), Oak, &[V1_6, V1_7];
+        "Says it of the object by the count of the terms the subject is mapped to, and of the first comparison of a relation not at all.";
+        "Counts the terms the object is mapped to.";
     RelationGraphPassesOverLimits("What a range, an `only` or an at-most restriction leads to"): Fault(Loses), RelationGraph, &[V1_6];
         "Passes over the range of a property, and over an axiom with an `only` or an at-most restriction in it, so the relations that follow from them are missing.";
         "Reads them.";

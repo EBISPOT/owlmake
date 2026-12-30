@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 53 entries, 27 faults and 26 conventions.
+The list has 54 entries, 28 faults and 26 conventions.
 
 ## ROBOT
 
@@ -363,6 +363,15 @@ The list has 53 entries, 27 faults and 26 conventions.
 
 - The tool: Writes a row as often as its tables have it.
 - owlmake: Writes it once.
+
+## OAK (`runoak`)
+
+### How many terms the object of a relation is mapped to, in `runoak diff-via-mappings`
+
+*fault: changes what is said; ODK 1.6, 1.7*
+
+- The tool: Says it of the object by the count of the terms the subject is mapped to, and of the first comparison of a relation not at all.
+- owlmake: Counts the terms the object is mapped to.
 
 ## relation-graph, which `semsql` runs too
 

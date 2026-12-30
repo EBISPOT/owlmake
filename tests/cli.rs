@@ -20038,6 +20038,43 @@ fn runoak_lexmatch_maps_the_terms_that_share_a_name() {
     runoak_refuses(&folder, &[&line[..], &["-R", "rules.yaml"]].concat(), "unsupported option `-R`");
 }
 
+/// What `runoak diff-via-mappings` of the ODK writes. The number of terms the object of a
+/// relation is mapped to is that of the object, where the ODK has that of the subject.
+#[test]
+fn runoak_diff_via_mappings_compares_the_relations_of_mapped_terms() {
+    let folder = runoak_folder("runoak-diff-via-mappings");
+    let line = ["runoak", "--input", "sqlite:left.owl", "diff-via-mappings", "-X", "sqlite:right.owl"];
+    let line = [&line[..], &["--mapping-input", "left-right.sssom.tsv"]].concat();
+    for (release, emulated) in [("1.6", &OF_ODK_1_6), ("1.7", &OF_ODK_1_7)] {
+        let written = runoak(&folder, &[&emulated[..], &line].concat());
+        assert_eq!(written, runoak_recorded(release, "diff-via-mappings.yaml"));
+    }
+    let own = runoak(&folder, &[&line[..], &["-o", "out.yaml"]].concat());
+    assert_eq!(own, "");
+    let own = std::fs::read_to_string(folder.join("out.yaml")).unwrap();
+    let objects = |report: &str| -> Vec<String> {
+        let documents = report.split("\n---\n").filter(|document| document.contains("object_mapping_cardinality: "));
+        documents.map(|document| document.lines().take(2).chain(document.lines().last()).collect::<Vec<_>>().join(", ")).collect()
+    };
+    // PATO:0000001 is mapped to nothing, and OBA:0000003 to two terms.
+    let many = "object_mapping_cardinality: 1:n";
+    assert_eq!(
+        objects(&own),
+        [
+            "left_subject_id: OBA:0000001, left_object_id: PATO:0000001, object_mapping_cardinality: '1:0'".to_string(),
+            format!("left_subject_id: OBA:0000002, left_object_id: OBA:0000003, {many}"),
+            format!("left_subject_id: OBA:0000004, left_object_id: OBA:0000003, {many}"),
+        ]
+    );
+    let rest = |report: &str| -> String {
+        report.split_inclusive('\n').filter(|line| !line.starts_with("object_mapping_cardinality")).collect()
+    };
+    assert_eq!(rest(&own), rest(&runoak_recorded("1.7", "diff-via-mappings.yaml")));
+
+    runoak_refuses(&folder, &line[..6], "no --mapping-input given");
+    runoak_refuses(&folder, &[&line[..], &["--intra"]].concat(), "unsupported option `--intra`");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.

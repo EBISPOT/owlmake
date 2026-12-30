@@ -80,6 +80,8 @@ pub enum Tool {
     DosdpTools,
     Kgx,
     Babelon,
+    /// The Ontology Access Kit: `runoak`.
+    Oak,
     /// `relation-graph`, by itself and as `semsql` runs it.
     RelationGraph,
     /// The `arq` of Jena.
@@ -99,6 +101,7 @@ impl Tool {
             Tool::DosdpTools => "dosdp-tools",
             Tool::Kgx => "KGX",
             Tool::Babelon => "babelon",
+            Tool::Oak => "OAK (`runoak`)",
             Tool::RelationGraph => "relation-graph, which `semsql` runs too",
             Tool::Arq => "Jena's `arq`",
             Tool::Tsvalid => "tsvalid",
