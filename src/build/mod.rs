@@ -4522,7 +4522,7 @@ fn cut_import_module(
             remove_transient(repo, path);
         }
     }
-    if !crate::progress::stage_active() {
+    if has_a_pipeline && !crate::progress::stage_active() {
         status!(
             "import: built {} → {} ({} components)",
             imp.id,
