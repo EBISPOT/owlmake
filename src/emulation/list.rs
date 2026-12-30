@@ -129,9 +129,6 @@ behaviours! {
     LogicalMatchingJustification("The match type `Logical` of an early mapping set"): Fault(Changes), SssomJava, UP_TO_1_6_1;
         "Reads it as `semapv:LogicalMatching`, a justification there is not.";
         "Reads it as `semapv:LogicalReasoning`.";
-    DatetimeOfNoDatatype("Values with a date and a time in a mapping set"): Fault(Invalid), SssomJava, UP_TO_1_6_1;
-        "Writes the datatype `xsd:datetime`, which XML Schema does not have, and takes `xsd:dateTime` for none it knows.";
-        "Reads and writes `xsd:dateTime`.";
     NumberIsNotTakenAway("Taking a number off a mapping"): Fault(Changes), SssomJava, UP_TO_1_6_1;
         "Leaves a confidence as it is where a rule assigns it an empty value.";
         "Takes it off the mapping.";
@@ -190,8 +187,8 @@ behaviours! {
     PermutationsAreIgnored("`permutations` in a pattern"): Fault(Loses), DosdpTools, UP_TO_1_6_1;
         "Reads them and makes no annotation of them.";
         "Makes the annotations they state.";
-    DataVariablesAreTextOnly("Data variables in the logical text of a pattern"): Fault(Refuses), DosdpTools, UP_TO_1_6_1;
-        "Quotes the value of a data variable in logical text as if it were a name, and fails.";
+    DataVariablesAreTextOnly("Data variables in the logical text of a pattern"): Fault(Loses), DosdpTools, UP_TO_1_6_1;
+        "Quotes the value of a data variable in logical text as if it were a name, and leaves the axiom out without a word.";
         "Fills it in as it is, and takes one that is an IRI for the value of an annotation.";
     LiteralsSayTheyAreStrings("Texts in an ontology made from a pattern"): Convention, DosdpTools, UP_TO_1_6_1;
         "Writes `^^xsd:string` behind each.";

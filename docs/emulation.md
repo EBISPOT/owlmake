@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 53 entries, 28 faults and 25 conventions.
+The list has 52 entries, 27 faults and 25 conventions.
 
 ## ROBOT
 
@@ -188,13 +188,6 @@ The list has 53 entries, 28 faults and 25 conventions.
 - The tool: Reads it as `semapv:LogicalMatching`, a justification there is not.
 - owlmake: Reads it as `semapv:LogicalReasoning`.
 
-### Values with a date and a time in a mapping set
-
-*fault: writes an invalid file; ODK 1.6, 1.6.1*
-
-- The tool: Writes the datatype `xsd:datetime`, which XML Schema does not have, and takes `xsd:dateTime` for none it knows.
-- owlmake: Reads and writes `xsd:dateTime`.
-
 ### Taking a number off a mapping
 
 *fault: changes what is said; ODK 1.6, 1.6.1*
@@ -327,9 +320,9 @@ The list has 53 entries, 28 faults and 25 conventions.
 
 ### Data variables in the logical text of a pattern
 
-*fault: refuses a valid input; ODK 1.6, 1.6.1*
+*fault: loses a statement; ODK 1.6, 1.6.1*
 
-- The tool: Quotes the value of a data variable in logical text as if it were a name, and fails.
+- The tool: Quotes the value of a data variable in logical text as if it were a name, and leaves the axiom out without a word.
 - owlmake: Fills it in as it is, and takes one that is an IRI for the value of an annotation.
 
 ### Texts in an ontology made from a pattern

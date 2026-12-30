@@ -343,8 +343,7 @@ impl ValueType {
             Some("double" | "float") => ValueType::Double,
             Some("boolean") => ValueType::Boolean,
             Some("date") => ValueType::Date,
-            Some("datetime") => ValueType::DateTime,
-            Some("dateTime") if !Behaviour::DatetimeOfNoDatatype.is_reproduced() => ValueType::DateTime,
+            Some("dateTime" | "datetime") => ValueType::DateTime,
             Some("anyURI") => ValueType::Uri,
             _ => ValueType::Other,
         }
@@ -359,7 +358,6 @@ impl ValueType {
             ValueType::Double => "double",
             ValueType::Boolean => "boolean",
             ValueType::Date => "date",
-            ValueType::DateTime if Behaviour::DatetimeOfNoDatatype.is_reproduced() => "datetime",
             ValueType::DateTime => "dateTime",
             ValueType::Uri => "anyURI",
         };
