@@ -1,0 +1,22 @@
+SELECT DISTINCT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } OPTIONAL { ?s :k ?k } FILTER(bound(?u)) ?w :n ?k . ?x rdfs:subClassOf ?u }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } OPTIONAL { ?s :k ?k } { ?u :k ?w . ?x :n ?k } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { ?s rdfs:subClassOf ?u } { ?u rdfs:subClassOf ?x . ?w rdfs:label ?k } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } OPTIONAL { ?s :k ?k } { ?u a owl:Class . ?x rdfs:label ?k } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { ?s rdfs:subClassOf ?u } { ?w rdfs:label ?k . ?u :k ?x } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?n } OPTIONAL { ?s :k ?k } OPTIONAL { ?s rdfs:subClassOf ?u } ?u :k ?w . ?x :n ?k }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s :k ?k } OPTIONAL { ?s rdfs:subClassOf ?u } ?w rdfs:label ?k . ?x :n ?l }
+SELECT * { ?s a owl:Class OPTIONAL { ?v rdfs:subClassOf ?s } OPTIONAL { ?s :k ?k } OPTIONAL { ?w :n ?k . ?v rdfs:label ?x } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } ?u a owl:Class . ?s :k ?j }
+SELECT * { ?s a owl:Class OPTIONAL { ?v rdfs:subClassOf ?s } ?v :k ?w . ?s :k ?j }
+SELECT DISTINCT * { ?s a owl:Class OPTIONAL { ?v rdfs:subClassOf ?s } ?s :k ?j . ?v a owl:Class }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { ?v rdfs:subClassOf ?s } ?x rdfs:label ?k . ?v ^rdfs:subClassOf ?w }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { ?s rdfs:label ?l } ?w :n ?k . ?x :n ?l }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } OPTIONAL { ?s :k ?k } ?u a owl:Class . ?w :n ?k }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { ?s rdfs:subClassOf ?u } ?u rdfs:subClassOf ?w . ?x :n ?k }
+SELECT DISTINCT * { ?s a owl:Class OPTIONAL { ?s :k ?k } OPTIONAL { ?s rdfs:label ?l } ?w rdfs:label ?l . ?x :n ?k }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } { ?w :n ?l } UNION { ?s :k ?m } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s :n ?n } { ?w :n ?n } UNION { ?s :k ?m } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } { SELECT REDUCED ?l { ?m rdfs:label ?l } } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:subClassOf ?u } { SELECT REDUCED ?u { ?m rdfs:subClassOf ?u . ?u :k ?mk } } }
+SELECT * { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s rdfs:subClassOf ?u } ?m :n ?l . ?u ^rdfs:subClassOf ?w }
+SELECT DISTINCT * { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s rdfs:subClassOf ?u } ?m :n ?l . ?u ^rdfs:subClassOf ?w }

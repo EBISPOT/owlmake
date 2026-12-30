@@ -15825,6 +15825,16 @@ fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neigh
     assert_queries_answered("query-parts", "classes.ttl", false, false);
 }
 
+/// The first row that reaches several patterns decides the order they are asked in, by what
+/// it binds of the variables of the `OPTIONAL` parts before them, and each row is looked up
+/// by what it binds itself. Patterns in an `OPTIONAL` are put in order for each row. The rows
+/// that a `UNION` is joined with come by the variable the first of each side share, and those
+/// without it last. scripts/gen_query_answers_fixture.sh records the rows.
+#[test]
+fn patterns_after_several_optional_parts_are_asked_as_the_first_row_has_them() {
+    assert_queries_answered("query-optionals", "classes.ttl", false, false);
+}
+
 /// Texts of no language, texts in several, and numbers beside texts compare in a circle:
 /// `"b"@de` before `"a"@en`, that before `"a b"`, and that before `"b"@de`. The rows of an
 /// `ORDER BY` over them are sorted from the order the graph finds them in, those a
