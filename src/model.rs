@@ -455,6 +455,33 @@ impl ImportsClosure {
         names
     }
 
+    /// The ontologies of the closure have lost axioms and are left with those of `left`:
+    /// an entity none of these names is none of the closure's any more, and one that none
+    /// declares is not declared there.
+    pub(crate) fn are_left_with(&mut self, left: &Model) {
+        use crate::io::entities::{closure_key, declared, is_builtin, natural_order_of, signature};
+        let (named, declared) = (signature(left), declared(left));
+        let undeclared = named.iter().filter(|entity| !is_builtin(entity.0, &entity.1) && !declared.contains(entity));
+        let mut undeclared: Vec<_> = undeclared.collect();
+        undeclared.sort_by(|a, b| natural_order_of(a, b));
+        let mut undeclared: Vec<String> = undeclared.into_iter().map(|(kind, iri)| closure_key(*kind, iri)).collect();
+        let was_declared = std::mem::take(&mut self.declared);
+        self.declared = declared.iter().map(|(kind, iri)| closure_key(*kind, iri)).collect();
+        self.signature = named.iter().map(|(kind, iri)| closure_key(*kind, iri)).collect();
+        for naming in &mut self.naming {
+            naming.undeclared.retain(|entity| self.signature.contains(entity));
+        }
+        // Where there is one ontology, what is named and not declared is its own.
+        match &mut self.naming[..] {
+            [only] => only.undeclared = undeclared,
+            [first, ..] => {
+                undeclared.retain(|entity| was_declared.contains(entity));
+                first.undeclared.append(&mut undeclared);
+            }
+            [] => {}
+        }
+    }
+
     fn add_entities(&mut self, source: &ImportSource, imported: &Model) {
         use crate::io::entities::{closure_key, declared, is_builtin, natural_order_of, signature};
         let (named, declared) = (signature(imported), declared(imported));

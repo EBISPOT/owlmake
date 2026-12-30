@@ -757,6 +757,15 @@ enum Goal<'a> {
 }
 
 
+/// One justification of `axiom` in `model` by EL reasoning, or none where it is not
+/// entailed.
+pub(crate) fn one_justification(
+    model: &crate::model::Model,
+    axiom: &Component<RcStr>,
+) -> Option<Vec<AnnotatedComponent<RcStr>>> {
+    explain_one(model, Backend::El, axiom, Goal::Entailment, None, 1).2.into_iter().next()
+}
+
 /// Compute and format the justification(s) for a single entailment, `axiom`.
 /// Returns the human-readable report and the deduplicated union of all axioms
 /// appearing in any justification (for ontology output).
