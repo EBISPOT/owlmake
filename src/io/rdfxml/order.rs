@@ -561,6 +561,14 @@ pub(crate) struct Annotation {
     pub annotations: Vec<Annotation>,
 }
 
+/// A statement read as an axiom about a class expression that is a blank node, with the
+/// annotations an `owl:Axiom` block gives it. For the classes an `owl:AllDisjointClasses`
+/// node says are disjoint it is the one that gives the node its list.
+pub(crate) struct OfExpressions {
+    pub statement: (Term, Term, Term),
+    pub annotations: Vec<Annotation>,
+}
+
 /// A SWRL rule: its node, and the atoms of its two sides as their lists give them.
 pub(crate) struct Rule {
     pub node: Term,
@@ -698,6 +706,11 @@ pub(crate) struct Names {
     pub object_members: HashSet<(Term, Term)>,
     /// The statements that define a name by a connective.
     pub named_definitions: Vec<NamedDefinition>,
+    /// The axioms about expressions that are blank nodes, in the order they were read.
+    pub of_expressions: Vec<OfExpressions>,
+    /// The statements that say, with the sides exchanged, what an `owl:Axiom` block
+    /// annotates, and that no block annotates themselves. The axiom is the annotated one.
+    pub turned_round: HashSet<(Term, Term, Term)>,
 }
 
 /// A statement that defines a name by a connective, as `owl:unionOf` of a list.
@@ -882,8 +895,9 @@ pub(crate) struct Order {
     equivalent_as_classes: HashSet<(Term, Term)>,
     equivalent_as_datatypes: HashSet<(Term, Term)>,
     /// [`Names::named_blocks`], [`Names::block_annotations`], [`Names::block_assertions`],
-    /// [`Names::annotated_expressions`], [`Names::named_cells`], [`Names::object_members`]
-    /// and [`Names::named_definitions`].
+    /// [`Names::annotated_expressions`], [`Names::named_cells`], [`Names::object_members`],
+    /// [`Names::named_definitions`], [`Names::of_expressions`] and the statements
+    /// [`Names::turned_round`] is made of.
     named_blocks: HashSet<Term>,
     block_annotations: HashSet<(Term, Term, Result<Term, Lit>)>,
     block_assertions: HashSet<(Term, Term, Result<Term, Lit>)>,
@@ -891,6 +905,8 @@ pub(crate) struct Order {
     named_cells: HashSet<Term>,
     object_members: HashSet<(Term, Term)>,
     named_definitions: Vec<NamedDefinition>,
+    of_expressions: Vec<OfExpressions>,
+    annotated_either_way: HashSet<(Term, Term, Term)>,
     trace: bool,
 }
 
@@ -993,6 +1009,8 @@ impl Order {
             named_cells: HashSet::default(),
             object_members: HashSet::default(),
             named_definitions: Vec::new(),
+            of_expressions: Vec::new(),
+            annotated_either_way: HashSet::default(),
             trace,
         };
         o.setup();
@@ -2183,6 +2201,7 @@ impl Order {
             } else if !self.axiom_types.contains_key(&o) {
                 self.individual(s);
                 self.translate_class(o);
+                self.about_expressions(s, p, o);
                 // The reader knows no class by a word of OWL's vocabularies, as
                 // `rdf:Statement`.
                 let known = self.blank(o) || !self.reserved(o) || [self.v.owl_thing, self.v.owl_nothing].contains(&o);
@@ -2412,12 +2431,14 @@ impl Order {
                 if !self.blank(s) {
                     self.translate_class(s);
                     self.translate_class_list(o);
+                    self.about_expressions(s, p, o);
                     self.consume(s, p, o);
                 }
             }
             PredKind::DisjointWith => {
                 self.translate_class(s);
                 self.translate_class(o);
+                self.about_expressions(s, p, o);
                 self.consume(s, p, o);
             }
             PredKind::EquivalentClass => {
@@ -2427,6 +2448,7 @@ impl Order {
                     }
                     self.translate_class(s);
                     self.translate_class(o);
+                    self.about_expressions(s, p, o);
                     self.consume(s, p, o);
                 } else if self.data_ranges.contains(&s) || self.data_ranges.contains(&o) {
                     if !self.blank(s) {
@@ -2461,6 +2483,9 @@ impl Order {
                     }
                     Kind::AnnotationProperty
                 };
+                if kind != Kind::AnnotationProperty {
+                    self.about_expressions(s, p, o);
+                }
                 self.sides.push(Side { property: s, range: false, object: o, kind });
                 self.of_a_property(s, p, o);
             }
@@ -2469,6 +2494,7 @@ impl Order {
                 if self.class_lax(s) && self.class_lax(o) {
                     self.translate_class(s);
                     self.translate_class(o);
+                    self.about_expressions(s, p, o);
                     self.consume(s, p, o);
                 }
             }
@@ -2510,6 +2536,7 @@ impl Order {
                     self.consume(s, p, o);
                     self.translate_class(s);
                     self.translate_list(o, Item::Key);
+                    self.about_expressions(s, p, o);
                 }
             }
             PredKind::VersionIri => self.consume(s, p, o),
@@ -2585,6 +2612,14 @@ impl Order {
         data
     }
 
+    /// Take down that the statement `s p o` was read as an axiom about class expressions, if
+    /// one of them is a blank node ([`Names::of_expressions`]).
+    fn about_expressions(&mut self, s: Term, p: Term, o: Term) {
+        if self.blank(s) || self.blank(o) {
+            self.of_expressions.push(OfExpressions { statement: (s, p, o), annotations: self.pending.clone() });
+        }
+    }
+
     fn range(&mut self, s: Term, p: Term, o: Term) {
         let kind = if self.object_property_only(s) && self.class_expressions.contains(&o) {
             Kind::ObjectProperty
@@ -2610,6 +2645,7 @@ impl Order {
             Kind::ObjectProperty => {
                 self.translate_property(s);
                 self.translate_class(o);
+                self.about_expressions(s, p, o);
             }
             Kind::DataProperty => self.translate_data_range(o),
             _ => {}
@@ -2787,6 +2823,14 @@ impl Order {
             })
             .copied()
             .collect();
+        let annotated = std::mem::take(&mut self.annotated_either_way);
+        let turned_round: HashSet<(Term, Term, Term)> =
+            annotated.iter().map(|&(s, p, o)| (o, p, s)).filter(|statement| !annotated.contains(statement)).collect();
+        let (disjoint, equivalent) = (self.v.owl_propertydisjointwith, self.v.owl_equivalentproperty);
+        self.related.retain(|r| match r.properties[..] {
+            [s, o] => !turned_round.contains(&(s, if r.disjoint { disjoint } else { equivalent }, o)),
+            _ => true,
+        });
         Names {
             unread,
             idle,
@@ -2823,6 +2867,8 @@ impl Order {
             named_cells: std::mem::take(&mut self.named_cells),
             object_members: std::mem::take(&mut self.object_members),
             named_definitions: std::mem::take(&mut self.named_definitions),
+            of_expressions: std::mem::take(&mut self.of_expressions),
+            turned_round,
             next: self.next,
         }
     }
@@ -2914,6 +2960,18 @@ impl Order {
                     self.pending = self.translate_annotations(s);
                     self.block = Some(s);
                     if let Some(target) = target {
+                        let v = &self.v;
+                        let either_way = [
+                            v.owl_equivalentclass,
+                            v.owl_disjointwith,
+                            v.owl_equivalentproperty,
+                            v.owl_propertydisjointwith,
+                            v.owl_sameas,
+                            v.owl_differentfrom,
+                        ];
+                        if either_way.contains(&property) && !self.pending.is_empty() {
+                            self.annotated_either_way.insert((source, property, target));
+                        }
                         self.handle_resource(source, property, target);
                         if self.states_nothing(source, property, target) {
                             self.idle_blocks.insert(s);
@@ -2949,7 +3007,8 @@ impl Order {
                     self.axiom_nodes.push(s);
                     self.name_block(s);
                     self.translate_class_list(list);
-                    self.translate_annotations(s);
+                    let annotations = self.translate_annotations(s);
+                    self.of_expressions.push(OfExpressions { statement: (s, members, list), annotations });
                     self.consume(s, p, o);
                 }
             }

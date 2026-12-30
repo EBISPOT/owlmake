@@ -9647,12 +9647,15 @@ fn run_op(
             cmd::subset::step(Some(model), &sargs)?.unwrap_or_else(crate::model::Model::new)
         }
         Op::ExtractOntologySubset { subset, fill_gaps } => {
-            cmd::owltools_ops::extract_ontology_subset(model, subset, *fill_gaps)
+            use cmd::owltools_subset::{extract_ontology_subset, Gaps, Subset};
+            let gaps = if *fill_gaps { Gaps::Filled } else { Gaps::Spanned };
+            extract_ontology_subset(model, &[], &Subset { name: Some(subset.clone()), ..Default::default() }, gaps)
         }
         Op::ExtractMingraph => cmd::owltools_ops::extract_mingraph(model, None, false)?,
         Op::RemoveAxiomAnnotations => cmd::owltools_ops::remove_axiom_annotations(model),
         Op::MakeSubsetByProperties { properties } => {
-            cmd::owltools_ops::make_subset_by_properties(model, properties)
+            use cmd::owltools_subset::{make_subset_by_properties, ByProperties, Dangling};
+            make_subset_by_properties(model, &ByProperties { names: properties, dangling: Dangling::Removed })?
         }
         Op::MergeSpecies {
             batch_file, extended, gca_translate, gca_delete, remove_declarations,

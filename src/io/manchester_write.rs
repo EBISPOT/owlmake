@@ -1357,7 +1357,10 @@ impl<'m> Renderer<'m> {
             Item::Ope(o) => self.ope(o),
             Item::Dp(d) | Item::Ap(d) => self.entity(d),
             Item::Dr(d) => self.dr(d),
-            Item::Ann(a) => self.annotation(a),
+            Item::Ann(a) => {
+                let _written = (!a.ann.is_empty()).then(|| crate::io::stated_order::writing_ontology_annotation(a));
+                self.annotation(a)
+            }
             Item::Ind(i) => self.individual(i),
             Item::Iri(i) => self.out.write(&format!("<{i}>")),
             Item::Text(t) => self.out.write(t),
@@ -1427,6 +1430,7 @@ impl<'m> Renderer<'m> {
         for (i, (item, axioms)) in entries.0.iter().enumerate() {
             for (j, ax) in axioms.iter().enumerate() {
                 self.mark(ax, true);
+                let _written = crate::io::stated_order::writing_axiom(ax);
                 let order = self.order;
                 let anns = order.sorted_annotations(ax.ann.iter());
                 if !anns.is_empty() {
@@ -1506,6 +1510,7 @@ impl<'m> Renderer<'m> {
                 if self.model.owlapi_456 {
                     continue;
                 }
+                let _written = crate::io::stated_order::writing_axiom(d);
                 for a in crate::io::stated_order::annotations(d.ann.iter()) {
                     if !anns.contains(&a) {
                         anns.push(a);
@@ -1824,6 +1829,7 @@ impl<'m> Renderer<'m> {
             let n = all.len();
             for (i, ax) in all.iter().enumerate() {
                 self.mark(ax, true);
+                let _written = crate::io::stated_order::writing_axiom(ax);
                 let anns: Vec<&Annotation<RcStr>> = order.sorted_annotations(ax.ann.iter());
                 if !anns.is_empty() {
                     self.nested_annotations(anns.iter().copied());

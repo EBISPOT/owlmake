@@ -1,0 +1,47 @@
+subset-spanned.ofn	--use-catalog edit.ofn --extract-ontology-subset --subset slim -o -f ofn OUT
+subset-filled.owl	--use-catalog edit.ofn --extract-ontology-subset --fill-gaps --subset slim -o OUT
+subset-minimal.ofn	--use-catalog edit.ofn --extract-ontology-subset --minimal -s slim --iri http://purl.obolibrary.org/obo/x/slim.owl -o -f ofn OUT
+subset-of-ids.ofn	--use-catalog edit.ofn --extract-ontology-subset -i ids.txt --set-ontology-id http://purl.obolibrary.org/obo/x/ids.owl -o -f ofn OUT
+properties.owl	--use-catalog edit.ofn --make-subset-by-properties -f BFO:0000050 // -o OUT
+properties-kept-dangling.ofn	--use-catalog edit.ofn --make-subset-by-properties -n X_p -o -f ofn OUT
+properties-all.ofn	--use-catalog edit.ofn --make-subset-by-properties -f ALL-PROPERTIES -o -f ofn OUT
+dangling.ofn	--use-catalog edit.ofn --remove-dangling -o -f ofn OUT
+subset-removed.ofn	--use-catalog edit.ofn --remove-subset slim -o -f ofn OUT
+subset-removed-kept-dangling.ofn	--use-catalog edit.ofn --remove-subset -d slim -o -f ofn OUT
+subset-kept.ofn	--use-catalog edit.ofn --extract-subset -x slim -o -f ofn OUT
+view.ttl	--use-catalog edit.ofn --remove-subset other --bpvo --reflexive --prefix "" --suffix " part" -r elk -p BFO:0000050 --replace --set-ontology-id http://purl.obolibrary.org/obo/x/x-partview.owl -o -f ttl OUT
+view-with-another.owl	--use-catalog edit.ofn other.ofn --bpvo --prefix "in " --suffix "" -r elk -p "part of" --replace -o OUT
+annotations.ofn	--use-catalog edit.ofn --remove-annotation-assertions -l -s -d --remove-dangling-annotations -o -f ofn OUT
+annotations-none.owl	--use-catalog edit.ofn --remove-annotation-assertions -o OUT
+annotations-of-a-property.ofn	--use-catalog edit.ofn --remove-annotation-assertions -r -p http://www.geneontology.org/formats/oboInOwl#inSubset -o -f ofn OUT
+imports-removed.owl	--use-catalog edit.ofn --remove-imports-declarations -o OUT
+import-removed.ofn	--use-catalog edit.ofn --remove-import-declaration http://purl.obolibrary.org/obo/x/imported.owl --remove-dangling-annotations -o -f ofn OUT
+shorthands.ofn	--use-catalog edit.ofn --add-obo-shorthand-to-properties -o -f ofn OUT
+id-space-removed.ofn	--use-catalog edit.ofn --remove-classes-in-idspace Y -o -f ofn OUT
+id-space-kept.ofn	--use-catalog edit.ofn --remove-external-classes x -o -f ofn OUT
+about-an-id-space.ofn	--use-catalog edit.ofn --remove-axioms-about Y -o -f ofn OUT
+equivalences-removed.ofn	--use-catalog edit.ofn --remove-axioms -t EquivalentClasses -o -f ofn OUT
+disjoints-removed.ofn	--use-catalog edit.ofn --remove-disjoints -o -f ofn OUT
+individuals-removed.ofn	--use-catalog edit.ofn --remove-abox -o -f ofn OUT
+merged.owl	--catalog-xml catalog-v001.xml edit.ofn --merge other.ofn -o OUT
+mapped.ofn	--map-ontology-iri http://purl.obolibrary.org/obo/x/imported.owl other.ofn edit.ofn --merge-imports-closure -o -f ofn OUT
+by-its-iri.ofn	--use-catalog http://purl.obolibrary.org/obo/other.owl -o -f ofn OUT
+support-imported.owl	--use-catalog edit.ofn other.ofn --add-imports-from-supports -o OUT
+module.owl	--use-catalog edit.ofn other.ofn --add-imports-from-supports --extract-module -s http://purl.obolibrary.org/obo/other.owl -c --extract-mingraph --set-ontology-id http://purl.obolibrary.org/obo/x/other_import.owl -o OUT
+module-of-an-import.ofn	--use-catalog edit.ofn --add-support-from-imports --extract-module -c -s http://purl.obolibrary.org/obo/x/imported.owl -n http://purl.obolibrary.org/obo/x/module.owl -o -f ofn OUT
+module-of-names.ofn	--use-catalog edit.ofn --extract-module -m STAR X:5 middle // -o -f ofn OUT
+table.tsv	--use-catalog edit.ofn --export-table OUT
+table-with-a-header.tsv	--use-catalog edit.ofn other.ofn --merge-support-ontologies --export-table -c OUT
+renamed.ofn	--use-catalog edit.ofn --rename-entity http://purl.obolibrary.org/obo/X_2 http://purl.obolibrary.org/obo/X_22 -o -f ofn OUT
+implied.owl	--use-catalog edit.ofn --run-reasoner -r elk --assert-implied --set-ontology-id -v http://purl.obolibrary.org/obo/x/2/x.owl http://purl.obolibrary.org/obo/x.owl -o OUT
+annotated.owl	--use-catalog edit.ofn --add-ontology-annotation http://purl.org/dc/terms/title "A title" -o OUT
+slim.owl	--use-catalog edit.ofn --create-slim --output-owl OUT --iri http://purl.obolibrary.org/obo/x/slim.owl --ids alternative-ids.txt
+slim.obo	--use-catalog edit.ofn --remove-abox --create-slim --output-obo OUT --old-owl other.ofn --iri http://purl.obolibrary.org/obo/x/slim.owl --ids ids.txt
+taxa.owl	--use-catalog edit.ofn --create-taxon-disjoint-over-in-taxon --root X:2 -s -o OUT
+taxa-of-the-slim.owl	--use-catalog edit.ofn --set-ontology-id http://purl.obolibrary.org/obo/ncbitaxon/subsets/taxslim.owl --create-taxon-disjoint-over-in-taxon --root X:2 -o OUT
+core.owl	--use-catalog edit.ofn --extract-bridge-ontologies -x -d OUT.d -s x --remove-imports-declarations -o OUT
+bridge.owl	--use-catalog edit.ofn --extract-bridge-ontologies -d OUT.d -s x && cp OUT.d/bridge/x-bridge-to-y.owl OUT
+importer.owl	--use-catalog edit.ofn --extract-bridge-ontologies -d OUT.d -s x && cp OUT.d/importer.owl OUT
+changes.tsv	--use-catalog edit.ofn --verify-changes -p before.ofn -o OUT --id-prefix-filter X: --check-missing-labels
+explained.txt	--use-catalog edit.ofn --run-reasoner -r elk -u -e | grep UNSAT > OUT
+unsatisfiable-removed.ofn	--use-catalog edit.ofn --run-reasoner -r elk -x -o -f ofn OUT
