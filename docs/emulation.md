@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 53 entries, 27 faults and 26 conventions.
+The list has 54 entries, 27 faults and 27 conventions.
 
 ## ROBOT
 
@@ -413,3 +413,10 @@ The list has 53 entries, 27 faults and 26 conventions.
 
 - The tool: Leaves it out.
 - owlmake: Has it there.
+
+### A file on the way to others that was there before the run
+
+*convention; ODK 1.7*
+
+- The tool: Keeps it where the run did not make it.
+- owlmake: Removes it where the run came to it behind another file on the way.
