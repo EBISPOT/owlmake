@@ -40,6 +40,11 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, atomic};
 use std::{fmt, io};
+#[cfg(feature = "sep-0006")]
+use triple_patterns::{TriplePatterns, joined_triple_patterns};
+
+#[cfg(feature = "sep-0006")]
+mod triple_patterns;
 // TODO: make expression raise error when relevant (storage I/O)
 
 type InternalTupleEvaluator<'a, T> =
@@ -1376,6 +1381,33 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             }
             #[cfg(feature = "sep-0006")]
             GraphPattern::Lateral { left, right, exact } => {
+                if let Some((before, patterns)) = joined_triple_patterns(pattern) {
+                    let before = before
+                        .map(|before| {
+                            let (before, stats) =
+                                self.graph_pattern_evaluator(before, encoded_variables);
+                            stat_children.push(stats);
+                            before
+                        })
+                        .transpose()?;
+                    let patterns = Rc::new(TriplePatterns::new(
+                        self,
+                        &patterns,
+                        encoded_variables,
+                        stat_children,
+                    )?);
+                    return Ok(if let Some(before) = before {
+                        Rc::new(move |from| {
+                            let patterns = Rc::clone(&patterns);
+                            Box::new(before(from).flat_map(move |tuple| match tuple {
+                                Ok(tuple) => patterns.evaluate(tuple),
+                                Err(e) => Box::new(once(Err(e))),
+                            }))
+                        })
+                    } else {
+                        Rc::new(move |from| patterns.evaluate(from))
+                    });
+                }
                 let (left, left_stats) = self.graph_pattern_evaluator(left, encoded_variables);
                 stat_children.push(left_stats);
                 let left = left?;
@@ -3111,6 +3143,19 @@ impl<T> TupleSelector<T> {
     }
 }
 
+impl<T> TupleSelector<T> {
+    /// The term it has in a solution, unless it is a triple
+    #[cfg(feature = "sep-0006")]
+    fn known<'t>(&'t self, tuple: &'t InternalTuple<T>) -> Option<&'t T> {
+        match self {
+            Self::Constant(term) => Some(term),
+            Self::Variable(v) => tuple.get(*v),
+            #[cfg(feature = "sparql-12")]
+            Self::TriplePattern(_) => None,
+        }
+    }
+}
+
 impl<T: Clone> TupleSelector<T> {
     #[cfg_attr(
         not(feature = "sparql-12"),
@@ -4794,7 +4839,13 @@ fn eval_node_label(node: &GraphPattern) -> String {
                     );
                 }
             }
-            "Lateral".to_owned()
+            // The triple patterns among its sides are evaluated in the order of how many
+            // triples each may match, solution by solution.
+            if joined_triple_patterns(node).is_some() {
+                "Lateral(by size)".to_owned()
+            } else {
+                "Lateral".to_owned()
+            }
         }
         GraphPattern::LeftJoin {
             algorithm,

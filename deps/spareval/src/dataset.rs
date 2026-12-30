@@ -42,6 +42,19 @@ pub trait QueryableDataset<'a>: Sized + 'a {
         graph_name: Option<Option<&Self::InternalTerm>>,
     ) -> impl Iterator<Item = Result<InternalQuad<Self::InternalTerm>, Self::Error>> + use<'a, Self>;
 
+    /// No fewer than the quads there are of these terms, in whichever graph, where a dataset
+    /// can say it without reading them. The patterns of a join are evaluated in the order of
+    /// this.
+    fn at_most(
+        &self,
+        subject: Option<&Self::InternalTerm>,
+        predicate: Option<&Self::InternalTerm>,
+        object: Option<&Self::InternalTerm>,
+    ) -> Option<usize> {
+        let _ = (subject, predicate, object);
+        None
+    }
+
     /// Fetches the list of dataset named graphs
     fn internal_named_graphs(
         &self,

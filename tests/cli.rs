@@ -15895,6 +15895,57 @@ fn patterns_after_several_optional_parts_are_asked_as_the_first_row_has_them() {
     assert_queries_answered("query-optionals", "classes.ttl", false, false);
 }
 
+/// Triple patterns that are joined, alone and in an `EXISTS`, an `OPTIONAL`, a `UNION` and a
+/// `MINUS`, give the same rows whichever of them is evaluated first: which it is follows from
+/// how many triples each may match with the terms a row has by then.
+/// scripts/gen_query_joins_fixture.sh records the rows.
+#[test]
+fn query_joins_patterns_of_common_and_rare_terms() {
+    assert_queries_answered("query-sizes", "terms.ttl", false, true);
+}
+
+/// Each of 6,000 terms has a synonym and an axiom about it, and the one of three terms is
+/// marked. To find the terms without a marked synonym is to look at the axioms of each: to
+/// look at those of its property, which has 6,000, takes the time of 36 million.
+#[test]
+fn a_term_is_looked_up_by_its_own_axioms_and_not_by_those_of_a_property() {
+    let mut document = String::from(
+        "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <http://ex/o> a owl:Ontology .\n:synonym a owl:AnnotationProperty .\n:mark a owl:AnnotationProperty .\n",
+    );
+    for i in 0..6000 {
+        let mark = if i % 2000 == 7 { ":marked" } else { ":plain" };
+        document.push_str(&format!(
+            ":t{i} a owl:Class ; rdfs:label \"term {i}\" ; :synonym \"synonym {i}\" .\n\
+             [] a owl:Axiom ; owl:annotatedSource :t{i} ; owl:annotatedProperty :synonym ; \
+             owl:annotatedTarget \"synonym {i}\" ; :mark {mark} .\n",
+        ));
+    }
+    let query = "PREFIX : <http://ex/>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\
+        SELECT ?label { ?term rdfs:label ?label FILTER NOT EXISTS { \
+        ?term ?prop ?value . ?axiom owl:annotatedSource ?term . ?axiom owl:annotatedProperty ?prop . \
+        ?axiom owl:annotatedTarget ?value . ?axiom :mark :marked } }";
+    let (terms, asked, written) = (tmp("own-axioms.ttl"), tmp("own-axioms.rq"), tmp("own-axioms.csv"));
+    std::fs::write(&terms, document).unwrap();
+    std::fs::write(&asked, query).unwrap();
+    let mut om = bin();
+    let mut run = om.args(["query", "-i"]).arg(&terms).arg("--query").args([&asked, &written]).spawn().unwrap();
+    let start = std::time::Instant::now();
+    while run.try_wait().unwrap().is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(60) {
+            run.kill().unwrap();
+            panic!("the terms without a marked synonym are not found in a minute");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let rows = std::fs::read_to_string(&written).unwrap();
+    let labels: std::collections::BTreeSet<&str> = rows.lines().skip(1).collect();
+    assert_eq!(labels.len(), 5997);
+    assert!(["term 7", "term 2007", "term 4007"].iter().all(|marked| !labels.contains(marked)));
+}
+
 /// Texts of no language, texts in several, and numbers beside texts compare in a circle:
 /// `"b"@de` before `"a"@en`, that before `"a b"`, and that before `"b"@de`. The rows of an
 /// `ORDER BY` over them are sorted from the order the graph finds them in, those a

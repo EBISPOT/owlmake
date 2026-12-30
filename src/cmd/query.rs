@@ -226,6 +226,7 @@ fn answer(
     sparql: &str,
     name: &str,
 ) -> anyhow::Result<Vec<u8>> {
+    q.explain_if_asked(sparql);
     match crate::sparql::query_form(sparql) {
         QueryForm::Ask => {
             let table = q.query_table(sparql)?;
@@ -242,7 +243,6 @@ fn answer(
             render_solutions(&table, syntax).map(String::into_bytes)
         }
         QueryForm::Construct | QueryForm::Describe => {
-            q.explain_if_asked(sparql);
             let graph = result_graph(q, sparql)?;
             if graph.as_ref().is_some_and(crate::io::jena_ttl::JenaGraph::is_empty) {
                 return Ok(Vec::new());
