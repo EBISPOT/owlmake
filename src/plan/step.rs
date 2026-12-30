@@ -817,6 +817,13 @@ pub enum CaptureWord {
         /// Names left out as they are written.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         except: Vec<String>,
+        /// Where there are any, the names that are one of these as they are written, and no
+        /// others. One that holds a `*` takes each name that has any text there.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        matching: Vec<String>,
+        /// A name that a run gives a parameter twice is there twice.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        repeated: bool,
         /// The pattern is a prerequisite as a rule writes it: it names folders
         /// as well as files, and itself where it names nothing.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -886,11 +893,13 @@ impl CaptureWord {
                     Err(e) => return Err(anyhow::Error::new(e).context(format!("reading `{text_of}`"))),
                 },
                 CaptureWord::Choice(_) => anyhow::bail!("`{}` is one word among several: it is all a capture gives", word.shown()),
-                CaptureWord::Each { each, excluding, except, required, only, r#as } => {
+                CaptureWord::Each { each, excluding, except, matching, repeated, required, only, r#as } => {
                     let each = super::listing::Each {
                         pattern: each.clone(),
                         excluding: excluding.clone(),
                         except: except.clone(),
+                        matching: matching.clone(),
+                        repeated: *repeated,
                         required: *required,
                         only: *only,
                     };

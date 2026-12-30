@@ -315,9 +315,8 @@ fn mirror_targets(repo: &OdkRepo, plan: &Plan, pinned: bool) -> Vec<String> {
         };
         plan.imports.iter().filter(|i| i.id == id).all(made)
     };
-    // A plan written with the mirrors off has no rule for a mirror whose rule goes with their
-    // switch, though it may have one for the name that fetches it.
-    let pinned = pinned && plan.written_on("MIR") == Some(false);
+    // A run with the mirrors off has no rule for a mirror whose rule goes with their switch,
+    // though it may have one for the name that fetches it.
     let goes = |id: &str| {
         let goes = |i: &crate::plan::ImportPlan| !i.mirror_outside_its_switch && !i.mirror_tests_its_switch;
         pinned && plan.imports.iter().any(|i| i.id == id && goes(i))
@@ -1011,7 +1010,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 build::without_a_rule(t, None),
                 known_targets(&repo, &full_plan)?
             ),
-            Kind::File { needed_by } if args.plan_only => return Err(build::without_a_rule(t, Some(needed_by))),
+            // That a bare build fails for want of one is for that build to say.
+            Kind::File { needed_by } if args.plan_only && !defaulted => {
+                return Err(build::without_a_rule(t, Some(needed_by)))
+            }
             Kind::Unsupported(why) => {
                 bail!("`{t}` is an ODK-infrastructure target owlmake does not run ({why})")
             }
@@ -1030,7 +1032,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         println!("{plan}");
         for (t, kind) in &kinds {
             match kind {
-                Kind::Artefact | Kind::Source => {}
+                Kind::Artefact | Kind::Source | Kind::File { .. } => {}
                 Kind::Steps { .. } => status!("make: `{t}` would run its own steps once what it needs is made"),
                 _ => status!("make: `{t}` would run as a non-artefact target"),
             }
@@ -1317,7 +1319,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // intermediates however the plan classifies them. What a goal needs is none:
     // `all: out.txt` keeps no `out.txt` the build says it removes. A build that failed
     // removes them too.
-    build::sweep_transients(&repo, &full_plan, &goals, &there_before, dry_run);
+    build::sweep_transients(&repo, &full_plan, &goals, &there_before, keep_going, dry_run);
     if let Some(e) = ended_by {
         return Err(e);
     }
@@ -3184,7 +3186,8 @@ enum Goal {
 /// `all_imports` by the import builder, `qc` by its recipe. EFO's `all:
 /// all_imports all_gwas all_components release qc` is those five, in that
 /// order. Any other target of the plan's own, under these names too, is run as
-/// its recipe says.
+/// its recipe says, and so is an `all` that needs a file a line says is on the way to
+/// others: that is made once the others are.
 ///
 /// `needed_by` names the target `t` is a prerequisite of. A prerequisite with
 /// no rule is a file that target reads: it is made of nothing and has only to
@@ -3205,6 +3208,10 @@ fn splice(
     let name = t.replace('-', "_");
     if matches!(name.as_str(), "all" | "prepare_release" | "prepare_release_fast") {
         match release_entry(plan, t) {
+            Some(a) if name == "all" && waits_for_the_others(repo, plan, a) => {
+                add(out, Goal::Target(a.target.clone()));
+                return Ok(());
+            }
             // One with several rules runs the steps of each before it makes what the next needs.
             Some(a) if !a.needs.is_empty() && name != "prepare_release_fast" && a.rules().is_none() => {
                 // A prerequisite that leads back to the target is dropped.
@@ -3251,6 +3258,19 @@ fn splice(
     }
     add(out, Goal::Target(t.to_string()));
     Ok(())
+}
+
+/// Whether something `a` needs is on the way to others, so that it is made once the others
+/// are, and nothing of the release is among them. Where nothing makes one of the others and it
+/// is not there, `a` fails for want of that when its turn comes, with what stands before it made.
+fn waits_for_the_others(repo: &OdkRepo, plan: &Plan, a: &crate::plan::ArtefactPlan) -> bool {
+    let is_on_the_way = |need: &String| {
+        !plan.is_phony(need) && plan_entry(plan, need).is_some_and(|a| a.intermediate || plan.transient_targets.contains(&a.target))
+    };
+    let can_be_had = |need: &String| {
+        !matches!(classify(plan, need), Kind::Unknown) || repo.dir.join(need).exists() || is_a_name_alone(plan, need)
+    };
+    a.needs.iter().any(is_on_the_way) && a.needs.iter().all(can_be_had) && !a.needs.iter().any(|need| is_artefact(plan, need))
 }
 
 /// The plan's own target under the release name `t`, spelled as given or with

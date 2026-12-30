@@ -55,15 +55,15 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     // case of the parameters too. Any other is stated there with the blank its value has
     // ([`super::variables::state_by_case`]).
     let said: Vec<String> = ending(repo, &plan).into_iter().filter(|name| !unsaid.contains(name)).collect();
+    let without_its_blank = |value: &mut String| value.truncate(value.trim_end().len());
     for case in &mut plan.assigned_cases {
         let assigned = case.assigned.iter_mut().filter_map(|(name, value)| Some((name, value.as_mut()?)));
-        let of_these = assigned.chain(&mut case.fixed).filter(|(name, _)| said.contains(name));
-        of_these.for_each(|(_, value)| value.truncate(value.trim_end().len()));
+        assigned.filter(|(name, _)| said.contains(name)).for_each(|(_, value)| without_its_blank(value));
     }
     // One that the halves tell apart by that blank alone is then the same in every run.
     let Plan { assigned, assigned_cases, .. } = &mut plan;
     let is_another = |name: &String| assigned_cases.iter().any(|case| case.assigned.get(name).is_some_and(|value| assigned.get(name) != Some(value)));
-    let alike: Vec<String> = said.into_iter().filter(|name| !is_another(name)).collect();
+    let alike: Vec<String> = said.iter().filter(|name| !is_another(name)).cloned().collect();
     for case in assigned_cases.iter_mut() {
         case.assigned.retain(|name, _| !alike.contains(name));
     }
@@ -80,6 +80,14 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     // refused.
     plan.assigned.extend(held.into_iter().map(|name| (name.clone(), Some(repo.make.default_of_assigned(&name)))));
     describe_in_cases(repo, only, &mut plan)?;
+    // One whose default the plan is held to in a case may be named without its blank there, but
+    // where the build of such a run is another one, which the plan has just described.
+    let Plan { assigned_cases, recipe_assignments, .. } = &mut plan;
+    let is_described = |name: &String, value: &str| recipe_assignments.contains(&[(name.clone(), value.trim_end().to_string())].into());
+    for case in assigned_cases {
+        let of_these = case.fixed.iter_mut().filter(|(name, value)| said.contains(name) && !is_described(name, value));
+        of_these.for_each(|(_, value)| without_its_blank(value));
+    }
     Ok(plan)
 }
 

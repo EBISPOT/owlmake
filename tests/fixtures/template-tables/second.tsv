@@ -1,0 +1,5 @@
+ID	Name	Parent	Comment	Note
+ID	LABEL	SC %	AL comment@en	A P_1
+obo:B_1	same	Y_1	ends its IRI	one
+obo:X_1	part	same		
+obo:X_2	other	whole		two

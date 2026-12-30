@@ -1,0 +1,42 @@
+exit 0
+touch -d '20 minutes ago' behind.a fresh.a direct.a named.a left.a late.txt
+for name in behind direct left; do cp $name.a $name.b; touch -d '1 hour ago' $name.b; done
+for name in fresh named; do cp $name.a $name.b; touch -d '10 minutes ago' $name.b; done
+for name in direct; do cp $name.a $name.c; touch -d '50 minutes ago' $name.c; done
+echo "looks at late.txt" >> runs.txt
+make behind.d fresh.d direct.d named.b
+echo "soon.txt" >> runs.txt
+touch soon.txt
+echo "behind.b" >> runs.txt
+cat behind.a > behind.b
+echo "behind.c" >> runs.txt
+cat behind.b > behind.c
+echo "behind.d" >> runs.txt
+cat behind.c > behind.d
+echo "fresh.b" >> runs.txt
+cat fresh.a > fresh.b
+echo "fresh.c" >> runs.txt
+cat fresh.b > fresh.c
+echo "fresh.d" >> runs.txt
+cat fresh.c > fresh.d
+echo "direct.b" >> runs.txt
+cat direct.a > direct.b
+echo "direct.c" >> runs.txt
+cat direct.b > direct.c
+echo "direct.d" >> runs.txt
+cat direct.c > direct.d
+echo "named.b" >> runs.txt
+cat named.a > named.b
+rm fresh.c behind.b behind.c direct.c fresh.b direct.b
+make again left.d
+cp left.a left.b
+touch -d '1 hour ago' left.b
+echo "left.b" >> runs.txt
+cat left.a > left.b
+echo "left.c" >> runs.txt
+cat left.b > left.c
+echo "left.d" >> runs.txt
+cat left.c > left.d
+rm left.b left.c
+ls *.b *.c *.d > out.txt
+cat runs.txt *.d >> out.txt

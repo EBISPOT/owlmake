@@ -49,10 +49,25 @@ fn scratch(name: &str) -> PathBuf {
     root
 }
 
+/// Whether `file` says for a build what ODK 1.5 wrote. Its template leaves another number of
+/// blank lines at the end of each placeholder and between the lines of a catalog, and gives
+/// `semapv` another namespace than the vocabulary has, where owlmake writes the one it has.
+fn says_what_odk_1_5_says(file: &Path, got: &[u8], want: &[u8]) -> bool {
+    let (got, want) = (std::str::from_utf8(got).unwrap(), std::str::from_utf8(want).unwrap());
+    if file.ends_with("catalog-v001.xml") {
+        let entries = |text: &str| -> Vec<(String, String)> {
+            let of = |line: &str, key: &str| line.split(&format!(" {key}=\"")).nth(1).and_then(|v| v.split('"').next()).unwrap().to_string();
+            text.lines().filter(|line| line.contains("<uri ")).map(|line| (of(line, "name"), of(line, "uri"))).collect()
+        };
+        return entries(got) == entries(want);
+    }
+    got.trim_end() == want.replace("/semapv/\n", "/semapv/vocab/\n").trim_end()
+}
+
 #[test]
 fn update_repo_leaves_what_odk_leaves() {
     let mut names = Vec::new();
-    for (release, at_least) in [("odk-1.6.1-update", 4), ("odk-1.7-update", 1)] {
+    for (release, at_least) in [("odk-1.5.4-update", 3), ("odk-1.6.1-update", 4), ("odk-1.7-update", 1)] {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release);
         let mut of_release: Vec<_> = std::fs::read_dir(&fixtures)
             .expect("the fixture directory")
@@ -74,7 +89,12 @@ fn update_repo_leaves_what_odk_leaves() {
         let expected = files(&fixture.join("after"));
         for file in &expected {
             let (want, got) = (std::fs::read(fixture.join("after").join(file)).unwrap(), std::fs::read(root.join(file)));
-            if got.as_ref().ok() != Some(&want) {
+            let is_1_5 = fixture.parent().unwrap().ends_with("odk-1.5.4-update");
+            let alike = match &got {
+                Ok(got) if is_1_5 => says_what_odk_1_5_says(file, got, &want),
+                got => got.as_ref().ok() == Some(&want),
+            };
+            if !alike {
                 problems.push(format!("{name}: {} differs from what ODK wrote", file.display()));
             }
         }

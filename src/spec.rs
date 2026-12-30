@@ -248,8 +248,9 @@ pub struct OwlmakeSpec {
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub use_builtin_rules: bool,
     /// The standard build this file is written against: `odk-1.7`, the build ODK
-    /// 1.7 generates for a configuration, or `odk-1.6`, the one ODK 1.6 and 1.6.1
-    /// generate, which is what a file that states none has. It decides the
+    /// 1.7 generates for a configuration, `odk-1.6`, the one ODK 1.6 and 1.6.1
+    /// generate, which is what a file that states none has, or `odk-1.5`, the one
+    /// ODK 1.5, 1.5.1, 1.5.2 and 1.5.4 generate. It decides the
     /// options there are and the rules they resolve to, and nothing else: what
     /// the artefacts are written like is [`Self::emulate_odk_version`]'s.
     ///
@@ -387,6 +388,13 @@ pub struct OwlmakeSpec {
     /// the chain that needed it is done. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transient_targets: Vec<String>,
+    /// Files a line says are on the way to something else that `transient_targets` does not
+    /// hold: those of a listing, stated as the pattern of what the names are made from
+    /// (`each: '*.x'`, `as: '{each:stem}.y'`), which go as well, and one that is `precious` too
+    /// and stays. A file of these is on the way while it is there as well: it is made again
+    /// only with what needs it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed_on_the_way: Vec<String>,
     /// Which of those paths a run under other values of the switches keeps, and which
     /// others it does not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -995,6 +1003,11 @@ pub struct ArtefactSpec {
     /// The target is made each time a run reaches it, however new its file is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
+    /// The name is phony in the runs this is for, and not in all of them: a line says so under
+    /// a value of a switch that has no part in the rule. Of what every run calls phony the
+    /// plan's own `phony` says it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub phony: bool,
     /// Of a pattern target (`{stem}`): it is used only for a name whose `needs`
     /// are there already, and never where another pattern target would have to
     /// make one of them.
@@ -1174,6 +1187,7 @@ impl ArtefactSpec {
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -1268,6 +1282,7 @@ impl ArtefactSpec {
             own_rule: self.own_rule,
             by_pattern: self.by_pattern,
             always: self.always,
+            phony: self.phony,
             terminal: self.terminal,
             not_for: self.not_for,
             made_with: self.made_with,
@@ -1296,6 +1311,7 @@ impl ArtefactSpec {
             own_rule: a.own_rule.clone(),
             by_pattern: a.by_pattern,
             always: a.always,
+            phony: a.phony,
             terminal: a.terminal,
             not_for: a.not_for.clone(),
             made_with: a.made_with.clone(),
@@ -1453,6 +1469,7 @@ impl BranchSpec {
             intermediate: self.intermediate,
             by_pattern: self.by_pattern,
             always: self.always,
+            phony: self.phony,
             terminal: self.terminal,
             not_for: self.not_for,
             made_with: self.made_with,
@@ -1484,6 +1501,7 @@ impl BranchSpec {
             intermediate: b.intermediate,
             by_pattern: b.by_pattern,
             always: b.always,
+            phony: b.phony,
             terminal: b.terminal,
             not_for: b.not_for.clone(),
             made_with: b.made_with.clone(),
@@ -1553,12 +1571,14 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`,
+    /// As the entry's own `by_pattern`, `always`, `phony`, `terminal`, `not_for`, `made_with`, `own_variables`,
     /// `not_written_as` and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub phony: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1647,6 +1667,12 @@ pub struct TransientCaseSpec {
     /// Those of `precious` that are not precious to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_precious: Vec<String>,
+    /// What such a run has beside those of `listed_on_the_way`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed: Vec<String>,
+    /// Those of `listed_on_the_way` that it has not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_listed: Vec<String>,
 }
 
 impl TransientCaseSpec {
@@ -1660,13 +1686,15 @@ impl TransientCaseSpec {
             kept: case.kept.clone(),
             precious: case.precious.clone(),
             not_precious: case.not_precious.clone(),
+            listed: case.listed.clone(),
+            not_listed: case.not_listed.clone(),
         }
     }
 
     fn into_case(self) -> crate::plan::TransientCase {
-        let Self { group, value, groups, targets, kept, precious, not_precious } = self;
+        let Self { group, value, groups, targets, kept, precious, not_precious, listed, not_listed } = self;
         let of = Selects { group, value, groups, ..Selects::default() }.into_branch_of();
-        crate::plan::TransientCase { of, targets, kept, precious, not_precious }
+        crate::plan::TransientCase { of, targets, kept, precious, not_precious, listed, not_listed }
     }
 }
 
@@ -2889,6 +2917,7 @@ impl OwlmakeSpec {
             stops: plan.stops.iter().map(StopSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
+            listed_on_the_way: plan.listed_on_the_way.clone(),
             transient_target_cases: plan.transient_target_cases.iter().map(TransientCaseSpec::from_case).collect(),
             delete_on_error: plan.delete_on_error,
             precious: plan.precious.clone(),
@@ -3032,6 +3061,7 @@ impl OwlmakeSpec {
             stops: self.stops.into_iter().map(StopSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
+            listed_on_the_way: self.listed_on_the_way,
             transient_target_cases: self.transient_target_cases.into_iter().map(TransientCaseSpec::into_case).collect(),
             delete_on_error: self.delete_on_error,
             precious: self.precious,
@@ -3173,6 +3203,7 @@ impl OwlmakeSpec {
         plan.run_options.sort();
         plan.run_options.dedup();
         join(&mut plan.transient_targets, &self.transient_targets);
+        join(&mut plan.listed_on_the_way, &self.listed_on_the_way);
         if !self.transient_target_cases.is_empty() {
             plan.transient_target_cases =
                 self.transient_target_cases.iter().cloned().map(TransientCaseSpec::into_case).collect();
@@ -3254,7 +3285,8 @@ fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)
 ///
 /// So do those a step takes as one word where a run gives a version, or a day, with a
 /// blank in it (`VERSION="2 "`): a shell makes several words of that. The command lines a
-/// shell reads have it as it is.
+/// shell reads have it as it is. And so do those a step takes as text where the version, or
+/// the day, holds what a shell reads as more, whoever gives it ([`more_than_text`]).
 ///
 /// A target whose name is a pattern's with the version, or the day, for what the pattern
 /// leaves open (`r/{version}.txt` of `r/{stem}.txt`) is none where a run gives an empty
@@ -3274,8 +3306,8 @@ pub fn bind_version(
     let mut value = serde_json::to_value(&spec)
         .context("internal: a plan did not serialize while binding its release version")?;
     for (reference, given) in named {
-        if let Some(given) = given.filter(|given| given.contains(char::is_whitespace) && *given != plan.version) {
-            bind_with_blanks(&mut value, reference, given)?;
+        if let Some(given) = given.filter(|given| more_than_text(given) || (given.contains(char::is_whitespace) && *given != plan.version)) {
+            bind_for_the_shell(&mut value, reference, given)?;
         }
     }
     let holds_a_blank = |given: Option<&str>| given.is_some_and(|given| given.contains(char::is_whitespace));
@@ -3315,11 +3347,11 @@ pub fn bind_version(
         .transpose()?;
     let made_of_files = version.clone();
     let version = version.and_then(|v| crate::plan::bind_files(&v, &mut |file| read_as_text(dir, file)).ok());
-    if let Some(version) = version.as_ref().filter(|_| !holds_a_blank(named[0].1.filter(|given| *given != plan.version))) {
+    if let Some(version) = version.as_ref().filter(|version| !(more_than_text(version) || holds_a_blank(named[0].1.filter(|given| *given != plan.version)))) {
         substitute(&mut value, crate::plan::VERSION_REF, version);
     }
     value["version"] = version.or(made_of_files).unwrap_or_default().into();
-    if !holds_a_blank(named[1].1) {
+    if !(more_than_text(&today) || holds_a_blank(named[1].1)) {
         substitute(&mut value, crate::plan::VERSION_TODAY, &today);
     }
     // Every reference to the day has its value now, so nothing reads what gave it: a file
@@ -3376,11 +3408,18 @@ pub fn bind_version(
 /// The fields of a plan, its steps besides, that refer to what a command prints.
 const GIVEN_WHAT_COMMANDS_PRINT: [&str; 3] = ["captures", "exported", "exported_cases"];
 
-/// Put `given`, which holds a blank, in place of `reference` in `value`, a plan as its file
-/// states it, where it is what `given` is there: in a command line a shell reads, in a
-/// message that is the same whether or not a shell reads its words, in what a process has in
-/// its environment and in what the plan says of its variables.
-fn bind_with_blanks(value: &mut serde_json::Value, reference: &str, given: &str) -> Result<()> {
+/// Whether a shell reads `given`, the release version or the day, as more than text wherever it
+/// stands in a line, between quotes too: it runs a command for a backtick, and a quote ends the
+/// quotes it stands in.
+pub(crate) fn more_than_text(given: &str) -> bool {
+    given.contains(['`', '$', '"', '\'', '\\'])
+}
+
+/// Put `given`, which holds a blank or is more than text to a shell, in place of `reference` in
+/// `value`, a plan as its file states it, where it is what `given` is there: in a command line a
+/// shell reads, in a message that is the same whether or not a shell reads its words, in what a
+/// process has in its environment and in what the plan says of its variables.
+fn bind_for_the_shell(value: &mut serde_json::Value, reference: &str, given: &str) -> Result<()> {
     const OF_VARIABLES: [&str; 8] = [
         "assigned",
         "assigned_cases",
@@ -3395,7 +3434,7 @@ fn bind_with_blanks(value: &mut serde_json::Value, reference: &str, given: &str)
         let of_variables = OF_VARIABLES.contains(&key.as_str());
         rewrite_texts(field, key, StepText::Other, &mut |text, field, said| {
             let with = said.replace(reference, given);
-            let is_message = || field == "message" && crate::plan::without_blanks(&with) == with;
+            let is_message = || field == "message" && !more_than_text(given) && crate::plan::without_blanks(&with) == with;
             let stands = of_variables || text == StepText::ShellLine || field == "exported" || is_message();
             Ok((stands && with != said).then_some(with))
         })?;
@@ -4308,6 +4347,16 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let cases = std::mem::take(&mut plan.transient_target_cases);
     crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
     crate::plan::take_precious_cases(&mut plan.precious, &cases, &on);
+    // A file that a listing names has a line that names it, though the plan has a target of the
+    // name that patterns alone give.
+    crate::plan::take_listed_cases(&mut plan.listed_on_the_way, &cases, &on);
+    let listed: std::collections::HashSet<&String> = plan.listed_on_the_way.iter().collect();
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).filter(|a| listed.contains(&a.target)) {
+        a.intermediate = false;
+        a.branches.iter_mut().for_each(|branch| branch.intermediate = false);
+    }
+    let more: Vec<String> = plan.listed_on_the_way.iter().filter(|name| !plan.transient_targets.contains(name)).cloned().collect();
+    plan.transient_targets.extend(more);
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = chosen_by_switches(&a.branches, |b| &b.of, &on).cloned();
@@ -4370,8 +4419,23 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         .filter(|a| !a.missing_rule)
         .map(|a| a.target.as_str())
         .collect();
+    // A mirror and a module have theirs with their import, and so has the name that fetches a
+    // mirror by a recipe the import states. Whether the switches of the two have a part in one is
+    // what the import says besides.
+    let of_imports: Vec<String> = plan
+        .imports
+        .iter()
+        .flat_map(|i| {
+            let mirror = (!i.has_no_mirror_rule()).then(|| format!("{mirrors}/{}.owl", i.id));
+            let name = format!("mirror-{}", i.id);
+            let name = (!i.mirror_steps.is_empty() && !i.mirror_inputs.contains(&name)).then_some(name);
+            mirror.into_iter().chain(name).chain((!i.steps.is_empty()).then(|| i.output.clone()))
+        })
+        .collect();
     for g in plan.refresh_groups.iter_mut().filter(|g| off(&g.flag)) {
-        g.targets.retain(|t| !with_a_rule.contains(t.as_str()));
+        let of_the_imports = matches!(g.flag.as_str(), "MIR" | "IMP");
+        let by_an_import = |t: &String| !of_the_imports && of_imports.iter().any(|made| crate::plan::plain_name(made) == crate::plan::plain_name(t));
+        g.targets.retain(|t| !with_a_rule.contains(t.as_str()) && !by_an_import(t));
     }
     // What is exported under the value this run gives a switch.
     plan.take_exports_of_switches(&on);
@@ -4384,7 +4448,28 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     if let Some(goal) = chosen_by_switches(&of_switches, |g| &g.of, &on) {
         plan.default_targets = goal.targets.clone();
     }
+    let of_groups = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty() && !on(&g.flag)).flat_map(|g| g.targets.iter().cloned());
+    let of_groups: std::collections::HashSet<String> = of_groups.collect();
+    leave_out_names_nothing_makes(&mut plan, |a| a.missing_rule || of_groups.contains(&a.target));
+    // And the names whose targets say so for this run. One that a switch takes the rule of, with
+    // no case for that, is none in it.
+    let says_so = |a: &&ArtefactPlan| a.phony && !plan.is_phony(&a.target) && !of_groups.contains(&a.target);
+    let in_this_run = plan.artefacts.iter().chain(&plan.prerequisites).filter(says_so);
+    let in_this_run: Vec<String> = in_this_run.map(|a| a.target.clone()).collect();
+    plan.phony.extend(in_this_run);
     plan
+}
+
+/// Have the names `plan` calls phony be those that are so in this run. The list is of every
+/// name that is phony under some value of a switch or in some case, and the line that says so
+/// may stand beside the rule, inside the same conditional. A target that the plan has for this
+/// run as one with no rule (`is_out`), or in the group of a switch the run turns off, is no
+/// phony name in it: nothing makes it, and what needs it fails for want of it. One that is
+/// phony and has no rule is stated as a target with nothing to do.
+fn leave_out_names_nothing_makes(plan: &mut Plan, is_out: impl Fn(&ArtefactPlan) -> bool) {
+    let targets = plan.artefacts.iter().chain(&plan.prerequisites);
+    let out: std::collections::HashSet<&str> = targets.filter(|a| is_out(a)).map(|a| a.target.as_str()).collect();
+    plan.phony.retain(|name| !out.contains(name.as_str()));
 }
 
 /// Have the module of `imports` that `target` is be made by the recipe the run has for it, and
@@ -4494,8 +4579,9 @@ pub fn bind_cases(
         use crate::plan::stems::{Stem, STEM};
         plan.pattern_targets.iter().any(|p| p.only_for.is_none() && Stem::of(&p.target, STEM, target).is_some())
     };
-    let left: Vec<bool> =
-        plan.prerequisites.iter().map(|a| a.missing_rule && a.branches.is_empty() && fits(&a.target)).collect();
+    let is_out = |a: &ArtefactPlan| a.missing_rule && a.branches.is_empty();
+    let left: Vec<bool> = plan.prerequisites.iter().map(|a| is_out(a) && fits(&a.target)).collect();
+    leave_out_names_nothing_makes(&mut plan, is_out);
     let mut left = left.into_iter();
     plan.prerequisites.retain(|_| left.next() != Some(true));
     plan
@@ -5917,6 +6003,16 @@ pub fn schema_value() -> serde_json::Value {
             "type": "array",
             "items": { "type": "string" }
         },
+        "matching": {
+            "description": "Where there are any, the names that are one of these as they are written, and no others. \
+                            One that holds a `*` takes each name that has any text there.",
+            "type": "array",
+            "items": { "type": "string" }
+        },
+        "repeated": {
+            "description": "A name that a run gives a parameter twice is there twice.",
+            "type": "boolean"
+        },
         "required": {
             "description": "The pattern is a prerequisite as a rule writes it: it names folders as well as files, \
                             and where it names nothing it stands for itself, a file that is not there.",
@@ -6416,8 +6512,8 @@ fn spell_paths(value: &mut serde_json::Value, dir: &Path) {
             // A name left out of the words of a file is no path.
             let made_of_words = o.get("each").and_then(|each| each.as_str()).is_some_and(|each| crate::plan::Each::of(each, &[]).is_a_list_of_words());
             for (k, v) in o.iter_mut() {
-                if states_each && made_of_words && k == "except" {
-                } else if states_each && matches!(k.as_str(), "each" | "except") {
+                if states_each && made_of_words && matches!(k.as_str(), "except" | "matching") {
+                } else if states_each && matches!(k.as_str(), "each" | "except" | "matching") {
                     match v {
                         serde_json::Value::String(pattern) => *pattern = pattern_spelled(pattern, dir),
                         serde_json::Value::Array(names) => {
@@ -7166,10 +7262,13 @@ impl OwlmakeSpec {
                 None => {}
             }
             own.artefact = artefact;
-            // One that only releases a standard target exists under the switches
-            // that target does.
-            let released_alone = own.extends && own.needs.is_empty();
-            own.when = if released_alone { Vec::new() } else { switches(&t.target) };
+            // One that extends a standard target exists under the switches that target
+            // does, which goes without saying.
+            own.when = switches(&t.target);
+            if own.extends {
+                let standard = groups_of(base, &t.target);
+                own.when.retain(|group| !standard.contains(group));
+            }
             self.targets.push(own);
         }
         // A pattern target the base does not have, or has built otherwise, is
@@ -7282,6 +7381,8 @@ impl OwlmakeSpec {
             .filter(|t| !base.transient_targets.contains(t) || states(t))
             .cloned()
             .collect();
+        let is_more = |listed: &&String| !base.listed_on_the_way.contains(listed);
+        self.listed_on_the_way = mine.listed_on_the_way.iter().filter(is_more).cloned().collect();
         self.variables = mine
             .variables
             .iter()
@@ -7378,6 +7479,19 @@ impl OwlmakeSpec {
                 self.parameters.insert(name.clone(), parameter.clone());
             }
         }
+        // And of a switch that only the recipes of the imports test: a file that states
+        // each import holds the steps of those recipes, and no test of the switch.
+        for (flag, value) in &mine.gating_flags {
+            if derived.gating_flags.get(flag) != Some(value) {
+                self.gating_flags.insert(flag.clone(), value.clone());
+            }
+            if derived.gating_flags.contains_key(flag) && matches!(&**flag, "VERSION" | "TODAY") {
+                continue;
+            }
+            if derived.words_of(flag) != mine.words_of(flag) {
+                self.switch_words.insert(flag.clone(), mine.words_of(flag).into_owned());
+            }
+        }
         if (&mine.version, &mine.version_file) != (&derived.version, &derived.version_file) {
             self.version = mine.version.clone();
             self.version_file = mine.version_file.clone();
@@ -7394,8 +7508,22 @@ impl OwlmakeSpec {
             .map(format_version);
     }
 
-    /// State each target `mine` has that `resolved`, the plan this file resolves to,
-    /// has otherwise, though the file says nothing of it. What the file states
+    /// Whether a target of the file exists, or is built another way, under the switch
+    /// `flag` alone or with others: a conditional on it stands around a rule of the
+    /// repository's own. A module is under the switch of the imports by what it is, so that
+    /// says nothing of its rule.
+    pub(crate) fn has_a_rule_under(&self, flag: &str) -> bool {
+        let group = crate::plan::switch_group_name(flag);
+        let is_a_module = |target: &str| self.imports.iter().any(|import| import.output == target);
+        self.targets.iter().any(|t| {
+            let of_branch = |b: &BranchSpec| b.group.as_deref() == Some(&*group) || b.groups.contains_key(&*group);
+            t.when.iter().any(|name| *name == *group) && !is_a_module(&t.target) || t.branches.iter().any(of_branch)
+        })
+    }
+
+    /// State each target and each import `mine` has that `resolved`, the plan this file
+    /// resolves to, has otherwise, though the file says nothing of it, and each target
+    /// that `mine` has only on the way to others and `resolved` keeps. What the file states
     /// beside a standard target can make it another: `components/x.owl`, stated
     /// for a pattern rule of the repository's own, names the stamp it needs, and a
     /// file a rule names is no intermediate. Returns whether there was any.
@@ -7411,8 +7539,24 @@ impl OwlmakeSpec {
             .filter(|t| there.get(t.target.as_str()).is_some_and(|had| spelled(had) != spelled(t)))
             .map(|t| ArtefactSpec { when: groups_of(mine, &t.target), ..ArtefactSpec::from_plan(t) })
             .collect();
-        let any = !otherwise.is_empty();
+        // A module whose target is stated has no rule here that the steps of its import
+        // are read from.
+        let of = |plan: &Plan, id: &str| {
+            let import = plan.imports.iter().find(|import| import.id == id)?;
+            serde_json::to_value(ImportSpec::from_plan(import)).ok()
+        };
+        let is_stated = |id: &str| self.imports.iter().any(|import| import.id == id);
+        let is_otherwise = |id: &str| of(resolved, id).is_some_and(|had| Some(had) != of(mine, id));
+        let imports = mine.imports.iter().filter(|import| !is_stated(&import.id) && is_otherwise(&import.id));
+        let imports: Vec<ImportSpec> = imports.map(ImportSpec::from_plan).collect();
+        // Nor does a target stay on the way to others that the file states whole, unless it
+        // says so.
+        let is_kept = |t: &&String| !resolved.transient_targets.contains(*t) && !self.transient_targets.contains(*t);
+        let on_the_way: Vec<String> = mine.transient_targets.iter().filter(is_kept).cloned().collect();
+        let any = !otherwise.is_empty() || !imports.is_empty() || !on_the_way.is_empty();
+        self.transient_targets.extend(on_the_way);
         self.targets.extend(otherwise);
+        self.imports.extend(imports);
         any
     }
 
@@ -7651,6 +7795,7 @@ mod tests {
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -8227,6 +8372,7 @@ imports:
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -8260,6 +8406,7 @@ imports:
             own_rule: None,
             by_pattern: None,
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
@@ -8297,6 +8444,7 @@ imports:
             stops: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
+            listed_on_the_way: vec![],
             transient_target_cases: vec![],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
@@ -9554,6 +9702,17 @@ mod format_floor_tests {
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
         //
+        // What a line says is on the way to others by a listing, or of a file that is precious
+        // too, has a key of its own (`listed_on_the_way`), and a case of the files a run does
+        // not keep says which of those it has and has not (`listed`, `not_listed`). A target
+        // says of itself that it is phony in the runs an entry is for, where a line says so
+        // under a switch that its rule does not stand under (`phony`). An older build refuses
+        // each of the keys, so the floor stays.
+        //
+        // A file may say `standard_build: odk-1.5`, and name the folder of a group of
+        // components, mapping sets or translations (`directory`) there. An older build
+        // knows no such standard build and refuses the file, so the floor stays.
+        //
         // What is made of a name may be made of what the pattern's `*` stands for in it
         // (`{each:match}`). An older build takes the word for text, and a command that prints
         // it does not say so. As for `netrc`, the floor stays, and the release that ships it
@@ -9570,7 +9729,7 @@ mod format_floor_tests {
         // `goals clean`), which an older build takes to have its default in every run. Neither says
         // so. As for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "01a8c26a8e03ae17";
+        const PLAN_SCHEMA_DIGEST: &str = "71482cc33067b08d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9669,6 +9828,7 @@ mod round_trip_tests {
                 }),
                 by_pattern: None,
                 always: true,
+                phony: true,
                 terminal: false,
                 not_for: Vec::new(),
                 made_with: Vec::new(),
@@ -9742,6 +9902,7 @@ mod round_trip_tests {
                 own_rule: None,
                 by_pattern: Some(true),
                 always: false,
+                phony: false,
                 terminal: false,
                 not_for: Vec::new(),
                 made_with: Vec::new(),
@@ -9759,6 +9920,7 @@ mod round_trip_tests {
                         })],
                         by_pattern: Some(false),
                         always: true,
+                        phony: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         not_written_as: [("DIR".to_string(), vec!["./".to_string()])].into(),
                         recipe_variables: crate::plan::RecipeVariables {
@@ -9854,12 +10016,15 @@ mod round_trip_tests {
             ],
             phony: vec!["qc".into()],
             transient_targets: vec![],
+            listed_on_the_way: vec!["c.y".into()],
             transient_target_cases: vec![crate::plan::TransientCase {
                 of: crate::plan::BranchOf::switch("MIR", "false"),
                 targets: vec!["a.mid".into()],
                 kept: vec!["{stem}.mid".into()],
                 precious: vec!["src/ontology/mirror/hp.owl".into()],
                 not_precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
+                listed: vec!["b.y".into()],
+                not_listed: vec!["c.y".into()],
             }],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
@@ -10061,13 +10226,13 @@ mod round_trip_tests {
             "what one of a target's rules says of itself was dropped: it would be run for the needs of another"
         );
         assert_eq!(
-            (back.prerequisites[0].always, &back.prerequisites[0].own_variables),
+            (back.prerequisites[0].always && back.prerequisites[0].phony, &back.prerequisites[0].own_variables),
             (true, &plan.prerequisites[0].own_variables),
             "a target made on every run would be left as it is, or a run that gives a variable of its own \
              another value would be built under the plan's"
         );
         assert_eq!(
-            (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
+            (back.artefacts[0].branches[0].always && back.artefacts[0].branches[0].phony, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
         );
@@ -10138,6 +10303,7 @@ mod round_trip_tests {
         }
         assert_eq!(back.default_target_cases, plan.default_target_cases, "default_target_cases was dropped");
         assert_eq!(back.transient_target_cases, plan.transient_target_cases, "transient_target_cases was dropped");
+        assert_eq!(back.listed_on_the_way, plan.listed_on_the_way, "listed_on_the_way was dropped");
         assert_eq!(back.stops, plan.stops, "stops was dropped: a run the build stops would build");
         assert_eq!(
             back.gating_flags, plan.gating_flags,
@@ -10438,6 +10604,7 @@ mod round_trip_tests {
             stops: vec![],
             phony: vec![],
             transient_targets: vec![],
+            listed_on_the_way: vec![],
             transient_target_cases: vec![],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],

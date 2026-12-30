@@ -150,6 +150,11 @@ pub struct ArtefactPlan {
     /// The target is made each time a run reaches it, however new its file is: its
     /// rule needs nothing and is run all the same (`log::`, a double colon).
     pub always: bool,
+    /// The name is phony in the runs this is for, under a value of a switch that has no part
+    /// in its rule (`.PHONY: log.txt` inside a conditional). [`Plan::phony`] names those that
+    /// are phony wherever they have a rule, and these beside them once a run is told
+    /// ([`crate::spec::bind_switches`]).
+    pub phony: bool,
     /// Of a pattern target: it is used only for a name whose prerequisites are
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
@@ -584,12 +589,17 @@ pub struct TransientCase {
     /// [`Plan::precious`], and those of these that are not.
     pub precious: Vec<String>,
     pub not_precious: Vec<String>,
+    /// The listings that a line of such a run gives beside those of
+    /// [`Plan::listed_on_the_way`], and those of these that none does.
+    pub listed: Vec<String>,
+    pub not_listed: Vec<String>,
 }
 
 impl TransientCase {
     /// Whether the run differs from any other in a file or a target.
     pub fn says_something(&self) -> bool {
-        [&self.targets, &self.kept, &self.precious, &self.not_precious].into_iter().any(|names| !names.is_empty())
+        let said = [&self.targets, &self.kept, &self.precious, &self.not_precious, &self.listed, &self.not_listed];
+        said.into_iter().any(|names| !names.is_empty())
     }
 }
 
@@ -611,12 +621,34 @@ pub fn take_transient_cases(transient: &mut Vec<String>, cases: &[TransientCase]
 /// Have `precious` be the names and patterns that are precious to a run that turns the
 /// switches on that `on` says, as [`take_transient_cases`] does of the files it does not keep.
 pub fn take_precious_cases(precious: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
+    take_lines(precious, cases, on, |case| (&case.not_precious, &case.precious));
+}
+
+/// Have `listed` be the listings that a line of a run gives which turns the switches on that
+/// `on` says ([`Plan::listed_on_the_way`]), as [`take_transient_cases`] does of the files it
+/// does not keep.
+pub fn take_listed_cases(listed: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
+    take_lines(listed, cases, on, |case| (&case.not_listed, &case.listed));
+}
+
+/// Have `names` be what the lines of the run that `on` tells give: without the first of the two
+/// lists that `says` has of a case, and with the second. Two lines may give one name, by a
+/// listing each, and it is there as often: where the run has not the one, the other gives it.
+fn take_lines(
+    names: &mut Vec<String>,
+    cases: &[TransientCase],
+    on: &dyn Fn(&str) -> bool,
+    says: fn(&TransientCase) -> (&Vec<String>, &Vec<String>),
+) {
     let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
     of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
-    for case in of_the_run {
-        precious.retain(|name| !case.not_precious.contains(name));
-        let more = case.precious.iter().filter(|name| !precious.contains(name)).cloned().collect::<Vec<_>>();
-        precious.extend(more);
+    for (gone, more) in of_the_run.into_iter().map(says) {
+        for name in gone {
+            if let Some(at) = names.iter().position(|there| there == name) {
+                names.remove(at);
+            }
+        }
+        names.extend(more.iter().cloned());
     }
 }
 
@@ -1168,6 +1200,7 @@ pub struct Branch {
     /// pattern targets there are in the run that selects it.
     pub by_pattern: Option<bool>,
     pub always: bool,
+    pub phony: bool,
     pub terminal: bool,
     pub not_for: Vec<String>,
     pub made_with: Vec<String>,
@@ -1197,6 +1230,7 @@ impl Branch {
             intermediate: plan.intermediate,
             by_pattern: plan.by_pattern,
             always: plan.always,
+            phony: plan.phony,
             terminal: plan.terminal,
             not_for: plan.not_for.clone(),
             made_with: plan.made_with.clone(),
@@ -1237,6 +1271,12 @@ impl OwnRule {
 }
 
 impl ArtefactPlan {
+    /// Whether the target says itself in which runs it is phony ([`ArtefactPlan::phony`]), and
+    /// [`Plan::phony`] does not.
+    pub fn says_of_itself_that_it_is_phony(&self) -> bool {
+        self.phony || self.branches.iter().any(|branch| branch.phony)
+    }
+
     /// Whether a recipe of the target gives a variable a value for the recipes run after it
     /// ([`RecipeVariables::gives`]).
     pub fn gives_variables(&self) -> bool {
@@ -1381,6 +1421,7 @@ impl ArtefactPlan {
             side_effect_only: false,
             stdout_file: None,
             always: false,
+            phony: false,
             by_pattern: None,
             if_one_file: Vec::new(),
             recipe_variables: RecipeVariables { takes, holds, ..Default::default() },
@@ -1466,6 +1507,7 @@ impl ArtefactPlan {
         self.stdout_file = branch.stdout_file;
         self.intermediate = branch.intermediate;
         self.always = branch.always;
+        self.phony = branch.phony;
         self.terminal = branch.terminal;
         self.not_for = branch.not_for;
         self.made_with = branch.made_with;
@@ -3002,6 +3044,12 @@ pub struct Plan {
     /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
+    /// What a line says is on the way to others and
+    /// [`transient_targets`](Self::transient_targets) does not say so of: a listing
+    /// (`.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard *.x))`), and a file that is
+    /// [`precious`](Self::precious) too. The files a listing names go as those do. Each of
+    /// these is on the way while it is there too, as any that a line names is.
+    pub listed_on_the_way: Vec<String>,
     /// Which paths those are otherwise under other values of the switches
     /// (`.SECONDARY: mid.txt` inside a conditional on one).
     pub transient_target_cases: Vec<TransientCase>,

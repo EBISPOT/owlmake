@@ -429,6 +429,11 @@ impl Variable {
 /// one whose recipe does not finish.
 pub const KEPT: &str = ".KEPT";
 
+/// The special target that names what a build made from a plan file does not keep of those, as
+/// `.INTERMEDIATE` does. The file states a target for each the build comes to, so these are no
+/// names to plan one for ([`MakeModel::names_said_of`]).
+pub const NOT_KEPT: &str = ".NOTKEPT";
+
 /// A variable a line of the configuration gives a value for one target, or for
 /// each whose name fits a pattern: `x: V = 1`, `%.txt: V += 1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -586,6 +591,9 @@ pub struct MakeModel {
     /// the up-to-date rule to real file targets without treating a phony
     /// aggregate as satisfied by a same-named file.
     pub phony: std::collections::HashSet<String>,
+    /// Those of them that every line which calls them so says it of inside a conditional, each
+    /// with the switches of those conditionals ([`MakeModel::is_phony_by_a_switch`]).
+    phony_under: std::collections::HashMap<String, Vec<String>>,
     /// Variables this Makefile's CONDITIONALS consult (`ifeq ($(IMP),true)`),
     /// each with the value in force when the first conditional consulted it.
     ///
@@ -1046,6 +1054,9 @@ pub struct MakeModel {
     /// Whether what is being read is a line that is only looked at ([`MakeModel::line_words`]):
     /// what it comes to under a default decides nothing the plan states.
     only_looked_at: std::cell::Cell<bool>,
+    /// The parameter whose value a recipe line is looked at with in place of the list of names
+    /// it gives a target ([`MakeModel::line_words_of_a_list`]).
+    looked_at_as_a_list: std::cell::RefCell<Option<String>>,
     /// The parameters a `patsubst` puts ahead of the `%` of what it makes of a word
     /// ([`crate::plan::Parameter::no_pattern`]).
     read_before_a_stem: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -1577,6 +1588,21 @@ impl MakeModel {
     /// tests one, and whether the engine runs is the run's to say.
     pub(super) fn engine_switches(&self) -> std::collections::BTreeMap<String, String> {
         self.engine_switches.borrow().iter().map(|name| (name.clone(), self.default_of(name))).collect()
+    }
+
+    /// Whether the configuration assigns the workflow switch `name` and none of its
+    /// conditionals tests it, so that only recipes do.
+    pub(super) fn tested_by_recipes_alone(&self, name: &str) -> bool {
+        Self::WORKFLOW_FLAGS.contains(&name)
+            && self.vars.contains_key(name)
+            && !self.cond_vars.contains_key(name)
+            && !self.switch_vars.contains(name)
+    }
+
+    /// Have `name` among the switches the recipes of owlmake's engines are read under
+    /// ([`MakeModel::engine_switches`]).
+    pub(super) fn switch_of_the_engines(&self, name: &str) {
+        self.engine_switches.borrow_mut().insert(name.to_string());
     }
 
     /// Whether a run gives the variable `name` its value: the configuration
@@ -2479,8 +2505,9 @@ impl MakeModel {
                 as_its_rule_does(&mut one.order_only);
             });
         }
-        let phony: Vec<String> = self.phony.iter().filter_map(|name| named.get(name).cloned()).collect();
-        self.phony.extend(phony);
+        let phony: Vec<(String, Vec<String>)> =
+            self.phony.iter().filter_map(|name| Some((named.get(name)?.clone(), self.phony_under(name).to_vec()))).collect();
+        phony.iter().for_each(|(name, guards)| self.call_phony(name, guards));
     }
 
     /// Take the default goal from a rule for `targets`, where nothing names one yet: the
@@ -2533,6 +2560,30 @@ impl MakeModel {
         }
     }
 
+    /// Whether a switch decides that `target`, which `rule` makes, is phony, and has no part in
+    /// whether there is that rule: `.PHONY: report.txt` inside `ifeq ($(FRESH),true)` and the
+    /// rule for `report.txt` outside it, or none anywhere.
+    pub(super) fn is_phony_by_a_switch(&self, target: &str, rule: Option<&Rule>) -> bool {
+        let of_the_rule = |flag: &String| rule.is_some_and(|rule| rule.guards.contains(flag));
+        self.phony_under.get(target).is_some_and(|under| !under.iter().any(of_the_rule))
+    }
+
+    /// Hold `name` for phony, by a line that stands under the switches `guards`.
+    pub(super) fn call_phony(&mut self, name: &str, guards: &[String]) {
+        let is_new = self.phony.insert(name.to_string());
+        match (guards.is_empty(), is_new, self.phony_under.get_mut(name)) {
+            (true, _, _) => drop(self.phony_under.remove(name)),
+            (false, true, _) => drop(self.phony_under.insert(name.to_string(), guards.to_vec())),
+            (false, false, Some(under)) => under.extend(guards.iter().cloned()),
+            (false, false, None) => {}
+        }
+    }
+
+    /// The switches the lines that call `target` phony stand under, where each stands under one.
+    pub(super) fn phony_under(&self, target: &str) -> &[String] {
+        self.phony_under.get(target).map_or(&[], Vec::as_slice)
+    }
+
     /// Add one rule to the model: a `.PHONY` declaration extends the phony set, a
     /// pattern rule joins the pattern rules, and an explicit rule is merged into
     /// what the model already holds for each of its targets. The first explicit
@@ -2547,7 +2598,7 @@ impl MakeModel {
         // execution can apply the staleness rule to the rest instead of
         // rebuilding the whole release path on every QC run.
         if rule.targets.iter().any(|t| t == ".PHONY") {
-            self.phony.extend(rule.prereqs.iter().cloned());
+            rule.prereqs.iter().for_each(|name| self.call_phony(name, &rule.guards));
         }
         self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
         self.keeps_every_file += i64::from(rule.prereqs.is_empty() && rule.targets.iter().any(|t| t == ".SECONDARY"));
@@ -3407,10 +3458,11 @@ impl MakeModel {
         Some(crate::plan::SwitchWords::of(compared.clone(), Default::default()))
     }
 
-    /// Take it that a conditional compares the switch `flag` with `word`, as its value is.
-    pub(super) fn compare_switch_with(&mut self, flag: &str, word: &str) {
+    /// Take it that a conditional compares the switch `flag` with `word`: as its value is,
+    /// or without the blanks around it where `stripped`.
+    pub(super) fn compare_switch_with(&mut self, flag: &str, word: &str, stripped: bool) {
         self.switch_vars.insert(flag.to_string());
-        self.compared_with.entry(flag.to_string()).or_default().add(word.to_string(), false);
+        self.compared_with.entry(flag.to_string()).or_default().add(word.to_string(), stripped);
     }
 
     /// Take it that the switch `flag` is told apart as `words` says.
@@ -5426,8 +5478,8 @@ impl MakeModel {
                 let compared = compared.is_some();
                 let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
                 if !compared && !tested && self.taken.borrow_mut().insert(name.to_string()) {
-                    let mut held = self.held.borrow_mut();
-                    held.entry(name.to_string()).or_default().insert(value.trim_start().to_string());
+                    let text = self.at_defaults(value.trim_start());
+                    self.held.borrow_mut().entry(name.to_string()).or_default().insert(text);
                 }
                 // Each reference to a variable is a place of its own: what the
                 // value lists, it lists again there.
@@ -5596,9 +5648,10 @@ impl MakeModel {
 
     /// Whether `value`, which a reading of the default `var` gave, is none it has
     /// everywhere: it holds what only a build knows, or the target it was read for, or a
-    /// variable of that target's own.
+    /// variable of that target's own, or a command between backticks, which the shell of the
+    /// line that reads it runs.
     fn is_made_for_a_reading(&self, var: &Variable, value: &str) -> bool {
-        holds_command(value) || (var.value.contains('$') && self.value_alone(var).as_deref() != Ok(value))
+        holds_command(value) || runs_between_backticks(value) || (var.value.contains('$') && self.value_alone(var).as_deref() != Ok(value))
     }
 
     /// The value of `var` read for no target. One that stops the build that reads it is
@@ -6244,6 +6297,15 @@ impl MakeModel {
                 }
             }
         }
+        if let ("words" | "firstword" | "lastword", [names]) = (name, expanded) {
+            let of_the_list = |list: &str| names.trim() == hold(HeldKind::Param, list, "");
+            let looked_at = self.looked_at_as_a_list.borrow();
+            match looked_at.as_deref() {
+                Some(_) if names.contains(ALL_IT_NEEDS) => return ALL_IT_NEEDS.to_string(),
+                Some(list) if of_the_list(list) => return "1".to_string(),
+                _ => {}
+            }
+        }
         // Of a choice the build makes, a function computes on either text.
         if !matches!(name, "shell" | "wildcard" | "eval") {
             let of_one = |expanded: &[String]| {
@@ -6658,17 +6720,38 @@ fn referred_to(text: &str) -> Option<&str> {
     within.or_else(|| text.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')))
 }
 
-/// What `call`, the text of a reference, leaves out of a list where it is a `filter-out` of
-/// words that are text (`filter-out b.txt %.bak,$(LIST)`), as [`crate::plan::Each::except`]
-/// states it, and the list.
-fn names_left_out(call: &str) -> Option<(Vec<String>, &str)> {
-    let (words, list) = call.strip_prefix("filter-out")?.split_once(',')?;
-    let is_text = |word: &str| !word.contains(['$', '(', ')', '{', '}', '\\', '*', '?', '[']) && word.matches('%').count() < 2;
+/// What stands for all a target needs, a list left to a run among it, in a recipe line that is
+/// looked at to tell whether it asks for that ([`MakeModel::line_words_of_a_list`]).
+pub(super) const ALL_IT_NEEDS: &str = "\u{f8fd}";
+
+/// What `call`, the text of a reference, takes of a list where it is a `filter-out` or a `filter`
+/// (`filter-out b.txt %.bak,$(LIST)`) of words that `read` makes text, as an
+/// [`crate::plan::Each`] states it ([`crate::plan::Each::except`],
+/// [`crate::plan::Each::matching`]), and the list.
+fn names_taken<'c>(call: &'c str, read: &dyn Fn(&str) -> String) -> Option<(Vec<String>, Vec<String>, &'c str)> {
+    let (leaves_out, call) = match call.strip_prefix("filter-out") {
+        Some(rest) => (true, rest),
+        None => (false, call.strip_prefix("filter")?),
+    };
+    let (words, list) = call.split_once(',')?;
+    let is_text = |word: &str| {
+        let is_more = |c: char| "$(){}\\*?[".contains(c) || matches!(c, HELD_OPEN | HELD_CLOSE);
+        !word.contains(is_more) && word.matches('%').count() < 2
+    };
     let words = words.strip_prefix([' ', '\t'])?;
+    if words.matches(['(', '{']).count() != words.matches([')', '}']).count() {
+        return None;
+    }
+    let words = read(words);
     let mut words: Vec<String> = words.split_whitespace().map(|word| is_text(word).then(|| word.replace('%', "*"))).collect::<Option<_>>()?;
     words.sort();
     words.dedup();
-    Some((words, list.trim()))
+    match leaves_out {
+        true => Some((words, Vec::new(), list.trim())),
+        // A `filter` by no word takes none.
+        false if words.is_empty() => None,
+        false => Some((Vec::new(), words, list.trim())),
+    }
 }
 
 /// The prerequisites of a target that are not order-only, but for the target
@@ -6840,7 +6923,7 @@ impl Autos {
         let once = folders::as_a_recipe_reads(&needs.once.join(" "));
         self.set("<", &folders::as_a_recipe_reads(needs.every.first().map_or("", String::as_str)));
         self.set("^", &once);
-        self.set("+", &folders::as_a_recipe_reads(&needs.every.join(" ")));
+        self.set("+", &crate::plan::listing::as_given(&folders::as_a_recipe_reads(&needs.every.join(" "))));
         let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &once) };
         self.set("?", &newer);
     }
@@ -8458,6 +8541,16 @@ pub(crate) fn with_backticks(line: &str, answer: &dyn Fn(&str) -> Option<String>
     out
 }
 
+/// Whether a shell that reads `text` runs a command between backticks.
+fn runs_between_backticks(text: &str) -> bool {
+    let found = std::cell::Cell::new(false);
+    with_backticks(text, &|_| {
+        found.set(true);
+        None
+    });
+    found.get()
+}
+
 /// Whether `word`, of a parked line, may be empty: it holds nothing but what a command
 /// prints or a run gives.
 pub(super) fn may_be_empty(word: &str) -> bool {
@@ -9394,6 +9487,8 @@ impl MakeModel {
                         each: each.pattern,
                         excluding: each.excluding,
                         except: each.except,
+                        matching: each.matching,
+                        repeated: each.repeated,
                         required: each.required,
                         only: each.only,
                         r#as: words,
@@ -9637,12 +9732,17 @@ impl MakeModel {
         self.rules.get(".IGNORE").into_iter().flat_map(|ignored| &ignored.prereqs)
     }
 
-    /// The files the configuration says the build keeps, by name (`.SECONDARY: FILE…`),
-    /// that no rule is for by name, the ones made from each name of a pattern among them.
-    /// One known only when the build runs is left out.
-    pub(super) fn kept_names(&self) -> Vec<String> {
-        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE"].into_iter().filter_map(|said| self.rules.get(said));
-        let names = said.flat_map(|rule| &rule.prereqs).flat_map(|text| self.names_in(text));
+    /// The files the configuration says of, by name, that the build keeps them
+    /// (`.SECONDARY: FILE…`) or that they are on the way to others (`.INTERMEDIATE: FILE…`),
+    /// and that no rule is for by name, the kept ones made from each name of a pattern among
+    /// them. One known only when the build runs is left out.
+    pub(super) fn names_said_of(&self) -> Vec<String> {
+        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE", ".INTERMEDIATE"];
+        let said = said.into_iter().filter_map(|said| Some((said, self.rules.get(said)?)));
+        // What `.INTERMEDIATE` names by a listing is stated as that ([`crate::plan::Plan::transient_targets`]).
+        let is_stated = |said: &str, name: &str| said == ".INTERMEDIATE" && crate::plan::listing::holds_stand_in(name);
+        let names = said.flat_map(|(said, rule)| rule.prereqs.iter().map(move |text| (said, text)));
+        let names = names.flat_map(|(said, text)| self.names_in(text).into_iter().filter(move |name| !is_stated(said, name)));
         let is_a_name = |name: &String| !is_pattern(name) && !holds_command(name);
         names.filter(|name| is_a_name(name) && !self.rules.contains_key(name)).collect()
     }
@@ -9677,6 +9777,16 @@ impl MakeModel {
         self.stops_alone.replace(before.0);
         self.only_looked_at.set(before.1);
         park(&expanded, target, Listed::Text).line
+    }
+
+    /// [`MakeModel::line_words`], where an automatic variable stands at the value a run gives
+    /// `list`, for the names it gives the target. How many those are, and which is the first or
+    /// the last, a recipe finds out as it starts, and so is told here of no value.
+    pub(super) fn line_words_of_a_list(&self, line: &str, autos: &Autos, target: &str, list: &str) -> String {
+        let before = self.looked_at_as_a_list.replace(Some(list.to_string()));
+        let words = self.line_words(line, autos, target);
+        self.looked_at_as_a_list.replace(before);
+        words
     }
 
     /// [`MakeModel::line_words`], for a reader that takes a word of the line
@@ -11819,10 +11929,8 @@ impl MakeModel {
             Some((list, order_only)) => (list.trim(), Some(order_only)),
             None => (text.trim(), None),
         };
-        let (left_out, list) = match referred_to(list).and_then(names_left_out) {
-            Some((left_out, list)) => (left_out, list),
-            None => (Vec::new(), list),
-        };
+        let of_a_filter = referred_to(list).and_then(|call| names_taken(call, &|words| self.expand(words)));
+        let (left_out, matching, list) = of_a_filter.unwrap_or((Vec::new(), Vec::new(), list));
         let is_read = |word: &str| referred_to(word).filter(|name| crate::plan::is_parameter_name(name)).map(str::to_string);
         // One among others, each a name in plain text, is the one file it names.
         let words: Vec<&str> = list.split_whitespace().collect();
@@ -11868,7 +11976,7 @@ impl MakeModel {
             parameter.one_file |= beside;
         }
         self.lists_named.entry(name.to_string()).or_insert(given.to_string());
-        let each = crate::plan::Each { except: left_out, ..crate::plan::Each::of_parameter(name) };
+        let each = crate::plan::Each { except: left_out, matching, ..crate::plan::Each::of_parameter(name) };
         let names = each.stand_in(self.next_reading());
         let words: Vec<&str> = words.iter().map(|word| if is_read(word).is_some() { &names } else { *word }).collect();
         let mut needs = words.join(" ");
@@ -11983,8 +12091,11 @@ impl MakeModel {
         self.taken_in_these_runs.borrow_mut().insert(name.to_string());
         // A run that names no value has the default, and this resolution is of one.
         let is_named_in_needs = self.named_in_needs.borrow().contains(name) && !self.holds_to_its_default(name);
-        if is_named_in_needs && (self.only_looked_at.get() || !self.is_assumed_named(name)) {
+        if is_named_in_needs && self.only_looked_at.get() {
             return self.default_of(name);
+        }
+        if is_named_in_needs && !self.is_assumed_named(name) {
+            return self.with_its_blanks(name, || self.default_of(name));
         }
         if let Some(default) = self.default_made_of_parameters(name) {
             self.settle_parameters(&default, &|| super::gate::Structural::plan_value(&format!("$({name})")));
@@ -12457,6 +12568,19 @@ impl MakeModel {
             .map(|(name, value)| (name.as_str(), value.value.as_str()))
             .chain(never_assigned.map(|name| (name.as_str(), "")))
             .collect()
+    }
+
+    /// Whether the configuration assigns the variable `name` plain text and nothing in it reads
+    /// it, a recipe line or any other.
+    pub(super) fn assigns_and_never_reads(&self, name: &str) -> bool {
+        self.recipe_only_candidates().contains_key(name) && !self.named_by_recipes_alone().contains_key(name)
+    }
+
+    /// The switches whose conditionals have a line around them that names the variable `name`,
+    /// in either half.
+    pub(super) fn switches_around<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        let around = self.inside_conditionals.iter().filter(move |(tested, names)| *tested != name && names.contains(name));
+        around.map(|(tested, _)| tested.as_str()).filter(|tested| self.switch_vars.contains(*tested))
     }
 
     /// Whether nothing but a recipe has read the variable `name`, which the configuration

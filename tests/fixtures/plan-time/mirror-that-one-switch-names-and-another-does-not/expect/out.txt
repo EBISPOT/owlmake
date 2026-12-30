@@ -1,0 +1,5 @@
+imports:
+a_import.owl
+
+mirror:
+a.owl
