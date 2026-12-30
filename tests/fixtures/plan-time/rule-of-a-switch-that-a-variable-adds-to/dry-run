@@ -1,0 +1,8 @@
+exit 0
+make maps/a.tsv
+cp maps/a.tsv kept.txt
+make MIR=false REFRESH=true maps/a.tsv
+cat maps/a.tsv >> kept.txt
+make MIR=true REFRESH=true maps/a.tsv
+cp src/a.tsv maps/a.tsv
+cat kept.txt maps/a.tsv > out.txt

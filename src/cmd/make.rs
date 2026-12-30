@@ -1588,9 +1588,13 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
     let mut plan = spec::bind_cases(plan, &values, &named, &bound);
-    // A switch that decided nothing but which runs stop is none of a run that does not.
-    let left: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
-    plan.gating_flags.retain(|flag, _| !on.contains_key(flag) || left.contains(flag));
+    // A switch that decides something of other runs alone is none of this one, which may give it
+    // any value.
+    let without_those_of_others = |plan: &mut Plan| {
+        let left: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
+        plan.gating_flags.retain(|flag, _| !on.contains_key(flag) || left.contains(flag));
+    };
+    without_those_of_others(&mut plan);
     // What a run gives is text, whatever it reads as.
     let as_stated = |(name, value): &(String, String)| match named.contains_key(name) {
         true => (name.clone(), crate::plan::text::stated(value).into_owned()),
@@ -1607,7 +1611,9 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let given: Vec<(String, String)> = of_the_environment.chain(run.all.iter().cloned()).collect();
     // The values a recipe gives may be made of the version, which is now the
     // run's.
-    bind_assigned(plan, &given)
+    let mut plan = bind_assigned(plan, &given)?;
+    without_those_of_others(&mut plan);
+    Ok(plan)
 }
 
 /// The release version and the day `run` gives `plan`, where it gives them.

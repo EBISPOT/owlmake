@@ -1,0 +1,7 @@
+@prefix : <http://ex/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+:a :v 2 , "10" , "x"@en , <http://ex/z> ; :g 1 ; :l "b" .
+:b :v 10 , "1x" , true , "2020-01-01"^^xsd:date ; :g 1 ; :l "b"@en .
+:c :v "2.50"^^xsd:decimal , 2.5 , "P1D"^^xsd:duration , "é" ; :g 2 ; :l 3 .
+:d :v "01"^^xsd:integer , 1.0 , "a"^^:dt , "2019"^^xsd:gYear ; :g 2 ; :l "03"^^xsd:integer .
+:e :g 3 .

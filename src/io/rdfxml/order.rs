@@ -40,6 +40,7 @@
 //! nodes after that statement are numbered after them, and what the import's
 //! ontologies take an IRI for is learned with the rest ([`Order::learn`]).
 
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -363,7 +364,12 @@ impl<V> JMap<V> {
         self.len() == 0
     }
 
-    fn order(&self, hashes: &[i32]) -> Vec<Term> {
+    fn order(&self, hashes: &[i32]) -> Keys {
+        if let Entries::Few(list) = &self.entries {
+            if list.len() <= 1 {
+                return Keys::One(list.first().map(|(k, _)| *k));
+            }
+        }
         let mask = java_hashset_capacity(self.max as usize) as u32 - 1;
         let bucket = |k: Term| {
             let h = hashes[k as usize] as u32;
@@ -380,11 +386,64 @@ impl<V> JMap<V> {
                 .collect(),
         };
         live.sort_by_key(|(bucket, _)| *bucket);
-        live.into_iter().map(|(_, k)| k).collect()
+        Keys::Several(live.into_iter())
     }
 
     fn first(&self, hashes: &[i32]) -> Option<Term> {
-        self.order(hashes).first().copied()
+        self.order(hashes).next()
+    }
+
+    /// How often a key was inserted in a table that is indexed, and how many it holds:
+    /// while both are what they were, so is the order of its keys.
+    fn changes(&self) -> Option<(usize, usize)> {
+        match &self.entries {
+            Entries::Few(_) => None,
+            Entries::Many(many) => Some((many.slots.len(), many.index.len())),
+        }
+    }
+}
+
+/// The keys of a [`JMap`] as they were when it was asked for them, in their order. Most
+/// tables hold one, which needs no list.
+enum Keys {
+    One(Option<Term>),
+    /// Each with its bucket.
+    Several(std::vec::IntoIter<(u32, Term)>),
+}
+
+impl Iterator for Keys {
+    type Item = Term;
+
+    fn next(&mut self) -> Option<Term> {
+        match self {
+            Keys::One(key) => key.take(),
+            Keys::Several(keys) => keys.next().map(|(_, key)| key),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Keys::One(key) => (usize::from(key.is_some()), Some(usize::from(key.is_some()))),
+            Keys::Several(keys) => keys.size_hint(),
+        }
+    }
+}
+
+/// The keys of a table that is gone through again and again, in their order, with what the
+/// table had been through ([`JMap::changes`]).
+#[derive(Default)]
+struct Ordered {
+    changes: Option<(usize, usize)>,
+    keys: Rc<[Term]>,
+}
+
+impl Ordered {
+    fn of<V>(&mut self, table: &JMap<V>, hashes: &[i32]) -> Rc<[Term]> {
+        let changes = table.changes();
+        if changes.is_none() || changes != self.changes {
+            *self = Ordered { changes, keys: table.order(hashes).collect() };
+        }
+        self.keys.clone()
     }
 }
 
@@ -415,7 +474,10 @@ impl Lits {
         self.items.is_empty()
     }
 
-    fn order(&self, hashes: &[i32]) -> Vec<Lit> {
+    fn order(&self, hashes: &[i32]) -> Keys {
+        if self.items.len() <= 1 {
+            return Keys::One(self.items.first().copied());
+        }
         let mask = java_hashset_capacity(self.max) as u32 - 1;
         let mut live: Vec<(u32, Lit)> = self
             .items
@@ -426,7 +488,7 @@ impl Lits {
             })
             .collect();
         live.sort_by_key(|(bucket, _)| *bucket);
-        live.into_iter().map(|(_, l)| l).collect()
+        Keys::Several(live.into_iter())
     }
 }
 
@@ -514,12 +576,14 @@ enum PredKind {
     DatatypeComplementOf,
 }
 
+/// A language tag in lower case, by number. No language is the first.
+pub(crate) type Lang = u32;
+
 /// A literal's identity: lexical form, datatype, language.
-#[derive(Clone, PartialEq, Eq, Hash)]
 struct LitKey {
     value: Rc<str>,
     datatype: Term,
-    lang: Rc<str>,
+    lang: Lang,
 }
 
 /// A cardinality restriction: its cardinality predicate, whether it is
@@ -611,9 +675,9 @@ pub(crate) struct Names {
     /// Each anonymous individual's blank node, with the number its name takes.
     pub individuals: HashMap<Term, u64>,
     /// The axiom nodes, in the order the reader translated them.
-    pub axiom_nodes: Vec<String>,
+    pub axiom_nodes: Vec<Term>,
     /// The `owl:Annotation` nodes, in the order the reader translated them.
-    pub annotation_nodes: Vec<String>,
+    pub annotation_nodes: Vec<Term>,
     /// The parts of axiom nodes that the document states under a word of an older
     /// vocabulary, as `rdf:subject`: the node and the word, with the word the reader knows.
     pub parts: HashMap<(Term, Term), Term>,
@@ -771,7 +835,11 @@ pub(crate) struct Order {
     terms: Terms,
     v: Vocab,
     lits: Vec<LitKey>,
-    lit_ids: HashMap<LitKey, Lit>,
+    /// The last literal of each hash of a key, and the one before each literal that has
+    /// the same hash.
+    lit_ids: HashMap<u64, Lit>,
+    lit_before: Vec<Option<Lit>>,
+    langs: Vec<Rc<str>>,
     /// Each literal's hash, as a hash set of literals hashes it.
     lit_hashes: Vec<i32>,
     synonyms: HashMap<Term, Term>,
@@ -786,6 +854,9 @@ pub(crate) struct Order {
     // what the reader has filed
     res: JMap<JMap<Objects>>,
     lit: JMap<JMap<Lits>>,
+    /// The subjects of `res` and of `lit`, in their order.
+    res_subjects: Ordered,
+    lit_subjects: Ordered,
     single: HashMap<Term, HashMap<Term, Term>>,
     first_res: HashMap<Term, Term>,
     first_lit: HashMap<Term, Lit>,
@@ -919,6 +990,8 @@ impl Order {
             v,
             lits: Vec::new(),
             lit_ids: HashMap::default(),
+            lit_before: Vec::new(),
+            langs: vec!["".into()],
             lit_hashes: Vec::new(),
             synonyms: HashMap::default(),
             builtin_types: HashMap::default(),
@@ -930,6 +1003,8 @@ impl Order {
             data_cardinalities: Vec::new(),
             res: JMap::default(),
             lit: JMap::default(),
+            res_subjects: Ordered::default(),
+            lit_subjects: Ordered::default(),
             single: HashMap::default(),
             first_res: HashMap::default(),
             first_lit: HashMap::default(),
@@ -1380,8 +1455,8 @@ impl Order {
         s: Term,
         p: Term,
         value: &str,
-        lang: Option<&str>,
-        datatype: Option<&str>,
+        lang: Lang,
+        datatype: Option<Term>,
     ) -> (Term, Term, Lit) {
         let (s, p) = (self.rule_node(s), self.synonym(p));
         let l = self.lit(value, lang, datatype);
@@ -1393,25 +1468,52 @@ impl Order {
         (s, p, l)
     }
 
-    /// The number of a literal.
-    pub(crate) fn lit(&mut self, value: &str, lang: Option<&str>, datatype: Option<&str>) -> Lit {
+    /// The number of a language tag, whatever letters it is written in.
+    pub(crate) fn lang(&mut self, tag: &str) -> Lang {
+        let known = self.langs.iter().position(|known| known.eq_ignore_ascii_case(tag));
+        known.unwrap_or_else(|| {
+            self.langs.push(tag.to_ascii_lowercase().into());
+            self.langs.len() - 1
+        }) as Lang
+    }
+
+    /// The language tag numbered `lang`, where there is one.
+    pub(crate) fn tag(&self, lang: Lang) -> Option<&str> {
+        Some(&*self.langs[lang as usize]).filter(|tag| !tag.is_empty())
+    }
+
+    /// The number of a literal. One with a datatype has no language.
+    pub(crate) fn lit(&mut self, value: &str, lang: Lang, datatype: Option<Term>) -> Lit {
+        use std::hash::{BuildHasher, Hash, Hasher};
         let (datatype, lang) = match datatype {
-            Some(d) => (self.term(d), String::new()),
-            None => (self.v.xsd_string, lang.unwrap_or("").to_ascii_lowercase()),
+            Some(d) => (d, 0),
+            None => (self.v.xsd_string, lang),
         };
-        let key = LitKey { value: value.into(), datatype, lang: lang.into() };
-        if let Some(&l) = self.lit_ids.get(&key) {
-            return l;
+        let mut key = rustc_hash::FxBuildHasher.build_hasher();
+        (value, datatype, lang).hash(&mut key);
+        let last = self.lit_ids.entry(key.finish());
+        let before = match &last {
+            Entry::Occupied(last) => Some(*last.get()),
+            Entry::Vacant(_) => None,
+        };
+        let mut of_the_hash = before;
+        while let Some(l) = of_the_hash {
+            let known = &self.lits[l as usize];
+            if *known.value == *value && known.datatype == datatype && known.lang == lang {
+                return l;
+            }
+            of_the_hash = self.lit_before[l as usize];
         }
         let l = self.lits.len() as Lit;
-        let hash = match (&*key.lang, key.datatype == self.v.xsd_string) {
-            ("", true) => literal_parts_hash(value, None, None),
-            ("", false) => literal_parts_hash(value, Some(self.name(key.datatype)), None),
-            (lang, _) => literal_parts_hash(value, None, Some(lang)),
+        last.insert_entry(l);
+        self.lit_before.push(before);
+        let hash = match (self.tag(lang), datatype == self.v.xsd_string) {
+            (None, true) => literal_parts_hash(value, None, None),
+            (None, false) => literal_parts_hash(value, Some(self.name(datatype)), None),
+            (lang, _) => literal_parts_hash(value, None, lang),
         };
         self.lit_hashes.push(hash);
-        self.lits.push(key.clone());
-        self.lit_ids.insert(key, l);
+        self.lits.push(LitKey { value: value.into(), datatype, lang });
         l
     }
 
@@ -1554,7 +1656,8 @@ impl Order {
                 self.consume(s, p, o);
                 self.restrictions.insert(s);
                 let has_self = self.v.owl_hasself;
-                let t = self.lit("true", None, Some("http://www.w3.org/2001/XMLSchema#boolean"));
+                let boolean = self.term("http://www.w3.org/2001/XMLSchema#boolean");
+                let t = self.lit("true", 0, Some(boolean));
                 self.add_lit(s, has_self, t);
             }
             TypeKind::NamedIndividual => {
@@ -1834,7 +1937,7 @@ impl Order {
     fn literal_object(&mut self, s: Term, p: Term, consume: bool) -> Option<Lit> {
         let map = self.lit.get_mut(s)?;
         let objects = map.get_mut(p)?;
-        let l = *objects.order(&self.lit_hashes).first()?;
+        let l = objects.order(&self.lit_hashes).next()?;
         if consume {
             objects.remove(l);
             if objects.is_empty() {
@@ -1906,7 +2009,7 @@ impl Order {
 
     /// The predicates `s` has statements under, in the order a hash set
     /// filled with them iterates.
-    fn predicates_of(&self, s: Term) -> Vec<Term> {
+    fn predicates_of(&self, s: Term) -> Keys {
         let mut set: JMap<()> = JMap::default();
         if let Some(m) = self.res.get(s) {
             for p in m.order(&self.terms.hashes) {
@@ -2850,8 +2953,8 @@ impl Order {
             sub_properties: std::mem::take(&mut self.sub_properties),
             related: std::mem::take(&mut self.related),
             individuals: std::mem::take(&mut self.named),
-            axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
-            annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
+            axiom_nodes: std::mem::take(&mut self.axiom_nodes),
+            annotation_nodes: std::mem::take(&mut self.annotation_order),
             parts: std::mem::take(&mut self.parts),
             nested_blocks: std::mem::take(&mut self.nested_blocks),
             annotating_again: std::mem::take(&mut self.annotating_again),
@@ -2885,14 +2988,14 @@ impl Order {
     /// The lexical form of a literal, its language and its datatype.
     pub(crate) fn literal_parts(&self, l: Lit) -> (&str, &str, &str) {
         let LitKey { value, datatype, lang } = &self.lits[l as usize];
-        (value, lang, self.name(*datatype))
+        (value, &self.langs[*lang as usize], self.name(*datatype))
     }
 
     /// Walk the filed resource statements: subjects, then each subject's
     /// predicates, in hash order, then a copy of each predicate's objects.
     fn each_resource(&mut self, mut f: impl FnMut(&mut Self, Term, Term, Term)) {
-        let subjects = self.res.order(&self.terms.hashes);
-        for s in subjects {
+        let subjects = self.res_subjects.of(&self.res, &self.terms.hashes);
+        for &s in &*subjects {
             let predicates = match self.res.get(s) {
                 Some(m) => m.order(&self.terms.hashes),
                 None => continue,
@@ -2910,16 +3013,18 @@ impl Order {
     }
 
     fn each_literal(&mut self, mut f: impl FnMut(&mut Self, Term, Term, Lit)) {
-        let subjects = self.lit.order(&self.terms.hashes);
-        for s in subjects {
+        let subjects = self.lit_subjects.of(&self.lit, &self.terms.hashes);
+        for &s in &*subjects {
             let predicates = match self.lit.get(s) {
                 Some(m) => m.order(&self.terms.hashes),
                 None => continue,
             };
             for p in predicates {
-                let objects: Vec<Lit> =
-                    self.lit.get(s).and_then(|m| m.get(p)).map(|o| o.order(&self.lit_hashes)).unwrap_or_default();
-                for l in objects {
+                let literals = match self.lit.get(s).and_then(|m| m.get(p)) {
+                    Some(literals) => literals.order(&self.lit_hashes),
+                    None => continue,
+                };
+                for l in literals {
                     f(self, s, p, l);
                 }
             }
@@ -3114,8 +3219,8 @@ impl Order {
     /// annotation node that names its property and its value.
     fn translate_annotations(&mut self, node: Term) -> Vec<Annotation> {
         let (property, target) = (self.v.owl_annotatedproperty, self.v.owl_annotatedtarget);
-        let annotating = self.annotated.get(&node).map(|set| set.order(&self.terms.hashes)).unwrap_or_default();
-        let mut nested = Vec::with_capacity(annotating.len());
+        let annotating = self.annotated.get(&node).map_or(Keys::One(None), |set| set.order(&self.terms.hashes));
+        let mut nested = Vec::with_capacity(annotating.size_hint().0);
         for a in annotating {
             match self.annotation_seen.get(&a) {
                 None => {
@@ -3703,7 +3808,8 @@ impl Sink for Order {
     }
 
     fn literal(&mut self, s: &str, p: &str, value: &str, lang: Option<&str>, datatype: Option<&str>) -> Result<()> {
-        let (s, p) = (self.term(s), self.term(p));
+        let (s, p, lang) = (self.term(s), self.term(p), self.lang(lang.unwrap_or_default()));
+        let datatype = datatype.map(|d| self.term(d));
         Order::literal(self, s, p, value, lang, datatype);
         Ok(())
     }

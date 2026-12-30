@@ -1687,11 +1687,13 @@ fn unstated_needs(plan: &owlmake::plan::Plan, dir: &Path) -> Vec<String> {
 #[test]
 fn a_plan_states_each_name_a_pattern_rule_makes_for_its_targets() {
     // What the plan lacks, or nothing where the repository has no plan.
-    let check = |name: String, root: &Path| -> Option<Vec<String>> {
+    let lacking = |name: String, root: &Path, words: &[String]| -> Option<Vec<String>> {
         let repo = OdkRepo::load(root).ok()?;
-        let unstated = unstated_needs(&repo.plan(&[]).ok()?, &repo.dir);
+        let mut unstated = unstated_needs(&repo.plan(&[]).ok()?, &repo.dir);
+        unstated.retain(|lacks| !words.iter().any(|word| lacks.starts_with(&format!("`{word}`,"))));
         Some(if unstated.is_empty() { Vec::new() } else { vec![format!("{name}: {}", unstated.join("; "))] })
     };
+    let check = |name: String, root: &Path| lacking(name, root, &[]);
     let name = |fixture: &Path| fixture.file_name().unwrap().to_string_lossy().into_owned();
     let fixtures: Vec<_> = ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"].into_iter().flat_map(fixtures_of).collect();
     let mut looked_at = spread::over(&fixtures, |fixture| {
@@ -1702,7 +1704,15 @@ fn a_plan_states_each_name_a_pattern_rule_makes_for_its_targets() {
     });
     let plan_time = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time");
     let plan_time: Vec<_> = std::fs::read_dir(plan_time).unwrap().flatten().map(|entry| entry.path()).collect();
-    looked_at.extend(spread::over(&plan_time, |fixture| check(name(fixture), &fixture.join("tree"))));
+    looked_at.extend(spread::over(&plan_time, |fixture| {
+        // Which names a file holds is known once a plan is resolved, and a pattern target makes
+        // one as it makes a name a run is asked for.
+        let lists = std::fs::read_to_string(fixture.join("plan-lists")).unwrap_or_default();
+        let files = lists.lines().filter_map(|line| line.strip_prefix("{words:")?.strip_suffix('}'));
+        let held = files.filter_map(|file| std::fs::read_to_string(fixture.join("tree").join(file)).ok());
+        let words: Vec<String> = held.flat_map(|text| text.split_whitespace().map(str::to_string).collect::<Vec<_>>()).collect();
+        lacking(name(fixture), &fixture.join("tree"), &words)
+    }));
     for root in std::env::var("OM_ORACLE_REPOS").unwrap_or_default().split(':').filter(|r| !r.is_empty()) {
         looked_at.push(check(root.to_string(), Path::new(root)));
     }

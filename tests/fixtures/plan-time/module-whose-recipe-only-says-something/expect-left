@@ -1,0 +1,4 @@
+Makefile
+imports/a_import.owl
+mirror/a.owl
+out.txt

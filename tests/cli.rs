@@ -19293,6 +19293,33 @@ fn arq_writes_an_empty_cell_for_an_unbound_variable() {
     }
 }
 
+/// `arq` sorts literals by what they are first, then by value and then as they are
+/// written, and settles what is left by every variable of the solution: in the `ORDER BY`
+/// of the query and of a subquery, and in `MIN` and `MAX`. The `.jena.tsv` files are Jena
+/// `arq` 6.2.0's.
+#[test]
+fn arq_sorts_values_of_several_kinds() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-order");
+    let mut compared = 0;
+    for entry in std::fs::read_dir(&fixtures).unwrap() {
+        let query = entry.unwrap().path();
+        if query.extension().is_none_or(|e| e != "sparql") {
+            continue;
+        }
+        let run = bin().args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(&query).output().unwrap();
+        assert!(run.status.success(), "{}: {}", query.display(), String::from_utf8_lossy(&run.stderr));
+        let jena = std::fs::read_to_string(query.with_extension("jena.tsv")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&run.stdout), jena, "{}", query.display());
+        compared += 1;
+    }
+    assert_eq!(compared, 12);
+    // What a `CONSTRUCT` sorts for its `LIMIT` is sorted so too: the first four values are
+    // an IRI and the texts `10`, `1x` and `é`.
+    let construct = "PREFIX : <http://ex/> CONSTRUCT { ?s :v ?v } { ?s :v ?v } ORDER BY ?v LIMIT 1 OFFSET 3";
+    let run = bin().args(["arq", "--data"]).arg(fixtures.join("data.ttl")).args(["-e", construct]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "<http://ex/c> <http://ex/v> \"é\" .\n");
+}
+
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
 /// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
 /// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.

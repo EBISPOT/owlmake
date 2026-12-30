@@ -1,0 +1,17 @@
+?v
+<http://ex/z>
+"a"^^<http://ex/dt>
+"x"@en
+true
+"2020-01-01"^^<http://www.w3.org/2001/XMLSchema#date>
+2.5
+2.50
+1.0
+"P1D"^^<http://www.w3.org/2001/XMLSchema#duration>
+"2019"^^<http://www.w3.org/2001/XMLSchema#gYear>
+2
+10
+01
+"10"
+"1x"
+"é"
