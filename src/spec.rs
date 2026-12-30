@@ -5462,7 +5462,7 @@ fn could_be_path(tok: &str) -> bool {
         && !tok.starts_with('-')
         && !tok.contains(':')
         && !tok.contains('*')
-        && (tok.contains('/') || tok.contains(HELD_FILE) || PATH_SUFFIXES.iter().any(|s| tok.ends_with(s)))
+        && (tok.contains('/') || tok.contains(HELD_FILE) || tok.contains(HELD_PATH) || PATH_SUFFIXES.iter().any(|s| tok.ends_with(s)))
 }
 
 /// A token made only of `.` and `..` components — `.`, `..`, `../..`. It cannot
@@ -5550,6 +5550,9 @@ fn shell_words(s: &str) -> Vec<&str> {
     out
 }
 
+/// What a path may stand straight beside in a text, besides whitespace.
+const EDGE: [char; 10] = ['\'', '"', '(', ')', ';', ',', '<', '>', '|', '`'];
+
 /// Rebase every path-like token in `s`, leaving the rest of the string byte for
 /// byte intact: a declared value may name several paths, as a recorded
 /// variable's list does. Tokens are located by splitting on whitespace — a quoted
@@ -5563,7 +5566,6 @@ fn shell_words(s: &str) -> Vec<&str> {
 /// containing it, but not inside the REPLACEMENT the longer one just produced, so
 /// `mondo.obo.tmp.obo mondo.obo` would come out with the first prefixed twice.
 fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
-    const EDGE: [char; 10] = ['\'', '"', '(', ')', ';', ',', '<', '>', '|', '`'];
     let mut subs: Vec<(String, String)> = Vec::new();
     for raw in shell_words(s) {
         let tok = raw.trim_matches(|c| EDGE.contains(&c));
@@ -5665,19 +5667,28 @@ fn is_literal_key(key: &str) -> bool {
 /// without anyone remembering to list it, which is the direction the mistake
 /// should fall.
 fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
-    use crate::plan::listing::{FILE, STEM};
+    relocate_within(value, from, to, false)
+}
+
+/// [`relocate`], for what is made of each word of a list where `of_words`. A word a run or a file
+/// gives is no path until something is made of it: alone it stays, and with text beside it, it is
+/// the name or the folder it is in the path that text makes of it.
+fn relocate_within(value: &mut serde_json::Value, from: &Path, to: &Path, of_words: bool) {
+    use crate::plan::listing::{FILE, PATH, STEM};
     match value {
         serde_json::Value::String(s) => {
             use crate::plan::stem_values::{held, reference, spelled_values};
             // The last part of a listed name stands in a path as a name does, and so
             // does what a pattern target computes from its name.
             let text = held(&s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM));
-            let rebased = rebase_in_string(&text, from, to).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+            let text = if of_words { held_beside_text(&text) } else { text };
+            let rebased = rebase_in_string(&text, from, to);
+            let rebased = rebased.replace(HELD_FILE, FILE).replace(HELD_STEM, STEM).replace(HELD_PATH, PATH);
             *s = spelled_values(&rebased, &reference);
         }
         serde_json::Value::Array(a) => {
             for v in a {
-                relocate(v, from, to);
+                relocate_within(v, from, to, of_words);
             }
         }
         serde_json::Value::Object(o) => {
@@ -5685,10 +5696,9 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
             // name it leaves out, are paths whatever characters they hold. So
             // is a pattern a step reads the files of when it runs.
             let states_each = o.contains_key("each") && o.contains_key("as");
-            // A word a run or a file gives is no path until something is made of it.
-            let of_words = o.get("each").and_then(|each| each.as_str()).is_some_and(|each| crate::plan::Each::of(each, &[]).is_a_list_of_words());
+            let made_of_words = o.get("each").and_then(|each| each.as_str()).is_some_and(|each| crate::plan::Each::of(each, &[]).is_a_list_of_words());
             for (k, v) in o.iter_mut() {
-                if states_each && of_words && k == "except" {
+                if states_each && made_of_words && k == "except" {
                 } else if states_each && matches!(k.as_str(), "each" | "except") {
                     match v {
                         serde_json::Value::String(pattern) => *pattern = rebase_pattern(pattern, from, to),
@@ -5704,7 +5714,7 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
                 } else if let ("matching", serde_json::Value::String(pattern)) = (k.as_str(), &mut *v) {
                     *pattern = rebase_pattern(pattern, from, to);
                 } else if !is_free_text_key(k) && !is_literal_key(k) {
-                    relocate(v, from, to);
+                    relocate_within(v, from, to, if states_each { made_of_words } else { of_words });
                 }
             }
         }
@@ -5712,10 +5722,24 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
     }
 }
 
-/// What stands for the words `{each:file}` and `{each:stem}` while the path
+/// `text` with [`HELD_PATH`] for each `{each:path}` that has text beside it.
+fn held_beside_text(text: &str) -> String {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some((before, after)) = rest.split_once(crate::plan::listing::PATH) {
+        out.push_str(before);
+        let ends_there = |c: Option<char>| c.is_none_or(|c| c.is_whitespace() || EDGE.contains(&c));
+        let alone = ends_there(out.chars().next_back()) && ends_there(after.chars().next());
+        out.push_str(if alone { crate::plan::listing::PATH } else { HELD_PATH });
+        rest = after;
+    }
+    out + rest
+}
+
+/// What stands for the words `{each:file}`, `{each:stem}` and `{each:path}` while the path
 /// that holds them is rebased: one character each, part of no path, so that
-/// the path is read as a path. A path with the first in it names a file
+/// the path is read as a path. A path with the first or the last in it names a file
 /// ([`could_be_path`]).
+const HELD_PATH: &str = "\u{E012}";
 const HELD_FILE: &str = "\u{E010}";
 const HELD_STEM: &str = "\u{E011}";
 
@@ -7341,6 +7365,7 @@ imports:
                 { "each": "../patterns/data/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "*.md", "excluding": ["draft"], "as": ["-i", "tmp/{each:file}"] },
                 { "each": "{param:TSV}", "as": "{each:path}" },
+                { "each": "{words:names.txt}", "as": ["{each:path}", "{each:path}.txt", "../made/{each:path}.tsv", "--name {each:path}"] },
             ],
             "input": { "each": "../../docs/*.md", "first": true, "as": "{each:path}" },
         });
@@ -7350,6 +7375,10 @@ imports:
                 { "each": "src/patterns/data/default/*.tsv", "as": "src/patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "src/ontology/*.md", "excluding": ["draft"], "as": ["-i", "src/ontology/tmp/{each:file}"] },
                 { "each": "{param:TSV}", "as": "{each:path}" },
+                {
+                    "each": "{words:src/ontology/names.txt}",
+                    "as": ["{each:path}", "src/ontology/{each:path}.txt", "src/made/{each:path}.tsv", "--name {each:path}"]
+                },
             ],
             "input": { "each": "docs/*.md", "first": true, "as": "{each:path}" },
         });

@@ -1,11 +1,13 @@
 exit 0
 make imports/w_import.owl
+mkdir -p mirror
 echo "skipped mirror/w.owl"
 echo the committed imports/w_import.owl is used
 make IMP=false imports/w_import.owl
 cp imports/w_import.owl first.txt
 make W_REFRESH=true IMP=true MIR=false imports/w_import.owl
 sed 's/^/label of /' terms.txt > labels.txt
+mkdir -p mirror
 echo "skipped mirror/w.owl"
 echo made imports/w_import.owl from labels.txt mirror/w.owl >> runs.txt
 cat labels.txt > imports/w_import.owl

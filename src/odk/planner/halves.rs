@@ -204,7 +204,7 @@ mod tests {
         let said = |here: &Ways<String>, there: Ways<String>, covered: &[&str]| -> Vec<String> {
             let covered = covered.iter().map(|flag| flag.to_string()).collect();
             let shown = |of: BranchOf| {
-                let flags: Vec<&str> = of.switches().iter().flat_map(|values| values.keys()).map(String::as_str).collect();
+                let flags: Vec<&str> = of.switches_named().iter().flat_map(|values| values.keys()).map(String::as_str).collect();
                 format!("{}{}", if of.run().is_some() { "case " } else { "" }, flags.join("+"))
             };
             run_by_run(here, &[(case.clone(), there)], &covered)

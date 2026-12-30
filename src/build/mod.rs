@@ -5289,7 +5289,7 @@ fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>
 fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     let mut refers = false;
     crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
-        refers |= !crate::plan::file_refs(text).is_empty() || crate::plan::listing::holds_words(text);
+        refers |= crate::plan::reads_a_file(text);
         Ok(None)
     })?;
     if !refers {

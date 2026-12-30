@@ -1720,7 +1720,7 @@ mod tests {
     fn the_words_of_a_file_may_be_one_name() {
         let word = Each::of_words("v.txt").stand_in(1);
         assert_eq!(words_as_one_name(&format!("a x{word}.b {word} c")), "a x{file:v.txt}.b {file:v.txt} c");
-        let others = [first_of(&word), leaving_out(&word, "b"), Each::of("in/*.tsv", &[]).stand_in(1), "a".to_string()];
+        let others = [first_of(&word), made_of_others(&word, "b", None).unwrap(), Each::of("in/*.tsv", &[]).stand_in(1), "a".to_string()];
         others.iter().for_each(|other| assert_eq!(&words_as_one_name(other), other));
     }
 

@@ -1480,6 +1480,12 @@ pub fn file_ref(path: &str) -> String {
     format!("{FILE_REF_OPEN}{path}}}")
 }
 
+/// Whether `text` is made of what a file holds as the step it stands in runs: a reference to
+/// the file ([`file_ref`]), or its words ([`Each::of_words`]).
+pub fn reads_a_file(text: &str) -> bool {
+    !file_refs(text).is_empty() || listing::holds_words(text)
+}
+
 /// How a `{file:PATH}` reference opens.
 const FILE_REF_OPEN: &str = "{file:";
 

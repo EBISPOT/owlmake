@@ -22,8 +22,10 @@ imports/w_import.owl: mirror/w.owl
 	false
 endif
 
-mirror/w.owl:
+mirror/w.owl: | mirror
 	echo "skipped $@"
+mirror:
+	mkdir -p $@
 
 ifeq ($(W_REFRESH),true)
 labels.txt: terms.txt
