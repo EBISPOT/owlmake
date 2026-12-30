@@ -228,7 +228,7 @@ impl MakeModel {
     /// file of a folder of the run stays held, for [`MakeModel::path_stated`], and where `of_a_run`
     /// so does one that a run names in any other way ([`MakeModel::named_by_a_run`]).
     pub(in crate::odk) fn expand_needs_for(&self, s: &str, of_a_run: bool, why: &dyn Fn() -> crate::odk::gate::Structural) -> String {
-        let expanded = self.read_as(true, || self.expand_inner(s, &Autos::default(), 0));
+        let expanded = self.expand_names(s, why);
         if !holds_command(&expanded) {
             return expanded;
         }

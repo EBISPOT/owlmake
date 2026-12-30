@@ -12071,6 +12071,60 @@ fn an_artefact_that_needs_no_definitions_is_made_without_them() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The rule for the pattern definitions may merge more than the modules owlmake generates: ZP's
+/// merges the labels of the patterns its classes match, made on the way from modules in a
+/// folder of their own, which that folder's rules make. Each is made first and merged, and the
+/// definitions are made again where one is newer.
+#[test]
+fn what_else_the_pattern_definitions_are_merged_of_is_made_and_merged() {
+    let root = scratch("definitions_merged_with_more");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    std::fs::remove_file(root.join("owlmake.yaml")).unwrap();
+    write(
+        &ont.join("Makefile"),
+        "SRC = cl-edit.owl\nPATTERNDIR = ../patterns\n\
+         TABLES = $(wildcard $(PATTERNDIR)/data/default/*.tsv)\n\
+         MODULES = $(TABLES:%.tsv=%.ofn)\n\
+         FOUND = $(patsubst %.tsv,%.ofn,$(wildcard $(PATTERNDIR)/data/found/*.tsv))\n\
+         cl.owl: $(SRC) $(PATTERNDIR)/definitions.owl\n\
+         \trobot merge $(addprefix -i ,$^) -o $@\n\
+         $(MODULES): $(SRC) $(TABLES)\n\
+         \tdosdp-tools generate --infile=$(PATTERNDIR)/data/default --template=$(PATTERNDIR)/dosdp-patterns \
+         --batch-patterns=\"$(notdir $(TABLES:%.tsv=%))\" --ontology=$< --obo-prefixes=true --outfile=$(PATTERNDIR)/data/default\n\
+         $(PATTERNDIR)/data/found/%.ofn: $(PATTERNDIR)/data/found/%.tsv\n\
+         \trobot template --prefix 'X: http://x.org/' --template $< -o $@\n\
+         tmp/found.owl: $(FOUND)\n\
+         \tmkdir -p tmp && robot merge $(addprefix -i ,$^) -o $@\n\
+         $(PATTERNDIR)/definitions.owl: $(MODULES) tmp/found.owl\n\
+         \trobot merge $(addprefix -i ,$^) annotate --ontology-iri http://x.org/definitions.owl -o definitions.ofn && \
+         mv definitions.ofn $@\n",
+    );
+    let table = root.join("src/patterns/data/found/labels.tsv");
+    write(&table, "ID\tLabel\nID\tLABEL\nX:1\tfound first\n");
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    om(&["--regenerate", "--plan-only"]);
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    let definitions = root.join("src/patterns/definitions.owl");
+    let said = om(&["-n", "../patterns/definitions.owl"]);
+    assert!(said.contains("--input tmp/found.owl"), "the dry run merges the modules alone:\n{said}");
+    assert!(!definitions.exists(), "a dry run made the definitions");
+    om(&["../patterns/definitions.owl"]);
+    let made = std::fs::read_to_string(&definitions).unwrap();
+    assert!(made.contains("CL_1000001") && made.contains("found first"), "{made}");
+    write(&table, "ID\tLabel\nID\tLABEL\nX:1\tfound later\n");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().append(true).open(&table).unwrap().set_modified(later).unwrap();
+    om(&["../patterns/definitions.owl"]);
+    let made = std::fs::read_to_string(&definitions).unwrap();
+    assert!(made.contains("CL_1000001") && made.contains("found later") && !made.contains("found first"), "{made}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The address of a download may be a word that says it is to be given one
 /// (`TEMPLATE_URL = NO_TEMPLATE_URL_PROVIDED`, MAxO's). The run gives it, with the scheme or
 /// without, as wget takes either; a run that gives none is told by the word that no such

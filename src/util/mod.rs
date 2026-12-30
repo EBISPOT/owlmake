@@ -29,6 +29,7 @@ pub use gzip::gzip_main;
 mod options;
 mod pattern;
 pub mod sed;
+pub(crate) mod terminal;
 
 /// Run the bundled `sed`. `args` are the arguments after `sed`. Returns the process exit
 /// code.

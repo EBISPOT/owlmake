@@ -1774,7 +1774,7 @@ fn refuse_patterns_outside(document: &serde_json::Value, dir: &Path, root: &Path
     let mut outside: Vec<String> = stated
         .iter()
         .filter(|each| each.parameter().is_none())
-        .filter(|each| !crate::spec::normalize(&here.join(&each.pattern)).starts_with(&root))
+        .filter(|each| !crate::spec::normalize(&here.join(each.words_of().unwrap_or(&each.pattern))).starts_with(&root))
         .map(|each| each.shown())
         .collect();
     outside.sort();

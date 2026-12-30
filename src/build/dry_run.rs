@@ -551,7 +551,8 @@ fn folder(file: &str) -> String {
 
 /// Print how the definitions are merged from `modules`.
 pub(super) fn say_definitions(repo: &Repo, dosdp: &DosdpSpec, modules: &[String]) -> Result<()> {
-    let steps: Vec<Step> = std::iter::once(Step::Op(Op::plain_merge(modules.to_vec())))
+    let merged = modules.iter().chain(&dosdp.merged_with).cloned().collect();
+    let steps: Vec<Step> = std::iter::once(Step::Op(Op::plain_merge(merged)))
         .chain(dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step))
         .collect();
     let bound = steps_with_files(repo, &steps)?;

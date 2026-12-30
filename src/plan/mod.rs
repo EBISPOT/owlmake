@@ -258,6 +258,11 @@ pub enum BranchOf {
     /// its own. A run whose assignments to those variables are exactly these
     /// builds the target this way.
     Assigned(std::collections::BTreeMap<String, String>),
+    /// Values of switches in the runs that `run` selects, which is [`BranchOf::Parameters`]
+    /// or [`BranchOf::Assigned`]. A target or a goal that states one for a run is built under
+    /// the switches of that run as these say, and not as what it states of the switches for
+    /// every run does ([`select`]).
+    Together { run: Box<BranchOf>, switches: std::collections::BTreeMap<String, String> },
 }
 
 /// One of the cases the conditionals of a configuration tell a parameter's
@@ -819,17 +824,70 @@ pub fn answering<'a, T>(
     answer.iter().copied().filter(|case| !answer.iter().any(|other| within(of(case), of(other)))).collect()
 }
 
+/// Settle, among the `ways` a thing is built in, what is `of_its_kind` ([`BranchOf::run`]) by
+/// the one that `selects` the run, and give that one. What stays says something of the switches
+/// alone: as it is stated for the run where any of `ways` says so ([`BranchOf::Together`]), and
+/// else as it is for every run.
+pub fn select<T>(
+    ways: &mut Vec<T>,
+    of: impl Fn(&mut T) -> &mut BranchOf,
+    of_its_kind: impl Fn(&BranchOf) -> bool,
+    selects: impl Fn(&BranchOf) -> bool,
+) -> Option<T> {
+    let (mut chosen, mut under, mut others) = (None, Vec::new(), Vec::new());
+    for mut way in std::mem::take(ways) {
+        let what = of(&mut way);
+        match what {
+            BranchOf::Together { run, switches } if of_its_kind(run) => {
+                if selects(run) {
+                    *what = BranchOf::Switches(std::mem::take(switches));
+                    under.push(way);
+                }
+            }
+            _ if of_its_kind(what) => {
+                if chosen.is_none() && selects(what) {
+                    chosen = Some(way);
+                }
+            }
+            _ => others.push(way),
+        }
+    }
+    if !under.is_empty() {
+        others.retain_mut(|way| of(way).switches().is_none());
+    }
+    others.extend(under);
+    *ways = others;
+    chosen
+}
+
 impl BranchOf {
     /// One value of one switch.
     pub fn switch(flag: &str, value: &str) -> BranchOf {
         BranchOf::Switches([(flag.to_string(), value.to_string())].into())
     }
 
-    /// The values of switches this is.
+    /// The values of switches this is, and nothing else.
     pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
         match self {
             BranchOf::Switches(values) => Some(values),
             _ => None,
+        }
+    }
+
+    /// The values of switches this names, beside what else it asks of a run.
+    pub fn switches_named(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        match self {
+            BranchOf::Switches(values) | BranchOf::Together { switches: values, .. } => Some(values),
+            _ => None,
+        }
+    }
+
+    /// What this asks of a run beside the values of its switches.
+    pub fn run(&self) -> Option<&BranchOf> {
+        match self {
+            BranchOf::Switches(_) => None,
+            BranchOf::Together { run, .. } => Some(run),
+            _ => Some(self),
         }
     }
 
@@ -2468,7 +2526,7 @@ impl Plan {
             .chain(self.exported_cases.iter().map(|case| &case.of))
             .chain(self.transient_target_cases.iter().map(|case| &case.of))
             .chain(self.switch_variables.iter().map(|case| &case.of))
-            .filter_map(BranchOf::switches)
+            .filter_map(BranchOf::switches_named)
             .flatten()
     }
 
@@ -2562,7 +2620,7 @@ impl Plan {
             .chain(self.transient_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
         for case in cases {
-            let BranchOf::Switches(values) = case else { continue };
+            let (BranchOf::Switches(values) | BranchOf::Together { switches: values, .. }) = case else { continue };
             *values = std::mem::take(values)
                 .into_iter()
                 .map(|(flag, value)| (switch_named(&known, &switch_group_name(&flag)), value))
@@ -3079,6 +3137,32 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// A run is built by the ways stated for its case under its switches, where any are, and
+    /// by those stated for the switches alone where none is.
+    #[test]
+    fn what_a_case_makes_under_a_switch_is_taken_over_what_the_switch_makes() {
+        let case = |value: &str| BranchOf::Parameters(vec![("MODE".into(), Case::Is(value.into()))]);
+        let off = || BranchOf::switch("IMP", "false");
+        let together =
+            |value: &str| BranchOf::Together { run: Box::new(case(value)), switches: off().switches().unwrap().clone() };
+        let left = |value: &str| {
+            let mut ways = vec![
+                (off(), "kept"),
+                (case("fast"), "fast"),
+                (together("fast"), "fast and kept"),
+                (case("slow"), "slow"),
+                (BranchOf::Assigned([("TSV".to_string(), "a.tsv".to_string())].into()), "given"),
+            ];
+            let of_its_kind = |of: &BranchOf| matches!(of, BranchOf::Parameters(_));
+            let chosen = select(&mut ways, |way| &mut way.0, of_its_kind, |of| *of == case(value));
+            (chosen.map(|way| way.1), ways)
+        };
+        let given = (BranchOf::Assigned([("TSV".to_string(), "a.tsv".to_string())].into()), "given");
+        assert_eq!(left("fast"), (Some("fast"), vec![given.clone(), (off(), "fast and kept")]));
+        assert_eq!(left("slow"), (Some("slow"), vec![(off(), "kept"), given.clone()]));
+        assert_eq!(left("none"), (None, vec![(off(), "kept"), given]));
+    }
+
     /// A value turns a switch on by the text it is, among those the build compares the
     /// switch with, and the other half is stated under a value that selects it.
     #[test]

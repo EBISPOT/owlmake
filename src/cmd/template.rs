@@ -88,6 +88,9 @@ pub struct Args {
     /// into the same output ontology.
     #[arg(short = 't', long = "template", value_name = "FILE")]
     pub template: Vec<PathBuf>,
+    /// The folder a table's name is said from in what is written of its errors.
+    #[arg(skip)]
+    pub names_from: PathBuf,
     /// Optional input ontology to merge the generated axioms into.
     #[arg(short, long)]
     pub input: Option<PathBuf>,
@@ -239,7 +242,8 @@ pub fn step(
             }
             rows.insert(1, strings.clone());
         }
-        tables.push(Table::parse(&path.display().to_string(), rows, &names)?);
+        let name = path.strip_prefix(&args.names_from).unwrap_or(path);
+        tables.push(Table::parse(&name.display().to_string(), rows, &names)?);
     }
     for table in &tables {
         for (_, cells) in &table.rows {

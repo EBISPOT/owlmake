@@ -324,7 +324,11 @@ the configuration under the other value of each switch, and under those of two o
 more together where they have a part in one thing: two variables of one
 prerequisite list, a conditional inside another. A branch, a goal and a case of
 what is exported name the switches they are for (`group`, or `groups` for several),
-and a run is built by the one that names the most of its own. What the variables of
+and a run is built by the one that names the most of its own. A switch may make another
+thing of a target for one case of a parameter, or for the values a recipe gives: VBO's rule
+for a module stands under `IMP`, and `ifeq ($(WIKIDATA_REFRESH),true)` gives it a second. A
+branch or a goal then names both (`given` or `assigned`, with `under: {IMP: 'false'}`), and
+under its switches a run of that case is built by those branches alone. What the variables of
 the configuration are under those values is stated as well (`switch_variables`), so
 a run is held to the value a variable has in the half it builds: with `X = false`
 and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
@@ -482,6 +486,16 @@ and the file is as it was written. The configuration file's digest is the one
 thing ingest reads off the tree. A listing a recipe line holds is read when the
 recipe runs, in either spelling, and so are the names a function made of one
 where they stand as text in a command.
+
+The words one file holds are such a list too, `$(shell cat names.txt)` or
+`$(file <names.txt)`: ZP keeps the names of its patterns in one. Where something is made of
+each word, the file states it (`each: '{words:names.txt}'`) and the words are read when the
+plan is resolved, so a curator who adds one has it in the next build. Of a step's own words,
+such as an option repeated for each (`--link-annotation dc:source $(url)`), the file is read as
+the recipe is about to run, since a target may need it. A name that is one word of a file is a
+reference to it (`{file:version.txt}`), and is refused by name where the file holds several.
+The words in another order (`$(sort …)`) and the folder one of them names are refused by name too.
+`$(file <NAME)` as text of a recipe is the text of the file as the recipe starts.
 
 What a file cannot state that way refuses the plan by name (P5): a conditional
 on a listing, since which rules exist would depend on the files; a count of the

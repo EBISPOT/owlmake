@@ -426,15 +426,20 @@ fn labels_of_the_ontology(repo: &Repo) -> Result<Labels> {
 /// file is written.
 fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
     once(repo, "patterns", || {
-        if dosdp.patterns.is_empty() {
+        if dosdp.patterns.is_empty() && dosdp.merged_with.is_empty() {
             return Ok(false);
         }
         let labels = OnceCell::new();
         for batch in batches(dosdp) {
             make_modules(repo, dosdp, &batch, &labels)?;
         }
+        for file in &dosdp.merged_with {
+            if !make_by_its_rule(repo, file, "the pattern definitions")? && !repo.there(&repo.dir.join(file)) {
+                bail!("no rule to make target `{file}`, needed by `{}`", dosdp.output);
+            }
+        }
         let modules: Vec<String> = dosdp.patterns.iter().map(|p| beside_table(p, "ofn")).collect();
-        if !out_of_date(repo, &dosdp.output, modules.iter().map(String::as_str)) {
+        if !out_of_date(repo, &dosdp.output, modules.iter().chain(&dosdp.merged_with).map(String::as_str)) {
             return Ok(false);
         }
         if !repo.builds() {
@@ -449,7 +454,9 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         }
         // What the repository does with the merged modules (`dosdp.steps`): the two IRI
         // stamps, and any step it adds, such as OBA's `query --update`.
-        let steps: Vec<Step> = dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
+        let others = (!dosdp.merged_with.is_empty()).then(|| Step::Op(Op::plain_merge(dosdp.merged_with.clone())));
+        let own = dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step);
+        let steps: Vec<Step> = others.into_iter().chain(own).collect();
         let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.dir)?;

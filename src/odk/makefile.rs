@@ -985,6 +985,9 @@ pub struct MakeModel {
     /// Whether what is being expanded comes to stand where words are read apart, outside
     /// quotes and with a blank after it: one more blank shows nowhere there.
     as_words: std::cell::Cell<bool>,
+    /// Whether what is being expanded names the targets of a rule or what it needs, each word
+    /// of which is one.
+    names_of_a_rule: std::cell::Cell<bool>,
     /// Whether it is a list that a function takes word by word, which gives no blank between
     /// them on: one that ends a value standing [`as_words`](Self::as_words) there is none of
     /// what the function makes.
@@ -4248,7 +4251,15 @@ impl MakeModel {
 
     /// As [`expand_for`](Self::expand_for), where what `s` gives is read word by word.
     pub(super) fn expand_words_for(&self, s: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        self.settle(&self.read_as(true, || self.expand_inner(s, &Autos::default(), 0)), why)
+        self.settle(&self.expand_names(s, why), why)
+    }
+
+    /// What `s` expands to where it is read word by word and decides what `why` names.
+    fn expand_names(&self, s: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        let before = self.names_of_a_rule.replace(why().is_a_list());
+        let expanded = self.read_as(true, || self.expand_inner(s, &Autos::default(), 0));
+        self.names_of_a_rule.set(before);
+        expanded
     }
 
     /// What a recipe line expands to. No command it names runs: each is held
@@ -5220,12 +5231,15 @@ impl MakeModel {
     /// the configuration assigns, a value: one that has another value for some target
     /// ([`MakeModel::yields_to_a_command_line`]), and one read above the line that assigns
     /// it. That is the run's there, and a command line gives it one value in both places,
-    /// where the environment gives it one there alone.
+    /// where the environment gives it one there alone. One taken for a switch is told by what
+    /// the plan says of its two halves, and a run gives it one value whoever names it.
     fn replaced_by_a_command_line(&self, name: &str) -> bool {
         !self.command_line_vars.contains(name)
             && !self.overriding.contains(name)
             && name != crate::plan::LAUNCHER
             && !self.cond_vars.contains_key(name)
+            && !self.run_switches.contains_key(name)
+            && !self.switches_of_the_run.contains(name)
             && !self.untold.borrow().contains(name)
             && (self.replaced_by_command_line(name) || self.read_unassigned.borrow().contains(name))
     }
@@ -5874,9 +5888,14 @@ impl MakeModel {
         let given = expanded;
         let expanded: Vec<String> = match name {
             "shell" | "wildcard" => expanded.to_vec(),
+            "firstword" | "lastword" => expanded
+                .iter()
+                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}")).of_one_name()))
+                .map(|a| crate::plan::listing::words_as_one_name(&a))
+                .collect(),
             _ => expanded
                 .iter()
-                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}"))))
+                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}")).in_a_rule(self.names_of_a_rule.get())))
                 .collect(),
         };
         let made = match name {
@@ -5965,6 +5984,9 @@ impl MakeModel {
                 let mut words: Vec<&str> = eargs.split_whitespace().collect();
                 words.sort_unstable();
                 words.dedup();
+                if listing::holds_words(eargs) {
+                    self.refuse_of_listing(&call, "a file gives its words in an order of its own");
+                }
                 // The names a stand-in will give sort among the other words
                 // where it does only if no other word could fall between them.
                 let head = |w: &str| listing::literal_ends(w).0.to_string();
@@ -6054,28 +6076,20 @@ impl MakeModel {
                             }
                             continue;
                         }
-                        // A name left out as it is written is left out of the
-                        // names the stand-in gives; any other pattern that may
-                        // or may not match a name has no one answer.
+                        // A name left out is left out of the names the stand-in gives; one
+                        // that is kept only where it matches has no one answer.
                         let mut word = w.to_string();
                         for (p, f) in pats.iter().zip(&fits) {
                             if !matches!(f, Fit::Undecided) {
                                 continue;
                             }
-                            // The one name whose word is `p`: the word is
-                            // made of the same text around every name, so
-                            // what `p` holds between that text is what the
-                            // name holds where the pattern is wild.
-                            let named = listing::around(&word).filter(|(_, mark, _)| !mark.first).and_then(
-                                |(opens, mark, closes)| {
-                                    let between = p.strip_prefix(opens)?.strip_suffix(closes)?;
-                                    Some(mark.each.name_holding(between))
-                                },
-                            );
-                            match named {
-                                Some(name) if !keep_if_match && !is_pattern(p) && !listing::holds_stand_in(p) => {
-                                    word = listing::leaving_out(&word, &name);
-                                }
+                            // The names whose word `p` fits: the word is made of the same
+                            // text around every name, so what `p` holds between that text is
+                            // what such a name holds where the pattern is wild.
+                            let (pre, suf) = around_the_percent(p).map_or((*p, None), |(pre, suf)| (pre, Some(suf)));
+                            let others = listing::made_of_others(&word, pre, suf).filter(|_| !listing::holds_stand_in(p));
+                            match others {
+                                Some(others) if !keep_if_match => word = others,
                                 _ => self.refuse_of_listing(&call, "whether a name is kept depends on the name"),
                             }
                         }
@@ -6099,11 +6113,23 @@ impl MakeModel {
                         (None, _) => w,
                     })
                     .collect();
+                // Of the one name its target has, the folder is the same whatever name that is.
+                let target = autos.target().unwrap_or("");
+                let is_of_the_target = |w: &str| !names_a_listing_for(w, target) && !listing::holds_words(w);
                 let lost = |each: bool| {
                     eargs.split_whitespace().zip(&parts).any(|(w, part)| {
-                        listing::holds_stand_in(w) && listing::stands_for_each(w) == each && !listing::holds_stand_in(part)
+                        listing::holds_stand_in(w)
+                            && listing::stands_for_each(w) == each
+                            && !listing::holds_stand_in(part)
+                            && !(name == "dir" && each && is_of_the_target(w))
                     })
                 };
+                if name == "dir" && listing::holds_words(eargs) && lost(true) {
+                    self.refuse_of_listing(&call, "a word of a file may name a folder too");
+                }
+                if name == "notdir" && listing::holds_words(&parts.join(" ")) {
+                    self.refuse_of_listing(&call, "a word of a file may name a folder too");
+                }
                 if lost(true) {
                     self.refuse_of_listing(&call, "it gives the same text for every name");
                 }
@@ -6215,6 +6241,14 @@ impl MakeModel {
                 last.to_string()
             }
             "shell" => self.substitution(HeldKind::Expanded, eargs.trim()),
+            // One that writes a file writes it as the line that holds it is expanded.
+            "file" => match eargs.trim().strip_prefix('<').map(str::trim) {
+                Some(file) if !file.is_empty() => self.substitution(HeldKind::Expanded, &format!("{TEXT_OF}{file}")),
+                _ => {
+                    self.unknown_functions.borrow_mut().insert(name.to_string());
+                    String::new()
+                }
+            },
             _ => String::new(),
         }
     }
@@ -6419,14 +6453,13 @@ fn is_make_function(name: &str) -> bool {
             | "dir" | "notdir" | "basename" | "strip" | "filter" | "filter-out"
             | "word" | "wordlist" | "words" | "firstword" | "lastword" | "sort" | "eval"
             | "call" | "if" | "or" | "and" | "join" | "findstring" | "suffix"
-            | "error" | "realpath" | "abspath"
+            | "error" | "realpath" | "abspath" | "file"
     )
 }
 
 /// The functions of a build configuration that owlmake does not implement: what a
-/// variable is rather than what it holds, a message, and a file read or written while
-/// the configuration is.
-const NOT_IMPLEMENTED: [&str; 6] = ["origin", "flavor", "value", "info", "warning", "file"];
+/// variable is rather than what it holds, and a message.
+const NOT_IMPLEMENTED: [&str; 5] = ["origin", "flavor", "value", "info", "warning"];
 
 /// Whether a `$(…)` body looks like a call to a function this parser does not
 /// implement — a leading bare word followed by a space. Anything holding a `$` in
@@ -7287,6 +7320,10 @@ const NO_TARGET: char = '\u{f8ff}';
 /// the variable having a default ([`MakeModel::default_added_to`]).
 const ADDED_TO: char = '\u{5}';
 
+/// What opens the held command that is no command but `$(file <FILE)`: the text of the file
+/// after it, as it is but for the newline it ends with, and nothing where it is not there.
+const TEXT_OF: char = '\u{6}';
+
 /// What kind of command an expansion holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum HeldKind {
@@ -7974,7 +8011,7 @@ impl MakeModel {
             | HeldKind::Newer
             | HeldKind::Chosen => return None,
         };
-        let file = read_file_command(&command)?;
+        let file = file_read(&command)?;
         (!self.makes(file) && !crate::plan::stem_values::holds_mark(file)).then(|| file.to_string())
     }
 
@@ -8058,7 +8095,8 @@ impl MakeModel {
             return text.to_string();
         }
         let mut out = String::with_capacity(text.len());
-        for piece in pieces(text) {
+        let mut all = pieces(text).into_iter().peekable();
+        while let Some(piece) = all.next() {
             let held = match piece {
                 Piece::Text(t) => {
                     out.push_str(t);
@@ -8114,8 +8152,14 @@ impl MakeModel {
                 continue;
             }
             // A name that is what a file of the repository holds is stated as that,
-            // and a run reads the file as it starts.
-            if let Some(file) = self.read_by(&held).filter(|_| why().is_a_name()) {
+            // and a run reads the file as it starts. In a list each word the file holds is one.
+            let ends = match all.peek() {
+                Some(Piece::Text(after)) => after.starts_with(char::is_whitespace),
+                Some(Piece::Held(_)) => false,
+                None => true,
+            };
+            let is_a_list = why().is_a_list() && ends && !out.ends_with(|c: char| !c.is_whitespace());
+            if let Some(file) = self.read_by(&held).filter(|_| why().is_a_name() && !is_a_list) {
                 out.push_str(&crate::plan::file_ref(&file));
                 continue;
             }
@@ -8123,8 +8167,8 @@ impl MakeModel {
                 HeldKind::Named => self.named_command(&held.key),
                 _ => held.command.clone(),
             };
-            // What a command holds is part of it, answered first.
-            let command = self.settle(&command, why);
+            // What a command holds is part of it, answered first, and no list.
+            let command = self.settle(&command, &|| why().of_one_name());
             if held.kind == HeldKind::Backticks {
                 // Outside a recipe line no shell reads the backticks.
                 out.push('`');
@@ -8194,7 +8238,8 @@ impl MakeModel {
 
     /// What the listing `command` gives, as the one line a command
     /// substitution gives: the stand-in of each pattern it reads, in the
-    /// order the names of the patterns sort in.
+    /// order the names of the patterns sort in. A command that prints one file gives the
+    /// words that file holds.
     ///
     /// A listing prints the names of all its patterns in byte order, so the
     /// order of two patterns is theirs only where no name of one could fall
@@ -8203,6 +8248,9 @@ impl MakeModel {
     /// ([`crate::plan::Each::names_under`]).
     fn list(&self, command: &str, why: &super::gate::Structural) -> Result<String, String> {
         use crate::plan::{listing, Each};
+        if let Some(file) = file_read(command).filter(|_| why.is_a_list()) {
+            return Ok(self.names_of(Each::of_words(file), why));
+        }
         let (patterns, excluding) = super::gate::listing(command, why)?;
         let mut each: Vec<Each> = patterns.iter().map(|p| Each::of(p, &excluding)).collect();
         let opens = |e: &Each| listing::literal_ends(&e.stand_in(0)).0.to_string();
@@ -8446,6 +8494,10 @@ impl MakeModel {
                     let h = Held { kind: HeldKind::Chosen, key: name.clone(), command: command.clone() };
                     self.chosen_capture(&h, &mut Captures::default(), None)
                 }
+                false if command.starts_with(TEXT_OF) => crate::plan::step::Capture {
+                    strip: *strip,
+                    ..crate::plan::step::Capture::of_words(vec![self.text_of(command, &mut Captures::default(), None)])
+                },
                 false => {
                     let command = self.written(command, &mut Captures::default(), None);
                     let requires = super::robot::unvouched_tools_nested(&command);
@@ -8561,6 +8613,10 @@ impl MakeModel {
                         capture.words = vec![crate::plan::step::CaptureWord::Newer { newer: capture.words }];
                         capture
                     }
+                    _ if h.command.starts_with(TEXT_OF) => crate::plan::step::Capture {
+                        strip: h.kind == HeldKind::Stripped,
+                        ..crate::plan::step::Capture::of_words(vec![self.text_of(&h.command, captures, Some(target))])
+                    },
                     _ => {
                         let command = match h.kind {
                             HeldKind::Wildcard => {
@@ -8598,6 +8654,12 @@ impl MakeModel {
         crate::plan::step::capture_ref(&n.to_string())
     }
 
+    /// What the held `command` that [`TEXT_OF`] opens gives, as a capture states it.
+    fn text_of(&self, command: &str, captures: &mut Captures, target: Option<&str>) -> crate::plan::step::CaptureWord {
+        let file = self.written(command.trim_start_matches(TEXT_OF), captures, target);
+        crate::plan::step::CaptureWord::Text { text_of: file }
+    }
+
     /// The capture of what was made of a listing, `h`, in a recipe of
     /// `target`: its words as a plan states them, each pattern's files to be
     /// listed when the recipe runs.
@@ -8629,21 +8691,7 @@ impl MakeModel {
                 Vec::new()
             }
         };
-        crate::plan::step::Capture {
-            command: String::new(),
-            words,
-            on_demand: false,
-            requires: Vec::new(),
-            as_assignment: None,
-            expanded: false,
-            strip: false,
-            word: false,
-            single_quoted: false,
-            prints_nothing: false,
-            message: None,
-            under: Default::default(),
-            given: Vec::new(),
-        }
+        crate::plan::step::Capture::of_words(words)
     }
 
     /// The steps read from a parked recipe line of `target`, each command the
@@ -9029,6 +9077,13 @@ pub(crate) fn read_file_command(cmd: &str) -> Option<&str> {
     let path = words.next()?.trim_matches(['\'', '"']);
     // `cat a b` concatenates two files; that is not a reference to either.
     (words.next().is_none() && !path.is_empty() && !path.contains(['{', '}'])).then_some(path)
+}
+
+/// The file whose text is all that the held command `cmd` gives: `$(file <FILE)`, or a
+/// command that prints it ([`read_file_command`]).
+fn file_read(cmd: &str) -> Option<&str> {
+    let named = cmd.strip_prefix(TEXT_OF).filter(|file| !file.contains(char::is_whitespace) && !file.contains(['{', '}']));
+    named.or_else(|| read_file_command(cmd))
 }
 
 /// The format `cmd` prints the time in, if printing it is all `cmd` does:
