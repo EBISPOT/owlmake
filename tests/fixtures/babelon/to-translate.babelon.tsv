@@ -1,0 +1,4 @@
+source_language	source_value	subject_id	predicate_id	translation_language	translation_value	translation_status	translation_confidence
+en	All	HP:0000001	rdfs:label	nl	Alle	OFFICIAL	1
+en	Tall	HP:0000002	rdfs:label	nl	Lang	CANDIDATE	
+en	Short	HP:0000003	rdfs:label	nl		NOT_TRANSLATED	
