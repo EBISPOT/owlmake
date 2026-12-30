@@ -473,3 +473,32 @@ AnnotationAssertion(:n :D "123456789012345678901234567890.5"^^xsd:decimal)
         assert_eq!(cells(query), rows, "{query}");
     }
 }
+
+/// The rows of a query nothing sorts come in the same order each time it is run, a join by
+/// two variables among them, one of which a branch of a `UNION` leaves unbound.
+#[test]
+fn a_query_gives_its_rows_in_the_same_order_each_time() {
+    let mut document = "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n".to_string();
+    for i in 0..8 {
+        document += &format!(":c{i} a owl:Class ; :n {}, {} .\n", i % 3, i % 2);
+    }
+    for i in 0..24 {
+        document += &format!(
+            "[ a owl:Axiom ; owl:annotatedSource :c{} ; owl:annotatedProperty :p ; owl:annotatedTarget \"{i}\" ; \
+             :s :{} ] .\n",
+            i * i % 8,
+            if i % 3 == 0 { "a" } else { "b" }
+        );
+    }
+    let model = owlmake::io::load_from(std::io::Cursor::new(document), owlmake::io::Format::Turtle).unwrap();
+    let rows = || {
+        let query = "PREFIX : <http://ex/> PREFIX owl: <http://www.w3.org/2002/07/owl#>
+                     SELECT ?a ?c { ?a owl:annotatedSource ?c . { ?c :n ?n } UNION { ?a :s :b } }";
+        Queryable::from_model(&model).unwrap().query_table(query).unwrap().tsv_rows
+    };
+    let first = rows();
+    assert_eq!(first.len(), 46);
+    for _ in 0..20 {
+        assert_eq!(rows(), first);
+    }
+}
