@@ -25,8 +25,14 @@ mod patterns;
 pub mod recipe;
 mod run_dirs;
 pub mod schedule;
+mod started;
 mod terminal;
 pub mod unfinished;
+#[cfg_attr(
+    not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))),
+    path = "unwatched.rs"
+)]
+pub mod watch;
 
 pub use claims::Claims;
 pub use dry_run::Pretended;
@@ -661,10 +667,11 @@ pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
 
 /// `ran`, what came of the recipe of `target`, for a run that may go on past what fails
 /// in one (`-i`): it says what failed, and the target counts as made. A target that
-/// nothing makes is no failure of a recipe, and ends every run.
+/// nothing makes is no failure of a recipe, and neither is a step that is refused. Both end
+/// every run.
 fn passed_over(repo: &Repo, target: &str, ran: Result<()>) -> Result<()> {
     match ran {
-        Err(e) if repo.ignore_errors && e.downcast_ref::<NoRule>().is_none() => {
+        Err(e) if repo.ignore_errors && e.downcast_ref::<NoRule>().is_none() && !started::is_refused(&e) => {
             status!("make: [{target}] ignored: {e:#}");
             Ok(())
         }
@@ -5842,10 +5849,21 @@ fn steps_with_captures(
     }
     let exports = |step: &Step| matches!(step, Step::Export { .. });
     let (leading, rest): (Vec<Step>, Vec<Step>) = rest.into_iter().partition(exports);
-    // The value of a variable is whatever text the command printed.
-    let mut leading = crate::spec::rewrite_step_strings(&leading, &mut |_, _, text| {
-        Ok(Some(bind_captures(text, &|n| lookup(n).map(|(v, _)| v))))
-    })?;
+    // The value of a variable is whatever text the command printed. One that states commands of
+    // its own refers to those by their numbers, and they run for each environment it is part of
+    // ([`Repo::exported_value`]).
+    let as_printed = |exported: &crate::plan::Exported| {
+        let its_own = |n: &str| n.parse::<usize>().is_ok() && !exported.commands().is_empty();
+        exported.rewritten(&|text| Ok(bind_captures(text, &|n| lookup(n).filter(|_| !its_own(n)).map(|(v, _)| v))))
+    };
+    let leading = leading.into_iter().map(|step| match step {
+        Step::Export { exported } => {
+            let exported = exported.iter().map(|(name, exported)| Ok((name.clone(), as_printed(exported)?)));
+            Ok(Step::Export { exported: exported.collect::<Result<_>>()? })
+        }
+        step => Ok(step),
+    });
+    let mut leading = leading.collect::<Result<Vec<Step>>>()?;
     let bound = crate::spec::rewrite_step_strings(&rest, &mut |position, field, text| {
         let names = capture_refs(text);
         if names.is_empty() {
@@ -6803,6 +6821,7 @@ fn run_steps(
                     made,
                 ) {
                     Ok(m) => m,
+                    Err(e) if started::is_refused(&e) => return Err(e),
                     Err(e) => {
                         let what: Vec<String> = cmd.iter().map(Step::label).collect();
                         status!("(tolerated) {}: {e:#}", what.join(", "));
@@ -6836,6 +6855,7 @@ fn run_steps(
                     made,
                 ) {
                     Ok(m) => m,
+                    Err(e) if started::is_refused(&e) => return Err(e),
                     Err(failed) => {
                         if list.iter().any(works_on_model) {
                             let what: Vec<String> = list.iter().map(Step::label).collect();

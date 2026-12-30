@@ -12256,41 +12256,47 @@ fn a_makefile_at_the_root_beside_src_ontology_has_a_plan_file_of_its_own() {
 }
 
 /// A build that a make names by a file (`-f`) is one of a plan file, and of the one it says it
-/// is: each other thing `-f` may be given is refused by name.
+/// is: two files of one name in two folders have one each, and so has what is read from both.
+/// Each other thing `-f` may be given is refused by name.
 #[test]
 fn a_build_no_plan_file_states_is_refused_where_a_make_names_it() {
     let root = scratch("named_builds");
-    write(&root.join("Makefile"), "all:\n\t$(MAKE) -f a/x.mk x.txt\n\t$(MAKE) -f b/x.mk x.txt\n");
-    write(&root.join("a/x.mk"), "x.txt:\n\techo a > $@\n");
-    write(&root.join("b/x.mk"), "x.txt: made-by-b\n\techo b > $@\nmade-by-b:\n\techo b > $@\n");
+    let makes = "all:\n\t$(MAKE) -f a/x.mk x.txt\n\t$(MAKE) -f b/x.mk x.txt\n\t$(MAKE) -f a/x.mk -f b/x.mk both.txt\n";
+    write(&root.join("Makefile"), makes);
+    write(&root.join("a/x.mk"), "BY = a\nx.txt:\n\techo a > $@\n");
+    write(&root.join("b/x.mk"), "x.txt: made-by-b\n\techo b > $@\nmade-by-b:\n\techo b > $@\nboth.txt:\n\techo $(BY) > $@\n");
     let run = |args: &[&str]| {
         let out = bin().arg("make").args(args).current_dir(&root).output().unwrap();
         (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
-    // Both plan files would be `x.mk.owlmake.yaml`, so there is one of the first.
     let (ok, said) = run(&["--regenerate", "--plan-only"]);
-    assert!(ok && said.contains("no plan file states that one") && said.contains("b/x.mk"), "{said}");
+    assert!(ok && !said.contains("no plan file states"), "{said}");
     for file in ["Makefile", "a/x.mk", "b/x.mk"] {
         std::fs::remove_file(root.join(file)).unwrap();
     }
     let (ok, said) = run(&[]);
-    assert!(!ok && said.contains("no plan file states the build that `-f b/x.mk` names"), "{said}");
-    assert!(root.join("x.txt").exists() && !root.join("made-by-b").exists(), "{said}");
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
+    assert!(ok && [read("x.txt"), read("made-by-b"), read("both.txt")] == ["b\n", "b\n", "a\n"], "{said}");
+    std::fs::remove_file(root.join("x.txt")).unwrap();
+    let (ok, said) = run(&["-f", "a/x.mk", "x.txt"]);
+    assert!(ok && read("x.txt") == "a\n", "{said}");
     for (args, refusal) in [
         (&["-f", "none.mk", "x.txt"][..], "none.mk.owlmake.yaml"),
-        (&["-f", "a/x.mk", "-f", "b/x.mk", "x.txt"], "one build that is read from several files"),
+        (&["-f", "b/x.mk", "-f", "a/x.mk", "x.txt"], "b+x.mk,a+x.mk.owlmake.yaml"),
     ] {
         let (ok, said) = run(args);
         assert!(!ok && said.contains(refusal), "{args:?}: {said}");
     }
     // One that has another's name is not taken for the build of that name.
-    std::fs::rename(root.join("x.mk.owlmake.yaml"), root.join("owlmake.yaml")).unwrap();
+    std::fs::rename(root.join("a+x.mk.owlmake.yaml"), root.join("owlmake.yaml")).unwrap();
     let (ok, said) = run(&["x.txt"]);
-    assert!(!ok && said.contains("the plan file of that one is called x.mk.owlmake.yaml"), "{said}");
+    assert!(!ok && said.contains("the plan file of that one is called a+x.mk.owlmake.yaml"), "{said}");
 }
 
 /// The values that a repository's scripts give a make are stated by the plan of the build that
-/// make is for: not by this one's where the make names another file or another directory.
+/// make is for: not by this one's where the make names another file or another directory. A
+/// make that a recipe of that build starts has them as well, and the plan of the build it is
+/// for states them beside its own.
 #[test]
 fn a_plan_states_the_values_a_script_gives_a_make_of_its_own_build() {
     let root = scratch("values_of_scripts");
@@ -12299,16 +12305,22 @@ fn a_plan_states_the_values_a_script_gives_a_make_of_its_own_build() {
     let ont = root.join("src/ontology");
     write(&ont.join("Makefile"), &format!("{rules}\t$(MAKE) -f sub.mk\n"));
     write(&ont.join("sub.mk"), &rules.replace("out", "sub"));
+    write(&ont.join("alone.mk"), &rules.replace("out", "alone"));
     let release = "make PARTS=b.txt\nmake -f Makefile PARTS=c.txt\nmake -f sub.mk PARTS=d.txt\nmake -C other PARTS=e.txt\n\
+                   make -f alone.mk PARTS=i.txt\n\
                    make -C ../other PARTS=f.txt\n";
     write(&ont.join("release.sh"), release);
     write(&root.join("release.sh"), "make -C src/ontology PARTS=g.txt\nmake -f src/ontology/Makefile PARTS=h.txt\n");
     write(&ont.join("every.in"), "every");
-    for name in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+    for name in ["a", "b", "c", "d", "e", "f", "g", "h", "i"] {
         write(&ont.join(format!("{name}.txt")), name);
     }
-    let out = bin().args(["make", "--regenerate", "--plan-only"]).current_dir(&ont).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--regenerate", "--plan-only"]);
+    om(&["-f", "alone.mk", "--regenerate", "--plan-only"]);
     let given = |plan: &str| -> Vec<String> {
         let plan: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(root.join(plan)).unwrap()).unwrap();
         let sets = plan["recipe_assignments"].as_sequence().cloned().unwrap_or_default();
@@ -12317,7 +12329,14 @@ fn a_plan_states_the_values_a_script_gives_a_make_of_its_own_build() {
         given
     };
     assert_eq!(given("owlmake.yaml"), ["b.txt", "c.txt", "g.txt", "h.txt"]);
-    assert_eq!(given("src/ontology/sub.mk.owlmake.yaml"), ["d.txt"]);
+    assert_eq!(given("src/ontology/sub.mk.owlmake.yaml"), ["b.txt", "c.txt", "d.txt", "g.txt", "h.txt"]);
+    assert_eq!(given("src/ontology/alone.mk.owlmake.yaml"), ["i.txt"]);
+    // And the plans alone build what the make that hands a value on does.
+    ["Makefile", "sub.mk", "alone.mk", "release.sh"].iter().for_each(|file| std::fs::remove_file(ont.join(file)).unwrap());
+    om(&["PARTS=b.txt"]);
+    for made in ["out.txt", "sub.txt"] {
+        assert_eq!(std::fs::read_to_string(ont.join(made)).unwrap(), "bevery", "{made}");
+    }
 }
 
 /// **The acceptance test applied to a build that is not at the top of its checkout.**

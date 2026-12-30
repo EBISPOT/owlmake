@@ -558,7 +558,8 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
         for (target, from) in made {
             if target.target != name {
                 if target_of(plan, &target.target).is_none() {
-                    add(plan, target, from, true);
+                    let on_the_way = !known.named.contains(&target.target);
+                    add(plan, target, from, on_the_way);
                 }
                 continue;
             }
@@ -831,6 +832,25 @@ pub(crate) fn made_as_stated(patterns: &[ArtefactPlan], target: &ArtefactPlan) -
         }
     }
     Ok(None)
+}
+
+/// Whether `target`, one that `plan` states, has a rule of its own in no run: whatever the
+/// run, a pattern target makes it or there is no rule for it.
+pub(crate) fn has_no_rule_of_its_own(plan: &Plan, target: &ArtefactPlan) -> Result<bool> {
+    let is_a_patterns = |way: &ArtefactPlan| -> Result<bool> {
+        Ok(way.own_rule.is_none()
+            && match way.by_pattern {
+                Some(by_pattern) => by_pattern,
+                None => way.missing_rule || made_as_stated(&plan.pattern_targets, way)?.is_some(),
+            })
+    };
+    let mut is_so = is_a_patterns(target)?;
+    for branch in &target.branches {
+        let mut way = target.clone();
+        way.take(branch.clone());
+        is_so = is_so && is_a_patterns(&way)?;
+    }
+    Ok(is_so)
 }
 
 /// How a target one of the plan's pattern targets makes is made of the files there
