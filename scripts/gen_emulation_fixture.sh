@@ -2,8 +2,9 @@
 # Record what the tools of an ODK release make of the inputs they spoil, in
 # tests/fixtures/emulation/odk-RELEASE: for each line of commands.txt that names the
 # release, `RELEASES|FILE|COMMAND`, the FILE its COMMAND writes, and nothing where the
-# command fails. A line that names `-` is one whose tool answers at random: which of two
-# synonyms with one text `remove synonym` leaves is another in every other run.
+# command fails. A line that names `-` is held to no tool: which of two synonyms with one
+# text `remove synonym` leaves is another in every other run, and of `obo-refused.ofn` and
+# `obo-merged.ofn` the tool writes what owlmake does.
 #
 #   scripts/gen_emulation_fixture.sh [RELEASE...]
 #
