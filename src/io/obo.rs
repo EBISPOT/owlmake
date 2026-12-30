@@ -8378,11 +8378,13 @@ fn escape_unquoted(s: &str) -> String {
     // comment carries an indented multi-line body with real tabs. Newlines still
     // escape, since a bare one would end the clause.
     let s = s.replace('\\', "\\\\").replace('{', "\\{").replace('\n', "\\n");
-    if FEWER_ESCAPES.get() {
-        s
-    } else {
-        s.replace('}', "\\}")
-    }
+    let s = if FEWER_ESCAPES.get() { s } else { s.replace('}', "\\}") };
+    if escapes_exclamation_marks() { s.replace('!', "\\!") } else { s }
+}
+
+/// Whether a `!` outside quotes is escaped, as a comment starts with one that is not.
+fn escapes_exclamation_marks() -> bool {
+    !Behaviour::OboRunsIntoComments.is_reproduced()
 }
 
 /// Escaping for an unquoted value other than a `comment:` (`name:`,
@@ -8457,6 +8459,7 @@ fn escape_xref(s: &str, in_list: bool) -> String {
                 out.push(c);
             }
             '\n' => out.push_str("\\n"),
+            '!' if escapes_exclamation_marks() => out.push_str("\\!"),
             _ => out.push(c),
         }
     }

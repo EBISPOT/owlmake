@@ -34,6 +34,7 @@
 1.6 1.6.1 1.7|obo-shorthand.obo|robot convert -i obo-shorthand.ofn -o obo-shorthand.obo
 1.6 1.6.1 1.7|obo-subset.obo|robot convert -i obo-subset.ofn -o obo-subset.obo
 1.6 1.6.1 1.7|obo-see-also.obo|robot convert -i obo-see-also.ofn -o obo-see-also.obo
+1.6 1.6.1 1.7|obo-exclamation-mark.obo|robot convert -i obo-exclamation-mark.ofn -o obo-exclamation-mark.obo
 1.6 1.6.1 1.7|obo-only-in-an-and.obo|robot convert -i obo-only-in-an-and.ofn -o obo-only-in-an-and.obo
 1.6 1.6.1 1.7|obo-only-and-some.obo|robot convert -i obo-only-and-some.ofn -o obo-only-and-some.obo
 1.6 1.6.1 1.7|obo-address-without-id.obo|robot convert -i obo-address-without-id.ofn -o obo-address-without-id.obo

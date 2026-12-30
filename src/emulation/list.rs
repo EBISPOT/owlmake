@@ -75,6 +75,9 @@ behaviours! {
     OboIdsNameOtherAddresses("Short names in an OBO file"): Fault(Changes), Robot, EVERY;
         "Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.";
         "Writes a short name only where it reads back as the address, and any other address in full.";
+    OboRunsIntoComments("An exclamation mark in a text, in an OBO file"): Fault(Loses), Robot, EVERY;
+        "Writes it as it is, and a reader takes what follows it for a comment.";
+        "Writes it as `\\!`.";
     OboOnlyInAnAndIsSome("`only` inside an `and`, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes a class below `R some X and R only Y` with `relationship: R Y`, which reads as `R some Y`.";
         "Writes `relationship: R Y {all_only=\"true\"}`.";
