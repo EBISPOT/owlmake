@@ -6604,7 +6604,7 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
     assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
 }
 
-/// Ten things of an OBO frame, as ROBOT 1.9.11 writes them
+/// Twelve things of an OBO frame, as ROBOT 1.9.11 writes them
 /// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
 /// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other,
 /// and so is a tag of a property that a class has (`is_transitive`); of two such tags in
@@ -6615,9 +6615,13 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
 /// comment; an `IAO_id` with the frame's id is no clause; the clauses of an intersection
 /// that differ in their qualifiers alone come in the order of its operands; two texts that
 /// differ only by a language or a datatype are one clause, but for a `property_value:`, and
-/// those that differ in their qualifiers as well come in the order of their axioms' set; and
-/// a merged class or property is an `alt_id:` in the frame of the id its replacement is
-/// stated by, with a frame of its own for the axioms about it alone.
+/// those that differ in their qualifiers as well come in the order of their axioms' set; a
+/// merged class or property is an `alt_id:` in the frame of the id its replacement is
+/// stated by, with a frame of its own for the axioms about it alone; a chain that holds both
+/// ways names its second property in a comment, and the first too where its id is a number;
+/// and the qualifiers of a clause are in the order of a hash set made for all the annotations
+/// of its axiom, those among them that have another place in the clause. The ODK releases
+/// before 1.7 make that set with room for one more.
 #[test]
 fn a_frame_has_the_clauses_of_every_tag_in_order() {
     assert_fixture_writes(
@@ -6635,6 +6639,14 @@ fn a_frame_has_the_clauses_of_every_tag_in_order() {
             ("convert --check false", "pointers-to-properties.ofn", "pointers-to-properties.robot.obo"),
             ("convert --check false", "definitions-by-language.ofn", "definitions-by-language.robot.obo"),
             ("convert --check false", "merged-terms.ofn", "merged-terms.robot.obo"),
+            ("convert --check false", "chains.ofn", "chains.robot.obo"),
+            ("convert --check false", "annotations-of-an-axiom.ofn", "annotations-of-an-axiom.robot.obo"),
+            (
+                "__emulate-robot-version= __emulate-odk-version=1.6.1 convert --check false",
+                "annotations-of-an-axiom.ofn",
+                "annotations-of-an-axiom.odk-1.6.1.obo",
+            ),
+            ("convert --check false", "addresses-with-a-shorthand.ofn", "addresses-with-a-shorthand.robot.obo"),
         ],
     );
 }
@@ -6715,6 +6727,23 @@ fn a_rewritten_definition_keeps_the_annotations_it_had() {
         );
         let _ = std::fs::remove_file(&out);
     }
+}
+
+/// Two axioms that differ in which of their strings are typed are two where that puts an
+/// annotation in another place among the others, and one where it does not. As ROBOT
+/// 1.9.10 merges the two documents of `typed-in-part`
+/// (`scripts/gen_typed_in_part_fixture.sh`).
+#[test]
+fn a_string_typed_in_one_axiom_alone_makes_two_where_it_moves_an_annotation() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/typed-in-part");
+    let merge = format!("merge -i {}", dir.join("one.owl").display());
+    assert_fixture_writes(
+        "typed-in-part",
+        &[
+            (&merge, "other.owl", "merged.robot.owl"),
+            (&merge, "other.owl", "merged.robot.ofn"),
+        ],
+    );
 }
 
 /// A label that two classes have, or two properties, one of the ontology and one of its
@@ -15457,6 +15486,71 @@ fn expand_runs_construct_macros_alone() {
     assert!(!run.status.success(), "a query that does not parse expanded: {stderr}");
     assert!(stderr.contains("the OMO:0002000 query of <http://purl.obolibrary.org/obo/RO_0002161>"), "{stderr}");
     assert!(!out.exists(), "a failed expand wrote its output");
+}
+
+/// A module extracted with `--individuals exclude` declares no individual itself: what is
+/// written declares those its axioms name, in every format, and a later command of the chain
+/// that takes such an axiom out leaves nothing of them. As ROBOT 1.9.11 writes them, by
+/// `scripts/gen_module_individuals_fixture.sh`.
+#[test]
+fn a_module_without_individuals_declares_none_to_a_later_command() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/module-individuals");
+    let gone = ["remove", "--term", "http://example.org/m#Status", "--select", "self descendants"];
+    let mut other = Vec::new();
+    for (file, method, individuals, then) in [
+        ("module.ofn", "BOT", "exclude", &[][..]),
+        ("module.owl", "BOT", "exclude", &[]),
+        ("module.ttl", "BOT", "exclude", &[]),
+        ("module.owx", "BOT", "exclude", &[]),
+        ("module.omn", "BOT", "exclude", &[]),
+        ("module.obo", "BOT", "exclude", &[]),
+        ("star.ofn", "STAR", "exclude", &[]),
+        ("removed.ofn", "BOT", "exclude", &gone),
+        ("removed.owl", "BOT", "exclude", &gone),
+        ("removed.ttl", "BOT", "exclude", &gone),
+        ("removed.obo", "BOT", "exclude", &gone),
+        ("included.ofn", "BOT", "include", &gone),
+    ] {
+        let out = tmp(&format!("module-individuals-{file}"));
+        let run = bin()
+            .args(["extract", "-i"])
+            .arg(dir.join("members.ofn"))
+            .args(["--method", method, "--term", "http://example.org/m#Final", "--term", "http://example.org/m#Report"])
+            .args(["--individuals", individuals])
+            .args(then)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read(&out).unwrap() != std::fs::read(dir.join("robot").join(file)).unwrap() {
+            other.push(file);
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    assert!(other.is_empty(), "other bytes than ROBOT's: {other:?}");
+}
+
+/// The blank nodes a macro's query makes have the same numbers each time `expand` runs,
+/// and in one of the orders ROBOT 1.9.11 gives them, which are chance there.
+/// `scripts/gen_expanded_nodes_fixture.sh` records those.
+#[test]
+fn an_ontology_expands_to_the_same_blank_nodes_each_time() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expanded-nodes");
+    let of_robot: Vec<String> = std::fs::read_dir(dir.join("robot"))
+        .unwrap()
+        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect();
+    let out = tmp("expanded-nodes.ofn");
+    let mut first: Option<String> = None;
+    for _ in 0..12 {
+        let run = bin().args(["expand", "-i"]).arg(dir.join("nodes.ofn")).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        assert!(of_robot.contains(&written), "no file ROBOT writes: {written}");
+        assert_eq!(first.get_or_insert_with(|| written.clone()), &written, "two runs of one command differ");
+    }
+    let _ = std::fs::remove_file(&out);
 }
 
 /// A command that reads its input without merging the imports banners each

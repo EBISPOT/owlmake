@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 62 entries, 36 faults and 26 conventions.
+The list has 65 entries, 38 faults and 27 conventions.
 
 ## ROBOT
 
@@ -118,6 +118,13 @@ The list has 62 entries, 36 faults and 26 conventions.
 
 - The tool: Shortens and expands CURIEs by the map ROBOT 1.9.9 and 1.9.10 have, where `CHEMINF`, `FMA`, `MAMO` and `SWO` are OBO namespaces.
 - owlmake: Uses the map of ROBOT 1.9.11.
+
+### The order of what a set holds, such as the qualifiers of an OBO clause
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Runs on Java 11, which makes the copy of a hash set with room for one more, so 12, 24 or 48 members come in another order.
+- owlmake: Has the order of Java 21, on which ODK 1.7 runs.
 
 ## The plugins of ROBOT
 
@@ -244,6 +251,13 @@ The list has 62 entries, 36 faults and 26 conventions.
 - The tool: Takes each side for a class, also where the set says it is a property.
 - owlmake: Takes it for what the set says it is, and for a class where it says nothing.
 
+### A key that the header of a mapping set states twice
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Takes the last of its values, the address of a prefix among them, and says nothing of the others.
+- owlmake: Refuses the set and names the key.
+
 ### The rules and the slots SSSOM-Java has in ODK 1.6
 
 *convention; ODK 1.6*
@@ -259,6 +273,13 @@ The list has 62 entries, 36 faults and 26 conventions.
 - owlmake: Knows those of SSSOM-Java 1.13.5.
 
 ## sssom
+
+### A key that the header of a mapping set states twice, in the `sssom` commands
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Takes the last of its values, the address of a prefix among them, and says nothing of the others.
+- owlmake: Refuses the set and names the key.
 
 ### A mapping with no confidence, in Turtle
 

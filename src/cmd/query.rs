@@ -69,7 +69,8 @@ pub struct Args {
     pub output_dir: Option<PathBuf>,
     /// Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld
     /// for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it
-    /// is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent
+    /// is. Any other name is csv for a SELECT and ttl for the triples of the others. With
+    /// --update it names the format of the ontology that is saved. The default is EMPTY, meaning "not given": an absent
     /// `--format` means "derive it", from the OUTPUT file's extension and then from
     /// the query form (see [`format_name`]). A hard `tsv` default would silently write TSV
     /// into every `.csv` output. `allow_hyphen_values`, because the next token is
@@ -625,7 +626,8 @@ pub fn step(
     }
 
     if !args.update.is_empty() {
-        crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
+        let format = Some(args.format.as_str()).filter(|name| !name.is_empty());
+        crate::cmd::maybe_save(&mut model, args.output.as_deref(), format)?;
     }
 
     Ok(Some(model))

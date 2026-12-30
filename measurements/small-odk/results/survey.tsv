@@ -39,3 +39,5 @@ monarch-initiative/MAxO	src/ontology	1.7	maxo-odk.yaml	3036854	82059099	35035
 obophenotype/zebrafish-phenotype-ontology	src/ontology	1.6.1	zp-odk.yaml	2418	148410126	2555689
 pato-ontology/pato	src/ontology	1.7	pato-odk.yaml	1490051	185761652	8674
 oborel/obo-relations	src/ontology	1.6	ro-odk.yaml	0	0	0
+obophenotype/cell-ontology	src/ontology	1.6.1	cl-odk.yaml	0	0	0
+obophenotype/bio-attribute-ontology	src/ontology	1.6	oba-odk.yaml	0	0	0

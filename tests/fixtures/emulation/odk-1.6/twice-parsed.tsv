@@ -1,0 +1,17 @@
+# creator_id:
+# - ORCID:0000-0002-0000-0001
+# curie_map:
+#   A: http://example.org/other/
+#   B: http://example.org/b/
+#   ORCID: https://orcid.org/
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://creativecommons.org/licenses/by/4.0/
+# mapping_set_id: http://example.org/set
+# mapping_set_version: '2'
+subject_id	predicate_id	object_id	mapping_justification
+A:1	skos:exactMatch	B:1	semapv:ManualMappingCuration
