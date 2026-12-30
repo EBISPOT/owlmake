@@ -1,0 +1,49 @@
+format-version: 1.2
+ontology: x/slim
+
+[Term]
+id: X:1
+name: whole
+subset: slim
+
+[Term]
+id: X:2
+name: upper
+def: "The upper one." [X:ref]
+subset: slim
+relationship: BFO:0000050 X:1 ! part of whole
+
+[Term]
+id: X:3
+name: middle
+alt_id: X:50
+alt_id: X:51
+synonym: "in between" EXACT []
+xref: EC:1.2.3
+is_a: X:2 {comment="said twice"} ! upper
+
+[Term]
+id: X:4
+name: lower
+subset: slim
+xref: EC:1.2.3 and more
+is_a: X:3 ! middle
+
+[Term]
+id: X:5
+name: part of lower
+subset: slim
+xref: EC:1.10
+relationship: BFO:0000050 X:3 ! part of middle
+relationship: ppart X:4 ! lower
+
+[Typedef]
+id: BFO:0000050
+name: part of
+is_transitive: true
+
+[Typedef]
+id: ppart
+name: proper part of
+is_a: BFO:0000050 ! part of
+

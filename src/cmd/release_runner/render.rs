@@ -18,7 +18,7 @@ const RDF_PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#Plai
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
 /// How entities are named, over the ontology and all it imports.
-pub(super) struct Names {
+pub(crate) struct Names {
     labels: HashMap<String, String>,
     /// The `oboInOwl:id` of each entity outside the OBO namespace that has one.
     ids: HashMap<String, String>,

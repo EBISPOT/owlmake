@@ -5199,7 +5199,7 @@ fn header_annotation_clause(
 /// `test_obo` and its `…/obo/hp.obo` is `hp.obo`; a subset of RO's that is named
 /// by an IRI, `…/obo/ro/subsets/http://purl.obolibrary.org/obo/valid_for_gocam.owl`,
 /// is `ro/subsets/valid_for_gocam`.
-fn ontology_name(iri: &str) -> String {
+pub(crate) fn ontology_name(iri: &str) -> String {
     if !iri.starts_with(OBO_BASE) {
         return iri.to_string();
     }
@@ -5215,7 +5215,7 @@ fn ontology_name(iri: &str) -> String {
 /// `http://example.org/x/1.0` of `http://example.org/x` becomes `1.0`, while
 /// EFO's `http://www.ebi.ac.uk/efo/releases/v3.91.0/efo.owl` of
 /// `http://www.ebi.ac.uk/efo/efo.owl` holds neither and stands whole.
-fn data_version(ont_iri: Option<&str>, version_iri: Option<&str>) -> Option<String> {
+pub(crate) fn data_version(ont_iri: Option<&str>, version_iri: Option<&str>) -> Option<String> {
     let version = version_iri?;
     let version = version.replace(OBO_BASE, "");
     let Some(iri) = ont_iri else { return Some(version) };
