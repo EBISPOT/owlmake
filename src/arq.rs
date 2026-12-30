@@ -14,7 +14,10 @@
 //! `--results` names, with the prefixes of the query and of the files; a recipe that
 //! redirects it into a `.owl` mirror still loads, because the ontology loader sniffs a
 //! `.owl` file's leading bytes rather than trusting the extension. Rows that nothing sorts
-//! come in the order the tables of the graph have ([`crate::sparql`]).
+//! come in the order the tables of the graph have ([`crate::sparql`]). That order and the
+//! layout of a graph are those of the ODK release the build follows, and the current one's
+//! where the command is run by hand. So it is with which names a prefix may shorten, and with
+//! how the text form says an `ASK`'s answer and a count.
 //!
 //! The same query over the same files gives the same bytes: a blank node is numbered
 //! by where the data first has it, and written under a number of its own, `_:b0`,
@@ -27,6 +30,7 @@ use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::{BlankNode, Literal, NamedOrBlankNode, Quad, Term};
 use oxigraph::store::Store;
 
+use crate::emulation::Behaviour;
 use crate::io::jena_ttl::{write_pretty, Dialect};
 use crate::sparql::{QueryForm, QueryTable, Queryable};
 
@@ -109,23 +113,24 @@ fn run(args: &[String]) -> Result<()> {
     };
 
     let results = Results::named(results_format.as_deref().unwrap_or("text"))?;
+    let early = Behaviour::ArqOfJena4_9.is_reproduced();
     let (store, prefixes) = load(&data)?;
-    let q = Queryable::of_tables(store, &sparql, prefixes, usual_tag)?;
+    let q = Queryable::of_tables(store, &sparql, prefixes, usual_tag, early)?;
 
     let answer = match crate::sparql::query_form(&sparql) {
         QueryForm::Construct | QueryForm::Describe => match crate::cmd::query::result_graph(&q, &sparql)? {
-            Some(graph) => write_pretty(&graph, &q.prefixes(&sparql), Dialect::Arq),
+            Some(graph) => write_pretty(&graph, &q.prefixes(&sparql), if early { Dialect::EarlyArq } else { Dialect::Arq }),
             None => bail!("the query's template has a triple for a term"),
         },
         QueryForm::Ask => {
             let table = q.query_table(&sparql)?;
             let holds = table.rows.first().and_then(|row| row.first()).is_some_and(|holds| holds == "true");
-            results.ask(holds)?.into_bytes()
+            results.ask(holds, early)?.into_bytes()
         }
         QueryForm::Select => {
             let mut table = crate::cmd::query::ordered_table(&q, &sparql)?;
             crate::cmd::query::renumber_blank_nodes(&mut table);
-            results.table(&table, &crate::sparql::query_prefixes(&sparql))?.into_bytes()
+            results.table(&table, &crate::sparql::query_prefixes(&sparql), early)?.into_bytes()
         }
     };
     let out = std::io::stdout();
@@ -257,13 +262,14 @@ impl Results {
         })
     }
 
-    fn table(self, table: &QueryTable, prefixes: &[(String, String)]) -> Result<String> {
+    fn table(self, table: &QueryTable, prefixes: &[(String, String)], early: bool) -> Result<String> {
         Ok(match self {
-            Results::Text => text_table(table, prefixes),
+            Results::Text => text_table(table, prefixes, early),
             Results::Csv => table.render(true),
             Results::Tsv => table.render(false),
             Results::Json => json_table(table),
             Results::Xml => crate::cmd::query::render_results_xml(table, |c| (c < ' ').then(|| format!("&#x{:04X};", c as u32))),
+            Results::Count if early => format!("Count = {}\n", table.rows.len()),
             Results::Count => format!("{}\n", table.rows.len()),
             Results::None => String::new(),
             Results::Unwritten(name) => bail!(
@@ -272,8 +278,9 @@ impl Results {
         })
     }
 
-    fn ask(self, holds: bool) -> Result<String> {
+    fn ask(self, holds: bool, early: bool) -> Result<String> {
         Ok(match self {
+            Results::Text if early => if holds { "Ask => Yes\n" } else { "Ask => No\n" }.to_string(),
             Results::Text => if holds { "yes\n" } else { "no\n" }.to_string(),
             Results::Csv => format!("_askResult\r\n{holds}\r\n"),
             Results::Tsv => format!("?_askResult\n{holds}\n"),
@@ -293,8 +300,8 @@ impl Results {
 
 /// A table drawn with a column for each variable, as wide as its widest value. An IRI
 /// is written with a prefix of the query's where one fits.
-fn text_table(table: &QueryTable, prefixes: &[(String, String)]) -> String {
-    let short = |iri: &str| short_name(iri, prefixes).unwrap_or_else(|| format!("<{iri}>"));
+fn text_table(table: &QueryTable, prefixes: &[(String, String)], early: bool) -> String {
+    let short = |iri: &str| short_name(iri, prefixes, early).unwrap_or_else(|| format!("<{iri}>"));
     let cell = |cell: &String| {
         if let Some(iri) = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>')) {
             return short(iri);
@@ -327,19 +334,21 @@ fn text_table(table: &QueryTable, prefixes: &[(String, String)]) -> String {
 
 /// `iri` with a prefix for its beginning: the first that fits, in the order a map of
 /// them has, or else the one of the namespace an XML name would leave. `None` where
-/// neither leaves a name that can stand after a prefix.
-fn short_name(iri: &str, prefixes: &[(String, String)]) -> Option<String> {
+/// neither leaves a name that can stand after a prefix: one of letters, digits, `-`, `_` and
+/// `.` where it is `early`, and of what Turtle has in a name elsewhere.
+fn short_name(iri: &str, prefixes: &[(String, String)], early: bool) -> Option<String> {
     use crate::io::jena_ttl::{is_pn_chars, is_pn_chars_u};
     use crate::sparql::jena_order as jo;
     let can_stand = |name: &str| {
         let last = name.chars().count().saturating_sub(1);
         name.chars().enumerate().all(|(at, c)| match at {
+            _ if early => c.is_alphanumeric() || matches!(c, '-' | '_') || c == '.' && at > 0 && at < last,
             0 => is_pn_chars_u(c) || c.is_ascii_digit() || c == '%',
             _ => is_pn_chars(c) || matches!(c, ':' | '%') || c == '.' && at < last,
         })
     };
     let named = |prefix: &str, name: &str| {
-        (!prefix.starts_with('_') && can_stand(prefix) && can_stand(name)).then(|| format!("{prefix}:{name}"))
+        ((early || !prefix.starts_with('_')) && can_stand(prefix) && can_stand(name)).then(|| format!("{prefix}:{name}"))
     };
     let hashes: Vec<i32> = prefixes.iter().map(|(prefix, _)| jo::java_string_hash(prefix)).collect();
     let mut in_order = jo::shared_map_order(&hashes).into_iter().map(|at| &prefixes[at]);

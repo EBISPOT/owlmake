@@ -360,7 +360,7 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     // An owlmake process a build starts is told the build's emulation ahead of its
     // command, and runs under it: its conventions are the plan's, not those of a
     // run no plan governs.
-    if let Err(e) = crate::build::take_emulation_args(&mut argv) {
+    if let Err(e) = crate::emulation::take_arguments(&mut argv) {
         eprintln!("Error: {e:?}");
         return 2;
     }
@@ -377,6 +377,11 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     // machine-readable source of truth the bindings are generated from.
     if argv.first().map(String::as_str) == Some("__cli-spec") {
         print!("{}", dump_cli_spec());
+        return 0;
+    }
+    // `owlmake __emulation-page` prints `docs/emulation.md`.
+    if argv.first().map(String::as_str) == Some("__emulation-page") {
+        print!("{}", crate::emulation::page());
         return 0;
     }
     // The standalone sub-CLIs carry their own flag grammar and must not pass
@@ -728,10 +733,7 @@ fn answer_robot(args: &[String]) -> Option<i32> {
             }
         }
         [version, ..] if matches!(version.as_str(), "--version" | "-V" | "version") => {
-            match crate::build::emulation().and_then(|e| e.robot) {
-                Some((major, minor, patch)) => println!("ROBOT version {major}.{minor}.{patch}"),
-                None => println!("owlmake {}", env!("CARGO_PKG_VERSION")),
-            }
+            println!("{}", crate::emulation::robot_version());
         }
         [word, ..] if !known(word) => return unknown(word),
         _ => return None,

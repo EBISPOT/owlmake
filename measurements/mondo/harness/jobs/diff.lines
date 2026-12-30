@@ -1,0 +1,1 @@
+make IMP=false PAT=false MIR=false GITHUB_ACTION=true all_release_reports

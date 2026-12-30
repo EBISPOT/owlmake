@@ -21,53 +21,10 @@ use horned_owl::model::{
 use horned_owl::ontology::set::SetOntology;
 use serde::{Deserialize, Serialize};
 
+use crate::emulation::Behaviour;
 use crate::io::natural_order::NaturalOrder;
 use crate::io::obo::expand_id;
 use crate::model::{default_prefixes, Model, XSD_BOOLEAN};
-use std::sync::atomic::{AtomicBool, Ordering};
-
-/// Whether per-element axiom annotations (an xref's / synonym's / definition's /
-/// property-value's `source`, etc.) are nested as that element's own `meta`. It is
-/// a byte-level convention a repo's existing releases either carry or do not:
-/// ECTO's `ecto.json` carries the nested `meta`, while OBA's and MONDO's `.json`s
-/// do not and would gain two million spurious lines with it on. Ingest resolves
-/// which convention a repo builds under and records it as `Plan::emulate_robot_version`;
-/// execution sets this once from the plan. A run no plan governs nests them: left
-/// out, what an axiom's annotations say is in the document nowhere.
-///
-/// There is deliberately no environment override: an ambient variable that beat
-/// the plan-derived value would be an input deciding artefact bytes from outside
-/// the plan.
-static NEST_AXIOM_ANNS: AtomicBool = AtomicBool::new(true);
-
-/// Set whether nested axiom-annotation `meta` is emitted — see `NEST_AXIOM_ANNS`.
-pub fn set_nest_axiom_anns(on: bool) {
-    NEST_AXIOM_ANNS.store(on, Ordering::Relaxed);
-}
-
-/// Whether an individual asserted to be `p some F` is linked to F by p, as a
-/// class under the same existential is.
-///
-/// obographs files a class assertion of an anonymous expression among the
-/// untranslated axioms, so ROBOT's JSON never carries the link, and a build that
-/// emulates a release, of the tool or of the ODK, writes what ROBOT writes. Every
-/// other run writes the edge: it is the one existential an individual states (a cohort in COHO says
-/// what it studies so), and the graph had lost it. The plan decides it, as it
-/// decides OBO `[Instance]` frames (`io::obo::INSTANCE_FRAMES`):
-/// `build::set_emulation` sets it, in a build and in every owlmake process the
-/// build starts. There is deliberately no environment override: it decides
-/// artefact bytes.
-static INDIVIDUAL_RESTRICTIONS: AtomicBool = AtomicBool::new(true);
-
-/// Set whether an individual's existential is written as an edge — see
-/// `INDIVIDUAL_RESTRICTIONS`.
-pub fn set_individual_restrictions(on: bool) {
-    INDIVIDUAL_RESTRICTIONS.store(on, Ordering::Relaxed);
-}
-
-fn individual_restrictions() -> bool {
-    INDIVIDUAL_RESTRICTIONS.load(Ordering::Relaxed)
-}
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
@@ -217,7 +174,7 @@ struct EquivalentNodesSet {
     #[serde(rename = "nodeIds")]
     node_ids: Vec<String>,
     /// The equivalence axiom's annotations, under the nested-`meta` convention
-    /// (see `NEST_AXIOM_ANNS`).
+    /// (see [`Behaviour::GraphLosesNestedAnnotations`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     meta: Option<Meta>,
 }
@@ -506,9 +463,9 @@ fn annotations_meta<'a>(order: NaturalOrder, anns: impl IntoIterator<Item = &'a 
 
 /// The metadata a node's definition, xref, synonym or property value carries
 /// from the annotations of its assertion: their property values, under the
-/// nested-`meta` convention (see `NEST_AXIOM_ANNS`).
+/// nested-`meta` convention (see [`Behaviour::GraphLosesNestedAnnotations`]).
 fn value_meta(meta: &Meta) -> Option<Box<Meta>> {
-    if !NEST_AXIOM_ANNS.load(Ordering::Relaxed) || meta.basic_property_values.is_empty() {
+    if Behaviour::GraphLosesNestedAnnotations.is_reproduced() || meta.basic_property_values.is_empty() {
         return None;
     }
     Some(Box::new(Meta { basic_property_values: meta.basic_property_values.clone(), ..Default::default() }))
@@ -696,7 +653,7 @@ fn generate_graph(model: &Model) -> Graph {
                         g.add_node(c.0.as_ref());
                     }
                     // See `INDIVIDUAL_RESTRICTIONS`: ROBOT leaves this assertion out.
-                    CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce } if individual_restrictions() => {
+                    CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce } if !Behaviour::GraphLosesIndividualsRelations.is_reproduced() => {
                         if let CE::Class(filler) = bce.as_ref() {
                             g.add_edge(&i, p.0.as_ref(), filler.0.as_ref(), &meta);
                             g.add_node(&i);
@@ -729,7 +686,7 @@ fn generate_graph(model: &Model) -> Graph {
                     g.equivalent_nodes_sets.push(EquivalentNodesSet {
                         representative_node_id: first.to_string(),
                         node_ids: named.iter().map(|n| n.to_string()).collect(),
-                        meta: if NEST_AXIOM_ANNS.load(Ordering::Relaxed) { non_empty(meta.clone()) } else { None },
+                        meta: if Behaviour::GraphLosesNestedAnnotations.is_reproduced() { None } else { non_empty(meta.clone()) },
                     });
                 } else if let ([defined], [CE::ObjectIntersectionOf(operands)]) = (named.as_slice(), anonymous.as_slice()) {
                     if let Some(ld) = logical_definition(order, defined, operands) {

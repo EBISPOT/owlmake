@@ -419,7 +419,11 @@ mod tests {
         assert_eq!(taken(&annotated(&[annotation])), 1);
         // The document need not state the annotation, and may annotate it twice.
         assert_eq!(taken(&annotated(&[])), 1);
-        assert_eq!(taken(&annotated(&block("_:m", annotation))), 2);
+        let mut again = block("_:m", annotation).to_vec();
+        again.push(["_:m", "ex:p", "\"z\""]);
+        assert_eq!(taken(&annotated(&again)), 2);
+        // A node that annotates it with nothing says nothing beside one that annotates it.
+        assert_eq!(taken(&annotated(&block("_:m", annotation))), 1);
         // A block that spells the value another way gives the annotation its spelling.
         assert_eq!(taken(&annotated(&[["ex:a", "ex:p", "\"x\"^^xsd:string"]])), 0);
         // Of two sources the reader takes one, and the annotation of the other is another.

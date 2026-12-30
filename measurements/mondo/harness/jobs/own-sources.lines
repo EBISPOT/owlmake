@@ -1,0 +1,7 @@
+! make build-medic
+! make build-omim
+! make build-orphanet
+! timeout 300 make build-medgen
+$ bash -e /home/user/mondo/tools/prep/sources.sh
+! cd sources/orphanet && make all
+! cd sources/omim && make all

@@ -1,0 +1,3 @@
+exit 0
+echo 3 of them, 4 with one more > out.txt
+if [ 2 -gt 1 ]; then echo several >> out.txt; fi

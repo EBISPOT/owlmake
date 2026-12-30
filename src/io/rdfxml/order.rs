@@ -716,6 +716,8 @@ pub(crate) struct Names {
     /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`], or
     /// one of `assertions`.
     pub idle_blocks: HashSet<Term>,
+    /// The `owl:Axiom` nodes that annotate a statement with nothing, each with the statement.
+    pub bare_blocks: Vec<(Term, (Term, Term, Result<Term, Lit>))>,
     /// The statements that say what a rule is ([`Order::is_of_a_rule`]) and that no rule is
     /// read by. Each says of its subject what one under an ordinary property does.
     pub assertions: Vec<Assertion>,
@@ -946,6 +948,8 @@ pub(crate) struct Order {
     /// [`Names::annotation_restrictions`], [`Names::made_entities`], [`Names::made`]
     /// and [`Names::annotated`].
     idle_blocks: HashSet<Term>,
+    /// [`Names::bare_blocks`].
+    bare_blocks: Vec<(Term, (Term, Term, Result<Term, Lit>))>,
     assertions: Vec<Assertion>,
     /// [`Names::rules`], [`Names::datatype_restrictions`], [`Names::unrestricted`],
     /// [`Names::restated`] and [`Names::refused`].
@@ -1064,6 +1068,7 @@ impl Order {
             pending: Vec::new(),
             rules_go_by_node: false,
             idle_blocks: HashSet::default(),
+            bare_blocks: Vec::new(),
             assertions: Vec::new(),
             rules: Vec::new(),
             datatype_restrictions: Vec::new(),
@@ -2949,6 +2954,7 @@ impl Order {
             unread,
             idle,
             idle_blocks: std::mem::take(&mut self.idle_blocks),
+            bare_blocks: std::mem::take(&mut self.bare_blocks),
             assertions: std::mem::take(&mut self.assertions),
             rules: std::mem::take(&mut self.rules),
             datatype_restrictions: std::mem::take(&mut self.datatype_restrictions),
@@ -3075,6 +3081,9 @@ impl Order {
                     }
                     self.pending = self.translate_annotations(s);
                     self.block = Some(s);
+                    if let Some(object) = target.map(Ok).or(target_literal.map(Err)).filter(|_| self.pending.is_empty()) {
+                        self.bare_blocks.push((s, (source, property, object)));
+                    }
                     if let Some(target) = target {
                         let v = &self.v;
                         let either_way = [

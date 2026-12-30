@@ -1,0 +1,13 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/x.owl>
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+Declaration(ObjectProperty(obo:R_1))
+AnnotationAssertion(rdfs:label obo:X_1 "one")
+AnnotationAssertion(rdfs:label obo:X_2 "two")
+AnnotationAssertion(rdfs:label obo:X_3 "three")
+SubClassOf(obo:X_1 ObjectAllValuesFrom(obo:R_1 obo:X_2))
+SubClassOf(obo:X_2 ObjectIntersectionOf(ObjectSomeValuesFrom(obo:R_1 obo:X_1) ObjectAllValuesFrom(obo:R_1 obo:X_3)))
+)

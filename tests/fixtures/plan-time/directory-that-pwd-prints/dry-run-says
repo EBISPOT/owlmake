@@ -1,0 +1,8 @@
+# A plan names a file under the directory the build runs in from there, so a step of owlmake's
+# own is said with that name. `make -n` prints the path that `pwd` gives.
+robot merge --input a.ofn --input sub/b.ofn --output {tree}/made.ofn
+robot remove --input {tree}/made.ofn --term-file sub/terms.txt --output again.ofn
+cat made.ofn again.ofn > out.txt
+cat "{tree}/sub/data.txt" {tree}/sub/data.txt >> out.txt
+test "{tree}" = "{tree}"
+echo here >> out.txt

@@ -342,7 +342,7 @@ pub fn main(argv: &[String]) -> i32 {
         encoding,
         skip,
         fail,
-        to_stdout: crate::build::emulation().and_then(|e| e.odk).is_some_and(|odk| odk < (1, 6, 0)),
+        to_stdout: crate::emulation::Behaviour::TsvalidWritesToStdout.is_reproduced(),
         line: 0,
         column: 0,
         summary: Vec::new(),

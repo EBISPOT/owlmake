@@ -1,0 +1,6 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/o>
+Declaration(Class(ex:Z))
+AnnotationAssertion(rdfs:label ex:Z "ab")
+)

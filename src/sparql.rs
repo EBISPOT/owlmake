@@ -703,7 +703,10 @@ impl Queryable {
     /// How a query's text is read, and how its literals are sorted.
     fn reading(&self) -> (SparqlParser, LiteralOrder) {
         match &self.tables {
-            Some(tables) => (SparqlParser::new().with_language_tags(tables.spell), LiteralOrder::ByKind),
+            Some(tables) => (
+                SparqlParser::new().with_language_tags(tables.spell),
+                LiteralOrder::ByKind { derived_strings: tables.early },
+            ),
             None => (SparqlParser::new(), LiteralOrder::AsWritten),
         }
     }
@@ -711,8 +714,8 @@ impl Queryable {
     /// The hash of a node, or of a literal by its value ([`literal_value_hash`]). `None` for
     /// one with no hash of its own from run to run.
     pub(crate) fn hash_of(&self, term: &Term) -> Option<i32> {
-        if self.tables.is_some() {
-            return Some(tables::node_hash(term));
+        if let Some(tables) = &self.tables {
+            return Some(tables.hash(term));
         }
         match term {
             Term::NamedNode(n) => Some(jena_order::node_hash(n.as_str().strip_prefix("_:").unwrap_or(n.as_str()))),
@@ -725,8 +728,10 @@ impl Queryable {
 
     /// The hash of a variable.
     fn hash_of_name(&self, name: &str) -> i32 {
-        let hash = jena_order::java_string_hash(name);
-        if self.tables.is_some() { hash } else { hash.wrapping_mul(31) }
+        match &self.tables {
+            Some(tables) => tables.hash_of_name(name),
+            None => jena_order::java_string_hash(name).wrapping_mul(31),
+        }
     }
 
     /// A term of a solution as the graph has it.

@@ -1,0 +1,55 @@
+format-version: 1.2
+data-version: 2020-01-02
+subsetdef: a "a"
+subsetdef: b "b"
+ontology: x
+
+[Term]
+id: X:1
+name: one
+subset: a
+is_a: X:4
+
+[Term]
+id: X:2
+name: two
+subset: a
+is_a: X:3
+
+[Term]
+id: X:3
+name: three
+subset: a
+is_a: X:2
+
+[Term]
+id: X:4
+name: four
+is_a: X:2
+is_a: X:3
+
+[Term]
+id: X:5
+name: five
+subset: b
+is_a: X:6
+
+[Term]
+id: X:6
+name: six
+relationship: R X:7 {all_only="true"}
+relationship: R X:8 {maxCardinality="1"}
+
+[Term]
+id: X:7
+name: seven
+subset: b
+
+[Term]
+id: X:8
+name: eight
+subset: b
+
+[Typedef]
+id: R
+name: r
