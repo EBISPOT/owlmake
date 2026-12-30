@@ -24,6 +24,7 @@ use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::cmd::select;
+use crate::io::lone_members;
 use crate::model::{BannerDoc, DocLabel, DocLabels, Model};
 use crate::owlapi_hash::{hashset_order, iri_hash, java_hashset_capacity, java_string_hash};
 
@@ -283,6 +284,8 @@ struct Renamer {
     order: crate::io::natural_order::NaturalOrder,
     /// [`Model::stated_order`], each entry that of the axiom as it is renamed.
     stated_order: crate::io::stated_order::StatedOrder,
+    /// The slots of [`Model::made_of_one`], and of what the renames have made of the kind.
+    made_of_one: HashSet<usize>,
 }
 
 impl Renamer {
@@ -298,11 +301,18 @@ impl Renamer {
             build: Build::new(),
             order: model.natural_order(),
             stated_order: std::mem::take(&mut model.stated_order),
+            made_of_one: HashSet::new(),
         };
+        let made = std::mem::take(&mut model.made_of_one);
         for ac in ont.into_iter() {
             match ac.component {
                 Component::OntologyID(_) | Component::DocIRI(_) | Component::Import(_) => renamer.fixed.push(ac),
-                _ => renamer.add(ac),
+                _ => {
+                    if !made.is_empty() && lone_members::once(&ac).is_some_and(|once| made.contains(&once)) {
+                        renamer.made_of_one.insert(renamer.slots.len());
+                    }
+                    renamer.add(ac);
+                }
             }
         }
         renamer
@@ -376,7 +386,11 @@ impl Renamer {
                 alone.ann
             };
             let annotations = annotations.into_iter().map(|list| list.into_iter().flat_map(renamed).collect()).collect();
+            let was_of_one = lone_members::once(&ac).is_some();
             replace_iris(&mut ac, &rename, &self.build);
+            if !was_of_one && lone_members::once(&ac).is_some() {
+                self.made_of_one.insert(slot);
+            }
             if let Component::Rule(rule) = &mut ac.component {
                 crate::owlapi_hash::rehash_atoms(&mut rule.body, self.order);
                 crate::owlapi_hash::rehash_atoms(&mut rule.head, self.order);
@@ -442,6 +456,15 @@ impl Renamer {
             if let Some(ac) = ac.as_ref().filter(|_| !self.rewritten.contains(&slot)) {
                 rewritten.remove(ac);
             }
+        }
+        if !self.made_of_one.is_empty() {
+            let (slots, by_a_rename) = (&self.slots, &self.made_of_one);
+            let of_one = |made: bool| {
+                let slots = slots.iter().enumerate().filter(move |(slot, _)| by_a_rename.contains(slot) == made);
+                slots.filter_map(|(_, ac)| lone_members::once(ac.as_ref()?))
+            };
+            model.made_of_one = of_one(true).collect();
+            of_one(false).for_each(|stated| _ = model.made_of_one.remove(&stated));
         }
         for ac in self.fixed.into_iter().chain(self.slots.into_iter().flatten()) {
             model.ont.insert(ac);
@@ -581,14 +604,17 @@ pub(crate) fn rename_entities_at_once(
         .cloned()
         .collect();
     let mut rewritten = HashSet::new();
-    for mut ac in renamed {
-        model.ont.remove(&ac);
+    for before in renamed {
+        model.ont.remove(&before);
+        let mut ac = before.clone();
         replace_iris(&mut ac, &map, &model.build);
         if let Component::Rule(rule) = &mut ac.component {
             crate::owlapi_hash::rehash_atoms(&mut rule.body, order);
             crate::owlapi_hash::rehash_atoms(&mut rule.head, order);
         }
-        if model.assert_own(ac.clone()) {
+        let is_new = model.assert_own(ac.clone());
+        lone_members::note_made(&mut model.made_of_one, &before, &ac, is_new);
+        if is_new {
             rewritten.insert(ac);
         }
     }
@@ -702,10 +728,13 @@ pub fn rename_model(mut model: Model, map: &HashMap<String, String>) -> Result<M
         .cloned()
         .collect();
     let mut rewritten = HashSet::new();
-    for mut ac in renamed {
-        model.ont.remove(&ac);
+    for before in renamed {
+        model.ont.remove(&before);
+        let mut ac = before.clone();
         replace_iris(&mut ac, &map, &model.build);
-        if model.ont.insert(ac.clone()) {
+        let is_new = model.ont.insert(ac.clone());
+        lone_members::note_made(&mut model.made_of_one, &before, &ac, is_new);
+        if is_new {
             rewritten.insert(ac);
         }
     }

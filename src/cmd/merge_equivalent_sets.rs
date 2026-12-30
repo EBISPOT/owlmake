@@ -416,6 +416,7 @@ pub(crate) fn rename_in_imports(model: &mut Model, rename: &HashMap<String, Stri
         crate::cmd::rename::rename_entities_at_once(&mut content, rename, |_| false);
         labels = crate::cmd::rename::labels_of(content.ont.iter(), rename);
         apart.components = content.ont.iter().cloned().collect();
+        model.made_of_one.extend(content.made_of_one);
         model.imports_changed.rename(apart.sources.clone(), rename);
         model.imports_apart = Some(apart);
     }
