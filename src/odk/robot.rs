@@ -168,24 +168,16 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// each option of it once, ahead of the others, as [`make_options::plain`] reads them.
 ///
 /// The number of jobs is dropped, alone or among letters written together (`-kj8`): it is
-/// the run's to say. So is the build configuration the line names (`-f`), which is what the
-/// plan stands in for; another file is a build of its own, and stays.
+/// the run's to say. So is the build configuration the line names (`-f`) and no file beside it,
+/// which is what the plan stands in for; another file is a build of its own, and stays.
 ///
 /// [`make_options::plain`]: crate::cmd::make_options::plain
 fn make_args(words: &[String]) -> Vec<String> {
-    // Named beside a directory, a file is that directory's.
-    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
-    let file = |named: &str| {
-        // The one the line itself stands in, too (`-f $(firstword $(MAKEFILE_LIST))`).
-        let named = super::makefile::build_files::as_plain_names(named);
-        match !elsewhere && super::names_the_build_configuration(&named) {
-            true => Vec::new(),
-            false => vec!["-f".to_string(), named],
-        }
-    };
+    // The one the line itself stands in is a file of a name too (`-f $(firstword $(MAKEFILE_LIST))`).
+    let file = |named: &str| ["-f".to_string(), super::makefile::build_files::as_plain_names(named)];
     let mut out: Vec<String> = Vec::new();
-    let mut words = crate::cmd::make_options::plain(words).into_iter();
-    'words: while let Some(word) = words.next() {
+    let mut left = crate::cmd::make_options::plain(words).into_iter();
+    'words: while let Some(word) = left.next() {
         if let Some(said) = word.strip_prefix(crate::cmd::make_options::REPORTING) {
             out.push(said.trim_start_matches('=').to_string());
             continue;
@@ -194,13 +186,13 @@ fn make_args(words: &[String]) -> Vec<String> {
             continue;
         }
         if word == "--jobs" {
-            words.next();
+            left.next();
             continue;
         }
         if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
             match named.strip_prefix('=') {
                 Some(named) => out.extend(file(named)),
-                None if named.is_empty() => out.extend(words.next().map(|named| file(&named)).unwrap_or_default()),
+                None if named.is_empty() => out.extend(left.next().iter().flat_map(|named| file(named))),
                 None => out.push(word),
             }
             continue;
@@ -217,12 +209,12 @@ fn make_args(words: &[String]) -> Vec<String> {
                 'B' | 'i' | 'k' | 'S' => kept.push(format!("-{letter}")),
                 'j' => {
                     if value.is_none() {
-                        words.next();
+                        left.next();
                     }
                     break;
                 }
                 'f' => {
-                    kept.extend(value.or_else(|| words.next()).map(|named| file(&named)).unwrap_or_default());
+                    kept.extend(value.or_else(|| left.next()).iter().flat_map(|named| file(named)));
                     break;
                 }
                 _ => {
@@ -232,6 +224,14 @@ fn make_args(words: &[String]) -> Vec<String> {
             }
         }
         out.extend(kept);
+    }
+    // Named beside a directory, a file is that directory's.
+    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
+    let named: Vec<usize> = (0..out.len()).filter(|at| out[*at] == "-f").collect();
+    if let [at] = named[..] {
+        if !elsewhere && out.get(at + 1).is_some_and(super::names_the_build_configuration) {
+            out.drain(at..at + 2);
+        }
     }
     out
 }
@@ -375,11 +375,22 @@ pub(super) fn require_backtick_tools(step: &mut Step) {
         }
         _ => {}
     }
+    for_each_within(step, &mut require_backtick_tools);
+}
+
+/// Give `with` what each shell step in `step` requires.
+pub(super) fn for_each_requires(step: &mut Step, with: &mut dyn FnMut(&mut Vec<String>)) {
+    if let Step::Shell { requires, .. } | Step::OrElse { requires, .. } = step {
+        with(requires);
+    }
+    for_each_within(step, &mut |step| for_each_requires(step, with));
+}
+
+/// Give `with` each step that `step` holds.
+fn for_each_within(step: &mut Step, with: &mut dyn FnMut(&mut Step)) {
     match step {
-        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(require_backtick_tools),
-        Step::Branch { then_steps, else_steps, .. } => {
-            then_steps.iter_mut().chain(else_steps).for_each(require_backtick_tools);
-        }
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(with),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter_mut().chain(else_steps).for_each(with),
         _ => {}
     }
 }
@@ -2730,8 +2741,8 @@ fn named_folder(word: &str) -> Option<&str> {
 }
 
 /// The builds that the makes `line` starts are for, where a shell runs it and it says them by
-/// their names: that of `sub`, for `cd sub && make all`.
-pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
+/// their names, each with the words of the make: that of `sub`, for `cd sub && make all`.
+pub(crate) fn makes_started(line: &str) -> Vec<(MakeStarted, Vec<String>)> {
     let mut at = Some(PathBuf::new());
     let mut out = Vec::new();
     for (program, words) in programs_of(line) {
@@ -2739,8 +2750,8 @@ pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
             let to = words.iter().find(|word| !word.starts_with('-') || *word == "-");
             at = to.and_then(|to| Some(at.take()?.join(named_folder(to)?)));
         } else if is_make(&program) {
-            let named = MakeStarted::of(&words);
-            out.extend(at.as_ref().zip(named).map(|(at, named)| MakeStarted { folder: at.join(named.folder), ..named }));
+            let named = at.as_ref().zip(MakeStarted::of(&words));
+            out.extend(named.map(|(at, named)| (MakeStarted { folder: at.join(named.folder), ..named }, words)));
         }
     }
     out

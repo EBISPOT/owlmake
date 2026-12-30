@@ -1,0 +1,48 @@
+exit 0
+make all
+cp f.x f.y
+cp f.y f.z
+cp g.x g.y
+cp g.y g.z
+cp h.x h.y
+cp h.y h.z
+cp n.x n.y
+cp n.y n.z
+rm f.y g.y n.y
+ls *.y > out.txt
+rm -f *.y *.z
+make ONE=false all
+cp f.x f.y
+cp f.y f.z
+cp g.x g.y
+cp g.y g.z
+cp h.x h.y
+cp h.y h.z
+cp n.x n.y
+cp n.y n.z
+rm n.y
+ls *.y >> out.txt
+rm -f *.y *.z
+make ONE=false TWO=true all
+cp f.x f.y
+cp f.y f.z
+cp g.x g.y
+cp g.y g.z
+cp h.x h.y
+cp h.y h.z
+cp n.x n.y
+cp n.y n.z
+rm g.y n.y
+ls *.y >> out.txt
+rm -f *.y *.z
+make TWO=true all
+cp f.x f.y
+cp f.y f.z
+cp g.x g.y
+cp g.y g.z
+cp h.x h.y
+cp h.y h.z
+cp n.x n.y
+cp n.y n.z
+rm f.y g.y n.y
+ls *.y >> out.txt

@@ -1,0 +1,2 @@
+one.txt:
+	echo one > $@

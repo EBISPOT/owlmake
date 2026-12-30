@@ -6468,6 +6468,187 @@ fn a_program_called_robot_or_owltools_is_owlmakes_own_however_a_step_reaches_it(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Make `path` in `dir` a file that can be run and holds `body`.
+#[cfg(unix)]
+fn program(dir: &Path, path: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, body).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A directory with a `robot` and an `owltools` that are not owlmake's and say in `marker` that
+/// they ran: in `tools` of the repository, in `machine`, which is on the `PATH` of the build
+/// that the second answer gives, and in `other`, which is not. Each begins with `opens`.
+#[cfg(unix)]
+fn with_decoys(name: &str, opens: &str) -> (PathBuf, String) {
+    let root = workdir(name);
+    for place in ["tools", "machine", "other"] {
+        for tool in ["robot", "owltools"] {
+            let marker = root.join("marker");
+            program(&root, &format!("{place}/{tool}"), &format!("{opens}echo \"$0 $*\" >> {}\n", marker.display()));
+        }
+    }
+    let path = format!("{}:{}", root.join("machine").display(), std::env::var("PATH").unwrap());
+    (root, path)
+}
+
+/// What `om make <goals>` comes to in `root` with `PATH` as `path`, and what it said.
+#[cfg(unix)]
+fn make_with_path(root: &Path, path: &str, goals: &[&str]) -> (bool, String) {
+    let out = std::process::Command::new(BIN).arg("make").args(goals).current_dir(root).env("PATH", path).output().unwrap();
+    (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+/// Whichever way a process that a step starts comes to a program called `robot` or
+/// `owltools`, owlmake's own runs: a script may put a path together, read it from a file,
+/// look a name up on a `PATH` of its own, or hand it to another program. The programs of
+/// those names in the repository and on the machine never run, whatever they are.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_script_comes_to_owlmakes_robot_whatever_way_it_goes() {
+    let (root, path) = with_decoys("decoys-in-scripts", "#!/bin/sh\n");
+    std::fs::write(root.join("where"), "tools/robot\n").unwrap();
+    // A program that is no script, called so: a copy of one of the machine's.
+    std::fs::create_dir_all(root.join("compiled")).unwrap();
+    std::fs::copy("/bin/ls", root.join("compiled/robot")).unwrap();
+    std::fs::copy("/bin/ls", root.join("compiled/java")).unwrap();
+    let ways = [
+        ("path", "tools/robot --version"),
+        ("absolute", "\"$PWD/tools/robot\" --version"),
+        ("together", "T=tools; $T/robot --version"),
+        ("name-together", "T=ro; tools/${T}bot --version"),
+        ("read", "$(cat where) --version"),
+        ("own-path", "PATH=$PWD/other:/usr/bin:/bin; robot --version"),
+        ("own-path-for-one", "PATH=$PWD/other:$PATH robot --version"),
+        ("command-v", "PATH=$PWD/other:/usr/bin:/bin; $(command -v robot) --version"),
+        ("which", "PATH=$PWD/other:/usr/bin:/bin; \"$(command -v robot || which robot)\" --version"),
+        ("env", "env PATH=$PWD/other:/usr/bin:/bin robot --version"),
+        ("env-i", "/usr/bin/env -i \"$PWD/other/robot\" --version"),
+        ("exec", "exec tools/robot --version"),
+        ("command", "PATH=$PWD/other:/usr/bin:/bin; command robot --version"),
+        ("xargs", "echo --version | xargs tools/robot"),
+        ("find", "find tools -name robot -exec {} --version \\;"),
+        ("find-execdir", "find tools -name robot -execdir ./robot --version \\;"),
+        ("sh-c", "sh -c 'tools/robot --version'"),
+        ("bash-c", "bash -c 'tools/robot --version'"),
+        ("sh-file", "sh tools/robot --version"),
+        ("bash-file", "bash -eu -o pipefail tools/robot --version"),
+        ("eval", "eval \"$(cat where) --version\""),
+        ("function", "f() { \"$@\"; }; f tools/robot --version"),
+        ("in-the-background", "tools/robot --version & wait"),
+        ("in-a-subshell", "(cd tools && ./robot --version)"),
+        ("in-a-pipeline", "tools/robot --version | cat"),
+        ("nohup", "nohup nice tools/robot --version 2>/dev/null"),
+        ("timeout", "timeout 60 tools/robot --version"),
+        ("a-link", "ln -sf ../tools/robot other/link; other/link --version"),
+        ("another-script", "printf '#!/bin/sh\\nexec ../tools/robot \"$@\"\\n' > other/o.sh; chmod +x other/o.sh; cd other; ./o.sh --version"),
+        ("compiled", "compiled/robot --version"),
+        ("java-by-its-path", "compiled/java -Xmx1G -jar tools/robot.jar --version"),
+        ("java-by-its-class", "compiled/java -cp a:b org.obolibrary.robot.CommandLineInterface --version"),
+    ];
+    let mut makefile = String::new();
+    let mut goals = Vec::new();
+    for (name, lines) in ways {
+        for shell in ["sh", "bash"] {
+            program(&root, &format!("{name}.{shell}"), &format!("#!/bin/{shell}\n{lines}\n"));
+            makefile.push_str(&format!("{name}-{shell}.txt:\n\t./{name}.{shell} > $@\n"));
+            goals.push(format!("{name}-{shell}.txt"));
+        }
+    }
+    program(&root, "a.py", "#!/usr/bin/env python3\nimport subprocess\nsubprocess.run(['tools/' + 'robot', '--version'])\n");
+    program(&root, "a.pl", "#!/usr/bin/perl\nsystem('tools/' . 'robot', '--version');\n");
+    makefile.push_str("python.txt:\n\t./a.py > $@\nperl.txt:\n\t./a.pl > $@\n");
+    // A recipe that leaves a process behind it, which comes to one once the recipe has ended.
+    makefile.push_str("late.txt:\n\t(sleep 0.2; tools/robot --version > late.part; mv late.part $@) & sleep 1\n");
+    goals.extend(["python.txt", "perl.txt", "late.txt"].map(str::to_string));
+    std::fs::write(root.join("Makefile"), makefile).unwrap();
+    let (ok, said) = make_with_path(&root, &path, &["--regenerate", "--plan-only"]);
+    assert!(ok, "{said}");
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let goals: Vec<&str> = goals.iter().map(String::as_str).chain(["-j4"]).collect();
+    let (ok, said) = make_with_path(&root, &path, &goals);
+    assert!(ok, "{said}");
+    let own = format!("owlmake {}\n", env!("CARGO_PKG_VERSION"));
+    for goal in goals.iter().filter(|goal| goal.ends_with(".txt")) {
+        assert_eq!(std::fs::read_to_string(root.join(goal)).unwrap(), own, "{goal}");
+    }
+    let marker = std::fs::read_to_string(root.join("marker")).unwrap_or_default();
+    assert_eq!(marker, "", "what ran that is not owlmake's");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A file called `robot` that names no program to run it is started by nothing: `sh` is given it
+/// by whoever finds that out, and owlmake's runs. `bash` reads it by itself instead, which
+/// nothing says, so a step that runs `bash` where there is one is refused by name, whatever the
+/// recipe says of a line that fails.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_robot_that_bash_would_read_by_itself_is_refused() {
+    let (root, path) = with_decoys("decoys-without-a-line", "");
+    program(&root, "x.sh", "#!/bin/sh\ntools/robot --version\n");
+    program(&root, "y.sh", "#!/bin/bash\ntools/robot --version\n");
+    let makefile = "x.txt:\n\t./x.sh > $@\ny.txt:\n\t./y.sh > $@ || true\nz.txt:\n\t-./y.sh; echo z > $@\n";
+    std::fs::write(root.join("Makefile"), makefile).unwrap();
+    let (ok, said) = make_with_path(&root, &path, &["x.txt"]);
+    assert!(ok && std::fs::read_to_string(root.join("x.txt")).unwrap().starts_with("owlmake "), "{said}");
+    for goals in [&["y.txt"][..], &["z.txt"], &["-i", "z.txt"]] {
+        let (ok, said) = make_with_path(&root, &path, goals);
+        assert!(!ok && said.contains("machine/owltools` is there") && said.contains("`bash` would read it by itself"), "{goals:?}: {said}");
+    }
+    assert!(!root.join("marker").exists() && !root.join("z.txt").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What `sudo` starts has more rights than owlmake, which is not told of it. It has those rights
+/// all the same, it runs owlmake's command where that is what it is given, and a step that may
+/// come to another is refused by name. Root has no more rights to gain, and nothing of this is
+/// asked of a run as root.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_program_with_more_rights_keeps_them_and_starts_no_other_robot() {
+    let answers = |args: &[&str]| {
+        let out = std::process::Command::new(args[0]).args(&args[1..]).output();
+        out.ok().filter(|out| out.status.success()).map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    if answers(&["id", "-u"]).as_deref() == Some("0") || answers(&["sudo", "-n", "id", "-u"]).as_deref() != Some("0") {
+        return;
+    }
+    let (root, path) = with_decoys("decoys-with-sudo", "#!/bin/sh\n");
+    program(&root, "own.sh", "#!/bin/sh\nsudo -n id -u\nT=tools; sudo -n $T/robot --version\n");
+    program(&root, "w.sh", "#!/bin/sh\ntools/robot --version\n");
+    let makefile = "own.txt:\n\t./own.sh > $@\nscript.txt:\n\tsudo -n ./w.sh > $@ || true\nline.txt:\n\tsudo -n sh -c 'robot --version' > $@\n";
+    std::fs::write(root.join("Makefile"), makefile).unwrap();
+    let (ok, said) = make_with_path(&root, &path, &["own.txt"]);
+    let own = format!("0\nowlmake {}\n", env!("CARGO_PKG_VERSION"));
+    assert!(ok && std::fs::read_to_string(root.join("own.txt")).unwrap() == own, "{said}");
+    for goal in ["script.txt", "line.txt"] {
+        let (ok, said) = make_with_path(&root, &path, &[goal]);
+        assert!(!ok && said.contains("has more rights than owlmake"), "{goal}: {said}");
+    }
+    assert!(!root.join("marker").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A path that something of a recipe has as text is the path: a program of that name is
+/// owlmake's where it is started, and nowhere else.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn the_path_of_a_robot_is_itself_to_whatever_does_not_start_it() {
+    let (root, path) = with_decoys("decoys-as-text", "#!/bin/sh\n");
+    program(&root, "say.sh", "#!/bin/sh\necho \"$1 $R\"\n");
+    let makefile = "export R = tools/robot\nout.txt:\n\tr=tools/robot; echo $$r > $@\n\t./say.sh tools/owltools >> $@\n\t\
+                    R=other/robot ./say.sh $$R >> $@\n\twc -l < tools/robot >> $@\n";
+    std::fs::write(root.join("Makefile"), makefile).unwrap();
+    let (ok, said) = make_with_path(&root, &path, &["out.txt"]);
+    assert!(ok, "{said}");
+    let expected = "tools/robot\ntools/owltools tools/robot\ntools/robot other/robot\n2\n";
+    assert_eq!(std::fs::read_to_string(root.join("out.txt")).unwrap(), expected);
+    assert!(!root.join("marker").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A program called `ontology-release-runner` is owlmake's own however a step
 /// reaches it: bare, by a path, through an assignment ahead of a command, and
 /// through a launcher the repository holds, which names its main class on a
@@ -6684,6 +6865,77 @@ fn an_interrupted_run_leaves_no_target_half_made() {
             assert_eq!(there(file), stays, "{file}, made for {goal} and ended by {signal}");
         }
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The shell of a step is held back until owlmake is told what it starts. Where owlmake ends
+/// before that, however it ends, the shell ends with it: nobody would let it go on, and it
+/// would be there for good.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_shell_that_is_held_back_ends_with_the_run() {
+    let root = workdir("held-back");
+    std::fs::create_dir_all(&root).unwrap();
+    // `sh` stands for the owlmake that started it, and ends once it is held back.
+    let line = format!(
+        "'{BIN}' __held-start $$ /bin/sh -c 'touch ran' > /dev/null 2>&1 & held=$!; \
+         until grep -q '^State:.*stopped' /proc/$held/status; do sleep 0.01; done; echo $held"
+    );
+    let out = std::process::Command::new("sh").args(["-c", &line]).current_dir(&root).output().unwrap();
+    let status = format!("/proc/{}/status", String::from_utf8_lossy(&out.stdout).trim());
+    // One that has ended may be there still to be waited for.
+    let ends = |status: &str| {
+        let waited = std::time::Instant::now();
+        let is_there = || std::fs::read_to_string(status).is_ok_and(|said| !said.contains("(zombie)"));
+        while is_there() && waited.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let there = is_there();
+        if there {
+            let pid = status.split('/').nth(2).unwrap();
+            let _ = std::process::Command::new("kill").args(["-9", pid]).status();
+        }
+        !there
+    };
+    assert!(ends(&status), "it was held back for good");
+    // One that comes to be held back when its owlmake has ended is not held back.
+    let mut late = std::process::Command::new(BIN);
+    late.args(["__held-start", "1", "/bin/sh", "-c", "touch ran"]).current_dir(&root);
+    let mut late = late.spawn().unwrap();
+    assert!(ends(&format!("/proc/{}/status", late.id())), "it was held back for good");
+    assert_eq!(late.wait().unwrap().code(), Some(127));
+    assert!(!root.join("ran").exists(), "nothing let it go on");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A program that traces the processes it starts, as `strace` and `gdb` do, does so in a step
+/// as it does anywhere: a process is traced by one other alone. owlmake is not told of what it
+/// starts there, so the step is refused where a `robot` that is not owlmake's is there.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_program_that_traces_others_does_so_in_a_step() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workdir("traces-others");
+    std::fs::create_dir_all(root.join("tools")).unwrap();
+    // The system tells a program by its file, so this is an interpreter under that name.
+    let mut python = std::process::Command::new("python3");
+    python.args(["-c", "import os, sys; print(os.path.realpath(sys.executable)); print(sys.base_prefix)"]);
+    let python = String::from_utf8(python.output().unwrap().stdout).unwrap();
+    let (file, home) = python.trim().split_once('\n').unwrap();
+    std::fs::copy(file, root.join("tools/strace")).unwrap();
+    // Its child asks to be traced by it, and says whether it is.
+    let script = "import ctypes, os, sys\npid = os.fork()\nif pid == 0:\n    os._exit(0 if ctypes.CDLL(None).ptrace(0, 0, 0, 0) == 0 else 7)\n\
+                  sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))\n";
+    std::fs::write(root.join("trace.py"), script).unwrap();
+    let command = format!("PYTHONHOME={home} tools/strace trace.py && echo traced > traced.txt");
+    let targets = format!("  - target: traced.txt\n    steps:\n      - op: shell\n        command: {command}\n");
+    let (ok, err) = make_own_plan(&root, &targets, &["traced.txt"]);
+    assert!(ok && root.join("traced.txt").exists(), "the step failed:\n{err}");
+    std::fs::remove_file(root.join("traced.txt")).unwrap();
+    std::fs::write(root.join("tools/robot"), "#!/bin/sh\necho decoy\n").unwrap();
+    std::fs::set_permissions(root.join("tools/robot"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (ok, err) = make_own_plan(&root, &targets, &["traced.txt"]);
+    assert!(!ok && err.contains("runs `strace`, which traces what it starts itself") && err.contains("tools/robot"), "{err}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

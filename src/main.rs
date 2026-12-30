@@ -17,6 +17,8 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
+    // A step's shell is this binary first, which is held back until it may go on.
+    owlmake::build::watch::main(std::env::args_os().skip(1));
     // SAFETY: it takes no pointer, and frees nothing that is in use.
     #[cfg(not(target_arch = "wasm32"))]
     owlmake::gives_memory_back_by(|| unsafe { libmimalloc_sys::mi_collect(true) });
