@@ -1407,6 +1407,7 @@ impl OdkRepo {
             switches: Some(self.make.switches_of_the_run()),
             without_blanks: Some(&self.make.without_blanks),
             release_as_read: self.make.release_as_read,
+            left_to_some: Some(&self.make.left_to_some),
             lists: makefile::Lists::Of(self.make.lists_left()),
         };
         // A parameter another resolution reads is a parameter of this build,
@@ -1481,6 +1482,34 @@ impl OdkRepo {
         Some(again)
     }
 
+    /// This repository with its configuration read again, the variables `names` told by where a
+    /// run gives each its value ([`makefile::MakeModel::left_to_some_runs`]). `None` as for
+    /// [`OdkRepo::under`].
+    pub(crate) fn telling_what_the_environment_gives(&self, names: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
+        let recipe_only: Vec<String> = self.make.recipe_only().into_iter().filter(|name| !names.contains(name)).collect();
+        let flags = self.flags_with(&[]);
+        let under = makefile::Under { recipe_only: Some(&recipe_only), left_to_some: Some(names), ..self.as_it_was_read(&flags) };
+        let mut again = self.resolved_as(self.resolved_under(under)?);
+        again.make.handed = self.make.handed.clone();
+        again.make.ending_blanks = self.make.ending_blanks.share();
+        Some(again)
+    }
+
+    /// What this configuration was read under, but for the variables only recipes read; `flags`
+    /// are the switches it was.
+    fn as_it_was_read<'a>(&'a self, flags: &'a [(&'a str, &'a str)]) -> makefile::Under<'a> {
+        makefile::Under {
+            flags,
+            cases: &self.assumed,
+            engines: self.make.has_engines(),
+            switches: Some(self.make.switches_of_the_run()),
+            without_blanks: Some(&self.make.without_blanks),
+            release_as_read: self.make.release_as_read,
+            left_to_some: Some(&self.make.left_to_some),
+            ..Default::default()
+        }
+    }
+
     fn read_with(
         &self,
         recipe_only: &[String],
@@ -1489,14 +1518,10 @@ impl OdkRepo {
     ) -> Option<OdkRepo> {
         let flags = self.flags_with(&[]);
         let under = makefile::Under {
-            flags: &flags,
-            cases: &self.assumed,
             recipe_only: Some(recipe_only),
-            engines: self.make.has_engines(),
             switches: Some(switches),
             without_blanks: Some(without_blanks),
-            release_as_read: self.make.release_as_read,
-            ..Default::default()
+            ..self.as_it_was_read(&flags)
         };
         let make = self.resolved_under(under)?;
         Some(self.resolved_as(make))
@@ -1522,6 +1547,7 @@ impl OdkRepo {
             engines,
             switches: Some(self.make.switches_of_the_run()),
             without_blanks,
+            left_to_some: Some(&self.make.left_to_some),
             ..Default::default()
         };
         let mut make = self.resolved_with(&seeded_vars, under)?;
@@ -1689,7 +1715,7 @@ impl OdkRepo {
 /// ([`crate::plan::listing::expand`]).
 ///
 /// A plan is also refused here for what a plan file could not state of it —
-/// a name used in a way the file has no word for, a value that is no element
+/// a text that holds a word of the file's for a name, a value that is no element
 /// of a list, a pattern outside the repository — so that a build with its
 /// build files in the tree and one from the plan file alone accept the same
 /// configurations.
@@ -2489,7 +2515,8 @@ fn may_follow_odk_1_7(dir: &Path) -> bool {
     let of_the_repository = || generated_by(&crate::spec::build_dir_of(top));
     let release = generated_by(dir).or_else(of_the_repository).or_else(|| workflows::odk_image_version(top, dir));
     let stated = || crate::spec::load(&crate::spec::find_in(top).ok()??).ok()?.emulated_releases().0;
-    release.or_else(stated).is_some_and(|release| release >= (1, 7, 0))
+    let emulation = crate::emulation::Emulation::of(release.or_else(stated), None);
+    emulation.reproduces(crate::emulation::Behaviour::CapturesHaveTheRecipesEnvironment)
 }
 
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {

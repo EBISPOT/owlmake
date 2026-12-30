@@ -1,0 +1,2 @@
+http://example.org/releases/{capture:TAG}/x.owl
+given_by_command_line: true

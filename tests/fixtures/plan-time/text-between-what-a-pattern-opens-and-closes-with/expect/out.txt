@@ -1,0 +1,7 @@
+de fr nl zh.old
+[de fr nl zh.old], 4 of them
+<de> <fr> <nl> <zh.old>
+made of tables/hp-de.babelon.tsv
+made of tables/hp-fr.babelon.tsv
+made of tables/hp-nl.babelon.tsv
+made of tables/hp-zh.old.babelon.tsv

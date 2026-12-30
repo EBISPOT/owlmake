@@ -13,7 +13,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value as Raw;
 
 use super::{Definition, Extension, Extensions, Extra, Kind, Mapping, Of, Prefixes, Set, Slot, Value, ValueType, Version};
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// The forms a set is read and written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ impl Format {
 
     /// The ones the release this writes as has.
     fn known() -> &'static [(Format, &'static str, &'static str, &'static str)] {
-        &Format::NAMES[..if Release::current() >= Release::V1_7 { 6 } else { 4 }]
+        &Format::NAMES[..if Behaviour::SssomJavaOf1_6_1.is_reproduced() { 4 } else { 6 }]
     }
 
     pub fn named(name: &str) -> Option<Format> {
@@ -69,7 +69,7 @@ pub enum Compression {
 
 impl Compression {
     pub fn of_file(name: &str) -> Compression {
-        if Release::current() >= Release::V1_7 && name.ends_with(".gz") {
+        if !Behaviour::SssomJavaOf1_6_1.is_reproduced() && name.ends_with(".gz") {
             Compression::Gzip
         } else {
             Compression::None
@@ -161,7 +161,7 @@ pub fn file(file: &str, header: Option<&str>, options: &Options) -> Result<Set> 
         Some(Format::Tsv | Format::Csv) if text.starts_with('{') => json(&text, options),
         Some(Format::Tsv | Format::Csv) => {
             // Up to ODK 1.6.1 only a file whose form nobody named is looked beside.
-            let alone = text.starts_with('#') || options.format.is_some() && Release::current() < Release::V1_7;
+            let alone = text.starts_with('#') || options.format.is_some() && Behaviour::SssomJavaOf1_6_1.is_reproduced();
             let beside = if alone { None } else { header_beside(file) };
             let header = beside.map(|path| std::fs::read_to_string(&path).with_context(|| cannot_read(&path.to_string_lossy()))).transpose()?;
             table(&text, header.as_deref(), separator(format), options)
@@ -184,10 +184,10 @@ pub fn header(file: &str, options: &Options) -> Result<Set> {
 }
 
 fn invalid(file: &str) -> String {
-    if Release::current() >= Release::V1_7 {
-        format!("Cannot load SSSOM data in file {file}")
-    } else {
+    if Behaviour::SssomJavaOf1_6_1.is_reproduced() {
         format!("Invalid SSSOM data in file {file}")
+    } else {
+        format!("Cannot load SSSOM data in file {file}")
     }
 }
 
@@ -288,7 +288,7 @@ fn spelled(raw: &Raw) -> Option<String> {
 /// The items of a list written as one text, with `|` between them. A release from 1.7 on has an
 /// item hold one, behind a `\`, and no item that is empty.
 pub fn items_of(text: &str) -> Vec<String> {
-    if Release::current() < Release::V1_7 {
+    if Behaviour::ListSplitsAtEveryBar.is_reproduced() {
         let mut items: Vec<String> = text.split('|').map(str::to_string).collect();
         while items.last().is_some_and(String::is_empty) {
             items.pop();
@@ -413,7 +413,7 @@ impl Reader {
                     if let Some((property, extension)) = self.extension(&name, &raw)? {
                         extensions.insert(property, extension);
                     }
-                    any |= Release::current() == Release::V1_6_0 && self.definitions.iter().any(|known| known.slot_name == name);
+                    any |= Behaviour::SssomJavaOf1_6.is_reproduced() && self.definitions.iter().any(|known| known.slot_name == name);
                 }
             }
         }
@@ -445,7 +445,7 @@ impl Reader {
         match slot.kind {
             Kind::Text | Kind::Number(..) => Ok(text),
             Kind::Entity => Ok(self.prefixes.expand(&text, &mut self.undeclared)),
-            Kind::Uri if Release::current() == Release::V1_6_0 => Ok(text),
+            Kind::Uri if Behaviour::SssomJavaOf1_6.is_reproduced() => Ok(text),
             Kind::Uri => {
                 if crate::iri_syntax::check(&text).is_err() {
                     bail!("Invalid URI value for slot '{name}'");
@@ -548,8 +548,8 @@ fn in_present_slots(raw: &mut BTreeMap<String, Raw>) -> Result<()> {
             None => Raw::Null,
             Some(kind) => Raw::from(match kind.as_str() {
                 Some("Lexical") => "semapv:LexicalMatching",
-                Some("Logical") if Release::current() >= Release::V1_7 => "semapv:LogicalReasoning",
-                Some("Logical") => "semapv:LogicalMatching",
+                Some("Logical") if Behaviour::LogicalMatchingJustification.is_reproduced() => "semapv:LogicalMatching",
+                Some("Logical") => "semapv:LogicalReasoning",
                 Some("HumanCurated") => "semapv:ManualMappingCuration",
                 Some("Complex") => "semapv:CompositeMatching",
                 Some("Unspecified") => "semapv:UnspecifiedMatching",
@@ -609,8 +609,8 @@ fn check(set: &Set, checked: Checked) -> Result<()> {
         return Ok(());
     }
     // ODK 1.6.0 asks of the set only that a prefix has the namespace every set has it for.
-    let all = checked == Checked::All && Release::current() > Release::V1_6_0;
-    let of_1_7 = Release::current() >= Release::V1_7;
+    let all = checked == Checked::All && !Behaviour::SssomJavaOf1_6.is_reproduced();
+    let of_1_7 = !Behaviour::SssomJavaOf1_6_1.is_reproduced();
     let has = |mapping: &Mapping, slot: &str| match mapping.get(slot) {
         Some(Value::Text(text)) => !text.is_empty(),
         Some(Value::List(items)) => !items.is_empty(),

@@ -1,0 +1,8 @@
+#curie_map:
+#  EX: http://purl.obolibrary.org/obo/EX_
+#mapping_set_id: http://example.org/set
+#mapping_set_title: A set
+#license: http://example.org/licence
+subject_id	subject_label	predicate_id	object_id	mapping_justification	author_label	confidence
+EX:1	one	skos:exactMatch	EX:2	semapv:ManualMappingCuration	Ann|Bo\|b	0.9
+EX:3	three	skos:exactMatch	EX:4	semapv:ManualMappingCuration	Ann	

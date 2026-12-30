@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Definition, Extension, Extensions, Extra, Kind, Mapping, Namespaces, Of, Prefixes, Set, Slots, Value, ValueType, Version};
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// How a set is written.
 #[derive(Clone)]
@@ -209,7 +209,7 @@ impl Ready {
         let quoted = |text: &str| quoted(text, table.quote_all);
         if self.set.version == Version::V1_1 {
             // It is a text, and up to ODK 1.6.1 it is written as one.
-            let quote = table.quote_all || Release::current() < Release::V1_7;
+            let quote = table.quote_all || Behaviour::SssomJavaOf1_6_1.is_reproduced();
             line(&["sssom_version: ", &self::quoted(self.set.version.text(), quote)]);
         }
         if !self.used.is_empty() {
@@ -314,7 +314,7 @@ fn cell(text: &str, commas: bool) -> String {
 /// A list in a cell, with `|` between its items. From ODK 1.7 on a `|` in one of them is
 /// behind a `\`, and so is a `\` that would otherwise be taken for the one ahead of a `|`.
 fn list_cell(items: &[String], commas: bool) -> String {
-    if Release::current() < Release::V1_7 {
+    if Behaviour::ListSplitsAtEveryBar.is_reproduced() {
         return cell(&items.join("|"), commas);
     }
     let mut out = String::new();
@@ -422,7 +422,7 @@ pub fn json(set: Set, options: &Options, json: Json) -> String {
             match value {
                 Value::Text(text) => out.key(slot.name).text(&said(text)),
                 // ODK 1.6.0 writes all the decimals a number has.
-                Value::Number(value) if Release::current() == Release::V1_6_0 => {
+                Value::Number(value) if Behaviour::SssomJavaOf1_6.is_reproduced() => {
                     out.key(slot.name).plain(&crate::java_number::double_to_string(*value));
                 }
                 Value::Number(value) => out.key(slot.name).plain(&number(*value)),
@@ -502,7 +502,7 @@ impl Writer {
 
     fn close(&mut self, bracket: char) {
         self.depth -= 1;
-        if Release::current() < Release::V1_7 {
+        if Behaviour::SssomJavaOf1_6_1.is_reproduced() {
             self.empty = false;
         }
         // From ODK 1.7 on a list with nothing in it is `[]`, and what it ends goes on behind it.

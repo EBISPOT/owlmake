@@ -1,6 +1,6 @@
 # What X decides is one thing under one value of a switch and another under the other, beside the
-# line that stops a build which gives it none. A plan states what a value of a switch makes of a
-# target once, for every value of X.
+# line that stops a build which gives it none. A run is built by both, and is held to what SAID is
+# for the two together.
 MIR = true
 
 ifeq ($(MIR),true)

@@ -66,7 +66,7 @@ pub(crate) fn unread(args: &[String]) -> Vec<String> {
 pub fn main(args: &[String]) -> i32 {
     // An OBO file of a release has frames for classes and properties alone, and
     // what it states of an individual stands among its `owl-axioms`.
-    crate::io::obo::set_instance_frames(false);
+    crate::io::obo::leave_individuals_to_axioms(true);
     match Options::parse(args).and_then(|o| crate::io::obo::reading_456(|| run(&o))) {
         Ok(()) => 0,
         Err(e) => {

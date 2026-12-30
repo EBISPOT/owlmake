@@ -1,0 +1,1 @@
+--memory=8g -e ROBOT_JAVA_ARGS=-Xmx8G -e JAVA_OPTS=-Xmx8G

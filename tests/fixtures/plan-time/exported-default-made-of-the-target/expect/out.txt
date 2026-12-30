@@ -1,0 +1,2 @@
+[out.txt] [out.txt in . from in.txt] [changed]
+out.txt

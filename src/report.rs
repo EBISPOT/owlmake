@@ -26,6 +26,7 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 
+use crate::emulation::{Behaviour, Emulation};
 use crate::model::Model;
 use crate::sparql::Queryable;
 
@@ -108,23 +109,13 @@ const OBO_CONTEXTS: [&str; 3] = [
     include_str!("report_queries/obo_context-1.9.11.jsonld"),
 ];
 
-/// Which of [`OBO_CONTEXTS`] is in hand: the newest unless a plan's
-/// `emulate_robot_version` says otherwise ([`set_obo_context`]).
-static OBO_CONTEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
-
-/// Select the built-in prefix map of the release `robot` names, or the newest
-/// when no release is named. Set by `build::set_emulation`, with the other
-/// version-dependent behaviours.
-pub fn set_obo_context(robot: Option<(u32, u32, u32)>) {
-    OBO_CONTEXT.store(obo_context_index(robot), std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The index into [`OBO_CONTEXTS`] of the map release `robot` carries.
-fn obo_context_index(robot: Option<(u32, u32, u32)>) -> usize {
-    match robot {
-        Some(v) if v < (1, 9, 9) => 0,
-        Some(v) if v < (1, 9, 11) => 1,
-        _ => 2,
+/// The index into [`OBO_CONTEXTS`] of the map of the release `emulated` writes as: the
+/// newest for a run that emulates none.
+fn obo_context_index(emulated: Emulation) -> usize {
+    match () {
+        () if emulated.reproduces(Behaviour::OboContextOf1_6) => 0,
+        () if emulated.reproduces(Behaviour::OboContextOf1_6_1) => 1,
+        () => 2,
     }
 }
 
@@ -278,7 +269,7 @@ pub fn default_profile() -> Vec<ReportRule> {
 pub fn obo_context_prefixes() -> &'static [(String, String)] {
     static PARSED: [std::sync::OnceLock<Vec<(String, String)>>; 3] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    let i = OBO_CONTEXT.load(std::sync::atomic::Ordering::Relaxed);
+    let i = obo_context_index(Emulation::current());
     PARSED[i].get_or_init(|| parse_context(OBO_CONTEXTS[i]))
 }
 
@@ -286,7 +277,7 @@ pub fn obo_context_prefixes() -> &'static [(String, String)] {
 pub fn obo_context_map() -> &'static BTreeMap<String, String> {
     static MAPS: [std::sync::OnceLock<BTreeMap<String, String>>; 3] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    let i = OBO_CONTEXT.load(std::sync::atomic::Ordering::Relaxed);
+    let i = obo_context_index(Emulation::current());
     MAPS[i].get_or_init(|| obo_context_prefixes().iter().cloned().collect())
 }
 
@@ -921,7 +912,7 @@ mod tests {
     /// A run no plan governs reads the newest.
     #[test]
     fn the_prefix_map_is_the_emulated_releases() {
-        let map = |robot| parse_context(OBO_CONTEXTS[obo_context_index(robot)]);
+        let map = |robot| parse_context(OBO_CONTEXTS[obo_context_index(Emulation::of(None, robot))]);
         let ns = |robot, prefix: &str| {
             map(robot).into_iter().find(|(k, _)| k == prefix).map(|(_, v)| v)
         };

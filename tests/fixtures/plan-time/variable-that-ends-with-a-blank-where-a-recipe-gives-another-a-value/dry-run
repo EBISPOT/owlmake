@@ -1,0 +1,6 @@
+exit 0
+make all F=b
+echo "v=1 ." > made.txt
+echo 1 > 1
+echo .txt > .txt
+echo "v=1." > out.txt

@@ -1,0 +1,9 @@
+make construct-query-omim-gene-equivalence: differ 0, only odk 1, only om 0, exit 2 / 2
+make reports/pql-foo.tsv: differ 0, only odk 2, only om 1, exit 0 / 2
+make mass_obsolete2 -B GITHUB_ISSUE_URL=https://example.org/issues/1: differ 1, only odk 0, only om 0, exit 2 / 2
+timeout 900 make report-query-subclass-count: differ 0, only odk 1, only om 0, exit 2 / 2
+timeout 900 make report-query-subsets-labeled: differ 0, only odk 1, only om 0, exit 2 / 2
+timeout 900 make report-query-synonyms-xrefs: differ 0, only odk 1, only om 0, exit 2 / 2
+make build-omim: differ 0, only odk 1, only om 0, exit 2 / 2
+make build-orphanet: differ 0, only odk 1, only om 0, exit 2 / 2
+cd sources/medgen && make medgen-disease-extract.json: differ 1, only odk 0, only om 0, exit 0 / 0
