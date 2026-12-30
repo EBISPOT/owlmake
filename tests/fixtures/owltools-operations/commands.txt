@@ -74,3 +74,4 @@ taxa-merged.ofn	--use-catalog edit.ofn --create-taxon-disjoint-over-in-taxon -r 
 inferences.txt	--use-catalog edit.ofn --run-reasoner -r elk | grep '^INFERENCE' > OUT
 equivalent-classes.owl	same.ofn --assert-inferred-subclass-axioms || sed 's/owlapi:ontology[0-9]*/owlapi:ontology/' assert-equivalent-classes-module.owl > OUT
 unsatisfiable-classes.owl	--use-catalog edit.ofn --assert-inferred-subclass-axioms || sed 's/owlapi:ontology[0-9]*/owlapi:ontology/' assert-unsatisfiable-module.owl > OUT
+dated.obo	dated.ofn -o -f obo OUT
