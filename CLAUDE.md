@@ -272,7 +272,10 @@ in it.
 
 A value made of the target being built (`export AT = $@`), and one a line gives a
 single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
-its recipe (`op: export`). A variable the configuration marks `unexport` is stated
+its recipe (`op: export`). The make of ODK 1.7 takes a target's lines about its exports
+another way, and a build that follows it does: what one line says of the environment
+stands until another says otherwise (`x.txt: export V = 1`, then `x.txt: V = 2`), and one
+may say `unexport`. A variable the configuration marks `unexport` is stated
 as `false`: no step's process has it, whatever a run gives it. One that it assigns
 and does not export has its value in a step's environment only where the run's
 environment has the variable, as make has it; the plan states that (`replaces`) for
@@ -483,9 +486,11 @@ So is a make that names its file a build of its own (`$(MAKE) -f sub.mk part.txt
 plan file stands in the directory it runs in and has the name of that file before its own,
 `sub.mk.owlmake.yaml`, and says which file that is (`build_file: sub.mk`, or
 `../shared.mk` as the make names it). A Makefile at the root of a repository besides the
-one in `src/ontology` is such a build too: `Makefile.owlmake.yaml`. What no plan file
-states is refused by name: a make given several files with `-f`, and the second of two
-files in one directory's builds that have the same name (`a/x.mk` and `b/x.mk`).
+one in `src/ontology` is such a build too: `Makefile.owlmake.yaml`. A make that is given
+several files reads one after the other, and they are one build
+(`build_file: [a.mk, b.mk]`, in `a.mk,b.mk.owlmake.yaml`). The name of the plan file says
+the folder of a file that is in another one, so `a/x.mk` and `b/x.mk` have one each:
+`a+x.mk.owlmake.yaml`, and `up+shared.mk.owlmake.yaml` for `../shared.mk`.
 
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
@@ -516,6 +521,11 @@ commands into three recipes. A value written there is read as one in a recipe is
 plan lists the set, and a run that gives it is built under it. A line whose value the
 shell works out (`NAME=$1`) states none. The file states the sets, and it is what a build
 goes by: the scripts are read when the plan is written, and at no other time.
+
+So it is, too, with what the recipes of one build give a make they start for another
+(`$(MAKE) -f sub.mk out.txt X=b`, `$(MAKE) -C deep X=b`), which hands on what it was given
+itself. Ingest reads them off the configuration of the repository's other builds, whichever
+of them it is writing the plan of, and that build's plan lists the sets.
 
 A target may differ under such a set by a switch as well, as uPheno's do by `PAT`. The set
 then has a branch of the target for each value of the switch (`assigned` with `under`).
@@ -807,6 +817,17 @@ is this binary. Every shell a step starts is made in one place
 (`build::recipe::step_shell`), which is what gives it owlmake's commands under
 those names. A route that reached the machine's ROBOT or OWLTools would be a
 build that needs them again and does not say so.
+
+What a script starts is not in the text of a step. On Linux the system says it: a step's
+shell runs under a thread of owlmake's that is told of each program a process of the step
+starts, before the program does anything (`build::watch`), and one that is called `robot`
+or `owltools` is owlmake's from there on, however the script came to it. The step is
+refused by name where owlmake cannot take its place: what `sudo` is to run for someone who
+is not root, and a file with no `#!` line that `bash` would read by itself. Nothing a recipe
+says of a command that fails (`|| true`, `-i`) makes such a step go on. A path that is only
+read or printed stays the path it is. Where the system says nothing (macOS, Windows, a
+container that forbids it), a step that hands over to a script is refused if the repository
+holds such a program that is not ROBOT's or OWLTools' launcher.
 
 A recipe may read a file of the ODK's image where the image has it, and no machine that
 builds with owlmake has that folder (`build::image`). The extended prefix map and the

@@ -136,24 +136,16 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// each option of it once, ahead of the others, as [`make_options::plain`] reads them.
 ///
 /// The number of jobs is dropped, alone or among letters written together (`-kj8`): it is
-/// the run's to say. So is the build configuration the line names (`-f`), which is what the
-/// plan stands in for; another file is a build of its own, and stays.
+/// the run's to say. So is the build configuration the line names (`-f`) and no file beside it,
+/// which is what the plan stands in for; another file is a build of its own, and stays.
 ///
 /// [`make_options::plain`]: crate::cmd::make_options::plain
 fn make_args(words: &[String]) -> Vec<String> {
-    // Named beside a directory, a file is that directory's.
-    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
-    let file = |named: &str| {
-        // The one the line itself stands in, too (`-f $(firstword $(MAKEFILE_LIST))`).
-        let named = super::makefile::build_files::as_plain_names(named);
-        match !elsewhere && super::names_the_build_configuration(&named) {
-            true => Vec::new(),
-            false => vec!["-f".to_string(), named],
-        }
-    };
+    // The one the line itself stands in is a file of a name too (`-f $(firstword $(MAKEFILE_LIST))`).
+    let file = |named: &str| ["-f".to_string(), super::makefile::build_files::as_plain_names(named)];
     let mut out: Vec<String> = Vec::new();
-    let mut words = crate::cmd::make_options::plain(words).into_iter();
-    'words: while let Some(word) = words.next() {
+    let mut left = crate::cmd::make_options::plain(words).into_iter();
+    'words: while let Some(word) = left.next() {
         if let Some(said) = word.strip_prefix(crate::cmd::make_options::REPORTING) {
             out.push(said.trim_start_matches('=').to_string());
             continue;
@@ -162,13 +154,13 @@ fn make_args(words: &[String]) -> Vec<String> {
             continue;
         }
         if word == "--jobs" {
-            words.next();
+            left.next();
             continue;
         }
         if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
             match named.strip_prefix('=') {
                 Some(named) => out.extend(file(named)),
-                None if named.is_empty() => out.extend(words.next().map(|named| file(&named)).unwrap_or_default()),
+                None if named.is_empty() => out.extend(left.next().iter().flat_map(|named| file(named))),
                 None => out.push(word),
             }
             continue;
@@ -185,12 +177,12 @@ fn make_args(words: &[String]) -> Vec<String> {
                 'B' | 'i' | 'k' | 'S' => kept.push(format!("-{letter}")),
                 'j' => {
                     if value.is_none() {
-                        words.next();
+                        left.next();
                     }
                     break;
                 }
                 'f' => {
-                    kept.extend(value.or_else(|| words.next()).map(|named| file(&named)).unwrap_or_default());
+                    kept.extend(value.or_else(|| left.next()).iter().flat_map(|named| file(named)));
                     break;
                 }
                 _ => {
@@ -200,6 +192,14 @@ fn make_args(words: &[String]) -> Vec<String> {
             }
         }
         out.extend(kept);
+    }
+    // Named beside a directory, a file is that directory's.
+    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
+    let named: Vec<usize> = (0..out.len()).filter(|at| out[*at] == "-f").collect();
+    if let [at] = named[..] {
+        if !elsewhere && out.get(at + 1).is_some_and(super::names_the_build_configuration) {
+            out.drain(at..at + 2);
+        }
     }
     out
 }
