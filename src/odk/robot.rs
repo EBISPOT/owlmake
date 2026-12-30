@@ -1507,6 +1507,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Whether the command is the chain's first, which has an ontology only
     // when it names an input.
     let mut first_command = true;
+    // Whether the command before it made the folder of a dataset, and so handed nothing on.
+    let mut after_a_dataset = false;
     // Whether a command so far has handed on an ontology, which is then the one
     // every later command works on.
     let mut handed_on = false;
@@ -1522,6 +1524,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // ROBOT command reads its own as ROBOT reads them, and runs only when
         // what follows names the next command.
         let mut opts: Vec<(String, Vec<String>)> = Vec::new();
+        let mut makes_a_dataset = false;
         if let Some(options) = super::robot_cli::command(&name) {
             let given: Vec<String> = by_short_name.iter().chain(&toks[i..]).cloned().collect();
             let parsed = match super::robot_cli::parse(&options, &given) {
@@ -1554,6 +1557,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
                 steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
             }
+            // A `query` that makes a dataset's folder and nothing else hands nothing on: the
+            // command after it opens a document of its own, as a chain's first does.
+            let creates = |(k, v): &(String, Vec<String>)| {
+                k == "--create-tdb" && v.first().is_some_and(|v| crate::cmd::read_bool("create-tdb", v).is_ok_and(|on| on))
+            };
+            makes_a_dataset = name == "query" && !handed_on && !given("--update") && opts.iter().any(creates);
             // A command that is handed an ontology takes no `--input`, and does not
             // read an `--input-iri`; `merge` and `unmerge` read each as one more.
             if handed_on && !matches!(name.as_str(), "merge" | "unmerge") {
@@ -1568,7 +1577,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                     opts.retain(|(option, _)| !matches!(option.as_str(), "--left" | "--left-iri" | "--left-catalog"));
                 }
             }
-            handed_on |= options.long("input").is_some();
+            handed_on |= options.long("input").is_some() && !makes_a_dataset;
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
@@ -1616,9 +1625,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         let own_document = opened_by(own.clone());
         if first_command {
             chain_catalog = own_document.clone();
-            if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
-                steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
+            // The document that is opened ahead of all others is the rule's input, which a step
+            // names where it has a catalog of its own.
+            if let Some(input) = opens.as_ref().filter(|_| chain_catalog.is_some() || after_a_dataset) {
+                steps.push(Step::Boundary { input: Some(input.clone()), catalog: chain_catalog.clone() });
             }
+            input_named &= !after_a_dataset;
         }
         // A later one that opens documents says by which catalog itself, where that is
         // another than the chain's.
@@ -1707,7 +1719,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 Some(_) => subtractions.extend(pattern.map(|pattern| of(None, Some(pattern)))),
             }
         }
-        first_command = false;
+        (first_command, after_a_dataset) = (makes_a_dataset, makes_a_dataset);
         // A command reads its CURIEs with the chain's prefix options and its own,
         // and the command after it with the chain's alone. One run from its own
         // command line has its own there, and is given the chain's ahead of them. An

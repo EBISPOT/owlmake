@@ -1,0 +1,2 @@
+PREFIX : <http://ex/>
+SELECT (MIN(DISTINCT ?v) AS ?a) (MAX(DISTINCT ?v) AS ?b) { ?s :v ?v }

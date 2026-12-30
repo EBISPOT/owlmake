@@ -6032,6 +6032,50 @@ moved-later.ofn: in.ttl
     }
 }
 
+/// A `query --create-tdb true` hands no ontology on, so the command after it on the line
+/// opens one of its own, as the first of a line does, and is refused where it names none.
+/// One that is handed an ontology, or that makes no folder, is followed as any other is.
+/// Each target is made, or fails, as it is and does with make and ROBOT 1.9.11.
+#[test]
+fn a_command_after_a_query_that_makes_a_folder_opens_its_own_input() {
+    let makefile = "\
+other.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db convert -i other.ttl -o $@
+named.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db2 query -i $< --create-tdb true --tdb-directory db3 \\
+\t\tmerge -i other.ttl -i $< annotate --ontology-iri http://x.org/named -o $@
+none.owl: in.ttl
+\trobot query -i $< --create-tdb true --tdb-directory db4 convert -o $@
+off.owl: in.ttl other.ttl
+\trobot query -i $< --create-tdb false --query q.rq q.tsv convert -i other.ttl -o $@
+";
+    let ontology = |name: &str| {
+        format!(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://x.org/{name}> a owl:Ontology .\n\
+             <http://x.org/{name}/A> a owl:Class .\n"
+        )
+    };
+    for alone in [false, true] {
+        let dir = workdir(&format!("query-folder-then-{alone}"));
+        std::fs::write(dir.join("in.ttl"), ontology("in")).unwrap();
+        std::fs::write(dir.join("other.ttl"), ontology("other")).unwrap();
+        std::fs::write(dir.join("q.rq"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }").unwrap();
+        let (built, said) = make_from(&dir, makefile, alone, &["other.owl", "named.owl"]);
+        assert!(built, "{said}");
+        let made = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        let has = |file: &str, name: &str| made(file).contains(&format!("rdf:about=\"http://x.org/{name}\""));
+        assert!(has("other.owl", "other/A") && !has("other.owl", "in/A"), "{}", made("other.owl"));
+        assert!(has("named.owl", "other/A") && has("named.owl", "in/A") && has("named.owl", "named"), "{}", made("named.owl"));
+        assert!(["db", "db2", "db3"].iter().all(|folder| dir.join(folder).is_dir()));
+        for (target, message) in [("none.owl", "MISSING INPUT ERROR"), ("off.owl", "CHAINED INPUT ERROR")] {
+            let (built, said) = make_from(&dir, makefile, alone, &[target]);
+            assert!(!built && said.contains(message), "{target}: {said}");
+            assert!(!dir.join(target).exists(), "{target} was made");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A planned `query --use-graphs` reads its input's imports as every step of a
 /// build does: through the catalog the plan names, else the IRI itself. A
 /// document in the repository that merely shares an import's name is a path
