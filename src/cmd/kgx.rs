@@ -100,9 +100,12 @@ pub fn run(args: Args) -> Result<()> {
     run_args(&args)
 }
 
+/// The command that is run.
+pub(crate) const COMMAND: &str = "transform";
+
 fn run_args(args: &Args) -> Result<()> {
-    if args.action != "transform" {
-        bail!("kgx: only `transform` is implemented (got `{}`)", args.action);
+    if args.action != COMMAND {
+        bail!("kgx: only `{COMMAND}` is implemented (got `{}`)", args.action);
     }
     let fmt = args.input_format.as_deref().unwrap_or("obojson");
     if fmt != "obojson" {

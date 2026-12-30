@@ -128,12 +128,18 @@ pub fn run(args: Args) -> Result<()> {
     Ok(())
 }
 
+/// The commands, `convert` where none is named.
+pub(crate) const COMMANDS: &[&str] = &["convert", "merge", "parse", "prepare-translation", "statistics", "translate"];
+
 pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     use crate::cmd::babelon_tsv as tsv;
     // Defaults when a recipe leaves the table-shaping flags unset.
     let sort_tables = args.sort_tables.unwrap_or(true);
     let drop_unknown = args.drop_unknown_columns.unwrap_or(false);
 
+    if let Some(other) = args.subcommand.as_deref().filter(|name| !COMMANDS.contains(name)) {
+        anyhow::bail!("babelon: `{other}` is not one of its commands ({})", COMMANDS.join(", "));
+    }
     let one_input = |command: &str| {
         let input = args.inputs.first().or(args.input.as_ref()).map(PathBuf::as_path);
         input.with_context(|| format!("babelon {command}: no input file"))

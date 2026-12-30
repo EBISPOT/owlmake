@@ -13019,6 +13019,13 @@
       ]
     },
     {
+      "name": "odk-mapping",
+      "aliases": [],
+      "about": "Print how a command written for the ODK is run with `om` alone: its wrapper, `make`, `robot` and its plugins, and the other programs of the ODK's image",
+      "passthrough": false,
+      "args": []
+    },
+    {
       "name": "query",
       "aliases": [],
       "about": "Run a SPARQL SELECT/ASK/CONSTRUCT query over the ontology",
@@ -17324,7 +17331,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well"
+          "help": "Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well"
         },
         {
           "id": "plan_format",

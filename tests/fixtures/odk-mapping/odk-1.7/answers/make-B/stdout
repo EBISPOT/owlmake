@@ -1,0 +1,1 @@
+echo nobody > who.txt

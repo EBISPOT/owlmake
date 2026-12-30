@@ -1348,7 +1348,7 @@ fn a_copy_of_a_configuration_shares_no_cell_with_it() {
 
 /// The names a program goes by that owlmake answers: those its command line takes ahead of
 /// its own commands, those a recipe's first word is read as, and those of its commands that
-/// a program of the ODK's images has too (`scripts/gen_odk_programs_fixture.sh`).
+/// a program of the ODK's image has too (`scripts/gen_odk_mapping_fixture.sh`).
 fn programs_owlmake_answers() -> std::collections::BTreeSet<String> {
     let source = |file: &str| std::fs::read_to_string(src_root().join(file)).unwrap();
     let between = |text: String, from: &str, to: &str| {
@@ -1367,7 +1367,7 @@ fn programs_owlmake_answers() -> std::collections::BTreeSet<String> {
     names.extend(quoted(&between(first_words, "fn is_make(", "\n}\n"), &["matches!(tok, \"", " | \"", "ends_with(\""]));
     let spec = std::process::Command::new(env!("CARGO_BIN_EXE_om")).arg("__cli-spec").output().unwrap();
     let spec: serde_json::Value = serde_json::from_slice(&spec.stdout).unwrap();
-    let programs = include_str!("fixtures/odk-programs.txt");
+    let programs = include_str!("fixtures/odk-mapping/odk-1.7/programs.txt");
     let of_a_command = spec["commands"].as_array().unwrap().iter().flat_map(|command| {
         let aliases = command["aliases"].as_array().into_iter().flatten();
         std::iter::once(&command["name"]).chain(aliases).map(|name| name.as_str().unwrap().to_string())

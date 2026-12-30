@@ -1,0 +1,35 @@
+robot \
+  remove -i x.owl --axioms "equivalent disjoint annotation abox type" \
+  filter --exclude-terms /usr/local/lib/python3.14/dist-packages/semsql/builder//exclude-terms.txt \
+  -o x-min.owl
+touch x-properties.txt
+grep -v ^prefix, /usr/local/lib/python3.14/dist-packages/semsql/builder/prefixes/prefixes.csv | grep -v ^obo, | perl -npe 's@,(.*)@: "$1"@'  > x-prefixes.yaml.tmp && mv x-prefixes.yaml.tmp x-prefixes.yaml
+relation-graph --disable-owl-nothing true \
+                       --ontology-file x-min.owl\
+	        \
+                       --output-file x-relation-graph.tsv.tmp \
+                       --equivalence-as-subclass true \
+                       --mode TSV \
+	       --prefixes x-prefixes.yaml \
+               --output-individuals true \
+               --output-subclasses true \
+                       --reflexive-subclasses true && \
+mv x-relation-graph.tsv.tmp x-relation-graph.tsv
+2026.12.30 02:08:54:653 zio-default-blocking-1 INFO org.renci.relationgraph.RelationGraph$
+    Running reasoner    
+    Done running reasoner    
+2026.12.30 02:08:54:961 ZScheduler-Worker-1 INFO org.renci.relationgraph.Main.program:40
+    Done computing relations    
+rm -f x.db.tmp && \
+cat /usr/local/lib/python3.14/dist-packages/semsql/builder//sql_schema/semsql.sql | sqlite3 x.db.tmp && \
+echo .exit | sqlite3 -echo x.db.tmp -cmd ".mode csv" -cmd ".import /usr/local/lib/python3.14/dist-packages/semsql/builder/prefixes/prefixes.csv prefix" && \
+rdftab x.db.tmp < x.owl && \
+sqlite3 x.db.tmp -cmd '.separator "\t"' ".import x-relation-graph.tsv entailed_edge" && \
+gzip -f x-relation-graph.tsv && \
+cat /usr/local/lib/python3.14/dist-packages/semsql/builder//indexes/*.sql | sqlite3 x.db.tmp && \
+echo "ALTER TABLE statements ADD COLUMN graph TEXT;" | sqlite3 x.db.tmp && \
+(test -d views && find views -maxdepth 1 -name 'x*.sql' -type f -print0 | xargs -0 -I{} sh -c 'sqlite3 x.db.tmp< "$1"' sh {} || echo no views ) && \
+mv x.db.tmp x.db
+.exit
+no views
+rm x-prefixes.yaml x-min.owl x-properties.txt

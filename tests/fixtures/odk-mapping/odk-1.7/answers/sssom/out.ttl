@@ -1,0 +1,33 @@
+@prefix X: <http://purl.obolibrary.org/obo/X_> .
+@prefix Y: <http://purl.obolibrary.org/obo/Y_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+
+sssom:mapping_justification a owl:AnnotationProperty .
+
+<https://w3id.org/sssom/mappings/x> a owl:Ontology ;
+    dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> .
+
+sssom:object_label a owl:AnnotationProperty .
+
+Y:0000001 skos:exactMatch X:0000002 ;
+    skos:narrowMatch X:0000003 .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource Y:0000001 ;
+    owl:annotatedTarget X:0000002 ;
+    sssom:mapping_justification semapv:ManualMappingCuration ;
+    sssom:object_label "leg" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:narrowMatch ;
+    owl:annotatedSource Y:0000001 ;
+    owl:annotatedTarget X:0000003 ;
+    sssom:mapping_justification semapv:ManualMappingCuration ;
+    sssom:object_label "hind leg" .
+
+
