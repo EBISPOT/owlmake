@@ -74,6 +74,26 @@ impl<F: FnMut(&mut Literal<RcStr>)> VisitMut<RcStr> for Each<F> {
     }
 }
 
+/// `document`, that of `ont`, without the section of the datatypes that nothing but the
+/// ontology's own annotations names, which are none of its signature here. A section with
+/// no frame is one empty line, before the first section after it that has frames.
+pub(crate) fn without_header_datatypes(ont: &Onto, mut document: String) -> String {
+    use crate::io::entities::{signature_of, Kind};
+    let named = |in_header: bool| {
+        let of = ont.iter().filter(|ac| matches!(ac.component, Component::OntologyAnnotation(_)) == in_header);
+        signature_of(false, of).iter().any(|(kind, _)| *kind == Kind::Datatype)
+    };
+    if !named(true) || named(false) {
+        return document;
+    }
+    let frames = |section: &str| document.rfind(&format!("\n\n############################\n#   {section}\n"));
+    let line = frames("Classes").or_else(|| frames("Named Individuals")).or_else(|| document.rfind("\n\n"));
+    if let Some(at) = line {
+        document.remove(at);
+    }
+    document
+}
+
 /// The ontology `of` with a stand-in for every literal, and how to spell the document
 /// written of it with `prefixes`.
 pub(crate) fn stand_in(of: &Onto, prefixes: &PrefixMapping) -> (Onto, Spelling) {
