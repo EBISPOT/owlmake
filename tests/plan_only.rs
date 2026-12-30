@@ -11571,6 +11571,17 @@ fn each_pattern_product_is_made_by_its_own_rule() {
         assert!(seed.contains(term), "the seed lacks `{term}`:\n{seed}");
     }
 
+    // Under `-k` a table the generator cannot read leaves the rest of what the seed needs
+    // made, as GNU Make 4.4.1 with the tools of ODK 1.7 does: the terms of the templates.
+    let ont = laid_out(true);
+    write(&ont.join("../patterns/data/default/lone.tsv"), "no_class\tbearer\nnone\tnone\n");
+    for (args, made) in [(&[ALL_TERMS][..], &[][..]), (&["-k", ALL_TERMS], &[PATTERN])] {
+        let (ok, written, said) = writes(&ont, args);
+        assert!(!ok, "a table with no class was read:\n{said}");
+        assert_eq!(written, made, "`om make {}`:\n{said}", args.join(" "));
+    }
+    assert!(ont.join("tmp/pattern_owl_seed.txt").exists());
+
     // The import seed has the terms of the templates.
     let ont = laid_out(false);
     std::fs::copy(fixtures.join("pattern-seed/definitions.owl"), ont.join(DEFINITIONS)).unwrap();
@@ -12783,4 +12794,100 @@ fn the_names_of_a_release_are_refused_where_the_plan_has_none() {
     let built = om(&["prepare-release"]);
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     assert!(root.join("x.owl").exists() && ont.join("x.owl").exists());
+}
+
+/// What needs a target that failed fails with it, whichever path of the run comes to it
+/// next, and is not made of the file an earlier run left: a mirror, one a phony name
+/// fetches, one that needs the mirror of another import or a file that failed, and a check
+/// of a roll-up. Under `-k` whatever else a target needs is made all the same. The recipes
+/// that run, and the status of the run, are those of GNU Make 4.3, with one job and with
+/// four.
+#[test]
+fn what_needs_a_failed_target_fails_on_every_path() {
+    let makefile = "MIR = true\n\
+                    IMPORTS = a b c d\n\
+                    all: a1.txt a2.txt imports/a_import.owl\n\
+                    .PHONY: all mirror-b chk ok qc wrap\n\
+                    mirror/a.owl: a.src\n\techo a >> log.txt\n\tfalse\n\
+                    mirror-b:\n\techo b >> log.txt\n\tfalse\n\
+                    mirror/b.owl: mirror-b\n\tif [ -f tmp/mirror-b.owl ]; then cp tmp/mirror-b.owl $@; fi\n\
+                    mirror/c.owl: bad.txt good.txt\n\techo c >> log.txt\n\
+                    mirror/d.owl: d.src mirror/a.owl\n\techo d >> log.txt\n\
+                    bad.txt: a.src\n\techo bad >> log.txt\n\tfalse\n\
+                    good.txt: a.src\n\techo good >> log.txt\n\
+                    imports/a_import.owl: mirror/a.owl\n\techo A >> log.txt\n\
+                    imports/b_import.owl: mirror/b.owl\n\techo B >> log.txt\n\
+                    imports/d_import.owl: mirror/d.owl\n\techo D >> log.txt\n\
+                    imports/c_import.owl: mirror/c.owl\n\techo C >> log.txt\n\
+                    a1.txt a2.txt: mirror/a.owl\n\techo $@ >> log.txt\n\
+                    b1.txt b2.txt: mirror/b.owl\n\techo $@ >> log.txt\n\
+                    d1.txt: mirror/d.owl\n\techo $@ >> log.txt\n\
+                    c1.txt: mirror/c.owl\n\techo $@ >> log.txt\n\
+                    chk:\n\techo chk >> log.txt\n\tfalse\n\
+                    ok:\n\techo ok >> log.txt\n\
+                    qc: chk ok\n\t@echo finished\n\
+                    wrap: qc\n\techo wrap >> log.txt\n\
+                    x.owl: mirror/a.owl\n\techo x >> log.txt\n\
+                    y.txt: chk\n\techo y >> log.txt\n";
+    let runs: [(&[&str], &str); 21] = [
+        (&["d1.txt", "a1.txt"], "a"),
+        (&["a1.txt", "d1.txt", "imports/d_import.owl"], "a"),
+        (&["mirror/d.owl", "d1.txt"], "a"),
+        (&["a1.txt", "a2.txt"], "a"),
+        (&["a1.txt", "imports/a_import.owl"], "a"),
+        (&["imports/a_import.owl", "a1.txt"], "a"),
+        (&["mirror/a.owl", "a1.txt"], "a"),
+        (&["mirror/a.owl", "mirror/a.owl", "a2.txt"], "a"),
+        (&["x.owl", "a1.txt", "imports/a_import.owl"], "a"),
+        (&["all", "x.owl"], "a"),
+        (&["b1.txt", "b2.txt"], "b"),
+        (&["mirror-b", "b1.txt", "imports/b_import.owl"], "b"),
+        (&["mirror/b.owl", "b1.txt"], "b"),
+        (&["mirror/b.owl", "mirror-b"], "b"),
+        (&["imports/b_import.owl", "b1.txt"], "b"),
+        (&["c1.txt", "imports/c_import.owl"], "bad good"),
+        (&["chk", "qc", "wrap"], "chk ok"),
+        (&["qc", "wrap"], "chk ok"),
+        (&["wrap", "qc"], "chk ok"),
+        (&["y.txt", "wrap"], "chk ok"),
+        (&[], "a"),
+    ];
+    let laid = scratch("failed_on_every_path");
+    write(&laid.join("Makefile"), makefile);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&laid).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(laid.join("Makefile")).unwrap();
+    // The mirrors and the modules of an earlier run, which are older than the sources.
+    for id in ["a", "b", "c", "d"] {
+        write(&laid.join(format!("mirror/{id}.owl")), "");
+        write(&laid.join(format!("imports/{id}_import.owl")), "");
+    }
+    write(&laid.join("tmp/.keep"), "");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let ran = |args: &[&str], jobs: &str| {
+        let root = scratch(&format!("failed_on_every_path-{}{jobs}", args.join("-").replace('/', "_")));
+        copy_tree(&laid, &root);
+        dated(&root, old);
+        ["a.src", "d.src"].iter().for_each(|name| write(&root.join(name), ""));
+        let out = bin().args(["make", "-k", jobs]).args(args).arg("-C").arg(&root).output().unwrap();
+        let log = std::fs::read_to_string(root.join("log.txt")).unwrap_or_default();
+        let mut log: Vec<&str> = log.lines().collect();
+        log.sort();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        let _ = std::fs::remove_dir_all(&root);
+        (out.status.success(), log.join(" "), said)
+    };
+    let ran = &ran;
+    std::thread::scope(|threads| {
+        for some in runs.chunks(6) {
+            threads.spawn(move || {
+                for (args, made) in some {
+                    for jobs in ["-j1", "-j4"] {
+                        let (ok, log, said) = ran(args, jobs);
+                        assert_eq!((ok, log.as_str()), (false, *made), "om make -k {jobs} {}:\n{said}", args.join(" "));
+                    }
+                }
+            });
+        }
+    });
 }
