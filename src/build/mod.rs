@@ -29,7 +29,7 @@ mod terminal;
 pub mod unfinished;
 
 pub use claims::Claims;
-pub use dry_run::{say_published, Pretended};
+pub use dry_run::Pretended;
 use claims::{circular, claim, Claimed, OnTheWay};
 pub use folders::Folders;
 pub(crate) use run_dirs::{is_work_file, RunDirs};
@@ -390,9 +390,9 @@ impl<'a> Repo<'a> {
     }
 
     /// Where the build may keep `target` besides the path its recipes name: the
-    /// output directory, and the repository root a release is published to. A
-    /// published release artefact is a hard link there, so the file at one of
-    /// these paths may be the file at the recipe path under a second name.
+    /// output directory, and the repository root, where a release goes. A run that
+    /// has either as its output directory leaves a hard link there, so the file at one
+    /// of these paths may be the file at the recipe path under a second name.
     fn published_paths(&self, target: &str) -> impl Iterator<Item = PathBuf> {
         self.output_paths(target).into_iter().flatten().chain([self.root.join(target)])
     }

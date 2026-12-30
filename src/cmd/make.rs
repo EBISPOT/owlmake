@@ -251,10 +251,6 @@ pub fn run(args: Args) -> Result<()> {
 enum Kind {
     /// A release artefact (built by the native pipeline).
     Artefact,
-    /// `all`, `prepare_release` or `prepare_release_fast` on a plan that does
-    /// not define it: every artefact, published. A plan's own target of one of
-    /// these names is that target ([`splice`]).
-    Release,
     /// The steps of a target whose prerequisites stand ahead of them in the
     /// selection ([`splice`]): run once those are made, and not where one of
     /// them failed. `after` is what the target needs, as it was spliced.
@@ -421,8 +417,7 @@ fn artefact_named<'a>(plan: &'a Plan, target: &str) -> Option<&'a str> {
 /// ([`release_entry`]).
 fn target_named(plan: &Plan, t: &str) -> Option<String> {
     let release = || match t.replace('-', "_").as_str() {
-        "all" | "prepare_release" => release_entry(plan, t),
-        "prepare_release_fast" => release_entry(plan, t).or_else(|| release_entry(plan, "prepare_release")),
+        "all" | "prepare_release" | "prepare_release_fast" => release_entry(plan, t),
         _ => None,
     };
     let artefact = || artefact_named(plan, t).and_then(|target| plan_entry(plan, target));
@@ -477,13 +472,9 @@ fn classify(plan: &Plan, target: &str) -> Kind {
     // The well-known phony target names are underscore-separated; owlmake accepts
     // the dashed form too, so normalize before matching them.
     match target.replace('-', "_").as_str() {
-        // A target of the plan's own under one of these names is that target.
+        // The names of a release are targets of a build that defines them, and of no
+        // other.
         "all" | "prepare_release" | "prepare_release_fast" if release_entry(plan, target).is_some() => Kind::Recipe,
-        // Otherwise the name is the release; a build with no ontology id and no
-        // release artefacts has none.
-        "all" | "prepare_release" | "prepare_release_fast" if !plan.id.is_empty() || !plan.artefacts.is_empty() => {
-            Kind::Release
-        }
         // The name that builds the imports is a target of a build that defines it, and one
         // like any other where the build has no import.
         // The ones that refresh them are recipes like any other: a make of
@@ -957,22 +948,15 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     }
     // Each goal goes into the selection as the run builds it ([`splice`]), so
-    // every index of `selection` is covered by exactly one phase below. A release
-    // name the plan does not define is the release, published. Nothing else is
-    // copied to the repository root but by a recipe that says so: a build given no
-    // target leaves what it makes where it makes it.
-    let mut publish = false;
+    // every index of `selection` is covered by exactly one phase below. Nothing is
+    // copied to the repository root but by a recipe that says so: a build leaves what
+    // it makes where it makes it.
+    //
     // Recipes that give each other variables run in the order the goals reach them: a
     // target the plan defines is then made as its own rule says, with what it needs in
     // the order it lists it, the release artefacts among it.
-    let reached: Vec<String> = selection
-        .iter()
-        .flat_map(|t| match (target_named(&full_plan, t), classify(&full_plan, t)) {
-            (Some(target), _) => vec![target],
-            (None, Kind::Release) => release_as_reached(&full_plan, &full_plan.default_targets),
-            (None, _) => vec![t.clone()],
-        })
-        .collect();
+    let reached: Vec<String> =
+        selection.iter().map(|t| target_named(&full_plan, t).unwrap_or_else(|| t.clone())).collect();
     let one_by_one = full_plan.passes_variables(&reached);
     let selection: Vec<Goal> = {
         let mut spliced = Vec::with_capacity(selection.len());
@@ -981,7 +965,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 spliced.push(Goal::Target(target));
                 continue;
             }
-            splice(&repo, &full_plan, t, None, &mut spliced, &mut publish, &mut Vec::new())?;
+            splice(&repo, &full_plan, t, None, &mut spliced, &mut Vec::new())?;
         }
         spliced
     };
@@ -1043,7 +1027,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         println!("{plan}");
         for (t, kind) in &kinds {
             match kind {
-                Kind::Artefact | Kind::Release | Kind::Source => {}
+                Kind::Artefact | Kind::Source => {}
                 Kind::Steps { .. } => status!("make: `{t}` would run its own steps once what it needs is made"),
                 _ => status!("make: `{t}` would run as a non-artefact target"),
             }
@@ -1173,7 +1157,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     };
     let run_one = |t: &str, kind: &Kind, repo: &OdkRepo, plan: &Plan| -> Result<()> {
         match kind {
-            Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
+            Kind::Artefact => Ok(()), // phase 2
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
             Kind::Patterns => {
                 if !build::build_pattern_product(repo, plan, t, &run_opts)? {
@@ -1292,14 +1276,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         // A build of the whole release hands `build_plan` the FULL plan; a subset
         // gets a subset plan. Partial replay of a full artefact set rewrites
         // artefacts the full plan produces, at the wrong sizes.
-        let publish = publish && (whole_release || !defaulted);
         let batch_opts = ExecOpts { goals: batch.clone(), ..run_opts.clone() };
         let r = if whole_release {
-            build_plan(&repo, &full_plan, &batch_opts, publish)
+            build_plan(&repo, &full_plan, &batch_opts)
         } else {
             let mut plan = as_this_run_builds(plan_of_artefacts(&repo, &batch, &given, &make_vars)?)?;
             crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
-            build_plan(&repo, &plan, &batch_opts, publish)
+            build_plan(&repo, &plan, &batch_opts)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the
         // artefacts still run: they are separate targets, and the ones that do
@@ -1320,10 +1303,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // A target left half made fails the run, whether or not another fails with it.
     if failures.is_empty() && artefact_err.is_none() {
         failures = repo.claims.half_made();
-    }
-    // A release made one target at a time is published once the last is made.
-    if one_by_one && publish && failures.is_empty() && output_dir == repo.dir && repo.root != repo.dir {
-        publish_release(&repo, &full_plan, &output_dir)?;
     }
     // Whatever this run wrote on its way to something else and does not keep —
     // excluding the targets the caller named, which are goals rather than
@@ -2983,9 +2962,7 @@ fn parse_patterns(s: &str) -> Result<PatternsMode> {
 
 /// Execute a plan, refusing to run a partial release (any uncovered step on the
 /// release path is a hard error — the printed plan shows exactly what and why).
-/// When `publish` is set (a full release), the built products are moved to the
-/// repository root, where a release consumer expects to find them.
-fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Result<()> {
+fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     let gaps = plan.blocking_gaps();
     if !gaps.is_empty() {
         // Say WHAT is wrong, here, in the message that stops the build. A count
@@ -3000,11 +2977,7 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
         );
     }
     if opts.dry_run {
-        build::execute(repo, plan, opts)?;
-        if publish && opts.output_dir == repo.dir && repo.root != repo.dir {
-            build::say_published(repo, plan);
-        }
-        return Ok(());
+        return build::execute(repo, plan, opts);
     }
     if plan.id.is_empty() {
         status!("make: executing the release plan");
@@ -3012,49 +2985,7 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
         status!("make: executing release plan for `{}`", plan.id);
     }
     build::execute(repo, plan, opts)?;
-    // Publish to the repo root only for a full release built in the default
-    // location; an explicit --output-dir means "put the products here", so honour it.
-    if publish && opts.output_dir == repo.dir && repo.root != repo.dir {
-        publish_release(repo, plan, &opts.output_dir)?;
-    }
     status!("make: done.");
-    Ok(())
-}
-
-/// Publish the built release products to the repository root: a release is
-/// published from the root, not from `src/ontology`, so each product gains a
-/// second name there and keeps the one it was built under. What a product is made
-/// from is no artefact and is not published, wherever it is.
-fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()> {
-    let mut n = 0;
-    for a in plan.published() {
-        let src = output_dir.join(&a.target);
-        if !src.exists() {
-            continue;
-        }
-        let dst = repo.root.join(&a.target);
-        // Built at the root, a product already stands at its published path.
-        if build::is_same_entry(&src, &dst) {
-            continue;
-        }
-        // The build-directory copy STAYS: later recipes name a release artefact by
-        // its plain name and resolve it against the build directory — a check that
-        // reads `mondo.owl` after the release step must find the file the same run
-        // just built. The published name is a hard link where the filesystem allows
-        // one, so it costs an inode rather than another 254 MB.
-        //
-        // Unlink the destination before linking. The destination may already BE the
-        // source under its other name, and writing through it would empty both.
-        let _ = std::fs::remove_file(&dst);
-        if std::fs::hard_link(&src, &dst).is_err() {
-            std::fs::copy(&src, &dst)
-                .with_context(|| format!("publishing {} to {}", a.target, repo.root.display()))?;
-        }
-        n += 1;
-    }
-    if n > 0 {
-        status!("make: published {n} release file(s) to {}", repo.root.display());
-    }
     Ok(())
 }
 
@@ -3136,10 +3067,6 @@ enum Goal {
 /// order. Any other target of the plan's own, under these names too, is run as
 /// its recipe says.
 ///
-/// A release name the plan does not define is the release: every artefact,
-/// built together and published (`publish`). `prepare_release_fast` is the
-/// plan's own `prepare_release` where it has one.
-///
 /// `needed_by` names the target `t` is a prerequisite of. A prerequisite with
 /// no rule is a file that target reads: it is made of nothing and has only to
 /// be there when its turn comes.
@@ -3149,7 +3076,6 @@ fn splice(
     t: &str,
     needed_by: Option<&str>,
     out: &mut Vec<Goal>,
-    publish: &mut bool,
     stack: &mut Vec<String>,
 ) -> Result<()> {
     fn add(out: &mut Vec<Goal>, goal: Goal) {
@@ -3180,7 +3106,7 @@ fn splice(
                 };
                 stack.push(a.target.clone());
                 for n in &needs {
-                    splice(repo, plan, n, Some(&a.target), out, publish, stack)?;
+                    splice(repo, plan, n, Some(&a.target), out, stack)?;
                 }
                 stack.pop();
                 if a.has_a_recipe() {
@@ -3190,24 +3116,6 @@ fn splice(
             }
             Some(a) => {
                 add(out, Goal::Target(a.target.clone()));
-                return Ok(());
-            }
-            None if name == "prepare_release_fast" && release_entry(plan, "prepare_release").is_some() => {
-                return splice(repo, plan, "prepare_release", needed_by, out, publish, stack);
-            }
-            None if matches!(classify(plan, t), Kind::Release) => {
-                *publish = true;
-                // A release of no artefact builds nothing: refuse it with what
-                // the plan lacks instead of succeeding at nothing.
-                if !plan.artefacts.iter().any(|a| !a.missing_rule) {
-                    let gaps = plan.blocking_gaps();
-                    if !gaps.is_empty() {
-                        bail!("`{t}` has nothing to release:\n  {}", gaps.join("\n  "));
-                    }
-                }
-                for a in release_as_reached(plan, &plan.default_targets) {
-                    add(out, Goal::Target(a));
-                }
                 return Ok(());
             }
             None => {}
@@ -3245,15 +3153,6 @@ fn release_selection(plan: &Plan, needs: &[String]) -> Vec<String> {
     out
 }
 
-/// The release artefacts the plan has a rule for, in the order a build of `goals`
-/// comes to them ([`crate::plan::artefacts_as_reached`]).
-fn release_as_reached(plan: &Plan, goals: &[String]) -> Vec<String> {
-    let needs_of = |t: &str| plan_entry(plan, t).map(|a| a.needs.clone()).unwrap_or_default();
-    let mut release = crate::plan::artefacts_as_reached(&plan.artefacts, goals, &needs_of);
-    release.retain(|t| plan_target(plan, t));
-    release
-}
-
 fn open_release_needs(
     plan: &Plan,
     needs: &[String],
@@ -3283,7 +3182,7 @@ fn grouped<'a>(plan: &'a Plan, target: &str) -> Option<&'a [String]> {
 }
 
 /// Whether `target` is a file the release publishes: an artefact at the top of
-/// the build directory (see [`publish_release`]).
+/// the build directory.
 fn published(plan: &Plan, target: &str) -> bool {
     !target.contains('/') && plan.artefacts.iter().any(|a| a.target == target && !a.missing_rule)
 }

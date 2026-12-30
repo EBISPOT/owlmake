@@ -7324,8 +7324,9 @@ fn a_name_only_a_pattern_rule_makes_is_built_by_the_rule_make_takes() {
 /// plan that names an ontology and marks no target a release artefact says so
 /// in the file's own terms: `artefact: true`, under `targets:`. It sends the
 /// reader to no Makefile, recipe variable or `release:` rule, and doing what it
-/// says covers the release. The standard build's rule for a product the
-/// repository has to build itself names the key of the file that states it.
+/// says covers the release, which a run then builds. The standard build's rule for
+/// a product the repository has to build itself names the key of the file that
+/// states it.
 #[test]
 fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
     let root = scratch("own_file_messages");
@@ -7376,17 +7377,6 @@ fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
     for part in elsewhere {
         assert!(!gap.contains(part), "the gap sends a plan-only repository to `{part}`:\n{gap}");
     }
-    // The release is refused for the same reason, in the same words.
-    let out = om(&root, &["prepare_release"]);
-    let text = said(&out);
-    assert!(
-        !out.status.success() && text.contains("no release artefact") && text.contains("`artefact: true`"),
-        "a release that builds nothing was not refused by naming the fix:\n{text}"
-    );
-    for part in elsewhere {
-        let line = text.lines().find(|l| l.contains("no release artefact")).unwrap_or_default();
-        assert!(!line.contains(part), "the refusal sends a plan-only repository to `{part}`:\n{line}");
-    }
 
     // Doing what the gap says covers the release, and the release builds.
     let marked = plan.replacen("- {target: pr_slim.owl, ", "- {target: pr_slim.owl, artefact: true, ", 1);
@@ -7398,7 +7388,7 @@ fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
         out.status.success() && !text.contains("no release artefact") && text.contains("[✓] pr_slim.owl"),
         "marking the target `artefact: true` did not cover the release:\n{text}"
     );
-    let out = om(&root, &["prepare_release"]);
+    let out = om(&root, &["all"]);
     assert!(
         out.status.success() && root.join("pr_slim.owl").is_file(),
         "the release did not build the marked artefact:\n{}",
@@ -10743,7 +10733,10 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
          \tmkdir -p $@\n\
          \n\
          $(ONT).owl $(ONT)-base.owl: prep.owl\n\
-         \t$(ROBOT) convert -i $< -o $@\n",
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         prepare_release: $(ONT).owl $(ONT)-base.owl\n\
+         \tcp $^ ../..\n",
     );
     let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
@@ -12739,4 +12732,55 @@ fn a_plan_of_pattern_targets_alone_is_written() {
     assert_eq!(none.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&none.stderr).contains("names no default targets"));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The names of a release are targets of a build that states them, and of no other. In a
+/// repository whose Makefile has neither `all` nor `prepare_release`, every way to ask for
+/// one is refused by the name that was asked for, and makes nothing. A build that has
+/// `prepare_release` alone has no `prepare_release_fast`.
+#[test]
+fn the_names_of_a_release_are_refused_where_the_plan_has_none() {
+    let root = scratch("names-of-a-release");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("x-edit.ofn"),
+        "Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/X_1>)))\n",
+    );
+    let makefile = "ONT = x\nrelease: x.owl\n.PHONY: release\nx.owl: x-edit.ofn\n\trobot convert -i $< -o $@\n";
+    let om = |args: &[&str]| bin().args(args).current_dir(&ont).output().unwrap();
+    let refused = |args: &[&str], name: &str| {
+        let ran = om(args);
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        assert!(!ran.status.success(), "{args:?} went to its end:\n{said}");
+        assert!(said.contains(&format!("no rule to make target `{name}`")), "{args:?}: {said}");
+        assert!(!ont.join("x.owl").exists() && !root.join("x.owl").exists(), "{args:?} made a file");
+    };
+    let every_way = |names: &[&str]| {
+        for name in names {
+            refused(&["make", name], name);
+            refused(&["make", "-n", name], name);
+            // `om prepare_release` and `om prepare-release` are one command of its own.
+            let asked = if *name == "prepare-release" { "prepare_release" } else { name };
+            refused(&[name], asked);
+        }
+    };
+    let names = ["all", "prepare_release", "prepare-release", "prepare_release_fast", "prepare-release-fast"];
+
+    write(&ont.join("Makefile"), makefile);
+    every_way(&names);
+    let planned = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    every_way(&names);
+
+    let both = format!("{makefile}prepare_release: x.owl\n\tcp x.owl ../..\n.PHONY: prepare_release\n");
+    write(&ont.join("Makefile"), &both);
+    let planned = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    every_way(&["all", "prepare_release_fast", "prepare-release-fast"]);
+    let built = om(&["prepare-release"]);
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    assert!(root.join("x.owl").exists() && ont.join("x.owl").exists());
 }
