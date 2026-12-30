@@ -379,6 +379,7 @@ mod tests {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             recipe_variables: Default::default(),
             by_pattern: None,
             stem_values: Vec::new(),

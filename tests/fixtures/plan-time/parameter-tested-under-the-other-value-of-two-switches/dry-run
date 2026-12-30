@@ -1,0 +1,5 @@
+exit 0
+echo b.txt > b.txt
+echo c.txt > c.txt
+echo a b.txt c.txt > out.txt
+echo only a b.txt > only.txt

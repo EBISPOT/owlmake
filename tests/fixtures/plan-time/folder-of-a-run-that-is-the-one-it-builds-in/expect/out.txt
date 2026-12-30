@@ -1,0 +1,4 @@
+a.txt a.txt b.txt ./ ./a.txt
+7 a.txt
+here a
+here b
