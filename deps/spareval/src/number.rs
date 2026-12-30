@@ -1,7 +1,7 @@
 //! The numbers an expression computes: integers and decimals of any size, how a
 //! number is written, and the casts between numbers and text.
 
-use crate::eval::Dialect;
+use crate::eval::Rules;
 use std::cmp::Ordering;
 use std::str::FromStr;
 
@@ -517,14 +517,14 @@ fn not_finite(value: f64) -> Option<&'static str> {
     }
 }
 
-/// The nearest whole number, the greater of two as near. All but [`Dialect::Arq`] hold it in 64
-/// bits, where zero has no sign, no number is zero, and the greatest stands for infinity.
-pub fn round(value: f64, dialect: Dialect) -> f64 {
+/// The nearest whole number, the greater of two as near. `single` says the number is an
+/// `xsd:float`.
+pub fn round(value: f64, single: bool, rules: Rules) -> f64 {
     let nearest = if value - value.floor() == 0.5 { value.ceil() } else { value.round() };
-    match dialect {
-        Dialect::Query | Dialect::EarlyArq => nearest as i64 as f64,
-        Dialect::Arq => nearest,
-    }
+    let integer = if single { f64::from(nearest as i32) } else { nearest as i64 as f64 };
+    let faults = rules.faults;
+    let is_held = value.is_finite() && integer != 0.0 && faults.rounds_to_an_integer;
+    if is_held || faults.rounds_infinity { integer } else { nearest }
 }
 
 /// A computed `xsd:integer`.
@@ -628,7 +628,7 @@ fn is_written_as(text: &str, datatype: NamedNodeRef<'_>) -> bool {
 /// double, a float or a decimal is cast by its value to a decimal, an integer or
 /// a string, which has no fraction where the number is whole. An IRI is text and
 /// no number, and a blank node neither.
-pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, dialect: Dialect) -> Option<Literal> {
+pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, rules: Rules) -> Option<Literal> {
     let literal = match term {
         Term::NamedNode(iri) if datatype == xsd::STRING => return Some(Literal::from(iri.as_str())),
         Term::Literal(literal) => literal,
@@ -675,9 +675,8 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, dialect: Dialect) -> Option
             as_written(text)
         }
         xsd::BOOLEAN => match (floating, plain_number(literal.as_ref())) {
-            // A number that is none is false, but for `om arq`.
             (Some(value), _) => {
-                let is_true = value != 0.0 && (dialect != Dialect::Query || !value.is_nan());
+                let is_true = value != 0.0 && (rules.faults.nan_is_true || !value.is_nan());
                 as_written(if is_true { "true" } else { "false" })
             }
             (None, Some(_)) => {
@@ -708,8 +707,11 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, dialect: Dialect) -> Option
             };
             match (value, boolean) {
                 (Some(value), _) => as_written(&value.whole().to_string()),
-                (_, Some(value)) if dialect == Dialect::Query => Some(Literal::from(i64::from(value))),
-                (_, Some(value)) => Some(Literal::new_typed_literal(if value { "1" } else { "0" }, datatype)),
+                (_, Some(value)) if rules.faults.plain_integers => Some(Literal::from(i64::from(value))),
+                (_, Some(value)) if rules.faults.integers_out_of_range => {
+                    Some(Literal::new_typed_literal(if value { "1" } else { "0" }, datatype))
+                }
+                (_, Some(value)) => as_written(if value { "1" } else { "0" }),
                 _ => as_written(text),
             }
         }

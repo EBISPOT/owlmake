@@ -4,7 +4,7 @@
 //! made of: `PT90M` is ninety minutes and no hours, twice `PT90M` is `PT180M`, and a date
 //! and time less another is a duration with its days, hours, minutes and milliseconds.
 
-use crate::eval::Dialect;
+use crate::eval::{Dialect, Rules};
 use crate::number::double_to_string;
 use oxrdf::vocab::xsd;
 use oxrdf::{Literal, LiteralRef, NamedNodeRef};
@@ -321,7 +321,7 @@ fn days_in_month(year: i128, month: i128) -> i128 {
 }
 
 impl Moment {
-    fn parse(text: &str, datatype: NamedNodeRef<'_>, dialect: Dialect) -> Option<Self> {
+    fn parse(text: &str, datatype: NamedNodeRef<'_>, rules: Rules) -> Option<Self> {
         /// The number in the next `digits` digits.
         fn number(rest: &mut &str, digits: usize) -> Option<i128> {
             let (number, after) = rest.split_at_checked(digits)?;
@@ -352,7 +352,7 @@ impl Moment {
             }
             rest = digits;
             let year = number(&mut rest, length)?;
-            if year == 0 && (dialect == Dialect::Query || before < 0) {
+            if year == 0 && (rules.dialect == Dialect::Query || before < 0) {
                 return None;
             }
             moment.year = Some(before * year);
@@ -379,8 +379,7 @@ impl Moment {
             sign(&mut rest, ":")?;
             let minute = number(&mut rest, 2).filter(|minute| *minute < 60)?;
             sign(&mut rest, ":")?;
-            let leap = i128::from(dialect == Dialect::Arq);
-            let second = number(&mut rest, 2).filter(|second| *second < 60 + leap)?;
+            let second = number(&mut rest, 2).filter(|second| *second < 60)?;
             if let Some(after) = rest.strip_prefix('.') {
                 let length = after.bytes().take_while(u8::is_ascii_digit).count();
                 let (digits, after) = after.split_at(length);
@@ -536,14 +535,13 @@ pub enum Operator {
 
 /// What `operator` gives for two operands of which one is a date, a time or a duration. `None`
 /// where it is an error.
-pub fn compute(operator: Operator, a: LiteralRef<'_>, b: LiteralRef<'_>, dialect: Dialect) -> Option<Literal> {
+pub fn compute(operator: Operator, a: LiteralRef<'_>, b: LiteralRef<'_>, rules: Rules) -> Option<Literal> {
     let duration = |a: LiteralRef<'_>| is_duration(a.datatype()).then(|| Duration::parse(a.value(), a.datatype()))?;
-    let moment = |a: LiteralRef<'_>| Moment::parse(a.value(), a.datatype(), dialect);
+    let moment = |a: LiteralRef<'_>| Moment::parse(a.value(), a.datatype(), rules);
     let sum = |at: LiteralRef<'_>, duration: &Duration| {
-        // A part of a date is a point in time too, and what it gives is one.
         let datatype = match at.datatype() {
             own @ (xsd::DATE_TIME | xsd::DATE | xsd::TIME) => own,
-            _ if dialect != Dialect::Query => xsd::DATE_TIME,
+            _ if rules.faults.date_time_of_a_part => xsd::DATE_TIME,
             _ => return None,
         };
         Some(Literal::new_typed_literal(moment(at)?.add(duration)?.text(), datatype))
@@ -563,7 +561,7 @@ pub fn compute(operator: Operator, a: LiteralRef<'_>, b: LiteralRef<'_>, dialect
                     let duration = duration(b)?;
                     sum(a, &if less { duration.negated() } else { duration })
                 }
-                (true, false) if !less && dialect != Dialect::Arq => sum(b, &duration(a)?),
+                (true, false) if !less && rules.dialect != Dialect::Arq => sum(b, &duration(a)?),
                 (false, false) if less => {
                     let (one, other) = (moment(a)?, moment(b)?);
                     if one.zone.is_some() != other.zone.is_some() {
@@ -577,11 +575,11 @@ pub fn compute(operator: Operator, a: LiteralRef<'_>, b: LiteralRef<'_>, dialect
         }
         Operator::Multiply => {
             let product = duration(a).filter(Duration::is_day_time)?.times(Number::of(b)?)?;
-            let datatype = if dialect == Dialect::Arq { xsd::DURATION } else { xsd::DAY_TIME_DURATION };
+            let datatype = if rules.dialect == Dialect::Arq { xsd::DURATION } else { xsd::DAY_TIME_DURATION };
             Some(Literal::new_typed_literal(product.text(), datatype))
         }
         // How many times the one is in the other, by their whole seconds or their months.
-        Operator::Divide if dialect == Dialect::Arq && is_duration(b.datatype()) => {
+        Operator::Divide if rules.dialect == Dialect::Arq && is_duration(b.datatype()) => {
             let (one, other) = (duration(a)?, duration(b)?);
             if !(one.is_day_time() && other.is_day_time() || one.is_year_month() && other.is_year_month()) {
                 return None;
@@ -591,7 +589,7 @@ pub fn compute(operator: Operator, a: LiteralRef<'_>, b: LiteralRef<'_>, dialect
             let times = units(&one)? / units(&other).filter(|units| *units != 0.0)?;
             Some(Literal::new_typed_literal(Number::parse(&double_to_string(times))?.plain(), xsd::DECIMAL))
         }
-        Operator::Divide if dialect == Dialect::Arq => {
+        Operator::Divide if rules.dialect == Dialect::Arq => {
             let part = duration(a)?.times(Number::of(b)?.inverse()?)?;
             Some(Literal::new_typed_literal(part.text(), xsd::DURATION))
         }
@@ -619,22 +617,22 @@ pub fn duration_part(function: &Function, literal: LiteralRef<'_>) -> Option<Lit
 }
 
 /// Whether the text of a date or a time is one its datatype has.
-pub fn is_written_right(literal: LiteralRef<'_>, dialect: Dialect) -> bool {
+pub fn is_written_right(literal: LiteralRef<'_>, rules: Rules) -> bool {
     if is_duration(literal.datatype()) {
         Duration::parse(literal.value(), literal.datatype()).is_some()
     } else {
-        Moment::parse(literal.value(), literal.datatype(), dialect).is_some()
+        Moment::parse(literal.value(), literal.datatype(), rules).is_some()
     }
 }
 
 /// `literal` as the date, time or duration `datatype`. A date gives its year and its month
 /// without a time zone.
-pub fn cast(literal: LiteralRef<'_>, datatype: NamedNodeRef<'_>, dialect: Dialect) -> Option<Literal> {
+pub fn cast(literal: LiteralRef<'_>, datatype: NamedNodeRef<'_>, rules: Rules) -> Option<Literal> {
     let (value, own) = (literal.value(), literal.datatype());
     let made = |text: String| Some(Literal::new_typed_literal(text, datatype));
     if own == datatype || own == xsd::STRING {
         let made = Literal::new_typed_literal(value, datatype);
-        return is_written_right(made.as_ref(), dialect).then_some(made);
+        return is_written_right(made.as_ref(), rules).then_some(made);
     }
     if is_duration(datatype) {
         let duration = is_duration(own).then(|| Duration::parse(value, own))??;
@@ -654,7 +652,7 @@ pub fn cast(literal: LiteralRef<'_>, datatype: NamedNodeRef<'_>, dialect: Dialec
     if ![xsd::DATE_TIME, xsd::DATE].contains(&own) {
         return None;
     }
-    let moment = Moment::parse(value, own, dialect)?;
+    let moment = Moment::parse(value, own, rules)?;
     let (year, month, day) = (moment.year?, moment.month?, moment.day?);
     let zone = zone(literal)?;
     let year = if year < 0 { format!("-{:03}", -year) } else { format!("{year:04}") };

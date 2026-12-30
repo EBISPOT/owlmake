@@ -19,7 +19,7 @@ pub use crate::dataset::ExpressionTriple;
 pub use crate::dataset::{ExpressionTerm, InternalQuad, QueryableDataset};
 pub use crate::error::QueryEvaluationError;
 pub use crate::eval::CancellationToken;
-pub use crate::eval::{Dialect, SortedTerm, cmp_as_written, cmp_terms, cmp_text, stable_sort_by};
+pub use crate::eval::{Dialect, Faults, Rules, SortedTerm, cmp_as_written, cmp_terms, cmp_text, stable_sort_by};
 use crate::eval::{EvalNodeWithStats, SimpleEvaluator, Timer};
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluatorContext, build_expression_evaluator,
@@ -77,7 +77,7 @@ pub struct QueryEvaluator {
     custom_aggregate_functions: CustomAggregateFunctionRegistry,
     without_optimizations: bool,
     run_stats: bool,
-    dialect: Dialect,
+    rules: Rules,
     cancellation_token: Option<CancellationToken>,
 }
 
@@ -339,8 +339,8 @@ impl QueryEvaluator {
     /// The rules a query is evaluated by.
     #[inline]
     #[must_use]
-    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
-        self.dialect = dialect;
+    pub fn with_rules(mut self, rules: Rules) -> Self {
+        self.rules = rules;
         self
     }
 
@@ -396,7 +396,7 @@ impl QueryEvaluator {
         struct Context<'a> {
             now: Option<DateTime>,
             custom_functions: &'a CustomFunctionRegistry,
-            dialect: Dialect,
+            rules: Rules,
         }
 
         impl<'a> ExpressionEvaluatorContext<'a> for Context<'a> {
@@ -479,8 +479,8 @@ impl QueryEvaluator {
                 None
             }
 
-            fn dialect(&self) -> Dialect {
-                self.dialect
+            fn rules(&self) -> Rules {
+                self.rules
             }
 
             fn custom_functions(&mut self) -> &CustomFunctionRegistry {
@@ -493,7 +493,7 @@ impl QueryEvaluator {
             &mut Context {
                 now: None,
                 custom_functions: &self.custom_functions,
-                dialect: self.dialect,
+                rules: self.rules,
             },
         )
         .ok()?(&substitutions.into_iter().collect::<HashMap<_, _>>())
@@ -608,7 +608,7 @@ impl QueryEvaluator {
             self.cancellation_token.clone().unwrap_or_default(),
             dataset_spec,
             self.run_stats,
-            self.dialect,
+            self.rules,
         )
     }
 }

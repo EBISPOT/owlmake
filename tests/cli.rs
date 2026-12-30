@@ -16157,7 +16157,8 @@ fn query_writes_a_graph_with_the_prefixes_the_query_declares() {
 /// takes them for one language, and so does a triple pattern, which finds a text of the
 /// ontology by any spelling. The ontology's tags are in lower case, but for one that an
 /// `rdf:PlainLiteral` gives in its text (`plain-literals.ofn`). The `.robot.*` files are
-/// ROBOT 1.9.11's, the same three times over.
+/// ROBOT 1.9.11's, the same three times over. It takes `en_GB` for a tag in `written`, which
+/// owlmake does in a build that follows it.
 #[test]
 fn query_writes_a_language_tag_as_the_query_spells_it() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-languages");
@@ -16172,6 +16173,7 @@ fn query_writes_a_language_tag_as_the_query_spells_it() {
         let input = if name.starts_with("of-plain-literals") { "plain-literals.ofn" } else { "languages.ofn" };
         let out = tmp(&format!("languages-{name}.{format}"));
         let run = bin()
+            .args(if name == "written" { &ODK_1_7[..] } else { &[] })
             .args(["query", "-i"])
             .arg(fixtures.join(input))
             .arg("--query")
@@ -16273,6 +16275,8 @@ fn select_star_has_the_columns_in_the_order_the_query_names_them() {
 
 /// What a build that follows ODK 1.6 has ahead of each of its commands.
 const ODK_1_6: [&str; 2] = ["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"];
+/// What one that follows ODK 1.7 has.
+const ODK_1_7: [&str; 2] = ["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
 
 /// `om arq --results tsv` writes the variables whether or not there is a row, and
 /// a number or a boolean bare where Turtle has it so. The expected tables are Jena
@@ -16355,7 +16359,9 @@ fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
             _ => {}
         }
         for results in spelled {
-            for (follows, answer) in [(&[][..], &jena), (&ODK_1_6, of_1_6.as_ref().unwrap_or(&jena))] {
+            // `en_US` is a tag to `arq` alone.
+            let latest = if name == "tags" { &ODK_1_7[..] } else { &[] };
+            for (follows, answer) in [(latest, &jena), (&ODK_1_6, of_1_6.as_ref().unwrap_or(&jena))] {
                 let run = run(follows, name, &results);
                 assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
                 assert_eq!(&String::from_utf8_lossy(&run.stdout), answer, "{name} {results:?} {follows:?}");
@@ -16515,7 +16521,8 @@ fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
 /// number among it, and a part of a date is as the date has it. A sign right ahead of
 /// a number is part of it, operators of one kind are worked out from the left, and
 /// `SUBSTR` counts places before the first character. As ROBOT 1.9.11 answers each
-/// query over `numbers.ttl`.
+/// query over `numbers.ttl`, in a build that follows it for the query it gets wrong:
+/// part-of-a-text, where a text from before its first character ends too early.
 #[test]
 fn a_computed_number_is_written_with_its_fraction_and_exponent() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/computed-numbers");
@@ -16530,6 +16537,7 @@ fn a_computed_number_is_written_with_its_fraction_and_exponent() {
         let ext = if name == "constructed" { "ttl" } else { "tsv" };
         let out = tmp(&format!("computed-{name}.{ext}"));
         let run = bin()
+            .args(if name == "part-of-a-text" { &ODK_1_7[..] } else { &[] })
             .args(["query", "-i"])
             .arg(fixtures.join("numbers.ttl"))
             .arg("--query")
@@ -19363,11 +19371,12 @@ WHERE {{
 }
 
 /// `query`, `query --update` and `arq` read a `REGEX` or `REPLACE` pattern
-/// alike: a lookahead is evaluated, and the flag `x` fails the command, which
-/// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them. `arq` has the flag, as
-/// Jena 6.2.0's has, but not in a build that follows an ODK before 1.7, as 4.9.0's has not.
+/// alike: a lookahead is evaluated, and under the flag `x` the blanks of the pattern are
+/// left out, but for one between `[` and `]`. In a build that follows an ODK the flag fails
+/// `query`, which writes nothing, as it does ROBOT 1.9.8 to 1.9.11, and `arq` before ODK 1.7,
+/// as it does Jena 4.9.0; to 6.2.0 a `#` in the pattern opens a comment.
 #[test]
-fn every_way_of_running_sparql_reads_a_lookahead_and_refuses_the_flag_x_but_the_latest_arq() {
+fn every_way_of_running_sparql_reads_a_lookahead_and_the_flag_x() {
     const RDFS: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
     let input = tmp("regex-lookahead.ofn");
     std::fs::write(
@@ -19414,14 +19423,17 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
         ("replace-x.rq", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
     ] {
         std::fs::remove_file(&out).unwrap_or_default();
-        let run = bin()
-            .args(["query", "-i"])
-            .arg(&input)
-            .arg("--query")
-            .arg(file(name, select(filter, replaced)))
-            .arg(&out)
-            .output()
-            .unwrap();
+        let asked = file(name, select(filter, replaced));
+        let run = |follows: &[&str]| {
+            let mut om = bin();
+            om.args(follows).args(["query", "-i"]).arg(&input).arg("--query").args([&asked, &out]).output().unwrap()
+        };
+        assert!(run(&[]).status.success());
+        let rows = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(rows.lines().count(), 3, "{rows}");
+        assert_eq!(rows.contains("X -unt"), name == "replace-x.rq", "{rows}");
+        std::fs::remove_file(&out).unwrap();
+        let run = run(&ODK_1_7);
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert!(!run.status.success(), "{name} ran: {stderr}");
         assert!(stderr.contains("`x` is not a flag"), "{stderr}");
@@ -19457,6 +19469,7 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
     ] {
         std::fs::remove_file(&out).unwrap_or_default();
         let run = bin()
+            .args(ODK_1_7)
             .args(["query", "-i"])
             .arg(&input)
             .arg("--update")
@@ -19475,16 +19488,20 @@ AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
     let run = bin().args(["arq", "--results=tsv", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?c\t?r\n{rows}"));
-    // Its flag `x` leaves the blanks of a pattern out, and what follows a `#`.
-    let comments = r#"SELECT (REGEX("xamox", "a m o", "x") AS ?a) (REPLACE("xamox", "a m # o", "-", "x") AS ?b) {}"#;
+    let pattern = r##"SELECT (REGEX("xamox", "a m o", "x") AS ?a) (REPLACE("xamox", "a m # o", "-", "x") AS ?b)
+        (REGEX("a b", "a [ ] b", "x") AS ?c) {}"##;
     let run = |follows: &[&str]| {
         let mut om = bin();
-        om.args(follows).args(["arq", "--results=csv", "--data"]).arg(&data).args(["-e", comments]).output().unwrap()
+        om.args(follows).args(["arq", "--results=csv", "--data"]).arg(&data).args(["-e", pattern]).output().unwrap()
     };
-    assert_eq!(String::from_utf8_lossy(&run(&[]).stdout).replace('\r', ""), "a,b\ntrue,x-ox\n");
+    assert_eq!(String::from_utf8_lossy(&run(&[]).stdout).replace('\r', ""), "a,b,c\ntrue,xamox,true\n");
     let refused = run(&ODK_1_6);
     assert!(!refused.status.success() && refused.stdout.is_empty());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("`x` is not a flag"));
+    let comment = r##"SELECT (REPLACE("xamox", "a m # o", "-", "x") AS ?b) {}"##;
+    let mut om = bin();
+    let run = om.args(ODK_1_7).args(["arq", "--results=csv", "--data"]).arg(&data).args(["-e", comment]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout).replace('\r', ""), "b\nx-ox\n");
 }
 
 /// `arq` reads a `REPLACE` replacement as `query` does.
@@ -19613,10 +19630,12 @@ fn arq_answers_in_the_order_of_its_tables_and_writes_a_graph_in_blocks() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A function, an operator or a cast gives what ROBOT's query gives in `om query`, and what Jena
-/// `arq` gives in `om arq`: 6.2.0, and 4.9.0 in a build that follows an ODK before 1.7. So it
-/// does of values that are no value of what they take too: `IRI()` makes an IRI of any text in
-/// the one and of a valid one in the others (scripts/gen_query_functions_fixture.sh).
+/// A function, an operator or a cast in a build that follows an ODK gives what that ODK's
+/// ROBOT gives in `om query`, and what its Jena `arq` gives in `om arq`, of values that are no
+/// value of what they take too (scripts/gen_query_functions_fixture.sh). Where no build says
+/// so, the calls the tools get wrong are answered as SPARQL has it: by-itself.txt has the
+/// command, the call and its answer for each of those, and every other one is as the tools of
+/// ODK 1.7 give it.
 #[test]
 fn a_call_answers_as_its_dialect_has_it_whatever_it_is_given() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-functions");
@@ -19627,35 +19646,62 @@ fn a_call_answers_as_its_dialect_has_it_whatever_it_is_given() {
     let (empty, asked, table) = (tmp("calls.ttl"), tmp("calls.rq"), tmp("calls.tsv"));
     std::fs::write(&empty, "<http://ex/o> a <http://www.w3.org/2002/07/owl#Ontology> .\n").unwrap();
     std::fs::write(&asked, format!("{prefix} SELECT {} {{}}", columns.join("\n"))).unwrap();
-    let run = bin().arg("query").arg("-i").arg(&empty).arg("--query").args([&asked, &table]).output().unwrap();
-    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let query = std::fs::read_to_string(&table).unwrap();
-    let arq = |follows: &[&str]| {
+    let answers = |command: &str, follows: &[&str]| -> Vec<String> {
         let mut om = bin();
-        om.args(follows).args(["arq", "--results=tsv", "--data"]).arg(&empty).arg("--query").arg(&asked);
+        om.args(follows).arg(command);
+        if command == "query" {
+            om.arg("-i").arg(&empty).arg("--query").args([&asked, &table]);
+        } else {
+            om.args(["--results=tsv", "--data"]).arg(&empty).arg("--query").arg(&asked);
+        }
         let run = om.output().unwrap();
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-        String::from_utf8(run.stdout).unwrap()
+        let given = String::from_utf8(run.stdout).unwrap();
+        let given = if command == "query" { std::fs::read_to_string(&table).unwrap() } else { given };
+        given.lines().nth(1).unwrap().split('\t').map(str::to_owned).collect()
     };
-    // 4.9.0 leaves the tag of a literal in the query as it is written.
-    let is_loose = |tool: &str, call: &str| tool == "arq of ODK 1.6" && call.contains("@EN-gb");
+    let by_itself = read("by-itself.txt");
+    let mut by_itself: std::collections::HashMap<(&str, &str), &str> = by_itself
+        .lines()
+        .map(|line| {
+            let [command, call, answer] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            ((command, call), answer)
+        })
+        .collect();
     let mut wrong = Vec::new();
-    for (tool, recorded, given) in [
-        ("query", read("robot.txt"), query),
-        ("arq", read("arq.txt"), arq(&[])),
-        ("arq of ODK 1.6", read("arq-odk-1.6.txt"), arq(&ODK_1_6)),
+    for (command, recorded, follows) in [
+        ("query", "robot.txt", &ODK_1_6[..]),
+        ("query", "robot.txt", &ODK_1_7),
+        ("query", "robot.txt", &[]),
+        ("arq", "arq-odk-1.6.txt", &ODK_1_6),
+        ("arq", "arq.txt", &ODK_1_7),
+        ("arq", "arq.txt", &[]),
     ] {
-        let given: Vec<&str> = given.lines().nth(1).unwrap().split('\t').collect();
+        let (recorded, given) = (read(recorded), answers(command, follows));
         assert_eq!(given.len(), recorded.lines().count());
-        let answers = calls.lines().zip(recorded.lines().zip(given));
-        let answers = answers.filter(|(call, (recorded, given))| recorded != given && !is_loose(tool, call));
-        wrong.extend(answers.map(|(call, (recorded, given))| format!("om {tool}: {call}: {given}, not {recorded}")));
+        for (call, (recorded, given)) in calls.lines().zip(recorded.lines().zip(given)) {
+            // 4.9.0 leaves the tag of a literal in the query as it is written.
+            if command == "arq" && follows == ODK_1_6 && call.contains("@EN-gb") {
+                continue;
+            }
+            let own = if follows.is_empty() { by_itself.remove(&(command, call)) } else { None };
+            if own.is_some_and(|own| own == recorded) {
+                wrong.push(format!("by-itself.txt states what the tool gives: om {command}: {call}"));
+            }
+            let expected = own.unwrap_or(recorded);
+            if given != expected {
+                wrong.push(format!("om {} {command}: {call}: {given}, not {expected}", follows.join(" ")));
+            }
+        }
     }
+    assert!(by_itself.is_empty(), "calls.txt has no {:?}", by_itself.keys());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A relative IRI, in a query and in `IRI()`, is under the working directory, or under the
-/// `BASE` where the query has one. A variable that `IRI()` gives an IRI joins as that IRI does.
+/// `BASE` where the query has one. A variable that `IRI()` gives an IRI joins as that IRI does,
+/// and one it gives none, for a text with a blank, joins with every one. In a build that
+/// follows an ODK it is given an IRI with the blank, as ROBOT has it, which joins with none.
 /// A function there is none of leaves its variable unbound and is named, and an IRI with a
 /// blank is refused.
 #[test]
@@ -19666,22 +19712,27 @@ fn iris_in_a_query_are_resolved_and_an_unknown_function_is_named() {
                 <http://ex/o> a owl:Ontology . :n a owl:AnnotationProperty . :gone a owl:Class .\n\
                 :a a owl:Class ; :n \"gone\", \"gone is not here\" .\n";
     std::fs::write(dir.join("data.ttl"), data).unwrap();
-    let ask = |query: &str| {
+    let ask_as = |follows: &[&str], query: &str| {
         std::fs::write(dir.join("asked.rq"), query).unwrap();
         let args = ["query", "-i", "data.ttl", "--query", "asked.rq", "rows.csv"];
-        let run = bin().current_dir(&dir).args(args).output().unwrap();
+        let run = bin().current_dir(&dir).args(follows).args(args).output().unwrap();
         let rows = std::fs::read_to_string(dir.join("rows.csv")).unwrap_or_default();
         let _ = std::fs::remove_file(dir.join("rows.csv"));
         (rows.replace('\r', ""), String::from_utf8_lossy(&run.stderr).into_owned(), run.status.success())
     };
+    let ask = |query: &str| ask_as(&[], query);
     let here = dir.canonicalize().unwrap();
     let here = format!("file://{}", here.to_str().unwrap().replace(' ', "%20"));
-    let (rows, _, _) = ask("SELECT (STR(<b/../c>) AS ?x) (IRI(\"#d e\") AS ?y) {}");
-    assert_eq!(rows, format!("x,y\n{here}/c,{here}/#d e\n"));
+    let relative = "SELECT (STR(<b/../c>) AS ?x) (IRI(\"#d\") AS ?y) (IRI(\"#d e\") AS ?z) {}";
+    assert_eq!(ask(relative).0, format!("x,y,z\n{here}/c,{here}/#d,\n"));
+    assert_eq!(ask_as(&ODK_1_7, relative).0, format!("x,y,z\n{here}/c,{here}/#d,{here}/#d e\n"));
     let (rows, _, _) = ask("BASE <http://b/c/d> SELECT (STR(<e>) AS ?x) (IRI(\"../f\") AS ?y) {}");
     assert_eq!(rows, "x,y\nhttp://b/c/e,http://b/f\n");
     let joined = "PREFIX : <http://ex/> SELECT ?t { ?s :n ?t BIND(IRI(CONCAT(\"http://ex/\", ?t)) AS ?c) ?c a ?k }";
-    assert_eq!(ask(joined).0, "t\ngone\n");
+    assert_eq!(ask_as(&ODK_1_7, joined).0, "t\ngone\n");
+    let rows = ask(joined).0;
+    assert_eq!(rows.matches("gone is not here\n").count(), 4, "{rows}");
+    assert_eq!(rows.lines().count(), 6, "{rows}");
     let (rows, said, _) = ask("PREFIX : <http://ex/> SELECT ?s (:none(?s) AS ?x) { ?s :n \"gone\" }");
     assert_eq!(rows, "s,x\nhttp://ex/a,\n");
     assert!(said.contains("there is no function <http://ex/none>"), "{said}");

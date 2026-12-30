@@ -467,7 +467,7 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     custom_functions: Rc<CustomFunctionRegistry>,
     custom_aggregate_functions: Rc<CustomAggregateFunctionRegistry>,
     run_stats: bool,
-    dialect: Dialect,
+    rules: Rules,
     /// The variables that a pattern under evaluation is given terms of that join only
     /// themselves, by the join around it.
     exact: RefCell<Vec<Variable>>,
@@ -483,7 +483,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         cancellation_token: CancellationToken,
         dataset_spec: QueryDatasetSpecification,
         run_stats: bool,
-        dialect: Dialect,
+        rules: Rules,
     ) -> Result<Self, QueryEvaluationError> {
         Ok(Self {
             dataset: EvalDataset::new(dataset, dataset_spec, cancellation_token)?,
@@ -493,7 +493,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             custom_functions,
             custom_aggregate_functions,
             run_stats,
-            dialect,
+            rules,
             exact: RefCell::default(),
         })
     }
@@ -1676,7 +1676,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         })
                     })
                     .collect::<Result<Vec<_>, QueryEvaluationError>>()?;
-                let dialect = self.dialect;
+                let dialect = self.rules.dialect;
                 Rc::new(move |from| {
                     let mut errors = Vec::default();
                     let values = child(from)
@@ -2026,7 +2026,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                 }
                 AggregateFunction::Min => {
-                    let dialect = self.dialect;
+                    let dialect = self.rules.dialect;
                     let evaluator =
                         self.term_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
@@ -2043,7 +2043,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                 }
                 AggregateFunction::Max => {
-                    let dialect = self.dialect;
+                    let dialect = self.rules.dialect;
                     let evaluator =
                         self.term_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
@@ -2274,7 +2274,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             custom_functions: Rc::clone(&self.custom_functions),
             custom_aggregate_functions: Rc::clone(&self.custom_aggregate_functions),
             run_stats: self.run_stats,
-            dialect: self.dialect,
+            rules: self.rules,
             exact: RefCell::default(),
         }
     }
@@ -2366,8 +2366,8 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
         self.evaluator.base_iri.as_ref().map(Arc::clone)
     }
 
-    fn dialect(&self) -> Dialect {
-        self.evaluator.dialect
+    fn rules(&self) -> Rules {
+        self.evaluator.rules
     }
 
     fn custom_functions(&mut self) -> &CustomFunctionRegistry {
@@ -2825,19 +2825,56 @@ impl From<Term> for SortedTerm {
 
 /// The rules a query is evaluated by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    pub dialect: Dialect,
+    pub faults: Faults,
+}
+
+/// What an evaluation gets wrong on purpose, to give the answers of a tool that does. It gets
+/// nothing wrong by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Faults {
+    /// `IRI()` makes an IRI of any text.
+    pub any_iri: bool,
+    /// `STRLANG()` takes any text for a language tag.
+    pub any_language: bool,
+    /// `ROUND()` gives the greatest integer of 64 bits, or of 32 for an `xsd:float`, for any
+    /// greater number.
+    pub rounds_to_an_integer: bool,
+    /// Beside that, `ROUND()` gives it for infinity, and 0 for `NaN` and for `-0`.
+    pub rounds_infinity: bool,
+    /// A boolean cast to a kind of integer is an `xsd:integer`.
+    pub plain_integers: bool,
+    /// A boolean cast to a kind of integer is one whether or not that kind has the number.
+    pub integers_out_of_range: bool,
+    /// A year before our era is given without its sign.
+    pub unsigned_years: bool,
+    /// `SUBSTR()` from before the first character ends as much before the last one.
+    pub substring_ends_early: bool,
+    /// `NaN` cast to a boolean is true.
+    pub nan_is_true: bool,
+    /// A year, a month or a day and a duration give an `xsd:dateTime`.
+    pub date_time_of_a_part: bool,
+}
+
+/// Which conventions a query is evaluated by, where SPARQL leaves it open: an order, a layout,
+/// and what is given for operands SPARQL has no answer for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Dialect {
     /// Those of `om query`. Two literals whose values do not tell them apart are told by their
-    /// texts, whatever each of them is. `IRI()` makes an IRI of any text.
+    /// texts, whatever each of them is. `IRI()` takes the dot segments out of an absolute IRI.
     #[default]
     Query,
     /// Those of `om arq`. Such literals are told by what they are first: strings,
     /// language-tagged strings, numbers, booleans, points in time (`xsd:dateTime` and the
     /// parts of a date), dates, times, durations, and then all others, those whose text their
     /// datatype has no value for among them. A literal of `xsd:normalizedString` is a string.
-    /// `IRI()` of a text that is no valid IRI is an error.
+    /// `IRI()` leaves an absolute IRI as it is written. A duration may be divided.
     Arq,
     /// Those of `om arq` in a build that follows an ODK before 1.7: as [`Arq`](Self::Arq), but
-    /// that a literal of any type derived from `xsd:string` is a string.
+    /// that a literal of any type derived from `xsd:string` is a string, that a duration is not
+    /// divided and is added to a date from either side, and that `IRI()` asks an `http` IRI for
+    /// its host.
     EarlyArq,
 }
 

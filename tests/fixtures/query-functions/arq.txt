@@ -54,6 +54,7 @@ true
 
 true
 
+"2020-06"^^<http://www.w3.org/2001/XMLSchema#dateTime>
 
 
 
@@ -165,6 +166,7 @@ false
 -3
 0
 1.0e0
+1.0E300
 "#fa"
 "TRUE"
 false
@@ -189,7 +191,6 @@ true
 
 01
 01
-31
 
 
 0
@@ -220,7 +221,6 @@ true
 
 
 10
-23
 
 
 0
@@ -294,7 +294,6 @@ false
 
 
 00
-59
 
 
 
@@ -304,7 +303,6 @@ false
 0
 
 
-01
 01
 05
 
@@ -336,25 +334,29 @@ true
 
 -0.0e0
 
+"-INF"^^<http://www.w3.org/2001/XMLSchema#double>
 01
 1
 "2.0"^^<http://www.w3.org/2001/XMLSchema#float>
 
+9.223372036854776E18
 
 
 "5"^^<http://www.w3.org/2001/XMLSchema#byte>
 "INF"^^<http://www.w3.org/2001/XMLSchema#double>
 "NaN"^^<http://www.w3.org/2001/XMLSchema#double>
 
+-0.0e0
+-2.0e0
 -3
 0
 0.0
+9.223372036854776E18
 
 "00"^^<http://www.w3.org/2001/XMLSchema#decimal>
 
 "00"^^<http://www.w3.org/2001/XMLSchema#decimal>
 00.250
-"60"^^<http://www.w3.org/2001/XMLSchema#decimal>
 
 0.0
 0.0
@@ -447,12 +449,14 @@ false
 ""@en
 
 "@e"
+"a"
+"ab"
+"a"
 
 
 
 "PT0S"^^<http://www.w3.org/2001/XMLSchema#dayTimeDuration>
 
-"PT0S"^^<http://www.w3.org/2001/XMLSchema#dayTimeDuration>
 "PT0S"^^<http://www.w3.org/2001/XMLSchema#dayTimeDuration>
 "PT0S"^^<http://www.w3.org/2001/XMLSchema#dayTimeDuration>
 
@@ -468,7 +472,6 @@ false
 ""
 ""
 ""
-"Z"
 ""
 
 
@@ -490,8 +493,8 @@ false
 "A"@en-GB
 
 
+-0044
 
-2020
 2020
 2020
 2020
@@ -590,12 +593,10 @@ true
 "---15"^^<http://www.w3.org/2001/XMLSchema#gDay>
 "---01"^^<http://www.w3.org/2001/XMLSchema#gDay>
 "---01"^^<http://www.w3.org/2001/XMLSchema#gDay>
-"---31"^^<http://www.w3.org/2001/XMLSchema#gDay>
 "--01-01"^^<http://www.w3.org/2001/XMLSchema#gMonthDay>
 "--01-01"^^<http://www.w3.org/2001/XMLSchema#gMonthDay>
 
 
-"2020"^^<http://www.w3.org/2001/XMLSchema#gYear>
 "2020"^^<http://www.w3.org/2001/XMLSchema#gYear>
 "2020"^^<http://www.w3.org/2001/XMLSchema#gYear>
 "2020"^^<http://www.w3.org/2001/XMLSchema#gYear>
@@ -617,6 +618,7 @@ true
 "0"^^<http://www.w3.org/2001/XMLSchema#long>
 "0"^^<http://www.w3.org/2001/XMLSchema#long>
 "1"^^<http://www.w3.org/2001/XMLSchema#long>
+"1"^^<http://www.w3.org/2001/XMLSchema#negativeInteger>
 
 "0"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>
 "0"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>
@@ -631,6 +633,7 @@ true
 "0"^^<http://www.w3.org/2001/XMLSchema#short>
 "0"
 "10:00:00Z"^^<http://www.w3.org/2001/XMLSchema#time>
+
 
 
 

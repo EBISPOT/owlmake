@@ -10,10 +10,11 @@ use anyhow::{anyhow, bail, Result};
 use oxigraph::model::{GraphName, Term, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
-use spareval::Dialect;
+use spareval::{Dialect, Faults, Rules};
 use spargebra::algebra::{Expression, GraphPattern};
 use spargebra::{Query, SparqlParser};
 
+use crate::emulation::Behaviour;
 use crate::model::{Model, Str};
 
 mod groups;
@@ -702,14 +703,14 @@ impl Queryable {
         self.order.numbers.is_some() && self.tables.is_none()
     }
 
-    /// How a query's text is read, and how its literals are sorted.
-    fn reading(&self) -> (SparqlParser, Dialect) {
+    /// How a query's text is read, and by which rules it is evaluated.
+    fn reading(&self) -> (SparqlParser, Rules) {
         match &self.tables {
             Some(tables) => {
                 let dialect = if tables.early { Dialect::EarlyArq } else { Dialect::Arq };
-                (parser().with_language_tags(tables.spell), dialect)
+                (parser().with_language_tags(tables.spell), rules(dialect))
             }
-            None => (parser(), Dialect::Query),
+            None => (parser(), rules(Dialect::Query)),
         }
     }
 
@@ -859,7 +860,7 @@ impl Queryable {
         let mut sorting = None;
         let (_, literals) = self.reading();
         let query = PreparedQuery::parse_as(self, sparql, |pattern| {
-            match sorted::Sorting::read(rewrite(pattern), sparql, literals) {
+            match sorted::Sorting::read(rewrite(pattern), sparql, literals.dialect) {
                 Ok((read, solutions)) => {
                     sorting = Some((read, solutions.clone()));
                     solutions
@@ -1491,6 +1492,38 @@ enum Answer {
     Graph(Vec<oxigraph::model::Triple>),
 }
 
+/// The rules `om query` or `om arq` evaluates a query by: its conventions, and what its tool
+/// gets wrong in the release this process writes as.
+fn rules(dialect: Dialect) -> Rules {
+    let faults = if dialect == Dialect::Query {
+        let values = Behaviour::QueryComputesOtherValues.is_reproduced();
+        Faults {
+            any_iri: Behaviour::QueryMakesAnyIri.is_reproduced(),
+            any_language: Behaviour::QueryTakesAnyLanguage.is_reproduced(),
+            rounds_to_an_integer: values,
+            rounds_infinity: values,
+            plain_integers: values,
+            unsigned_years: values,
+            substring_ends_early: values,
+            ..Faults::default()
+        }
+    } else {
+        let (terms, values) =
+            (Behaviour::ArqMakesOtherTerms.is_reproduced(), Behaviour::ArqComputesOtherValues.is_reproduced());
+        Faults {
+            any_language: terms,
+            date_time_of_a_part: terms,
+            integers_out_of_range: terms,
+            nan_is_true: values,
+            substring_ends_early: values,
+            rounds_to_an_integer: values,
+            rounds_infinity: Behaviour::ArqRoundsInfinity.is_reproduced(),
+            ..Faults::default()
+        }
+    };
+    Rules { dialect, faults }
+}
+
 /// A query parsed the way owlmake evaluates every query: its text through
 /// [`coerce_having_aliases`], and each `REGEX` and `REPLACE` in it evaluated by
 /// owlmake ([`patterns`]).
@@ -1506,7 +1539,7 @@ pub(crate) struct PreparedQuery {
 
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
-        PreparedQuery::parse_by((parser(), Dialect::Query), sparql, |pattern| pattern)
+        PreparedQuery::parse_by((parser(), rules(Dialect::Query)), sparql, |pattern| pattern)
     }
 
     /// The pattern of a `SELECT`. `None` for a query of another form.
@@ -1532,7 +1565,7 @@ impl PreparedQuery {
     }
 
     fn parse_by(
-        (parser, dialect): (SparqlParser, Dialect),
+        (parser, rules): (SparqlParser, Rules),
         sparql: &str,
         rewrite: impl FnOnce(GraphPattern) -> GraphPattern,
     ) -> Result<PreparedQuery> {
@@ -1545,9 +1578,9 @@ impl PreparedQuery {
         | Query::Ask { pattern, dataset, .. }) = &mut query;
         *pattern = rewrite(std::mem::take(pattern));
         let names_graphs = dataset.is_some() || has_graph_pattern(sparql);
-        patterns::route_query(&mut query, dialect).map_err(|why| anyhow!("{why}"))?;
-        let patterns = Arc::new(patterns::Patterns::new(dialect));
-        let evaluator = SparqlEvaluator::new().with_dialect(dialect);
+        patterns::route_query(&mut query, rules).map_err(|why| anyhow!("{why}"))?;
+        let patterns = Arc::new(patterns::Patterns::new(rules.dialect));
+        let evaluator = SparqlEvaluator::new().with_rules(rules);
         Ok(PreparedQuery { query: patterns.register(evaluator).for_query(query), patterns, names_graphs })
     }
 
@@ -1584,7 +1617,7 @@ pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
     let text = update.to_string();
     let makes_nodes = text.contains("_:") || text.to_ascii_uppercase().contains("BNODE");
     let patterns = Arc::new(patterns::Patterns::default());
-    let applied = patterns.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
+    let applied = patterns.register(SparqlEvaluator::new().with_rules(rules(Dialect::Query))).for_update(update).on_store(store).execute();
     patterns.finish()?;
     applied.map_err(|e| anyhow!("{e}"))?;
     if makes_nodes {

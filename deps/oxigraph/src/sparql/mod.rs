@@ -313,8 +313,8 @@ impl SparqlEvaluator {
     /// The rules a query is evaluated by.
     #[inline]
     #[must_use]
-    pub fn with_dialect(mut self, dialect: spareval::Dialect) -> Self {
-        self.inner = self.inner.with_dialect(dialect);
+    pub fn with_rules(mut self, rules: spareval::Rules) -> Self {
+        self.inner = self.inner.with_rules(rules);
         self
     }
 

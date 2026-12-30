@@ -1,7 +1,7 @@
 #[cfg(feature = "sparql-12")]
 use crate::ExpressionTriple;
 use crate::dataset::ExpressionTerm;
-use crate::eval::Dialect;
+use crate::eval::{Dialect, Rules};
 use md5::{Digest, Md5};
 use oxiri::{Iri, IriRef};
 use oxrdf::vocab::{rdf, xsd};
@@ -63,7 +63,7 @@ pub trait ExpressionEvaluatorContext<'a> {
     fn now(&mut self) -> DateTime;
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>>;
     /// The rules the query is evaluated by.
-    fn dialect(&self) -> Dialect;
+    fn rules(&self) -> Rules;
     fn custom_functions(&mut self) -> &CustomFunctionRegistry;
 }
 
@@ -198,10 +198,10 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             };
             let a = build_expression_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
-            let dialect = context.dialect();
+            let rules = context.rules();
             Rc::new(move |tuple| {
                 let (a, b) = (a(tuple)?, b(tuple)?);
-                if dialect != Dialect::Query && are_durations_of_two_kinds(&a, &b) {
+                if rules.dialect != Dialect::Query && are_durations_of_two_kinds(&a, &b) {
                     return None;
                 }
                 Some(holds(partial_cmp(&a, &b)?).into())
@@ -214,14 +214,14 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             let operator = operator_of(expression)?;
             let written = [build_term_evaluator(a, context)?, build_term_evaluator(b, context)?];
             let (a, b) = (build_expression_evaluator(a, context)?, build_expression_evaluator(b, context)?);
-            let dialect = context.dialect();
+            let rules = context.rules();
             Rc::new(move |tuple| {
                 let (a, b) = (a(tuple)?, b(tuple)?);
                 match NumericBinaryOperands::new(a, b) {
                     Some(operands) => operands.compute(operator),
                     None => {
                         let [a, b] = &written;
-                        compute_with_dates(operator, &a(tuple)?, &b(tuple)?, dialect).map(Into::into)
+                        compute_with_dates(operator, &a(tuple)?, &b(tuple)?, rules).map(Into::into)
                     }
                 }
             })
@@ -398,12 +398,12 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Iri => {
                 let e = build_expression_evaluator(&parameters[0], context)?;
                 let base_iri = context.base_iri();
-                let dialect = context.dialect();
+                let rules = context.rules();
                 Rc::new(move |tuple| {
                     Some(ExpressionTerm::NamedNode(match e(tuple)? {
                         ExpressionTerm::NamedNode(iri) => iri,
                         ExpressionTerm::StringLiteral(iri) => {
-                            iri_of_text(iri, base_iri.as_deref(), dialect)?
+                            iri_of_text(iri, base_iri.as_deref(), rules)?
                         }
                         _ => return None,
                     }))
@@ -480,7 +480,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             }
             Function::Round => {
                 let e = build_expression_evaluator(&parameters[0], context)?;
-                let dialect = context.dialect();
+                let rules = context.rules();
                 Rc::new(move |tuple| match e(tuple)? {
                     ExpressionTerm::IntegerLiteral(value) => {
                         Some(ExpressionTerm::IntegerLiteral(value))
@@ -490,11 +490,11 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     }
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(
-                            (number::round(f64::from(f32::from(value)), dialect) as f32).into(),
+                            (number::round(f64::from(f32::from(value)), true, rules) as f32).into(),
                         ))
                     }
                     ExpressionTerm::DoubleLiteral(value) => {
-                        Some(ExpressionTerm::DoubleLiteral(number::round(value.into(), dialect).into()))
+                        Some(ExpressionTerm::DoubleLiteral(number::round(value.into(), false, rules).into()))
                     }
                     _ => None,
                 })
@@ -522,6 +522,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 })
             }
             Function::SubStr => {
+                let ends_early = context.rules().faults.substring_ends_early;
                 let source = build_expression_evaluator(&parameters[0], context)?;
                 let starting_loc = build_expression_evaluator(&parameters[1], context)?;
                 let length = parameters
@@ -535,10 +536,11 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     let characters = source.chars().count() as f64;
                     let length = match &length {
                         Some(length) => text_position(&length(tuple)?)?,
-                        None => characters,
+                        None if ends_early => characters,
+                        None => f64::INFINITY,
                     };
                     // The characters from `start`, the first being 1, to the one before
-                    // `end`: a start before the first counts towards the length.
+                    // `end`: a start before the first counts towards a length.
                     let end = start + length;
                     let (from, to) = (start.max(1.0), end.min(characters + 1.0));
                     let result: String = if end.is_nan() || from >= to {
@@ -791,6 +793,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Sha384 => build_hash_expression_evaluator::<_, Sha384>(parameters, context)?,
             Function::Sha512 => build_hash_expression_evaluator::<_, Sha512>(parameters, context)?,
             Function::StrLang => {
+                let any_language = context.rules().faults.any_language;
                 let lexical_form = build_expression_evaluator(&parameters[0], context)?;
                 let lang_tag = build_expression_evaluator(&parameters[1], context)?;
                 Rc::new(move |tuple| {
@@ -800,9 +803,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     let ExpressionTerm::StringLiteral(language) = lang_tag(tuple)? else {
                         return None;
                     };
-                    // Any text but an empty one is a tag, and is one as it is written.
-                    (!language.is_empty())
-                        .then_some(ExpressionTerm::LangStringLiteral { value, language })
+                    // A tag is kept as it is written.
+                    let is_language = if any_language { !language.is_empty() } else { is_language_tag(&language) };
+                    is_language.then_some(ExpressionTerm::LangStringLiteral { value, language })
                 })
             }
             #[cfg(feature = "sparql-12")]
@@ -1052,9 +1055,9 @@ fn has_date(term: &Term) -> bool {
 }
 
 /// What an operator gives for two terms that are not both numbers.
-fn compute_with_dates(operator: moment::Operator, a: &Term, b: &Term, dialect: Dialect) -> Option<Term> {
+fn compute_with_dates(operator: moment::Operator, a: &Term, b: &Term, rules: Rules) -> Option<Term> {
     let (Term::Literal(one), Term::Literal(other)) = (a, b) else { return None };
-    (has_date(a) || has_date(b)).then(|| moment::compute(operator, one.as_ref(), other.as_ref(), dialect))?.map(Into::into)
+    (has_date(a) || has_date(b)).then(|| moment::compute(operator, one.as_ref(), other.as_ref(), rules))?.map(Into::into)
 }
 
 /// Whether there is no function `name`: a type of XML Schema with no cast is one of these. One
@@ -1085,31 +1088,41 @@ pub fn there_is_no(name: NamedNodeRef<'_>) -> bool {
         && !NAMESPACES.iter().any(|namespace| name.as_str().starts_with(namespace))
 }
 
-/// The IRI `IRI()` makes of a text.
+/// The IRI `IRI()` makes of a text, by resolving it against the base. There is none for a text
+/// that is no IRI and no relative one.
 ///
-/// [`Dialect::Query`] resolves any text against the base, whatever its characters are, and
-/// takes the dot segments of an absolute one out. [`Dialect::Arq`] keeps an absolute IRI as it
-/// is written, resolves a relative one, and has none for a text that is neither.
-/// [`Dialect::EarlyArq`] has none either for an `http` IRI without a host, and for a
-/// `urn:uuid:` with a text that is no UUID.
-fn iri_of_text(text: String, base: Option<&Iri<String>>, dialect: Dialect) -> Option<NamedNode> {
-    if text.starts_with("_:") {
-        return Some(NamedNode::new_unchecked(text));
+/// [`Dialect::Query`] takes the dot segments out of an absolute IRI, and the others keep it as
+/// it is written. [`Dialect::EarlyArq`] has none either for an `http` IRI without a host, and
+/// for a `urn:uuid:` with a text that is no UUID.
+fn iri_of_text(text: String, base: Option<&Iri<String>>, rules: Rules) -> Option<NamedNode> {
+    if rules.faults.any_iri {
+        if text.starts_with("_:") {
+            return Some(NamedNode::new_unchecked(text));
+        }
+        let iri = base.map_or_else(|| Iri::parse_unchecked(text.clone()), |base| spargebra::resolve(base, &text));
+        return Some(iri.into());
     }
-    let iri = match (dialect, base) {
-        (Dialect::Query, Some(base)) => spargebra::resolve(base, &text),
-        (Dialect::Query, None) => Iri::parse_unchecked(text),
-        (Dialect::EarlyArq, _) if breaks_its_scheme(&text) => return None,
-        (Dialect::Arq | Dialect::EarlyArq, base) => match (Iri::parse(text.clone()), base) {
-            (Ok(iri), _) => iri,
-            (Err(_), Some(base)) => {
-                IriRef::parse(text.as_str()).ok().filter(|text| !text.is_absolute())?;
-                base.resolve(&text).ok()?
-            }
-            (Err(_), None) => return None,
-        },
+    if rules.dialect == Dialect::EarlyArq && breaks_its_scheme(&text) {
+        return None;
+    }
+    let iri = match (Iri::parse(text.clone()), base) {
+        (Ok(_), Some(base)) if rules.dialect == Dialect::Query => spargebra::resolve(base, &text),
+        (Ok(iri), _) => iri,
+        (Err(_), Some(base)) => {
+            IriRef::parse(text.as_str()).ok().filter(|text| !text.is_absolute())?;
+            base.resolve(&text).ok()?
+        }
+        (Err(_), None) => return None,
     };
     Some(iri.into())
+}
+
+/// Whether a text is written as a language tag is: letters, then letters and digits behind each
+/// `-`.
+fn is_language_tag(text: &str) -> bool {
+    text.split('-').enumerate().all(|(at, part)| {
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphabetic() || at > 0 && b.is_ascii_digit())
+    })
 }
 
 /// Whether an IRI lacks the host its scheme asks for, or has another text for its UUID.
@@ -1216,16 +1229,16 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             parameters,
         ) => {
             let e = build_term_evaluator(&parameters[0], context)?;
-            let (function, dialect) = (function.clone(), context.dialect());
+            let (function, rules) = (function.clone(), context.rules());
             Rc::new(move |tuple| {
                 let Term::Literal(date) = e(tuple)? else { return None };
-                if !moment::is_written_right(date.as_ref(), dialect) {
+                if !moment::is_written_right(date.as_ref(), rules) {
                     return None;
                 }
                 Some(match function {
                     Function::Timezone => moment::zone_ahead(date.as_ref())?.into(),
                     Function::Tz => Literal::from(moment::zone(date.as_ref())?).into(),
-                    _ => date_part(&function, &date, dialect)
+                    _ => date_part(&function, &date, rules)
                         .or_else(|| moment::duration_part(&function, date.as_ref()))?
                         .into(),
                 })
@@ -1238,12 +1251,12 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             let operator = operator_of(expression)?;
             let written = [build_term_evaluator(a, context)?, build_term_evaluator(b, context)?];
             let value = build_expression_evaluator(expression, context)?;
-            let dialect = context.dialect();
+            let rules = context.rules();
             Rc::new(move |tuple| {
                 let [a, b] = &written;
                 let (a, b) = (a(tuple)?, b(tuple)?);
                 if has_date(&a) || has_date(&b) {
-                    compute_with_dates(operator, &a, &b, dialect)
+                    compute_with_dates(operator, &a, &b, rules)
                 } else {
                     Some(value(tuple)?.into())
                 }
@@ -1261,10 +1274,10 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 });
             };
             let e = build_term_evaluator(parameter, context)?;
-            let (datatype, dialect) = (datatype.clone(), context.dialect());
+            let (datatype, rules) = (datatype.clone(), context.rules());
             Rc::new(move |tuple| {
                 let Term::Literal(date) = e(tuple)? else { return None };
-                Some(moment::cast(date.as_ref(), datatype.as_ref(), dialect)?.into())
+                Some(moment::cast(date.as_ref(), datatype.as_ref(), rules)?.into())
             })
         }
         Expression::FunctionCall(Function::Custom(datatype), parameters)
@@ -1279,8 +1292,8 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 });
             };
             let e = build_term_evaluator(parameter, context)?;
-            let (datatype, dialect) = (datatype.clone(), context.dialect());
-            Rc::new(move |tuple| Some(number::cast(&e(tuple)?, datatype.as_ref(), dialect)?.into()))
+            let (datatype, rules) = (datatype.clone(), context.rules());
+            Rc::new(move |tuple| Some(number::cast(&e(tuple)?, datatype.as_ref(), rules)?.into()))
         }
         _ => {
             let e = build_expression_evaluator(expression, context)?;
@@ -1291,7 +1304,7 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
 
 /// The part of a date or a time that `function` takes, as the literal has it:
 /// `05` of the fifth minute. `om query` takes a year without its sign.
-fn date_part(function: &Function, date: &Literal, dialect: Dialect) -> Option<Literal> {
+fn date_part(function: &Function, date: &Literal, rules: Rules) -> Option<Literal> {
     let parts: &[Function] = match date.datatype() {
         xsd::DATE_TIME | xsd::DATE_TIME_STAMP => &[
             Function::Year,
@@ -1318,7 +1331,7 @@ fn date_part(function: &Function, date: &Literal, dialect: Dialect) -> Option<Li
         .nth(part)?;
     Some(match function {
         Function::Seconds => Literal::new_typed_literal(digits, xsd::DECIMAL),
-        Function::Year if date.value().starts_with('-') && dialect != Dialect::Query => {
+        Function::Year if date.value().starts_with('-') && !rules.faults.unsigned_years => {
             Literal::new_typed_literal(format!("-{digits}"), xsd::INTEGER)
         }
         _ => Literal::new_typed_literal(digits, xsd::INTEGER),
@@ -1552,8 +1565,8 @@ fn text_position(term: &ExpressionTerm) -> Option<f64> {
     Some(match term {
         ExpressionTerm::IntegerLiteral(value) => Double::from(value).into(),
         ExpressionTerm::DecimalLiteral(value) => Double::from(&value.round()).into(),
-        ExpressionTerm::FloatLiteral(value) => number::round(f64::from(f32::from(*value)), Dialect::Arq),
-        ExpressionTerm::DoubleLiteral(value) => number::round((*value).into(), Dialect::Arq),
+        ExpressionTerm::FloatLiteral(value) => number::round(f64::from(f32::from(*value)), true, Rules::default()),
+        ExpressionTerm::DoubleLiteral(value) => number::round((*value).into(), false, Rules::default()),
         _ => return None,
     })
 }

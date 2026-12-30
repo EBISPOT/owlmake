@@ -51,11 +51,12 @@ use oxigraph::model::{Literal, NamedNode, Term, Variable};
 use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use rustc_hash::FxHashMap;
-use spareval::Dialect;
+use spareval::{Dialect, Rules};
 use spargebra::algebra::{AggregateExpression, Expression, Function, GraphPattern, OrderExpression};
 use spargebra::{GraphUpdateOperation, Query, Update};
 
 use crate::dosdp::java::{self, expand_replacement, ReplacementError};
+use crate::emulation::Behaviour;
 
 /// The two functions evaluated here.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,7 +114,7 @@ struct Scope<'a> {
     /// A `FILTER`, or the condition of an `OPTIONAL`, encloses this part: a
     /// fault anywhere beneath one may drop that filter's row.
     under_filter: bool,
-    dialect: Dialect,
+    rules: Rules,
     /// The first call whose literal pattern or flags are refused.
     refused: &'a RefCell<Option<String>>,
     /// The functions it calls that there are none of.
@@ -128,13 +129,13 @@ impl Scope<'_> {
 
 /// Make each `REGEX` and `REPLACE` in `query` a call to owlmake's. An error is
 /// a call whose literal pattern or flags are refused.
-pub(super) fn route_query(query: &mut Query, dialect: Dialect) -> Result<(), String> {
+pub(super) fn route_query(query: &mut Query, rules: Rules) -> Result<(), String> {
     let (Query::Select { pattern, .. }
     | Query::Construct { pattern, .. }
     | Query::Describe { pattern, .. }
     | Query::Ask { pattern, .. }) = query;
     let (refused, none_of) = (RefCell::new(None), RefCell::new(BTreeSet::new()));
-    route_pattern(pattern, Scope { under_filter: false, dialect, refused: &refused, none_of: &none_of });
+    route_pattern(pattern, Scope { under_filter: false, rules, refused: &refused, none_of: &none_of });
     warn_of(none_of.into_inner());
     refused.into_inner().map_or(Ok(()), Err)
 }
@@ -145,8 +146,8 @@ pub(super) fn route_update(update: &mut Update) -> Result<(), String> {
     let (refused, none_of) = (RefCell::new(None), RefCell::new(BTreeSet::new()));
     for operation in &mut update.operations {
         if let GraphUpdateOperation::DeleteInsert { pattern, .. } = operation {
-            let dialect = Dialect::Query;
-            route_pattern(pattern, Scope { under_filter: false, dialect, refused: &refused, none_of: &none_of });
+            let rules = super::rules(Dialect::Query);
+            route_pattern(pattern, Scope { under_filter: false, rules, refused: &refused, none_of: &none_of });
         }
     }
     warn_of(none_of.into_inner());
@@ -254,7 +255,7 @@ fn route_expression(e: &mut Expression, scope: Scope) {
             };
             for at in [1, kind.flags_at()] {
                 if let Some(argument) = args.get_mut(at) {
-                    fold(argument);
+                    fold(argument, scope.rules);
                 }
             }
             let flags = match args.get(kind.flags_at()) {
@@ -265,7 +266,7 @@ fn route_expression(e: &mut Expression, scope: Scope) {
             // A `REPLACE` reads flags with a language as the call is made.
             let flags = flags.filter(|f| kind == Kind::Regex || f.is_none_or(|f| f.language().is_none()));
             if let (Some(Expression::Literal(pattern)), Some(flags)) = (args.get(1), flags) {
-                if let Err(Fault::Query(why)) = compile(kind, pattern, flags, true, scope.dialect) {
+                if let Err(Fault::Query(why)) = compile(kind, pattern, flags, true, scope.rules.dialect) {
                     scope.refused.borrow_mut().get_or_insert(why);
                 }
             }
@@ -284,7 +285,7 @@ fn warn_of(none_of: BTreeSet<String>) {
 
 /// Make `e` the literal it computes, where it is functions of literals alone
 /// and no evaluation would give it another value.
-fn fold(e: &mut Expression) {
+fn fold(e: &mut Expression, rules: Rules) {
     fn is_fixed(e: &Expression) -> bool {
         match e {
             Expression::Literal(_) => true,
@@ -320,7 +321,8 @@ fn fold(e: &mut Expression) {
         base_iri: None,
     };
     let Ok(store) = Store::new() else { return };
-    let Ok(QueryResults::Solutions(mut rows)) = SparqlEvaluator::new().for_query(query).on_store(&store).execute()
+    let Ok(QueryResults::Solutions(mut rows)) =
+        SparqlEvaluator::new().with_rules(rules).for_query(query).on_store(&store).execute()
     else {
         return;
     };
@@ -373,18 +375,57 @@ fn compile(
             (text(pattern)?, flags.map_or(Ok(""), text)?)
         }
     };
-    let mut modifiers = java::Modifiers::default();
+    let (mut modifiers, mut blanks) = (java::Modifiers::default(), true);
     for flag in flags.chars() {
         match flag {
             'i' => modifiers.ignore_case = true,
             'm' => modifiers.multiline = true,
             's' => modifiers.dotall = true,
             'q' => modifiers.literal = true,
-            'x' if dialect == Dialect::Arq => modifiers.comments = true,
-            other => return Err(refuse(format!("{name}: `{other}` is not a flag; the flags are i, m, s and q"))),
+            'x' if !has_no_flag_x(dialect) => blanks = false,
+            other => {
+                let flags = if has_no_flag_x(dialect) { "i, m, s and q" } else { "i, m, s, x and q" };
+                return Err(refuse(format!("{name}: `{other}` is not a flag; the flags are {flags}")));
+            }
         }
     }
-    java::Regex::with_modifiers(pattern, modifiers).map_err(|why| refuse(format!("{name}: {why}")))
+    let mut pattern = std::borrow::Cow::Borrowed(pattern);
+    // Of a text to be found as it is written nothing is left out.
+    if !blanks && !modifiers.literal {
+        if dialect != Dialect::Query && Behaviour::ArqReadsCommentsInAPattern.is_reproduced() {
+            modifiers.comments = true;
+        } else {
+            pattern = without_blanks(&pattern).into();
+        }
+    }
+    java::Regex::with_modifiers(&pattern, modifiers).map_err(|why| refuse(format!("{name}: {why}")))
+}
+
+/// Whether a query that gives the flag `x` is refused.
+fn has_no_flag_x(dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Query => Behaviour::QueryHasNoFlagX.is_reproduced(),
+        Dialect::Arq | Dialect::EarlyArq => Behaviour::ArqHasNoFlagX.is_reproduced(),
+    }
+}
+
+/// A pattern without its blanks, but for those between `[` and `]`.
+fn without_blanks(pattern: &str) -> String {
+    let (mut kept, mut depth, mut escaped) = (String::new(), 0_usize, false);
+    for c in pattern.chars() {
+        if depth == 0 && !escaped && matches!(c, ' ' | '\t' | '\n' | '\r') {
+            continue;
+        }
+        match c {
+            _ if escaped => {}
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        escaped = c == '\\' && !escaped;
+        kept.push(c);
+    }
+    kept
 }
 
 /// What one evaluation's calls share: the patterns compiled so far, and the
