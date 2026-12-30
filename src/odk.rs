@@ -433,10 +433,10 @@ fn configuration_under(
                     make.add_rule(makefile::Rule { targets: vec![special.to_string()], prereqs, ..Default::default() });
                 }
             }
-            if !spec.transient_targets.is_empty() {
+            if !(spec.transient_targets.is_empty() && spec.listed_on_the_way.is_empty()) {
                 make.add_rule(makefile::Rule {
                     targets: vec![".INTERMEDIATE".to_string()],
-                    prereqs: spec.transient_targets.clone(),
+                    prereqs: spec.transient_targets.iter().chain(&spec.listed_on_the_way).cloned().collect(),
                     order_only: Vec::new(),
                     recipe: Vec::new(),
                     guards: Vec::new(),
@@ -1708,7 +1708,6 @@ fn resolve(
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
     let mut plan = spec.into_plan(dir);
     keep_what_a_pattern_names(symbolic, &mut plan, &name_every_path)?;
-    take_as_named_what_a_line_lists(symbolic, &mut plan, &name_every_path)?;
     for targets in [&mut plan.artefacts, &mut plan.prerequisites] {
         one_of_each(targets);
         planner::by_name(targets);
@@ -1770,33 +1769,6 @@ fn keep_what_a_pattern_names(
             let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites);
             targets.filter(|a| a.target == name).for_each(|a| a.intermediate = by_pattern.intermediate);
         }
-    }
-    Ok(())
-}
-
-/// Have each target of `plan` that a line says by a pattern is on the way to others
-/// (`.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard *.x))`) be one that a line names, and not
-/// one of patterns alone ([`crate::plan::ArtefactPlan::intermediate`]): it is on the way
-/// while its file is there too. `symbolic` states the line among the files it does not keep,
-/// where no target has that name.
-fn take_as_named_what_a_line_lists(
-    symbolic: &crate::plan::Plan,
-    plan: &mut crate::plan::Plan,
-    name_every_path: &dyn Fn(&mut serde_json::Value) -> Result<()>,
-) -> Result<()> {
-    use crate::plan::listing::{holds_stand_in, of_any_reading};
-    let targets: std::collections::HashSet<String> =
-        symbolic.artefacts.iter().chain(&symbolic.prerequisites).map(|a| of_any_reading(&a.target)).collect();
-    let is_a_line = |name: &&String| holds_stand_in(name) && !targets.contains(&of_any_reading(name));
-    let mut names: serde_json::Value = symbolic.transient_targets.iter().filter(is_a_line).cloned().collect();
-    name_every_path(&mut names)?;
-    let names: std::collections::HashSet<&str> = names.as_array().into_iter().flatten().filter_map(|name| name.as_str()).collect();
-    // The plan may have one by its own name as well.
-    let mut there = std::collections::HashSet::new();
-    plan.transient_targets.retain(|name| there.insert(name.clone()));
-    for target in plan.artefacts.iter_mut().chain(&mut plan.prerequisites).filter(|a| names.contains(a.target.as_str())) {
-        target.intermediate = false;
-        target.branches.iter_mut().for_each(|branch| branch.intermediate = false);
     }
     Ok(())
 }

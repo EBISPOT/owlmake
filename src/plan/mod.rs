@@ -554,12 +554,17 @@ pub struct TransientCase {
     /// [`Plan::precious`], and those of these that are not.
     pub precious: Vec<String>,
     pub not_precious: Vec<String>,
+    /// The listings that a line of such a run gives beside those of
+    /// [`Plan::listed_on_the_way`], and those of these that none does.
+    pub listed: Vec<String>,
+    pub not_listed: Vec<String>,
 }
 
 impl TransientCase {
     /// Whether the run differs from any other in a file or a target.
     pub fn says_something(&self) -> bool {
-        [&self.targets, &self.kept, &self.precious, &self.not_precious].into_iter().any(|names| !names.is_empty())
+        let said = [&self.targets, &self.kept, &self.precious, &self.not_precious, &self.listed, &self.not_listed];
+        said.into_iter().any(|names| !names.is_empty())
     }
 }
 
@@ -587,6 +592,19 @@ pub fn take_precious_cases(precious: &mut Vec<String>, cases: &[TransientCase], 
         precious.retain(|name| !case.not_precious.contains(name));
         let more = case.precious.iter().filter(|name| !precious.contains(name)).cloned().collect::<Vec<_>>();
         precious.extend(more);
+    }
+}
+
+/// Have `listed` be the listings that a line of a run gives which turns the switches on that
+/// `on` says ([`Plan::listed_on_the_way`]), as [`take_transient_cases`] does of the files it
+/// does not keep.
+pub fn take_listed_cases(listed: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
+    let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
+    of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
+    for case in of_the_run {
+        listed.retain(|name| !case.not_listed.contains(name));
+        let more = case.listed.iter().filter(|name| !listed.contains(name)).cloned().collect::<Vec<_>>();
+        listed.extend(more);
     }
 }
 
@@ -2775,6 +2793,12 @@ pub struct Plan {
     /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
+    /// What a line says is on the way to others and
+    /// [`transient_targets`](Self::transient_targets) does not say so of: a listing
+    /// (`.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard *.x))`), and a file that is
+    /// [`precious`](Self::precious) too. The files a listing names go as those do. Each of
+    /// these is on the way while it is there too, as any that a line names is.
+    pub listed_on_the_way: Vec<String>,
     /// Which paths those are otherwise under other values of the switches
     /// (`.SECONDARY: mid.txt` inside a conditional on one).
     pub transient_target_cases: Vec<TransientCase>,

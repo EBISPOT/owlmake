@@ -262,6 +262,15 @@ def on_the_way(seed=1, n=500):
         yield {"id": f"way-{seed}-{i}", "makefile": text, "states": states, "runs": [["all"], [r.choice(("f.d", "g.d", "h.e", "f.c"))]]}
 
 
+def released():
+    """[`on_the_way`], where one of the files is released."""
+    for case in on_the_way(4, 400):
+        change = lambda text: text.replace("h.e", "h.owl")
+        states = {name: {change(path): (change(text), age) for path, (text, age) in files.items()} for name, files in case["states"].items()}
+        runs = [[change(goal) for goal in run] for run in case["runs"]]
+        yield {**case, "id": "released-" + case["id"], "makefile": "RELEASE_ASSETS = h.owl\n" + change(case["makefile"]), "states": states, "runs": runs}
+
+
 def kept_lines():
     """Files that lines under one, two and three switches keep and remove, by name and by the
     files a pattern names (as #1071)."""
@@ -373,6 +382,7 @@ def of_odk_1_7(cases):
 SETS = {
     "needs": needs, "put-in-place": put_in_place, "fetch-tests": fetch_tests, "mirrors": mirrors, "mirrors2": lambda: mirrors(2), "left-copies": left_copies,
     "on-the-way": on_the_way, "on-the-way2": lambda: on_the_way(2, 1500), "kept-lines": kept_lines, "switches": switches, "switches2": lambda: switches(2, 1000),
+    "released": released,
     "left-copies-1.7": lambda: of_odk_1_7(left_copies()), "on-the-way-1.7": lambda: of_odk_1_7(on_the_way(3, 700)),
     "kept-lines-1.7": lambda: of_odk_1_7(kept_lines()),
 }

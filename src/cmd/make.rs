@@ -319,9 +319,8 @@ fn mirror_targets(repo: &OdkRepo, plan: &Plan, pinned: bool) -> Vec<String> {
         };
         plan.imports.iter().filter(|i| i.id == id).all(made)
     };
-    // A plan written with the mirrors off has no rule for a mirror whose rule goes with their
-    // switch, though it may have one for the name that fetches it.
-    let pinned = pinned && plan.written_on("MIR") == Some(false);
+    // A run with the mirrors off has no rule for a mirror whose rule goes with their switch,
+    // though it may have one for the name that fetches it.
     let goes = |id: &str| {
         let goes = |i: &crate::plan::ImportPlan| !i.mirror_outside_its_switch && !i.mirror_tests_its_switch;
         pinned && plan.imports.iter().any(|i| i.id == id && goes(i))

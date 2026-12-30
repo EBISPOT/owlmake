@@ -346,6 +346,13 @@ pub struct OwlmakeSpec {
     /// the chain that needed it is done. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transient_targets: Vec<String>,
+    /// Files a line says are on the way to something else that `transient_targets` does not
+    /// hold: those of a listing, stated as the pattern of what the names are made from
+    /// (`each: '*.x'`, `as: '{each:stem}.y'`), which go as well, and one that is `precious` too
+    /// and stays. A file of these is on the way while it is there as well: it is made again
+    /// only with what needs it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed_on_the_way: Vec<String>,
     /// Which of those paths a run under other values of the switches keeps, and which
     /// others it does not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1544,6 +1551,12 @@ pub struct TransientCaseSpec {
     /// Those of `precious` that are not precious to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_precious: Vec<String>,
+    /// What such a run has beside those of `listed_on_the_way`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed: Vec<String>,
+    /// Those of `listed_on_the_way` that it has not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_listed: Vec<String>,
 }
 
 impl TransientCaseSpec {
@@ -1557,13 +1570,15 @@ impl TransientCaseSpec {
             kept: case.kept.clone(),
             precious: case.precious.clone(),
             not_precious: case.not_precious.clone(),
+            listed: case.listed.clone(),
+            not_listed: case.not_listed.clone(),
         }
     }
 
     fn into_case(self) -> crate::plan::TransientCase {
-        let Self { group, value, groups, targets, kept, precious, not_precious } = self;
+        let Self { group, value, groups, targets, kept, precious, not_precious, listed, not_listed } = self;
         let of = Selects { group, value, groups, ..Selects::default() }.into_branch_of();
-        crate::plan::TransientCase { of, targets, kept, precious, not_precious }
+        crate::plan::TransientCase { of, targets, kept, precious, not_precious, listed, not_listed }
     }
 }
 
@@ -2730,6 +2745,7 @@ impl OwlmakeSpec {
             stops: plan.stops.iter().map(StopSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
+            listed_on_the_way: plan.listed_on_the_way.clone(),
             transient_target_cases: plan.transient_target_cases.iter().map(TransientCaseSpec::from_case).collect(),
             delete_on_error: plan.delete_on_error,
             precious: plan.precious.clone(),
@@ -2872,6 +2888,7 @@ impl OwlmakeSpec {
             stops: self.stops.into_iter().map(StopSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
+            listed_on_the_way: self.listed_on_the_way,
             transient_target_cases: self.transient_target_cases.into_iter().map(TransientCaseSpec::into_case).collect(),
             delete_on_error: self.delete_on_error,
             precious: self.precious,
@@ -3009,6 +3026,7 @@ impl OwlmakeSpec {
         plan.run_options.sort();
         plan.run_options.dedup();
         join(&mut plan.transient_targets, &self.transient_targets);
+        join(&mut plan.listed_on_the_way, &self.listed_on_the_way);
         if !self.transient_target_cases.is_empty() {
             plan.transient_target_cases =
                 self.transient_target_cases.iter().cloned().map(TransientCaseSpec::into_case).collect();
@@ -4041,6 +4059,16 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let cases = std::mem::take(&mut plan.transient_target_cases);
     crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
     crate::plan::take_precious_cases(&mut plan.precious, &cases, &on);
+    // A file that a listing names has a line that names it, though the plan has a target of the
+    // name that patterns alone give.
+    crate::plan::take_listed_cases(&mut plan.listed_on_the_way, &cases, &on);
+    let listed: std::collections::HashSet<&String> = plan.listed_on_the_way.iter().collect();
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).filter(|a| listed.contains(&a.target)) {
+        a.intermediate = false;
+        a.branches.iter_mut().for_each(|branch| branch.intermediate = false);
+    }
+    let more: Vec<String> = plan.listed_on_the_way.iter().filter(|name| !plan.transient_targets.contains(name)).cloned().collect();
+    plan.transient_targets.extend(more);
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = chosen_by_switches(&a.branches, |b| &b.of, &on).cloned();
@@ -4117,7 +4145,22 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     if let Some(goal) = chosen_by_switches(&of_switches, |g| &g.of, &on) {
         plan.default_targets = goal.targets.clone();
     }
+    let of_groups = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty() && !on(&g.flag)).flat_map(|g| g.targets.iter().cloned());
+    let of_groups: std::collections::HashSet<String> = of_groups.collect();
+    leave_out_names_nothing_makes(&mut plan, |a| a.missing_rule || of_groups.contains(&a.target));
     plan
+}
+
+/// Have the names `plan` calls phony be those that are so in this run. The list is of every
+/// name that is phony under some value of a switch or in some case, and the line that says so
+/// may stand beside the rule, inside the same conditional. A target that the plan has for this
+/// run as one with no rule (`is_out`), or in the group of a switch the run turns off, is no
+/// phony name in it: nothing makes it, and what needs it fails for want of it. One that is
+/// phony and has no rule is stated as a target with nothing to do.
+fn leave_out_names_nothing_makes(plan: &mut Plan, is_out: impl Fn(&ArtefactPlan) -> bool) {
+    let targets = plan.artefacts.iter().chain(&plan.prerequisites);
+    let out: std::collections::HashSet<&str> = targets.filter(|a| is_out(a)).map(|a| a.target.as_str()).collect();
+    plan.phony.retain(|name| !out.contains(name.as_str()));
 }
 
 /// Have the module of `imports` that `target` is be made by the recipe the run has for it, and
@@ -4210,8 +4253,9 @@ pub fn bind_cases(
         use crate::plan::stems::{Stem, STEM};
         plan.pattern_targets.iter().any(|p| p.only_for.is_none() && Stem::of(&p.target, STEM, target).is_some())
     };
-    let left: Vec<bool> =
-        plan.prerequisites.iter().map(|a| a.missing_rule && a.branches.is_empty() && fits(&a.target)).collect();
+    let is_out = |a: &ArtefactPlan| a.missing_rule && a.branches.is_empty();
+    let left: Vec<bool> = plan.prerequisites.iter().map(|a| is_out(a) && fits(&a.target)).collect();
+    leave_out_names_nothing_makes(&mut plan, is_out);
     let mut left = left.into_iter();
     plan.prerequisites.retain(|_| left.next() != Some(true));
     plan
@@ -6947,6 +6991,8 @@ impl OwlmakeSpec {
             .filter(|t| !base.transient_targets.contains(t) || states(t))
             .cloned()
             .collect();
+        let is_more = |listed: &&String| !base.listed_on_the_way.contains(listed);
+        self.listed_on_the_way = mine.listed_on_the_way.iter().filter(is_more).cloned().collect();
         self.variables = mine
             .variables
             .iter()
@@ -7956,6 +8002,7 @@ imports:
             stops: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
+            listed_on_the_way: vec![],
             transient_target_cases: vec![],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
@@ -9464,12 +9511,15 @@ mod round_trip_tests {
             ],
             phony: vec!["qc".into()],
             transient_targets: vec![],
+            listed_on_the_way: vec!["c.y".into()],
             transient_target_cases: vec![crate::plan::TransientCase {
                 of: crate::plan::BranchOf::switch("MIR", "false"),
                 targets: vec!["a.mid".into()],
                 kept: vec!["{stem}.mid".into()],
                 precious: vec!["src/ontology/mirror/hp.owl".into()],
                 not_precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
+                listed: vec!["b.y".into()],
+                not_listed: vec!["c.y".into()],
             }],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
@@ -9725,6 +9775,7 @@ mod round_trip_tests {
         }
         assert_eq!(back.default_target_cases, plan.default_target_cases, "default_target_cases was dropped");
         assert_eq!(back.transient_target_cases, plan.transient_target_cases, "transient_target_cases was dropped");
+        assert_eq!(back.listed_on_the_way, plan.listed_on_the_way, "listed_on_the_way was dropped");
         assert_eq!(back.stops, plan.stops, "stops was dropped: a run the build stops would build");
         assert_eq!(
             back.gating_flags, plan.gating_flags,
@@ -10021,6 +10072,7 @@ mod round_trip_tests {
             stops: vec![],
             phony: vec![],
             transient_targets: vec![],
+            listed_on_the_way: vec![],
             transient_target_cases: vec![],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],

@@ -94,9 +94,11 @@ impl Repo<'_> {
         self.pretended(path).is_some() || path.is_file()
     }
 
-    /// When what is at `path` was last written, as this run stands.
+    /// When what is at `path` was last written, as this run stands, or the age the run goes by
+    /// for it ([`Repo::keep_the_age_of`]).
     pub(super) fn modified(&self, path: &Path) -> Option<SystemTime> {
-        self.pretended(path).or_else(|| std::fs::metadata(path).and_then(|m| m.modified()).ok())
+        self.folders.age_kept_of(path)
+            .or_else(|| self.pretended(path)).or_else(|| std::fs::metadata(path).and_then(|m| m.modified()).ok())
     }
 
     /// The directory this run keeps its working files in, under `base`. A run that

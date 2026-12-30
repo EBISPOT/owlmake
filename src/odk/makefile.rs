@@ -1532,6 +1532,11 @@ impl MakeModel {
         self.engine_switches.borrow().iter().map(|name| (name.clone(), self.default_of(name))).collect()
     }
 
+    /// Hold the workflow switch `switch` for one of [`MakeModel::engine_switches`].
+    pub(super) fn note_a_switch_of_an_engine(&self, switch: &str) {
+        self.engine_switches.borrow_mut().insert(switch.to_string());
+    }
+
     /// Whether a run gives the variable `name` its value: the configuration
     /// assigns it none, or only a default, or only its recipes read it.
     pub(super) fn left_to_the_run(&self, name: &str) -> bool {
@@ -9393,12 +9398,17 @@ impl MakeModel {
         self.rules.get(".IGNORE").into_iter().flat_map(|ignored| &ignored.prereqs)
     }
 
-    /// The files the configuration says the build keeps, by name (`.SECONDARY: FILE…`),
-    /// that no rule is for by name, the ones made from each name of a pattern among them.
-    /// One known only when the build runs is left out.
-    pub(super) fn kept_names(&self) -> Vec<String> {
-        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE"].into_iter().filter_map(|said| self.rules.get(said));
-        let names = said.flat_map(|rule| &rule.prereqs).flat_map(|text| self.names_in(text));
+    /// The files the configuration says of, by name, that the build keeps them
+    /// (`.SECONDARY: FILE…`) or that they are on the way to others (`.INTERMEDIATE: FILE…`),
+    /// and that no rule is for by name, the kept ones made from each name of a pattern among
+    /// them. One known only when the build runs is left out.
+    pub(super) fn names_said_of(&self) -> Vec<String> {
+        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE", ".INTERMEDIATE"];
+        let said = said.into_iter().filter_map(|said| Some((said, self.rules.get(said)?)));
+        // What `.INTERMEDIATE` names by a listing is stated as that ([`crate::plan::Plan::transient_targets`]).
+        let is_stated = |said: &str, name: &str| said == ".INTERMEDIATE" && crate::plan::listing::holds_stand_in(name);
+        let names = said.flat_map(|(said, rule)| rule.prereqs.iter().map(move |text| (said, text)));
+        let names = names.flat_map(|(said, text)| self.names_in(text).into_iter().filter(move |name| !is_stated(said, name)));
         let is_a_name = |name: &String| !is_pattern(name) && !holds_command(name);
         names.filter(|name| is_a_name(name) && !self.rules.contains_key(name)).collect()
     }
