@@ -4486,10 +4486,9 @@ c3.owl: a.owl
 /// repository root (`cp`, `rsync -R`) leaves both names with the artefact, and
 /// one that moves it there leaves it at the root alone. After a bare build the
 /// two names are two files, the second made by the recipe's own copy, as GNU
-/// Make 4.3 leaves them with GNU coreutils 9.4 and ROBOT 1.9.10. A release
-/// owlmake publishes itself, where the build defines no `prepare_release`, is
-/// one file under both names: each recipe then copies it onto itself, and gives
-/// what it gives between two files.
+/// Make 4.3 leaves them with GNU coreutils 9.4 and ROBOT 1.9.10. An artefact
+/// built with the root as the output directory is one file under both names: each
+/// recipe then copies it onto itself, and gives what it gives between two files.
 #[test]
 fn a_copy_onto_the_name_a_release_is_published_under_keeps_the_release() {
     let root = workdir("published-copy");
@@ -4539,10 +4538,11 @@ fn a_copy_onto_the_name_a_release_is_published_under_keeps_the_release() {
     recipes("over two files");
     moved("over two files");
 
-    let (ok, err) = make_from_makefile(&ont, makefile, &["prepare_release"]);
-    assert!(ok, "the release failed:\n{err}");
+    std::fs::remove_file(&published).unwrap();
+    let (ok, err) = make_from_makefile(&ont, makefile, &["x.owl", "--output-dir", "../.."]);
+    assert!(ok, "the build into the root failed:\n{err}");
     #[cfg(unix)]
-    assert!(one_file(), "the release is not published as one file");
+    assert!(one_file(), "the build into the root did not leave one file");
     recipes("over one file");
     #[cfg(unix)]
     assert!(one_file(), "a copy of the release onto itself made a second file");
