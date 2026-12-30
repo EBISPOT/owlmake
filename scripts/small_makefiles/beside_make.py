@@ -31,6 +31,7 @@ import sys
 import tempfile
 import time
 
+sys.dont_write_bytecode = True
 import sets
 
 LEFT_OUT = {"Makefile", "owlmake.yaml"}
