@@ -834,6 +834,13 @@ pub struct ArtefactSpec {
     /// target.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// The parameters whose value the recipe tells from the names of the files that the value
+    /// opens, each with the ways to write it that this target's steps do not hold for: `.`,
+    /// the folder the build runs in, and `./` for a folder written after it, since a file goes
+    /// by its name without the `./`. A run that writes a value so is refused where it would
+    /// make the target.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
     /// What the recipe gives to the recipes run after it, and takes from those run
     /// before it.
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
@@ -975,6 +982,7 @@ impl ArtefactSpec {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
@@ -1067,6 +1075,7 @@ impl ArtefactSpec {
             made_with: self.made_with,
             only_for: self.only_for,
             own_variables: self.own_variables,
+            not_written_as: self.not_written_as,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
             intermediate: self.intermediate,
@@ -1093,6 +1102,7 @@ impl ArtefactSpec {
             made_with: a.made_with.clone(),
             only_for: a.only_for.clone(),
             own_variables: a.own_variables.clone(),
+            not_written_as: a.not_written_as.clone(),
             stem_values: a.stem_values.clone(),
             recipe_variables: a.recipe_variables.clone(),
             intermediate: a.intermediate,
@@ -1227,6 +1237,7 @@ impl BranchSpec {
             not_for: self.not_for,
             made_with: self.made_with,
             own_variables: self.own_variables,
+            not_written_as: self.not_written_as,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
         }
@@ -1256,6 +1267,7 @@ impl BranchSpec {
             not_for: b.not_for.clone(),
             made_with: b.made_with.clone(),
             own_variables: b.own_variables.clone(),
+            not_written_as: b.not_written_as.clone(),
             stem_values: b.stem_values.clone(),
             recipe_variables: b.recipe_variables.clone(),
         }
@@ -1317,8 +1329,8 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`
-    /// and `recipe_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal`, `not_for`, `made_with`, `own_variables`,
+    /// `not_written_as` and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1331,6 +1343,8 @@ pub struct BranchSpec {
     pub made_with: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
     pub recipe_variables: crate::plan::RecipeVariables,
 }
@@ -3186,6 +3200,25 @@ impl Bound<'_> {
         Ok(bound)
     }
 
+    /// Refuse a value written in one of the `ways` the steps of `target` do not hold for
+    /// ([`ArtefactPlan::not_written_as`]).
+    fn is_written_as_the_steps_hold(&self, target: &str, ways: &std::collections::BTreeMap<String, Vec<String>>) -> Result<()> {
+        for (name, ways) in ways {
+            let given = (self.value)(name)?;
+            if ways.iter().any(|way| crate::plan::is_written_as(&given, way)) {
+                let plainly = match crate::plan::plain_name(&given) {
+                    plain if plain == given => "a folder by its name".to_string(),
+                    plain => format!("`{name}={plain}`"),
+                };
+                refuse_value!(
+                    "target `{target}`: `{name}={given}` opens the names of files, which go by them without the `./`, and its \
+                     recipe looks for the value in such a name: give {plainly}"
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// `path` with the values of a run in it, whatever it comes to.
     fn as_named(&self, path: &str) -> Result<String> {
         match (self.refs)(path).is_empty() {
@@ -3543,11 +3576,13 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
     // gives the values. Where it gives one that no step can take, or that names no file, the
     // target says so where it is made, and no other target is stopped by it.
     type Lists<'l> = [Option<&'l mut Vec<String>>; 4];
-    let build = |target: &str, steps: &mut Vec<Step>, lists: Lists, input: &mut Option<String>| -> Result<()> {
+    type Ways = std::collections::BTreeMap<String, Vec<String>>;
+    let build = |target: &str, steps: &mut Vec<Step>, ways: &Ways, lists: Lists, input: &mut Option<String>| -> Result<()> {
         let mut paths: Vec<&mut String> = lists.into_iter().flatten().flatten().chain(input).collect();
         let named: std::collections::BTreeSet<String> =
             paths.iter().filter(|path| !(run.refs)(path).is_empty()).map(|path| crate::plan::plain_name(path).to_string()).collect();
-        let bound = run.steps(target, steps, &|text| named.contains(crate::plan::plain_name(text)));
+        let written = run.is_written_as_the_steps_hold(target, ways);
+        let bound = written.and_then(|()| run.steps(target, steps, &|text| named.contains(crate::plan::plain_name(text))));
         let each: Result<Vec<String>> = paths.iter().map(|path| run.path(target, path)).collect();
         match bound.and_then(|steps| Ok((steps, each?))) {
             Ok((bound, each)) => {
@@ -3566,12 +3601,12 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
     };
     for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
         let [own, own_order_only] = of_its_own(&mut a.own_rule);
-        build(&a.target, &mut a.steps, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
+        build(&a.target, &mut a.steps, &a.not_written_as, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
         of_recipes(&mut a.recipe_variables)?;
         for branch in a.branches.iter_mut() {
             let [own, own_order_only] = of_its_own(&mut branch.own_rule);
             let lists = [Some(&mut branch.needs), Some(&mut branch.order_only), own, own_order_only];
-            build(&a.target, &mut branch.steps, lists, &mut branch.input)?;
+            build(&a.target, &mut branch.steps, &branch.not_written_as, lists, &mut branch.input)?;
             of_recipes(&mut branch.recipe_variables)?;
         }
     }
@@ -6931,6 +6966,7 @@ mod tests {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -7499,6 +7535,7 @@ imports:
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -7530,6 +7567,7 @@ imports:
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -8698,6 +8736,10 @@ mod format_floor_tests {
         // `netrc`, the floor stays, and the release that ships it is the version to raise it
         // to.
         //
+        // A target and a branch may name the parameters whose value they do not take written
+        // with a `./` (`not_written_as`). Neither accepts a field it does not know, so an
+        // older build refuses a file that states one, and the floor stays.
+        //
         // An `extract` and a `repair` state their `output_iri`, and a `filter` the
         // `ontology_iri` of what it makes, which an `annotate` step after it stated. A
         // step's unknown keys are ignored, so 0.5.0 leaves a module and what a filter
@@ -8755,7 +8797,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "0cc81cb464e80a19";
+        const PLAN_SCHEMA_DIGEST: &str = "9c1877bdd5dc313e";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8843,6 +8885,7 @@ mod round_trip_tests {
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
+                not_written_as: [("DIR".to_string(), vec![".".to_string(), "./".to_string()])].into(),
                 stem_values: vec![],
                 recipe_variables: crate::plan::RecipeVariables {
                     gives: [("L".to_string(), Some("{given:L }more".to_string())), ("M".to_string(), None)].into_iter().collect(),
@@ -8904,6 +8947,7 @@ mod round_trip_tests {
                 made_with: Vec::new(),
                 only_for: None,
                 own_variables: Default::default(),
+                not_written_as: Default::default(),
                 stem_values: Vec::new(),
                 recipe_variables: Default::default(),
                 intermediate: false,
@@ -8915,6 +8959,7 @@ mod round_trip_tests {
                         by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
+                        not_written_as: [("DIR".to_string(), vec!["./".to_string()])].into(),
                         recipe_variables: crate::plan::RecipeVariables {
                             gives: [("L".to_string(), Some("kept".to_string()))].into_iter().collect(),
                             ..Default::default()

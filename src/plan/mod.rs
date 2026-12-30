@@ -155,6 +155,13 @@ pub struct ArtefactPlan {
     /// value for every target, so a run that gives one of these another is refused
     /// where the target would be made.
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// The parameters whose value a function of the recipe tells from the names of the files
+    /// that the value opens, each with the ways to write it that make another text there than
+    /// the steps hold: [`HERE`], and [`UNDER_HERE`] for a folder after it. A file goes
+    /// by its name without the `./` ([`plain_name`]), so `$(patsubst $(DIR)/%,%,$<)` takes the
+    /// folder off for `DIR=other` and leaves the name as it is for `DIR=./other`. A run that
+    /// writes a value so is refused where it would make the target.
+    pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
     /// Of a pattern target: what its rule computes from the text its name holds, in
     /// the order the target's texts refer to them ([`stem_values`]).
     pub stem_values: Vec<stem_values::StemValue>,
@@ -932,6 +939,7 @@ pub struct Branch {
     pub not_for: Vec<String>,
     pub made_with: Vec<String>,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
     /// What this branch of a pattern target computes from the text of the name.
     pub stem_values: Vec<stem_values::StemValue>,
     /// As [`ArtefactPlan::recipe_variables`].
@@ -958,6 +966,7 @@ impl Branch {
             not_for: plan.not_for.clone(),
             made_with: plan.made_with.clone(),
             own_variables: plan.own_variables.clone(),
+            not_written_as: plan.not_written_as.clone(),
             stem_values: plan.stem_values.clone(),
             recipe_variables: plan.recipe_variables.clone(),
         }
@@ -1126,6 +1135,11 @@ impl ArtefactPlan {
         self.steps.extend(one.steps);
         self.gaps.extend(one.gaps);
         self.own_variables.extend(one.own_variables);
+        for (name, ways) in one.not_written_as {
+            let said = self.not_written_as.entry(name).or_default();
+            let more: Vec<String> = ways.into_iter().filter(|way| !said.contains(way)).collect();
+            said.extend(more);
+        }
         self.recipe_variables.takes.extend(one.recipe_variables.takes);
         self.recipe_variables.holds.extend(one.recipe_variables.holds);
     }
@@ -1176,6 +1190,7 @@ impl ArtefactPlan {
         self.not_for = branch.not_for;
         self.made_with = branch.made_with;
         self.own_variables = branch.own_variables;
+        self.not_written_as = branch.not_written_as;
         self.stem_values = branch.stem_values;
         self.recipe_variables = branch.recipe_variables;
         self.own_rule = branch.own_rule;
@@ -1884,20 +1899,42 @@ pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -
             _ if given == param_ref(name) => param_ref(reference),
             ReadAs::Text => given,
             ReadAs::Words => words_of(&given),
-            ReadAs::OpensAPath => format!("{PATH_OPENS}{given}"),
+            ReadAs::OpensAPath => format!("{PATH_OPENS}{given}{PATH_OPENS}"),
         })
     })?;
     // What follows the value is part of the name it opens, so `.` before `/a.txt` is nothing.
     let mut parts = bound.split(PATH_OPENS);
     let first = parts.next().unwrap_or_default().to_string();
-    Ok(parts.fold(first, |read, path| {
-        let name = path.split(char::is_whitespace).next().unwrap_or_default();
-        let is_the_folder_itself = name.strip_prefix("./").is_some_and(|rest| rest.bytes().all(|b| b == b'/'));
-        read + if is_the_folder_itself { "./" } else { plain_name(name) } + &path[name.len()..]
-    }))
+    let mut read = first;
+    while let (Some(value), Some(after)) = (parts.next(), parts.next()) {
+        let of_the_name = &after[..after.find(|c: char| c.is_whitespace() || "\"'`;|&()<>".contains(c)).unwrap_or(after.len())];
+        let name = format!("{value}{of_the_name}");
+        let is_here = name.strip_prefix("./").is_some_and(|rest| rest.bytes().all(|b| b == b'/'));
+        read += match of_the_name {
+            // The folder of a file, by itself, and with the `/` that ends it.
+            "" if is_here => ".",
+            _ if is_here => "./",
+            _ => plain_name(&name),
+        };
+        read += &after[of_the_name.len()..];
+    }
+    Ok(read)
 }
 
-/// Stands ahead of a value that opens the name of a file, while the text it is in is made.
+/// The folder a build runs in, as the value of a parameter ([`ArtefactPlan::not_written_as`]).
+pub const HERE: &str = ".";
+
+/// What a value opens with that names a folder from there ([`ArtefactPlan::not_written_as`]).
+pub const UNDER_HERE: &str = "./";
+
+/// Whether `value` is written in the way `way` says ([`ArtefactPlan::not_written_as`]). `./` is
+/// the folder the build runs in as `.` is.
+pub fn is_written_as(value: &str, way: &str) -> bool {
+    let is_here = value.trim_end_matches('/') == HERE;
+    if way == HERE { is_here } else { !is_here && value.starts_with(way) }
+}
+
+/// Stands around a value that opens the name of a file, while the text it is in is made.
 const PATH_OPENS: char = '\0';
 
 /// How a text reads the value of the parameter it refers to.
@@ -3403,6 +3440,9 @@ mod tests {
             ("echo DIR", "./a.txt", "echo a.txt"),
             ("echo DIR/ x", ".", "echo ./ x"),
             ("echo DIR/ x", "./", "echo ./ x"),
+            ("echo DIR \"DIR\" DIR", ".", "echo . \".\" ."),
+            ("echo DIR \"DIR\" DIR", "./", "echo . \".\" ."),
+            ("echo DIRb.txt DIR/a.txt", "./", "echo b.txt a.txt"),
             ("echo DIR", "{param:DIR}", "echo {param:path DIR}"),
         ] {
             assert_eq!(bound(text, value), reads, "{text} with {value}");

@@ -159,7 +159,10 @@ from the build (`$<`, `$^`, `$(dir $<)`) has it so, which the plan says by a ref
 own, `{param:path DIR}/a.txt`; one that writes `$(DIR)/a.txt` itself has the value as it was
 given. Two rules for one pattern may then need the same files, `%.out: $(DIR)/%.txt` and
 `%.out: %.txt` for `DIR=.`. They are one rule in such a run, the later, unless the recipe of
-the first makes other files with it.
+the first makes other files with it. A function that looks for the value in such a name,
+`$(patsubst $(DIR)/%,%,$<)`, finds it for `DIR=other` and not for `DIR=./other`. The target
+then says how a run may not write the value (`not_written_as: {DIR: ["./"]}`), and one that
+does is refused by its name.
 
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or

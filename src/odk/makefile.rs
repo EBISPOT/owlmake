@@ -1101,24 +1101,32 @@ struct Taking {
     /// Those it reads after it has assigned them, each with the value its steps hold,
     /// or `None` for one no command line spells.
     its_own: std::collections::BTreeMap<String, Option<String>>,
+    /// The ways to write the value of a parameter for which a function of the recipe makes
+    /// another text of the names it opens than its steps hold
+    /// ([`crate::plan::ArtefactPlan::not_written_as`]). `None` where no recipe is being read.
+    not_written_as: Option<std::collections::BTreeMap<String, Vec<String>>>,
+}
+
+/// What a recipe that has been read has to do with the variables of the configuration
+/// ([`ReadingARecipe::done`]).
+pub(super) struct OfARecipe {
+    /// What it gives to the recipes run after it, and takes from those run before it.
+    pub(super) variables: crate::plan::RecipeVariables,
+    /// The variables that pass between recipes whose value its steps hold as it assigns them
+    /// itself, each with that value ([`crate::plan::ArtefactPlan::own_variables`]).
+    pub(super) its_own: std::collections::BTreeMap<String, Option<String>>,
+    /// As [`crate::plan::ArtefactPlan::not_written_as`].
+    pub(super) not_written_as: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl ReadingARecipe<'_> {
-    /// What the recipe gives to the recipes run after it, and takes from those run
-    /// before it, its lines having been read with `autos`; and the variables that pass
-    /// between recipes whose value its steps hold as it assigns them itself, each with
-    /// that value ([`crate::plan::ArtefactPlan::own_variables`]). A command a value it
-    /// gives is made of joins its `captures`.
-    #[allow(clippy::type_complexity)]
-    pub(super) fn done(
-        self,
-        autos: &Autos,
-        captures: &mut Captures,
-    ) -> (crate::plan::RecipeVariables, std::collections::BTreeMap<String, Option<String>>) {
+    /// What the recipe has to do with the variables of the configuration, its lines having
+    /// been read with `autos`. A command a value it gives is made of joins its `captures`.
+    pub(super) fn done(self, autos: &Autos, captures: &mut Captures) -> OfARecipe {
         let make = self.make;
         let mut gives = std::collections::BTreeMap::new();
         let mut overrides = std::collections::BTreeSet::new();
-        for (name, AssignedInARecipe { variable, overrides: over }) in autos.assigned() {
+        for (name, AssignedInARecipe { variable, overrides: over, .. }) in autos.assigned() {
             if !make.handed.get(&name).is_some_and(|handed| make.others_than(&handed.to, self.target)) {
                 continue;
             }
@@ -1131,7 +1139,11 @@ impl ReadingARecipe<'_> {
             gives.insert(name, stated.then(|| make.written(&variable.value, captures, Some(self.target))));
         }
         let taking = make.taking.replace(self.before);
-        (crate::plan::RecipeVariables { gives, overrides, ..taking.variables }, taking.its_own)
+        OfARecipe {
+            variables: crate::plan::RecipeVariables { gives, overrides, ..taking.variables },
+            its_own: taking.its_own,
+            not_written_as: taking.not_written_as.unwrap_or_default(),
+        }
     }
 }
 
@@ -4674,7 +4686,8 @@ impl MakeModel {
     /// Begin to read the recipe of `target`: what its lines, read until
     /// [`ReadingARecipe::done`], take from other recipes is kept.
     pub(super) fn read_a_recipe<'a>(&'a self, target: &'a str) -> ReadingARecipe<'a> {
-        ReadingARecipe { make: self, target, before: self.taking.take() }
+        let taking = Taking { not_written_as: Some(Default::default()), ..Default::default() };
+        ReadingARecipe { make: self, target, before: self.taking.replace(taking) }
     }
 
     /// Whether expanding `text` runs an `$(eval …)`: it holds one, or reads a

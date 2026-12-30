@@ -2030,6 +2030,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     made_with: Vec::new(),
                     only_for: None,
                     own_variables: Default::default(),
+                    not_written_as: Default::default(),
                     stem_values: Vec::new(),
                     recipe_variables: Default::default(),
                     intermediate: false,
@@ -3150,7 +3151,7 @@ fn otherwise_made(
         let spec = crate::spec::ArtefactSpec::from_plan(a);
         let mut said = serde_json::json!([
             spec.input, spec.needs, spec.order_only, spec.steps, spec.side_effect_only, spec.stdout_file,
-            spec.made_by, spec.always, spec.own_variables, spec.recipe_variables
+            spec.made_by, spec.always, spec.own_variables, spec.not_written_as, spec.recipe_variables
         ]);
         crate::plan::listing::canonical(&mut said);
         said
@@ -3475,6 +3476,7 @@ fn plan_rule_alone(
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
@@ -3739,7 +3741,8 @@ fn plan_rule_alone(
     }
     let (named, process) = (names_read_in_the_shell(&steps), steps.iter().any(has_an_environment));
     let environment = make.environment_recipes_assign(target, named, process, &autos, &mut captures);
-    let (recipe_variables, assigned_here) = reading.done(&autos, &mut captures);
+    let of_the_recipe = reading.done(&autos, &mut captures);
+    let recipe_variables = of_the_recipe.variables;
     let mut input = recipe_input.or(prereq_input);
     // A recipe whose ontology input is the target itself writes that file in an
     // earlier step of the same recipe — `git show master:… > $@` ahead of
@@ -3814,7 +3817,8 @@ fn plan_rule_alone(
         },
         made_with: if together.is_empty() { made_with(rule, target) } else { together },
         only_for: None,
-        own_variables: assigned_here.into_iter().chain(make.own_variables_read()).collect(),
+        own_variables: of_the_recipe.its_own.into_iter().chain(make.own_variables_read()).collect(),
+        not_written_as: of_the_recipe.not_written_as,
         recipe_variables,
         stem_values: Vec::new(),
     })
@@ -5865,7 +5869,7 @@ fn as_written(a: &ArtefactPlan) -> serde_json::Value {
     let spec = crate::spec::ArtefactSpec::from_plan(a);
     let from = [&a.needs, &a.order_only];
     let writes = (a.side_effect_only, &a.stdout_file);
-    let variables = (&a.own_variables, &a.recipe_variables, &a.stem_values);
+    let variables = (&a.own_variables, &a.not_written_as, &a.recipe_variables, &a.stem_values);
     let mut said = serde_json::json!([from, a.input, spec.steps, a.always, writes, variables]);
     crate::plan::listing::canonical(&mut said);
     said
@@ -7096,6 +7100,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
+        not_written_as: Default::default(),
         stem_values: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
@@ -7135,6 +7140,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
+        not_written_as: Default::default(),
         stem_values: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
@@ -7168,6 +7174,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,

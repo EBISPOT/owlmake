@@ -1,0 +1,2 @@
+DIR=./other :: give `DIR=other`
+env DIR=.//other :: give `DIR=other`

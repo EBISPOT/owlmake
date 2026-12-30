@@ -174,7 +174,44 @@ impl MakeModel {
         let back = |c: char| (0..keys.len()).find(|at| any_text(*at) == c);
         let read = |key: &String| hold(HeldKind::Param, key, if open_a_path.contains(key) { OPENS_A_PATH } else { "" });
         let made: String = made.chars().map(|c| back(c).map_or(c.to_string(), |at| read(&keys[at]))).collect();
-        Some(made.replace(NO_FOLDER, MARK))
+        self.tells_the_value_from_a_name(name, &args, &made, &keys).then(|| made.replace(NO_FOLDER, MARK))
+    }
+
+    /// Note, of the recipe being read, each way to write the value of one of the parameters
+    /// `keys` for which the function `name` makes another text of `args` than `made`, what the
+    /// steps hold of it: the names in `args` that the value opens go by their names without a
+    /// `./`, and a value read by itself has it ([`crate::plan::ArtefactPlan::not_written_as`]).
+    /// Whether a plan says so: there is none, or it is the recipe of a target.
+    fn tells_the_value_from_a_name(&self, name: &str, args: &[String], made: &str, keys: &[String]) -> bool {
+        use crate::plan::{bind_params, param_path_ref, param_ref, HERE, UNDER_HERE};
+        for (at, key) in keys.iter().enumerate() {
+            let under_here = format!("{UNDER_HERE}{}", any_text(at));
+            for (way, value) in [(HERE, HERE), (HERE, UNDER_HERE), (UNDER_HERE, &under_here)] {
+                let given = |text: &str| -> Option<String> {
+                    let stated = |piece: Piece| match piece {
+                        Piece::Text(text) => text.to_string(),
+                        Piece::Held(held) if held.command == OPENS_A_PATH => param_path_ref(&held.key),
+                        Piece::Held(held) => param_ref(&held.key),
+                    };
+                    let stated: String = pieces(text).into_iter().map(stated).collect();
+                    let value = |other: &str| {
+                        let at = keys.iter().position(|key| key == other).unwrap_or_default();
+                        Ok(if other == key { value.to_string() } else { any_text(at).to_string() })
+                    };
+                    bind_params(&stated, &value).ok()
+                };
+                let of_the_value = args.iter().map(|arg| given(arg)).collect::<Option<Vec<_>>>();
+                if of_the_value.and_then(|args| function_of_names(name, &args)) != given(made) {
+                    let mut taking = self.taking.borrow_mut();
+                    let Some(noted) = taking.not_written_as.as_mut() else { return false };
+                    let ways = noted.entry(key.clone()).or_default();
+                    if !ways.iter().any(|said| said == way) {
+                        ways.push(way.to_string());
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// Whether `path`, which refers to parameters, is one a rule states among what it needs.
