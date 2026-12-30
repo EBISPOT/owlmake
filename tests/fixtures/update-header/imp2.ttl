@@ -1,0 +1,2 @@
+@prefix : <http://ex/> . @prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . @prefix dc: <http://purl.org/dc/elements/1.1/> .
+<http://ex/imp2> a owl:Ontology ; owl:versionIRI <http://ex/imp2/7> . :J a owl:Class .

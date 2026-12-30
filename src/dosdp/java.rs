@@ -337,6 +337,8 @@ pub(crate) struct Modifiers {
     pub(crate) dotall: bool,
     /// The pattern is the text it matches, no character of it a construct.
     pub(crate) literal: bool,
+    /// Blanks and what follows a `#` in the pattern are none of it.
+    pub(crate) comments: bool,
 }
 
 impl Regex {
@@ -357,6 +359,7 @@ impl Regex {
         t.flags.unicode_case = modifiers.ignore_case;
         t.flags.multiline = modifiers.multiline;
         t.flags.dotall = modifiers.dotall;
+        t.flags.comments = modifiers.comments;
         t.translate()?;
         let inner = t.built(&t.out).map_err(|e| format!("`{pattern}` is not a regular expression this reads: {e}"))?;
         let plain = FINAL_ENDS.iter().fold(t.out.clone(), |out, end| out.replace(end, r"\z"));

@@ -1,6 +1,7 @@
 //! The numbers an expression computes: integers and decimals of any size, how a
 //! number is written, and the casts between numbers and text.
 
+use crate::eval::Rules;
 use std::cmp::Ordering;
 use std::str::FromStr;
 
@@ -516,11 +517,14 @@ fn not_finite(value: f64) -> Option<&'static str> {
     }
 }
 
-/// The nearest whole number, the greater of two as near.
-pub fn round(value: f64) -> f64 {
+/// The nearest whole number, the greater of two as near. `single` says the number is an
+/// `xsd:float`.
+pub fn round(value: f64, single: bool, rules: Rules) -> f64 {
     let nearest = if value - value.floor() == 0.5 { value.ceil() } else { value.round() };
-    // Zero has no sign.
-    nearest + 0.0
+    let integer = if single { f64::from(nearest as i32) } else { nearest as i64 as f64 };
+    let faults = rules.faults;
+    let is_held = value.is_finite() && integer != 0.0 && faults.rounds_to_an_integer;
+    if is_held || faults.rounds_infinity { integer } else { nearest }
 }
 
 /// A computed `xsd:integer`.
@@ -585,7 +589,7 @@ pub fn plain_number(literal: LiteralRef<'_>) -> Option<Literal> {
 /// Whether [`cast`] casts to `datatype`.
 pub fn is_cast(datatype: NamedNodeRef<'_>) -> bool {
     datatype != xsd::UNSIGNED_BYTE && INTEGERS.iter().any(|(t, ..)| *t == datatype)
-        || [xsd::STRING, xsd::DECIMAL, xsd::DOUBLE, xsd::FLOAT].contains(&datatype)
+        || [xsd::STRING, xsd::BOOLEAN, xsd::DECIMAL, xsd::DOUBLE, xsd::FLOAT].contains(&datatype)
 }
 
 /// Whether `datatype` is an integer datatype and `text` is written as it has its
@@ -601,17 +605,18 @@ pub fn is_integer(text: &str, datatype: NamedNodeRef<'_>) -> bool {
     })
 }
 
+/// Whether the characters of `text` are those of a double: `INF` is not written `inf` or
+/// `+INF`.
+pub fn is_floating(text: &str) -> bool {
+    ["INF", "-INF", "NaN"].contains(&text) || text.bytes().all(|b| b"0123456789+-.eE".contains(&b))
+}
+
 /// Whether `text` is written as `datatype` has its values.
 fn is_written_as(text: &str, datatype: NamedNodeRef<'_>) -> bool {
     match datatype {
         xsd::STRING => true,
         xsd::DECIMAL => text.parse::<Decimal>().is_ok(),
-        // `INF` is not written `inf` or `+INF`.
-        xsd::DOUBLE | xsd::FLOAT => {
-            ["INF", "-INF", "NaN"].contains(&text)
-                || text.parse::<Double>().is_ok()
-                    && text.bytes().all(|b| b"0123456789+-.eE".contains(&b))
-        }
+        xsd::DOUBLE | xsd::FLOAT => is_floating(text) && text.parse::<Double>().is_ok(),
         xsd::BOOLEAN => text.parse::<Boolean>().is_ok(),
         _ => is_integer(text, datatype),
     }
@@ -623,7 +628,7 @@ fn is_written_as(text: &str, datatype: NamedNodeRef<'_>) -> bool {
 /// double, a float or a decimal is cast by its value to a decimal, an integer or
 /// a string, which has no fraction where the number is whole. An IRI is text and
 /// no number, and a blank node neither.
-pub fn cast(term: &Term, datatype: NamedNodeRef<'_>) -> Option<Literal> {
+pub fn cast(term: &Term, datatype: NamedNodeRef<'_>, rules: Rules) -> Option<Literal> {
     let literal = match term {
         Term::NamedNode(iri) if datatype == xsd::STRING => return Some(Literal::from(iri.as_str())),
         Term::Literal(literal) => literal,
@@ -640,6 +645,7 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>) -> Option<Literal> {
         })
     };
     let floating = match from {
+        _ if !is_floating(text) => None,
         xsd::DOUBLE => text.parse::<Double>().ok().map(f64::from),
         xsd::FLOAT => text.parse::<Float>().ok().map(|f| f64::from(f32::from(f))),
         _ => None,
@@ -668,6 +674,22 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>) -> Option<Literal> {
             }
             as_written(text)
         }
+        xsd::BOOLEAN => match (floating, plain_number(literal.as_ref())) {
+            (Some(value), _) => {
+                let is_true = value != 0.0 && (rules.faults.nan_is_true || !value.is_nan());
+                as_written(if is_true { "true" } else { "false" })
+            }
+            (None, Some(_)) => {
+                as_written(if text.parse::<Decimal>().is_ok_and(|n| !n.is_zero()) { "true" } else { "false" })
+            }
+            (None, None) if [xsd::DOUBLE, xsd::FLOAT].contains(&from) => None,
+            (None, None) if from == xsd::STRING => match text {
+                "1" | "true" => as_written("true"),
+                "0" | "false" => as_written("false"),
+                _ => None,
+            },
+            (None, None) => as_written(text),
+        },
         xsd::DECIMAL => match (floating, boolean) {
             (Some(value), _) => Some(decimal_literal(&Decimal::from_f64(value)?)),
             (_, Some(value)) => as_written(if value { "1.0" } else { "0.0" }),
@@ -685,7 +707,11 @@ pub fn cast(term: &Term, datatype: NamedNodeRef<'_>) -> Option<Literal> {
             };
             match (value, boolean) {
                 (Some(value), _) => as_written(&value.whole().to_string()),
-                (_, Some(value)) => Some(Literal::from(i64::from(value))),
+                (_, Some(value)) if rules.faults.plain_integers => Some(Literal::from(i64::from(value))),
+                (_, Some(value)) if rules.faults.integers_out_of_range => {
+                    Some(Literal::new_typed_literal(if value { "1" } else { "0" }, datatype))
+                }
+                (_, Some(value)) => as_written(if value { "1" } else { "0" }),
                 _ => as_written(text),
             }
         }
