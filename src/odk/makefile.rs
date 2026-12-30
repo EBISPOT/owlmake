@@ -6669,11 +6669,12 @@ impl Autos {
     }
 
     /// Each automatic variable bound to text no file name holds, so that a value
-    /// made of the target being built shows that it is.
+    /// made of the target being built shows that it is. The text has a folder and a suffix,
+    /// so that `$(basename $@)`, `$(@F)` and `$@` are three values.
     fn bound() -> Autos {
         let mut autos = Autos::of_a_recipe();
         for automatic in ["@", "<", "^", "+", "?", "*", "|"] {
-            autos.set(automatic, &format!("{NO_TARGET}/{NO_TARGET}"));
+            autos.set(automatic, &format!("{NO_TARGET}/{NO_TARGET}.{NO_TARGET}"));
         }
         autos
     }
@@ -12498,14 +12499,18 @@ impl MakeModel {
     /// The value of the variable `name` in the environment of a process, as a plan writes it,
     /// and the commands that make it.
     fn value_in_an_environment(&self, name: &str, autos: &Autos) -> (String, Vec<crate::plan::step::Capture>) {
-        // One the configuration only gives a default is the run's.
-        let value = match self.defaulted.contains(name) || self.run_switches.contains_key(name) {
+        let mut captures = Captures::default();
+        (self.written(&self.value_for_a_process(name, autos), &mut captures, Some("")), captures.commands)
+    }
+
+    /// What a reference to the variable `name` gives in the environment of a process. One the
+    /// configuration only gives a default is the run's.
+    fn value_for_a_process(&self, name: &str, autos: &Autos) -> String {
+        match self.defaulted.contains(name) || self.run_switches.contains_key(name) {
             true if self.run_switches.contains_key(name) => hold(HeldKind::Param, name, ""),
             true => self.value_of_the_builds(name, autos, 0),
             false => self.value_of(&self.vars[name], autos, 0),
-        };
-        let mut captures = Captures::default();
-        (self.written(&value, &mut captures, Some("")), captures.commands)
+        }
     }
 
     /// How a plan states the variable `name` with this value: exported, or in the place of the
@@ -12641,10 +12646,7 @@ impl MakeModel {
             let autos = Autos::bound();
             let made_of_it = |name: &&str| {
                 let var = &self.vars[*name];
-                !var.simple
-                    && var.value.contains('$')
-                    && !self.defaulted.contains(*name)
-                    && self.value_of(var, &autos, 0).contains(NO_TARGET)
+                !var.simple && var.value.contains('$') && self.value_for_a_process(name, &autos).contains(NO_TARGET)
             };
             self.names_in_environments().into_iter().filter(made_of_it).map(str::to_string).collect()
         })
@@ -12714,7 +12716,7 @@ impl MakeModel {
             let value = match (by_patterns(&name), of_its_own) {
                 (Some(of_patterns), _) => self.as_the_lines_give_it(&name, of_patterns, autos, 0),
                 (None, Some(_)) => self.own_value(&name, autos, 0).unwrap_or_default(),
-                (None, None) => self.value_of(&self.vars[&name], autos, 0),
+                (None, None) => self.value_for_a_process(&name, autos),
             };
             let value = self.written(&value, captures, Some(target));
             if by_patterns(&name).is_some() {
