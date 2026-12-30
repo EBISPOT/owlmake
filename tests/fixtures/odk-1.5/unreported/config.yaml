@@ -1,0 +1,4 @@
+id: unreported
+import_group:
+  products:
+    - id: ro

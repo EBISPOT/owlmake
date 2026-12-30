@@ -54,7 +54,7 @@ pub(super) fn plugins(b: &mut Build, c: &Config) {
 pub(super) fn help(b: &mut Build, c: &Config) {
     let (name, text) = match c.is_1_7() {
         true => ("ODK_HELP_MESSAGE", help_of_1_7(c)),
-        false => ("data", help_of_1_6(c)),
+        false => ("data", help_before_1_7(c)),
     };
     b.phony("help", "", "", &[&format!("@echo \"$${name}\"")], &[]);
     b.var(name, text);
@@ -66,8 +66,9 @@ fn said(blocks: Vec<(bool, String)>) -> String {
     blocks.into_iter().filter(|(said, _)| *said).map(|(_, text)| text).collect()
 }
 
-fn help_of_1_6(c: &Config) -> String {
+fn help_before_1_7(c: &Config) -> String {
     let id = &c.id;
+    let is_1_5 = c.is_1_5();
     said(vec![
         (true, format!("Usage: [IMAGE=(odklite|odkfull)] [ODK_DEBUG=yes] sh run.sh make [(IMP|MIR|IMP_LARGE|PAT)=(false|true)] command
 
@@ -78,7 +79,7 @@ fn help_of_1_6(c: &Config) -> String {
 Core commands:
 * prepare_release:	Run the entire release pipeline. Use make IMP=false prepare_release to avoid rerunning the imports
 * prepare_release_fast:	Run the entire release pipeline without refreshing imports, recreating components or recompiling patterns.
-* update_repo:		Update the ODK repository setup using the config file {id}-odk.yaml (DEPRECATED)
+* update_repo:		Update the ODK repository setup using the config file {id}-odk.yaml{}
 * test:			Running all validation tests
 * test_fast:		Runs the test suite, but without updating imports or components
 * odkversion:		Show the current version of the ODK Makefile and ROBOT.
@@ -95,7 +96,7 @@ Imports management:
 * refresh-%:				Refresh a single import, i.e. refresh-go will refresh 'imports/go_import.owl'.
 * no-mirror-refresh-%:			Refresh a single import without updating the mirror, i.e. refresh-go will refresh 'imports/go_import.owl'.
 * mirror-%:				Refresh a single mirror.
-")),
+", if is_1_5 { "" } else { " (DEPRECATED)" })),
         (c.use_dosdps, format!("
 DOSDP templates
 * dosdp:			Run the DOSDP patterns pipeline: Run tests, then build OWL files from the tables.
@@ -105,8 +106,9 @@ DOSDP templates
 * pattern_schema_checks:	Alias of the 'dosdp_validation' command
 * update_patterns:		Pull updated patterns listed in dosdp-patterns/external.txt
 * dosdp-matches-%:		Run the DOSDP matches/query pipeline as configured in your {id}-odk.yaml file.
-* dosdp-docs-%:                 Generate the documentation for a given DOSDP pipeline.
 ")),
+        (c.use_dosdps && !is_1_5, "* dosdp-docs-%:                 Generate the documentation for a given DOSDP pipeline.
+".to_string()),
         (true, format!("
 Editor utilities:
 * validate_idranges:	Make sure your ID ranges file is formatted correctly
@@ -134,19 +136,26 @@ Additional QC commands (advanced users)
 
 Examples: 
 * sh run.sh make IMP=false prepare_release
-* sh run.sh make test
+{}* sh run.sh make test
 
 Tricks:
-* To forcefully rebuild a target even if nothing has changed, either
-  invoke the 'clean' target (which will wipe out intermediate files)
-  or touch a file that your target depends on (typically the -edit file).
-* Use the IMAGE parameter to the run.sh script to use a different image like odklite
+{}* Use the IMAGE parameter to the run.sh script to use a different image like odklite
 * Use ODK_DEBUG=yes sh run.sh make ... to print information about timing and debugging
-
+",
+            if is_1_5 { "* sh run.sh make update_repo\n" } else { "" },
+            if is_1_5 {
+                "* Add -B to the end of your command to force re-running it even if nothing has changed\n"
+            } else {
+                "* To forcefully rebuild a target even if nothing has changed, either
+  invoke the 'clean' target (which will wipe out intermediate files)
+  or touch a file that your target depends on (typically the -edit file).\n"
+            }
+        )),
+        (!is_1_5, "
 Updating the repository:
 (to apply changes to the ODK configuration or switch to a newer ODK version)
 * sh run.sh update_repo
-")),
+".to_string()),
     ])
 }
 

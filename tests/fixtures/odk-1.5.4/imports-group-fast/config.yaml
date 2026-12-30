@@ -1,0 +1,10 @@
+id: fastgroup
+import_group:
+  module_type: fast_slme
+  module_type_slme: TOP
+  products:
+    - id: ro
+    - id: chebi
+      is_large: true
+    - id: go
+      module_type: slme

@@ -1532,6 +1532,21 @@ impl MakeModel {
         self.engine_switches.borrow().iter().map(|name| (name.clone(), self.default_of(name))).collect()
     }
 
+    /// Whether the configuration assigns the workflow switch `name` and none of its
+    /// conditionals tests it, so that only recipes do.
+    pub(super) fn tested_by_recipes_alone(&self, name: &str) -> bool {
+        Self::WORKFLOW_FLAGS.contains(&name)
+            && self.vars.contains_key(name)
+            && !self.cond_vars.contains_key(name)
+            && !self.switch_vars.contains(name)
+    }
+
+    /// Have `name` among the switches the recipes of owlmake's engines are read under
+    /// ([`MakeModel::engine_switches`]).
+    pub(super) fn switch_of_the_engines(&self, name: &str) {
+        self.engine_switches.borrow_mut().insert(name.to_string());
+    }
+
     /// Whether a run gives the variable `name` its value: the configuration
     /// assigns it none, or only a default, or only its recipes read it.
     pub(super) fn left_to_the_run(&self, name: &str) -> bool {
@@ -3357,10 +3372,11 @@ impl MakeModel {
         Some(crate::plan::SwitchWords::of(compared.clone(), Default::default()))
     }
 
-    /// Take it that a conditional compares the switch `flag` with `word`, as its value is.
-    pub(super) fn compare_switch_with(&mut self, flag: &str, word: &str) {
+    /// Take it that a conditional compares the switch `flag` with `word`: as its value is,
+    /// or without the blanks around it where `stripped`.
+    pub(super) fn compare_switch_with(&mut self, flag: &str, word: &str, stripped: bool) {
         self.switch_vars.insert(flag.to_string());
-        self.compared_with.entry(flag.to_string()).or_default().add(word.to_string(), false);
+        self.compared_with.entry(flag.to_string()).or_default().add(word.to_string(), stripped);
     }
 
     /// Take it that the switch `flag` is told apart as `words` says.

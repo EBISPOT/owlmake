@@ -1,0 +1,11 @@
+id: mergedcustom
+import_group:
+  use_base_merging: true
+  module_type: minimal
+  export_obo: true
+  release_imports: true
+  products:
+    - id: ro
+    - id: chebi
+      is_large: true
+      module_type: slme

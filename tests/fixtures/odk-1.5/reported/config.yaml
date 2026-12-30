@@ -1,0 +1,3 @@
+id: reported
+robot_report:
+  fail_on: ERROR

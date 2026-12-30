@@ -1,0 +1,9 @@
+id: ownneeds
+title: An import module with a rule of its own inside a conditional
+import_group:
+  products:
+    - id: go
+    - id: ro
+subset_group:
+  products:
+    - id: slim
