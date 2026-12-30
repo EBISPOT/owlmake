@@ -74,11 +74,20 @@ pub fn followed(mut model: Model) -> Model {
 /// to what a "not" denies too: a shore that is next to a river or next to a lake, both
 /// water bodies, is next to a water body where a desert is "not next to a water body".
 pub fn classify(model: &Model, denials: bool) -> Reasoner {
-    match crate::reason::whelk::axioms_read(model) {
-        Cow::Borrowed(_) => Reasoner::classify_graph(model, Vec::new(), denials),
-        Cow::Owned(ont) => {
-            let restrictions = crate::reason::whelk::restrictions(model);
-            Reasoner::classify_graph(&Model { ont, ..Model::default() }, restrictions, denials)
+    classify_read(Cow::Borrowed(model), denials)
+}
+
+/// [`classify`], where a `model` that is handed over is freed as soon as it is read.
+fn classify_read(model: Cow<'_, Model>, denials: bool) -> Reasoner {
+    let read = match crate::reason::whelk::axioms_read(&model) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(ont) => Some((Model { ont, ..Model::default() }, crate::reason::whelk::restrictions(&model))),
+    };
+    match read {
+        None => Reasoner::classify_graph(model, Vec::new(), denials),
+        Some((read, restrictions)) => {
+            drop(model);
+            Reasoner::classify_graph(Cow::Owned(read), restrictions, denials)
         }
     }
 }
@@ -88,9 +97,20 @@ pub fn classify(model: &Model, denials: bool) -> Reasoner {
 /// relates each class an axiom names to itself, and not one that is only declared, as an
 /// obsolete term is.
 pub fn links(model: &Model, reasoner: &Reasoner, props: &HashSet<String>) -> Vec<IriTriple> {
-    let mut links = reasoner.materialize_all(props);
+    only_held(reasoner.materialize_all(props), || crate::reason::whelk::held_classes(model))
+}
+
+/// [`links`] of a model nothing else is asked of: it is freed before the links are worked
+/// out. They follow its denials too ([`classify`]).
+pub fn links_of(model: Model, props: &HashSet<String>) -> Vec<IriTriple> {
+    let held = crate::reason::whelk::held_classes(&model);
+    only_held(classify_read(Cow::Owned(model), true).materialize_all(props), || held)
+}
+
+/// `links` without those of a class to itself that `held` does not name.
+fn only_held(mut links: Vec<IriTriple>, held: impl FnOnce() -> HashSet<String>) -> Vec<IriTriple> {
     if links.iter().any(|(c, _, d)| c == d) {
-        let held = crate::reason::whelk::held_classes(model);
+        let held = held();
         links.retain(|(c, _, d)| c != d || held.contains(c));
     }
     links

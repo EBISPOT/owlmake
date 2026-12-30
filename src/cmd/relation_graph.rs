@@ -73,7 +73,7 @@ impl Options {
 
 fn run(options: &Options) -> Result<()> {
     let model = edges::followed(super::take_or_load(None, Some(&options.ontology), &Default::default())?);
-    let links = edges::links(&model, &edges::classify(&model, true), &options.properties);
+    let links = edges::links_of(model, &options.properties);
     write(&options.output, &iri_triples_to_ntriples(&links))
 }
 
