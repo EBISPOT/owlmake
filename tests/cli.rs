@@ -6581,14 +6581,16 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
     assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
 }
 
-/// Six things of an OBO frame, as ROBOT 1.9.11 writes them
+/// Seven things of an OBO frame, as ROBOT 1.9.11 writes them
 /// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
 /// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other; a
 /// shorthand is the id of a property and of nothing else; classes or properties with one id
 /// are one frame, and the first of them by IRI gives the name in a comment; an `IAO_id` with
 /// the frame's id is no clause; the clauses of an intersection that differ in their
-/// qualifiers alone come in the order of its operands; and two texts that differ only by a
-/// language or a datatype are one clause, but for a `property_value:`.
+/// qualifiers alone come in the order of its operands; two texts that differ only by a
+/// language or a datatype are one clause, but for a `property_value:`; and a chain that holds
+/// both ways names its second property in a comment, and the first too where its id is a
+/// number.
 #[test]
 fn a_frame_has_the_clauses_of_every_tag_in_order() {
     assert_fixture_writes(
@@ -6600,6 +6602,7 @@ fn a_frame_has_the_clauses_of_every_tag_in_order() {
             ("convert --check false", "classes-of-one-id.ofn", "classes-of-one-id.robot.obo"),
             ("convert --check false", "operands-of-one-value.ofn", "operands-of-one-value.robot.obo"),
             ("convert --check false", "equal-clauses.ofn", "equal-clauses.robot.obo"),
+            ("convert --check false", "chains.ofn", "chains.robot.obo"),
         ],
     );
 }
@@ -6657,6 +6660,23 @@ fn a_rewritten_definition_keeps_the_annotations_it_had() {
         );
         let _ = std::fs::remove_file(&out);
     }
+}
+
+/// Two axioms that differ in which of their strings are typed are two where that puts an
+/// annotation in another place among the others, and one where it does not. As ROBOT
+/// 1.9.10 merges the two documents of `typed-in-part`
+/// (`scripts/gen_typed_in_part_fixture.sh`).
+#[test]
+fn a_string_typed_in_one_axiom_alone_makes_two_where_it_moves_an_annotation() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/typed-in-part");
+    let merge = format!("merge -i {}", dir.join("one.owl").display());
+    assert_fixture_writes(
+        "typed-in-part",
+        &[
+            (&merge, "other.owl", "merged.robot.owl"),
+            (&merge, "other.owl", "merged.robot.ofn"),
+        ],
+    );
 }
 
 /// A label that two classes have, or two properties, one of the ontology and one of its

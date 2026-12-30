@@ -7817,8 +7817,15 @@ fn write_stanza<W: Write>(
                 ));
             } else {
                 let value = format!("{first} {second}");
-                let clauses = if reversible.is_some() { &mut equivalent_to_chain } else { &mut chains };
-                clauses.push((format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)), format!("{}{quals}", escape_name(&value))));
+                // Of the two, a chain that holds both ways names its properties in a comment.
+                let (clauses, comment) = match reversible {
+                    Some(_) => (&mut equivalent_to_chain, label_comment_pred(labels, &declared_prefixes, &[first, second])),
+                    None => (&mut chains, String::new()),
+                };
+                clauses.push((
+                    format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)),
+                    format!("{}{quals}{comment}", escape_name(&value)),
+                ));
             }
         }
         chains.extend(tag_value_clauses(ctx, labels, sd, "holds_over_chain"));
