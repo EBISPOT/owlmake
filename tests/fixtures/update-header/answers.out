@@ -1,0 +1,3133 @@
+==> plain add-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Annotation(dc:source <http://ex/y>)
+Annotation(dc:title "t"@en)
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(dc:title))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain add-first <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/9>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain add-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Import(<http://ex/imp2>)
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain add-undeclared <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Annotation(<http://ex/undeclared> "u")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(<http://ex/undeclared>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain add-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/2>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain del-all-but-type <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain del-all <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain del-axiom-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain del-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain del-type <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain del-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain other-axiom <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(Class(<http://ex/C>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+# Class: <http://ex/C> (<http://ex/C>)
+
+SubClassOf(<http://ex/C> <http://ex/A>)
+
+
+)==> plain post <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain rename <==
+Prefix(:=<http://ex/new#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/new>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain set-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Annotation(rdfs:comment "new")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain set-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/2>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain swap-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain two-versions <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/2>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> plain version-text <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Annotation(owl:versionIRI "2")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(owl:versionIRI))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full add-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source <http://ex/y>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(dc:title "t"@en)
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(dc:title))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full add-first <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full add-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp2>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full add-undeclared <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(<http://ex/undeclared> "u")
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(<http://ex/undeclared>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full add-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full del-all-but-type <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full del-all <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full del-axiom-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full del-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full del-type <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+AnnotationAssertion(<http://ex/p> <http://ex/o> <http://ex/x>)
+AnnotationAssertion(dc:source <http://ex/o> "s1")
+AnnotationAssertion(dc:source <http://ex/o> "s2")
+AnnotationAssertion(rdfs:comment <http://ex/o> "c")
+AnnotationAssertion(owl:priorVersion <http://ex/o> <http://ex/o/0>)
+AnnotationAssertion(owl:versionInfo <http://ex/o> "1")
+)==> full del-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full other-axiom <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(Class(<http://ex/C>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+# Class: <http://ex/C> (<http://ex/C>)
+
+SubClassOf(<http://ex/C> <http://ex/A>)
+
+
+)==> full post <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full rename <==
+Prefix(:=<http://ex/new#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/new>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full set-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(rdfs:comment "new")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full set-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/2>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full swap-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full two-versions <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/3>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> full version-text <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:priorVersion <http://ex/o/0>)
+Annotation(owl:versionIRI "2")
+Annotation(owl:versionInfo "1")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(owl:versionIRI))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports add-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source <http://ex/y>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(dc:title "t"@en)
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(dc:title))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports add-first <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports add-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Import(<http://ex/imp2>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports add-undeclared <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(<http://ex/undeclared> "u")
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(<http://ex/undeclared>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports add-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports del-all-but-type <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports del-all <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports del-axiom-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports del-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports del-type <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports del-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports other-axiom <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(Class(<http://ex/C>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+# Class: <http://ex/C> (<http://ex/C>)
+
+SubClassOf(<http://ex/C> <http://ex/A>)
+
+
+)==> imports post <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports rename <==
+Prefix(:=<http://ex/new#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/new>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports set-annotation <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(rdfs:comment "new")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports set-version <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/2>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports swap-import <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp2>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports two-versions <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> imports version-text <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/1>
+Import(<http://ex/imp>)
+Annotation(<http://ex/p> <http://ex/x>)
+Annotation(dc:source "s1")
+Annotation(dc:source "s2")
+Annotation(Annotation(<http://ex/p> "why") rdfs:comment "c")
+Annotation(owl:versionIRI "2")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(owl:versionIRI))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed add-annotation <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(dc:source <http://ex/y>)
+Annotation(dc:title "t"@en)
+Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(dc:title))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed add-first <==
+Prefix(:=<http://ex/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/o>
+<http://ex/o/9>
+Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed add-import <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Import(<http://ex/imp2>)
+Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed add-undeclared <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(<http://ex/undeclared> "u")
+Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(<http://ex/undeclared>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed add-version <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed del-all-but-type <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed del-all <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed del-axiom-annotation <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed del-import <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed del-type <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+AnnotationAssertion(rdfs:comment _:genid2147483649 "c")
+)==> unnamed del-version <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed other-axiom <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(Class(<http://ex/C>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+# Class: <http://ex/C> (<http://ex/C>)
+
+SubClassOf(<http://ex/C> <http://ex/A>)
+
+
+)==> unnamed post <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed rename <==
+Prefix(:=<http://ex/new#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/new>
+Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed set-annotation <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "new")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed set-version <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed swap-import <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed two-versions <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> unnamed version-text <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "c")
+Annotation(owl:versionIRI "2")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(owl:versionIRI))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none add-annotation <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(dc:source <http://ex/y>)
+Annotation(dc:title "t"@en)
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(dc:title))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none add-import <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Import(<http://ex/imp2>)
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none add-undeclared <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(<http://ex/undeclared> "u")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(<http://ex/undeclared>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none add-version <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none del-all-but-type <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none del-all <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none del-axiom-annotation <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none del-import <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none del-type <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none del-version <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none other-axiom <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(Class(<http://ex/C>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+# Class: <http://ex/C> (<http://ex/C>)
+
+SubClassOf(<http://ex/C> <http://ex/A>)
+
+
+)==> none post <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none rename <==
+Prefix(:=<http://ex/new#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex/new>
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none set-annotation <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(rdfs:comment "new")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none set-version <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none swap-import <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none two-versions <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)==> none version-text <==
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(Annotation(owl:versionIRI "2")
+
+Declaration(Class(<http://ex/A>))
+Declaration(Class(<http://ex/B>))
+Declaration(AnnotationProperty(<http://ex/p>))
+Declaration(AnnotationProperty(dc:source))
+Declaration(AnnotationProperty(owl:versionIRI))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex/A> "a")
+
+# Class: <http://ex/B> (<http://ex/B>)
+
+SubClassOf(<http://ex/B> <http://ex/A>)
+
+
+)

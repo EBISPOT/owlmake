@@ -5,7 +5,8 @@
 //! and `\s`, `\d`, `\w` and `\b` are ASCII. The flags argument takes `i`
 //! (letters match in either case, by Unicode's case), `m` (`^` and `$` match at
 //! the line ends inside the text), `s` (`.` matches a line terminator) and `q`
-//! (the pattern is plain text). Any other letter is refused, `x` among them.
+//! (the pattern is plain text). Any other letter is refused, `x` among them but in
+//! `om arq`, where the blanks of the pattern and what follows a `#` are none of it.
 //!
 //! `REGEX` takes its pattern and flags as plain strings; a number or a
 //! language-tagged string is not one. `REPLACE` takes a language-tagged string
@@ -42,6 +43,7 @@
 //! [`Patterns`] holds what they met until the results are consumed.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use oxigraph::model::vocab::xsd;
@@ -49,6 +51,7 @@ use oxigraph::model::{Literal, NamedNode, Term, Variable};
 use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use rustc_hash::FxHashMap;
+use spareval::Dialect;
 use spargebra::algebra::{AggregateExpression, Expression, Function, GraphPattern, OrderExpression};
 use spargebra::{GraphUpdateOperation, Query, Update};
 
@@ -110,8 +113,11 @@ struct Scope<'a> {
     /// A `FILTER`, or the condition of an `OPTIONAL`, encloses this part: a
     /// fault anywhere beneath one may drop that filter's row.
     under_filter: bool,
+    dialect: Dialect,
     /// The first call whose literal pattern or flags are refused.
     refused: &'a RefCell<Option<String>>,
+    /// The functions it calls that there are none of.
+    none_of: &'a RefCell<BTreeSet<String>>,
 }
 
 impl Scope<'_> {
@@ -122,25 +128,28 @@ impl Scope<'_> {
 
 /// Make each `REGEX` and `REPLACE` in `query` a call to owlmake's. An error is
 /// a call whose literal pattern or flags are refused.
-pub(super) fn route_query(query: &mut Query) -> Result<(), String> {
+pub(super) fn route_query(query: &mut Query, dialect: Dialect) -> Result<(), String> {
     let (Query::Select { pattern, .. }
     | Query::Construct { pattern, .. }
     | Query::Describe { pattern, .. }
     | Query::Ask { pattern, .. }) = query;
-    let refused = RefCell::new(None);
-    route_pattern(pattern, Scope { under_filter: false, refused: &refused });
+    let (refused, none_of) = (RefCell::new(None), RefCell::new(BTreeSet::new()));
+    route_pattern(pattern, Scope { under_filter: false, dialect, refused: &refused, none_of: &none_of });
+    warn_of(none_of.into_inner());
     refused.into_inner().map_or(Ok(()), Err)
 }
 
 /// Make each `REGEX` and `REPLACE` in `update` a call to owlmake's, as
 /// [`route_query`] does.
 pub(super) fn route_update(update: &mut Update) -> Result<(), String> {
-    let refused = RefCell::new(None);
+    let (refused, none_of) = (RefCell::new(None), RefCell::new(BTreeSet::new()));
     for operation in &mut update.operations {
         if let GraphUpdateOperation::DeleteInsert { pattern, .. } = operation {
-            route_pattern(pattern, Scope { under_filter: false, refused: &refused });
+            let dialect = Dialect::Query;
+            route_pattern(pattern, Scope { under_filter: false, dialect, refused: &refused, none_of: &none_of });
         }
     }
+    warn_of(none_of.into_inner());
     refused.into_inner().map_or(Ok(()), Err)
 }
 
@@ -237,6 +246,10 @@ fn route_expression(e: &mut Expression, scope: Scope) {
             let kind = match function {
                 Function::Regex => Kind::Regex,
                 Function::Replace => Kind::Replace,
+                Function::Custom(name) if spareval::there_is_no(name.as_ref()) => {
+                    scope.none_of.borrow_mut().insert(name.as_str().to_string());
+                    return;
+                }
                 _ => return,
             };
             for at in [1, kind.flags_at()] {
@@ -249,13 +262,23 @@ fn route_expression(e: &mut Expression, scope: Scope) {
                 Some(Expression::Literal(flags)) => Some(Some(flags)),
                 Some(_) => None,
             };
+            // A `REPLACE` reads flags with a language as the call is made.
+            let flags = flags.filter(|f| kind == Kind::Regex || f.is_none_or(|f| f.language().is_none()));
             if let (Some(Expression::Literal(pattern)), Some(flags)) = (args.get(1), flags) {
-                if let Err(Fault::Query(why)) = compile(kind, pattern, flags, true) {
+                if let Err(Fault::Query(why)) = compile(kind, pattern, flags, true, scope.dialect) {
                     scope.refused.borrow_mut().get_or_insert(why);
                 }
             }
             *function = Function::Custom(Site { kind, under_filter: scope.under_filter }.function());
         }
+    }
+}
+
+/// Say once of each of the functions that there is none.
+fn warn_of(none_of: BTreeSet<String>) {
+    static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    for name in none_of.into_iter().filter(|name| lock(&SAID).insert(name.clone())) {
+        crate::status!("warning: there is no function <{name}>; a call of it has no value");
     }
 }
 
@@ -322,7 +345,13 @@ enum Fault {
 /// The compiled pattern of a `kind` call, from its pattern and flags
 /// arguments. `fixed` says both are written in the query, which makes a
 /// pattern or flags that are refused the query's failure.
-fn compile(kind: Kind, pattern: &Literal, flags: Option<&Literal>, fixed: bool) -> Result<java::Regex, Fault> {
+fn compile(
+    kind: Kind,
+    pattern: &Literal,
+    flags: Option<&Literal>,
+    fixed: bool,
+    dialect: Dialect,
+) -> Result<java::Regex, Fault> {
     let name = kind.name();
     let refuse = |why: String| if fixed { Fault::Query(why) } else { Fault::Call };
     let (pattern, flags) = match kind {
@@ -351,6 +380,7 @@ fn compile(kind: Kind, pattern: &Literal, flags: Option<&Literal>, fixed: bool) 
             'm' => modifiers.multiline = true,
             's' => modifiers.dotall = true,
             'q' => modifiers.literal = true,
+            'x' if dialect == Dialect::Arq => modifiers.comments = true,
             other => return Err(refuse(format!("{name}: `{other}` is not a flag; the flags are i, m, s and q"))),
         }
     }
@@ -361,6 +391,7 @@ fn compile(kind: Kind, pattern: &Literal, flags: Option<&Literal>, fixed: bool) 
 /// faults met.
 #[derive(Default)]
 pub(super) struct Patterns {
+    dialect: Dialect,
     /// What each pattern argument is compiled as, under each function and flags it has
     /// been met with.
     compiled: Mutex<FxHashMap<Literal, Vec<Compiled>>>,
@@ -379,6 +410,10 @@ struct Compiled {
 }
 
 impl Patterns {
+    pub(super) fn new(dialect: Dialect) -> Self {
+        Patterns { dialect, ..Patterns::default() }
+    }
+
     /// `evaluator` with the functions `REGEX` and `REPLACE` become registered
     /// on it.
     pub(super) fn register(self: &Arc<Self>, evaluator: SparqlEvaluator) -> SparqlEvaluator {
@@ -457,7 +492,7 @@ impl Patterns {
         if let Some(found) = compiled.get(pattern).and_then(|under| under.iter().find(met)) {
             return found.regex.clone();
         }
-        let regex = compile(site.kind, pattern, flags, false).map(Arc::new).map_err(Arc::new);
+        let regex = compile(site.kind, pattern, flags, false, self.dialect).map(Arc::new).map_err(Arc::new);
         let under = compiled.entry(pattern.clone()).or_default();
         under.push(Compiled { kind: site.kind, flags: flags.cloned(), regex: regex.clone() });
         regex
