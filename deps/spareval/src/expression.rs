@@ -1,12 +1,13 @@
 #[cfg(feature = "sparql-12")]
 use crate::ExpressionTriple;
 use crate::dataset::ExpressionTerm;
+use crate::eval::Dialect;
 use md5::{Digest, Md5};
-use oxiri::Iri;
+use oxiri::{Iri, IriRef};
 use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
 use oxrdf::{BaseDirection, NamedOrBlankNode};
-use oxrdf::{BlankNode, Literal, NamedNode, Term, Variable};
+use oxrdf::{BlankNode, Literal, NamedNode, NamedNodeRef, Term, Variable};
 #[cfg(feature = "sep-0002")]
 use oxsdatatypes::{Date, DayTimeDuration, Duration, Time, TimezoneOffset, YearMonthDuration};
 use crate::number::{self, Decimal, Integer};
@@ -60,6 +61,8 @@ pub trait ExpressionEvaluatorContext<'a> {
     fn build_is_same_term(&mut self) -> impl Fn(&Self::Term, &Self::Term) -> Option<bool> + 'a;
     fn now(&mut self) -> DateTime;
     fn base_iri(&mut self) -> Option<Arc<Iri<String>>>;
+    /// The rules the query is evaluated by.
+    fn dialect(&self) -> Dialect;
     fn custom_functions(&mut self) -> &CustomFunctionRegistry;
 }
 
@@ -566,16 +569,13 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             Function::Iri => {
                 let e = build_expression_evaluator(&parameters[0], context)?;
                 let base_iri = context.base_iri();
+                let dialect = context.dialect();
                 Rc::new(move |tuple| {
                     Some(ExpressionTerm::NamedNode(match e(tuple)? {
                         ExpressionTerm::NamedNode(iri) => iri,
-                        ExpressionTerm::StringLiteral(iri) => if let Some(base_iri) = &base_iri {
-                            base_iri.resolve(&iri)
-                        } else {
-                            Iri::parse(iri)
+                        ExpressionTerm::StringLiteral(iri) => {
+                            iri_of_text(iri, base_iri.as_deref(), dialect)?
                         }
-                        .ok()?
-                        .into(),
                         _ => return None,
                     }))
                 })
@@ -1332,6 +1332,30 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 }
 
                 match function_name.as_ref() {
+                    xsd::ANY_URI => {
+                        let [text] = parameters.as_slice() else {
+                            return Err(ExpressionEvaluationError::UnsupportedCustomFunctionArity {
+                                name: function_name.clone(),
+                                expected: 1..=1,
+                                actual: parameters.len(),
+                            });
+                        };
+                        let text = build_term_evaluator(text, context)?;
+                        Rc::new(move |tuple| {
+                            let Term::Literal(text) = text(tuple)? else { return None };
+                            // What stands before a `:` ahead of any `/`, `?` and `#` is a scheme.
+                            let ahead = text.value().split(['/', '?', '#']).next()?;
+                            if let Some((scheme, _)) = ahead.split_once(':') {
+                                let mut letters = scheme.chars();
+                                if !letters.next()?.is_ascii_alphabetic()
+                                    || !letters.all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+                                {
+                                    return None;
+                                }
+                            }
+                            Some(Term::from(Literal::new_typed_literal(text.value(), xsd::ANY_URI)).into())
+                        })
+                    }
                     xsd::BOOLEAN => {
                         cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::BooleanLiteral(
                             match t {
@@ -1481,6 +1505,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                             }))
                         )
                     }
+                    // A function there is none of is an error of each call: a `BIND` leaves its
+                    // variable unbound.
+                    _ if there_is_no(function_name.as_ref()) => Rc::new(|_| None),
                     _ => {
                         return Err(ExpressionEvaluationError::UnsupportedCustomFunction(
                             function_name.clone(),
@@ -1490,6 +1517,59 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             }
         },
     })
+}
+
+/// Whether there is no function `name`: a type of XML Schema with no cast is one of these. One
+/// in a namespace that holds functions is not, whether or not it is one of those here.
+pub fn there_is_no(name: NamedNodeRef<'_>) -> bool {
+    const DATES: [NamedNodeRef<'_>; 13] = [
+        xsd::BOOLEAN,
+        xsd::ANY_URI,
+        xsd::DATE,
+        xsd::TIME,
+        xsd::DATE_TIME,
+        xsd::DURATION,
+        xsd::YEAR_MONTH_DURATION,
+        xsd::DAY_TIME_DURATION,
+        xsd::G_YEAR,
+        xsd::G_YEAR_MONTH,
+        xsd::G_MONTH,
+        xsd::G_MONTH_DAY,
+        xsd::G_DAY,
+    ];
+    const NAMESPACES: [&str; 4] = [
+        "http://jena.apache.org/ARQ/",
+        "http://jena.hpl.hp.com/ARQ/",
+        "http://www.w3.org/2005/xpath-functions",
+        "java:",
+    ];
+    !number::is_cast(name)
+        && !DATES.contains(&name)
+        && !NAMESPACES.iter().any(|namespace| name.as_str().starts_with(namespace))
+}
+
+/// The IRI `IRI()` makes of a text.
+///
+/// [`Dialect::Query`] resolves any text against the base, whatever its characters are, and
+/// takes the dot segments of an absolute one out. [`Dialect::Arq`] keeps an absolute IRI as it
+/// is written, resolves a relative one, and has none for a text that is neither.
+fn iri_of_text(text: String, base: Option<&Iri<String>>, dialect: Dialect) -> Option<NamedNode> {
+    if text.starts_with("_:") {
+        return Some(NamedNode::new_unchecked(text));
+    }
+    let iri = match (dialect, base) {
+        (Dialect::Query, Some(base)) => spargebra::resolve(base, &text),
+        (Dialect::Query, None) => Iri::parse_unchecked(text),
+        (Dialect::Arq, base) => match (Iri::parse(text.clone()), base) {
+            (Ok(iri), _) => iri,
+            (Err(_), Some(base)) => {
+                IriRef::parse(text.as_str()).ok().filter(|text| !text.is_absolute())?;
+                base.resolve(&text).ok()?
+            }
+            (Err(_), None) => return None,
+        },
+    };
+    Some(iri.into())
 }
 
 /// Evaluates an expression and returns the term it yields, as that is written

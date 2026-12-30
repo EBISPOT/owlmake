@@ -10,7 +10,7 @@ use anyhow::{anyhow, bail, Result};
 use oxigraph::model::{GraphName, Term, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
-use spareval::LiteralOrder;
+use spareval::Dialect;
 use spargebra::algebra::{Expression, GraphPattern};
 use spargebra::{Query, SparqlParser};
 
@@ -701,10 +701,10 @@ impl Queryable {
     }
 
     /// How a query's text is read, and how its literals are sorted.
-    fn reading(&self) -> (SparqlParser, LiteralOrder) {
+    fn reading(&self) -> (SparqlParser, Dialect) {
         match &self.tables {
-            Some(tables) => (SparqlParser::new().with_language_tags(tables.spell), LiteralOrder::ByKind),
-            None => (SparqlParser::new(), LiteralOrder::AsWritten),
+            Some(tables) => (parser().with_language_tags(tables.spell), Dialect::Arq),
+            None => (parser(), Dialect::Query),
         }
     }
 
@@ -942,7 +942,7 @@ impl Queryable {
     /// not its pattern has a solution.
     pub(crate) fn described(&self, sparql: &str) -> Result<Vec<Term>> {
         let Query::Describe { dataset, pattern, base_iri } =
-            SparqlParser::new().parse_query(sparql).map_err(|e| anyhow!("SPARQL syntax error: {e}"))?
+            parser().parse_query(sparql).map_err(|e| anyhow!("SPARQL syntax error: {e}"))?
         else {
             bail!("DESCRIBE query expected");
         };
@@ -1077,11 +1077,38 @@ impl Queryable {
     }
 }
 
+/// A parser of queries, which reads a relative IRI against the working directory.
+fn parser() -> SparqlParser {
+    let base = std::env::current_dir().ok().and_then(|folder| folder_iri(folder.to_str()?));
+    base.and_then(|base| SparqlParser::new().with_base_iri(base).ok()).unwrap_or_default()
+}
+
+/// The IRI of the folder at the absolute path `folder`.
+fn folder_iri(folder: &str) -> Option<String> {
+    use std::fmt::Write;
+    let folder = if std::path::MAIN_SEPARATOR == '\\' { folder.replace('\\', "/") } else { folder.to_string() };
+    let mut iri = String::from("file://");
+    if !folder.starts_with('/') {
+        iri.push('/');
+    }
+    for c in folder.chars() {
+        if c.is_ascii() && !c.is_ascii_alphanumeric() && !"/:_-.~".contains(c) {
+            write!(iri, "%{:02X}", c as u32).ok()?;
+        } else {
+            iri.push(c);
+        }
+    }
+    if !iri.ends_with('/') {
+        iri.push('/');
+    }
+    Some(iri)
+}
+
 /// The `PREFIX name: <iri>` declarations of a query's prologue, in order. A name
 /// declared again has its last IRI, in its first place.
 pub(crate) fn query_prefixes(sparql: &str) -> Vec<(String, String)> {
     let mut prefixes: Vec<(String, String)> = Vec::new();
-    for (name, iri) in SparqlParser::new().parse_prologue(sparql).prefixes {
+    for (name, iri) in parser().parse_prologue(sparql).prefixes {
         match prefixes.iter_mut().find(|(known, _)| *known == name) {
             Some(known) => known.1 = iri,
             None => prefixes.push((name, iri)),
@@ -1469,7 +1496,7 @@ pub(crate) struct PreparedQuery {
 
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
-        PreparedQuery::parse_by(SparqlParser::new(), SparqlEvaluator::new(), sparql, |pattern| pattern)
+        PreparedQuery::parse_by(parser(), SparqlEvaluator::new(), sparql, |pattern| pattern)
     }
 
     /// The pattern of a `SELECT`. `None` for a query of another form.
@@ -1492,7 +1519,7 @@ impl PreparedQuery {
         rewrite: impl FnOnce(GraphPattern) -> GraphPattern,
     ) -> Result<PreparedQuery> {
         let (parser, literals) = q.reading();
-        PreparedQuery::parse_by(parser, SparqlEvaluator::new().with_literal_order(literals), sparql, rewrite)
+        PreparedQuery::parse_by(parser, SparqlEvaluator::new().with_dialect(literals), sparql, rewrite)
     }
 
     fn parse_by(
@@ -1541,7 +1568,7 @@ impl PreparedQuery {
 /// Apply the update `sparql` to `store`, parsed as [`PreparedQuery`] parses a
 /// query.
 pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
-    let mut update = SparqlParser::new()
+    let mut update = parser()
         .parse_update(&coerce_having_aliases(sparql))
         .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
     patterns::route_update(&mut update).map_err(|why| anyhow!("{why}"))?;
@@ -2033,7 +2060,7 @@ fn every_row(mut pattern: GraphPattern) -> GraphPattern {
 
 /// The template of a `CONSTRUCT`, its patterns in the order the query writes them.
 pub(crate) fn construct_template(sparql: &str) -> Option<Vec<spargebra::term::TriplePattern>> {
-    match SparqlParser::new().parse_query(sparql).ok()? {
+    match parser().parse_query(sparql).ok()? {
         Query::Construct { template, .. } => Some(order::in_order_written(template)),
         _ => None,
     }
@@ -2043,7 +2070,7 @@ pub(crate) fn construct_template(sparql: &str) -> Option<Vec<spargebra::term::Tr
 pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
     // Parsed as it stands, without the rewrite that inlines a SELECT alias into
     // `ORDER BY`: the condition is wanted as the query wrote it.
-    let Ok(query) = SparqlParser::new().parse_query(sparql) else {
+    let Ok(query) = parser().parse_query(sparql) else {
         return SolutionModifiers::default();
     };
     let (Query::Select { pattern, .. }
@@ -2079,7 +2106,7 @@ fn any_part(pattern: &GraphPattern, is: &impl Fn(&GraphPattern) -> bool) -> bool
 /// The IRIs a query names, and whether it follows the statements of the graph itself: by a
 /// property path, or to describe a node.
 fn named_in(sparql: &str, spell: fn(&str) -> String) -> (Vec<String>, bool) {
-    let parser = SparqlParser::new().with_language_tags(spell);
+    let parser = parser().with_language_tags(spell);
     // What is wrong with one that does not parse is told where it is answered.
     let Ok(query) = parser.parse_query(&coerce_having_aliases(sparql)) else { return Default::default() };
     let (Query::Select { pattern, .. }

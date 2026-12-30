@@ -42,6 +42,7 @@
 //! [`Patterns`] holds what they met until the results are consumed.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use oxigraph::model::vocab::xsd;
@@ -112,6 +113,8 @@ struct Scope<'a> {
     under_filter: bool,
     /// The first call whose literal pattern or flags are refused.
     refused: &'a RefCell<Option<String>>,
+    /// The functions it calls that there are none of.
+    none_of: &'a RefCell<BTreeSet<String>>,
 }
 
 impl Scope<'_> {
@@ -127,20 +130,22 @@ pub(super) fn route_query(query: &mut Query) -> Result<(), String> {
     | Query::Construct { pattern, .. }
     | Query::Describe { pattern, .. }
     | Query::Ask { pattern, .. }) = query;
-    let refused = RefCell::new(None);
-    route_pattern(pattern, Scope { under_filter: false, refused: &refused });
+    let (refused, none_of) = (RefCell::new(None), RefCell::new(BTreeSet::new()));
+    route_pattern(pattern, Scope { under_filter: false, refused: &refused, none_of: &none_of });
+    warn_of(none_of.into_inner());
     refused.into_inner().map_or(Ok(()), Err)
 }
 
 /// Make each `REGEX` and `REPLACE` in `update` a call to owlmake's, as
 /// [`route_query`] does.
 pub(super) fn route_update(update: &mut Update) -> Result<(), String> {
-    let refused = RefCell::new(None);
+    let (refused, none_of) = (RefCell::new(None), RefCell::new(BTreeSet::new()));
     for operation in &mut update.operations {
         if let GraphUpdateOperation::DeleteInsert { pattern, .. } = operation {
-            route_pattern(pattern, Scope { under_filter: false, refused: &refused });
+            route_pattern(pattern, Scope { under_filter: false, refused: &refused, none_of: &none_of });
         }
     }
+    warn_of(none_of.into_inner());
     refused.into_inner().map_or(Ok(()), Err)
 }
 
@@ -237,6 +242,10 @@ fn route_expression(e: &mut Expression, scope: Scope) {
             let kind = match function {
                 Function::Regex => Kind::Regex,
                 Function::Replace => Kind::Replace,
+                Function::Custom(name) if spareval::there_is_no(name.as_ref()) => {
+                    scope.none_of.borrow_mut().insert(name.as_str().to_string());
+                    return;
+                }
                 _ => return,
             };
             for at in [1, kind.flags_at()] {
@@ -256,6 +265,12 @@ fn route_expression(e: &mut Expression, scope: Scope) {
             }
             *function = Function::Custom(Site { kind, under_filter: scope.under_filter }.function());
         }
+    }
+}
+
+fn warn_of(none_of: BTreeSet<String>) {
+    for name in none_of {
+        crate::status!("warning: there is no function <{name}>; a call of it has no value");
     }
 }
 
