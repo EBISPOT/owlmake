@@ -1927,10 +1927,8 @@ fn told_as_it_runs(text: &str, shims: &Path) -> String {
             added.push((program.at.start, format!("{} ", named_in(shims, BY_PATH))));
         }
         // The value put in last is the one whose `$` has the most backslashes ahead of it.
-        let Some(last) = program.expansions.iter().max_by_key(|at| at.len()) else { continue };
-        if !name.contains(['$', '`', ')', '}']) {
-            continue;
-        }
+        let last = program.expansions.iter().max_by_key(|at| at.len());
+        let Some(last) = last.filter(|_| is_named_as_it_runs(&program)) else { continue };
         let word = &text[program.at.clone()];
         let kept = &text[last.start..last.end - 1];
         let runs_a_command = word.contains('`') || word.match_indices("$(").any(|(at, _)| !word[at + 2..].starts_with('('));
@@ -1954,6 +1952,19 @@ fn told_as_it_runs(text: &str, shims: &Path) -> String {
     }
     out.push_str(&text[done..]);
     out
+}
+
+/// Whether `program` is a command the last part of whose name a shell puts together as the
+/// line runs, so that the line does not say which program it is.
+fn is_named_as_it_runs(program: &Program) -> bool {
+    let name = program.name.rsplit('/').next().unwrap_or_default();
+    program.named.runs() && !program.expansions.is_empty() && name.contains(['$', '`', ')', '}'])
+}
+
+/// Whether the command line `line` has a command that only its run tells the name of
+/// (`$R merge -i a.owl`), and so may start any program.
+pub(crate) fn names_a_command_as_it_runs(line: &str) -> bool {
+    programs(line).iter().any(is_named_as_it_runs)
 }
 
 /// The command line `text` with what `named` gives for a program it names ([`programs`]) in

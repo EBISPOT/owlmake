@@ -3340,22 +3340,27 @@ fn a_target_that_needs_one_that_failed_is_not_remade() {
 
 /// A command that opens the edit file reads the modules that file imports, which no rule
 /// says. A file made by one after a module is made in the sequence of the run is made of that
-/// module, and not of the one there was, with two jobs as with one.
+/// module, and not of the one there was, with two jobs as with one. So is one made by a line
+/// that names the command only as it runs.
 #[test]
 fn a_file_made_from_the_edit_file_has_the_modules_of_the_run() {
-    let makefile = "ONT = x\nSRC = x-edit.ofn\nIMPORTS = a\nASSETS = first.owl merged.ofn\n\n\
-                    first.owl: imports/a_import.owl\n\tcp imports/a_import.owl first.owl\n\n\
-                    merged.ofn: x-edit.ofn\n\trobot merge -i x-edit.ofn -o merged.ofn\n\n\
-                    imports/a_import.owl: mirror/a.owl\n\tsleep 1\n\tcat mirror/a.owl > imports/a_import.owl\n";
+    let makefile = |robot: &str| {
+        format!(
+            "ONT = x\nSRC = x-edit.ofn\nIMPORTS = a\nASSETS = first.owl merged.ofn\nexport R = ../bin/robot\n\n\
+             first.owl: imports/a_import.owl\n\tcp imports/a_import.owl first.owl\n\n\
+             merged.ofn: x-edit.ofn\n\t{robot} merge -i x-edit.ofn -o merged.ofn\n\n\
+             imports/a_import.owl: mirror/a.owl\n\tsleep 1\n\tcat mirror/a.owl > imports/a_import.owl\n"
+        )
+    };
     let module = |class: &str| {
         format!("Ontology(<http://example.org/imports/a_import.owl>\nDeclaration(Class(<http://example.org/{class}>))\n)\n")
     };
-    for jobs in ["-j1", "-j2"] {
-        let dir = workdir(&format!("modules-of-the-run{jobs}"));
+    for (jobs, robot) in [("-j1", "robot"), ("-j2", "robot"), ("-j1", "$$R"), ("-j2", "$$R")] {
+        let dir = workdir(&format!("modules-of-the-run{jobs}-{}", robot.trim_start_matches('$')));
         std::fs::create_dir(dir.join("imports")).unwrap();
         std::fs::create_dir(dir.join("mirror")).unwrap();
         for (file, text) in [
-            ("Makefile", makefile.to_string()),
+            ("Makefile", makefile(robot)),
             ("x-edit.ofn", "Ontology(<http://example.org/x.owl>\nImport(<http://example.org/imports/a_import.owl>)\n)\n".to_string()),
             (
                 "catalog-v001.xml",
@@ -3371,9 +3376,10 @@ fn a_file_made_from_the_edit_file_has_the_modules_of_the_run() {
         old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
         std::fs::write(dir.join("mirror/a.owl"), module("New")).unwrap();
         let (ok, said) = make_within(&dir, &[jobs, "first.owl", "merged.ofn"], 60).expect("building");
-        assert!(ok, "{jobs}:\n{said}");
+        assert!(ok, "{robot} {jobs}:\n{said}");
         let merged = std::fs::read_to_string(dir.join("merged.ofn")).unwrap();
-        assert!(merged.contains("example.org/New") && !merged.contains("example.org/Old"), "{jobs}:\n{merged}\n{said}");
+        let is_of_the_run = merged.contains("example.org/New") && !merged.contains("example.org/Old");
+        assert!(is_of_the_run, "{robot} {jobs}:\n{merged}\n{said}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
