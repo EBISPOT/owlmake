@@ -1,0 +1,3 @@
+source_language	translation_language	subject_id	predicate_id	source_value	translational_value	translation_status
+en	nl	HP:0000001	rdfs:label	All	Alle	CANDIDATE
+en	nl	HP:0000002	rdfs:label	Abnormality of body height	Afwijking van de lichaamslengte	OFFICIAL

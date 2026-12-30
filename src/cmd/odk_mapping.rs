@@ -40,7 +40,6 @@ const NOT_HERE: &[&str] = &["relation-graph", "riot", "Konclude", "souffle", "co
 /// Command lines written for the ODK that a command of `om` stands for, beside the programs a
 /// step is served, with what there is to know.
 const OTHERWISE: &[(&str, &str, &str)] = &[
-    ("babelon ARGS", "babelon ARGS", ""),
     ("amm validate_id_ranges.sc FILE", "validate-id-ranges FILE", ""),
     ("odk.py seed ARGS", "seed --id ID", "makes an owlmake.yaml to start from, and nothing else of a repository"),
 ];
@@ -159,8 +158,11 @@ fn plugin_line(word: &str, names: &HashMap<String, ()>) -> Line {
 /// The programs a step is served that are neither of the lines above: those that `om` has by
 /// their own names, and a line for each of which there is more to say.
 fn programs() -> (Vec<&'static str>, Vec<Line>) {
-    // `obo-grep` is owlmake's own name for a script of repositories.
-    let others = PROGRAMS.iter().filter(|(name, _)| !matches!(*name, "om" | "make" | "robot" | "obo-grep"));
+    // `obo-grep` and `simple-pattern-tester` are owlmake's own names for two scripts of
+    // repositories, `gmake` is `make`, and `update_repo` is among the targets.
+    let said_elsewhere =
+        |name: &str| matches!(name, "om" | "make" | "gmake" | "robot" | "obo-grep" | "simple-pattern-tester" | "update_repo");
+    let others = PROGRAMS.iter().filter(|(name, _)| !said_elsewhere(name));
     let (mut same, mut lines) = (Vec::new(), Vec::new());
     for (name, given) in others {
         let note = limits(name);

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2">
+  <file original="HPO_classes" source-language="en" target-language="nl">
+    <body>
+      <trans-unit id="HP_0000001_label">
+        <source xml:lang="en">All</source>
+        <note>of HP_0000001_label</note>
+        <target xml:lang="nl" state="translated">Alle</target>
+        <alt-trans><target xml:lang="nl" state="final">Een ander voorstel</target></alt-trans>
+      </trans-unit>
+      <trans-unit id="HP_0000002_label">
+        <source xml:lang="en">Abnormality of body height</source>
+        <note>of HP_0000002_label</note>
+        <target xml:lang="nl" state="final">Afwijking van de lichaamslengte</target>
+      </trans-unit>
+      <trans-unit id="HP_0000002_definition">
+        <source xml:lang="en">  Deviation from
+   the norm of	height </source>
+        <note>of HP_0000002_definition</note>
+        <target xml:lang="nl" state="translated">  Afwijking  van   de    norm
+     van hoogte </target>
+      </trans-unit>
+      <trans-unit id="HP_0000002_synonyms">
+        <source xml:lang="en">#Short  stature #Tall stature</source>
+        <note>of HP_0000002_synonyms</note>
+        <target xml:lang="nl" state="needs-translation">#Klein #  Groot 
+ postuur # #&quot;Lang&quot;</target>
+      </trans-unit>
+      <trans-unit id="HP_0000003_label">
+        <source xml:lang="en">Not "translated"</source>
+        <note>of HP_0000003_label</note>
+        <target xml:lang="nl" state="needs-translation">Not &quot;translated&quot; &amp; &lt;i&gt; <![CDATA[a<b ]]>&#233;&#x65E5;</target>
+      </trans-unit>
+      <trans-unit id="HP_0000003_definition">
+        <source xml:lang="en">In review</source>
+        <note>of HP_0000003_definition</note>
+        <target xml:lang="nl" state="needs-review-translation">Wordt nagekeken</target>
+      </trans-unit>
+      <trans-unit id="HP_0000004_label">
+        <source xml:lang="en">No state</source>
+        <note>of HP_0000004_label</note>
+        <target xml:lang="nl" state="">Zonder staat</target>
+      </trans-unit>
+      <trans-unit id="HP_0000004_comment">
+        <source xml:lang="en">A comment</source>
+        <note>of HP_0000004_comment</note>
+        <target xml:lang="nl" state="signed-off">Een opmerking</target>
+      </trans-unit>
+      <trans-unit id="HP_0000004_synonyms">
+        <source xml:lang="en">none</source>
+        <note>of HP_0000004_synonyms</note>
+        <target xml:lang="nl" state="translated">zonder hekje</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>
