@@ -1,0 +1,7 @@
+case.edit	test IMP=false PAT=false MIR=false	hpo-edit-term.py
+case.table	../patterns/definitions.owl IMP=false MIR=false	hpo-pattern-table.py
+case.template	merge_template MERGE_TEMPLATE_FILE=tmp/new_terms.tsv	hpo-template.sh
+case.template2	merge_template hp.obo IMP=false PAT=false MIR=false MERGE_TEMPLATE_FILE=tmp/new_terms.tsv	hpo-template.sh
+case.combo1	hp-base.owl IMP=false MIR=true PAT=true COMP=false
+case.combo2	hp.obo custom_reports IMP=false MIR=false PAT=true
+case.edit2	test IMP=false PAT=false MIR=false	hpo-edit-term2.py

@@ -1,0 +1,30 @@
+@prefix X: <http://example.org/x_> .
+@prefix Y: <http://example.org/y_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix pav: <http://purl.org/pav/> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a sssom:MappingSet ;
+    dcterms:license "https://example.org/lic"^^xsd:anyURI ;
+    sssom:mapping_provider "https://example.org/prov"^^xsd:anyURI ;
+    sssom:mapping_set_id "https://example.org/c"^^xsd:anyURI ;
+    sssom:mappings [ a owl:Axiom ;
+            pav:authoredOn "2020-01-01"^^xsd:date ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:1 ;
+            owl:annotatedTarget Y:1 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:mapping_tool "tool" ],
+        [ a owl:Axiom ;
+            pav:authoredOn "2020-01-01"^^xsd:date ;
+            owl:annotatedProperty skos:exactMatch ;
+            owl:annotatedSource X:2 ;
+            owl:annotatedTarget Y:2 ;
+            sssom:mapping_justification semapv:LexicalMatching ;
+            sssom:mapping_tool "tool" ] .
+
+
