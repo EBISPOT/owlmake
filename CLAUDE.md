@@ -867,7 +867,9 @@ is not root, and a file with no `#!` line that `bash` would read by itself. Noth
 says of a command that fails (`|| true`, `-i`) makes such a step go on. A path that is only
 read or printed stays the path it is. Where the system says nothing (macOS, Windows, a
 container that forbids it), a step that hands over to a script is refused if the repository
-holds such a program that is not ROBOT's or OWLTools' launcher.
+holds such a program that is not ROBOT's or OWLTools' launcher. So is a step that runs a
+program that traces what it starts itself (`strace`, `gdb`), as a process is traced by one
+other alone; where there is no such program it runs as anywhere.
 
 A recipe may read a file of the ODK's image where the image has it, and no machine that
 builds with owlmake has that folder (`build::image`). The extended prefix map and the

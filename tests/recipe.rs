@@ -6849,6 +6849,77 @@ fn an_interrupted_run_leaves_no_target_half_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The shell of a step is held back until owlmake is told what it starts. Where owlmake ends
+/// before that, however it ends, the shell ends with it: nobody would let it go on, and it
+/// would be there for good.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_shell_that_is_held_back_ends_with_the_run() {
+    let root = workdir("held-back");
+    std::fs::create_dir_all(&root).unwrap();
+    // `sh` stands for the owlmake that started it, and ends once it is held back.
+    let line = format!(
+        "'{BIN}' __held-start $$ /bin/sh -c 'touch ran' > /dev/null 2>&1 & held=$!; \
+         until grep -q '^State:.*stopped' /proc/$held/status; do sleep 0.01; done; echo $held"
+    );
+    let out = std::process::Command::new("sh").args(["-c", &line]).current_dir(&root).output().unwrap();
+    let status = format!("/proc/{}/status", String::from_utf8_lossy(&out.stdout).trim());
+    // One that has ended may be there still to be waited for.
+    let ends = |status: &str| {
+        let waited = std::time::Instant::now();
+        let is_there = || std::fs::read_to_string(status).is_ok_and(|said| !said.contains("(zombie)"));
+        while is_there() && waited.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let there = is_there();
+        if there {
+            let pid = status.split('/').nth(2).unwrap();
+            let _ = std::process::Command::new("kill").args(["-9", pid]).status();
+        }
+        !there
+    };
+    assert!(ends(&status), "it was held back for good");
+    // One that comes to be held back when its owlmake has ended is not held back.
+    let mut late = std::process::Command::new(BIN);
+    late.args(["__held-start", "1", "/bin/sh", "-c", "touch ran"]).current_dir(&root);
+    let mut late = late.spawn().unwrap();
+    assert!(ends(&format!("/proc/{}/status", late.id())), "it was held back for good");
+    assert_eq!(late.wait().unwrap().code(), Some(127));
+    assert!(!root.join("ran").exists(), "nothing let it go on");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A program that traces the processes it starts, as `strace` and `gdb` do, does so in a step
+/// as it does anywhere: a process is traced by one other alone. owlmake is not told of what it
+/// starts there, so the step is refused where a `robot` that is not owlmake's is there.
+#[test]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn a_program_that_traces_others_does_so_in_a_step() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workdir("traces-others");
+    std::fs::create_dir_all(root.join("tools")).unwrap();
+    // The system tells a program by its file, so this is an interpreter under that name.
+    let mut python = std::process::Command::new("python3");
+    python.args(["-c", "import os, sys; print(os.path.realpath(sys.executable)); print(sys.base_prefix)"]);
+    let python = String::from_utf8(python.output().unwrap().stdout).unwrap();
+    let (file, home) = python.trim().split_once('\n').unwrap();
+    std::fs::copy(file, root.join("tools/strace")).unwrap();
+    // Its child asks to be traced by it, and says whether it is.
+    let script = "import ctypes, os, sys\npid = os.fork()\nif pid == 0:\n    os._exit(0 if ctypes.CDLL(None).ptrace(0, 0, 0, 0) == 0 else 7)\n\
+                  sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))\n";
+    std::fs::write(root.join("trace.py"), script).unwrap();
+    let command = format!("PYTHONHOME={home} tools/strace trace.py && echo traced > traced.txt");
+    let targets = format!("  - target: traced.txt\n    steps:\n      - op: shell\n        command: {command}\n");
+    let (ok, err) = make_own_plan(&root, &targets, &["traced.txt"]);
+    assert!(ok && root.join("traced.txt").exists(), "the step failed:\n{err}");
+    std::fs::remove_file(root.join("traced.txt")).unwrap();
+    std::fs::write(root.join("tools/robot"), "#!/bin/sh\necho decoy\n").unwrap();
+    std::fs::set_permissions(root.join("tools/robot"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (ok, err) = make_own_plan(&root, &targets, &["traced.txt"]);
+    assert!(!ok && err.contains("runs `strace`, which traces what it starts itself") && err.contains("tools/robot"), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A plan's shell step runs its command line as one shell, so a `cd` in it
 /// reaches the commands after it.
 #[test]

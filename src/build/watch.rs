@@ -12,7 +12,8 @@
 //! the open files it had.
 //!
 //! One that is owlmake itself is no longer traced. It starts the shells of its own steps in
-//! the same way, and a process is traced by one other alone.
+//! the same way, and a process is traced by one other alone. Neither is one that traces what it
+//! starts, as `strace` and `gdb` do.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -64,19 +65,33 @@ pub(super) fn tells() -> bool {
 /// the owlmake binary `exe`.
 pub(super) fn held(exe: &Path, shell: &Path) -> Command {
     let mut cmd = Command::new(exe);
-    cmd.arg(HELD).arg(shell);
+    cmd.arg(HELD).arg(std::process::id().to_string()).arg(shell);
     cmd
 }
 
 /// Where the arguments `args` of this process ask it to be held back and then become the
-/// program they name, do so. It ends here where that program cannot be started.
+/// program they name, do so. It ends here where that program cannot be started, and where the
+/// owlmake that is to let it go on, the process they name first, ends before it does.
 pub fn main(mut args: impl Iterator<Item = std::ffi::OsString>) {
     if args.next().is_none_or(|first| first != HELD) {
         return;
     }
-    let Some(program) = args.next() else { return };
-    // SAFETY: the signal stops this process, which nothing is running in yet.
-    unsafe { libc::raise(libc::SIGSTOP) };
+    let (Some(owlmake), Some(program)) = (args.next(), args.next()) else { return };
+    // SAFETY: neither call takes a pointer. The system ends this process with the one that
+    // started it, from here on.
+    let is_there = unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+        owlmake.to_str().and_then(|pid| pid.parse().ok()) == Some(libc::getppid())
+    };
+    if !is_there {
+        std::process::exit(127);
+    }
+    // SAFETY: the signal stops this process, which nothing is running in yet. Once it goes on it
+    // is the step's, and stays where owlmake ends.
+    unsafe {
+        libc::raise(libc::SIGSTOP);
+        libc::prctl(libc::PR_SET_PDEATHSIG, 0);
+    }
     let failed = Command::new(&program).args(args).exec();
     eprintln!("om: {}: {failed}", program.to_string_lossy());
     std::process::exit(127);
@@ -320,6 +335,16 @@ impl Step {
         // The file `path` names for the process.
         let file = |path: &str| stopped.of("cwd").join(path);
         let is_ours = |path: &str| file(path).canonicalize().is_ok_and(|file| super::run_dirs::is_a_shim(&file));
+        if traces_others(exe) {
+            // A process is traced by one other alone, so what it starts is this one's to trace.
+            let Some(unseen) = self.any_there(&stopped, |kind| kind != Kind::Launcher) else { return self.let_go(pid) };
+            self.refuse(format!(
+                "a process of the step runs `{exe}`, which traces what it starts itself, so that owlmake is not told of \
+                 it, and `{}` is there, which is not owlmake's. Remove it: a step that names it has owlmake's.",
+                unseen.display()
+            ));
+            return Ok(());
+        }
         if is_privileged(&runs, &stopped.of("exe")) {
             let is_served = |word: &str| started::served(word).filter(|_| !is_ours(word));
             // What `sudo` is to start is its first word that is no option and no assignment.
@@ -407,6 +432,13 @@ impl Step {
             unsafe { libc::kill(*pid, libc::SIGKILL) };
         }
     }
+}
+
+/// Whether `name` is a program that traces the processes it starts, whatever its version
+/// (`lldb-18`).
+fn traces_others(name: &str) -> bool {
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').trim_end_matches('-');
+    ["strace", "ltrace", "gdb", "gdb-multiarch", "gdbserver", "lldb", "lldb-server", "rr"].contains(&name)
 }
 
 /// Whether `name` is a shell that reads a file by itself where the system starts no program
