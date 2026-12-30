@@ -1,0 +1,25 @@
+exit 0
+make -f sub.mk part.txt WHO=me
+echo part of me in sub.mk names.mk at 1 > part.txt
+make -f sub.mk own.txt
+echo own of me > own.txt
+make side.txt
+echo side of me > side.txt
+cat part.txt in.txt > out.txt
+if [ -f in.txt ]; then make -sf tools/more.mk tools.txt; fi
+(cat in.txt; echo tools) > tools.txt
+cd deep && make -f ../shared.mk c.txt FOR=all
+echo c made by all > c.txt
+make -C deep --file=../shared.mk d.txt FOR="deep/c.txt"
+echo d made by deep/c.txt > d.txt
+make --makefile sub.mk
+cat data/a.src > made-a.txt
+cat data/b.src > made-b.txt
+cat data/c.src > made-c.txt
+echo part of nobody in sub.mk names.mk at 1 > part.txt
+make -f sub.mk own.txt
+echo own of nobody > own.txt
+make side.txt
+echo side of main > side.txt
+echo made-a.txt made-b.txt made-c.txt part.txt > every.txt
+echo main > who.txt

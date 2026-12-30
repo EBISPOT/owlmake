@@ -86,8 +86,9 @@ pub struct Args {
     pub repo: PathBuf,
 
     /// The build configuration to read, as `make` takes it. The one of the
-    /// repository says nothing, since that is the build the plan states; any
-    /// other file is a build of its own and is refused.
+    /// repository says nothing, since that is the build the plan states. Any
+    /// other file is a build of its own, whose plan file is `FILE.owlmake.yaml`
+    /// in the directory the build runs in.
     #[arg(short = 'f', long = "file", visible_alias = "makefile", value_name = "FILE")]
     pub build_files: Vec<PathBuf>,
 
@@ -561,17 +562,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let run = make_vars.all.clone();
     let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
     let is_started_by_a_make = make_vars.level() > 0;
-    if let Some(of) = is_started_by_a_make.then(|| crate::odk::elsewhere::builds_another_directory(&args.repo)).transpose()?.flatten() {
-        bail!(
-            "a make a recipe starts builds what its own directory says, and no plan states a build of {}: a run there \
-             is that of {}",
-            std::path::absolute(&args.repo)?.display(),
-            of.display()
-        );
-    }
-    let (repo, full_plan) =
-        obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
-    refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
+    let build = crate::odk::elsewhere::build_of_a_run(&args.repo, &args.build_files, is_started_by_a_make)?;
+    let (repo, full_plan) = obtain_plan(build.load()?, plan_format, plan_write, &make_vars, &goals)?;
     // A run that the build itself stops builds nothing, whatever it names. One that only
     // lists or prints is told.
     if let Some(stop) = full_plan.stops.first() {
@@ -686,8 +678,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    let of_this_make =
-        told_to_recipes(makeflags(flags, &reporting, &options, &make_vars.written), &make_vars.written, make_vars.level());
+    let of_this_make = told_to_recipes(
+        makeflags(flags, &reporting, &options, &make_vars.written),
+        &make_vars.written,
+        make_vars.level(),
+        full_plan.follows_odk_1_7(),
+    );
     make_vars.env.extend(of_this_make);
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
@@ -1722,24 +1718,6 @@ fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
     run.gives(plan, name).map(|(value, _)| value).or_else(in_environment)
 }
 
-/// Refuse each of `files`, which this run is told to read its build from (`-f`), that is
-/// not the configuration of the build in `dir`. Each is named from the directory `from`,
-/// which the run is started in or given (`-C`).
-fn refuse_another_build(files: &[PathBuf], from: &std::path::Path, dir: &std::path::Path) -> Result<()> {
-    let whole = |path: &std::path::Path| -> Result<PathBuf> { Ok(spec::normalize(&std::path::absolute(path)?)) };
-    for file in files {
-        let named = whole(&from.join(file))?;
-        if !named.strip_prefix(whole(dir)?).is_ok_and(crate::odk::names_the_build_configuration) {
-            bail!(
-                "`-f {}` names a build of its own, and this repository's plan states one build: name the targets \
-                 of that one without it.",
-                file.display()
-            );
-        }
-    }
-    Ok(())
-}
-
 /// Refuse a value this run gives a switch that is not as good, to the build, as one of
 /// the two the plan states it under ([`crate::plan::SwitchWords::alike`]): one the
 /// configuration tells from both, or one whose text a step would hold.
@@ -1831,15 +1809,14 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
     regen_plan_of(repo, format, write, &mut BTreeSet::new())
 }
 
-/// [`regen_plan`], where the plan files of the builds that run in the directories `written`
-/// are written already.
+/// [`regen_plan`], where the plan files of the builds `written` are written already.
 fn regen_plan_of(
     repo: &OdkRepo,
     format: spec::PlanFormat,
     write: PlanWrite,
-    written: &mut BTreeSet<PathBuf>,
+    written: &mut BTreeSet<crate::odk::elsewhere::Build>,
 ) -> Result<Kept> {
-    let plan_path = repo.root.join(format.file_name());
+    let plan_path = repo.root.join(format.file_name_for(repo.build_file.as_deref()));
     let rules = repo.worked_out()?;
     rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
@@ -1849,8 +1826,8 @@ fn regen_plan_of(
         // build, and the build runs from the YAML one, as it does once the
         // configuration is gone ([`spec::find_in`]).
         let mut kept = None;
-        for name in [spec::PLAN_FILE, spec::PLAN_FILE_JSON] {
-            let path = repo.root.join(name);
+        for format in [spec::PlanFormat::Yaml, spec::PlanFormat::Json] {
+            let path = repo.root.join(format.file_name_for(repo.build_file.as_deref()));
             if path.is_file() {
                 check_plan_file(&path, &spec)?;
                 kept.get_or_insert(path);
@@ -1866,24 +1843,29 @@ fn regen_plan_of(
     // Keep an existing plan in the OTHER spelling in step. Leaving it
     // stale would make the next build fail the "both files, same build" check for
     // no reason the user did anything about.
-    let other = repo.root.join(match format {
-        spec::PlanFormat::Yaml => spec::PLAN_FILE_JSON,
-        spec::PlanFormat::Json => spec::PLAN_FILE,
-    });
+    let other = match format {
+        spec::PlanFormat::Yaml => spec::PlanFormat::Json,
+        spec::PlanFormat::Json => spec::PlanFormat::Yaml,
+    };
+    let other = repo.root.join(other.file_name_for(repo.build_file.as_deref()));
     if other.is_file() {
         spec::save(&spec, &other)?;
         status!("make: regenerated {} alongside it", other.display());
     }
     status!("make: (run `owlmake schema` for the JSON Schema to validate it against)");
-    // A build that a recipe starts in another directory has a plan file of its own there.
-    // One no plan can state is refused where the recipe starts it.
-    written.insert(spec::normalize(&std::path::absolute(&repo.dir)?));
-    for dir in repo.builds_started(&full) {
-        if !written.contains(&dir) {
-            let its = OdkRepo::load(&dir).and_then(|its| regen_plan_of(&its, format, write, written));
-            if let Err(e) = its {
-                status!("make: warning: a recipe starts a make in {}, and no plan file states its build: {e:#}", dir.display());
-            }
+    // Another build that a recipe starts has a plan file of its own in the directory it runs
+    // in. One no plan can state is refused where the recipe starts it.
+    written.insert(repo.as_named());
+    for build in repo.builds_started(&full) {
+        if written.contains(&build) {
+            continue;
+        }
+        let its = match written.iter().find(|one| one.has_the_plan_file_of(&build)) {
+            Some(one) => Err(anyhow::anyhow!("its plan file would have the name of that of the {one}")),
+            None => build.load().and_then(|its| regen_plan_of(&its, format, write, written)),
+        };
+        if let Err(e) = its {
+            status!("make: warning: a recipe starts the {build}, and no plan file states that one: {e:#}");
         }
     }
     Ok(Kept::File(plan_path))
@@ -2713,9 +2695,10 @@ fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assign
 /// - `MFLAGS`, the flags of `makeflags` as a command line would give them, without the
 ///   assignments, unless the run assigns `MFLAGS` itself;
 /// - `MAKEOVERRIDES`, only where the run has assignments: the reference make keeps
-///   there, which stands for all of them, unless the run assigns it;
+///   there, which stands for all of them, unless the run assigns it. A build that follows
+///   ODK 1.7 (`as_in_odk_1_7`) tells of none;
 /// - `MAKELEVEL`, how many makes the process is under, whatever the run assigns.
-fn told_to_recipes(makeflags: String, assignments: &[Assignment], level: u32) -> Vec<(String, String)> {
+fn told_to_recipes(makeflags: String, assignments: &[Assignment], level: u32, as_in_odk_1_7: bool) -> Vec<(String, String)> {
     let assigns = |name: &str| assignments.iter().any(|given| given.name == name);
     let flags = match makeflags.split_once(" -- ") {
         Some((flags, _)) => flags,
@@ -2730,7 +2713,7 @@ fn told_to_recipes(makeflags: String, assignments: &[Assignment], level: u32) ->
     if !assigns("MFLAGS") {
         told.push(("MFLAGS".to_string(), as_options));
     }
-    if !assignments.is_empty() && !assigns("MAKEOVERRIDES") {
+    if !assignments.is_empty() && !assigns("MAKEOVERRIDES") && !as_in_odk_1_7 {
         told.push(("MAKEOVERRIDES".to_string(), "${-*-command-variables-*-}".to_string()));
     }
     told.push((MAKELEVEL.to_string(), level.wrapping_add(1).to_string()));
@@ -3444,9 +3427,13 @@ mod tests {
     fn a_recipe_is_told_which_make_runs_it() {
         let told = |flags: &str, given: &[(&str, &str)], level: u32| -> Vec<String> {
             let given = written(given);
-            let told = told_to_recipes(flags.to_string(), &given, level);
+            let told = told_to_recipes(flags.to_string(), &given, level, false);
             told.into_iter().map(|(name, value)| format!("{name}={value}")).collect()
         };
+        // GNU Make 4.4.1, in the image of ODK 1.7, keeps what stands for the assignments to
+        // itself.
+        let there = told_to_recipes(" -- X=1".to_string(), &written(&[("X", "1")]), 0, true);
+        assert_eq!(there.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["MFLAGS", "MAKELEVEL", "MAKEFLAGS"]);
         let reference = "MAKEOVERRIDES=${-*-command-variables-*-}";
         assert_eq!(told("", &[], 0), ["MFLAGS=", "MAKELEVEL=1", "MAKEFLAGS="]);
         assert_eq!(told(" -- X=1", &[("X", "1")], 0), ["MFLAGS=", reference, "MAKELEVEL=1", "MAKEFLAGS= -- X=1"]);

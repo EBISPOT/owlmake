@@ -47,7 +47,7 @@ pub enum Command {
     MergeEquivalentSets(cmd::merge_equivalent_sets::Args),
     /// Remove the axioms of a second ontology from the first.
     Unmerge(cmd::unmerge::Args),
-    /// Allocate definitive IDs for temporary ones from a named ID range
+    /// Allocate definitive IDs for temporary ones from a range of IDs
     /// (KGCL `kgcl:mint`; the `allocate-definitive-ids` target).
     Mint(cmd::mint::Args),
     /// Print every axiom mentioning an entity that matches a pattern — the
@@ -1271,6 +1271,12 @@ fn segment(
             seg.extend(crate::cmd::make_options::plain(&argv[i..]));
             segments.push(seg);
             break;
+        }
+        // What `babelon` does is the word right after it, and `merge` and `convert`
+        // name a command of their own anywhere else.
+        if name == "babelon" && argv.get(i).is_some_and(|word| matches!(word.as_str(), "convert" | "merge")) {
+            seg.push(argv[i].clone());
+            i += 1;
         }
 
         while i < argv.len() {
