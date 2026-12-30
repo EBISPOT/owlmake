@@ -938,7 +938,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let defaulted = selection.is_empty();
     if defaulted {
         selection = full_plan.default_targets.clone();
-        if selection.is_empty() {
+        // A plan is said whole, whatever a bare build of it makes.
+        if selection.is_empty() && !args.plan_only {
             bail!(
                 "this plan names no default targets and none were given\navailable targets: {}",
                 known_targets(&repo, &full_plan)?
@@ -1583,7 +1584,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     };
     // The version and the day of the run, where a parameter is told by a text made of one.
     let release = release_of_the_run(repo, &plan, &at_the_release)?;
-    let bound = |text: &str| release.iter().fold(text.to_string(), |text, (reference, value)| text.replace(reference, value));
+    let bound = |text: &str| {
+        let text = release.iter().fold(text.to_string(), |text, (reference, value)| text.replace(reference, value));
+        crate::plan::text::read(&text).into_owned()
+    };
     let (values, named) = run_parameters(&plan, &run.all, &bound)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
@@ -1591,7 +1595,13 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // A switch that decided nothing but which runs stop is none of a run that does not.
     let left: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
     plan.gating_flags.retain(|flag, _| !on.contains_key(flag) || left.contains(flag));
-    let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
+    // What a run gives is text, whatever it reads as.
+    let as_stated = |(name, value): &(String, String)| match named.contains_key(name) {
+        true => (name.clone(), crate::plan::text::stated(value).into_owned()),
+        false => (name.clone(), value.clone()),
+    };
+    let stated: Vec<(String, String)> = values.iter().map(as_stated).collect();
+    let plan = spec::bind_parameters(plan, &stated, &repo.dir)?;
     let plan = at_the_release(&plan)?;
     // A value the environment gives stands where no command line names another, and where
     // the build assigns none.
@@ -1892,13 +1902,10 @@ fn check_plan_file(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
     })?;
     // Compare what each plan MEANS to the build, by putting the fresh one
     // through the same write-then-read cycle the one on disk has already been
-    // through. Writing rebases a path to the plan file's directory and reading
-    // rebases it back, and that pair is a NORMAL FORM rather than an identity:
-    // the Makefile's `MIRRORDIR=./mirror` is written `src/ontology/mirror` and
-    // read back as `mirror`, which no longer looks like a path and so is left
-    // alone by any later rebase. All three spell the same directory. Comparing
-    // the raw in-memory forms would therefore report a difference for every
-    // such value, on a plan owlmake itself had just written.
+    // through. Reading spells every path one way, so a value the build
+    // configuration spells another (`./mirror/x.owl`) is a NORMAL FORM once read
+    // and comparing the raw in-memory forms would report a difference for it, on a
+    // plan owlmake itself had just written.
     let fresh = round_trip(fresh, path)?;
 
     let old = serde_json::to_value(&on_disk)?;
@@ -1932,10 +1939,8 @@ fn check_plan_file(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
 /// Put a freshly generated plan through the write-then-read cycle a plan file
 /// has been through, so the two can be compared in the same normal form.
 ///
-/// The temp file sits BESIDE the real plan on purpose: writing rebases every
-/// path against the plan file's own directory, so a scratch file anywhere else
-/// would normalize to a different answer and the comparison would be of two
-/// different things.
+/// The temp file sits BESIDE the real plan on purpose: the paths of a plan file are
+/// from the directory its build runs in, which is told from where the file is.
 fn round_trip(fresh: &OwlmakeSpec, path: &Path) -> Result<OwlmakeSpec> {
     let ext = match spec::PlanFormat::of_path(path) {
         spec::PlanFormat::Json => "json",

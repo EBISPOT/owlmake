@@ -1,1 +1,2 @@
-BASE=other
+BASE=base
+env NAME=other
