@@ -2009,6 +2009,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             });
         }
     }
+    // A mirror with no rule has no recipe that asks for a switch.
+    for import in imports.iter_mut().filter(|import| import.has_no_mirror_rule()) {
+        import.mirror_tests_imports = false;
+        import.mirror_tests_its_switch = false;
+    }
     let own = own_mirrors(repo, &imports, merged_cached);
     imports.extend(own);
     let merged_import = use_base_merging.then(|| "imports/merged_import.owl".to_string());

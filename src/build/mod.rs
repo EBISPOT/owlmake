@@ -848,8 +848,9 @@ fn kept_by(repo: &Repo, target: &str, a: &ArtefactPlan) -> Option<Pin> {
 /// import modules owlmake makes by its own engines are members of their groups, a mirror
 /// or a module the plan states a rule for only where the switch decides that rule or the
 /// run keeps the group by its name (`mirrors_kept`, `imports_kept`). A mirror whose recipe
-/// tests the switches itself has a rule under every value of them
-/// ([`crate::plan::ImportPlan::mirror_tests_imports`]).
+/// tests a switch itself has a rule under every value of that one
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`],
+/// [`crate::plan::ImportPlan::mirror_tests_its_switch`]).
 /// A `mirror-<id>` that a switch other than `MIR` takes the rule of is phony all the same:
 /// what is made from it is made, of the mirror there is.
 pub fn ruleless(
@@ -889,9 +890,18 @@ pub fn ruleless(
         let modules = plan.imports.iter().map(|i| i.output.clone()).chain(plan.merged_import.clone());
         out.extend(modules.filter(|name| imports_kept || !has_a_rule(name)));
     }
-    for imp in plan.imports.iter().filter(|imp| imp.mirror_tests_imports) {
-        out.remove(&mirror_file(plan, imp));
-        out.remove(&mirror_name(&imp.id));
+    for imp in &plan.imports {
+        // With the mirrors off the rule of a mirror stands only where its own recipe asks.
+        let stands = match mirrors_pinned && !has_its_rule(&imp) {
+            true => imp.mirror_tests_its_switch,
+            false => imp.mirror_tests_imports,
+        };
+        if stands {
+            out.remove(&mirror_file(plan, imp));
+        }
+        if imp.mirror_tests_imports || imp.mirror_tests_its_switch {
+            out.remove(&mirror_name(&imp.id));
+        }
     }
     out
 }
