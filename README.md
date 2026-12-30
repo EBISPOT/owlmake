@@ -86,7 +86,7 @@ om update-repo       # bring the repository's files into step with owlmake.yaml
 om all               # `om make all`: the checks, reports and artefacts, left in `src/ontology`
 ```
 
-Each takes the same `VAR=value` switches as `om make` (`om test IMP=false MIR=false`). After adding or removing an import or a component in `owlmake.yaml`, `om update-repo` updates the edit file's imports and the XML catalog to match and creates the placeholder files, as ODK's `update_repo` does.
+They are targets of the repository's own build, as they are under `make`: where it has no `all` or no `prepare_release`, `om` says that there is no rule to make it and builds nothing. Each takes the same `VAR=value` switches as `om make` (`om test IMP=false MIR=false`). After adding or removing an import or a component in `owlmake.yaml`, `om update-repo` updates the edit file's imports and the XML catalog to match and creates the placeholder files, as ODK's `update_repo` does.
 
 Any other target defined in the repo's Makefile is dispatched too — `om <target>` interprets that target's recipe (and its prerequisites). Targets owlmake doesn't replicate (`seed`-style scaffolding) report a clear error rather than doing the wrong thing.
 

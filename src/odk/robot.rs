@@ -168,24 +168,16 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// each option of it once, ahead of the others, as [`make_options::plain`] reads them.
 ///
 /// The number of jobs is dropped, alone or among letters written together (`-kj8`): it is
-/// the run's to say. So is the build configuration the line names (`-f`), which is what the
-/// plan stands in for; another file is a build of its own, and stays.
+/// the run's to say. So is the build configuration the line names (`-f`) and no file beside it,
+/// which is what the plan stands in for; another file is a build of its own, and stays.
 ///
 /// [`make_options::plain`]: crate::cmd::make_options::plain
 fn make_args(words: &[String]) -> Vec<String> {
-    // Named beside a directory, a file is that directory's.
-    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
-    let file = |named: &str| {
-        // The one the line itself stands in, too (`-f $(firstword $(MAKEFILE_LIST))`).
-        let named = super::makefile::build_files::as_plain_names(named);
-        match !elsewhere && super::names_the_build_configuration(&named) {
-            true => Vec::new(),
-            false => vec!["-f".to_string(), named],
-        }
-    };
+    // The one the line itself stands in is a file of a name too (`-f $(firstword $(MAKEFILE_LIST))`).
+    let file = |named: &str| ["-f".to_string(), super::makefile::build_files::as_plain_names(named)];
     let mut out: Vec<String> = Vec::new();
-    let mut words = crate::cmd::make_options::plain(words).into_iter();
-    'words: while let Some(word) = words.next() {
+    let mut left = crate::cmd::make_options::plain(words).into_iter();
+    'words: while let Some(word) = left.next() {
         if let Some(said) = word.strip_prefix(crate::cmd::make_options::REPORTING) {
             out.push(said.trim_start_matches('=').to_string());
             continue;
@@ -194,13 +186,13 @@ fn make_args(words: &[String]) -> Vec<String> {
             continue;
         }
         if word == "--jobs" {
-            words.next();
+            left.next();
             continue;
         }
         if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
             match named.strip_prefix('=') {
                 Some(named) => out.extend(file(named)),
-                None if named.is_empty() => out.extend(words.next().map(|named| file(&named)).unwrap_or_default()),
+                None if named.is_empty() => out.extend(left.next().iter().flat_map(|named| file(named))),
                 None => out.push(word),
             }
             continue;
@@ -217,12 +209,12 @@ fn make_args(words: &[String]) -> Vec<String> {
                 'B' | 'i' | 'k' | 'S' => kept.push(format!("-{letter}")),
                 'j' => {
                     if value.is_none() {
-                        words.next();
+                        left.next();
                     }
                     break;
                 }
                 'f' => {
-                    kept.extend(value.or_else(|| words.next()).map(|named| file(&named)).unwrap_or_default());
+                    kept.extend(value.or_else(|| left.next()).iter().flat_map(|named| file(named)));
                     break;
                 }
                 _ => {
@@ -232,6 +224,14 @@ fn make_args(words: &[String]) -> Vec<String> {
             }
         }
         out.extend(kept);
+    }
+    // Named beside a directory, a file is that directory's.
+    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
+    let named: Vec<usize> = (0..out.len()).filter(|at| out[*at] == "-f").collect();
+    if let [at] = named[..] {
+        if !elsewhere && out.get(at + 1).is_some_and(super::names_the_build_configuration) {
+            out.drain(at..at + 2);
+        }
     }
     out
 }
@@ -375,11 +375,22 @@ pub(super) fn require_backtick_tools(step: &mut Step) {
         }
         _ => {}
     }
+    for_each_within(step, &mut require_backtick_tools);
+}
+
+/// Give `with` what each shell step in `step` requires.
+pub(super) fn for_each_requires(step: &mut Step, with: &mut dyn FnMut(&mut Vec<String>)) {
+    if let Step::Shell { requires, .. } | Step::OrElse { requires, .. } = step {
+        with(requires);
+    }
+    for_each_within(step, &mut |step| for_each_requires(step, with));
+}
+
+/// Give `with` each step that `step` holds.
+fn for_each_within(step: &mut Step, with: &mut dyn FnMut(&mut Step)) {
     match step {
-        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(require_backtick_tools),
-        Step::Branch { then_steps, else_steps, .. } => {
-            then_steps.iter_mut().chain(else_steps).for_each(require_backtick_tools);
-        }
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(with),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter_mut().chain(else_steps).for_each(with),
         _ => {}
     }
 }
@@ -1134,9 +1145,7 @@ fn parse_babelon_merge(toks: Vec<String>, sub: &str) -> Step {
             "--sort-tables" => sort_tables = bool_arg(&mut it, true),
             "--drop-unknown-columns" => drop_unknown_columns = bool_arg(&mut it, true),
             "--update-translations" => update_translations = bool_arg(&mut it, true),
-            s if s.starts_with('-') => {
-                let _ = bool_arg(&mut it, false);
-            }
+            s if s.starts_with('-') => return shell_step(sub.to_string()),
             _ => inputs.push(t),
         }
     }
@@ -1186,9 +1195,7 @@ fn parse_babelon_prepare(toks: Vec<String>, sub: &str) -> Step {
             "--update-translation-status" => update_translation_status = bool_arg(&mut it, true),
             "--sort-tables" => sort_tables = bool_arg(&mut it, true),
             "--drop-unknown-columns" => drop_unknown_columns = bool_arg(&mut it, true),
-            s if s.starts_with('-') => {
-                let _ = bool_arg(&mut it, false);
-            }
+            s if s.starts_with('-') => return shell_step(sub.to_string()),
             _ => {
                 if input.is_none() {
                     input = Some(t);
@@ -1220,8 +1227,9 @@ fn parse_babelon_prepare(toks: Vec<String>, sub: &str) -> Step {
 /// Map a `babelon convert <tsv>` invocation to [`Op::Babelon`], carrying
 /// `--output-format` through so execution knows whether to emit OWL annotation
 /// axioms or the JSON table. `merge` and `prepare-translation` get their own
-/// steps, and any other subcommand — or a `convert` with no input TSV — stays a
-/// shell step.
+/// steps. Any other subcommand stays a shell step, and so does a line with a word
+/// its step has no field for, or that prints what it makes: the command reads those
+/// itself.
 fn parse_babelon(toks: &[String], sub: &str) -> Step {
     // Skip global flags (`-q`/`-v…`) to find the subcommand.
     let mut rest = toks[1..].iter().skip_while(|t| t.starts_with('-'));
@@ -1236,28 +1244,22 @@ fn parse_babelon(toks: &[String], sub: &str) -> Step {
     if subcmd != Some("convert") {
         return shell_step(sub.to_string());
     }
-    // First non-flag token after `convert` is the input TSV.
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
     let mut format: Option<String> = None;
-    let mut it = rest.peekable();
-    while let Some(t) = it.next() {
+    while let Some(t) = rest.next() {
         match t.as_str() {
-            "-o" | "--output" => output = it.next().cloned(),
-            "--output-format" => format = it.next().cloned(),
-            "--input-format" => { let _ = it.next(); }
-            "--drop-unknown-columns" => {
-                if it.peek().map(|s| !s.starts_with('-')).unwrap_or(false) { let _ = it.next(); }
-            }
-            s if s.starts_with('-') => {
-                if it.peek().map(|v| !v.starts_with('-')).unwrap_or(false) { let _ = it.next(); }
-            }
-            _ => { if input.is_none() { input = Some(t.clone()); } }
+            "-o" | "--output" => output = rest.next().cloned(),
+            "-t" | "--output-format" => format = rest.next().cloned(),
+            // It drops them unless it is told not to.
+            "--drop-unknown-columns" if rest.next().is_some_and(|value| crate::cmd::babelon::boolean(value) == Ok(true)) => {}
+            word if !word.starts_with('-') && input.is_none() => input = Some(word.to_string()),
+            _ => return shell_step(sub.to_string()),
         }
     }
-    match input {
-        Some(input) => Step::Op(Op::Babelon { input, output, format }),
-        None => shell_step(sub.to_string()),
+    match (input, output, format.as_deref()) {
+        (Some(input), Some(output), Some("json" | "owl")) => Step::Op(Op::Babelon { input, output: Some(output), format }),
+        _ => shell_step(sub.to_string()),
     }
 }
 
@@ -2712,8 +2714,8 @@ fn named_folder(word: &str) -> Option<&str> {
 }
 
 /// The builds that the makes `line` starts are for, where a shell runs it and it says them by
-/// their names: that of `sub`, for `cd sub && make all`.
-pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
+/// their names, each with the words of the make: that of `sub`, for `cd sub && make all`.
+pub(crate) fn makes_started(line: &str) -> Vec<(MakeStarted, Vec<String>)> {
     let mut at = Some(PathBuf::new());
     let mut out = Vec::new();
     for (program, words) in programs_of(line) {
@@ -2721,8 +2723,8 @@ pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
             let to = words.iter().find(|word| !word.starts_with('-') || *word == "-");
             at = to.and_then(|to| Some(at.take()?.join(named_folder(to)?)));
         } else if is_make(&program) {
-            let named = MakeStarted::of(&words);
-            out.extend(at.as_ref().zip(named).map(|(at, named)| MakeStarted { folder: at.join(named.folder), ..named }));
+            let named = at.as_ref().zip(MakeStarted::of(&words));
+            out.extend(named.map(|(at, named)| (MakeStarted { folder: at.join(named.folder), ..named }, words)));
         }
     }
     out

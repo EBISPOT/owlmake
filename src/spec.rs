@@ -56,14 +56,22 @@ impl PlanFormat {
         }
     }
 
-    /// The name of the plan file of a build that a make names by `build_file`
+    /// The name of the plan file of a build that a make names by `build_files`
     /// ([`OwlmakeSpec::build_file`]), where it does: `sub.mk.owlmake.yaml`, for
-    /// `make -f sub.mk`.
-    pub fn file_name_for(self, build_file: Option<&Path>) -> String {
-        match build_file.and_then(Path::file_name) {
-            Some(named) => format!("{}.{}", named.to_string_lossy(), self.file_name()),
-            None => self.file_name().to_string(),
+    /// `make -f sub.mk`, and `a.mk,b.mk.owlmake.yaml` for `make -f a.mk -f b.mk`. It says the
+    /// folder of a file that is in another one, so that two files of one name have a plan file
+    /// each: `a+x.mk` for `a/x.mk`, and `up+x.mk` for `../x.mk`.
+    pub fn file_name_for(self, build_files: &[PathBuf]) -> String {
+        if build_files.is_empty() {
+            return self.file_name().to_string();
         }
+        let part = |part: std::path::Component| match part {
+            std::path::Component::ParentDir => Some("up".to_string()),
+            std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        };
+        let named = |file: &PathBuf| file.components().filter_map(part).collect::<Vec<_>>().join("+");
+        format!("{}.{}", build_files.iter().map(named).collect::<Vec<_>>().join(","), self.file_name())
     }
 
     /// The format a plan file's name implies (JSON only for a `.json` suffix).
@@ -91,18 +99,18 @@ fn is_of_a_named_build(file: &Path) -> bool {
 
 /// The plan file of the build that runs in `dir`, whichever spelling it uses.
 pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
-    find_for(dir, None)
+    find_for(dir, &[])
 }
 
-/// The plan file in `dir` of the build that a make names by `build_file`, or of the one a make
+/// The plan file in `dir` of the build that a make names by `build_files`, or of the one a make
 /// there builds that names none.
 ///
 /// A repo may commit both spellings; that is only meaningful if they describe the SAME
 /// build, so when both are present they are compared and a mismatch is an error
 /// rather than a silent choice between two different plans.
-pub fn find_for(dir: &Path, build_file: Option<&Path>) -> Result<Option<PathBuf>> {
-    let yaml = dir.join(PlanFormat::Yaml.file_name_for(build_file));
-    let json = dir.join(PlanFormat::Json.file_name_for(build_file));
+pub fn find_for(dir: &Path, build_files: &[PathBuf]) -> Result<Option<PathBuf>> {
+    let yaml = dir.join(PlanFormat::Yaml.file_name_for(build_files));
+    let json = dir.join(PlanFormat::Json.file_name_for(build_files));
     match (yaml.is_file(), json.is_file()) {
         (false, false) => Ok(None),
         (true, false) => Ok(Some(yaml)),
@@ -119,6 +127,36 @@ pub fn find_for(dir: &Path, build_file: Option<&Path>) -> Result<Option<PathBuf>
             }
             Ok(Some(yaml))
         }
+    }
+}
+
+/// A path, or a list of several.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum OneOrSeveral {
+    One(String),
+    Several(Vec<String>),
+}
+
+/// A list of paths that a plan file states as the path where it is of one.
+mod one_or_several {
+    use super::OneOrSeveral;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::path::PathBuf;
+
+    pub fn serialize<S: Serializer>(paths: &[PathBuf], to: S) -> Result<S::Ok, S::Error> {
+        let named: Vec<String> = paths.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        match <[String; 1]>::try_from(named) {
+            Ok([one]) => OneOrSeveral::One(one).serialize(to),
+            Err(several) => OneOrSeveral::Several(several).serialize(to),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<PathBuf>, D::Error> {
+        Ok(match OneOrSeveral::deserialize(from)? {
+            OneOrSeveral::One(one) => vec![one.into()],
+            OneOrSeveral::Several(several) => several.into_iter().map(PathBuf::from).collect(),
+        })
     }
 }
 
@@ -188,13 +226,15 @@ pub struct OwlmakeSpec {
     /// The file by which a make names the build this plan is of, from the directory both
     /// are in: `sub.mk`, for a recipe that runs `$(MAKE) -f sub.mk part.txt`. The plan file
     /// has that file's name before its own, `sub.mk.owlmake.yaml`, and the build runs in the
-    /// directory it stands in.
+    /// directory it stands in. A list where the make is given several, which it reads one after
+    /// the other: `[a.mk, b.mk]`, for `$(MAKE) -f a.mk -f b.mk`.
     ///
     /// Absent in the plan of the build that a make there runs when it names no file. A
     /// `Makefile` is named in a directory whose `owlmake.yaml` is of the build in its
     /// `src/ontology`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub build_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "one_or_several")]
+    #[schemars(with = "OneOrSeveral")]
+    pub build_file: Vec<PathBuf>,
     /// Whether owlmake's built-in rules — the standard build — underlie this
     /// file. They do unless the file says otherwise: the rules for the options
     /// resolve to every target, path and switch the file does not state itself.
@@ -2723,7 +2763,7 @@ impl OwlmakeSpec {
             // who want editor validation can add a `$schema` pointing at a shared
             // copy; the loader validates against the built-in schema regardless.
             schema: None,
-            build_file: None,
+            build_file: Vec::new(),
             use_builtin_rules: false,
             standard_build: None,
             default_targets: Some(plan.default_targets.clone()),
@@ -3411,24 +3451,13 @@ impl Bound<'_> {
     /// plan states — a path, a target — is refused wherever a plan says it: the plan
     /// names those, but for a file the target needs, which a run may name (`needed`).
     fn steps(&self, target: &str, steps: &[Step], needed: &dyn Fn(&str) -> bool) -> Result<Vec<Step>> {
-        // The commands a capture step runs are command lines of a shell, and the value of
-        // a variable in the environment is whatever text it is.
-        let exported = |exported: &crate::plan::Exported| -> Result<crate::plan::Exported> {
-            use crate::plan::Exported;
-            Ok(match exported.clone() {
-                Exported::Text(value) => Exported::Text((self.line)(&value)?),
-                Exported::Withheld(withheld) => Exported::Withheld(withheld),
-                Exported::Given { command_line_only } => Exported::Given { command_line_only },
-                Exported::Made { value, commands, overrides, replaces } => {
-                    Exported::Made { value: (self.line)(&value)?, commands, overrides, replaces }
-                }
-            })
-        };
+        // The commands a capture step runs, and those that make the value of a variable in the
+        // environment, are command lines of a shell. The value is whatever text it is.
         let steps: Vec<Step> = steps
             .iter()
             .map(|s| match s {
                 Step::Export { exported: named } => Ok(Step::Export {
-                    exported: named.iter().map(|(name, value)| Ok((name.clone(), exported(value)?))).collect::<Result<_>>()?,
+                    exported: named.iter().map(|(name, value)| Ok((name.clone(), value.rewritten(self.line)?))).collect::<Result<_>>()?,
                 }),
                 Step::Capture { commands } => Ok(Step::Capture {
                     commands: commands
@@ -3639,10 +3668,24 @@ fn of_its_own(rule: &mut Option<crate::plan::OwnRule>) -> [Option<&mut Vec<Strin
 ///
 /// A name is one path in plain text, and no other target's: which of two rules makes a file,
 /// where a run gives them one name, is stated by no plan.
+///
+/// A target that pattern targets alone make ([`has_no_rule_of_its_own`]) is no rule beside
+/// another: it is a file that a target needs and a run names. What needs it is given the
+/// name, and the run looks for that among the targets and the pattern targets as for any
+/// other, the one that states the file under the default among them.
+///
+/// [`has_no_rule_of_its_own`]: crate::plan::stems::has_no_rule_of_its_own
 pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &Path) -> Result<Option<Plan>> {
     use crate::plan::{bind_params, is_plain_folder, param_refs, plain_name};
-    let targets = || plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets).map(|a| a.target.as_str());
+    let stated = || plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets);
+    let targets = || stated().map(|a| a.target.as_str());
     let of_a_run: Vec<&str> = targets().filter(|target| !param_refs(target).is_empty()).collect();
+    let mut looked_for: std::collections::BTreeSet<&str> = Default::default();
+    for a in stated().filter(|a| !param_refs(&a.target).is_empty()) {
+        if crate::plan::stems::has_no_rule_of_its_own(plan, a)? {
+            looked_for.insert(&a.target);
+        }
+    }
     let stops_with = |name: &str, value: &str| {
         let is_it = |(of, case): &(String, crate::plan::Case)| match case {
             crate::plan::Case::Unnamed => of == name && given(name).is_none(),
@@ -3655,6 +3698,11 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
     let value = |name: &str| given(name).unwrap_or_else(|| default(name));
     let mut named: std::collections::BTreeMap<String, String> = Default::default();
     for target in &of_a_run {
+        // A run that names no value needs no file by it.
+        if looked_for.contains(target) && param_refs(target).into_iter().any(|name| given(name).is_none()) {
+            named.insert(target.to_string(), bind_params(target, &|name| Ok(value(name)))?);
+            continue;
+        }
         let mut said = Vec::new();
         for name in param_refs(target) {
             let value = value(name);
@@ -3678,7 +3726,9 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
                  one that opens with a `.`"
             );
         }
-        if targets().any(|other| other == bound) || named.values().any(|other| *other == bound) {
+        let has_its_name = |(target, name): (&String, &String)| *name == bound && !looked_for.contains(target.as_str());
+        let is_anothers = targets().any(|other| other == bound) || named.iter().any(has_its_name);
+        if is_anothers && !looked_for.contains(target) {
             bail!(
                 "{said} names the target `{target}` `{bound}`, which another rule of the build makes: give a value that names \
                  a file of its own"
@@ -3689,12 +3739,69 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
     if named.is_empty() {
         return Ok(None);
     }
-    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
-        .context("internal: a plan did not serialize while its targets were named")?;
+    refuse_one_name_for_two_needs(plan, &named, &looked_for, given)?;
+    let mut spec = OwlmakeSpec::from_plan(plan);
+    spec.targets.retain(|target| !looked_for.contains(target.target.as_str()));
+    // Which of them the run keeps is settled as it makes them, and one that the plan states
+    // under the default is kept where a rule names it by what the run gives.
+    let of_the_run = |target: &&&str| param_refs(target).into_iter().all(|name| given(name).is_some());
+    let goes = |target: &str| {
+        let of_cases = spec.transient_target_cases.iter().flat_map(|case| &case.targets);
+        spec.transient_targets.iter().chain(of_cases).any(|name| name == target)
+    };
+    let kept: Vec<&String> =
+        looked_for.iter().filter(of_the_run).filter(|target| !goes(target)).map(|target| &named[*target]).collect();
+    let settle = |names: &mut Vec<String>| {
+        names.retain(|name| !looked_for.contains(name.as_str()) && !kept.contains(&name));
+    };
+    settle(&mut spec.transient_targets);
+    spec.transient_target_cases.iter_mut().for_each(|case| settle(&mut case.targets));
+    for group in spec.refresh_groups.iter_mut().flatten() {
+        group.targets.retain(|target| !looked_for.contains(target.as_str()));
+    }
+    let mut value =
+        serde_json::to_value(spec).context("internal: a plan did not serialize while its targets were named")?;
     rewrite_strings(&mut value, &|text| named.get(text).cloned().unwrap_or_else(|| text.to_string()));
     let bound: OwlmakeSpec =
         serde_json::from_value(value).context("internal: a plan did not read back while its targets were named")?;
     Ok(Some(bound.into_plan(dir)))
+}
+
+/// Refuse a run that gives two of the files a target of `plan` needs one name, where one of them
+/// at least is among `looked_for`: a target needs a file once, and its steps name each of the two
+/// (`cat {param:path X}.in b.in`). `named` has the name of each target that a run names, and
+/// `given` is the value the run gives a parameter.
+fn refuse_one_name_for_two_needs(
+    plan: &Plan,
+    named: &std::collections::BTreeMap<String, String>,
+    looked_for: &std::collections::BTreeSet<&str>,
+    given: &dyn Fn(&str) -> Option<String>,
+) -> Result<()> {
+    use crate::plan::{param_refs, BranchOf, Case};
+    let is_another_runs = |of: &BranchOf| {
+        let is_not = |(name, case): &(String, Case)| (*case == Case::Unnamed) == given(name).is_some();
+        of.cases().is_some_and(|cases| cases.iter().any(is_not))
+    };
+    for a in plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets) {
+        let of_this_run = a.branches.iter().filter(|branch| !is_another_runs(&branch.of)).map(|branch| &branch.needs);
+        for needs in std::iter::once(&a.needs).chain(of_this_run) {
+            let mut there: std::collections::BTreeMap<&str, &str> = Default::default();
+            for need in needs {
+                let name = named.get(need).unwrap_or(need);
+                let Some(other) = there.insert(name, need) else { continue };
+                let Some(of_the_run) = [need, other].into_iter().find(|need| looked_for.contains(need)) else { continue };
+                let said: Vec<String> =
+                    param_refs(of_the_run).iter().map(|name| format!("`{name}={}`", given(name).unwrap_or_default())).collect();
+                bail!(
+                    "{} names the file `{of_the_run}` `{name}`, which `{}` needs beside it, and its steps would have it \
+                     twice: give a value that names a file of its own",
+                    said.join(", "),
+                    a.target,
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `plan` with every reference to a parameter replaced by the value this run
@@ -5810,10 +5917,10 @@ pub(crate) fn build_dir_of(dir: &Path) -> PathBuf {
     exec_dir(&dir.join(PLAN_FILE)).1
 }
 
-/// The plan file, in `root`, of the build that a make names by `build_file`, or of the one
+/// The plan file, in `root`, of the build that a make names by `build_files`, or of the one
 /// that a make runs when it names none, as a path of the directory that build runs in.
-pub(crate) fn plan_file_of(root: &Path, build_file: Option<&Path>) -> String {
-    let path = root.join(PlanFormat::Yaml.file_name_for(build_file));
+pub(crate) fn plan_file_of(root: &Path, build_files: &[PathBuf]) -> String {
+    let path = root.join(PlanFormat::Yaml.file_name_for(build_files));
     relative_to(&path, &exec_dir(&path).1).to_string_lossy().into_owned()
 }
 
@@ -8411,6 +8518,9 @@ mod format_floor_tests {
         // (`sub.mk.owlmake.yaml`). No older build looks for a plan file of such a name, and
         // one that is given it refuses the key, so PLAN_FORMAT_MIN_VERSION stays put.
         //
+        // A list there is of a build that is read from several files. A build that knows the key
+        // for one file alone refuses the list, so PLAN_FORMAT_MIN_VERSION stays put.
+        //
         // `emulate_odk_version` arrives beside `emulate_robot_version`, both
         // `#[serde(default)]`, so a plan written before it still loads: neither
         // is present, and the current tool generation is read, which is what the
@@ -9243,7 +9353,7 @@ mod format_floor_tests {
         // A file may say `standard_build: odk-1.5`, and name the folder of a group of
         // components, mapping sets or translations (`directory`) there. An older build
         // knows no such standard build and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "04a225c078f79bc9";
+        const PLAN_SCHEMA_DIGEST: &str = "f4a8b5bd46614c71";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -10153,6 +10263,37 @@ mod parameter_tests {
         }
         // A run that names no value is stopped, whatever its targets are called.
         assert!(named(None).is_ok());
+    }
+
+    /// A file that a target needs and a run names, and that a pattern target makes, is what the
+    /// plan has by that name: the target that states it under the default, one with a rule of its
+    /// own, or what the pattern target makes. No run is refused for it, whether or not it names
+    /// a value. One that would have a target need the file twice is.
+    #[test]
+    fn a_file_a_pattern_target_makes_is_looked_for_by_what_a_run_gives() {
+        let text = "use_builtin_rules: false\ndefault_targets: [out.txt]\nparameters: {X: {default: d}}\ntargets:\n\
+                    - {target: d.in, steps: [{op: shell, command: 'echo d.in > d.in'}], branches: [{given: [{parameter: X}], missing_rule: true}]}\n\
+                    - {target: '{param:X}.in', missing_rule: true, branches: [{given: [{parameter: X}], steps: [{op: shell, command: 'echo {param:path X}.in > {param:path X}.in'}], by_pattern: true}]}\n\
+                    - {target: '{stem}.in', steps: [{op: shell, command: 'echo {stem}.in > {stem}.in'}]}\n\
+                    - {target: own.in, steps: [{op: shell, command: 'echo own > own.in'}]}\n\
+                    - {target: out.txt, needs: [d.in, e.in], steps: [{op: shell, command: 'cat d.in e.in > out.txt'}], \
+                    branches: [{given: [{parameter: X}], needs: ['{param:X}.in', e.in], steps: [{op: shell, command: 'cat {param:path X}.in e.in > out.txt'}]}]}\n";
+        let named = |value: Option<&str>| -> Result<Plan> {
+            let plan = serde_yaml::from_str::<OwlmakeSpec>(text)?.into_plan(Path::new("."));
+            Ok(name_targets(&plan, &|_| value.map(str::to_string), Path::new("."))?.unwrap_or(plan))
+        };
+        for value in [None, Some("d"), Some("own"), Some("other"), Some("./other")] {
+            let plan = named(value).unwrap_or_else(|e| panic!("{value:?}: {e:#}"));
+            let targets: Vec<&str> = plan.artefacts.iter().chain(&plan.prerequisites).map(|a| a.target.as_str()).collect();
+            assert_eq!(targets, ["d.in", "own.in", "out.txt"], "{value:?}");
+            let out = plan.prerequisites.iter().find(|a| a.target == "out.txt").unwrap();
+            // What needs it is stated by the name in the case of a run that gives one.
+            let needs = value.map_or(&out.needs, |_| &out.branches[0].needs);
+            let name = crate::plan::plain_name(value.unwrap_or("d"));
+            assert_eq!(*needs, [format!("{name}.in"), "e.in".to_string()], "{value:?}");
+        }
+        let refused = named(Some("e")).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refused.contains("`X=e` names the file `{param:X}.in` `e.in`, which `out.txt` needs beside it"), "{refused}");
     }
 
     #[test]

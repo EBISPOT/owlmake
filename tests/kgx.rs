@@ -57,3 +57,24 @@ fn a_graph_is_transformed_as_in_odk_1_6_1() {
 fn a_graph_is_transformed_as_in_odk_1_7() {
     holds_to("1.7", "1.9.11", "1.7.0");
 }
+
+/// The options have the letters they have in kgx, and a format owlmake does not write is
+/// refused by name, with no file made.
+#[test]
+fn a_line_with_short_options_is_read_as_kgx_reads_it() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kgx");
+    let out = scratch::dir().join("short");
+    let transform = |format: &str| {
+        let mut om = Command::new(env!("CARGO_BIN_EXE_om"));
+        om.current_dir(&fixture).args(["kgx", "transform", "-i", "obojson", "-f", format, "-o"]).arg(&out).arg("nodes.json");
+        om.output().unwrap()
+    };
+    let refused = transform("jsonl");
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success() && error.contains("only --output-format tsv is implemented (got `jsonl`)"), "{error}");
+    let nodes = out.with_file_name("short_nodes.tsv");
+    assert!(!nodes.exists() && !out.with_file_name("short_nodes.jsonl").exists());
+    let ran = transform("tsv");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(std::fs::read(nodes).unwrap(), std::fs::read(fixture.join("1.7/nodes_nodes.tsv")).unwrap());
+}

@@ -453,8 +453,9 @@ pub struct Given {
     pub private: bool,
     /// No command line gives it another value (`override`).
     pub overriding: bool,
-    /// The recipe has it in its environment (`export`).
-    pub exported: bool,
+    /// What the line says of the environment of the recipe: it has the variable (`export`), or
+    /// does not (`unexport`). None where the line says neither.
+    pub export: Option<bool>,
     /// It is the target's only where the run gives the variable none (`?=`).
     pub yields: bool,
 }
@@ -486,6 +487,9 @@ pub struct OwnVariable {
     /// The same, of lines for patterns that only add to the variable
     /// (`ou%.txt: export V += a`): what they export is the whole of it, this value too.
     exported_whole: bool,
+    /// What lines for patterns say of the environment, where the target's own lines say
+    /// nothing and leave it to them ([`MakeModel::keeps_what_is_said_of_exports`]).
+    left_to_patterns: Option<bool>,
     pub how: Given,
 }
 
@@ -503,7 +507,19 @@ impl OwnVariable {
     /// Whether the recipe has this value in its environment by what a line for the target
     /// says, or one for a pattern.
     fn is_exported(&self) -> bool {
-        self.how.exported || self.exported_whole
+        self.said_of_exports() == Some(true) || self.exported_whole
+    }
+
+    /// What the lines for the target say of its recipe's environment, or those for patterns
+    /// where they leave it to these.
+    fn said_of_exports(&self) -> Option<bool> {
+        self.how.export.or(self.left_to_patterns)
+    }
+
+    /// Whether a line keeps the variable from the environment of the recipe, whatever is said
+    /// of it for every target and whatever a run gives it (`x: unexport V = 1`).
+    fn is_withheld(&self) -> bool {
+        self.said_of_exports() == Some(false)
     }
 
     /// Whether a line for the target, or one for a pattern, has the variable in the
@@ -1362,7 +1378,13 @@ impl MakeModel {
     /// The build runs in `dir`, and that is where it looks for the files the one at `path`
     /// includes.
     pub fn parse_file_with(path: &Path, dir: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
-        Self::parse_impl(path, dir, overrides, Under::default())
+        Self::parse_impl(&[path.to_path_buf()], dir, overrides, Under::default())
+    }
+
+    /// [`MakeModel::parse_file_with`], of a configuration that is several files, read in this
+    /// order.
+    pub fn parse_files_with(paths: &[PathBuf], dir: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
+        Self::parse_impl(paths, dir, overrides, Under::default())
     }
 
     /// Parse with some workflow flags bound to values other than `true`.
@@ -1372,8 +1394,13 @@ impl MakeModel {
     /// the same target — uPheno's `tmp/all_pattern_terms.txt` — is invisible to
     /// that parse, so ingest reads it here and records the consequence in the
     /// plan rather than leaving execution to guess it.
-    pub fn parse_file_with_flags(path: &Path, dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
-        Self::parse_impl(path, dir, overrides, under)
+    pub fn parse_files_with_flags(
+        paths: &[PathBuf],
+        dir: &Path,
+        overrides: &[(String, String)],
+        under: Under,
+    ) -> Result<MakeModel> {
+        Self::parse_impl(paths, dir, overrides, under)
     }
 
     /// The workflow switches, by their variables: what owlmake builds with an engine
@@ -1857,9 +1884,11 @@ impl MakeModel {
         m
     }
 
-    fn parse_impl(path: &Path, dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
+    fn parse_impl(paths: &[PathBuf], dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
         let mut m = Self::with_flags(dir, overrides, under);
-        m.read_file(path, path.strip_prefix(dir).unwrap_or(path))?;
+        for path in paths {
+            m.read_file(path, path.strip_prefix(dir).unwrap_or(path))?;
+        }
         Ok(m)
     }
 
@@ -7271,7 +7300,8 @@ fn parse_target_variable(rest: &str) -> Option<(Given, &str, &str, &str)> {
         match word {
             "private" => how.private = true,
             "override" => how.overriding = true,
-            "export" => how.exported = true,
+            "export" => how.export = Some(true),
+            "unexport" => how.export = Some(false),
             _ => return None,
         }
         line = after.trim_start();
@@ -8478,11 +8508,16 @@ impl MakeModel {
     /// though the build exports them: a value of theirs is made of what the command prints.
     fn made_by(&self, key: &str, command: &str) -> std::collections::BTreeSet<String> {
         let within = self.held_within.borrow();
+        let own = self.own.borrow();
         let is_exported = |name: &&String| {
-            let own = self.own.borrow().get(*name).is_some_and(OwnVariable::is_exported);
-            own || self.exports(name) || super::robot::names(command, name)
+            own.contains_key(*name) || self.exports(name) || super::robot::names(command, name)
         };
-        within.get(key).into_iter().flatten().filter(is_exported).cloned().collect()
+        // No process has one that is kept from them all, whoever gives it a value.
+        let is_withheld = |name: &&String| match own.get(*name).and_then(OwnVariable::said_of_exports) {
+            Some(exported) => !exported,
+            None => self.exports.get(*name) == Some(&false),
+        };
+        within.get(key).into_iter().flatten().filter(|name| is_exported(name) && !is_withheld(name)).cloned().collect()
     }
 
     /// The file whose contents are all that the held command `h` prints, where it has no
@@ -9238,7 +9273,8 @@ impl MakeModel {
         parked: &Parked,
         captures: &mut Captures,
     ) -> Result<Vec<Step>> {
-        let carried = self.carried(target, steps, parked, captures)?;
+        let mut carried = self.carried(target, steps, parked, captures)?;
+        carried.iter_mut().for_each(|step| super::robot::for_each_requires(step, &mut |tools| tools.retain(|tool| !tool.is_empty())));
         self.refuse_names_outside_lists(target, &carried);
         Ok(carried)
     }
@@ -9264,6 +9300,10 @@ impl MakeModel {
         crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
             if !holds_command(text) {
                 return Ok(None);
+            }
+            // A program that a command names as the line runs is none the plan can ask for.
+            if field == "requires" && self.is_named_by_a_command(parked, text) {
+                return Ok(Some(String::new()));
             }
             // A file the target needs is stated as it is there, whoever names it.
             if let Some(stated) = self.needed_path_stated(parked, text).filter(|_| position == crate::spec::StepText::Other) {
@@ -9323,6 +9363,23 @@ impl MakeModel {
             out.push_str(rest);
             Ok(Some(out))
         })
+    }
+
+    /// Whether `word`, the program of a command of the line `parked`, is made of what a command
+    /// prints: one that lists no files, so that nobody can say which program that is before
+    /// the line runs.
+    fn is_named_by_a_command(&self, parked: &Parked, word: &str) -> bool {
+        let is_told = |held: &Held| {
+            let command = match held.kind {
+                HeldKind::Expanded | HeldKind::Stripped | HeldKind::Backticks => held.command.clone(),
+                HeldKind::Named => self.named_command(&held.key),
+                _ => return true,
+            };
+            let why = super::gate::Structural::step_path("", "requires");
+            file_read(&command).is_some() || super::gate::listing(&command, &why).is_ok()
+        };
+        let marks = word.split(HELD_OPEN).skip(1).filter_map(|mark| mark.split_once(HELD_CLOSE)?.0.parse::<usize>().ok());
+        !marks.filter_map(|n| parked.held.get(n)).all(|(held, _)| is_told(held))
     }
 
     /// Take each of `names`, what a rule needs, that holds a `$` for what it is where the rule
@@ -11140,6 +11197,10 @@ impl MakeModel {
     /// the line gives them, where it is one: `x: V = 1`. Whether it was.
     fn give_targets_a_variable(&mut self, targets: &str, rest: &str) -> bool {
         let Some((mut how, name, op, value)) = parse_target_variable(rest) else { return false };
+        // The make of the other builds has no such word there: the line names what the target needs.
+        if how.export == Some(false) && !self.keeps_what_is_said_of_exports() {
+            return false;
+        }
         let targets = self.expand_targets_for(targets);
         for of in targets.split_whitespace().map(name_written).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
@@ -11219,24 +11280,31 @@ impl MakeModel {
         let mut out: std::collections::BTreeMap<String, OwnVariable> = Default::default();
         // Whether the line that keeps one gives it only where the run does not (`?=`).
         let mut kept: std::collections::BTreeMap<(&str, bool), bool> = Default::default();
+        let keeps = self.keeps_what_is_said_of_exports();
         for line in lines {
             if self.command_line_vars.contains(&line.name) && !line.how.overriding && !Self::is_run_input(&line.name) {
                 self.give_what_the_run_does(line, &mut out);
-                continue;
-            }
-            // One for the names of a pattern gives nothing where the build has the variable.
-            if line.how.yields && is_pattern(&line.of) && !line.adds && self.has_a_value_for_all(&line.name) {
                 continue;
             }
             // A default for the names of one pattern gives nothing where a line for another
             // has, but says whether the variable is exported and `private`. A target's own
             // lines give it its variables whatever those for patterns do.
             if let Some(own) = out.get_mut(&line.name).filter(|_| line.how.yields && is_pattern(&line.of)) {
-                (own.how.private, own.how.exported) = (line.how.private, line.how.exported);
+                (own.how.private, own.how.export) = (line.how.private, line.how.export);
                 continue;
             }
+            // One for the names of a pattern gives nothing where the build has the variable.
+            if line.how.yields && is_pattern(&line.of) && !line.adds && self.has_a_value_for_all(&line.name) {
+                continue;
+            }
+            // What is said of the environment once this line is read, of a variable that had
+            // `own` to it.
+            let export = |own: Option<&OwnVariable>| {
+                let of_the_target = own.filter(|own| !own.of_patterns && !is_pattern(&line.of) && keeps);
+                line.how.export.or(of_the_target.and_then(|own| own.how.export))
+            };
             if let Some(own) = out.get_mut(&line.name).filter(|_| line.says_how) {
-                (own.how.private, own.how.exported) = (line.how.private, line.how.exported);
+                (own.how.private, own.how.export) = (line.how.private, export(Some(own)));
                 continue;
             }
             let among = (line.name.as_str(), is_pattern(&line.of));
@@ -11252,16 +11320,23 @@ impl MakeModel {
                 }
                 // How the target has it is said by the last line, and every line says whether
                 // it is in the place of the build's.
-                (own.how.private, own.how.exported) = (line.how.private, line.how.exported);
+                (own.how.private, own.how.export) = (line.how.private, export(Some(own)));
                 own.after_the_builds &= line.adds || line.how.yields;
                 continue;
             }
             let (after_the_builds, how) = (line.adds, line.how);
             let before = out.get(&line.name);
             let otherwise = before.filter(|_| how.yields).cloned().map(Box::new);
-            let (exported_by_patterns, exported_whole) = match before.filter(|_| !is_pattern(&line.of)) {
-                Some(before) if before.of_patterns && before.after_the_builds => (None, before.how.exported),
-                Some(before) if before.of_patterns => (before.how.exported.then(|| Box::new(before.clone())), false),
+            let export = export(before);
+            let left_to_patterns = match before.filter(|_| !is_pattern(&line.of) && keeps) {
+                Some(before) if before.of_patterns => before.how.export.filter(|_| !before.how.private),
+                before => before.and_then(|before| before.left_to_patterns),
+            };
+            let (exported_by_patterns, exported_whole) = match before.filter(|_| !is_pattern(&line.of) && !keeps) {
+                Some(before) if before.of_patterns && before.after_the_builds => (None, before.how.export == Some(true)),
+                Some(before) if before.of_patterns => {
+                    ((before.how.export == Some(true)).then(|| Box::new(before.clone())), false)
+                }
                 Some(before) => (before.exported_by_patterns.clone(), before.exported_whole),
                 None => (None, false),
             };
@@ -11275,6 +11350,7 @@ impl MakeModel {
                 otherwise,
                 exported_by_patterns: None,
                 exported_whole: false,
+                left_to_patterns: None,
                 how,
             };
             let own = match line.adds {
@@ -11288,8 +11364,9 @@ impl MakeModel {
             // target has it. What a line of the target's own adds to is had as before too.
             let of_the_same = own.parts.is_empty() || own.of_patterns == is_pattern(&line.of);
             own.how.private = line.how.private || (own.how.private && !of_the_same);
-            own.how.exported = line.how.exported;
+            own.how.export = export;
             (own.exported_by_patterns, own.exported_whole) = (exported_by_patterns, exported_whole);
+            own.left_to_patterns = left_to_patterns;
             own.how.overriding |= line.how.overriding;
             own.of_patterns = is_pattern(&line.of);
             own.parts.push(line.value.clone());
@@ -11310,6 +11387,9 @@ impl MakeModel {
         let Some(given) = self.vars.get(&line.name).filter(|_| !line.how.yields) else { return };
         let is_hidden = self.private.contains(&line.name);
         let is_in_no_process = self.own_defaults.given_alone.contains(&line.name);
+        let of_the_target = |there: &&OwnVariable| !there.of_patterns && !is_pattern(&line.of);
+        let said = own.get(&line.name).filter(of_the_target).and_then(|there| there.how.export);
+        let export = line.how.export.or(said.filter(|_| self.keeps_what_is_said_of_exports()));
         let new = OwnVariable {
             after_the_builds: false,
             parts: vec![given.clone()],
@@ -11320,7 +11400,8 @@ impl MakeModel {
             otherwise: None,
             exported_by_patterns: None,
             exported_whole: false,
-            how: Given { yields: false, overriding: false, exported: line.how.exported || is_in_no_process, ..line.how },
+            left_to_patterns: None,
+            how: Given { yields: false, overriding: false, export: export.or(is_in_no_process.then_some(true)), ..line.how },
         };
         match own.get_mut(&line.name) {
             // One marked `override` keeps the variable from the lines below it, among those
@@ -11328,7 +11409,7 @@ impl MakeModel {
             Some(there) if there.how.overriding && there.of_patterns == new.of_patterns => {}
             Some(there) if adds => there.added_to_the_runs = true,
             // The target has it as every target does.
-            None if !(adds || is_hidden || is_in_no_process) => {}
+            None if !(adds || is_hidden || is_in_no_process || new.is_withheld()) => {}
             _ => {
                 own.insert(line.name.clone(), new);
             }
@@ -12481,7 +12562,13 @@ impl MakeModel {
         let given_alone = self.own_defaults.given_alone.iter();
         let is_read = |name: &&String| !exports.contains(name.as_str()) && self.read_from_environments().contains(*name);
         out.extend(given_alone.filter(is_read).map(|name| (name.clone(), Exported::Given { command_line_only: true })));
+        // One that a line keeps from every target is in no process of a recipe, whoever gives it.
+        let hidden = self.private.iter().filter(|_| self.keeps_what_is_said_of_exports());
+        out.extend(hidden.map(|name| (name.clone(), Exported::Withheld(crate::plan::Withheld))));
         for name in self.names_in_environments() {
+            if out.get(name).is_some_and(Exported::is_withheld) {
+                continue;
+            }
             let (value, commands) = self.value_in_an_environment(name, &autos);
             let holds = |held: &dyn Fn(&str) -> bool| held(&value) || commands.iter().any(|c| c.texts().any(|text| held(text)));
             if holds(&|text| text.contains(NO_TARGET)) {
@@ -12505,6 +12592,9 @@ impl MakeModel {
             **exported && !self.vars.contains_key(*name) && !MAKES_OWN.contains(&name.as_str())
         });
         for name in unset.map(|(name, _)| name).filter(|name| crate::plan::is_parameter_name(name)) {
+            if out.get(name).is_some_and(Exported::is_withheld) {
+                continue;
+            }
             let value = self.value_of_the_builds(name, &autos, 0);
             out.insert(name.clone(), Exported::Text(self.written(&value, &mut Captures::default(), Some(""))));
         }
@@ -12541,6 +12631,16 @@ impl MakeModel {
         }
     }
 
+    /// Whether the make the build follows takes what is said of a target's exports as that of
+    /// ODK 1.7 does: a target's lines, of which one says that the variable is exported to it or is
+    /// not, leave that said where a line below gives the variable and says neither
+    /// (`x: export V = 1`, then `x: V = 2`), and where none of them says it leave it to the lines
+    /// for patterns. With that of the others the last line says it, with a word or without, and
+    /// an environment has a value of the lines that export it.
+    fn keeps_what_is_said_of_exports(&self) -> bool {
+        self.may_follow_odk_1_7()
+    }
+
     /// Whether the build may run as the image of ODK 1.7 runs one, whose make gives a command
     /// it runs for what that prints the environment of a recipe.
     fn may_follow_odk_1_7(&self) -> bool {
@@ -12551,6 +12651,8 @@ impl MakeModel {
     /// What the lines read so far export to `command`, which the line being read has run: each
     /// variable of theirs that it may read ([`super::robot::may_read`]), with its value there.
     /// Beside them, those they assign and do not export that it may read and does not name.
+    /// Where the line gives a variable to a target, what the lines above give that one stands
+    /// over what they give all.
     /// None of either is one whose value is `made_by_it`.
     /// Nothing in a build whose commands see none ([`MakeModel::may_follow_odk_1_7`]).
     #[allow(clippy::type_complexity)]
@@ -12564,6 +12666,7 @@ impl MakeModel {
             return Default::default();
         }
         let exports = self.exported_names();
+        let own = self.own.borrow().clone();
         let mut assigned: std::collections::BTreeMap<String, Variable> = Default::default();
         let mut out: std::collections::BTreeMap<String, Exported> = Default::default();
         // The commands that make the value of a variable run in that environment too.
@@ -12572,8 +12675,22 @@ impl MakeModel {
             let is_new = |name: &&String| {
                 !out.contains_key(*name) && !made_by_it.contains(*name) && super::robot::may_read(&command, name)
             };
-            let names = self.withheld.iter().chain(self.vars.keys()).filter(is_new);
+            let names = self.withheld.iter().chain(self.vars.keys()).chain(own.keys()).filter(is_new);
             for name in names.cloned().collect::<std::collections::BTreeSet<String>>() {
+                if let Some(of_the_target) = own.get(&name) {
+                    if of_the_target.is_withheld() {
+                        out.insert(name, Exported::Withheld(crate::plan::Withheld));
+                        continue;
+                    }
+                    let mut captures = Captures::default();
+                    let value = self.own_value(&name, &Autos::default(), 0).unwrap_or_default();
+                    let value = self.written(&value, &mut captures, Some(""));
+                    commands.extend(captures.commands.iter().map(|made_by| made_by.command.clone()));
+                    let is_exported = of_the_target.is_exported() || self.exports_where_assigned(&name);
+                    let exported = self.exported_as(&name, value, captures.commands, !is_exported);
+                    out.insert(name, exported);
+                    continue;
+                }
                 if self.withheld.contains(&name) && self.exports.get(&name) == Some(&false) {
                     out.insert(name, Exported::Withheld(crate::plan::Withheld));
                     continue;
@@ -12670,30 +12787,42 @@ impl MakeModel {
     /// holds that no other's does ([`Step::Export`]): each variable
     /// exported with a value made of the target, which `autos` are bound for, and
     /// each a line gives the target a value of its own for that is exported, or that
-    /// stands in the place of one the run's environment has. The commands that make
-    /// one join `captures`.
+    /// stands in the place of one the run's environment has. The commands that make one are
+    /// stated with it: they run for each environment that has it.
     pub(super) fn own_exports(
         &self,
         target: &str,
         autos: &Autos,
-        captures: &mut Captures,
     ) -> std::collections::BTreeMap<String, crate::plan::Exported> {
         use crate::plan::Exported;
-        let own = self.own.borrow().clone();
+        let mut own = self.own.borrow().clone();
+        if self.keeps_what_is_said_of_exports() {
+            // One a line for a pattern keeps to the target (`private`) is read by its recipe, and
+            // the environment has what every target's has.
+            own.retain(|_, own| !(own.of_patterns && own.how.private));
+        }
+        let keeps = self.keeps_what_is_said_of_exports();
+        let is_hidden = |name: &str| keeps && self.private.contains(name);
         // An `export` that names a variable only its targets are given a value of is of
         // those values.
         let exports = |name: &str| match self.vars.contains_key(name) {
+            _ if is_hidden(name) => false,
             true => self.exports(name),
             false => self.exports_where_assigned(name),
         };
         let mut names = self.exports_of_the_target().clone();
+        // One that is made of a variable the target has a value of its own of is another here.
+        let of_all = self.names_in_environments().into_iter().filter(|name| !is_hidden(name));
+        let is_another = |name: &&str| own.keys().any(|own| own != name && self.made_of(name, own));
+        names.extend(of_all.filter(is_another).map(str::to_string));
         if !own.is_empty() {
             // A make its recipe starts reads there each variable the configuration does
             // not assign.
             let starts_a_make =
                 self.rule_for(target).is_some_and(|(rule, _)| rule.recipe.iter().any(|line| names_a_make(line)));
             let may_be_read = |name: &String| {
-                self.reads_from_an_environment(name) || (starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name)))
+                let by_a_make = starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name));
+                !is_hidden(name) && (self.reads_from_an_environment(name) || by_a_make)
             };
             // A target's own value that a command line gives is in its processes, though a line
             // for the targets has the variable exported no more.
@@ -12702,6 +12831,7 @@ impl MakeModel {
             };
             let stated = |name: &String, own: &OwnVariable| {
                 own.is_exported()
+                    || own.is_withheld()
                     || exports(name)
                     || (may_be_read(name)
                         && self.exports.get(name) != Some(&false)
@@ -12727,20 +12857,24 @@ impl MakeModel {
         let exported = names.into_iter().map(|name| {
             self.ask(&name);
             let of_its_own = own.get(&name);
+            if of_its_own.is_some_and(OwnVariable::is_withheld) {
+                return (name, Exported::Withheld(crate::plan::Withheld));
+            }
             let value = match (by_patterns(&name), of_its_own) {
                 (Some(of_patterns), _) => self.as_the_lines_give_it(&name, of_patterns, autos, 0),
                 (None, Some(_)) => self.own_value(&name, autos, 0).unwrap_or_default(),
                 (None, None) => self.value_of(&self.vars[&name], autos, 0),
             };
-            let value = self.written(&value, captures, Some(target));
-            if by_patterns(&name).is_some() {
-                return (name, Exported::Text(value));
-            }
+            let mut captures = Captures::default();
+            let value = self.written(&value, &mut captures, Some(target));
+            let commands = captures.commands;
+            let is_of_patterns = by_patterns(&name).is_some();
             let overrides = of_its_own.map_or(self.overriding.contains(&name), |own| own.how.overriding);
             let replaces = !of_its_own.is_some_and(OwnVariable::is_exported) && !exports(&name);
-            let exported = match overrides || replaces {
+            let (overrides, replaces) = (overrides && !is_of_patterns, replaces && !is_of_patterns);
+            let exported = match overrides || replaces || !commands.is_empty() {
                 false => Exported::Text(value),
-                true => Exported::Made { value, commands: Vec::new(), overrides, replaces },
+                true => Exported::Made { value, commands, overrides, replaces },
             };
             (name, exported)
         });

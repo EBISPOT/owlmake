@@ -7324,8 +7324,9 @@ fn a_name_only_a_pattern_rule_makes_is_built_by_the_rule_make_takes() {
 /// plan that names an ontology and marks no target a release artefact says so
 /// in the file's own terms: `artefact: true`, under `targets:`. It sends the
 /// reader to no Makefile, recipe variable or `release:` rule, and doing what it
-/// says covers the release. The standard build's rule for a product the
-/// repository has to build itself names the key of the file that states it.
+/// says covers the release, which a run then builds. The standard build's rule for
+/// a product the repository has to build itself names the key of the file that
+/// states it.
 #[test]
 fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
     let root = scratch("own_file_messages");
@@ -7376,17 +7377,6 @@ fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
     for part in elsewhere {
         assert!(!gap.contains(part), "the gap sends a plan-only repository to `{part}`:\n{gap}");
     }
-    // The release is refused for the same reason, in the same words.
-    let out = om(&root, &["prepare_release"]);
-    let text = said(&out);
-    assert!(
-        !out.status.success() && text.contains("no release artefact") && text.contains("`artefact: true`"),
-        "a release that builds nothing was not refused by naming the fix:\n{text}"
-    );
-    for part in elsewhere {
-        let line = text.lines().find(|l| l.contains("no release artefact")).unwrap_or_default();
-        assert!(!line.contains(part), "the refusal sends a plan-only repository to `{part}`:\n{line}");
-    }
 
     // Doing what the gap says covers the release, and the release builds.
     let marked = plan.replacen("- {target: pr_slim.owl, ", "- {target: pr_slim.owl, artefact: true, ", 1);
@@ -7398,7 +7388,7 @@ fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
         out.status.success() && !text.contains("no release artefact") && text.contains("[✓] pr_slim.owl"),
         "marking the target `artefact: true` did not cover the release:\n{text}"
     );
-    let out = om(&root, &["prepare_release"]);
+    let out = om(&root, &["all"]);
     assert!(
         out.status.success() && root.join("pr_slim.owl").is_file(),
         "the release did not build the marked artefact:\n{}",
@@ -10743,7 +10733,10 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
          \tmkdir -p $@\n\
          \n\
          $(ONT).owl $(ONT)-base.owl: prep.owl\n\
-         \t$(ROBOT) convert -i $< -o $@\n",
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         prepare_release: $(ONT).owl $(ONT)-base.owl\n\
+         \tcp $^ ../..\n",
     );
     let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
@@ -11578,6 +11571,17 @@ fn each_pattern_product_is_made_by_its_own_rule() {
         assert!(seed.contains(term), "the seed lacks `{term}`:\n{seed}");
     }
 
+    // Under `-k` a table the generator cannot read leaves the rest of what the seed needs
+    // made, as GNU Make 4.4.1 with the tools of ODK 1.7 does: the terms of the templates.
+    let ont = laid_out(true);
+    write(&ont.join("../patterns/data/default/lone.tsv"), "no_class\tbearer\nnone\tnone\n");
+    for (args, made) in [(&[ALL_TERMS][..], &[][..]), (&["-k", ALL_TERMS], &[PATTERN])] {
+        let (ok, written, said) = writes(&ont, args);
+        assert!(!ok, "a table with no class was read:\n{said}");
+        assert_eq!(written, made, "`om make {}`:\n{said}", args.join(" "));
+    }
+    assert!(ont.join("tmp/pattern_owl_seed.txt").exists());
+
     // The import seed has the terms of the templates.
     let ont = laid_out(false);
     std::fs::copy(fixtures.join("pattern-seed/definitions.owl"), ont.join(DEFINITIONS)).unwrap();
@@ -12252,41 +12256,47 @@ fn a_makefile_at_the_root_beside_src_ontology_has_a_plan_file_of_its_own() {
 }
 
 /// A build that a make names by a file (`-f`) is one of a plan file, and of the one it says it
-/// is: each other thing `-f` may be given is refused by name.
+/// is: two files of one name in two folders have one each, and so has what is read from both.
+/// Each other thing `-f` may be given is refused by name.
 #[test]
 fn a_build_no_plan_file_states_is_refused_where_a_make_names_it() {
     let root = scratch("named_builds");
-    write(&root.join("Makefile"), "all:\n\t$(MAKE) -f a/x.mk x.txt\n\t$(MAKE) -f b/x.mk x.txt\n");
-    write(&root.join("a/x.mk"), "x.txt:\n\techo a > $@\n");
-    write(&root.join("b/x.mk"), "x.txt: made-by-b\n\techo b > $@\nmade-by-b:\n\techo b > $@\n");
+    let makes = "all:\n\t$(MAKE) -f a/x.mk x.txt\n\t$(MAKE) -f b/x.mk x.txt\n\t$(MAKE) -f a/x.mk -f b/x.mk both.txt\n";
+    write(&root.join("Makefile"), makes);
+    write(&root.join("a/x.mk"), "BY = a\nx.txt:\n\techo a > $@\n");
+    write(&root.join("b/x.mk"), "x.txt: made-by-b\n\techo b > $@\nmade-by-b:\n\techo b > $@\nboth.txt:\n\techo $(BY) > $@\n");
     let run = |args: &[&str]| {
         let out = bin().arg("make").args(args).current_dir(&root).output().unwrap();
         (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
-    // Both plan files would be `x.mk.owlmake.yaml`, so there is one of the first.
     let (ok, said) = run(&["--regenerate", "--plan-only"]);
-    assert!(ok && said.contains("no plan file states that one") && said.contains("b/x.mk"), "{said}");
+    assert!(ok && !said.contains("no plan file states"), "{said}");
     for file in ["Makefile", "a/x.mk", "b/x.mk"] {
         std::fs::remove_file(root.join(file)).unwrap();
     }
     let (ok, said) = run(&[]);
-    assert!(!ok && said.contains("no plan file states the build that `-f b/x.mk` names"), "{said}");
-    assert!(root.join("x.txt").exists() && !root.join("made-by-b").exists(), "{said}");
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
+    assert!(ok && [read("x.txt"), read("made-by-b"), read("both.txt")] == ["b\n", "b\n", "a\n"], "{said}");
+    std::fs::remove_file(root.join("x.txt")).unwrap();
+    let (ok, said) = run(&["-f", "a/x.mk", "x.txt"]);
+    assert!(ok && read("x.txt") == "a\n", "{said}");
     for (args, refusal) in [
         (&["-f", "none.mk", "x.txt"][..], "none.mk.owlmake.yaml"),
-        (&["-f", "a/x.mk", "-f", "b/x.mk", "x.txt"], "one build that is read from several files"),
+        (&["-f", "b/x.mk", "-f", "a/x.mk", "x.txt"], "b+x.mk,a+x.mk.owlmake.yaml"),
     ] {
         let (ok, said) = run(args);
         assert!(!ok && said.contains(refusal), "{args:?}: {said}");
     }
     // One that has another's name is not taken for the build of that name.
-    std::fs::rename(root.join("x.mk.owlmake.yaml"), root.join("owlmake.yaml")).unwrap();
+    std::fs::rename(root.join("a+x.mk.owlmake.yaml"), root.join("owlmake.yaml")).unwrap();
     let (ok, said) = run(&["x.txt"]);
-    assert!(!ok && said.contains("the plan file of that one is called x.mk.owlmake.yaml"), "{said}");
+    assert!(!ok && said.contains("the plan file of that one is called a+x.mk.owlmake.yaml"), "{said}");
 }
 
 /// The values that a repository's scripts give a make are stated by the plan of the build that
-/// make is for: not by this one's where the make names another file or another directory.
+/// make is for: not by this one's where the make names another file or another directory. A
+/// make that a recipe of that build starts has them as well, and the plan of the build it is
+/// for states them beside its own.
 #[test]
 fn a_plan_states_the_values_a_script_gives_a_make_of_its_own_build() {
     let root = scratch("values_of_scripts");
@@ -12295,16 +12305,22 @@ fn a_plan_states_the_values_a_script_gives_a_make_of_its_own_build() {
     let ont = root.join("src/ontology");
     write(&ont.join("Makefile"), &format!("{rules}\t$(MAKE) -f sub.mk\n"));
     write(&ont.join("sub.mk"), &rules.replace("out", "sub"));
+    write(&ont.join("alone.mk"), &rules.replace("out", "alone"));
     let release = "make PARTS=b.txt\nmake -f Makefile PARTS=c.txt\nmake -f sub.mk PARTS=d.txt\nmake -C other PARTS=e.txt\n\
+                   make -f alone.mk PARTS=i.txt\n\
                    make -C ../other PARTS=f.txt\n";
     write(&ont.join("release.sh"), release);
     write(&root.join("release.sh"), "make -C src/ontology PARTS=g.txt\nmake -f src/ontology/Makefile PARTS=h.txt\n");
     write(&ont.join("every.in"), "every");
-    for name in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+    for name in ["a", "b", "c", "d", "e", "f", "g", "h", "i"] {
         write(&ont.join(format!("{name}.txt")), name);
     }
-    let out = bin().args(["make", "--regenerate", "--plan-only"]).current_dir(&ont).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--regenerate", "--plan-only"]);
+    om(&["-f", "alone.mk", "--regenerate", "--plan-only"]);
     let given = |plan: &str| -> Vec<String> {
         let plan: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(root.join(plan)).unwrap()).unwrap();
         let sets = plan["recipe_assignments"].as_sequence().cloned().unwrap_or_default();
@@ -12313,7 +12329,14 @@ fn a_plan_states_the_values_a_script_gives_a_make_of_its_own_build() {
         given
     };
     assert_eq!(given("owlmake.yaml"), ["b.txt", "c.txt", "g.txt", "h.txt"]);
-    assert_eq!(given("src/ontology/sub.mk.owlmake.yaml"), ["d.txt"]);
+    assert_eq!(given("src/ontology/sub.mk.owlmake.yaml"), ["b.txt", "c.txt", "d.txt", "g.txt", "h.txt"]);
+    assert_eq!(given("src/ontology/alone.mk.owlmake.yaml"), ["i.txt"]);
+    // And the plans alone build what the make that hands a value on does.
+    ["Makefile", "sub.mk", "alone.mk", "release.sh"].iter().for_each(|file| std::fs::remove_file(ont.join(file)).unwrap());
+    om(&["PARTS=b.txt"]);
+    for made in ["out.txt", "sub.txt"] {
+        assert_eq!(std::fs::read_to_string(ont.join(made)).unwrap(), "bevery", "{made}");
+    }
 }
 
 /// **The acceptance test applied to a build that is not at the top of its checkout.**
@@ -12739,4 +12762,151 @@ fn a_plan_of_pattern_targets_alone_is_written() {
     assert_eq!(none.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&none.stderr).contains("names no default targets"));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The names of a release are targets of a build that states them, and of no other. In a
+/// repository whose Makefile has neither `all` nor `prepare_release`, every way to ask for
+/// one is refused by the name that was asked for, and makes nothing. A build that has
+/// `prepare_release` alone has no `prepare_release_fast`.
+#[test]
+fn the_names_of_a_release_are_refused_where_the_plan_has_none() {
+    let root = scratch("names-of-a-release");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("x-edit.ofn"),
+        "Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/X_1>)))\n",
+    );
+    let makefile = "ONT = x\nrelease: x.owl\n.PHONY: release\nx.owl: x-edit.ofn\n\trobot convert -i $< -o $@\n";
+    let om = |args: &[&str]| bin().args(args).current_dir(&ont).output().unwrap();
+    let refused = |args: &[&str], name: &str| {
+        let ran = om(args);
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        assert!(!ran.status.success(), "{args:?} went to its end:\n{said}");
+        assert!(said.contains(&format!("no rule to make target `{name}`")), "{args:?}: {said}");
+        assert!(!ont.join("x.owl").exists() && !root.join("x.owl").exists(), "{args:?} made a file");
+    };
+    let every_way = |names: &[&str]| {
+        for name in names {
+            refused(&["make", name], name);
+            refused(&["make", "-n", name], name);
+            // `om prepare_release` and `om prepare-release` are one command of its own.
+            let asked = if *name == "prepare-release" { "prepare_release" } else { name };
+            refused(&[name], asked);
+        }
+    };
+    let names = ["all", "prepare_release", "prepare-release", "prepare_release_fast", "prepare-release-fast"];
+
+    write(&ont.join("Makefile"), makefile);
+    every_way(&names);
+    let planned = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    every_way(&names);
+
+    let both = format!("{makefile}prepare_release: x.owl\n\tcp x.owl ../..\n.PHONY: prepare_release\n");
+    write(&ont.join("Makefile"), &both);
+    let planned = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    every_way(&["all", "prepare_release_fast", "prepare-release-fast"]);
+    let built = om(&["prepare-release"]);
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    assert!(root.join("x.owl").exists() && ont.join("x.owl").exists());
+}
+
+/// What needs a target that failed fails with it, whichever path of the run comes to it
+/// next, and is not made of the file an earlier run left: a mirror, one a phony name
+/// fetches, one that needs the mirror of another import or a file that failed, and a check
+/// of a roll-up. Under `-k` whatever else a target needs is made all the same. The recipes
+/// that run, and the status of the run, are those of GNU Make 4.3, with one job and with
+/// four.
+#[test]
+fn what_needs_a_failed_target_fails_on_every_path() {
+    let makefile = "MIR = true\n\
+                    IMPORTS = a b c d\n\
+                    all: a1.txt a2.txt imports/a_import.owl\n\
+                    .PHONY: all mirror-b chk ok qc wrap\n\
+                    mirror/a.owl: a.src\n\techo a >> log.txt\n\tfalse\n\
+                    mirror-b:\n\techo b >> log.txt\n\tfalse\n\
+                    mirror/b.owl: mirror-b\n\tif [ -f tmp/mirror-b.owl ]; then cp tmp/mirror-b.owl $@; fi\n\
+                    mirror/c.owl: bad.txt good.txt\n\techo c >> log.txt\n\
+                    mirror/d.owl: d.src mirror/a.owl\n\techo d >> log.txt\n\
+                    bad.txt: a.src\n\techo bad >> log.txt\n\tfalse\n\
+                    good.txt: a.src\n\techo good >> log.txt\n\
+                    imports/a_import.owl: mirror/a.owl\n\techo A >> log.txt\n\
+                    imports/b_import.owl: mirror/b.owl\n\techo B >> log.txt\n\
+                    imports/d_import.owl: mirror/d.owl\n\techo D >> log.txt\n\
+                    imports/c_import.owl: mirror/c.owl\n\techo C >> log.txt\n\
+                    a1.txt a2.txt: mirror/a.owl\n\techo $@ >> log.txt\n\
+                    b1.txt b2.txt: mirror/b.owl\n\techo $@ >> log.txt\n\
+                    d1.txt: mirror/d.owl\n\techo $@ >> log.txt\n\
+                    c1.txt: mirror/c.owl\n\techo $@ >> log.txt\n\
+                    chk:\n\techo chk >> log.txt\n\tfalse\n\
+                    ok:\n\techo ok >> log.txt\n\
+                    qc: chk ok\n\t@echo finished\n\
+                    wrap: qc\n\techo wrap >> log.txt\n\
+                    x.owl: mirror/a.owl\n\techo x >> log.txt\n\
+                    y.txt: chk\n\techo y >> log.txt\n";
+    let runs: [(&[&str], &str); 21] = [
+        (&["d1.txt", "a1.txt"], "a"),
+        (&["a1.txt", "d1.txt", "imports/d_import.owl"], "a"),
+        (&["mirror/d.owl", "d1.txt"], "a"),
+        (&["a1.txt", "a2.txt"], "a"),
+        (&["a1.txt", "imports/a_import.owl"], "a"),
+        (&["imports/a_import.owl", "a1.txt"], "a"),
+        (&["mirror/a.owl", "a1.txt"], "a"),
+        (&["mirror/a.owl", "mirror/a.owl", "a2.txt"], "a"),
+        (&["x.owl", "a1.txt", "imports/a_import.owl"], "a"),
+        (&["all", "x.owl"], "a"),
+        (&["b1.txt", "b2.txt"], "b"),
+        (&["mirror-b", "b1.txt", "imports/b_import.owl"], "b"),
+        (&["mirror/b.owl", "b1.txt"], "b"),
+        (&["mirror/b.owl", "mirror-b"], "b"),
+        (&["imports/b_import.owl", "b1.txt"], "b"),
+        (&["c1.txt", "imports/c_import.owl"], "bad good"),
+        (&["chk", "qc", "wrap"], "chk ok"),
+        (&["qc", "wrap"], "chk ok"),
+        (&["wrap", "qc"], "chk ok"),
+        (&["y.txt", "wrap"], "chk ok"),
+        (&[], "a"),
+    ];
+    let laid = scratch("failed_on_every_path");
+    write(&laid.join("Makefile"), makefile);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&laid).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(laid.join("Makefile")).unwrap();
+    // The mirrors and the modules of an earlier run, which are older than the sources.
+    for id in ["a", "b", "c", "d"] {
+        write(&laid.join(format!("mirror/{id}.owl")), "");
+        write(&laid.join(format!("imports/{id}_import.owl")), "");
+    }
+    write(&laid.join("tmp/.keep"), "");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let ran = |args: &[&str], jobs: &str| {
+        let root = scratch(&format!("failed_on_every_path-{}{jobs}", args.join("-").replace('/', "_")));
+        copy_tree(&laid, &root);
+        dated(&root, old);
+        ["a.src", "d.src"].iter().for_each(|name| write(&root.join(name), ""));
+        let out = bin().args(["make", "-k", jobs]).args(args).arg("-C").arg(&root).output().unwrap();
+        let log = std::fs::read_to_string(root.join("log.txt")).unwrap_or_default();
+        let mut log: Vec<&str> = log.lines().collect();
+        log.sort();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        let _ = std::fs::remove_dir_all(&root);
+        (out.status.success(), log.join(" "), said)
+    };
+    let ran = &ran;
+    std::thread::scope(|threads| {
+        for some in runs.chunks(6) {
+            threads.spawn(move || {
+                for (args, made) in some {
+                    for jobs in ["-j1", "-j4"] {
+                        let (ok, log, said) = ran(args, jobs);
+                        assert_eq!((ok, log.as_str()), (false, *made), "om make -k {jobs} {}:\n{said}", args.join(" "));
+                    }
+                }
+            });
+        }
+    });
 }
