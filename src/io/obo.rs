@@ -4843,7 +4843,9 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // hash-bucket order below is over the REWRITTEN axioms.
     let rewritten: Vec<horned_owl::model::AnnotatedComponent<RcStr>> =
         if let Some(relation) = view_relation(model) {
-            report_definitions_outside_the_view(&ctx, relation, &equivs);
+            if Behaviour::OboViewTakesEveryDefinition.is_reproduced() {
+                report_definitions_outside_the_view(&ctx, relation, &equivs);
+            }
             equivs.retain(|ac| unsaid.has_clause(ac));
             equivs.iter().map(|ac| rewrite_logical_definition_view(ac)).collect()
         } else {

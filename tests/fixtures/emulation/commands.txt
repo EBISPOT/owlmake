@@ -19,6 +19,11 @@
 1.6 1.6.1 1.7|twice.tsv|sssom-cli twice.sssom.tsv -o twice.tsv
 1.6 1.6.1 1.7|twice-own.tsv|sssom-cli --accept-extra-metadata undefined twice-own.sssom.tsv -o twice-own.tsv
 1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv
+1.6 1.6.1 1.7|obo-two-definitions.obo|robot convert -i obo-two-definitions.ofn -o obo-two-definitions.obo
+1.6 1.6.1 1.7|obo-definition-obo-cannot-state.obo|robot convert -i obo-definition-obo-cannot-state.ofn -o obo-definition-obo-cannot-state.obo
+1.6 1.6.1 1.7|obo-inverse-definition.obo|robot convert -i obo-inverse-definition.ofn -o obo-inverse-definition.obo
+1.6 1.6.1 1.7|obo-view-other-form.obo|robot convert -i obo-view-other-form.ofn -o obo-view-other-form.obo
+1.6 1.6.1 1.7|obo-view-other-relation.obo|robot convert -i obo-view-other-relation.ofn -o obo-view-other-relation.obo
 1.6 1.6.1 1.7|obo-one-name-two-classes.obo|robot convert -i obo-one-name-two-classes.ofn -o obo-one-name-two-classes.obo
 1.6 1.6.1 1.7|obo-other-namespace.obo|robot convert -i obo-other-namespace.ofn -o obo-other-namespace.obo
 1.6 1.6.1 1.7|obo-shorthand.obo|robot convert -i obo-shorthand.ofn -o obo-shorthand.obo

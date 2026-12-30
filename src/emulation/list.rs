@@ -60,6 +60,12 @@ behaviours! {
     OboReadingStopsAtInstance("Reading an OBO file with `[Instance]` frames"): Fault(Loses), Robot, EVERY;
         "Stops at the first `[Instance]` frame and keeps what stands before it.";
         "Reads the frame and what follows it.";
+    OboMergesDefinitions("Several definitions of one class, in an OBO file"): Fault(Changes), Robot, EVERY;
+        "Writes the parts of all of them as those of one, and leaves out a part OBO has no line for, or what of it the line does not hold.";
+        "Writes one definition that OBO can state as the lines of the class, and every other in `owl-axioms`.";
+    OboViewTakesEveryDefinition("Definitions under a `logical-definition-view-relation`, in an OBO file"): Fault(Changes), Robot, EVERY;
+        "Writes a definition by another relation as one by that relation, and leaves out one of another form.";
+        "Writes such a definition in `owl-axioms`, as the two subclass statements it consists of: a reader takes any definition for one by that relation.";
     OboIdsNameOtherAddresses("Short names in an OBO file"): Fault(Changes), Robot, EVERY;
         "Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.";
         "Writes a short name only where it reads back as the address, and any other address in full.";
