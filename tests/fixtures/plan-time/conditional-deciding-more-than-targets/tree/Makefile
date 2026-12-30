@@ -1,7 +1,9 @@
 ifdef QUIET
-.PHONY: note
+.PRECIOUS: note.mid
 endif
-note:
-	echo noted > $@
-out.txt: note
+out.txt: note.end
 	echo built > $@
+%.end: %.mid
+	cp $< $@
+%.mid: %.src
+	cp $< $@

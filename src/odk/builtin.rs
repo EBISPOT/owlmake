@@ -1802,8 +1802,14 @@ impl Build<'_> {
 
     /// A target that names no file: a group, a check, a command.
     fn phony(&mut self, target: &str, needs: &str, order_only: &str, recipe: &[&str], guards: &[&str]) {
-        self.m.phony.extend(self.words(target));
+        self.call_phony(target, guards);
         self.rule(target, needs, order_only, recipe, guards);
+    }
+
+    /// Say that each of `names` is no file, by a line that stands under the switches `guards`.
+    fn call_phony(&mut self, names: &str, guards: &[&str]) {
+        let guards: Vec<String> = guards.iter().map(|g| g.to_string()).collect();
+        self.words(names).iter().for_each(|name| self.m.call_phony(name, &guards));
     }
 
     /// Whether a switch is on for this run, recording that the rules consult it.
@@ -1848,7 +1854,7 @@ pub fn model(
     // `.FORCE` names no file and has no rule: a rule that lists it is always out
     // of date, which is how a repository's own rules fetch something again on
     // every build.
-    b.m.phony.insert(".FORCE".to_string());
+    b.call_phony(".FORCE", &[]);
     b.phony("all", "all_odk", "", &[], &[]);
     b.phony(
         "all_odk",
@@ -3411,7 +3417,7 @@ fn mirrors(b: &mut Build, c: &Config) {
         let mirror = format!("mirror-{id}");
         // What the switch of the large imports turns off is the fetching alone.
         if p.mirror_type.as_deref() != Some("no_mirror") {
-            b.m.phony.insert(mirror.clone());
+            b.call_phony(&mirror, &["MIR"]);
             b.precious(&format!("$(MIRRORDIR)/{id}.owl"));
         }
         let guards: &[&str] = if large { &["MIR", "IMP_LARGE"] } else { &["MIR"] };
@@ -3680,9 +3686,9 @@ fn patterns(b: &mut Build, c: &Config) {
         }
     }
     let g = &["PAT"];
-    b.m.phony.insert("patterns".to_string());
+    b.call_phony("patterns", g);
     if since_1_7 {
-        b.m.phony.insert("dosdp".to_string());
+        b.call_phony("dosdp", g);
         b.rule(
             "patterns dosdp",
             "dosdp_validation $(PATTERNDIR)/pattern.owl $(PATTERNDIR)/definitions.owl",
@@ -3855,7 +3861,7 @@ fn patterns(b: &mut Build, c: &Config) {
 /// The check that every pattern is one, made once and again when one changes.
 fn pattern_checks(b: &mut Build, c: &Config, g: &[&str]) {
     let (checked, folder) = if c.is_1_7() {
-        b.m.phony.insert("dosdp_validation".to_string());
+        b.call_phony("dosdp_validation", g);
         ("$(TMPDIR)/stamp-pattern-schema-checks", "$(PATTERNDIR)/dosdp-patterns")
     } else {
         ("$(TMPDIR)/pattern_schema_checks", "$(PATTERNDIR)/dosdp-patterns/")
@@ -3863,7 +3869,7 @@ fn pattern_checks(b: &mut Build, c: &Config, g: &[&str]) {
     let check = format!("$(PATTERN_TESTER) {folder}");
     let recipe: &[&str] = if c.is_1_7() { &[&check, "touch $@"] } else { &[&format!("{check} && touch $@")] };
     b.rule(checked, "$(ALL_PATTERN_FILES)", "$(TMPDIR)", recipe, g);
-    b.m.phony.insert("pattern_schema_checks".to_string());
+    b.call_phony("pattern_schema_checks", g);
     b.rule("pattern_schema_checks dosdp_validation", checked, "", &[], g);
 }
 
@@ -4072,7 +4078,7 @@ fn mappings(b: &mut Build, c: &Config) {
     }
     let since_1_7 = c.is_1_7();
     if since_1_7 {
-        b.m.phony.extend(["validate_mappings".to_string(), "normalize_mappings".to_string()]);
+        b.call_phony("validate_mappings normalize_mappings", &[]);
     }
     b.rule(
         if since_1_7 { "check-sssom-%" } else { "validate-sssom-%" },

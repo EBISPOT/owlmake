@@ -429,6 +429,11 @@ impl Variable {
 /// one whose recipe does not finish.
 pub const KEPT: &str = ".KEPT";
 
+/// The special target that names what a build made from a plan file does not keep of those, as
+/// `.INTERMEDIATE` does. The file states a target for each the build comes to, so these are no
+/// names to plan one for ([`MakeModel::names_said_of`]).
+pub const NOT_KEPT: &str = ".NOTKEPT";
+
 /// A variable a line of the configuration gives a value for one target, or for
 /// each whose name fits a pattern: `x: V = 1`, `%.txt: V += 1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -586,6 +591,9 @@ pub struct MakeModel {
     /// the up-to-date rule to real file targets without treating a phony
     /// aggregate as satisfied by a same-named file.
     pub phony: std::collections::HashSet<String>,
+    /// Those of them that every line which calls them so says it of inside a conditional, each
+    /// with the switches of those conditionals ([`MakeModel::is_phony_by_a_switch`]).
+    phony_under: std::collections::HashMap<String, Vec<String>>,
     /// Variables this Makefile's CONDITIONALS consult (`ifeq ($(IMP),true)`),
     /// each with the value in force when the first conditional consulted it.
     ///
@@ -2491,8 +2499,9 @@ impl MakeModel {
                 as_its_rule_does(&mut one.order_only);
             });
         }
-        let phony: Vec<String> = self.phony.iter().filter_map(|name| named.get(name).cloned()).collect();
-        self.phony.extend(phony);
+        let phony: Vec<(String, Vec<String>)> =
+            self.phony.iter().filter_map(|name| Some((named.get(name)?.clone(), self.phony_under(name).to_vec()))).collect();
+        phony.iter().for_each(|(name, guards)| self.call_phony(name, guards));
     }
 
     /// Take the default goal from a rule for `targets`, where nothing names one yet: the
@@ -2545,6 +2554,30 @@ impl MakeModel {
         }
     }
 
+    /// Whether a switch decides that `target`, which `rule` makes, is phony, and has no part in
+    /// whether there is that rule: `.PHONY: report.txt` inside `ifeq ($(FRESH),true)` and the
+    /// rule for `report.txt` outside it, or none anywhere.
+    pub(super) fn is_phony_by_a_switch(&self, target: &str, rule: Option<&Rule>) -> bool {
+        let of_the_rule = |flag: &String| rule.is_some_and(|rule| rule.guards.contains(flag));
+        self.phony_under.get(target).is_some_and(|under| !under.iter().any(of_the_rule))
+    }
+
+    /// Hold `name` for phony, by a line that stands under the switches `guards`.
+    pub(super) fn call_phony(&mut self, name: &str, guards: &[String]) {
+        let is_new = self.phony.insert(name.to_string());
+        match (guards.is_empty(), is_new, self.phony_under.get_mut(name)) {
+            (true, _, _) => drop(self.phony_under.remove(name)),
+            (false, true, _) => drop(self.phony_under.insert(name.to_string(), guards.to_vec())),
+            (false, false, Some(under)) => under.extend(guards.iter().cloned()),
+            (false, false, None) => {}
+        }
+    }
+
+    /// The switches the lines that call `target` phony stand under, where each stands under one.
+    pub(super) fn phony_under(&self, target: &str) -> &[String] {
+        self.phony_under.get(target).map_or(&[], Vec::as_slice)
+    }
+
     /// Add one rule to the model: a `.PHONY` declaration extends the phony set, a
     /// pattern rule joins the pattern rules, and an explicit rule is merged into
     /// what the model already holds for each of its targets. The first explicit
@@ -2559,7 +2592,7 @@ impl MakeModel {
         // execution can apply the staleness rule to the rest instead of
         // rebuilding the whole release path on every QC run.
         if rule.targets.iter().any(|t| t == ".PHONY") {
-            self.phony.extend(rule.prereqs.iter().cloned());
+            rule.prereqs.iter().for_each(|name| self.call_phony(name, &rule.guards));
         }
         self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
         self.keeps_every_file += i64::from(rule.prereqs.is_empty() && rule.targets.iter().any(|t| t == ".SECONDARY"));
@@ -9608,12 +9641,17 @@ impl MakeModel {
         self.rules.get(".IGNORE").into_iter().flat_map(|ignored| &ignored.prereqs)
     }
 
-    /// The files the configuration says the build keeps, by name (`.SECONDARY: FILE…`),
-    /// that no rule is for by name, the ones made from each name of a pattern among them.
-    /// One known only when the build runs is left out.
-    pub(super) fn kept_names(&self) -> Vec<String> {
-        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE"].into_iter().filter_map(|said| self.rules.get(said));
-        let names = said.flat_map(|rule| &rule.prereqs).flat_map(|text| self.names_in(text));
+    /// The files the configuration says of, by name, that the build keeps them
+    /// (`.SECONDARY: FILE…`) or that they are on the way to others (`.INTERMEDIATE: FILE…`),
+    /// and that no rule is for by name, the kept ones made from each name of a pattern among
+    /// them. One known only when the build runs is left out.
+    pub(super) fn names_said_of(&self) -> Vec<String> {
+        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE", ".INTERMEDIATE"];
+        let said = said.into_iter().filter_map(|said| Some((said, self.rules.get(said)?)));
+        // What `.INTERMEDIATE` names by a listing is stated as that ([`crate::plan::Plan::transient_targets`]).
+        let is_stated = |said: &str, name: &str| said == ".INTERMEDIATE" && crate::plan::listing::holds_stand_in(name);
+        let names = said.flat_map(|(said, rule)| rule.prereqs.iter().map(move |text| (said, text)));
+        let names = names.flat_map(|(said, text)| self.names_in(text).into_iter().filter(move |name| !is_stated(said, name)));
         let is_a_name = |name: &String| !is_pattern(name) && !holds_command(name);
         names.filter(|name| is_a_name(name) && !self.rules.contains_key(name)).collect()
     }
@@ -12328,6 +12366,19 @@ impl MakeModel {
             .map(|(name, value)| (name.as_str(), value.value.as_str()))
             .chain(never_assigned.map(|name| (name.as_str(), "")))
             .collect()
+    }
+
+    /// Whether the configuration assigns the variable `name` plain text and nothing in it reads
+    /// it, a recipe line or any other.
+    pub(super) fn assigns_and_never_reads(&self, name: &str) -> bool {
+        self.recipe_only_candidates().contains_key(name) && !self.named_by_recipes_alone().contains_key(name)
+    }
+
+    /// The switches whose conditionals have a line around them that names the variable `name`,
+    /// in either half.
+    pub(super) fn switches_around<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        let around = self.inside_conditionals.iter().filter(move |(tested, names)| *tested != name && names.contains(name));
+        around.map(|(tested, _)| tested.as_str()).filter(|tested| self.switch_vars.contains(*tested))
     }
 
     /// Whether nothing but a recipe has read the variable `name`, which the configuration
