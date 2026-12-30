@@ -144,6 +144,8 @@ impl MakeModel {
         // One character stands for each parameter, as no text of a configuration is written
         // with one.
         let mut keys: Vec<String> = Vec::new();
+        // Those of which one at least opens a name the recipe has from the build.
+        let mut open_a_path: std::collections::BTreeSet<String> = Default::default();
         let mut texts: Vec<String> = Vec::new();
         for arg in &args {
             let mut text = String::new();
@@ -151,6 +153,9 @@ impl MakeModel {
                 match piece {
                     Piece::Text(plain) => text.push_str(plain),
                     Piece::Held(held) if held.kind == HeldKind::Param && of_the_target(&held.key) => {
+                        if held.command == OPENS_A_PATH {
+                            open_a_path.insert(held.key.clone());
+                        }
                         let at = keys.iter().position(|key| *key == held.key).unwrap_or_else(|| {
                             keys.push(held.key.clone());
                             keys.len() - 1
@@ -167,7 +172,8 @@ impl MakeModel {
         }
         let made = function_of_names(name, &texts)?;
         let back = |c: char| (0..keys.len()).find(|at| any_text(*at) == c);
-        let made: String = made.chars().map(|c| back(c).map_or(c.to_string(), |at| hold(HeldKind::Param, &keys[at], ""))).collect();
+        let read = |key: &String| hold(HeldKind::Param, key, if open_a_path.contains(key) { OPENS_A_PATH } else { "" });
+        let made: String = made.chars().map(|c| back(c).map_or(c.to_string(), |at| read(&keys[at]))).collect();
         Some(made.replace(NO_FOLDER, MARK))
     }
 
@@ -424,11 +430,21 @@ pub(super) fn words_with_blanks(text: &str) -> Vec<(&str, &str)> {
 }
 
 /// `names`, prerequisites as a plan states them, as the recipe that is given them reads
-/// them: the reference that opens a file of a folder of the run is the value of its
-/// parameter, held as any other reading of it is.
+/// them: each reference is the value of its parameter, held as any other reading of it is, and
+/// one that opens a name is read as that ([`OPENS_A_PATH`]).
 pub(super) fn as_a_recipe_reads(names: &str) -> String {
-    let held = |name: &str| Ok(hold(HeldKind::Param, name, ""));
-    crate::plan::bind_params(names, &held).unwrap_or_else(|_| names.to_string())
+    let mut read = String::with_capacity(names.len());
+    let mut rest = names;
+    while let Some(at) = rest.find(crate::plan::PARAM_REF_OPEN) {
+        let Some(close) = rest[at..].find('}') else { break };
+        read.push_str(&rest[..at]);
+        let opens_a_name = read.is_empty() || read.ends_with(char::is_whitespace);
+        let held = |name: &str| Ok(hold(HeldKind::Param, name, if opens_a_name { OPENS_A_PATH } else { "" }));
+        let (reference, after) = rest[at..].split_at(close + 1);
+        read.push_str(&crate::plan::bind_params(reference, &held).unwrap_or_else(|_| reference.to_string()));
+        rest = after;
+    }
+    read + rest
 }
 
 #[cfg(test)]

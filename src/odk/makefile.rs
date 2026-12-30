@@ -7463,19 +7463,25 @@ struct Held {
     /// in the text, the name for a named one.
     key: String,
     /// The command; it may hold others, whose output is part of it. Of the value of a
-    /// parameter it is [`WORDS`] where only its words are read, and nothing otherwise.
+    /// parameter it is [`WORDS`] where only its words are read, [`OPENS_A_PATH`] where it
+    /// opens the name of a file, and nothing otherwise.
     command: String,
 }
 
 /// What is held of a parameter whose words alone are read (`$(strip $(NAME))`).
 const WORDS: &str = "strip";
 
+/// What is held of a parameter whose value opens the name of a file, in a recipe that has the
+/// name from the build (`$<`).
+const OPENS_A_PATH: &str = "path";
+
 impl Held {
     /// `value`, that of the parameter held, as it is read here.
     fn as_read(&self, value: String) -> String {
-        match self.command == WORDS {
-            true => crate::plan::words_of(&value),
-            false => value,
+        match self.command.as_str() {
+            WORDS => crate::plan::words_of(&value),
+            OPENS_A_PATH => crate::plan::plain_name(&value).to_string(),
+            _ => value,
         }
     }
 }
@@ -8963,7 +8969,7 @@ impl MakeModel {
                     // A file of a folder of the run is stated with the reference, as it is
                     // among what the target needs.
                     (StepText::Other, HeldKind::Param) if open == 0 && out.is_empty() && self.is_a_path_stated(held, rest) => {
-                        out.push_str(&self.capture(held, Quoting::Quoted, captures, target))
+                        out.push_str(&self.carried_parameter(&held.key, Quoting::Quoted))
                     }
                     (StepText::Other, _) => {
                         let why = || super::gate::Structural::step_path(target, field);
@@ -11262,12 +11268,14 @@ impl MakeModel {
         value
     }
 
-    /// The reference a step writes for `h`, a parameter: to its value, or to the words of it.
+    /// The reference a step writes for `h`, a parameter: to its value, to the words of it, or
+    /// to it as it opens the name of a file.
     fn carried_as_read(&self, h: &Held, quoting: Quoting) -> String {
         let reference = self.carried_parameter(&h.key, quoting);
-        match h.command == WORDS {
-            true => crate::plan::param_words_ref(&h.key),
-            false => reference,
+        match h.command.as_str() {
+            WORDS => crate::plan::param_words_ref(&h.key),
+            OPENS_A_PATH if h.key != CURDIR => crate::plan::param_path_ref(&h.key),
+            _ => reference,
         }
     }
 

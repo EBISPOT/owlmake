@@ -153,6 +153,14 @@ need the file, and is nothing to the others. A variable the configuration goes o
 below the rule is held to its default. The default may be made of another variable
 (`DIR ?= $(BASE)`), which a run may name as well.
 
+A file goes by its name without the `./` it opens with, whoever writes it: for `DIR=./other`
+the target needs `other/a.txt`, and for `DIR=.` it needs `a.txt`. A recipe that has the name
+from the build (`$<`, `$^`, `$(dir $<)`) has it so, which the plan says by a reference of its
+own, `{param:path DIR}/a.txt`; one that writes `$(DIR)/a.txt` itself has the value as it was
+given. Two rules for one pattern may then need the same files, `%.out: $(DIR)/%.txt` and
+`%.out: %.txt` for `DIR=.`. They are one rule in such a run, the later, unless the recipe of
+the first makes other files with it.
+
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
 nothing (`$(ODK_RESOURCES_DIR)/obo.epm.json`), no rule of the build makes the file, so the

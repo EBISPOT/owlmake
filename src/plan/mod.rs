@@ -1869,18 +1869,43 @@ pub const PARAM_REF_OPEN: &str = "{param:";
 
 /// The parameters `text` refers to, in the order it names them.
 pub fn param_refs(text: &str) -> Vec<&str> {
-    refs_opened_by(PARAM_REF_OPEN, text).into_iter().map(|reference| read_words_ref(reference).unwrap_or(reference)).collect()
+    refs_opened_by(PARAM_REF_OPEN, text).into_iter().map(|reference| read_param_ref(reference).1).collect()
 }
 
 /// `text` with every reference to a parameter replaced by what `value` gives
-/// for its name, or with the words of that ([`param_words_ref`]).
+/// for its name, by the words of that ([`param_words_ref`]), or by that as it opens the
+/// name of a file ([`param_path_ref`]).
 pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
-    bind_refs_opened_by(PARAM_REF_OPEN, text, &|reference| {
-        let Some(name) = read_words_ref(reference) else { return value(reference) };
-        let value = value(name)?;
+    let bound = bind_refs_opened_by(PARAM_REF_OPEN, text, &|reference| {
+        let (read, name) = read_param_ref(reference);
+        let given = value(name)?;
         // One left as a reference is left as this one.
-        Ok(if value == param_ref(name) { param_words_ref(name) } else { words_of(&value) })
-    })
+        Ok(match read {
+            _ if given == param_ref(name) => param_ref(reference),
+            ReadAs::Text => given,
+            ReadAs::Words => words_of(&given),
+            ReadAs::OpensAPath => format!("{PATH_OPENS}{given}"),
+        })
+    })?;
+    // What follows the value is part of the name it opens, so `.` before `/a.txt` is nothing.
+    let mut parts = bound.split(PATH_OPENS);
+    let first = parts.next().unwrap_or_default().to_string();
+    Ok(parts.fold(first, |read, path| {
+        let name = path.split(char::is_whitespace).next().unwrap_or_default();
+        let is_the_folder_itself = name.strip_prefix("./").is_some_and(|rest| rest.bytes().all(|b| b == b'/'));
+        read + if is_the_folder_itself { "./" } else { plain_name(name) } + &path[name.len()..]
+    }))
+}
+
+/// Stands ahead of a value that opens the name of a file, while the text it is in is made.
+const PATH_OPENS: char = '\0';
+
+/// How a text reads the value of the parameter it refers to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadAs {
+    Text,
+    Words,
+    OpensAPath,
 }
 
 /// How a step refers to the words of the value of the parameter `name`, one blank between
@@ -1889,12 +1914,28 @@ pub fn param_words_ref(name: &str) -> String {
     param_ref(&format!("{WORDS_OF}{name}"))
 }
 
+/// How a step refers to the value of the parameter `name` where it opens the name of a file
+/// the target needs, and the recipe has that name from the build (`$<`, `$^`). A file goes by
+/// its name without the `./` that opens it ([`plain_name`]), whatever the value is written
+/// with: `{param:path DIR}/a.txt` is `other/a.txt` for `DIR=./other`, and `a.txt` for `DIR=.`.
+pub fn param_path_ref(name: &str) -> String {
+    param_ref(&format!("{OPENS_A_PATH}{name}"))
+}
+
 /// What a reference to the words of a value opens with ([`param_words_ref`]).
 const WORDS_OF: &str = "strip ";
 
-/// The parameter `reference` names where it is one to the words of its value.
-fn read_words_ref(reference: &str) -> Option<&str> {
-    reference.strip_prefix(WORDS_OF).filter(|name| !name.trim().is_empty())
+/// What a reference to a value that opens the name of a file does ([`param_path_ref`]).
+const OPENS_A_PATH: &str = "path ";
+
+/// The parameter `reference` names, and how it reads the value of it.
+fn read_param_ref(reference: &str) -> (ReadAs, &str) {
+    let named = |opens: &str| reference.strip_prefix(opens).filter(|name| !name.trim().is_empty());
+    match (named(WORDS_OF), named(OPENS_A_PATH)) {
+        (Some(name), _) => (ReadAs::Words, name),
+        (_, Some(name)) => (ReadAs::OpensAPath, name),
+        _ => (ReadAs::Text, reference),
+    }
 }
 
 /// The words of `text`, one blank between each two and none around them.
@@ -3339,6 +3380,35 @@ mod tests {
     }
 
     use super::*;
+
+    /// A file goes by its name without the `./` it opens with, whatever part of that the
+    /// value of a parameter gives.
+    #[test]
+    fn a_value_that_opens_the_name_of_a_file_is_read_as_the_name() {
+        let bound = |text: &str, value: &str| {
+            let reference = param_path_ref("DIR");
+            let text = text.replace("DIR", &reference);
+            assert_eq!(param_refs(&text).len(), text.matches("{param:").count());
+            assert!(param_refs(&text).iter().all(|name| *name == "DIR"), "{text}");
+            bind_params(&text, &|name| Ok(if name == "DIR" { value.to_string() } else { param_ref(name) })).unwrap()
+        };
+        for (text, value, reads) in [
+            ("cp DIR/a.txt b", "other", "cp other/a.txt b"),
+            ("cp DIR/a.txt b", "./other", "cp other/a.txt b"),
+            ("cp DIR/a.txt b", "././/other", "cp other/a.txt b"),
+            ("cp DIR/a.txt b", ".", "cp a.txt b"),
+            ("cp DIR/a.txt b", "./", "cp a.txt b"),
+            ("cp DIR/a.txt b", "../x", "cp ../x/a.txt b"),
+            ("cat DIR/a.txt \"DIR/b.txt\"", ".", "cat a.txt \"b.txt\""),
+            ("echo DIR", "./a.txt", "echo a.txt"),
+            ("echo DIR/ x", ".", "echo ./ x"),
+            ("echo DIR/ x", "./", "echo ./ x"),
+            ("echo DIR", "{param:DIR}", "echo {param:path DIR}"),
+        ] {
+            assert_eq!(bound(text, value), reads, "{text} with {value}");
+        }
+        assert_eq!(bind_params("cp {param:DIR}/a.txt b", &|_| Ok("./other".into())).unwrap(), "cp ./other/a.txt b");
+    }
 
     /// A reference to the clock prints the time the run builds at in its own
     /// format; text that only looks like one is left as it is.

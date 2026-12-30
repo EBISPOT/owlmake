@@ -3186,43 +3186,6 @@ impl Bound<'_> {
         Ok(bound)
     }
 
-    /// Refuse a value that opens with `./` where `steps` print the name of a file by it, one of
-    /// `named`: a file goes by its name without the `./`, and what the steps print of it, or
-    /// make of the value alone, is one of the two.
-    fn says_no_other_name(&self, target: &str, steps: &[Step], named: &std::collections::BTreeSet<String>) -> Result<()> {
-        for path in named {
-            let given = (self.line)(path)?;
-            if crate::plan::plain_name(&given) == given {
-                continue;
-            }
-            for name in (self.refs)(path).into_iter().take(1) {
-                let is_said = |text: &str| (self.refs)(text).contains(&name);
-                let prints = |line: &str| {
-                    crate::odk::robot::programs_of(line).iter().any(|(program, args)| {
-                        matches!(program.as_str(), "echo" | "printf") && args.iter().any(|arg| is_said(arg))
-                    })
-                };
-                let mut says = false;
-                let _ = rewrite_step_strings(steps, &mut |position, field, text| {
-                    says |= match position {
-                        StepText::ShellLine => prints(text),
-                        StepText::Data => field == "message" && is_said(text),
-                        StepText::Other => false,
-                    };
-                    Ok(None)
-                });
-                if says {
-                    let value = (self.value)(&name)?;
-                    refuse_value!(
-                        "target `{target}`: `{name}={value}` opens the name of `{path}`, which goes by the name without the \
-                         `./`, and a step prints one of the two: give `{name}` without it"
-                    );
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// `path` with the values of a run in it, whatever it comes to.
     fn as_named(&self, path: &str) -> Result<String> {
         match (self.refs)(path).is_empty() {
@@ -3510,8 +3473,8 @@ pub fn hold_folders_it_cannot_leave(plan: &mut Plan, dir: &Path) -> Result<()> {
         .context("internal: a plan did not serialize while its folders were held")?;
     for name in &left {
         let default = &plan.parameters[name].default;
-        substitute(&mut value, &crate::plan::param_ref(name), default);
-        substitute(&mut value, &crate::plan::param_words_ref(name), &crate::plan::words_of(default));
+        let held = |other: &str| Ok(if other == name { default.clone() } else { crate::plan::param_ref(other) });
+        rewrite_strings(&mut value, &|text| crate::plan::bind_params(text, &held).unwrap_or_else(|_| text.to_string()));
         value["parameters"][name]["fixed"] = true.into();
     }
     let held: OwlmakeSpec =
@@ -3586,7 +3549,6 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
             paths.iter().filter(|path| !(run.refs)(path).is_empty()).map(|path| crate::plan::plain_name(path).to_string()).collect();
         let bound = run.steps(target, steps, &|text| named.contains(crate::plan::plain_name(text)));
         let each: Result<Vec<String>> = paths.iter().map(|path| run.path(target, path)).collect();
-        let bound = bound.and_then(|bound| run.says_no_other_name(target, steps, &named).map(|()| bound));
         match bound.and_then(|steps| Ok((steps, each?))) {
             Ok((bound, each)) => {
                 *steps = bound;
@@ -3602,7 +3564,6 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         }
         Ok(())
     };
-    let stated_needs: Vec<Vec<String>> = bound.pattern_targets.iter().map(|a| a.needs.clone()).collect();
     for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
         let [own, own_order_only] = of_its_own(&mut a.own_rule);
         build(&a.target, &mut a.steps, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
@@ -3612,23 +3573,6 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
             let lists = [Some(&mut branch.needs), Some(&mut branch.order_only), own, own_order_only];
             build(&a.target, &mut branch.steps, lists, &mut branch.input)?;
             of_recipes(&mut branch.recipe_variables)?;
-        }
-    }
-    // Two pattern targets that this run has make a name from the same files are one rule given
-    // twice, of which the later alone counts, and a plan states both.
-    let from = |a: &ArtefactPlan| (a.target.clone(), a.needs.clone(), a.order_only.clone());
-    let is_one = |a: &ArtefactPlan| a.only_for.is_none() && !a.missing_rule;
-    let patterns = &bound.pattern_targets;
-    for (i, needs) in stated_needs.iter().enumerate() {
-        let named: Vec<&str> = needs.iter().flat_map(|need| param_refs(need)).collect();
-        let Some(name) = named.first().filter(|_| is_one(&patterns[i])) else { continue };
-        if (0..patterns.len()).any(|j| j != i && is_one(&patterns[j]) && from(&patterns[j]) == from(&patterns[i])) {
-            bail!(
-                "`{name}={}` asks for a build this plan does not describe: two rules for `{}` need the same files under it, \
-                 and are then one, the later. The plan states them as the two they are otherwise.",
-                value(name)?,
-                patterns[i].target
-            );
         }
     }
     for goals in std::iter::once(&mut bound.default_targets).chain(bound.default_target_cases.iter_mut().map(|case| &mut case.targets)) {
@@ -4075,14 +4019,15 @@ fn bind_clocks(value: &mut serde_json::Value, at: &jiff::Zoned) -> Result<()> {
 
 /// Replace every occurrence of `from` with `to` in every string of a value tree.
 fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
+    rewrite_strings(value, &|text| text.replace(from, to));
+}
+
+/// Replace every string of a value tree with what `written` makes of it.
+fn rewrite_strings(value: &mut serde_json::Value, written: &dyn Fn(&str) -> String) {
     match value {
-        serde_json::Value::String(s) => {
-            if s.contains(from) {
-                *s = s.replace(from, to);
-            }
-        }
-        serde_json::Value::Array(a) => a.iter_mut().for_each(|v| substitute(v, from, to)),
-        serde_json::Value::Object(o) => o.iter_mut().for_each(|(_, v)| substitute(v, from, to)),
+        serde_json::Value::String(s) => *s = written(s),
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|v| rewrite_strings(v, written)),
+        serde_json::Value::Object(o) => o.iter_mut().for_each(|(_, v)| rewrite_strings(v, written)),
         _ => {}
     }
 }
