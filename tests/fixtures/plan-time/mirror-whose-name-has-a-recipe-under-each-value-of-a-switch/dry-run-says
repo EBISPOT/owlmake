@@ -1,0 +1,23 @@
+# The rule that puts a fetched mirror in place is one owlmake does itself, for every mirror:
+# it says the comparison and the copy, and not the messages of the rule around them.
+make MIR=false imports/z_import.owl
+cat up/other.ofn > tmp/mirror-z.owl
+echo "fetched another z" >> runs.txt
+cp tmp/mirror-z.owl mirror/z.owl
+echo "placed mirror/z.owl" >> runs.txt
+cat mirror/z.owl > imports/z_import.owl
+echo "made imports/z_import.owl" >> runs.txt
+cat imports/z_import.owl > out.txt
+make imports/z_import.owl
+cat up/z.ofn > tmp/mirror-z.owl
+echo "fetched z" >> runs.txt
+if ! cmp -s tmp/mirror-z.owl mirror/z.owl; then cp tmp/mirror-z.owl mirror/z.owl; fi
+cat mirror/z.owl > imports/z_import.owl
+echo "made imports/z_import.owl" >> runs.txt
+cat imports/z_import.owl >> out.txt
+make MIR=false mirror/z.owl
+cat up/other.ofn > tmp/mirror-z.owl
+echo "fetched another z" >> runs.txt
+cp tmp/mirror-z.owl mirror/z.owl
+echo "placed mirror/z.owl" >> runs.txt
+cat mirror/z.owl runs.txt >> out.txt

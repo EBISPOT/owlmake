@@ -3930,16 +3930,24 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let mirrors = mirror_dir(&plan.variables).to_string();
     for i in plan.imports.iter_mut() {
         let branches = std::mem::take(&mut i.mirror_branches);
+        let chosen = chosen_by_switches(&branches, |b| &b.of, &on).cloned();
         // Where the plan states no rule for the mirror of one, the run may have a rule for any
         // mirror that makes no file and says so (`@echo "Not refreshing $@"`).
-        let said = || {
-            let is_out = !on("MIR") && !i.mirror_outside_its_switch;
-            is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &format!("{mirrors}/{}.owl", i.id), &plan.transient_targets, i.mirror_intermediate))?
-        };
-        let Some(branch) = chosen_by_switches(&branches, |b| &b.of, &on).cloned().or_else(said) else { continue };
-        let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
-        taken.extend(of_others.map(|flag| (flag.clone(), format!("{mirrors}/{}.owl", i.id))));
-        i.take_mirror(branch);
+        let (outside, intermediate) = chosen
+            .as_ref()
+            .map_or((i.mirror_outside_its_switch, i.mirror_intermediate), |b| (b.mirror_outside_its_switch, b.mirror_intermediate));
+        let mirror = format!("{mirrors}/{}.owl", i.id);
+        let is_out = !on("MIR") && !outside;
+        let said = is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &mirror, &plan.transient_targets, intermediate)).flatten();
+        for branch in chosen.into_iter().chain(said) {
+            let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
+            taken.extend(of_others.map(|flag| (flag.clone(), mirror.clone())));
+            // The group of the imports has the mirror for what the recipe it replaces asks.
+            if i.mirror_tests_imports && !branch.mirror_tests_imports {
+                taken.push(("IMP".to_string(), mirror.clone()));
+            }
+            i.take_mirror(branch);
+        }
     }
     for (flag, target) in taken {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {

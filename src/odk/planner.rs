@@ -5517,6 +5517,8 @@ impl OtherHalf {
     fn of(make: &MakeModel, values: SwitchValues, mut repo: OdkRepo) -> OtherHalf {
         let named = make.rules.keys().chain(&make.phony).filter(|name| is_a_target_of_its_own(make, name));
         repo.make.mirrors_made_of.extend(named.cloned());
+        let fetches_one = |name: &&String| name.starts_with("mirror-") && !is_a_target_of_its_own(make, name);
+        repo.make.parts_of_mirrors = make.rules.keys().chain(&make.phony).filter(fetches_one).cloned().collect();
         let there = &repo.make;
         let described = there.uncarried.borrow().is_subset(&make.uncarried.borrow())
             && there.unknown_functions.borrow().is_subset(&make.unknown_functions.borrow());
@@ -7307,19 +7309,26 @@ fn mirror_rules(repo: &OdkRepo, id: &str) -> Vec<String> {
 /// ([`MakeModel::mirrors_others_need`]), where the mirror's own rule has steps to make
 /// it from what the name leaves, and where the repository's file states it, or a
 /// mirror made from it. One that is a target as the plan is written is one under every
-/// value of the switches ([`OtherHalf::of`]), whether or not it has a rule there.
+/// value of the switches ([`OtherHalf::of`]), whether or not it has a rule there, and one
+/// that is a part of the mirror's steps is so under each where the mirror's rule alone
+/// needs it.
 fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
     if make.mirrors_made_of.contains(name) {
         return true;
     }
     let Some(id) = name.strip_prefix("mirror-").filter(|_| make.rule_for(name).is_some()) else { return false };
-    let has_steps = || {
-        make.rule_for(&format!("{}/{id}.owl", mirror_dir(make)))
-            .is_some_and(|(rule, _)| !rule.recipe.is_empty() && !installs_staged_mirror(rule))
+    let its_mirror = make.rule_for(&format!("{}/{id}.owl", mirror_dir(make)));
+    let has_steps = its_mirror.as_ref().is_some_and(|(rule, _)| !rule.recipe.is_empty() && !installs_staged_mirror(rule));
+    let is_a_part = || {
+        let needs = |(rule, stem): &(&super::makefile::Rule, Option<Stem>)| {
+            let named = |need: &String| stem.as_ref().map_or_else(|| need.clone(), |stem| stem.names(need, "%")) == name;
+            rule.prereqs.iter().chain(&rule.order_only).any(named)
+        };
+        make.parts_of_mirrors.contains(name) && its_mirror.as_ref().is_some_and(needs)
     };
     make.mirrors_others_need().contains(name)
         || make.stated.contains(name)
-        || has_steps()
+        || (has_steps && !is_a_part())
 }
 
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.
@@ -7466,8 +7475,11 @@ fn has_a_recipe(repo: &OdkRepo, name: &str) -> bool {
 /// Whether a recipe of the mirror of `id` tests the switch of the imports — see
 /// `ImportPlan::mirror_tests_imports`.
 fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
-    let of_the_mirror = [format!("{}/{id}.owl", mirror_dir(&repo.make)), format!("mirror-{id}")];
-    let rules = of_the_mirror.iter().filter_map(|name| repo.make.rule_for(name));
+    let mirror = repo.make.rule_for(&format!("{}/{id}.owl", mirror_dir(&repo.make)));
+    // What fetches it is no part of a mirror whose rule does not need it.
+    let needs_its_name = mirror.is_none() || fetched_by_name(repo, id);
+    let name = needs_its_name.then(|| repo.make.rule_for(&format!("mirror-{id}"))).flatten();
+    let rules = [mirror, name].into_iter().flatten();
     rules.into_iter().any(|(rule, _)| rule.recipe.iter().any(|line| line.contains("$(IMP)")))
 }
 
@@ -7669,6 +7681,16 @@ fn attach_mirror_branches(
             }
         }
     };
+    // Whether a run has a switch on that names no value of it, and one that has `half`.
+    let by_recipes = repo.make.engine_switches();
+    let given = |flag: &str| by_recipes.get(flag).map_or_else(|| repo.make.has_on(flag), |value| repo.make.turned_on(flag, value));
+    let on_in = |half: &OtherHalf, flag: &str| match half.values.contains_key(flag) || !by_recipes.contains_key(flag) {
+        true => half.has_on(flag),
+        false => given(flag),
+    };
+    let tested: Vec<&str> = IMPORT_SWITCHES.into_iter().filter(|flag| by_recipes.contains_key(*flag)).collect();
+    let off_here = IMPORT_SWITCHES.into_iter().filter(|flag| repo.make.reads_variable(flag) && !given(flag));
+    let off_here: Vec<&str> = off_here.collect();
     for half in halves {
         let there = |import: &ImportPlan, (by_a_case, in_play): (bool, bool)| {
             let stands = reads_mir && stands_without_mir(&half.repo, &import.id);
@@ -7700,18 +7722,27 @@ fn attach_mirror_branches(
             }
             Some(there)
         };
-        state(&half.values, &|flag| half.has_on(flag), half.turns_one_on(), &there);
+        state(&half.values, &|flag| on_in(half, flag), half.turns_one_on(), &there);
+        // And for a run that turns on the others that the plan is written with off, where they
+        // are read together for nothing else: a recipe that asks for one makes the mirror then.
+        let turned_on: Vec<&str> = off_here.iter().copied().filter(|flag| !half.values.contains_key(*flag)).collect();
+        let mut values = half.values.clone();
+        values.extend(turned_on.iter().map(|flag| (flag.to_string(), "true".to_string())));
+        if !turned_on.is_empty() && !halves.iter().any(|half| half.values == values) {
+            state(&values, &|flag| turned_on.contains(&flag) || on_in(half, flag), true, &there);
+        }
     }
     // A switch that recipes alone test is read as on wherever an engine makes something by
     // one ([`MakeModel::with_switches_on`]), so what a recipe does with it off is read apart.
-    let by_recipes = repo.make.engine_switches();
-    let tested: Vec<&str> = IMPORT_SWITCHES.into_iter().filter(|flag| by_recipes.contains_key(*flag)).collect();
     let mut without: Vec<Vec<&str>> = tested.iter().map(|flag| vec![*flag]).collect();
     without.extend((tested.len() > 1).then(|| tested.clone()));
-    for off in without {
-        let values: SwitchValues = off.iter().map(|flag| (flag.to_string(), "false".to_string())).collect();
+    for off in &without {
+        let values = |half: Option<&OtherHalf>| -> SwitchValues {
+            let of_the_half = half.into_iter().flat_map(|half| half.values.clone());
+            off.iter().map(|flag| (flag.to_string(), "false".to_string())).chain(of_the_half).collect()
+        };
         let there = |import: &ImportPlan, _: (bool, bool)| {
-            let steps = mirror_steps_without(repo, &import.id, &off);
+            let steps = mirror_steps_without(repo, &import.id, off);
             if steps.is_empty() || (Step::say_alone(&steps) && !Step::say_alone(&import.mirror_steps)) {
                 return Some(made_by_nothing(repo, &import.id));
             }
@@ -7723,8 +7754,29 @@ fn attach_mirror_branches(
                 ..mirror_only(repo, &import.id, source, steps.clone())
             })
         };
-        let given = |flag: &str| by_recipes.get(flag).map_or_else(|| repo.make.has_on(flag), |value| repo.make.turned_on(flag, value));
-        state(&values, &|flag| !off.contains(&flag) && given(flag), false, &there);
+        state(&values(None), &|flag| !off.contains(&flag) && given(flag), false, &there);
+        // And in a half that the conditionals of another switch select.
+        for half in halves.iter().filter(|half| !off.iter().any(|flag| half.values.contains_key(*flag))) {
+            let there = |import: &ImportPlan, (_, in_play): (bool, bool)| {
+                let stands = reads_mir && stands_without_mir(&half.repo, &import.id);
+                if reads_mir && !half.has_on("MIR") && !stands && !in_play {
+                    return None;
+                }
+                let whole = mirror_there(half, import, obobase);
+                let steps = mirror_steps_without(&half.repo, &import.id, off);
+                let does_nothing = steps.is_empty() || (Step::say_alone(&steps) && !Step::say_alone(&whole.mirror_steps));
+                if whole.mirror_steps.is_empty() || does_nothing {
+                    return Some(made_by_nothing(&half.repo, &import.id));
+                }
+                Some(ImportPlan {
+                    mirror_steps: steps,
+                    mirror_outside_its_switch: stands || off.contains(&"MIR"),
+                    mirror_tests_imports: whole.mirror_tests_imports && !off.contains(&"IMP"),
+                    ..whole
+                })
+            };
+            state(&values(Some(*half)), &|flag| !off.contains(&flag) && on_in(half, flag), half.turns_one_on(), &there);
+        }
     }
 }
 

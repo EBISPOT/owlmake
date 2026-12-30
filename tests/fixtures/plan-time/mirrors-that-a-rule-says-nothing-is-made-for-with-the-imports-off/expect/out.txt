@@ -1,0 +1,19 @@
+imports:
+
+mirror:
+imports:
+a_import.owl
+b_import.owl
+
+mirror:
+a.owl
+b.owl
+module imports/a_import.owl
+module imports/b_import.owl
+stage a
+IMP=false fetches nothing
+MIR=false has nothing to cut from
+stage a
+module imports/a_import.owl
+stage b
+module imports/b_import.owl
