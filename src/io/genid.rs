@@ -221,8 +221,12 @@ pub(crate) fn has_one_twice(expressions: &[&CE<RcStr>]) -> bool {
         if !matches!(ce, CE::Class(_)) {
             found.push(ce);
         }
-        for sub in sub_expressions(ce) {
-            anonymous(sub, found);
+        // The operands of an expression are a set.
+        let operands = sub_expressions(ce);
+        for (at, sub) in operands.iter().enumerate() {
+            if !operands[..at].contains(sub) {
+                anonymous(sub, found);
+            }
         }
     }
     let mut found = Vec::new();
@@ -1131,6 +1135,7 @@ impl Genids {
             Some(node) => {
                 self.state_again(ce, node);
                 self.hold_inside(ce, node);
+                self.hold_nodes_of(ce);
             }
             None => self.spend_list_cells(ce, id),
         }
@@ -1438,6 +1443,7 @@ impl Genids {
                 }
                 self.state_again(ce, id);
                 self.hold_inside(ce, id);
+                self.hold_nodes_of(ce);
                 return Some(id);
             }
             // A cross-owner group is ONE node whichever member reaches it first,
@@ -1455,6 +1461,7 @@ impl Genids {
                 self.state_again(ce, id);
                 self.span_intern.insert((g, ce_sig(ce)), id);
                 self.hold_inside(ce, id);
+                self.hold_nodes_of(ce);
                 return Some(id);
             }
             let out = self.translate_ce_fresh(ce);
@@ -1484,6 +1491,31 @@ impl Genids {
             held.push((pred, HashMap::new()));
         }
         &mut held[at].1
+    }
+
+    /// Record what the expression an axiom states has inside it, where the expression is a node
+    /// that an axiom before it has, and so is not translated for this one.
+    fn hold_what_is_reused(&mut self, ac: &AnnotatedComponent<RcStr>) {
+        let Some((pred, stating)) = self.stating.clone().filter(|_| self.holder.is_some()) else { return };
+        let held = self.held_inside.get(&(self.cur_owner.clone(), stating));
+        if held.is_some_and(|held| held.iter().any(|(with, _)| *with == pred)) {
+            return;
+        }
+        for ce in component_class_expressions(&ac.component) {
+            self.hold_nodes_of(ce);
+        }
+    }
+
+    /// Record of each node that the source names from another place too and that lies in `ce`
+    /// that the expression being stated has it inside.
+    fn hold_nodes_of(&mut self, ce: &CE<RcStr>) {
+        for inner in anonymous_descendants(ce) {
+            let Some(group) = self.group_inside(inner) else { continue };
+            let node = self.span_intern.get(&(group, ce_sig(inner))).or_else(|| self.cross_intern.get(&group));
+            if let Some(node) = node.copied() {
+                self.hold_inside(inner, node);
+            }
+        }
     }
 
     /// Record that the expression being stated has `ce`, the node `id`, inside it.
@@ -2911,6 +2943,7 @@ impl Genids {
         let _written = crate::io::stated_order::writing_axiom(ac);
         self.axiom_depth += 1;
         self.translate_axiom_nodes(owner, ac);
+        self.hold_what_is_reused(ac);
         self.axiom_depth -= 1;
         self.cur_anon_axiom = None;
         // …and, its own statements made, reaches the anonymous individuals it
