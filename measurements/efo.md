@@ -49,9 +49,9 @@ Part 1 of #172: EBISPOT/efo built by `make` in ODK and by `om make` from
   - `efo.obo` carries 19 `[Instance]` stanzas that EFO's ROBOT 1.9.7 never
     writes.
   - The plan states an `ontology_iri` that EFO never uses.
-- **Accepted** (#284): owlmake's `reason -r hermit` writes 15 subsumptions that
-  EFO entails and ROBOT's HermiT misses, so EFO's `hermit_check` fails under
-  owlmake until EFO stops pruning them from its ELK release (item 7 below).
+- **Reproduced** (#1262): ROBOT's HermiT misses 15 subsumptions that EFO entails,
+  and EFO's release leaves them out. Under the `emulate_robot_version: 1.9.7` of
+  EFO's plan owlmake misses them too, and `hermit_check` passes (item 7 below).
 
 ## What was measured
 
@@ -376,19 +376,23 @@ release two days earlier, and owlmake's extraction reproducing ROBOT's
 byte for byte. The divergence is in what runs: owner's item 1. Bare `make`
 also exits 2; bare `om make` was not run.
 
-**D7: `hermit_check`.** One fresh tree. `build/efo.owl` (ELK) and
-`build/elk_pruned.owl` are identical.
-- make's check passes in 14:15: "the HermiT and ELK releases are identical",
-  124,470 named subsumptions on each side.
-- om's check fails in 8:36. Its `build/efo-hermit.owl` (376,338,275 bytes
-  against 376,337,090) has 124,485: 15 subsumptions only HermiT entails.
-- Those 15 are exactly the 15 rows of `src/templates/elk_pruned.csv`, the
-  subsumptions the Makefile describes as ones "ELK derives but HermiT misses
-  (inverse property + property chain, EBISPOT/hermit-rs#5)". ROBOT 1.9.7's
-  HermiT misses them, and owlmake's derives them.
-- So `build/hermit-vs-elk.txt` (13,897 against 15,397) and
-  `build/hermit-check/only_in_efo-hermit.tsv` (52 against 1,017) differ too.
-  `only_in_efo.tsv` is identical. Accepted: owner's item 7.
+**D7: `hermit_check`.** Measured again on 2026-12-30 with the change of #1262,
+one fresh tree on each side, om from the plan alone. Both checks pass: "the
+HermiT and ELK releases are identical". All six files of `build/` are
+byte-identical:
+
+| file | bytes |
+|---|---|
+| `efo.owl` (ELK), `efo-hermit.owl` (HermiT) | 376,337,090 each |
+| `elk_pruned.owl` | 4,484 |
+| `hermit-vs-elk.txt` | 13,897 |
+| `hermit-check/only_in_efo-hermit.tsv`, `only_in_efo.tsv` | 52 each |
+
+- make took 18:55 and om 8:16, with other work on the same machine.
+- The plan states `emulate_robot_version: 1.9.7`, the ROBOT of EFO's own
+  `bin/robot`. Measured before the change, `efo-hermit.owl` had the 15 rows of
+  `src/templates/elk_pruned.csv` as well (376,338,275 bytes), which are true, and
+  the check failed. That is still what a build without emulation gives.
 - The recipe's `ROBOT=../../bin/robot python3 ../scripts/reasoner_hierarchy_diff.py`
   runs `$ROBOT convert` twice from inside EFO's Python script. The Java shim
   saw no Java process, so both reached owlmake's ontology command, not a
@@ -481,10 +485,10 @@ second also asking GNU make; `a_missing_update_file_is_named` in
 6. **The Java a repository's own jar needs.** `bubastis_1_3.jar` needs a Java
    that still opens `java.lang` to reflection (11 does, 21 does not). The plan
    says `requires: [java]` and no version.
-7. **HermiT's incompleteness: accepted (#284).** `reason -r hermit` in owlmake is
-   complete here, and stays so. It writes the 15 subsumptions EFO lists in
-   `src/templates/elk_pruned.csv` as ones HermiT misses, each of a MONDO
-   disorder under `EFO_0000524` "head and neck disorder".
+7. **HermiT's incompleteness: reproduced under emulation (#1262).** Without
+   emulation `reason -r hermit` in owlmake is complete, and stays so. It writes the
+   15 subsumptions EFO lists in `src/templates/elk_pruned.csv` as ones HermiT
+   misses, each of a MONDO disorder under `EFO_0000524` "head and neck disorder".
    - All 15 are entailed. Each has a justification of 5 to 8 of EFO's axioms,
      such as blepharitis: its inflammation site is the eyelid, part of the
      camera-type eye, part of the orbital region, part of the head.
@@ -503,14 +507,14 @@ second also asking GNU make; `a_missing_update_file_is_named` in
      order of a hash table over the property IRIs. In a six-axiom ontology of
      this shape (the test in `tests/cli.rs`), writing `EFO_0000784` as
      `http://x/disease_location` brings the subsumption back in ROBOT.
-   - So `hermit_check` fails under owlmake, and `build/efo-hermit.owl` differs
-     from ROBOT's, until EFO stops pruning the 15 from its ELK release. That is
-     the 15 rows of `src/templates/elk_pruned.csv` below its two header rows,
-     which `src/ontology/Makefile` says to delete to let them into the release
-     (line 337). With none left to prune, the `build/elk_pruned.owl` rule
-     (lines 352-353), and the prerequisite and the `unmerge` that use it (lines
-     355-356), have nothing to do. The check would then fail under make with
-     ROBOT 1.9.7, whose HermiT still misses the 15.
+   - A build that emulates a release of ROBOT makes the same automata in the same
+     order, and misses the same relations ("Property chains and transitive
+     properties, with HermiT" in `docs/emulation.md`). EFO's plan does, so its
+     `hermit_check` passes.
+   - Should EFO stop emulating ROBOT 1.9.7, the check would fail until it stops
+     pruning the 15 from its ELK release: the 15 rows of
+     `src/templates/elk_pruned.csv` below its two header rows, which
+     `src/ontology/Makefile` says to delete to let them into the release (line 337).
 
 ## Not measured, and why
 
