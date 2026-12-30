@@ -481,11 +481,8 @@ fn configuration_under(
                         });
                     }
                     let has_a_place = !t.extends && placed.remove(&target);
-                    let rule = makefile::Rule {
+                    let mut rule = makefile::Rule {
                         targets: vec![target],
-                        prereqs: t.needs.iter().filter(|n| !t.order_only.contains(n)).map(pattern).collect(),
-                        order_only: t.order_only.iter().map(pattern).collect(),
-                        recipe: Vec::new(),
                         guards,
                         double_colon: t.terminal,
                         stated: Some(makefile::Stated {
@@ -496,6 +493,9 @@ fn configuration_under(
                         }),
                         ..Default::default()
                     };
+                    let [needs, order_only] =
+                        [&t.needs, &t.order_only].map(|names| names.iter().map(pattern).collect::<Vec<String>>());
+                    rule.need_in_order(&needs, &order_only);
                     match has_a_place {
                         true => make.replace_pattern_rule(rule),
                         false => make.add_rule(rule),
@@ -509,16 +509,8 @@ fn configuration_under(
                 if t.extends && t.needs.is_empty() && t.order_only.is_empty() {
                     continue;
                 }
-                let needs: Vec<String> =
-                    t.needs.iter().filter(|n| !t.order_only.contains(n)).cloned().collect();
-                let rule = makefile::Rule {
-                    targets: vec![t.target.clone()],
-                    prereqs: needs,
-                    order_only: t.order_only.clone(),
-                    recipe: Vec::new(),
-                    guards,
-                    ..Default::default()
-                };
+                let mut rule = makefile::Rule { targets: vec![t.target.clone()], guards, ..Default::default() };
+                rule.need_in_order(&t.needs, &t.order_only);
                 if t.extends {
                     // Its prerequisites join the standard target's.
                     make.add_rule(rule);

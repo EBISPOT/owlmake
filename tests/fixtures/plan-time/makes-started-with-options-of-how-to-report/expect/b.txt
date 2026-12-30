@@ -1,0 +1,2 @@
+b.txt [ --no-print-directory -- V=1][--no-print-directory]
+b.next [ --no-print-directory -- V=1][--no-print-directory]

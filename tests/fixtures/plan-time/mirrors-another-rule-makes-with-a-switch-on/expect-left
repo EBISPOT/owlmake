@@ -1,0 +1,13 @@
+Makefile
+a.other
+imports/a_import.owl
+imports/b_import.owl
+imports/c_import.owl
+imports/keep
+mirror/a.owl
+mirror/b.owl
+mirror/c.owl
+other.ofn
+out.txt
+runs.txt
+upstream.ofn

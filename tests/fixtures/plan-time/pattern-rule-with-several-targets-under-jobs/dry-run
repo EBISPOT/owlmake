@@ -1,5 +1,5 @@
 exit 0
-echo "one run for f" >> runs.txt
+echo "one run for f, by f.g" >> runs.txt
 sleep 0.2
 echo g > f.g; echo h > f.h; echo k > f.k
 echo one > f.one

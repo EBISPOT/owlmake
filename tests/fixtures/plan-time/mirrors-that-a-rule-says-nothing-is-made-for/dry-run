@@ -1,0 +1,9 @@
+exit 0
+sh keep-what-is-said.sh MIR=false all_imports
+sh keep-what-is-said.sh MIR=false from-e.txt from-f.txt
+make MIR=false imports/b_import.owl
+echo "Not refreshing mirror/b.owl because the mirrors are off (MIR=false)."
+cat mirror/b.owl > imports/b_import.owl
+ls imports > out.txt
+grep Not said.txt >> out.txt
+cat runs.txt >> out.txt

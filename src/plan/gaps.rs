@@ -434,6 +434,7 @@ mod tests {
             mirror_by_its_age: false,
             mirror_by_pattern: false,
             mirror_tests_imports: false,
+            mirror_branches: vec![],
             by_its_rule: false,
         };
         let (cached, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
