@@ -8323,8 +8323,18 @@ impl MakeModel {
             }
             if held.kind == HeldKind::Wildcard {
                 // The patterns are part of the plan here: a parameter they
-                // hold stands at its default, and the plan says so.
+                // hold stands at its default, and the plan says so. One that a file holds is
+                // in no plan.
                 let patterns = self.settle(&held.command, why);
+                if crate::plan::reads_a_file(&patterns) {
+                    self.refuse(format!(
+                        "`$(wildcard {})`, where {}: which files those are is what a file holds, and a plan states \
+                         the pattern",
+                        crate::plan::listing::shown(&patterns),
+                        why().decides()
+                    ));
+                    continue;
+                }
                 if why().tests() {
                     self.refuse_tested(&format!("$(wildcard {patterns})"), &why());
                     continue;
