@@ -6,6 +6,7 @@
 //! `owlmake.yaml` ([`crate::spec`]) — and once it exists nothing else is consulted:
 //! the executor ([`crate::build`]) has no route back to whatever produced it.
 
+pub mod asked;
 pub(crate) mod command;
 pub mod gaps;
 pub mod lines;
@@ -291,6 +292,10 @@ pub enum BranchOf {
     /// its own. A run whose assignments to those variables are exactly these
     /// builds the target this way.
     Assigned(std::collections::BTreeMap<String, String>),
+    /// The values of [`BranchOf::Assigned`] in the runs of one case of each parameter that the
+    /// build under them depends on. A run of these is built this way, and not as what is stated
+    /// of the values alone says ([`settle_sets`]).
+    AssignedIn { values: std::collections::BTreeMap<String, String>, cases: Vec<(String, Case)> },
     /// Values of switches in the runs that `run` selects, which is [`BranchOf::Parameters`]
     /// or [`BranchOf::Assigned`]. A target or a goal that states one for a run is built under
     /// the switches of that run as these say, and not as what it states of the switches for
@@ -1041,6 +1046,40 @@ pub fn select<T>(
     chosen
 }
 
+/// Have the `ways` a thing is built in say what is built under values that a recipe gives as they
+/// do for the cases of the parameters that a run is of, `is_the_runs` says which: where one is
+/// stated for those ([`BranchOf::AssignedIn`]) it stands in the place of the one stated for the
+/// values alone, and those for other cases go.
+pub fn settle_sets<T>(
+    ways: &mut Vec<T>,
+    of: impl Fn(&mut T) -> &mut BranchOf,
+    is_the_runs: impl Fn(&[(String, Case)]) -> bool,
+) {
+    let mut of_these: Vec<BranchOf> = Vec::new();
+    let mut kept: Vec<(bool, T)> = Vec::new();
+    for mut way in std::mem::take(ways) {
+        let what = of(&mut way);
+        let run = match what {
+            BranchOf::Together { run, .. } => &mut **run,
+            alone => alone,
+        };
+        let is_in_a_case = match run {
+            BranchOf::AssignedIn { cases, .. } if !is_the_runs(cases) => continue,
+            BranchOf::AssignedIn { values, .. } => {
+                *run = BranchOf::Assigned(std::mem::take(values));
+                true
+            }
+            _ => false,
+        };
+        if is_in_a_case {
+            of_these.push(of(&mut way).clone());
+        }
+        kept.push((is_in_a_case, way));
+    }
+    kept.retain_mut(|(is_in_a_case, way)| *is_in_a_case || !of_these.contains(of(way)));
+    ways.extend(kept.into_iter().map(|(_, way)| way));
+}
+
 impl BranchOf {
     /// One value of one switch.
     pub fn switch(flag: &str, value: &str) -> BranchOf {
@@ -1082,6 +1121,14 @@ impl BranchOf {
     pub fn cases(&self) -> Option<&[(String, Case)]> {
         match self {
             BranchOf::Parameters(cases) => Some(cases),
+            _ => None,
+        }
+    }
+
+    /// The values a recipe gives that this is stated for, whatever else it asks of a run.
+    pub fn set(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        match self.run()? {
+            BranchOf::Assigned(values) | BranchOf::AssignedIn { values, .. } => Some(values),
             _ => None,
         }
     }
@@ -2064,12 +2111,17 @@ impl Parameter {
         other: &Parameter,
         assigned: &std::collections::BTreeMap<String, String>,
     ) -> Result<Option<DefaultGiven>, ()> {
-        let with_other = Parameter {
+        let mut with_other = Parameter {
             default: other.default.clone(),
             command_line_only: other.command_line_only,
             defaults_given: other.defaults_given.clone(),
             ..self.clone()
         };
+        // Fewer texts may tell its values apart there. What is stated by the case of a value for
+        // those runs is stated by the texts of both ([`Parameter::is_told_as`]).
+        if other.cases.is_subset(&self.cases) && other.stripped_cases.is_subset(&self.stripped_cases) {
+            (with_other.cases, with_other.stripped_cases) = (other.cases.clone(), other.stripped_cases.clone());
+        }
         if with_other != *other {
             return Err(());
         }
@@ -2083,6 +2135,11 @@ impl Parameter {
         }
         let (default, command_line_only) = (other.default.clone(), other.command_line_only);
         Ok(Some(DefaultGiven { assigned: assigned.clone(), default, command_line_only }))
+    }
+
+    /// Whether the values of this parameter are told apart by the texts that those of `other` are.
+    pub fn is_told_as(&self, other: &Parameter) -> bool {
+        (&self.cases, &self.stripped_cases) == (&other.cases, &other.stripped_cases)
     }
 
     /// Take the default it has in a run that gives other variables the values `assigned`.

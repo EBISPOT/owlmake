@@ -178,7 +178,16 @@ pub(super) fn state_by_case(
             // conditional tests, whose value the plan states as a switch's.
             let is_said = |name: &String| reading.assigned.contains_key(name) || reading.switches.contains_key(name);
             let unsaid = names.iter().filter(|name| left.contains(**name) && reading.assigns.contains(**name) && !is_said(name));
-            let unsaid: Assigned = unsaid.filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
+            let mut unsaid: Assigned = unsaid.filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
+            // Nor does a run that names a switch without the blank its value ends with have that.
+            let with_a_blank = names.iter().filter_map(|name| Some((*name, &reading.switches.get(*name)?.0)));
+            let with_a_blank = with_a_blank.filter(|(name, value)| {
+                reading.alone.contains(*name) && value.ends_with([' ', '\t']) && make.ending_blanks.borrow().contains(*name)
+            });
+            unsaid.extend(with_a_blank.map(|(name, value)| (name.clone(), Some(value.clone()))));
+            // A switch that the configuration gives another value there is on, or off, by that.
+            let given_there = reading.given_there.iter().filter(|(name, _)| names.contains(name));
+            unsaid.extend(given_there.map(|(name, value)| (name.clone(), Some(value.clone()))));
             // One that is a switch in other runs and has nothing but a default here is held to
             // that: what its values build is stated for those runs alone. So is one whose default
             // ends with a blank that may show, which is another value without it.

@@ -28,6 +28,7 @@ mod lines_alone;
 mod orders;
 mod patterns;
 mod stops;
+mod turned;
 mod variables;
 
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
@@ -405,7 +406,32 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                         (0..names.len()).filter(|p| choice[*p] != 0).for_each(|p| make.fix_parameter(names[p]));
                         continue 'cases;
                     };
-                    let reading = Reading::of(choice, &planned, &alt.make, &rest, &written)?;
+                    // A switch the configuration gives another value there may be all that the case
+                    // decides.
+                    let mut copy = crate::spec::OwlmakeSpec::from_plan(&planned).into_plan(&repo.dir);
+                    copy.assigned = alt.make.assigned();
+                    let turned = turned::as_written_under(plan, copy, &|flag| alt.make.assigns_alone(flag));
+                    let turned = turned
+                        .map(|mut turned| {
+                            // What the variables are is stated once every reading is made.
+                            let assigned = std::mem::replace(&mut turned.plan.assigned, planned.assigned.clone());
+                            let reading = Reading::of(choice.clone(), &turned.plan, &alt.make, &rest, &written)?;
+                            Ok::<_, anyhow::Error>((reading, turned, assigned))
+                        })
+                        .transpose()?;
+                    let is_so = |(reading, turned, _): &(Reading, turned::Turned, _)| {
+                        let first = readings.iter().find(|reading| reading.choice.iter().all(|case| *case == 0));
+                        !turned.has_halves || first.is_some_and(|first| reading.builds_as(first))
+                    };
+                    let (reading, planned) = match turned.filter(is_so) {
+                        Some((reading, turned, assigned)) => {
+                            let of_a_half = turned.plan.switch_variables.iter().flat_map(|case| case.assigned.keys());
+                            let assigned = of_a_half.filter_map(|name| Some((name.clone(), assigned.get(name)?.clone())));
+                            let assigned = if turned.has_halves { assigned.collect() } else { Default::default() };
+                            (Reading { given_there: turned.given, assigned_when_turned: assigned, ..reading }, turned.plan)
+                        }
+                        None => (Reading::of(choice, &planned, &alt.make, &rest, &written)?, planned),
+                    };
                     make.note_left_to_the_run_by(&alt.make);
                     Reading { plan: Some(planned), make: Some(alt.make), ..reading }
                 };
@@ -425,7 +451,10 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             // did not know for one.
             let parameters = make.parameters();
             // So it may have read a variable that they did not.
-            readings.iter_mut().for_each(|reading| reading.assigned = variables::with_blanks(reading.make.as_ref().unwrap_or(make)));
+            for reading in &mut readings {
+                reading.assigned = variables::with_blanks(reading.make.as_ref().unwrap_or(make));
+                reading.assigned.extend(reading.assigned_when_turned.clone());
+            }
             let told_apart = ToldApart::by(&readings, names.len(), &parameters);
             // What depends on several parameters is built some way under each choice of
             // their cases.
@@ -678,6 +707,10 @@ struct Reading {
     /// The switches something of it depends on, each with the value it is written under and the
     /// texts that tell its values apart.
     switches: std::collections::BTreeMap<String, (String, Option<crate::plan::SwitchWords>)>,
+    /// The switches the configuration gives another value there than the plan is written under,
+    /// where that is what the plan is turned round for ([`turned`]), and what it assigns then.
+    given_there: Values,
+    assigned_when_turned: std::collections::BTreeMap<String, Option<String>>,
     /// What the plan says besides its targets and its parameters.
     rest: serde_json::Value,
     goal: Vec<String>,
@@ -743,6 +776,8 @@ impl Reading {
             assigned,
             switch_variables,
             switches,
+            given_there: Values::new(),
+            assigned_when_turned: Default::default(),
             goal,
             goal_cases,
             exported,
@@ -866,14 +901,16 @@ impl ToldApart {
                     .iter()
                     .flat_map(|r| {
                         let left = r.assigns.iter().filter(|name| is_parameter(name));
-                        r.variables().names().chain(left).chain(r.switches.keys().filter(|name| is_held(name)))
+                        let switches = r.switches.keys().filter(|name| is_held(name)).chain(r.given_there.keys());
+                        r.variables().names().chain(left).chain(switches)
                     })
                     .collect(),
                 &depends,
                 &|name, a, b| {
                     let is_told = is_parameter(name)
                         && (a.assigns.contains(name) != b.assigns.contains(name) || a.alone.contains(name) != b.alone.contains(name));
-                    let is_a_switch = is_held(name) && a.switches.contains_key(name) != b.switches.contains_key(name);
+                    let is_a_switch = (is_held(name) && a.switches.contains_key(name) != b.switches.contains_key(name))
+                        || a.given_there.get(name) != b.given_there.get(name);
                     !is_told && !is_a_switch && a.variables().gives_as(b.variables(), name)
                 },
             ),
@@ -951,11 +988,22 @@ fn record_recipe_assignments(
     for (name, value) in plan.tested_as_no_switch().filter(|(name, _)| !repo.states_what_is_tested(name)) {
         assigned.entry(name.to_string()).or_insert_with(|| Some(value.to_string()));
     }
+    // A switch whose own text is in what is built has a build for each value, besides the two that
+    // the plan states of its halves.
+    let mut halves: std::collections::BTreeMap<String, (crate::plan::SwitchWords, Vec<String>)> = Default::default();
+    for (flag, value) in &plan.gating_flags {
+        let words = plan.words_of(flag).into_owned();
+        if !words.held.is_empty() && plan.switches().contains(flag.as_str()) && !assigned.contains_key(flag) {
+            halves.insert(flag.clone(), (words, plan.stated_values(flag)));
+            assigned.insert(flag.clone(), Some(value.clone()));
+        }
+    }
     let catalog = plan.catalog_file.clone();
     let parameters = plan.parameters.clone();
     // Whether `value` is what the plan is written under for `name`: also where
     // the configuration reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
+        _ if halves.contains_key(name) => halves[name].1.iter().any(|stated| halves[name].0.alike(stated, value)),
         _ if parameters.get(name).is_some_and(|p| p.fixed && crate::plan::is_another_value(&p.default, value)) => false,
         Some(Some(own)) if crate::plan::same_value(own, value) => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
@@ -1378,7 +1426,7 @@ fn recipe_assignment_branches(
     }
     // A target as the runs under neither this set nor another have it, in what the set may say
     // otherwise of it.
-    let is_of_a_set = |of: &BranchOf| of.run().is_some_and(|run| run.assigned().is_some());
+    let is_of_a_set = |of: &BranchOf| of.set().is_some();
     let without_sets = |a: &ArtefactPlan| -> ArtefactPlan {
         let mut alone = a.clone();
         alone.branches.retain(|b| !is_of_a_set(&b.of) && !is_of_another_half(&b.of));
@@ -1401,6 +1449,19 @@ fn recipe_assignment_branches(
         }
     }
     let by_a_parameter = |of: &BranchOf| of.run().is_some_and(|run| run.cases().is_some());
+    // What is built under the set by the cases of the parameters is stated for each of those
+    // (`stated`: `None` where it cannot be), where the values of each are told apart by the
+    // same texts under the set and without it, and no switch has a part in it.
+    let told_alike = |cases: &[(String, crate::plan::Case)]| {
+        cases.iter().all(|(name, _)| match (plan.parameters.get(name), alt.parameters.get(name)) {
+            (Some(here), Some(there)) => here.is_told_as(there),
+            _ => false,
+        })
+    };
+    let in_the_set = |of_a_case: &BranchOf| -> Option<BranchOf> {
+        let (cases, values) = (of_a_case.cases().filter(|cases| told_alike(cases))?, of.assigned()?.clone());
+        Some(BranchOf::AssignedIn { values, cases: cases.to_vec() })
+    };
     let mut out = Vec::new();
     for told in all {
         let (mine, theirs) = (find(&here, told), find(&there, told));
@@ -1419,7 +1480,15 @@ fn recipe_assignment_branches(
         let (kept, kept_there) = [(plan, &mine), (alt, &theirs)].map(|(plan, a)| a.as_ref().map(|a| keeping(plan, a)).unwrap_or_default()).into();
         let (mine, theirs) = (mine.as_ref().map(without_sets), theirs.as_ref().map(without_sets));
         if mine.iter().chain(&theirs).flat_map(|a| &a.branches).any(|b| by_a_parameter(&b.of)) {
-            return Ok(None);
+            let by_a_switch = |a: &ArtefactPlan| a.branches.iter().any(|b| b.of.switches_named().is_some());
+            if mine.iter().chain(&theirs).any(by_a_switch) || (mine.is_some() && theirs.is_some() && kept != kept_there) {
+                return Ok(None);
+            }
+            let there = theirs.iter().flat_map(|a| &a.branches).map(|b| Some(Branch { of: in_the_set(&b.of)?, ..b.clone() }));
+            let Some(there) = there.collect::<Option<Vec<Branch>>>() else { return Ok(None) };
+            let alone = theirs.map_or_else(|| halves::with_no_rule(of.clone()), |a| Branch::of(of.clone(), &a));
+            out.extend(std::iter::once(alone).chain(there).map(|branch| (told.clone(), branch)));
+            continue;
         }
         let alone = |a: &Option<ArtefactPlan>| a.as_ref().is_none_or(|a| a.branches.is_empty());
         let is_there = mine.is_some() && theirs.is_some();
@@ -1439,7 +1508,15 @@ fn recipe_assignment_branches(
     let (cases, cases_there) = (cases(plan), cases(alt));
     if cases != cases_there || (alt.default_targets != plan.default_targets && !cases.is_empty()) {
         if cases.iter().chain(&cases_there).any(|goal| by_a_parameter(&goal.of)) {
-            return Ok(None);
+            if cases.iter().chain(&cases_there).any(|goal| goal.of.switches_named().is_some()) {
+                return Ok(None);
+            }
+            let there = cases_there.iter().map(|goal| Some(crate::plan::GoalCase { of: in_the_set(&goal.of)?, ..goal.clone() }));
+            let Some(there) = there.collect::<Option<Vec<_>>>() else { return Ok(None) };
+            goals.push(crate::plan::GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
+            goals.extend(there);
+            let exports = crate::plan::ExportCase::between(of.clone(), plan.surroundings(), alt.surroundings());
+            return Ok(Some((out, goals, exports)));
         }
         let there = vec![(of.clone(), halves::Ways::of_goal(&alt.default_targets, &cases_there))];
         let stated = halves::run_by_run(&halves::Ways::of_goal(&plan.default_targets, &cases), &there, &Default::default());

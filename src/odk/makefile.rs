@@ -3106,7 +3106,7 @@ impl MakeModel {
     /// any other way in a conditional decides the plan's shape under its
     /// default, as a command does.
     fn compared(&self, a: &Operand, b: &Operand) -> bool {
-        let expanded = |operand: &Operand| self.expand_inner(&operand.text, &Autos::default(), 0);
+        let expanded = |operand: &Operand| self.with_what_is_asked(self.expand_inner(&operand.text, &Autos::default(), 0));
         let (ea, eb) = (expanded(a), expanded(b));
         let otherwise = || match self.by_the_release(a, b) {
             Some(ByTheRelease::Always(answer)) => answer,
@@ -5442,7 +5442,9 @@ impl MakeModel {
                     // What its default is, and whether one stands for each reading, is so
                     // of the whole value.
                     let given = self.read_whole(|| self.read_parameter(name, value.clone(), Some(var)));
-                    return if self.bare.get() && given == value { read() } else { given };
+                    // The text a run that names none has is read with the blank it ends with, or
+                    // without, as any other value is.
+                    return if given == value { self.with_its_blanks(name, read) } else { given };
                 }
                 match self.replaced_by_a_command_line(name) {
                     true => self.told_by_a_command_line(name, value),
@@ -6231,6 +6233,17 @@ impl MakeModel {
         if name == "error" {
             return self.stop(&expanded[0], autos);
         }
+        if name == "origin" {
+            return self.origin(&expanded[0], autos);
+        }
+        // What a build looks for among the targets of a run.
+        if let [argument, goals] = expanded {
+            if !holds_command(argument) && goals.trim() == hold(HeldKind::Param, crate::plan::asked::GOALS, "") {
+                if let Some(asked) = crate::plan::asked::of_the_goals(name, argument) {
+                    return self.read_parameter(&asked, String::new(), None);
+                }
+            }
+        }
         // Of a choice the build makes, a function computes on either text.
         if !matches!(name, "shell" | "wildcard" | "eval") {
             let of_one = |expanded: &[String]| {
@@ -6901,13 +6914,13 @@ fn is_make_function(name: &str) -> bool {
             | "dir" | "notdir" | "basename" | "strip" | "filter" | "filter-out"
             | "word" | "wordlist" | "words" | "firstword" | "lastword" | "sort" | "eval"
             | "call" | "if" | "or" | "and" | "join" | "findstring" | "suffix"
-            | "error" | "realpath" | "abspath" | "file"
+            | "error" | "realpath" | "abspath" | "file" | "origin"
     )
 }
 
-/// The functions of a build configuration that owlmake does not implement: what a
-/// variable is rather than what it holds, and a message.
-const NOT_IMPLEMENTED: [&str; 5] = ["origin", "flavor", "value", "info", "warning"];
+/// The functions of a build configuration that owlmake does not implement: how a
+/// variable is written rather than what it holds, and a message.
+const NOT_IMPLEMENTED: [&str; 4] = ["flavor", "value", "info", "warning"];
 
 /// Whether a `$(…)` body looks like a call to a function this parser does not
 /// implement — a leading bare word followed by a space. Anything holding a `$` in
@@ -11669,11 +11682,97 @@ impl MakeModel {
         self.stated_value(value).map(|stated| if stated.trim().is_empty() { stated } else { stated + blank })
     }
 
+    /// What `$(origin name)` gives: where the variable has the value it is read with. For one
+    /// that a run may give a value, that is asked of the run
+    /// ([`crate::plan::asked`]).
+    fn origin(&self, name: &str, autos: &Autos) -> String {
+        /// The variables make gives a value itself, as `file` for some of them.
+        const OF_THE_FILE: [&str; 4] = ["CURDIR", "MAKEFLAGS", "MAKEFILE_LIST", crate::plan::DEFAULT_GOAL];
+        const AUTOMATIC: [&str; 8] = ["@", "<", "^", "+", "?", "*", "%", "|"];
+        let is_automatic = || {
+            let of = name.strip_suffix(['D', 'F']).filter(|of| !of.is_empty()).unwrap_or(name);
+            autos.is_a_recipes() && AUTOMATIC.contains(&of) || (name.bytes().all(|b| b.is_ascii_digit()) && autos.get(name).is_some())
+        };
+        if name.is_empty() || (!is_automatic() && name.contains(char::is_whitespace)) {
+            return "undefined".to_string();
+        }
+        if is_automatic() {
+            return "automatic".to_string();
+        }
+        if self.overriding.contains(name) || autos.overrides(name) {
+            return "override".to_string();
+        }
+        if name == "MAKE" {
+            return "default".to_string();
+        }
+        self.ask(name);
+        let own = self.own.borrow().get(name).cloned();
+        let by_a_line = autos.given(name).is_some() || own.as_ref().is_some_and(|own| !own.how.yields);
+        // One only a default gives a value takes the one a run's environment has.
+        let is_a_default = own.is_some() || (self.defaulted.contains(name)
+                && !self.replaced_defaults.contains_key(name)
+                && !self.stated_additions.contains_key(name));
+        let (assigned, default) = match by_a_line {
+            true => (true, "file"),
+            false if name == "SHELL" && !self.assigns(name) => (false, "default"),
+            false if is_a_default => (false, "file"),
+            false if self.vars.contains_key(name) => (true, "file"),
+            false if OF_THE_FILE.contains(&name) => return "file".to_string(),
+            false if MAKES_OWN.contains(&name) && name.starts_with(['M', '.']) && name != crate::plan::asked::GOALS => {
+                return "default".to_string()
+            }
+            false if name == crate::plan::MAKELEVEL => return "environment".to_string(),
+            false if MAKES_OWN.contains(&name) && name != crate::plan::asked::GOALS => (false, "default"),
+            false => (false, "undefined"),
+        };
+        self.read_parameter(&crate::plan::asked::origin(name, assigned), default.to_string(), None)
+    }
+
+    /// `text`, an operand of a conditional, with the text of each parameter in it that is asked of
+    /// the run ([`MakeModel::text_asked`]), where it holds more than one of them alone.
+    fn with_what_is_asked(&self, text: String) -> String {
+        let all = pieces(&text);
+        let is_asked = |piece: &Piece| matches!(piece, Piece::Held(held) if held.kind == HeldKind::Param && crate::plan::asked::is_asked(&held.key));
+        let is_blank = |piece: &Piece| matches!(piece, Piece::Text(text) if text.trim().is_empty());
+        if !all.iter().any(is_asked) || all.iter().filter(|piece| !is_blank(piece)).count() < 2 {
+            return text;
+        }
+        let told = |piece: Piece| match piece {
+            Piece::Held(held) if held.kind == HeldKind::Param => {
+                let default = self.defaults.borrow().get(&held.key).cloned().unwrap_or_default();
+                let told = self.text_asked(&held.key, &default);
+                told.unwrap_or_else(|| hold(held.kind, &held.key, &held.command))
+            }
+            Piece::Held(held) => hold(held.kind, &held.key, &held.command),
+            Piece::Text(text) => text.to_string(),
+        };
+        all.into_iter().map(told).collect()
+    }
+
+    /// The text that the parameter `name`, one that is asked of the run, is in the runs this
+    /// resolution is of, where every text it may be is known: the configuration is then resolved
+    /// for each of them. It is `default` in a run that says nothing of it.
+    fn text_asked(&self, name: &str, default: &str) -> Option<String> {
+        use crate::plan::Case;
+        let texts = crate::plan::asked::texts(name, default)?;
+        let mut tests = self.tests.borrow_mut();
+        let compared = tests.entry(name.to_string()).or_default();
+        texts.into_iter().for_each(|text| compared.add(text, false));
+        self.taken_in_these_runs.borrow_mut().insert(name.to_string());
+        Some(match self.assumed.get(name) {
+            Some(Case::Is(text)) => text.clone(),
+            _ => default.to_string(),
+        })
+    }
+
     /// What a reference to `name` expands to when no assignment of the
     /// configuration gives it a value.
     fn unassigned(&self, name: &str) -> String {
         if name == build_files::NAMED_BY {
             return self.build_files();
+        }
+        if name == crate::plan::asked::GOALS {
+            return self.read_parameter(name, String::new(), None);
         }
         if MAKES_OWN.contains(&name) {
             self.uncarried.borrow_mut().insert(format!(
@@ -11863,6 +11962,20 @@ impl MakeModel {
         if name == CURDIR {
             self.uncarried.borrow_mut().insert(format!(
                 "`$(CURDIR)` where {}: the directory a build runs in is known only to the run",
+                why.decides()
+            ));
+            return String::new();
+        }
+        if crate::plan::asked::is_asked(name) {
+            let default = self.defaults.borrow().get(name).cloned().unwrap_or_default();
+            if let Some(text) = self.text_asked(name, &default) {
+                return text;
+            }
+        }
+        if crate::plan::asked::is_of_the_goals(name) {
+            self.uncarried.borrow_mut().insert(format!(
+                "the targets a run is asked for (`$({})`), where {}: that is known only to the run",
+                crate::plan::asked::GOALS,
                 why.decides()
             ));
             return String::new();

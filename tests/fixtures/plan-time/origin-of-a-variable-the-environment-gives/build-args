@@ -1,0 +1,5 @@
+env GIVEN=run
+env ASSIGNED=run
+env KEPT=run
+env NOWHERE=run
+env UNSET=run

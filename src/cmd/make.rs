@@ -559,7 +559,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
-    let run = make_vars.all.clone();
+    make_vars.goals = goals.clone();
+    let run = make_vars.clone();
     let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
     let is_started_by_a_make = make_vars.level() > 0;
     let build = crate::odk::elsewhere::build_of_a_run(&args.repo, &args.build_files, is_started_by_a_make)?;
@@ -1468,7 +1469,7 @@ fn obtain_plan(
     run: &MakeVars,
     goals: &[String],
 ) -> Result<(OdkRepo, Plan)> {
-    let given = |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run.all).0;
+    let given = |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, run).0;
     let (repo, mut plan) = if repo.built_from_file() {
         if write == PlanWrite::Regenerate {
             bail!(
@@ -1588,7 +1589,7 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     if let Some(entry) = entry_of(&plan, &differing_assignments(&plan, &run.all)).cloned() {
         plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&entry));
     }
-    make_defaults(&mut plan, &run.all)?;
+    make_defaults(&mut plan, run)?;
     // Each input of every run is what its command line says, and else what its environment
     // does where the plan has it read there, but for one no run gives another value.
     let at_the_release = |plan: &Plan| {
@@ -1601,7 +1602,7 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
         let text = release.iter().fold(text.to_string(), |text, (reference, value)| text.replace(reference, value));
         crate::plan::text::read(&text).into_owned()
     };
-    let (mut values, named) = run_parameters(&plan, &run.all, &bound)?;
+    let (mut values, named) = run_parameters(&plan, run, &bound)?;
     // An option that turns a switch off, or on, is the switch given that value: a recipe
     // that tests it (`if [ $(MIR) = true ]`) finds it so too.
     let switches = plan.switches();
@@ -1713,20 +1714,20 @@ fn plan_of_artefacts(
 
 /// Make each default of `plan` that refers to other parameters (`{param:MAIN_FILES} tmp.owl`)
 /// of the values those have in a run whose assignments are `assigned`.
-fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
+fn make_defaults(plan: &mut Plan, run: &MakeVars) -> Result<()> {
     type Parameters = std::collections::BTreeMap<String, crate::plan::Parameter>;
-    fn made(name: &str, parameters: &Parameters, assigned: &[(String, String)], within: usize) -> Result<String> {
+    fn made(name: &str, parameters: &Parameters, run: &MakeVars, within: usize) -> Result<String> {
         let Some(parameter) = parameters.get(name).filter(|_| within <= parameters.len()) else {
             bail!("the default of a parameter refers to `{name}`, which the plan declares no parameter of that has a value of its own");
         };
-        match run_value(name, parameter, assigned) {
+        match run_value(name, parameter, run) {
             (value, Some(_)) => Ok(value),
-            (default, None) => crate::plan::bind_params(&default, &|of| made(of, parameters, assigned, within + 1)),
+            (default, None) => crate::plan::bind_params(&default, &|of| made(of, parameters, run, within + 1)),
         }
     }
     let declared = plan.parameters.clone();
     for parameter in plan.parameters.values_mut() {
-        parameter.default = crate::plan::bind_params(&parameter.default, &|of| made(of, &declared, assigned, 1))?;
+        parameter.default = crate::plan::bind_params(&parameter.default, &|of| made(of, &declared, run, 1))?;
     }
     Ok(())
 }
@@ -1735,7 +1736,7 @@ fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
 fn cases_of_the_run<'p>(plan: &'p Plan, run: &'p MakeVars) -> impl Iterator<Item = &'p crate::plan::AssignedCase> {
     let is_the_runs = |(of, case): &(String, crate::plan::Case)| {
         plan.parameters.get(of).is_some_and(|parameter| {
-            let (value, by) = run_value(of, parameter, &run.all);
+            let (value, by) = run_value(of, parameter, run);
             parameter.case(&value, by, &str::to_string) == *case
         })
     };
@@ -2102,8 +2103,16 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
             let fixed = plan.parameters.get(name).filter(|p| held(p) && !states_the_half(plan, name, value));
             fixed.map(|p| Some(if described { p.default.as_str() } else { p.default.trim() }.to_string()))
         };
+        // Another value of one whose own text is in what is built is that of a set of values the
+        // plan describes, or of no build.
+        if described && plan.switches().contains(name) && !is_a_half(plan, name, value) {
+            out.insert(name.to_string(), value.trim_start().to_string());
+            continue;
+        }
+        // Either half of a switch that a case of the parameters turns is one the plan states.
+        let is_turned = |case: &crate::plan::AssignedCase| matches!(case.assigned.get(name), Some(Some(there)) if plan.selects_the_other_half(name, there));
         // The other half of a switch is no other value of a variable.
-        if plan.selects_the_other_half(name, value) {
+        if plan.selects_the_other_half(name, value) || (plan.assigned_cases.iter().any(is_turned) && is_a_half(plan, name, value)) {
             continue;
         }
         // One a conditional tests, where a recipe of the build gives it another value.
@@ -2137,6 +2146,12 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         }
     }
     out
+}
+
+/// Whether `value` is as good, for the switch `name`, as one of the two that `plan` states what is
+/// built under ([`Plan::stated_values`]).
+fn is_a_half(plan: &Plan, name: &str, value: &str) -> bool {
+    plan.stated_values(name).iter().any(|stated| plan.words_of(name).alike(stated, value))
 }
 
 /// Whether `name` is a switch that a command line may give `value`: the plan states
@@ -2201,6 +2216,11 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     }
     if let Some(entry) = entry.filter(|entry| *entry == differing) {
         let mut plan = spec::bind_assignments(plan, Some(&entry));
+        // What the plan says of the halves of a switch the entry gives a value is of other runs.
+        let is_of_others = |of: &crate::plan::BranchOf| of.switches_named().is_some_and(|flags| flags.keys().any(|flag| entry.contains_key(flag)));
+        let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets);
+        targets.for_each(|a| a.branches.retain(|branch| !is_of_others(&branch.of)));
+        plan.default_target_cases.retain(|goal| !is_of_others(&goal.of));
         // The build is now the one under those values.
         for (name, value) in entry {
             plan.parameters.remove(&name);
@@ -2306,9 +2326,16 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
 fn run_value(
     name: &str,
     parameter: &crate::plan::Parameter,
-    assigned: &[(String, String)],
+    run: &MakeVars,
 ) -> (String, Option<Named>) {
-    let named = assigned.iter().rev().find(|(n, _)| n == name && !parameter.overrides);
+    if crate::plan::asked::is_asked(name) {
+        let on_the_command_line = |name: &str| run.all.iter().any(|(given, _)| given == name).then_some(Named::OnTheCommandLine);
+        let given = |name: &str| on_the_command_line(name).or_else(|| parameter_in_environment(name).map(|_| Named::InTheEnvironment));
+        let asked = crate::plan::asked::value(name, &run.goals, &given);
+        let by = asked.is_some().then_some(Named::OnTheCommandLine);
+        return (asked.unwrap_or_else(|| parameter.default.clone()), by);
+    }
+    let named = run.all.iter().rev().find(|(n, _)| n == name && !parameter.overrides);
     if let Some((_, value)) = named {
         return (value.clone(), Some(Named::OnTheCommandLine));
     }
@@ -2348,14 +2375,14 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 /// which [`bind_assigned`] decides once the entries hold the run's version.
 fn run_parameters(
     plan: &Plan,
-    assigned: &[(String, String)],
+    run: &MakeVars,
     bound: &dyn Fn(&str) -> String,
 ) -> Result<(Vec<(String, String)>, std::collections::BTreeMap<String, Named>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
     let mut given = std::collections::BTreeMap::new();
     let mut held = Vec::new();
     for (name, parameter) in &plan.parameters {
-        let (value, by) = run_value(name, parameter, assigned);
+        let (value, by) = run_value(name, parameter, run);
         let from = match by {
             Some(Named::OnTheCommandLine) => "the command line",
             Some(Named::InTheEnvironment) => "the environment",
@@ -2441,7 +2468,10 @@ fn run_parameters(
             Some(Named::InTheEnvironment) => "the environment",
             None => continue,
         };
-        if !case.is_as_good(name, default, value) {
+        // One that is among the values the plan describes a build under is held to that
+        // ([`bind_assigned`]).
+        let is_settled_there = from == "the command line" && is_described(plan, name, value);
+        if !is_settled_there && !case.is_as_good(name, default, value) {
             let there = crate::plan::Parameter { fixed: true, default: default.to_string(), ..Default::default() };
             return Err(decided_under_another(name, value, from, &there));
         }
@@ -2808,7 +2838,7 @@ fn level_of(given: &str) -> u32 {
 }
 
 /// `VAR=value` assignments pulled out of the positional target list.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct MakeVars {
     /// The release version this run stamps (`VERSION=`). The plan carries a
     /// default and refers to it from every string that needs it, so a caller
@@ -2829,6 +2859,8 @@ struct MakeVars {
     /// against the plan: a switch it declares, a parameter it declares, or a name it
     /// declares nothing under, which is refused.
     all: Vec<(String, String)>,
+    /// The targets the run is asked for.
+    goals: Vec<String>,
     /// What the makes the recipes start are handed down of them ([`makeflags`]): the text of
     /// each as the command line writes it, and the value of one an operator gives there and
     /// then (`NAME:=VALUE`).
@@ -2960,7 +2992,9 @@ impl MakeVars {
     /// run says of the other switches ([`Plan::on_by_default`]).
     fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
         let said = |flag: &str| self.assigns(plan, flag).or_else(|| self.option(flag));
-        said(flag).unwrap_or_else(|| plan.on_by_default(flag, &said))
+        // The configuration gives it a value of its own in the runs of a case of the parameters.
+        let there = || cases_of_the_run(plan, self).find_map(|case| case.assigned.get(flag)?.as_ref()).map(|value| plan.turned_on(flag, value));
+        said(flag).or_else(there).unwrap_or_else(|| plan.on_by_default(flag, &said))
     }
 }
 

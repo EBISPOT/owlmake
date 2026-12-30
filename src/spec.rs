@@ -414,7 +414,16 @@ pub struct OwlmakeSpec {
     /// value is refused. `VERSION` and `TODAY`, which any run may name on its command
     /// line, are listed where the environment of a run gives them a value as well, and
     /// `TODAY` where the day is not the clock's: its `default` is a literal, `{clock:FORMAT}`
-    /// or what a file holds, `{file:PATH}`. Joined to the standard build's.
+    /// or what a file holds, `{file:PATH}`.
+    ///
+    /// Some are asked of the run and named by no line of one ([`crate::plan::asked`]). `origin
+    /// NAME` is where the run gives `NAME` its value: `command line`, `environment`, or its
+    /// `default` where it gives none (`file`, `undefined`). `origin NAME =` is that of a variable
+    /// the build assigns, which takes none from the environment. `MAKECMDGOALS` is the targets
+    /// the run is asked for, and `goals clean`, `goals but clean` and `goals with clean` those of
+    /// them that are `clean`, those that are not, and `clean` where it is part of one.
+    ///
+    /// Joined to the standard build's.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parameters: std::collections::BTreeMap<String, crate::plan::Parameter>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
@@ -1372,8 +1381,8 @@ pub(crate) fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTree
 
 /// The fields a file states what selects a branch or a goal with: the group and
 /// value of a switch, or those of several (`groups`), the values a recipe gives
-/// (`assigned`), or the cases of parameters (`given`), each of these two alone or with the
-/// values of switches beside it (`under`).
+/// (`assigned`), the cases of parameters (`given`), or both of these together, each alone or
+/// with the values of switches beside it (`under`).
 #[derive(Default)]
 struct Selects {
     group: Option<String>,
@@ -1398,6 +1407,9 @@ impl Selects {
             }
             BranchOf::Assigned(values) => Selects { assigned: recipe_values_spec(values), ..Selects::default() },
             BranchOf::Parameters(cases) => Selects { given: GivenSpec::of(cases), ..Selects::default() },
+            BranchOf::AssignedIn { values, cases } => {
+                Selects { assigned: recipe_values_spec(values), given: GivenSpec::of(cases), ..Selects::default() }
+            }
             BranchOf::Together { run, switches } => Selects { under: switches.clone(), ..Selects::of(run) },
         }
     }
@@ -1412,6 +1424,9 @@ impl Selects {
             .collect();
         let run = match switches.is_empty() {
             false => return BranchOf::Switches(switches),
+            true if !self.assigned.is_empty() && !self.given.is_empty() => {
+                BranchOf::AssignedIn { values: recipe_values(self.assigned), cases: GivenSpec::cases(self.given) }
+            }
             true if !self.assigned.is_empty() => BranchOf::Assigned(recipe_values(self.assigned)),
             true => BranchOf::Parameters(GivenSpec::cases(self.given)),
         };
@@ -4441,16 +4456,29 @@ pub fn bind_cases(
     let selects = |of: &crate::plan::BranchOf| of.cases().is_some_and(is_the_runs);
     let of_cases = |of: &crate::plan::BranchOf| of.cases().is_some();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
+        crate::plan::settle_sets(&mut a.branches, |b| &mut b.of, is_the_runs);
         if let Some(b) = crate::plan::select(&mut a.branches, |b| &mut b.of, of_cases, selects) {
             a.take(b);
             made_by_its_rule(&mut plan.imports, &a.target);
         }
     }
     plan.take_exports(of_cases, selects);
+    let held: Vec<String> =
+        plan.assigned_cases.iter().filter(|case| selects(&case.of)).flat_map(|case| case.fixed.keys().cloned()).collect();
     // One it assigns in these runs is no parameter of them.
     for name in plan.take_assigned(selects) {
         plan.parameters.remove(&name);
     }
+    // One held to a default in them, which the run gives a value the plan describes the build
+    // under, is held to that one where the plan is bound to those.
+    for name in held {
+        let given = values.iter().find(|(of, _)| *of == name).filter(|_| named.get(&name) == Some(&crate::plan::Named::OnTheCommandLine));
+        let is_described = given.is_some_and(|(_, value)| plan.recipe_assignments.iter().any(|entry| entry.get(&name) == Some(value)));
+        if let Some(parameter) = plan.parameters.get_mut(&name).filter(|_| is_described) {
+            parameter.fixed = true;
+        }
+    }
+    crate::plan::settle_sets(&mut plan.default_target_cases, |g| &mut g.of, is_the_runs);
     let goal = crate::plan::select(&mut plan.default_target_cases, |g| &mut g.of, of_cases, selects);
     plan.stops.retain(|stop| selects(&stop.of));
     plan.captures.retain(|(_, capture)| {
@@ -4687,7 +4715,7 @@ const SETTING_FIELDS: [&str; 8] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 114] = [
+const STATED_FIELDS: [&str; 115] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4749,6 +4777,7 @@ const STATED_FIELDS: [&str; 114] = [
     "minted_from_property",
     "minted_id_prefix",
     "name",
+    "names",
     "needs",
     "new",
     "newer",
@@ -9529,6 +9558,18 @@ mod format_floor_tests {
         // (`{each:match}`). An older build takes the word for text, and a command that prints
         // it does not say so. As for `netrc`, the floor stays, and the release that ships it
         // is the version to raise it to.
+        //
+        // What a target does where names it needs are one file is stated in a key of its own
+        // (`if_one_file`), and so are the variables whose value a run's environment does not
+        // give in the runs of a case (`environment_ignored`). An older build refuses either key,
+        // so the floor stays.
+        //
+        // A branch or a goal may be of values a recipe gives in the runs of a case of the
+        // parameters (`assigned` with `given`), which an older build takes for every run that is
+        // given those values. A parameter may be asked of the run (`origin NAME`,
+        // `goals clean`), which an older build takes to have its default in every run. Neither says
+        // so. As for `netrc`, the floor stays, and the release that ships them is the version to
+        // raise it to.
         const PLAN_SCHEMA_DIGEST: &str = "01a8c26a8e03ae17";
         let actual = super::schema_digest();
         assert_eq!(
@@ -10484,7 +10525,7 @@ mod parameter_tests {
     /// A file that a target needs and a run names, and that a pattern target makes, is what the
     /// plan has by that name: the target that states it under the default, one with a rule of its
     /// own, or what the pattern target makes. No run is refused for it, whether or not it names
-    /// a value. One that would have a target need the file twice is.
+    /// a value.
     #[test]
     fn a_file_a_pattern_target_makes_is_looked_for_by_what_a_run_gives() {
         let text = "use_builtin_rules: false\ndefault_targets: [out.txt]\nparameters: {X: {default: d}}\ntargets:\n\
@@ -10498,7 +10539,7 @@ mod parameter_tests {
             let plan = serde_yaml::from_str::<OwlmakeSpec>(text)?.into_plan(Path::new("."));
             Ok(name_targets(&plan, &|_| value.map(str::to_string), Path::new("."))?.unwrap_or(plan))
         };
-        for value in [None, Some("d"), Some("own"), Some("other"), Some("./other")] {
+        for value in [None, Some("d"), Some("own"), Some("other"), Some("./other"), Some("e")] {
             let plan = named(value).unwrap_or_else(|e| panic!("{value:?}: {e:#}"));
             let targets: Vec<&str> = plan.artefacts.iter().chain(&plan.prerequisites).map(|a| a.target.as_str()).collect();
             assert_eq!(targets, ["d.in", "own.in", "out.txt"], "{value:?}");
@@ -10508,8 +10549,6 @@ mod parameter_tests {
             let name = crate::plan::plain_name(value.unwrap_or("d"));
             assert_eq!(*needs, [format!("{name}.in"), "e.in".to_string()], "{value:?}");
         }
-        let refused = named(Some("e")).err().map(|e| e.to_string()).unwrap_or_default();
-        assert!(refused.contains("`X=e` names the file `{param:X}.in` `e.in`, which `out.txt` needs beside it"), "{refused}");
     }
 
     #[test]

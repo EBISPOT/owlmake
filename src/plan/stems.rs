@@ -1441,13 +1441,21 @@ mod tests {
     }
 
     /// Two names a pattern target needs may be one file for a name: the target needs it
-    /// once, as an order-only one where it is no other, and steps that name both are
-    /// none of that target's.
+    /// once, as an order-only one where it is no other, and is made as the pattern target says
+    /// of names that are one file.
     #[test]
     fn two_names_a_pattern_target_needs_may_be_one_file() {
-        let both = target("{stem}.o", &["a.y", "{stem}.y", "s"], "cat a.y {stem}.y s > {stem}.o");
-        assert!(is_refused(&made_for(&both, &stem("", "a")).unwrap()));
-        assert!(!is_refused(&made_for(&both, &stem("", "b")).unwrap()));
+        let mut both = target("{stem}.o", &["a.y", "{stem}.y", "s"], "cat a.y {stem}.y s > {stem}.o");
+        let once = target("{stem}.o", &[], "cat a.y s > {stem}.o").steps;
+        let names = vec![vec!["a.y".to_string(), "{stem}.y".to_string()]];
+        both.if_one_file = vec![crate::plan::one_file::OneFile { names, input: None, steps: once }];
+        let command = |a: &ArtefactPlan| format!("{:?}", a.steps);
+        let (one, two) = (made_for(&both, &stem("", "a")).unwrap(), made_for(&both, &stem("", "b")).unwrap());
+        assert!(command(&one).contains("cat a.y s > a.o") && command(&two).contains("cat a.y b.y s > b.o"), "{one:?} {two:?}", one = command(&one), two = command(&two));
+        assert!(one.if_one_file.is_empty() && two.if_one_file.is_empty());
+        // One that says nothing of it does the same either way.
+        let silent = ArtefactPlan { if_one_file: Vec::new(), ..both.clone() };
+        assert!(command(&made_for(&silent, &stem("", "a")).unwrap()).contains("cat a.y a.y s > a.o"));
         let mut one = target("{stem}.o", &["{stem}.y", "s", "a.y", "b.y"], "cat {stem}.y s > {stem}.o");
         one.order_only = vec!["a.y".into(), "b.y".into()];
         let made = made_for(&one, &stem("", "a")).unwrap();
@@ -1459,7 +1467,7 @@ mod tests {
         let made = made_for(&under, &stem("", "a")).unwrap();
         assert!(!is_refused(&made));
         assert_eq!(made.branches[0].needs, named(&["a.y", "s"]));
-        assert!(matches!(&made.branches[0].steps[..], [Step::Refused { .. }]));
+        assert!(format!("{:?}", made.branches[0].steps).contains("cat a.y s > a.o"));
     }
 
     /// A target whose rule stands under a switch the run has off is no target of the

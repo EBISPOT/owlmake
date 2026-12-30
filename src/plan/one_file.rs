@@ -323,7 +323,8 @@ pub fn told_apart_in(what: &str, steps: Vec<Step>, stated: &[Step], names: &[Str
     match twice.find(|(name, other, _)| is_named(name) || is_named(other)) {
         Some((name, other, file)) => vec![Step::Refused {
             message: format!(
-                "{what} is made from `{other}` and `{name}`, and in this run both are `{file}`, which it needs once: the plan                  states its steps for runs where they are two files"
+                "{what} is made from `{other}` and `{name}`, and in this run both are `{file}`, which it needs once: \
+                 the plan states its steps for runs where they are two files"
             ),
         }],
         None => steps,
