@@ -42,7 +42,7 @@ On 0fcb9748, but where a commit is named.
 | `job.py` | 24 | 3,456 | 3,280 | Releases under one to three jobs (#1038); takes about 12 minutes |
 | `i1088.txt` | 6 | 66 | 64 | `private` defaults (#1088); two are refused by name. On b101cfe4 |
 | `two.txt` | 8 | 128 | 126 to 128 | One recipe, two targets; `-j4` writes one log in either order. On b101cfe4 |
-| `found.txt` | 7 | | | Known differences, a small Makefile for each: #1218, four of the five lines of #1219 (the fifth is of `--list-targets`), and two for the third line of #1186 |
+| `found.txt` | 7 | 18 | | A small Makefile for #1218, for four of the five lines of #1219 (the fifth is of `--list-targets`), and two for the third line of #1186 |
 
 Small differences move between two runs of one binary where recipes run side by side and write one log (`two`, `say`):
 run the case again on both binaries before calling it lost.
@@ -86,9 +86,13 @@ and says nothing of `MIR`.
 Take the flag from the rule as it is in the run and not from the recipe alone: a flag that said "the recipe asks for
 `IMP`" for both lost 68 builds of `mo2`.
 
-## The third line of #1186, cut down
+## Files on the way that are there
 
-`file_reached_through_a_missing_intermediate_small` in `found.txt`: `f.y` is there, `f.z` is not, both are on an
-`.INTERMEDIATE` line, and `%.z: %.y` is a pattern rule. make removes `f.y` at the end and `om` keeps it. With an
-explicit rule for `f.y` both keep it. With a second prerequisite of `f.t` (the case above it) make makes that one before
-`f.y` under `-B`, and `om` after.
+| Where the run comes to it | What becomes of it |
+|---|---|
+| First for a target that needs it | A file like any other: made again where it is older than what it is made from, and kept |
+| First behind another on the way that is not there, and a pattern rule makes it | On the way: made again only with what needs it, after all else that is needed, and removed though it was there before |
+| The same, in a build that follows ODK 1.7 | One that the run did not make stays |
+
+`Repo::look_at` in `src/build/folders.rs` notes which it is at the first look, and `sweep_transients` in
+`src/build/mod.rs` goes by it. A file that patterns alone name is always one of the first kind.
