@@ -978,8 +978,9 @@ fn ingest_reads_of_the_tree_are_counted() {
         ("odk/makefile/included.rs", 3),
         ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first, and
-        // each component to tell a placeholder.
-        ("odk/update.rs", 7),
+        // each component to tell a placeholder. Under the `odk-1.5` standard build it asks
+        // whether there is a catalog, which it writes only where there is none.
+        ("odk/update.rs", 8),
         // The workflows and the wrapper that name the releases a build runs.
         ("odk/workflows.rs", 3),
     ];
