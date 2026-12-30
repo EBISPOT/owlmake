@@ -1,0 +1,14 @@
+exit 0
+echo "kept.part: TOP=${TOP-none} ALL=${ALL-none} STEM=${STEM-none} HIDDEN=${HIDDEN-none} NAMED=${NAMED-none}" > kept.part
+echo "  VB=${VB-none} VC=${VC-none} SEEN= reads two three, all, of the pattern, of the pattern" >> kept.part
+echo "taken.part: TOP=${TOP-none} ALL=${ALL-none} STEM=${STEM-none} HIDDEN=${HIDDEN-none} NAMED=${NAMED-none}" > taken.part
+echo "  VB=${VB-none} VC=${VC-none} SEEN= reads top, mine still, of the pattern, of the pattern" >> taken.part
+echo "patterned.part: TOP=${TOP-none} ALL=${ALL-none} STEM=${STEM-none} HIDDEN=${HIDDEN-none} NAMED=${NAMED-none}" > patterned.part
+echo "  VB=${VB-none} VC=${VC-none} SEEN= reads top, all, its own, of the pattern" >> patterned.part
+echo "defaulted.part: TOP=${TOP-none} ALL=${ALL-none} STEM=${STEM-none} HIDDEN=${HIDDEN-none} NAMED=${NAMED-none}" > defaulted.part
+echo "  VB=${VB-none} VC=${VC-none} SEEN= reads top, all, of the pattern, of the pattern" >> defaulted.part
+echo "nested.part: TOP=${TOP-none} ALL=${ALL-none} STEM=${STEM-none} HIDDEN=${HIDDEN-none} NAMED=${NAMED-none}" > nested.part
+echo "  VB=${VB-none} VC=${VC-none} SEEN= reads top, all, of the pattern, of the pattern" >> nested.part
+echo "at-once.part: TOP=${TOP-none} ALL=${ALL-none} STEM=${STEM-none} HIDDEN=${HIDDEN-none} NAMED=${NAMED-none}" > at-once.part
+echo "  VB=${VB-none} VC=${VC-none} SEEN=sees the target's reads top, all, of the pattern, of the pattern" >> at-once.part
+cat kept.part taken.part patterned.part defaulted.part nested.part at-once.part > out.txt

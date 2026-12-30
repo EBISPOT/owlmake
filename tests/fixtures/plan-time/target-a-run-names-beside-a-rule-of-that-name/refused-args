@@ -1,0 +1,2 @@
+X=other :: `X=other` names the target `{param:X}.out` `other.out`, which another rule of the build makes
+MODE=m :: set X

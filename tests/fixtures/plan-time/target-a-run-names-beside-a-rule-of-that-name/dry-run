@@ -1,0 +1,5 @@
+exit 0
+cp a.txt k.out
+sed 's/^/k of /' a.txt > k.in
+cat k.out k.in > out.txt
+cat k.in k.out > two.txt
