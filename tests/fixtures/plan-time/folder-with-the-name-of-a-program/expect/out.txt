@@ -1,0 +1,6 @@
+hi
+y.txt
+f/robot
+g/robot
+a file
+not there: i/robot

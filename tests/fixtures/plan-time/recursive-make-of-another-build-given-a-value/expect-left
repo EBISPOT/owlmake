@@ -1,0 +1,10 @@
+Makefile
+back.txt
+deep/Makefile
+deep/again.txt
+deep/chain.txt
+deep/out.txt
+out.txt
+part.txt
+plain.txt
+sub.mk

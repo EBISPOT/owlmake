@@ -1,0 +1,15 @@
+exit 0
+make -f sub.mk part.txt X=b
+echo is-b > part.txt
+make -f sub.mk plain.txt
+echo is-a > plain.txt
+make -C deep out.txt X=b
+echo "bc 1" > out.txt
+cd deep && make again.txt X="b d"
+echo "b dc 2" > again.txt
+make -f sub.mk chain.txt Z=2
+make -C deep chain.txt
+echo "handed on: 2 a" > chain.txt
+make back.txt V=2
+echo "back with 2" > back.txt
+cat part.txt plain.txt deep/out.txt deep/again.txt deep/chain.txt back.txt > out.txt
