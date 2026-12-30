@@ -6556,6 +6556,31 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// What `relax --include-subclass-of true` makes of a superclass holds the conjunct it was
+/// made of, or the filler of the cardinality it weakens, so the two axioms have one node for
+/// it. A superclass that is stated with an annotation is another axiom than the one made of
+/// it, and one that is a named class is left as it is. As ROBOT 1.9.11 writes both documents
+/// (`scripts/gen_relaxed_superclasses_fixture.sh`).
+#[test]
+fn a_relaxed_superclass_is_one_node_with_the_conjunct_it_is_made_of() {
+    assert_fixture_writes(
+        "relaxed-superclasses",
+        &[
+            ("relax --include-subclass-of true", "superclasses.ofn", "relaxed.robot.ofn"),
+            ("relax --include-subclass-of true", "superclasses.ofn", "relaxed.robot.owl"),
+        ],
+    );
+}
+
+/// An OBO document has an `idspace:` line for a prefix whose namespace goes on from that
+/// of OWL, RDF, RDFS, XSD or XML, and none for those five, nor for the OBO PURL space, one
+/// in it or one around it. As ROBOT 1.9.11 writes the document
+/// (`scripts/gen_obo_idspaces_fixture.sh`).
+#[test]
+fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
+    assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
+}
+
 /// An id that holds a brace is written with the brace escaped in every
 /// clause that names it and in the header, and is read back as the id it is, so
 /// `is_a: http://e.org/a\{1\} {source="s"}` has a parent and a qualifier. The

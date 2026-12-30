@@ -1279,7 +1279,14 @@ impl Genids {
                     }
                     return Some(id);
                 }
-                let id = self.translate_ce_fresh(ce)?;
+                // An axiom that says what an earlier one of the entity says, with other
+                // annotations, makes one statement with it, of one node.
+                let sig = ce_sig(ce);
+                let stated = self.intern.get(&sig).copied().filter(|_| reuse && !self.operand_minted.contains(&sig));
+                let id = match stated {
+                    Some(id) => id,
+                    None => self.translate_ce_fresh(ce)?,
+                };
                 if self.subtree_debug {
                     eprintln!(
                         "[subtree] first owner={} id={id} sig={}",

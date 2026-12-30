@@ -12,6 +12,8 @@ use std::path::PathBuf;
 use clap::Args as ClapArgs;
 use horned_owl::model::{ClassExpression as CE, Component, MutableOntology, SubClassOf};
 
+use crate::io::genid::cmp_annotated_axiom;
+
 #[derive(ClapArgs)]
 pub struct Args {
     #[arg(short, long)]
@@ -155,6 +157,56 @@ fn topmost_recorded(
     }
 }
 
+/// The recorded nodes that what is derived from `leaf` has: a weakened cardinality is a
+/// new restriction around the same filler.
+fn recorded_in(
+    leaf: &CE<horned_owl::model::RcStr>,
+    weakened: bool,
+    recorded: &std::collections::HashMap<*const CE<horned_owl::model::RcStr>, crate::model::SharedNode>,
+) -> Vec<crate::model::SharedNode> {
+    let mut nodes = Vec::new();
+    if !weakened {
+        topmost_recorded(leaf, recorded, &mut nodes);
+    } else {
+        for sub in crate::io::genid::sub_expressions(leaf) {
+            topmost_recorded(sub, recorded, &mut nodes);
+        }
+    }
+    nodes
+}
+
+/// The identity of an axiom without annotations.
+fn identity_of(component: &Component<horned_owl::model::RcStr>) -> u64 {
+    crate::io::genid::axiom_identity(&horned_owl::model::AnnotatedComponent {
+        component: component.clone(),
+        ann: Default::default(),
+    })
+}
+
+/// The one expression that `source` and what is `derived` from its conjunct `leaf` both
+/// hold: the conjunct itself, or the filler of a cardinality that is weakened. Each comes
+/// with the two axioms it is a node of; a named class is none.
+fn held_from(
+    source: &horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>,
+    leaf: &CE<horned_owl::model::RcStr>,
+    derived: &Component<horned_owl::model::RcStr>,
+) -> Option<(u64, u64, crate::model::SharedNode)> {
+    let object = match leaf {
+        CE::Class(_) => return None,
+        CE::ObjectMinCardinality { bce, .. }
+        | CE::ObjectMaxCardinality { bce, .. }
+        | CE::ObjectExactCardinality { bce, .. } => bce.as_ref(),
+        other => other,
+    };
+    if matches!(object, CE::Class(_)) {
+        return None;
+    }
+    let sig = crate::io::anon_sig_hash(&crate::io::genid::ce_sig(object));
+    let (source, derived) = (crate::io::genid::axiom_identity(source), identity_of(derived));
+    let group = crate::model::descendant_group(source ^ derived, sig);
+    Some((source, derived, crate::model::SharedNode { sig, group, inside: false }))
+}
+
 /// Collect the leaf conjuncts of a class expression, flattening any nested
 /// `ObjectIntersectionOf` (but not descending into restriction fillers).
 fn collect_conjuncts<'a>(ce: &'a CE<horned_owl::model::RcStr>, out: &mut Vec<&'a CE<horned_owl::model::RcStr>>) {
@@ -224,21 +276,6 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
     // kept equivalence operand and the derived superclass.
     let mut derived_shared: Vec<(String, u64)> = Vec::new();
 
-    // A relaxed `C ⊑ X` that duplicates an already-asserted `C ⊑ X` (e.g. an
-    // ontology asserts both `C ≡ G ⊓ ∃r.D` and, with provenance annotations,
-    // `C ⊑ ∃r.D`) must not be added as a second, bare axiom: RDF cannot carry two
-    // identical `C subClassOf X` triples, so only the pre-existing (annotated)
-    // axiom survives serialisation. Relaxed superclasses already present are
-    // therefore skipped (ignoring axiom annotations).
-    let existing: std::collections::HashSet<(CE<_>, CE<_>)> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            Component::SubClassOf(sc) => Some((sc.sub.clone(), sc.sup.clone())),
-            _ => None,
-        })
-        .collect();
-
     // Adding an axiom EQUAL to one already asserted is a no-op, and equality
     // includes annotations. So the derived superclass is recorded as sharing the
     // equivalence operand's blank node only when nothing identical is already
@@ -258,7 +295,19 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
     // whatever recorded node (`Model::shared_occurrences`) that object is, lies
     // inside, or holds, the derived axiom holds too.
     let mut derived_recs: Vec<(u64, Vec<crate::model::SharedNode>)> = Vec::new();
-    for ac in model.ont.iter() {
+    // The expression a derived axiom has from the axiom it is made of, where nothing is
+    // recorded of it: a conjunct of a superclass, and the filler of a cardinality that is
+    // weakened. Each is one node of both axioms.
+    let mut held: Vec<(u64, u64, crate::model::SharedNode)> = Vec::new();
+    let mut derived_once: std::collections::HashSet<Component<horned_owl::model::RcStr>> = Default::default();
+    // Of several axioms one superclass is derived from, the first in the natural order is the
+    // one it shares an expression with.
+    let in_order = |wanted: fn(&Component<horned_owl::model::RcStr>) -> bool| {
+        let mut axioms: Vec<_> = model.ont.iter().filter(|ac| wanted(&ac.component)).collect();
+        axioms.sort_by(|a, b| cmp_annotated_axiom(a, b));
+        axioms
+    };
+    for ac in in_order(|c| matches!(c, Component::EquivalentClasses(_))) {
         let shared_rec: Option<&Vec<crate::model::SharedNode>> = if model.shared_occurrences.is_empty() {
             None
         } else {
@@ -367,23 +416,14 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
                             sub: (*n).clone(),
                             sup,
                         });
+                        let first = derived_once.insert(derived.clone());
+                        if first && weakened && recorded.is_empty() {
+                            held.extend(held_from(ac, leaf, &derived));
+                        }
                         if !recorded.is_empty() {
-                            // A weakened cardinality is a new restriction around
-                            // the same filler.
-                            let mut nodes = Vec::new();
-                            if !weakened {
-                                topmost_recorded(leaf, &recorded, &mut nodes);
-                            } else {
-                                for sub in crate::io::genid::sub_expressions(leaf) {
-                                    topmost_recorded(sub, &recorded, &mut nodes);
-                                }
-                            }
+                            let nodes = recorded_in(leaf, weakened, &recorded);
                             if !nodes.is_empty() {
-                                let ac = horned_owl::model::AnnotatedComponent {
-                                    component: derived.clone(),
-                                    ann: Default::default(),
-                                };
-                                derived_recs.push((crate::io::genid::axiom_identity(&ac), nodes));
+                                derived_recs.push((identity_of(&derived), nodes));
                             }
                         }
                         to_add.push(derived);
@@ -406,11 +446,17 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
     // gains `⊑ ∃RO_0002351.X` in `ecto-full.owl` — and only that one, since the
     // universal is not a shape `relax` emits.
     if opts.include_subclass_of {
-        for ac in model.ont.iter() {
+        // A superclass that is a named class is stated as it is.
+        let anonymous = |c: &Component<horned_owl::model::RcStr>| {
+            matches!(c, Component::SubClassOf(sc)
+                if matches!(sc.sub, CE::Class(_)) && !matches!(sc.sup, CE::Class(_)))
+        };
+        for ac in in_order(anonymous) {
             if let Component::SubClassOf(sc) = &ac.component {
-                if !matches!(sc.sub, CE::Class(_)) {
-                    continue;
-                }
+                let recorded = match model.shared_occurrences.get(&crate::io::genid::axiom_identity(ac)) {
+                    Some(nodes) => recorded_nodes(std::slice::from_ref(&sc.sup), nodes),
+                    None => std::collections::HashMap::new(),
+                };
                 let mut leaves: Vec<&CE<_>> = Vec::new();
                 collect_conjuncts(&sc.sup, &mut leaves);
                 for leaf in leaves {
@@ -421,13 +467,25 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
                     if opts.enforce_obo_format && !obo_expressible(&sup) {
                         continue;
                     }
-                    if existing.contains(&(sc.sub.clone(), sup.clone())) {
+                    // An annotated axiom that says the same is another axiom, as it is for
+                    // an equivalence.
+                    if existing_plain.contains(&(sc.sub.clone(), sup.clone())) {
                         continue;
                     }
-                    to_add.push(Component::SubClassOf(SubClassOf {
-                        sub: sc.sub.clone(),
-                        sup,
-                    }));
+                    let weakened = sup != *leaf;
+                    let derived = Component::SubClassOf(SubClassOf { sub: sc.sub.clone(), sup });
+                    if !derived_once.insert(derived.clone()) {
+                        continue;
+                    }
+                    if recorded.is_empty() {
+                        held.extend(held_from(ac, leaf, &derived));
+                    } else {
+                        let nodes = recorded_in(leaf, weakened, &recorded);
+                        if !nodes.is_empty() {
+                            derived_recs.push((identity_of(&derived), nodes));
+                        }
+                    }
+                    to_add.push(derived);
                 }
             }
         }
@@ -441,6 +499,10 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
     }
     for (id, rec) in derived_recs {
         model.shared_occurrences.entry(id).or_insert(rec);
+    }
+    for (source, derived, node) in held {
+        model.shared_occurrences.entry(source).or_default().push(node);
+        model.shared_occurrences.entry(derived).or_default().push(node);
     }
     let shared_n = derived_shared.len();
     for (owner, sig) in derived_shared {

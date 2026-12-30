@@ -1,0 +1,280 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Class(<http://e.org/A01>))
+Declaration(Class(<http://e.org/A01-after>))
+Declaration(Class(<http://e.org/A02>))
+Declaration(Class(<http://e.org/A02-after>))
+Declaration(Class(<http://e.org/A03>))
+Declaration(Class(<http://e.org/A03-after>))
+Declaration(Class(<http://e.org/A04>))
+Declaration(Class(<http://e.org/A04-after>))
+Declaration(Class(<http://e.org/A05>))
+Declaration(Class(<http://e.org/A05-after>))
+Declaration(Class(<http://e.org/A06>))
+Declaration(Class(<http://e.org/A06-after>))
+Declaration(Class(<http://e.org/A07>))
+Declaration(Class(<http://e.org/A07-after>))
+Declaration(Class(<http://e.org/A08>))
+Declaration(Class(<http://e.org/A08-after>))
+Declaration(Class(<http://e.org/A09>))
+Declaration(Class(<http://e.org/A09-after>))
+Declaration(Class(<http://e.org/A10>))
+Declaration(Class(<http://e.org/A10-after>))
+Declaration(Class(<http://e.org/A11>))
+Declaration(Class(<http://e.org/A11-after>))
+Declaration(Class(<http://e.org/A12>))
+Declaration(Class(<http://e.org/A12-after>))
+Declaration(Class(<http://e.org/A13>))
+Declaration(Class(<http://e.org/A13-after>))
+Declaration(Class(<http://e.org/A14>))
+Declaration(Class(<http://e.org/A14-after>))
+Declaration(Class(<http://e.org/A15>))
+Declaration(Class(<http://e.org/A15-after>))
+Declaration(Class(<http://e.org/A16>))
+Declaration(Class(<http://e.org/A16-after>))
+Declaration(Class(<http://e.org/A17>))
+Declaration(Class(<http://e.org/A17-after>))
+Declaration(Class(<http://e.org/A18>))
+Declaration(Class(<http://e.org/A18-after>))
+Declaration(Class(<http://e.org/A19>))
+Declaration(Class(<http://e.org/A19-after>))
+Declaration(Class(<http://e.org/C>))
+Declaration(Class(<http://e.org/C-after>))
+Declaration(Class(<http://e.org/D>))
+Declaration(Class(<http://e.org/D-after>))
+Declaration(ObjectProperty(<http://e.org/p>))
+Declaration(ObjectProperty(<http://e.org/q>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/A01> (<http://e.org/A01>)
+
+SubClassOf(<http://e.org/A01> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+SubClassOf(Annotation(rdfs:comment "one") <http://e.org/A01> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+
+# Class: <http://e.org/A01-after> (<http://e.org/A01-after>)
+
+SubClassOf(<http://e.org/A01-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A01-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A01-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A01-after>))
+
+# Class: <http://e.org/A02> (<http://e.org/A02>)
+
+SubClassOf(<http://e.org/A02> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>) ObjectAllValuesFrom(<http://e.org/p> <http://e.org/C>)))
+SubClassOf(<http://e.org/A02> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+
+# Class: <http://e.org/A02-after> (<http://e.org/A02-after>)
+
+SubClassOf(<http://e.org/A02-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A02-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A02-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A02-after>))
+
+# Class: <http://e.org/A03> (<http://e.org/A03>)
+
+SubClassOf(<http://e.org/A03> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+SubClassOf(<http://e.org/A03> ObjectExactCardinality(1 <http://e.org/p> <http://e.org/C>))
+
+# Class: <http://e.org/A03-after> (<http://e.org/A03-after>)
+
+SubClassOf(<http://e.org/A03-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A03-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A03-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A03-after>))
+
+# Class: <http://e.org/A04> (<http://e.org/A04>)
+
+SubClassOf(<http://e.org/A04> ObjectSomeValuesFrom(<http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>)))
+SubClassOf(<http://e.org/A04> ObjectExactCardinality(1 <http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>)))
+
+# Class: <http://e.org/A04-after> (<http://e.org/A04-after>)
+
+SubClassOf(<http://e.org/A04-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A04-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A04-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A04-after>))
+
+# Class: <http://e.org/A05> (<http://e.org/A05>)
+
+SubClassOf(<http://e.org/A05> <http://e.org/D>)
+SubClassOf(<http://e.org/A05> ObjectIntersectionOf(<http://e.org/D> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)))
+SubClassOf(<http://e.org/A05> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+
+# Class: <http://e.org/A05-after> (<http://e.org/A05-after>)
+
+SubClassOf(<http://e.org/A05-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A05-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A05-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A05-after>))
+
+# Class: <http://e.org/A06> (<http://e.org/A06>)
+
+SubClassOf(<http://e.org/A06> <http://e.org/D>)
+SubClassOf(<http://e.org/A06> ObjectIntersectionOf(<http://e.org/D> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)))
+SubClassOf(<http://e.org/A06> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+SubClassOf(Annotation(rdfs:comment "six") <http://e.org/A06> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+
+# Class: <http://e.org/A06-after> (<http://e.org/A06-after>)
+
+SubClassOf(<http://e.org/A06-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A06-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A06-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A06-after>))
+
+# Class: <http://e.org/A07> (<http://e.org/A07>)
+
+SubClassOf(<http://e.org/A07> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>)) ObjectSomeValuesFrom(<http://e.org/q> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))))
+SubClassOf(<http://e.org/A07> ObjectSomeValuesFrom(<http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>)))
+SubClassOf(<http://e.org/A07> ObjectSomeValuesFrom(<http://e.org/q> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)))
+
+# Class: <http://e.org/A07-after> (<http://e.org/A07-after>)
+
+SubClassOf(<http://e.org/A07-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A07-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A07-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A07-after>))
+
+# Class: <http://e.org/A08> (<http://e.org/A08>)
+
+SubClassOf(Annotation(rdfs:comment "eight") <http://e.org/A08> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>) ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>)))
+SubClassOf(<http://e.org/A08> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+SubClassOf(<http://e.org/A08> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>))
+
+# Class: <http://e.org/A08-after> (<http://e.org/A08-after>)
+
+SubClassOf(<http://e.org/A08-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A08-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A08-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A08-after>))
+
+# Class: <http://e.org/A09> (<http://e.org/A09>)
+
+SubClassOf(<http://e.org/A09> <http://e.org/C>)
+SubClassOf(<http://e.org/A09> ObjectIntersectionOf(ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)) ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>)))
+SubClassOf(<http://e.org/A09> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+SubClassOf(<http://e.org/A09> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>))
+
+# Class: <http://e.org/A09-after> (<http://e.org/A09-after>)
+
+SubClassOf(<http://e.org/A09-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A09-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A09-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A09-after>))
+
+# Class: <http://e.org/A10> (<http://e.org/A10>)
+
+SubClassOf(<http://e.org/A10> <http://e.org/D>)
+SubClassOf(<http://e.org/A10> ObjectIntersectionOf(<http://e.org/D> ObjectMinCardinality(1 <http://e.org/p> ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>)))))
+SubClassOf(<http://e.org/A10> ObjectSomeValuesFrom(<http://e.org/p> ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>))))
+
+# Class: <http://e.org/A10-after> (<http://e.org/A10-after>)
+
+SubClassOf(<http://e.org/A10-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A10-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A10-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A10-after>))
+
+# Class: <http://e.org/A11> (<http://e.org/A11>)
+
+EquivalentClasses(<http://e.org/A11> ObjectIntersectionOf(<http://e.org/C> ObjectMinCardinality(1 <http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>))))
+SubClassOf(<http://e.org/A11> <http://e.org/C>)
+SubClassOf(<http://e.org/A11> ObjectSomeValuesFrom(<http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>)))
+
+# Class: <http://e.org/A11-after> (<http://e.org/A11-after>)
+
+SubClassOf(<http://e.org/A11-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A11-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A11-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A11-after>))
+
+# Class: <http://e.org/A12> (<http://e.org/A12>)
+
+EquivalentClasses(<http://e.org/A12> ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>)))
+SubClassOf(<http://e.org/A12> <http://e.org/C>)
+SubClassOf(<http://e.org/A12> <http://e.org/D>)
+SubClassOf(<http://e.org/A12> ObjectIntersectionOf(<http://e.org/D> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>)))
+SubClassOf(<http://e.org/A12> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>))
+
+# Class: <http://e.org/A12-after> (<http://e.org/A12-after>)
+
+SubClassOf(<http://e.org/A12-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A12-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A12-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A12-after>))
+
+# Class: <http://e.org/A13> (<http://e.org/A13>)
+
+SubClassOf(<http://e.org/A13> <http://e.org/C>)
+SubClassOf(<http://e.org/A13> <http://e.org/D>)
+SubClassOf(<http://e.org/A13> ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)))
+SubClassOf(<http://e.org/A13> ObjectIntersectionOf(<http://e.org/D> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)))
+SubClassOf(<http://e.org/A13> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+
+# Class: <http://e.org/A13-after> (<http://e.org/A13-after>)
+
+SubClassOf(<http://e.org/A13-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A13-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A13-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A13-after>))
+
+# Class: <http://e.org/A14> (<http://e.org/A14>)
+
+SubClassOf(<http://e.org/A14> ObjectUnionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)))
+
+# Class: <http://e.org/A14-after> (<http://e.org/A14-after>)
+
+SubClassOf(<http://e.org/A14-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A14-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A14-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A14-after>))
+
+# Class: <http://e.org/A15> (<http://e.org/A15>)
+
+SubClassOf(Annotation(rdfs:comment "fifteen") <http://e.org/A15> <http://e.org/C>)
+
+# Class: <http://e.org/A15-after> (<http://e.org/A15-after>)
+
+SubClassOf(<http://e.org/A15-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A15-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A15-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A15-after>))
+
+# Class: <http://e.org/A16> (<http://e.org/A16>)
+
+SubClassOf(<http://e.org/A16> <http://e.org/C>)
+SubClassOf(Annotation(rdfs:comment "sixteen") <http://e.org/A16> <http://e.org/C>)
+SubClassOf(<http://e.org/A16> ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>)))
+SubClassOf(<http://e.org/A16> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>))
+
+# Class: <http://e.org/A16-after> (<http://e.org/A16-after>)
+
+SubClassOf(<http://e.org/A16-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A16-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A16-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A16-after>))
+
+# Class: <http://e.org/A17> (<http://e.org/A17>)
+
+SubClassOf(<http://e.org/A17> ObjectSomeValuesFrom(<http://e.org/p> ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/D>))))
+
+# Class: <http://e.org/A17-after> (<http://e.org/A17-after>)
+
+SubClassOf(<http://e.org/A17-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A17-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A17-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A17-after>))
+
+# Class: <http://e.org/A18> (<http://e.org/A18>)
+
+SubClassOf(<http://e.org/A18> ObjectSomeValuesFrom(<http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>)))
+SubClassOf(Annotation(rdfs:comment "eighteen") <http://e.org/A18> ObjectExactCardinality(2 <http://e.org/p> ObjectSomeValuesFrom(<http://e.org/q> <http://e.org/C>)))
+
+# Class: <http://e.org/A18-after> (<http://e.org/A18-after>)
+
+SubClassOf(<http://e.org/A18-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A18-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A18-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A18-after>))
+
+# Class: <http://e.org/A19> (<http://e.org/A19>)
+
+EquivalentClasses(<http://e.org/A19> ObjectIntersectionOf(<http://e.org/C> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/D>)))
+SubClassOf(<http://e.org/A19> <http://e.org/C>)
+SubClassOf(<http://e.org/A19> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/D>))
+SubClassOf(Annotation(rdfs:comment "nineteen") <http://e.org/A19> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/D>))
+
+# Class: <http://e.org/A19-after> (<http://e.org/A19-after>)
+
+SubClassOf(<http://e.org/A19-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A19-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/A19-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A19-after>))
+
+# Class: <http://e.org/C-after> (<http://e.org/C-after>)
+
+SubClassOf(<http://e.org/C-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/C-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C-after>))
+
+# Class: <http://e.org/D-after> (<http://e.org/D-after>)
+
+SubClassOf(<http://e.org/D-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/D-after>))
+SubClassOf(Annotation(rdfs:comment "after") <http://e.org/D-after> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/D-after>))
+
+
+SubClassOf(ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/C>) ObjectIntersectionOf(<http://e.org/C> <http://e.org/D>))
+)
