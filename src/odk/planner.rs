@@ -236,8 +236,8 @@ const MOST_READINGS: usize = 128;
 ///
 /// A parameter stays held to its default where the plan cannot say what
 /// another case of it builds: where something other than a target or the default
-/// goal differs — an import, a listing, what a switch makes of a variable or of
-/// what is exported — where the configuration cannot be planned under the case,
+/// goal differs — an import, a listing, what a switch makes of what is
+/// exported — where the configuration cannot be planned under the case,
 /// and where there are more combinations than [`MOST_CASE_COMBINATIONS`], or, of the
 /// ones with a default the configuration makes, than [`MOST_READINGS`].
 fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
