@@ -1,0 +1,67 @@
+Prefix(:=<http://example.org/m.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/m.owl>
+
+Declaration(Class(<http://example.org/m#Punned>))
+Declaration(Class(<http://example.org/m#Report>))
+Declaration(Class(<http://example.org/m#Thing>))
+Declaration(ObjectProperty(<http://example.org/m#has_status>))
+Declaration(NamedIndividual(<http://example.org/m#Punned>))
+Declaration(NamedIndividual(<http://example.org/m#done>))
+Declaration(NamedIndividual(<http://example.org/m#draft>))
+Declaration(NamedIndividual(<http://example.org/m#noted>))
+Declaration(NamedIndividual(<http://example.org/m#reviewed>))
+Declaration(NamedIndividual(<http://example.org/m#unused>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/m#Report> (report)
+
+AnnotationAssertion(rdfs:label <http://example.org/m#Report> "report")
+SubClassOf(<http://example.org/m#Report> <http://example.org/m#Punned>)
+SubClassOf(<http://example.org/m#Report> <http://example.org/m#Thing>)
+SubClassOf(<http://example.org/m#Report> ObjectHasValue(<http://example.org/m#has_status> <http://example.org/m#noted>))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/m#Punned> (<http://example.org/m#Punned>)
+
+ObjectPropertyAssertion(<http://example.org/m#has_status> <http://example.org/m#Punned> <http://example.org/m#done>)
+
+# Individual: <http://example.org/m#done> (done)
+
+AnnotationAssertion(rdfs:label <http://example.org/m#done> "done")
+
+# Individual: <http://example.org/m#draft> (draft)
+
+AnnotationAssertion(rdfs:label <http://example.org/m#draft> "draft")
+
+# Individual: <http://example.org/m#noted> (noted)
+
+AnnotationAssertion(rdfs:label <http://example.org/m#noted> "noted")
+
+# Individual: <http://example.org/m#reviewed> (reviewed)
+
+AnnotationAssertion(rdfs:label <http://example.org/m#reviewed> "reviewed")
+
+# Individual: <http://example.org/m#unused> (unused)
+
+AnnotationAssertion(rdfs:label <http://example.org/m#unused> "unused")
+ClassAssertion(<http://example.org/m#Thing> <http://example.org/m#unused>)
+
+
+SubClassOf(ObjectOneOf(<http://example.org/m#done>) ObjectOneOf(<http://example.org/m#done> <http://example.org/m#draft>))
+)

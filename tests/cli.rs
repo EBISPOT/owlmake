@@ -15406,6 +15406,49 @@ fn expand_runs_construct_macros_alone() {
     assert!(!out.exists(), "a failed expand wrote its output");
 }
 
+/// A module extracted with `--individuals exclude` declares no individual itself: what is
+/// written declares those its axioms name, in every format, and a later command of the chain
+/// that takes such an axiom out leaves nothing of them. As ROBOT 1.9.11 writes them, by
+/// `scripts/gen_module_individuals_fixture.sh`.
+#[test]
+fn a_module_without_individuals_declares_none_to_a_later_command() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/module-individuals");
+    let gone = ["remove", "--term", "http://example.org/m#Status", "--select", "self descendants"];
+    let mut other = Vec::new();
+    for (file, method, individuals, then) in [
+        ("module.ofn", "BOT", "exclude", &[][..]),
+        ("module.owl", "BOT", "exclude", &[]),
+        ("module.ttl", "BOT", "exclude", &[]),
+        ("module.owx", "BOT", "exclude", &[]),
+        ("module.omn", "BOT", "exclude", &[]),
+        ("module.obo", "BOT", "exclude", &[]),
+        ("star.ofn", "STAR", "exclude", &[]),
+        ("removed.ofn", "BOT", "exclude", &gone),
+        ("removed.owl", "BOT", "exclude", &gone),
+        ("removed.ttl", "BOT", "exclude", &gone),
+        ("removed.obo", "BOT", "exclude", &gone),
+        ("included.ofn", "BOT", "include", &gone),
+    ] {
+        let out = tmp(&format!("module-individuals-{file}"));
+        let run = bin()
+            .args(["extract", "-i"])
+            .arg(dir.join("members.ofn"))
+            .args(["--method", method, "--term", "http://example.org/m#Final", "--term", "http://example.org/m#Report"])
+            .args(["--individuals", individuals])
+            .args(then)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{file}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read(&out).unwrap() != std::fs::read(dir.join("robot").join(file)).unwrap() {
+            other.push(file);
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    assert!(other.is_empty(), "other bytes than ROBOT's: {other:?}");
+}
+
 /// The blank nodes a macro's query makes have the same numbers each time `expand` runs,
 /// and in one of the orders ROBOT 1.9.11 gives them, which are chance there.
 /// `scripts/gen_expanded_nodes_fixture.sh` records those.
