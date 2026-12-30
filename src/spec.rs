@@ -9204,7 +9204,7 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "27fa16c140b58701";
+        const PLAN_SCHEMA_DIGEST: &str = "5fdb872517df9f6c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
