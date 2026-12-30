@@ -1,0 +1,40 @@
+exit 0
+make all_imports
+if [ false = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+if [ false = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+make MIR=true all_imports || echo "MIR=true alone fetches nothing" >> runs.txt
+if [ true = true ] && [ false = true ]; then cp up-a.ofn tmp/mirror-a.owl; fi
+echo "stage a" >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+if [ false = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+if [ true = true ] && [ false = true ]; then cp up-b.ofn tmp/mirror-b.owl; fi
+echo "stage b" >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+if [ false = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+make MIR=true mirror/b.owl || echo "nor for b" >> runs.txt
+if [ true = true ] && [ false = true ]; then cp up-b.ofn tmp/mirror-b.owl; fi
+echo "stage b" >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+cat mirror/a.owl mirror/b.owl > out.txt
+make IMP=true all_imports
+if [ true = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+if [ true = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+cat imports/a_import.owl imports/b_import.owl >> out.txt
+make IMP=true MIR=true all_imports
+if [ true = true ] && [ true = true ]; then cp up-a.ofn tmp/mirror-a.owl; fi
+echo "stage a" >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+if [ true = true ]; then cp mirror/a.owl imports/a_import.owl; fi
+echo "module imports/a_import.owl" >> runs.txt
+if [ true = true ] && [ true = true ]; then cp up-b.ofn tmp/mirror-b.owl; fi
+echo "stage b" >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+if [ true = true ]; then cp mirror/b.owl imports/b_import.owl; fi
+echo "module imports/b_import.owl" >> runs.txt
+cat imports/a_import.owl imports/b_import.owl runs.txt >> out.txt

@@ -56,6 +56,16 @@ impl PlanFormat {
         }
     }
 
+    /// The name of the plan file of a build that a make names by `build_file`
+    /// ([`OwlmakeSpec::build_file`]), where it does: `sub.mk.owlmake.yaml`, for
+    /// `make -f sub.mk`.
+    pub fn file_name_for(self, build_file: Option<&Path>) -> String {
+        match build_file.and_then(Path::file_name) {
+            Some(named) => format!("{}.{}", named.to_string_lossy(), self.file_name()),
+            None => self.file_name().to_string(),
+        }
+    }
+
     /// The format a plan file's name implies (JSON only for a `.json` suffix).
     pub fn of_path(path: &Path) -> PlanFormat {
         match path.extension().and_then(|e| e.to_str()) {
@@ -65,14 +75,34 @@ impl PlanFormat {
     }
 }
 
-/// The plan file in `dir`, whichever spelling it uses.
+/// Whether `file` has the name of a plan file, of a build that a make names
+/// ([`PlanFormat::file_name_for`]) or of a directory's own.
+pub(crate) fn is_a_plan_file(file: &Path) -> bool {
+    is_of_a_named_build(file) || file.file_name().is_some_and(|name| name == PLAN_FILE || name == PLAN_FILE_JSON)
+}
+
+/// Whether `file` has the name of the plan file of a build that a make names
+/// ([`PlanFormat::file_name_for`]).
+fn is_of_a_named_build(file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let named = |own: &str| name.strip_suffix(own).and_then(|name| name.strip_suffix('.')).is_some_and(|name| !name.is_empty());
+    [PLAN_FILE, PLAN_FILE_JSON].into_iter().any(named)
+}
+
+/// The plan file of the build that runs in `dir`, whichever spelling it uses.
+pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
+    find_for(dir, None)
+}
+
+/// The plan file in `dir` of the build that a make names by `build_file`, or of the one a make
+/// there builds that names none.
 ///
-/// A repo may commit both; that is only meaningful if they describe the SAME
+/// A repo may commit both spellings; that is only meaningful if they describe the SAME
 /// build, so when both are present they are compared and a mismatch is an error
 /// rather than a silent choice between two different plans.
-pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
-    let yaml = dir.join(PLAN_FILE);
-    let json = dir.join(PLAN_FILE_JSON);
+pub fn find_for(dir: &Path, build_file: Option<&Path>) -> Result<Option<PathBuf>> {
+    let yaml = dir.join(PlanFormat::Yaml.file_name_for(build_file));
+    let json = dir.join(PlanFormat::Json.file_name_for(build_file));
     match (yaml.is_file(), json.is_file()) {
         (false, false) => Ok(None),
         (true, false) => Ok(Some(yaml)),
@@ -155,6 +185,16 @@ pub struct OwlmakeSpec {
     /// accepted by every version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_owlmake_version: Option<String>,
+    /// The file by which a make names the build this plan is of, from the directory both
+    /// are in: `sub.mk`, for a recipe that runs `$(MAKE) -f sub.mk part.txt`. The plan file
+    /// has that file's name before its own, `sub.mk.owlmake.yaml`, and the build runs in the
+    /// directory it stands in.
+    ///
+    /// Absent in the plan of the build that a make there runs when it names no file. A
+    /// `Makefile` is named in a directory whose `owlmake.yaml` is of the build in its
+    /// `src/ontology`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_file: Option<String>,
     /// Whether owlmake's built-in rules — the standard build — underlie this
     /// file. They do unless the file says otherwise: the rules for the options
     /// resolve to every target, path and switch the file does not state itself.
@@ -2030,17 +2070,37 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         root_files: Vec<String>,
     },
-    /// Replace temporary IDs with definitive ones from a named ID range
-    /// (KGCL `mint`).
+    /// Replace temporary IDs with definitive ones from a range of IDs (KGCL
+    /// `mint`).
     Mint {
         temp_id_prefix: String,
-        id_range_name: String,
+        /// What a definitive ID begins with, for a range that this step states and
+        /// no ID-range file does: from `min_id` to the number before `max_id`, or
+        /// 1000 numbers, of `pad_width` digits, or 7.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minted_id_prefix: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pad_width: Option<String>,
+        /// Whose range of the ID-range file the IDs are of; `auto-minter` where
+        /// this says nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id_range_name: Option<String>,
         /// The ID-range file the IDs are drawn from. A command that names none
         /// draws from the one file named `*-idranges.owl` beside the edit file,
         /// and the file states that pattern: a build where it names no file, or
         /// more than one, fails.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         id_ranges: Vec<String>,
+        /// The annotation property that links a definitive ID to the temporary one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minted_from_property: Option<String>,
+        /// The temporary terms stay, as deprecated ones.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep_deprecated: bool,
     },
     /// Merge the axioms that are the same but for their annotations, inject subset
     /// and synonym-type subproperty declarations, and annotate the ontology with
@@ -2637,6 +2697,7 @@ impl OwlmakeSpec {
             // who want editor validation can add a `$schema` pointing at a shared
             // copy; the loader validates against the built-in schema regardless.
             schema: None,
+            build_file: None,
             use_builtin_rules: false,
             standard_build: None,
             default_targets: Some(plan.default_targets.clone()),
@@ -3765,15 +3826,7 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         *capture = capture.rewritten(&line)?;
     }
     let exported = |exported: &mut crate::plan::Exported| -> Result<()> {
-        use crate::plan::Exported;
-        match exported {
-            Exported::Text(value) => *value = line(value)?,
-            Exported::Withheld(_) | Exported::Given { .. } => {}
-            Exported::Made { value, commands, .. } => {
-                *value = line(value)?;
-                commands.iter_mut().try_for_each(|c| c.rewritten(&line).map(|written| *c = written))?;
-            }
-        }
+        *exported = exported.rewritten(&line)?;
         Ok(())
     };
     bound.exported.values_mut().try_for_each(exported)?;
@@ -3949,16 +4002,24 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     let mirrors = mirror_dir(&plan.variables).to_string();
     for i in plan.imports.iter_mut() {
         let branches = std::mem::take(&mut i.mirror_branches);
+        let chosen = chosen_by_switches(&branches, |b| &b.of, &on).cloned();
         // Where the plan states no rule for the mirror of one, the run may have a rule for any
         // mirror that makes no file and says so (`@echo "Not refreshing $@"`).
-        let said = || {
-            let is_out = !on("MIR") && !i.mirror_outside_its_switch;
-            is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &format!("{mirrors}/{}.owl", i.id), &plan.transient_targets, i.mirror_intermediate))?
-        };
-        let Some(branch) = chosen_by_switches(&branches, |b| &b.of, &on).cloned().or_else(said) else { continue };
-        let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
-        taken.extend(of_others.map(|flag| (flag.clone(), format!("{mirrors}/{}.owl", i.id))));
-        i.take_mirror(branch);
+        let (outside, intermediate) = chosen
+            .as_ref()
+            .map_or((i.mirror_outside_its_switch, i.mirror_intermediate), |b| (b.mirror_outside_its_switch, b.mirror_intermediate));
+        let mirror = format!("{mirrors}/{}.owl", i.id);
+        let is_out = !on("MIR") && !outside;
+        let said = is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &mirror, &plan.transient_targets, intermediate)).flatten();
+        for branch in chosen.into_iter().chain(said) {
+            let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
+            taken.extend(of_others.map(|flag| (flag.clone(), mirror.clone())));
+            // The group of the imports has the mirror for what the recipe it replaces asks.
+            if i.mirror_tests_imports && !branch.mirror_tests_imports {
+                taken.push(("IMP".to_string(), mirror.clone()));
+            }
+            i.take_mirror(branch);
+        }
     }
     for (flag, target) in taken {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {
@@ -4299,7 +4360,7 @@ const DATA_FIELDS: [&str; 18] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 116] = [
+const STATED_FIELDS: [&str; 121] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4360,7 +4421,11 @@ const STATED_FIELDS: [&str; 116] = [
     "lower_terms",
     "mappings",
     "matching",
+    "max_id",
     "method",
+    "min_id",
+    "minted_from_property",
+    "minted_id_prefix",
     "name",
     "needs",
     "new",
@@ -4377,6 +4442,7 @@ const STATED_FIELDS: [&str; 116] = [
     "output_not_translated",
     "output_source_changed",
     "overrides",
+    "pad_width",
     "parameter",
     "paths",
     "precious",
@@ -4909,10 +4975,26 @@ impl StepSpec {
                     root_files: root_files.clone(),
                 }
             }
-            Op::Mint { temp_id_prefix, id_range_name, id_ranges } => StepSpec::Mint {
+            Op::Mint {
+                temp_id_prefix,
+                minted_id_prefix,
+                min_id,
+                max_id,
+                pad_width,
+                id_range_name,
+                id_ranges,
+                minted_from_property,
+                keep_deprecated,
+            } => StepSpec::Mint {
                 temp_id_prefix: temp_id_prefix.clone(),
+                minted_id_prefix: minted_id_prefix.clone(),
+                min_id: min_id.clone(),
+                max_id: max_id.clone(),
+                pad_width: pad_width.clone(),
                 id_range_name: id_range_name.clone(),
                 id_ranges: id_ranges.clone(),
+                minted_from_property: minted_from_property.clone(),
+                keep_deprecated: *keep_deprecated,
             },
             Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => StepSpec::Prefixes {
                 prefixes: prefixes.clone(),
@@ -5191,9 +5273,27 @@ impl StepSpec {
                     root_files,
                 })
             }
-            StepSpec::Mint { temp_id_prefix, id_range_name, id_ranges } => {
-                Step::Op(Op::Mint { temp_id_prefix, id_range_name, id_ranges })
-            }
+            StepSpec::Mint {
+                temp_id_prefix,
+                minted_id_prefix,
+                min_id,
+                max_id,
+                pad_width,
+                id_range_name,
+                id_ranges,
+                minted_from_property,
+                keep_deprecated,
+            } => Step::Op(Op::Mint {
+                temp_id_prefix,
+                minted_id_prefix,
+                min_id,
+                max_id,
+                pad_width,
+                id_range_name,
+                id_ranges,
+                minted_from_property,
+                keep_deprecated,
+            }),
             StepSpec::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => {
                 Step::Op(Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix })
             }
@@ -5632,15 +5732,16 @@ pub fn schema_pretty() -> String {
 // compared with another.
 
 /// The directory a plan at `plan_path` is in, and the one its build runs in —
-/// `src/ontology` where the repo has one, the plan's own directory otherwise.
-fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
+/// `src/ontology` where the repo has one, the plan's own directory otherwise. The build of
+/// a plan that a make names by a file runs where that plan stands.
+pub(crate) fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
     let file_dir = plan_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .to_path_buf();
     let nested = file_dir.join("src/ontology");
-    let exec = if nested.is_dir() { nested } else { file_dir.clone() };
+    let exec = if !is_of_a_named_build(plan_path) && nested.is_dir() { nested } else { file_dir.clone() };
     (file_dir, exec)
 }
 
@@ -5649,10 +5750,11 @@ pub(crate) fn build_dir_of(dir: &Path) -> PathBuf {
     exec_dir(&dir.join(PLAN_FILE)).1
 }
 
-/// The plan file of the repository at `root` as a path of the directory its build runs in.
-pub(crate) fn plan_file_of(root: &Path) -> String {
-    let (file_dir, exec) = exec_dir(&root.join(PLAN_FILE));
-    relative_to(&file_dir.join(PLAN_FILE), &exec).to_string_lossy().into_owned()
+/// The plan file, in `root`, of the build that a make names by `build_file`, or of the one
+/// that a make runs when it names none, as a path of the directory that build runs in.
+pub(crate) fn plan_file_of(root: &Path, build_file: Option<&Path>) -> String {
+    let path = root.join(PlanFormat::Yaml.file_name_for(build_file));
+    relative_to(&path, &exec_dir(&path).1).to_string_lossy().into_owned()
 }
 
 /// Resolve `.`/`..` lexically (no filesystem, no symlink semantics), so a path
@@ -5676,7 +5778,7 @@ pub(crate) fn normalize(p: &Path) -> PathBuf {
 }
 
 /// `path` expressed relative to `base`, using `..` to climb where needed.
-fn relative_to(path: &Path, base: &Path) -> PathBuf {
+pub(crate) fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let (p, b) = (normalize(path), normalize(base));
     let mut pc: Vec<_> = p.components().collect();
     let mut bc: Vec<_> = b.components().collect();
@@ -6034,7 +6136,7 @@ fn spell_document(value: &mut serde_json::Value, dir: &Path) {
         // same words.
         if matches!(
             key.as_str(),
-            "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
+            "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops" | "build_file"
         ) {
             continue;
         }
@@ -7266,6 +7368,7 @@ mod tests {
             message: None,
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -8189,6 +8292,10 @@ mod format_floor_tests {
     fn plan_schema_is_pinned() {
         // Updated deliberately, in the same commit as any schema change.
         //
+        // `build_file` says which build a plan file named after another file is of
+        // (`sub.mk.owlmake.yaml`). No older build looks for a plan file of such a name, and
+        // one that is given it refuses the key, so PLAN_FORMAT_MIN_VERSION stays put.
+        //
         // `emulate_odk_version` arrives beside `emulate_robot_version`, both
         // `#[serde(default)]`, so a plan written before it still loads: neither
         // is present, and the current tool generation is read, which is what the
@@ -8993,11 +9100,22 @@ mod format_floor_tests {
         // nothing or too much, and does not say so. As for `netrc`, the floor stays, and the
         // release that ships them is the version to raise it to.
         //
+        // A capture of the plan's own may say what is otherwise in its environment than in a
+        // recipe's (`environment`). An older build knows no such key there and refuses the
+        // file, so the floor stays.
+        //
         // Every path is from the directory the build runs in, as the commands of the file
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "ab7325b1c815628f";
+        //
+        // A `mint` step may state its range (`minted_id_prefix`, `min_id`, `max_id`,
+        // `pad_width`) and name nobody's (`id_range_name`), and an older build refuses one
+        // that names none. It ignores that the step keeps the temporary terms
+        // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
+        // for `netrc`, the floor stays, and the release that ships them is the version to
+        // raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "85b12ef6ae652765";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9346,6 +9464,11 @@ mod round_trip_tests {
                             message: Some(crate::plan::step::Message::Warning("{capture:1} lines".into())),
                             under: [("MIR".to_string(), "false".to_string())].into(),
                             given: vec![crate::plan::Given::of(&[("WHO".to_string(), crate::plan::Case::Other)])],
+                            environment: [
+                                ("LATE".to_string(), None),
+                                ("EARLY".to_string(), Some(Exported::Text("{capture:DAY}".into()))),
+                            ]
+                            .into(),
                         }],
                         overrides: true,
                         replaces: false,

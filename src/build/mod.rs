@@ -18,6 +18,7 @@ use crate::io::spool::Spool;
 mod claims;
 mod dry_run;
 pub mod fetch;
+mod folders;
 pub mod held_fetch;
 pub mod image;
 mod patterns;
@@ -30,6 +31,7 @@ pub mod unfinished;
 pub use claims::Claims;
 pub use dry_run::{say_published, Pretended};
 use claims::{circular, claim, Claimed, OnTheWay};
+pub use folders::Folders;
 pub(crate) use run_dirs::{is_work_file, RunDirs};
 pub use patterns::{build_pattern_product, PatternSeed};
 use run_dirs::{made_work_dir, shared_file, StepFile};
@@ -132,6 +134,8 @@ pub struct Repo<'a> {
     pub captured: &'a std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
     /// The targets being built right now — see [`Claims`].
     pub claims: &'a Claims,
+    /// The folders this run has read — see [`Folders`].
+    folders: &'a Folders,
     /// Where this run only says what it would do (`-n`): what it takes for made
     /// ([`dry_run`]). Whatever asks the walk of a build whether a file is there, or
     /// how old it is, asks [`Repo::there`] and [`Repo::modified`].
@@ -221,6 +225,7 @@ impl<'a> Repo<'a> {
             failed: &repo.failed,
             captured: &repo.captured,
             claims: &repo.claims,
+            folders: &repo.folders,
             dry_run: opts.dry_run.then_some(&repo.pretended),
             // What a run would do is said in the order one job does it.
             jobs: if opts.dry_run { 1 } else { opts.jobs.max(1) },
@@ -1176,7 +1181,7 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
 /// What makes a target again whatever its age overrides this like every other
 /// up-to-date rule ([`made_again_anyway`]).
 fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
-    !repo.there(&repo.dir.join(need)) && is_past_intermediate(repo, target, need)
+    !repo.is_a_file_of_its_own(need) && is_past_intermediate(repo, target, need)
 }
 
 /// Whether `need` is an intermediate that is no reason to make `target`: it is no newer
@@ -1224,7 +1229,7 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
                     };
                     // One that is an intermediate is made again only where what it
                     // is made from is newer than the target.
-                    let than = if repo.is_intermediate(pa) { tm } else { m };
+                    let than = if repo.is_intermediate(pa) && !stands_behind(repo, p) { tm } else { m };
                     let has_a_rule = pinned_by(repo, p).is_none() && matches!(repo.missing_for(p), Ok(None));
                     if has_a_rule && out_of_date(repo, than, &pa.dating_needs().collect::<Vec<_>>(), depth, once) {
                         return true;
@@ -1250,8 +1255,15 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
 /// Whether `need` is on the way to others and no more, and is not there: one a run makes
 /// for a target only once it is known that the target is made again.
 fn is_missing_on_the_way(repo: &Repo, need: &str) -> bool {
-    !repo.there(&repo.dir.join(need))
+    !repo.is_a_file_of_its_own(need)
         && repo.target(need).is_some_and(|rule| repo.is_intermediate(rule) && !repo.plan.phony.contains(&rule.target))
+}
+
+/// Whether `need`, which something on the way to a target is made from, is there as a file
+/// like any other, made again where it is older than what it is made from. One that a line
+/// of the build says is on the way to others is so while it is there too.
+fn stands_behind(repo: &Repo, need: &str) -> bool {
+    repo.is_named_by_patterns_alone(need) && repo.is_a_file_of_its_own(need)
 }
 
 /// Something a target needs, or that something on the way to it does.
@@ -1266,9 +1278,9 @@ struct Looked<'r> {
 
 /// What is brought up to date before `target` is looked at: each of `needs`, what
 /// its rule needs, in order, and in the place of a missing intermediate the files that
-/// intermediate is made from, through any further one of its kind, and through one
-/// that is there and older than what it is made from while the target is not
-/// ([`is_past_intermediate`]). Those files may be made by this run, and until they
+/// intermediate is made from, through any further one of its kind, and through one that
+/// a line of the build says is on the way to others, that is there, and that is older than
+/// what it is made from while the target is not ([`is_past_intermediate`]). Those files may be made by this run, and until they
 /// are nothing says whether the target is out of date by them: `a.out` needs a
 /// missing `a.mid`, made from `a.src`, which is made again when `raw.txt` is newer.
 ///
@@ -1290,7 +1302,7 @@ fn looked_at_before<'r>(repo: &Repo<'r>, target: &'r str, needs: &'r [String]) -
         let is_past = is_missing_on_the_way(repo, need)
             || match own {
                 true => skip_missing_intermediate(repo, target, need),
-                false => is_past_intermediate(repo, target, need),
+                false => !stands_behind(repo, need) && is_past_intermediate(repo, target, need),
             };
         if !is_past {
             if own || !first.iter().any(|there| there.need == need) {
@@ -3540,7 +3552,7 @@ fn import_rule_prerequisites(
 /// the plan's own file: a run that writes nothing may hold a plan that is in none.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
     repo.there(&repo.dir.join(need))
-        || Path::new(need).file_name().is_some_and(|name| name == crate::spec::PLAN_FILE)
+        || crate::spec::is_a_plan_file(Path::new(need))
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
         || image::is_served(need)
@@ -3748,6 +3760,9 @@ fn make_by_a_rule(
         } else if patterns::is_product(repo, pre) {
             patterns::ensure_product(repo, pre)
                 .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
+        } else {
+            // Whether a file with no rule has one after all is looked up in its folder.
+            repo.read_folder_of(pre);
         }
         // `imports/<id>_import.owl: mirror/<id>.owl` is what an import rule looks like,
         // and the import's own `source` and `mirror_steps` ARE that mirror.
@@ -4871,8 +4886,9 @@ fn remove_transient(repo: &Repo, path: &str) {
 /// put there, and the other may be a file the repository holds.
 ///
 /// One that a recipe of the run left there before its own turn came, as a make the
-/// recipe starts does, stays too, unless a pattern target makes it and the run used it
-/// on the way to another ([`used_on_the_way`]).
+/// recipe starts does, stays too ([`Repo::is_a_file_of_its_own`]), unless a line of the
+/// build says that it goes (`.INTERMEDIATE: mid.txt`), a pattern target makes it and the
+/// run used it on the way to another ([`used_on_the_way`]).
 pub fn sweep_transients(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
@@ -4885,9 +4901,12 @@ pub fn sweep_transients(
     let mut pattern_made = None;
     let mut stays = |target: &str| {
         let by_pattern = || crate::plan::stems::PatternMade::of(plan, Default::default(), goals).ok();
+        let mut made_by_a_pattern = |target| {
+            let made = pattern_made.get_or_insert_with(by_pattern).as_ref();
+            made.is_none_or(|made| made.maker(target).is_some())
+        };
         repo.claims.found(target)
-            && (pattern_made.get_or_insert_with(by_pattern).as_ref().is_some_and(|made| made.maker(target).is_none())
-                || !used_on_the_way(repo, plan, &built, target))
+            && (only_patterns_name(plan, target) || !made_by_a_pattern(target) || !used_on_the_way(repo, plan, &built, target))
     };
     // A mirror is claimed as its import's, under a name no file has.
     let mirrors: Vec<String> = plan
@@ -4919,23 +4938,27 @@ pub fn sweep_transients(
     dry_run::say_removed(&removed);
 }
 
-/// Whether the run made something from `file`, which a pattern target makes, on the way to
-/// another: a target that needs it, where only patterns give the name of the file, and
-/// where the build configuration spells that name out, a target that needs it and that the
-/// build does not keep either. `built` are the targets the run is done with. One it left
-/// as it was is not made.
+/// Whether nothing but patterns gives the name of `file`, one the build does not keep.
+fn only_patterns_name(plan: &Plan, file: &str) -> bool {
+    plan.prerequisites.iter().chain(&plan.artefacts).any(|a| a.intermediate && same_path(&a.target, file))
+}
+
+/// Whether the run made something from `file`, which a pattern target makes and a line of
+/// the build says is on the way to others, on the way to another: a target that needs it and
+/// that the build does not keep either. `built` are the targets the run is done with. One
+/// it left as it was is not made.
 fn used_on_the_way(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
     built: &std::collections::HashSet<String>,
     file: &str,
 ) -> bool {
-    let targets = || plan.prerequisites.iter().chain(&plan.artefacts);
-    let only_patterns_name_it = targets().any(|a| a.intermediate && same_path(&a.target, file));
-    targets()
+    plan.prerequisites
+        .iter()
+        .chain(&plan.artefacts)
         .filter(|a| a.needs.iter().any(|need| same_path(need, file)))
         .filter(|a| built.iter().any(|name| same_path(name, &a.target)))
-        .filter(|a| only_patterns_name_it || plan.transient_targets.iter().any(|t| same_path(t, &a.target)))
+        .filter(|a| plan.transient_targets.iter().any(|t| same_path(t, &a.target)))
         .any(|a| !repo.claims.has_left(&a.target))
 }
 
@@ -5195,16 +5218,33 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
     if let Some(values) = held.as_ref() {
         return Ok(values.clone());
     }
-    let run = |name: &str, capture: &crate::plan::step::Capture, command: &str| match capture.words.is_empty() {
-        true => recipe::capture_command(command, capture.expanded, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture())
-            .with_context(|| format!("capture `{name}`")),
-        false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`")),
-    };
     let captures: Vec<(String, &crate::plan::step::Capture)> =
         repo.plan.captures.iter().map(|(name, capture)| (name.clone(), capture)).collect();
-    let values = std::sync::Arc::new(Running { captures: &captures, named: &[], run: &run, read: &|_, text| Ok(text) }.printed()?);
+    let place = |name: &str| captures.iter().position(|(there, _)| there == name);
+    let run = |name: &str, capture: &crate::plan::step::Capture, command: &str, printed: &mut Printed| {
+        if !capture.words.is_empty() {
+            return capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`"));
+        }
+        // A variable made of what a command below this one prints is not there yet.
+        let mut printed = |other: &str| if place(other) < place(name) { printed(other) } else { Ok(None) };
+        repo.captured("", Exports { of_the_plan: &repo.plan.exported, own: &Default::default() }, capture, command, &mut printed)
+            .with_context(|| format!("capture `{name}`"))
+    };
+    let values = std::sync::Arc::new(Running { captures: &captures, named: &[], run: &run, read: &|_, text| Ok(text), once: true }.printed()?);
     *held = Some(values.clone());
     Ok(values)
+}
+
+/// What the capture of a name printed, which runs now where it has not run yet. `None` where
+/// it is running, or there is none of the name.
+type Printed<'a> = dyn FnMut(&str) -> Result<Option<String>> + 'a;
+
+/// How far one of the captures that run together has come.
+#[derive(Clone)]
+enum Come {
+    NotYet,
+    Running,
+    Printed(String),
 }
 
 /// Captures that run together: a target's, or the plan's own.
@@ -5213,10 +5253,14 @@ struct Running<'a> {
     captures: &'a [(String, &'a crate::plan::step::Capture)],
     /// What the captures that ran before all of these printed, each by its name.
     named: &'a [(String, String)],
-    /// What one gives, by its name and its command as it runs, or the words it lists.
-    run: &'a dyn Fn(&str, &crate::plan::step::Capture, &str) -> Result<String>,
+    /// What one gives, by its name and its command as it runs, or the words it lists. It is
+    /// told what the others print where its environment has that.
+    run: &'a dyn Fn(&str, &crate::plan::step::Capture, &str, &mut Printed) -> Result<String>,
     /// The text one gives, as the steps are given it.
     read: &'a dyn Fn(&crate::plan::step::Capture, String) -> Result<String>,
+    /// Each runs once in a build, and what it printed is what the environment of another has.
+    /// Otherwise one runs again for each environment it is part of.
+    once: bool,
 }
 
 impl Running<'_> {
@@ -5224,20 +5268,49 @@ impl Running<'_> {
     /// ([`crate::plan::step::Capture::on_demand`]) and that nothing asked for is none
     /// of them.
     fn printed(&self) -> Result<Vec<(String, String)>> {
-        let mut printed = vec![None; self.captures.len()];
+        let mut printed = vec![Come::NotYet; self.captures.len()];
         for n in (0..self.captures.len()).filter(|n| !self.captures[*n].1.on_demand) {
             self.print(n, &mut printed)?;
         }
         let names = self.captures.iter().map(|(name, _)| name.clone());
-        Ok(names.zip(printed).filter_map(|(name, printed)| Some((name, printed?))).collect())
+        let ran = names.zip(printed).filter_map(|(name, come)| match come {
+            Come::Printed(text) => Some((name, text)),
+            Come::NotYet | Come::Running => None,
+        });
+        Ok(ran.collect())
+    }
+
+    /// What the capture `name` printed ([`Printed`]).
+    fn asked(&self, name: &str, printed: &mut Vec<Come>) -> Result<Option<String>> {
+        let Some(n) = self.captures.iter().position(|(there, _)| there == name) else {
+            return Ok(self.named.iter().find(|(there, _)| there == name).map(|(_, text)| text.clone()));
+        };
+        if matches!(printed[n], Come::Running) {
+            return Ok(None);
+        }
+        let again = |come: &Come| if matches!(come, Come::Running) { Come::Running } else { Come::NotYet };
+        let mut anew: Vec<Come>;
+        let printed = match self.once {
+            true => printed,
+            false => {
+                anew = printed.iter().map(again).collect();
+                &mut anew
+            }
+        };
+        self.print(n, printed)?;
+        Ok(match &printed[n] {
+            Come::Printed(text) => Some(text.clone()),
+            Come::NotYet | Come::Running => None,
+        })
     }
 
     /// Run the `nth` capture, unless it has run. Of the two texts of a choice only the
     /// one it takes is made, so the commands of the other do not run.
-    fn print(&self, nth: usize, printed: &mut Vec<Option<String>>) -> Result<()> {
-        if printed[nth].is_some() {
+    fn print(&self, nth: usize, printed: &mut Vec<Come>) -> Result<()> {
+        if matches!(printed[nth], Come::Printed(_)) {
             return Ok(());
         }
+        printed[nth] = Come::Running;
         let (name, capture) = &self.captures[nth];
         if let Some(message) = &capture.message {
             let text = self.bound(message.text(), nth, printed)?;
@@ -5246,7 +5319,7 @@ impl Running<'_> {
                 crate::plan::step::Message::Info(_) => println!("{text}"),
                 crate::plan::step::Message::Warning(_) => status!("warning: {text}"),
             }
-            printed[nth] = Some(String::new());
+            printed[nth] = Come::Printed(String::new());
             return Ok(());
         }
         let text = match capture.choice() {
@@ -5256,17 +5329,17 @@ impl Running<'_> {
             }
             None => {
                 let command = self.bound(&capture.command, nth, printed)?;
-                (self.run)(name, capture, &crate::plan::text::read(&command))?
+                (self.run)(name, capture, &crate::plan::text::read(&command), &mut |other| self.asked(other, printed))?
             }
         };
         let text = capture.given(text)?;
-        printed[nth] = Some((self.read)(capture, text)?);
+        printed[nth] = Come::Printed((self.read)(capture, text)?);
         Ok(())
     }
 
     /// `text`, of the `nth` capture, with what each capture before it printed where the
     /// text refers to it.
-    fn bound(&self, text: &str, nth: usize, printed: &mut Vec<Option<String>>) -> Result<String> {
+    fn bound(&self, text: &str, nth: usize, printed: &mut Vec<Come>) -> Result<String> {
         let before = |name: &str| self.captures[..nth].iter().position(|(n, _)| n == name);
         for name in crate::plan::step::capture_refs(text) {
             if let Some(n) = before(name) {
@@ -5275,7 +5348,10 @@ impl Running<'_> {
         }
         let named = |name: &str| self.named.iter().find(|(n, _)| n == name).map(|(_, text)| text.clone());
         Ok(crate::plan::step::bind_captures(text, &|name| match before(name) {
-            Some(n) => printed[n].clone(),
+            Some(n) => match &printed[n] {
+                Come::Printed(text) => Some(text.clone()),
+                Come::NotYet | Come::Running => None,
+            },
             None => named(name),
         }))
     }
@@ -5292,15 +5368,23 @@ fn is_one_shell_word(text: &str) -> bool {
 
 /// What each of the captures `own`, which `target` makes as its recipe is about
 /// to run, prints, by its number: run in order, each given what those before it
-/// printed and what the plan's own captures (`named`) did.
+/// printed and what the plan's own captures (`named`) did. `exports` is what their
+/// environment is made of. Where `own` make the value of an exported variable and are none of the
+/// target's captures, `others` says what those print that are part of their environment.
 fn run_captures(
     repo: &Repo,
     target: &str,
     own: &[&crate::plan::step::Capture],
     named: &[(String, String)],
+    exports: Exports,
+    others: Option<&std::cell::RefCell<&mut Printed>>,
 ) -> Result<Vec<(String, String)>> {
-    let run = |_: &str, capture: &crate::plan::step::Capture, command: &str| match capture.words.is_empty() {
-        true => match recipe::capture_command(command, capture.expanded, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture()) {
+    let printed_for = |capture: &crate::plan::step::Capture, command: &str, printed: &mut Printed| match others {
+        Some(others) => repo.captured(target, exports, capture, command, &mut **others.borrow_mut()),
+        None => repo.captured(target, exports, capture, command, printed),
+    };
+    let run = |_: &str, capture: &crate::plan::step::Capture, command: &str, printed: &mut Printed| match capture.words.is_empty() {
+        true => match printed_for(capture, command, printed) {
             Ok(text) => Ok(text),
             // What it reads may be what a recipe before this one makes, and in a
             // dry run made nothing.
@@ -5325,7 +5409,7 @@ fn run_captures(
             capture.shown()
         ),
     };
-    Running { captures: &captures, named, run: &run, read: &read }.printed()
+    Running { captures: &captures, named, run: &run, read: &read, once: false }.printed()
 }
 
 thread_local! {
@@ -5336,6 +5420,14 @@ thread_local! {
 
 /// Variables a plan or one of its targets exports.
 type ExportedVariables = BTreeMap<String, crate::plan::Exported>;
+
+/// What a build exports to the recipe of a target.
+#[derive(Clone, Copy)]
+struct Exports<'a> {
+    of_the_plan: &'a ExportedVariables,
+    /// What the target exports itself, in the place of the plan's.
+    own: &'a ExportedVariables,
+}
 
 /// The variables the recipe of `steps` exports itself ([`Step::Export`]).
 fn exported_by(steps: &[Step]) -> ExportedVariables {
@@ -5349,6 +5441,38 @@ fn exported_by(steps: &[Step]) -> ExportedVariables {
 /// The environment of one target's recipe, and the variables the target exports itself, each
 /// with whether what it says of it stands over what the run's command line gives.
 type TargetExports = (Vec<(String, Option<String>)>, BTreeMap<String, bool>);
+
+thread_local! {
+    /// The exported variables whose value is being made, the outermost first.
+    static BEING_MADE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Holds one of [`BEING_MADE`] for as long as it lives.
+struct BeingMade;
+
+impl BeingMade {
+    /// `None` where the variable `name` is being made already.
+    fn begin(name: &str) -> Option<BeingMade> {
+        BEING_MADE.with(|all| {
+            let mut all = all.borrow_mut();
+            (!all.iter().any(|there| there == name)).then(|| {
+                all.push(name.to_string());
+                BeingMade
+            })
+        })
+    }
+}
+
+impl Drop for BeingMade {
+    fn drop(&mut self) {
+        BEING_MADE.with(|all| all.borrow_mut().pop());
+    }
+}
+
+/// Whether what `exported` says of a variable stands over what a run's command line gives it.
+fn stands_over_a_run(exported: &crate::plan::Exported) -> bool {
+    exported.overrides() || exported.is_withheld()
+}
 
 /// Holds what is exported to one target's recipe for as long as it lives.
 struct ExportsHeld(Option<TargetExports>);
@@ -5365,30 +5489,89 @@ impl Repo<'_> {
     /// stand in the place of an exported variable they name unless its value
     /// overrides them; and, with no value, the variables no step has.
     fn environment(&self) -> Result<recipe::Environment> {
-        let (mut environment, own) = match EXPORTS.with(|held| held.borrow().clone()) {
+        let (environment, own) = match EXPORTS.with(|held| held.borrow().clone()) {
             Some(made) => made,
-            None => (self.exports("", &Default::default())?, Default::default()),
+            None => (self.exports("", self.exported_to_all(), &mut self.printed_at_the_start())?, Default::default()),
         };
+        Ok(self.with_what_the_run_gives(environment, &self.plan.exported, &own))
+    }
+
+    /// The environment with `exported` in it and the assignments of the run, for a process
+    /// that is given what `of_the_plan` says and what a target exports itself: `own` says of
+    /// each variable of that whether it stands over what the run's command line gives.
+    fn with_what_the_run_gives(
+        &self,
+        mut exported: Vec<(String, Option<String>)>,
+        of_the_plan: &ExportedVariables,
+        own: &BTreeMap<String, bool>,
+    ) -> recipe::Environment {
         // What the plan leaves out of every process is in those of a target that exports it.
         let stands = |name: &String| {
             let of_the_target = own.get(name);
-            let of_the_plan = self.plan.exported.get(name);
             of_the_target == Some(&true)
-                || of_the_plan.is_some_and(|e| e.overrides() || (e.is_withheld() && of_the_target.is_none()))
+                || of_the_plan.get(name).is_some_and(|e| e.overrides() || (e.is_withheld() && of_the_target.is_none()))
         };
         let given = self.run_env.iter().filter(|(name, _)| !stands(name));
-        environment.extend(given.map(|(name, value)| (name.clone(), Some(value.clone()))));
-        Ok(recipe::Environment { variables: environment, shell: self.shell.clone() })
+        exported.extend(given.map(|(name, value)| (name.clone(), Some(value.clone()))));
+        recipe::Environment { variables: exported, shell: self.shell.clone() }
     }
 
-    /// What a command whose output a build takes (`$(shell …)`, `!=`) runs under: the
-    /// environment the run itself was started with, and the shell of the recipes. Nothing
-    /// the plan exports is in it, and nothing the run's command line assigns, unless the
-    /// run was started with that in its environment, as a make a recipe starts is. A
-    /// command between backticks is part of a recipe line, whose shell runs it under
-    /// [`Repo::environment`].
-    fn environment_of_a_capture(&self) -> recipe::Environment {
-        recipe::Environment { variables: Vec::new(), shell: self.shell.clone() }
+    /// What the plan's own captures printed, each by its name.
+    fn printed_at_the_start(&self) -> impl FnMut(&str) -> Result<Option<String>> + '_ {
+        |name| Ok(plan_captures(self)?.iter().find(|(there, _)| there == name).map(|(_, text)| text.clone()))
+    }
+
+    /// What the plan exports to a target that exports nothing itself.
+    fn exported_to_all(&self) -> Exports<'_> {
+        static NONE: ExportedVariables = BTreeMap::new();
+        Exports { of_the_plan: &self.plan.exported, own: &NONE }
+    }
+
+    /// What `command` prints, that of `capture`, which the build takes (`$(shell …)`, `!=`):
+    /// one of `target`, or one of the plan's own.
+    ///
+    /// It runs in the shell of the recipes. Where the build has it so
+    /// ([`Plan::exports_to_captures`]), its environment is that of the target's recipe, which
+    /// has what the target `exports`, but for what the capture says of it
+    /// ([`crate::plan::step::Capture::environment`]). Else it is the one the run itself was
+    /// started with: nothing the plan exports is in it, and nothing the run's command line
+    /// assigns, unless the run was started with that in its environment, as a make a recipe
+    /// starts is. A command between backticks is part of a recipe line, whose shell runs it
+    /// under [`Repo::environment`].
+    ///
+    /// `printed` says what the captures print that the values of exported variables are made
+    /// of.
+    fn captured(
+        &self,
+        target: &str,
+        exports: Exports,
+        capture: &crate::plan::step::Capture,
+        command: &str,
+        printed: &mut Printed,
+    ) -> Result<String> {
+        let to_captures = self.plan.exports_to_captures();
+        let (mut exported, mut own) = match to_captures {
+            true => (exports.of_the_plan.clone(), exports.own.clone()),
+            false => Default::default(),
+        };
+        for (name, value) in &capture.environment {
+            match value {
+                Some(value) => drop(exported.insert(name.clone(), value.clone())),
+                None => {
+                    exported.remove(name);
+                    own.remove(name);
+                }
+            }
+        }
+        let variables = self.exports(target, Exports { of_the_plan: &exported, own: &own }, printed)?;
+        let environment = match to_captures {
+            true => {
+                let own = own.iter().map(|(name, exported)| (name.clone(), stands_over_a_run(exported))).collect();
+                self.with_what_the_run_gives(variables, &exported, &own)
+            }
+            false => recipe::Environment { variables, shell: self.shell.clone() },
+        };
+        recipe::capture_command(command, capture.expanded, &self.dir, self.launcher(command)?, &environment)
     }
 
     /// [`Repo::environment`], with each `NAME=value` of `given` over it, which a step
@@ -5400,22 +5583,27 @@ impl Repo<'_> {
         Ok(environment)
     }
 
-    /// The variables the plan exports, with their values as the recipe of
-    /// `target` is about to run: the commands that make one run now. What the
-    /// target exports itself, `own`, stands in the place of the plan's. One the run
-    /// assigns is left out, and its commands do not run.
+    /// The variables that are exported, with their values as the recipe of
+    /// `target` is about to run: the commands that make one run now. One the run
+    /// assigns is left out, and its commands do not run. `printed` says what the captures
+    /// print that the values refer to.
+    ///
+    /// One that is being made of what a command prints has, for that command, the value the
+    /// run's own environment has, or none.
     ///
     /// In a run that has no release version, a value made of it has nothing in its
     /// place. Which programs read a variable of their environment is not known, so
     /// no target is refused for one, as a target whose steps use the version is
     /// ([`refuse_without_a_version`]).
-    fn exports(&self, target: &str, own: &ExportedVariables) -> Result<Vec<(String, Option<String>)>> {
-        let versioned = |text: &str| match self.plan.version.is_empty() {
-            true => text.replace(crate::plan::VERSION_REF, ""),
-            false => text.to_string(),
-        };
+    fn exports(
+        &self,
+        target: &str,
+        exports: Exports,
+        printed: &mut Printed,
+    ) -> Result<Vec<(String, Option<String>)>> {
         let mut out = Vec::new();
-        let of_the_plan = self.plan.exported.iter().filter(|(name, _)| !own.contains_key(*name));
+        let Exports { of_the_plan, own } = exports;
+        let of_the_plan = of_the_plan.iter().filter(|(name, _)| !own.contains_key(*name));
         for (name, exported) in of_the_plan.chain(own) {
             if exported.is_withheld() {
                 out.push((name.clone(), None));
@@ -5428,19 +5616,46 @@ impl Repo<'_> {
                 out.push((name.clone(), None));
                 continue;
             }
-            let named = plan_captures(self)?;
-            let commands: Vec<crate::plan::step::Capture> = exported
-                .commands()
-                .iter()
-                .map(|c| c.rewritten(&|text| Ok(versioned(text))))
-                .collect::<Result<_>>()?;
-            let printed = run_captures(self, target, &commands.iter().collect::<Vec<_>>(), &named)?;
-            let value = crate::plan::step::bind_captures(&versioned(exported.value()), &|n| {
-                printed.iter().chain(named.iter()).find(|(k, _)| k == n).map(|(_, v)| v.clone())
-            });
-            out.push((name.clone(), Some(crate::plan::text::read(&value).into_owned())));
+            if let Some(value) = self.exported_value(target, name, exported, exports, printed)? {
+                out.push((name.clone(), Some(value)));
+            }
         }
         Ok(out)
+    }
+
+    /// The value of `exported`, what is said of the variable `name`, for the recipe of
+    /// `target`. `None` while it is being made.
+    fn exported_value(
+        &self,
+        target: &str,
+        name: &str,
+        exported: &crate::plan::Exported,
+        exports: Exports,
+        printed: &mut Printed,
+    ) -> Result<Option<String>> {
+        use crate::plan::step::{bind_captures, capture_refs};
+        let Some(_being_made) = BeingMade::begin(name) else { return Ok(None) };
+        let versioned = |text: &str| match self.plan.version.is_empty() {
+            true => text.replace(crate::plan::VERSION_REF, ""),
+            false => text.to_string(),
+        };
+        let exported = exported.rewritten(&|text| Ok(versioned(text)))?;
+        // What the captures print that it refers to, beside its own commands.
+        let is_its_own = |name: &&str| name.parse::<usize>().is_ok_and(|n| (1..=exported.commands().len()).contains(&n));
+        let mut named: Vec<(String, String)> = Vec::new();
+        for other in exported.texts().flat_map(|text| capture_refs(text)).filter(|name| !is_its_own(name)) {
+            if named.iter().any(|(there, _)| there == other) {
+                continue;
+            }
+            let Some(text) = printed(other)? else { return Ok(None) };
+            named.push((other.to_string(), text));
+        }
+        let commands: Vec<&crate::plan::step::Capture> = exported.commands().iter().collect();
+        let made = run_captures(self, target, &commands, &named, exports, Some(&std::cell::RefCell::new(printed)))?;
+        let value = bind_captures(exported.value(), &|n| {
+            made.iter().chain(&named).find(|(there, _)| there == n).map(|(_, text)| text.clone())
+        });
+        Ok(Some(crate::plan::text::read(&value).into_owned()))
     }
 
     /// Run the commands that make what the plan exports, for the recipe of
@@ -5451,9 +5666,9 @@ impl Repo<'_> {
         if own.is_empty() && self.plan.exported.values().all(|exported| exported.commands().is_empty()) {
             return Ok(None);
         }
-        let made = self.exports(target, own)?;
-        let stands = |exported: &crate::plan::Exported| exported.overrides() || exported.is_withheld();
-        let own = own.iter().map(|(name, exported)| (name.clone(), stands(exported))).collect();
+        let exports = Exports { own, ..self.exported_to_all() };
+        let made = self.exports(target, exports, &mut self.printed_at_the_start())?;
+        let own = own.iter().map(|(name, exported)| (name.clone(), stands_over_a_run(exported))).collect();
         let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, own))));
         crate::io::net::set_run_assignments(&self.environment()?.variables);
         Ok(Some(held))
@@ -5465,6 +5680,7 @@ impl Repo<'_> {
 /// through are the ones a process a step starts would find in its environment.
 fn started<'a>(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Repo<'a>> {
     let repo = Repo::of_with(repo, plan, opts);
+    repo.read_folder_of(crate::spec::PLAN_FILE);
     plan_captures(&repo)?;
     if plan.exported.values().all(|exported| exported.commands().is_empty()) {
         crate::io::net::set_run_assignments(&repo.environment()?.variables);
@@ -5511,7 +5727,8 @@ fn steps_with_captures(
         return Ok(None);
     }
     let named = plan_captures(repo)?;
-    let printed = run_captures(repo, target, &own, &named)?;
+    let exported = exported_by(steps);
+    let printed = run_captures(repo, target, &own, &named, Exports { own: &exported, ..repo.exported_to_all() }, None)?;
     let lookup = |n: &str| -> Option<(String, Option<&Capture>)> {
         match n.parse::<usize>() {
             Ok(i) => printed.iter().find(|(k, _)| k == n).map(|(_, v)| (v.clone(), own.get(i.wrapping_sub(1)).copied())),
@@ -6886,6 +7103,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 fn mirror_always_made(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     made_again_anyway(repo, &mirror_file(repo.plan, imp))
         || stages_its_mirror(repo, imp)
+        || installs_what_it_fetched(repo, imp)
         || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(input))
 }
 
@@ -6926,6 +7144,18 @@ fn ensure_mirror_for(repo: &Repo, imp: &crate::plan::ImportPlan, target: &str) -
 fn stages_its_mirror(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let staged = staged_mirror(repo, &imp.id);
     mirror_writes(&imp.mirror_steps).iter().any(|p| repo.dir.join(p) == staged)
+}
+
+/// Whether the mirror's steps put the staged copy in place ([`staged_mirror`]) after those of
+/// the rule that fetches it, which a switch may have fetch nothing. That rule is a name, and a
+/// name is made in every run.
+fn installs_what_it_fetched(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    let staged = staged_mirror(repo, &imp.id);
+    !imp.mirror_inputs.contains(&mirror_name(&imp.id))
+        && Step::flattened(&imp.mirror_steps).any(|step| match step {
+            Step::File(recipe::FileOp::Copy { src, .. }) => src.iter().any(|from| repo.dir.join(from) == staged),
+            _ => false,
+        })
 }
 
 /// Bring up to date each file a mirror's rule is made from that a rule of the
@@ -9786,7 +10016,17 @@ fn run_op(
             )?;
             model
         }
-        Op::Mint { temp_id_prefix, id_range_name, id_ranges } => {
+        Op::Mint {
+            temp_id_prefix,
+            minted_id_prefix,
+            min_id,
+            max_id,
+            pad_width,
+            id_range_name,
+            id_ranges,
+            minted_from_property,
+            keep_deprecated,
+        } => {
             // The writer must not materialise declaration stubs for classes the
             // imports already declare, so hand it the closure signature — the
             // standalone command does the same from its own `-i`, which a threaded
@@ -9800,23 +10040,34 @@ fn run_op(
             // one: a plan that names none, or several, does not say which IDs to
             // draw.
             let ranges = match id_ranges.as_slice() {
-                [one] => repo.dir.join(one),
+                _ if minted_id_prefix.is_some() => None,
+                [one] => Some(repo.dir.join(one)),
                 [] => bail!(
                     "mint: there is no ID-range file to draw from: the command names none with \
-                     `--id-ranges`, and no file beside the edit file is named `*-idranges.owl`"
+                     `--id-range-file`, and no file beside the edit file is named `*-idranges.owl`"
                 ),
                 several => bail!(
-                    "mint: more than one ID-range file to draw from: {}; name one with `--id-ranges`",
+                    "mint: more than one ID-range file to draw from: {}; name one with `--id-range-file`",
                     several.join(", ")
                 ),
+            };
+            let number = |option: &str, value: &Option<String>| -> Result<Option<i64>> {
+                let Some(value) = value else { return Ok(None) };
+                value.parse().map(Some).with_context(|| format!("mint: {option} {value} is no number"))
             };
             let args = cmd::mint::Args {
                 input: None,
                 output: None,
                 format: None,
                 temp_id_prefix: temp_id_prefix.clone(),
+                minted_id_prefix: minted_id_prefix.clone(),
+                min_id: number("--min-id", min_id)?,
+                max_id: number("--max-id", max_id)?,
+                pad_width: number("--pad-width", pad_width)?.map(|digits| usize::try_from(digits).unwrap_or(0)),
+                id_range_file: ranges,
                 id_range_name: id_range_name.clone(),
-                id_ranges: Some(ranges),
+                minted_from_property: minted_from_property.clone(),
+                keep_deprecated: *keep_deprecated,
                 common: Default::default(),
             };
             cmd::mint::step(Some(model), &args)?
@@ -10950,6 +11201,7 @@ mod capture_tests {
             message: None,
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         }
     }
 
@@ -10974,13 +11226,13 @@ mod capture_tests {
         // The fifth, how many there are, and what ran.
         let made = |asked: &str| {
             let ran = std::cell::RefCell::new(Vec::new());
-            let run = |_: &str, _: &Capture, command: &str| {
+            let run = |_: &str, _: &Capture, command: &str, _: &mut super::Printed| {
                 ran.borrow_mut().push(command.to_string());
                 Ok(if command == "asked" { asked.to_string() } else { command.to_uppercase() })
             };
             // A blank is a text.
             let named = [("P".to_string(), " ".to_string())];
-            let running = Running { captures: &numbered, named: &named, run: &run, read: &|_, text| Ok(text) };
+            let running = Running { captures: &numbered, named: &named, run: &run, read: &|_, text| Ok(text), once: false };
             let printed = running.printed().unwrap();
             let fifth = printed.iter().find(|(name, _)| name == "5").unwrap().1.clone();
             (fifth, printed.len(), ran.into_inner().join("; "))
@@ -10995,8 +11247,8 @@ mod capture_tests {
     fn a_variables_value_holds_no_reference() {
         let captures = [("V".to_string(), &Capture { expanded: true, ..command("say", false) })];
         let printed = |text: &str| {
-            let run = |_: &str, _: &Capture, _: &str| Ok(text.to_string());
-            Running { captures: &captures, named: &[], run: &run, read: &|_, text| Ok(text) }.printed()
+            let run = |_: &str, _: &Capture, _: &str, _: &mut super::Printed| Ok(text.to_string());
+            Running { captures: &captures, named: &[], run: &run, read: &|_, text| Ok(text), once: true }.printed()
         };
         assert_eq!(printed("a # $$b").unwrap(), [("V".to_string(), "a # $b".to_string())]);
         for text in ["a$(N)b", "$$$"] {

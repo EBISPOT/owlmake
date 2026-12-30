@@ -1,0 +1,31 @@
+exit 0
+echo early >> runs.txt
+touch -d '10 minutes ago' old.src new.src parts/old.src there.src behind.src
+echo early > old.mid
+echo early > new.mid
+echo early > parts/old.mid
+touch -d '1 hour ago' old.mid parts/old.mid there.mid behind.mid
+touch old.end parts/old.end there.end behind.last
+echo old.mid >> runs.txt
+cat old.src > old.mid
+echo old.end >> runs.txt
+cat old.mid > old.end
+echo new.mid >> runs.txt
+cat new.src > new.mid
+echo new.end >> runs.txt
+cat new.mid > new.end
+echo parts/old.mid >> runs.txt
+cat parts/old.src > parts/old.mid
+echo parts/old.end >> runs.txt
+cat parts/old.mid > parts/old.end
+echo there.mid >> runs.txt
+cat there.src > there.mid
+echo there.end >> runs.txt
+cat there.mid > there.end
+echo behind.mid >> runs.txt
+cat behind.src > behind.mid
+echo behind.next >> runs.txt
+cat behind.mid > behind.next
+echo behind.last >> runs.txt
+cat behind.next > behind.last
+rm behind.next parts/old.mid new.mid old.mid

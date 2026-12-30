@@ -329,6 +329,23 @@ fn pending_changes_are_taken_out_as_recorded() {
 
 /// Commands in a chain, over the formats an ontology is read from and written in.
 #[test]
+fn temporary_ids_are_replaced_as_recorded() {
+    // What another term says of a temporary one is said of the definitive one, where the
+    // plugin leaves the temporary ID there.
+    const MENTIONED: usize = 24;
+    // The temporary IDs are taken in the order of their numbers, where the plugin takes them
+    // in that of a hash table.
+    const SEVERAL: [usize; 2] = [28, 29];
+    // The plugin of ODK 1.6.1 gives an ID with a negative number, and reads no policy that
+    // does not say how many digits an ID has.
+    const LATER: [usize; 2] = [10, 38];
+    let own = [&[MENTIONED][..], &SEVERAL].concat();
+    let mut earlier = [&own[..], &LATER].concat();
+    earlier.sort();
+    holds_to("kgcl:mint", &[("1.7", &own), ("1.6.1", &earlier)]);
+}
+
+#[test]
 fn chains_of_plugin_commands_write_what_is_recorded() {
     // 7: an import that is added is read by a `merge` after it, which else would lose it.
     // 9: a definition that is reworded keeps its cross-references.

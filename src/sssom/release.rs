@@ -1,14 +1,16 @@
-//! The ODK release the set commands write as.
+//! The ODK release the set commands write as, and with them the ontology database,
+//! `babelon merge`, `kgx transform` and `kgcl:mint`.
 //!
 //! What a set command writes depends on more than its input: `sssom parse` gives the
 //! prefixes of the terms it meets the namespaces of a list it holds, and that list, like
-//! the prefix map a recipe copies out of the image, is another one in each release. A plan
+//! the prefix map a recipe copies out of the image, is another one in each release. So is
+//! what the relation graph of a database is made from. A plan
 //! names the release it writes as (`emulate_odk_version`); one that names none, and a
 //! command run by hand, have the current one's conventions.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// A release of the ODK, by what its set commands write.
+/// A release of the ODK, by what its set commands and its ontology database write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Release {
@@ -80,9 +82,21 @@ impl Release {
         self >= Release::V1_7
     }
 
+    /// Whether the relation graph of an ontology database ([`crate::semsql::relgraph`])
+    /// follows the range of a property, and an axiom with an `only` or an at-most
+    /// restriction in it.
+    pub fn graph_follows_ranges_and_limits(self) -> bool {
+        self >= Release::V1_6_1
+    }
+
     /// Whether a command says of each mapping what its set says of them all as it reads
     /// the set, and lifts what every mapping says into the set's header as it writes one.
     pub fn lifts_shared_slots(self) -> bool {
+        self >= Release::V1_6_1
+    }
+
+    /// Whether `babelon merge` writes a row that stands twice in its tables once.
+    pub fn merges_identical_rows(self) -> bool {
         self >= Release::V1_6_1
     }
 

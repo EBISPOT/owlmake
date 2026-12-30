@@ -1,0 +1,13 @@
+Makefile
+imports/.gitkeep
+imports/a_import.owl
+imports/b_import.owl
+mirror/a.owl
+mirror/b.owl
+out.txt
+runs.txt
+tmp/.gitkeep
+tmp/mirror-a.owl
+tmp/mirror-b.owl
+up-a.ofn
+up-b.ofn
