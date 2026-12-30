@@ -847,14 +847,15 @@ pub fn class_hash(iri: &str) -> i32 {
 /// The iteration order of a reasoner NODE's member classes
 /// ([`class_node_order_of`]), which passed through a DEFAULT-sized table on
 /// their way in. The residual tie (same bucket in BOTH tables) falls back to
-/// IRI order.
+/// IRI order, `owl:Nothing` and `owl:Thing` ahead of every other class.
 pub fn class_node_order(iris: &[String]) -> Vec<usize> {
+    let cap = java_hashset_capacity(iris.len()) as u32;
     let slot = |iri: &str| {
         let h = class_hash(iri) as u32;
-        (h ^ (h >> 16)) & 15
+        (h ^ (h >> 16)) & (cap - 1)
     };
     let mut added: Vec<usize> = (0..iris.len()).collect();
-    added.sort_by_key(|&i| (slot(&iris[i]), &iris[i]));
+    added.sort_by_key(|&i| (slot(&iris[i]), !iris[i].starts_with("http://www.w3.org/2002/07/owl#"), &iris[i]));
     let members: Vec<String> = added.iter().map(|&i| iris[i].clone()).collect();
     class_node_order_of(&members).into_iter().map(|i| added[i]).collect()
 }
