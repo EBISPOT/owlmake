@@ -7785,10 +7785,16 @@ fn attach_mirror_branches(
     let mut state = |values: &SwitchValues, on: &dyn Fn(&str) -> bool, turns_one_on: bool, there: Reading| {
         let of = || crate::plan::BranchOf::Switches(values.clone());
         // Whether such a run makes a mirror by the rule that `b` is of.
-        let in_play = |b: &MirrorBranch| {
+        let has_its_rule = |b: &MirrorBranch| {
             !(b.source == "<custom mirror script>" && b.mirror_steps.is_empty())
                 && (on("MIR") || !reads_mir || b.mirror_outside_its_switch)
-                && (on("IMP") || !b.mirror_tests_imports)
+        };
+        let in_play = |b: &MirrorBranch| has_its_rule(b) && (on("IMP") || !b.mirror_tests_imports);
+        // Where the recipe of `there` does nothing for want of the switch of the imports alone, a
+        // run may turn that one on as well. It makes the mirror by this rule then, and what is
+        // said so far only prints a line.
+        let is_made_with_the_imports = |says: &MirrorBranch, there: &MirrorBranch| {
+            has_its_rule(there) && Step::say_alone(&says.mirror_steps) && !Step::say_alone(&there.mirror_steps)
         };
         for import in imports.iter_mut().filter(|i| !stated(i) && !i.has_no_mirror_rule()) {
             let chosen = chosen_by_switches(&import.mirror_branches, |b| &b.of, on).cloned();
@@ -7798,7 +7804,7 @@ fn attach_mirror_branches(
             let there = there.mirror_as(of());
             let agrees = match (in_play(&says), in_play(&there)) {
                 (true, true) => written(&says) == written(&there),
-                (false, false) => true,
+                (false, false) => !is_made_with_the_imports(&says, &there),
                 // The group of a switch turned off keeps the mirror whose rule goes with it, but
                 // the imports' does not.
                 (true, false) => !by_a_case && !turns_one_on && !values.contains_key("IMP"),
