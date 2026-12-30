@@ -1,0 +1,25 @@
+id	subject	predicate	object	relation	agent_type	annotation_predicate	annotation_publications	comment	count	creator	date	editor_note	flag	has_evidence	knowledge_level	knowledge_source	list	map	mapping_justification	mapping_set_version	note	notes	object_xml_type	off	primary_knowledge_source	publications	see_also	subject_id	term_tracker_item	weight	xref	_annotations	_source
+urn:uuid:	MONDO:0000010	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf								later			knowledge_assertion	axioms.json										PMID:1|PMID:2					Orphanet:3|DOID:4|OMIM:1		PMID:2|PMID:1|PMID:2|DOID:4|OMIM:1
+urn:uuid:	MONDO:0000011	biolink:part_of	MONDO:0000001	BFO:0000050											knowledge_assertion	axioms.json										PMID:1|PMID:2					DOID:4|Orphanet:3|ZZZ:1		DOID:4|PMID:1|PMID:2|ZZZ:1
+urn:uuid:	MONDO:0000012	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf	manual_agent										knowledge_assertion	axioms.json																	MONDO:Entailed|https://orcid.org/0000-0001-2345-6789
+urn:uuid:	MONDO:0000013	biolink:part_of	MONDO:0000001	BFO:0000050	automated_agent										logical_entailment	axioms.json																	MONDO:Inferred
+urn:uuid:	MONDO:0000014	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf	automated_agent										logical_entailment	axioms.json																	DOID:4/inferred
+urn:uuid:	MONDO:0000015	biolink:part_of	MONDO:0000001	BFO:0000050											knowledge_assertion	axioms.json																	MONDO:Redundant
+urn:uuid:	MONDO:0000016	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf											knowledge_assertion	axioms.json															MONDO:0000007		MONDO:0000007
+urn:uuid:	MONDO:0000017	biolink:part_of	MONDO:0000001	BFO:0000050	manual_agent										knowledge_assertion	axioms.json																	ORCID:0000-0001-2345-6789
+urn:uuid:	MONDO:0000018	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf	automated_agent										logical_entailment	axioms.json																	
+urn:uuid:	MONDO:0000019	biolink:part_of	MONDO:0000001	BFO:0000050												axioms.json																	
+urn:uuid:	MONDO:0000020	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf											knowledge_assertion	axioms.json										PMID:32181500|PMID:32905580|doi:10.1/x					a book, page 7|pmid:7		PMID:32181500, PMID:32905580; doi:10.1/x|a book, page 7|pmid : 7
+urn:uuid:	MONDO:0000021	biolink:part_of	MONDO:0000001	BFO:0000050											knowledge_assertion	axioms.json															DOID:9|PMID:5|doi:10.1/y		http://purl.obolibrary.org/obo/DOID_9|http://www.ncbi.nlm.nih.gov/pubmed/5|https://doi.org/10.1/y
+urn:uuid:	MONDO:0000022	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf										ECO:0000269|ECO:0000305		axioms.json									infores:mondo-edit								
+urn:uuid:	MONDO:0000023	biolink:part_of	MONDO:0000001	BFO:0000050												axioms.json									infores:phenio								
+urn:uuid:	MONDO:0000024	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf												axioms.json																	
+urn:uuid:	MONDO:0000025	biolink:part_of	MONDO:0000001	BFO:0000050				a|b		e	2026-01-01	a note				axioms.json						d					c		https://github.com/x/1|https://github.com/x/2				
+urn:uuid:	MONDO:0000026	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf												axioms.json													https://github.com/x/3|https://github.com/x/4				
+urn:uuid:	MONDO:0000027	biolink:part_of	MONDO:0000001	BFO:0000050		own	own								knowledge_assertion	axioms.json			m	9			t			PMID:3		own					PMID:3
+urn:uuid:	MONDO:0000028	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf												axioms.json																http://example.org/p=z|IAO:0000115=b|http://example.org/p=a|OBO:mondo#is_direct=	
+urn:uuid:	MONDO:0000029	biolink:part_of	MONDO:0000001	BFO:0000050												axioms.json																	
+urn:uuid:	MONDO:0000030	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf												axioms.json															a:1|b:1		
+urn:uuid:	MONDO:0000031	biolink:part_of	MONDO:0000001	BFO:0000050												axioms.json																	
+urn:uuid:	MONDO:0000032	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf												axioms.json																	
+urn:uuid:	MONDO:0000050	biolink:subclass_of	MONDO:0000001	rdfs:subClassOf					3				True			axioms.json	b|a	{'k': "it's"}			n									0.5			

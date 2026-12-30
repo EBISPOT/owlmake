@@ -1,4 +1,5 @@
-//! The ODK release the set commands write as, and `babelon merge` with them.
+//! The ODK release the set commands write as, and `babelon merge` and `kgx transform` with
+//! them.
 //!
 //! What a set command writes depends on more than its input: `sssom parse` gives the
 //! prefixes of the terms it meets the namespaces of a list it holds, and that list, like
