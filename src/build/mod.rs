@@ -1742,7 +1742,7 @@ const ROBOT_1_9_8: (u32, u32, u32) = (1, 9, 8);
 /// right, it is a different answer.
 ///
 /// The built-in prefix map, `obo_context.jsonld`, is a data asset of the same
-/// kind with boundaries of its own, at 1.9.9 and at 1.9.11: it decides the CURIE
+/// kind with boundaries of its own, at 1.9.6, 1.9.8, 1.9.9 and 1.9.11: it decides the CURIE
 /// every report, export and term expansion writes or reads, so it is selected from
 /// the same recorded version.
 ///

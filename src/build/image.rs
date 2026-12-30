@@ -27,13 +27,14 @@ enum Data {
     ReportProfile,
 }
 
-/// Where an image has each: ODK 1.6 in folders of its own, and ODK 1.7 in the folder
-/// `ODK_RESOURCES_DIR` names, which is the first by the default of its rules and the second
-/// in its image.
-const DATA: [(&str, Data); 6] = [
+/// Where an image has each: ODK 1.5 the profile beside its tools, ODK 1.6 both in folders
+/// of its own, and ODK 1.7 in the folder `ODK_RESOURCES_DIR` names, which is the first by
+/// the default of its rules and the second in its image.
+const DATA: [(&str, Data); 7] = [
     ("/tools/obo.epm.json", Data::PrefixMap),
     ("/tools/resources/obo.epm.json", Data::PrefixMap),
     ("/odk/resources/obo.epm.json", Data::PrefixMap),
+    ("/tools/robot_report_profile.txt", Data::ReportProfile),
     ("/tools/templates/src/ontology/profile.txt", Data::ReportProfile),
     ("/tools/resources/robot/profile.txt", Data::ReportProfile),
     ("/odk/resources/robot/profile.txt", Data::ReportProfile),
@@ -140,6 +141,7 @@ mod tests {
             "../../../tools/obo.epm.json",
             "/odk/resources//obo.epm.json",
             "/tools/resources/robot/profile.txt",
+            "/tools/robot_report_profile.txt",
         ] {
             assert!(is_served(path), "{path}");
         }
@@ -163,11 +165,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for (line, data) in [
             ("cut -f2 \"/tools/templates/src/ontology/profile.txt\" | sort", Data::ReportProfile),
+            ("comm -23 /tools/robot_report_profile.txt mine", Data::ReportProfile),
             ("jq . --slurpfile=/odk/resources/obo.epm.json x", Data::PrefixMap),
             ("cat </tools/obo.epm.json>out.json", Data::PrefixMap),
         ] {
             let given = serve_in(line, &dir);
-            let file = given.split(['"', '=', '<', '>', ' ']).find(|word| word.ends_with(data.name())).unwrap();
+            let file = given.split(['"', '=', '<', '>', ' ']).find(|word| word.ends_with(&format!("/{}", data.name()))).unwrap();
             assert_eq!(std::fs::read_to_string(file).unwrap(), data.bytes(), "{given}");
             assert_eq!(given.replace(file, "@"), line.replace(DATA.iter().find(|(at, _)| line.contains(at)).unwrap().0, "@"));
         }
