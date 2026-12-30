@@ -8560,10 +8560,21 @@ fn an_ontology_holds_the_annotations_robot_holds_of_those_it_is_given() {
             "{ext}"
         );
     }
-    assert_eq!(
-        convert_fixture("obo-header-duplicates.obo", "obo-header-duplicates.ofn", &[]),
-        fixture_text("obo-header-duplicates.robot.ofn")
-    );
+    // ROBOT passes over an annotation of the ontology that `owl-axioms:` states.
+    let out = tmp("obo-header-duplicates.ofn");
+    let run = bin_as_odk_1_7()
+        .args(["convert", "-i"])
+        .arg(robot_fixture("obo-header-duplicates.obo"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("obo-header-duplicates.robot.ofn"));
+    let _ = std::fs::remove_file(&out);
+    let read = convert_fixture("obo-header-duplicates.obo", "obo-header-duplicates-read.ofn", &[]);
+    assert_eq!(read.replace("Annotation(rdfs:comment \"z\")\n", ""), fixture_text("obo-header-duplicates.robot.ofn"));
+    assert!(read.contains("\nAnnotation(rdfs:comment \"z\")\n"), "{read}");
 
     let annotated = tmp("ontology-annotation-duplicates-annotated.ofn");
     let run = bin()

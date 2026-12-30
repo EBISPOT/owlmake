@@ -172,6 +172,34 @@ fn an_empty_subsetdef_description_round_trips_as_itself() {
     assert!(written.contains("subsetdef: described \"a subset\"\n"), "{written}");
 }
 
+/// A document that says everything in its lines is written with none in `owl-axioms:`: the
+/// labels a reader gives the properties of the tags, that of a synonym type's scope among
+/// them, are those reading the lines gives.
+#[test]
+fn a_document_of_lines_is_written_without_axioms() {
+    let document = "format-version: 1.2\n\
+        subsetdef: slim \"a slim\"\n\
+        synonymtypedef: abbreviation \"an abbreviation\" EXACT\n\
+        ontology: test\n\
+        \n\
+        [Term]\n\
+        id: X:1\n\
+        name: alpha\n\
+        subset: slim\n\
+        synonym: \"a\" EXACT abbreviation [Y:1]\n\
+        is_a: X:2 {source=\"Y:2\"} ! beta\n\
+        \n\
+        [Term]\n\
+        id: X:2\n\
+        name: beta\n\
+        \n";
+    let mut written = Vec::new();
+    io::write_to_ref(&load_obo(document), &mut written, Format::Obo).unwrap();
+    let written = String::from_utf8(written).unwrap();
+    let lines: Vec<&str> = written.lines().filter(|line| !line.starts_with("idspace: ")).collect();
+    assert_eq!(lines, document.lines().collect::<Vec<_>>());
+}
+
 fn to_obo(ofn: &str) -> String {
     let m = io::load_from(std::io::Cursor::new(ofn.as_bytes().to_vec()), Format::Functional).unwrap();
     let mut out = Vec::new();

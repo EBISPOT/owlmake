@@ -1215,7 +1215,10 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                 qualifier_anns(&b, s),
             );
             if let Some((name, after)) = parse_quoted(rest.trim_start_matches(' ')) {
-                assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
+                // One that is empty describes nothing.
+                if !name.is_empty() || Behaviour::OboAxiomsAreAxiomsAlone.is_reproduced() {
+                    assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
+                }
                 // A synonym type's scope is the synonym property its
                 // synonyms take.
                 let scope = after.split_whitespace().next().filter(|s| !s.starts_with('{'));
@@ -1310,17 +1313,25 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // OBO has no tag for (ClassAssertion, DifferentIndividuals,
     // IrreflexiveObjectProperty, extra DisjointClasses/SubClassOf, re-declarations,
     // …). Its value, an unquoted string with its escapes resolved, is one
-    // functional-syntax `Ontology(…)` document; every axiom in it joins the model,
-    // its own name and annotations do not, and a value that does not parse fails
-    // the read.
+    // functional-syntax `Ontology(…)` document; every axiom in it joins the model
+    // and so do its annotations, its own name does not, and a value that does not
+    // parse fails the read. What it states of a clause's subject in full stands for
+    // what the clause says of it ([`unsaid::replace_with_whole`]).
+    let whole = !Behaviour::OboAxiomsAreAxiomsAlone.is_reproduced();
+    let mut stated: Vec<horned_owl::model::AnnotatedComponent<RcStr>> = Vec::new();
     for oa in header.all("owl-axioms") {
         let oa = super::remint_anon_labels(oa);
         let (mut parsed, ..) = super::ofn_read::read("", &oa)
             .context("the owl-axioms header clause is not an ontology in functional syntax")?;
         super::bare_labels(&mut parsed);
         for ac in parsed {
-            if matches!(ac.component, Component::OntologyID(_) | Component::OntologyAnnotation(_)) {
-                continue;
+            match ac.component {
+                Component::OntologyID(_) => continue,
+                Component::OntologyAnnotation(_) if !whole => continue,
+                _ => {}
+            }
+            if whole {
+                stated.push(ac.clone());
             }
             ont.insert(ac);
         }
@@ -1338,6 +1349,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         }
     }
 
+    unsaid::replace_with_whole(&mut ont, &stated);
     under_view_relation(&b, &mut ont);
     if let Some(e) = document(|d| d.error.take()) {
         anyhow::bail!("could not read the OBO document: {e}");
@@ -4242,9 +4254,13 @@ fn last_tag(ann: &Annotation<RcStr>) -> Option<&'static str> {
     };
     let prop = ann.ap.0.as_ref();
     annotation_tag(prop).filter(|tag| {
-        let read_as = annotation_vocabulary(tag).map_or_else(|| format!("{OIO}{tag}"), str::to_string);
-        text && LAST_TAGS.contains(tag) && read_as == prop
+        text && LAST_TAGS.contains(tag) && property_of_tag(tag) == prop
     })
+}
+
+/// The property a tag is read as.
+fn property_of_tag(tag: &str) -> String {
+    annotation_vocabulary(tag).map_or_else(|| format!("{OIO}{tag}"), str::to_string)
 }
 
 /// The OBO tag an annotation property is written as, when it has one: its entry
@@ -5384,7 +5400,10 @@ fn header_annotation_clause(
         Some("comment") => Some("remark"),
         tag => tag,
     };
-    let Some(tag) = tag else {
+    // A `date:` that is none stops the reading of the whole document.
+    let is_date = |ann: &Annotation<RcStr>| HeaderDate::read(&ann_value_ctx(ctx, &ann.av).0).is_some();
+    let kept = !Behaviour::OboLosesAnnotations.is_reproduced();
+    let Some(tag) = tag.filter(|tag| !(kept && *tag == "date" && !is_date(ann))) else {
         if prop == format!("{OIO}shorthand") || unspellable_datatype(&ann.av) {
             return None;
         }

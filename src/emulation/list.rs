@@ -78,6 +78,12 @@ behaviours! {
     OboRunsIntoComments("An exclamation mark in a text, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Writes it as it is, and a reader takes what follows it for a comment.";
         "Writes it as `\\!`.";
+    OboLosesAnnotations("Annotations without a line of their own, in an OBO file"): Fault(Loses), Robot, EVERY;
+        "Leaves out those of anything but a class or a relation, those with an unnamed individual for their value, `owl:deprecated \"false\"`, and a date or an `oboInOwl:id` that is not what the line has. Writes one of a property with the name of a line, such as `oboInOwl:is_a`, as that line, which says an axiom or cannot be read.";
+        "Writes them in `owl-axioms`, and such a date as a `property_value`.";
+    OboSimplifiesValues("Languages, addresses and annotated annotations, in an OBO file"): Fault(Loses), Robot, EVERY;
+        "Writes a text without its language, a text where the line has an address and an address where it has a text, and nothing of what annotates an annotation.";
+        "Writes the whole statement in `owl-axioms`, and the line too where a person reads the same in it. A label that is an address has none.";
     OboLosesDeclarations("What is declared and not used, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Leaves out the declaration.";
         "Writes it in `owl-axioms`.";
@@ -87,6 +93,9 @@ behaviours! {
     OboOnlyInAnAndIsSome("`only` inside an `and`, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes a class below `R some X and R only Y` with `relationship: R Y`, which reads as `R some Y`.";
         "Writes `relationship: R Y {all_only=\"true\"}`.";
+    OboAxiomsAreAxiomsAlone("What `owl-axioms` says of a line, when an OBO file is read"): Fault(Loses), Robot, EVERY;
+        "Passes over the annotations of the ontology there, and has a label twice that a line says and `owl-axioms` says with its language. Gives a subset without a description an empty comment.";
+        "Reads the annotations, and takes the statement of `owl-axioms` in the place of the line's. Gives such a subset no comment.";
     GraphLosesIndividualsRelations("An individual's relation to a class, in OBO Graphs JSON"): Fault(Loses), Robot, EVERY;
         "Leaves out that an individual is an instance of `p some F`.";
         "Writes the edge from the individual to F by p, as it does for a class.";

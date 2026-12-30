@@ -1,6 +1,7 @@
 format-version: 1.2
 idspace: oio http://www.geneontology.org/formats/oboInOwl# 
 ontology: x
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#shorthand>))\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/R_1> \"part_of\")\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/R_3> \"RO:3\")\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://purl.obolibrary.org/obo/R_3> \"in_taxon\")\n)
 
 [Term]
 id: X:1
@@ -13,7 +14,6 @@ id: R:1
 
 [Typedef]
 id: R:3
-xref: RO:3
 
 [Typedef]
 id: has_part

@@ -1,0 +1,24 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+def: "not a definition" []
+is_a: X:2
+replaced_by: X:3
+
+[Term]
+id: X:2
+is_a: a parent
+replaced_by: one of the others
+
+[Term]
+id: X:3
+is_obsolete: true
+consider: X:1
+
+[Typedef]
+id: R:1
+is_transitive: true
+
