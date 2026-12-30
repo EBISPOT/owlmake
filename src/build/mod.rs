@@ -3489,8 +3489,7 @@ fn make_by_a_rule(
     // fails ends the run, and `-k` goes on: with it a roll-up runs all its checks.
     let aggregate = !a.needs.is_empty()
         && a.steps.iter().all(|s| {
-            matches!(s, Step::Inert(_))
-                || matches!(s, Step::File(op) if matches!(op, recipe::FileOp::Print { .. }))
+            crate::odk::robot::prints_alone(s) || matches!(s, Step::File(op) if matches!(op, recipe::FileOp::Print { .. }))
         });
 
     // What the target needs is brought up to date in the order it lists it: a target of
@@ -6282,7 +6281,6 @@ fn run_steps(
                     read_back,
                 )?;
             }
-            Step::Inert(_) => {} // no observable effect; never reaches a plan
             // A run comes this far only past a line that did not fail.
             Step::NextLine => {}
             Step::UnsupportedSubcommand(name) => {
@@ -7464,7 +7462,7 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
 /// file. A template that merges into nothing builds its ontology from its rows,
 /// and a source op from a table, so neither reads one.
 pub(crate) fn opens_on_input(steps: &[Step], input: &str) -> bool {
-    match steps.iter().find(|s| !matches!(s, Step::Inert(_) | Step::Op(Op::Prefixes { .. }))) {
+    match steps.iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. }))) {
         Some(Step::Op(op) | Step::Partial { op, .. }) => {
             !matches!(op, Op::Template { merge: false, .. } | Op::Babelon { .. })
         }
@@ -8048,7 +8046,7 @@ fn run_read_steps(
                 made = after(made);
                 continue;
             }
-            Step::Inert(_) | Step::NextLine => continue,
+            Step::NextLine => continue,
             // A file operation runs where it stands, as in `run_steps`. A `cp` or
             // `mv` onto the target puts the file there that is the target: the
             // steps after it work on that file, and no closing write goes over it.
@@ -10756,7 +10754,7 @@ mod aggregate_tests {
     fn is_aggregate(a: &ArtefactPlan) -> bool {
         !a.needs.is_empty()
             && a.steps.iter().all(|s| {
-                matches!(s, Step::Inert(_))
+                crate::odk::robot::prints_alone(s)
                     || matches!(s, Step::File(op) if matches!(op, recipe::FileOp::Print { .. }))
             })
     }

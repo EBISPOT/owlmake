@@ -4367,9 +4367,6 @@ impl StepSpec {
                 },
             },
             Step::NextLine => StepSpec::NextLine,
-            // `Inert` never reaches a plan (the planner drops it); mapped for
-            // exhaustiveness only.
-            Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![], not_started_in_dry_run: false },
             Step::Shell { command, requires, not_started_in_dry_run } => StepSpec::Shell {
                 command: command.clone(),
                 requires: requires.clone(),

@@ -3122,7 +3122,6 @@ impl fmt::Display for Plan {
                 let bullet = match s {
                     Step::Op(_) => "•",
                     Step::File(_) | Step::Jq(_) | Step::Sssom(_) => "◦",
-                    Step::Inert(_) => "·",
                     Step::Shell { .. } => "›",
                     // Covered, but run by invoking owlmake's own subcommand rather
                     // than threaded through the pipeline — not a gap, so not `✗`.

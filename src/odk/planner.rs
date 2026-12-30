@@ -1484,7 +1484,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                     let answer = Step::OrElse { steps: vec![], command: command.clone(), requires: requires.clone() };
                     strings(&answer, &|_, field| !ontology && field != "requires", landed);
                 }
-                Step::Shell { .. } | Step::Inert(_) if !ontology => {
+                Step::Shell { .. } if !ontology => {
                     strings(step, &|_, field| field != "requires", landed);
                 }
                 Step::File(op) if !ontology && as_its_shell_runs_it(op) => {
@@ -3681,7 +3681,7 @@ fn plan_rule_alone(
         if !line_steps.is_empty() {
             command_lines += 1;
         }
-        if can_fail && !line_steps.iter().all(|s| matches!(s, Step::Inert(_))) {
+        if can_fail && !line_steps.is_empty() {
             steps.push(Step::NextLine);
             can_fail = false;
         }
@@ -6355,7 +6355,7 @@ fn dosdp_merge_steps(
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
             let line_steps = m.engine_steps(line, &autos, "the pattern products", &steps, &|line| {
-                on_the_engines_ontology(where_tables_are_listed(recorded_steps(line, &robot_prefix)))
+                on_the_engines_ontology(where_tables_are_listed(as_an_engine_takes_them(recorded_steps(line, &robot_prefix))))
             });
             steps.extend(line_steps);
         }
@@ -7470,7 +7470,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
             let line_steps = repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &steps, &|line| {
-                opening_its_own_files(steps_of_line(line, &robot_prefix, as_lines, stops), line, &robot_prefix)
+                opening_its_own_files(as_an_engine_takes_them(steps_of_line(line, &robot_prefix, as_lines, stops)), line, &robot_prefix)
             });
             steps.extend(line_steps);
         }
@@ -7710,19 +7710,24 @@ pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String>
     None
 }
 
-/// The steps a recipe line contributes to the plan.
+/// The steps a recipe line contributes to the plan: each command it holds, one that
+/// changes no file among them. `cat $<` and `cd $(DIR)` leave nothing behind, and the
+/// recipe stops at them where what they name is not there; `true` and `pwd` run, and a dry
+/// run prints them.
 ///
-/// A plan describes what a build DOES, so a step that never runs has no business
-/// being in one. `Step::Inert` is exactly that: a line whose comment was all it
-/// held, and a command that prints whatever the tree holds (`pwd`, a bare `ls`),
-/// which the executor skips.
-///
-/// Nothing that changes a file is dropped here, and nothing that can fail for
-/// want of one: `cat $<` and `cd $(DIR)` leave nothing behind, and the recipe
-/// still stops at them when what they name is not there.
+/// A plan describes what a build DOES, so a command that never runs has no business
+/// being in one: the half of an `if` that is decided as the plan is written, and what
+/// answers for a list with nothing in it to fail.
 fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     let mut steps = fold_static_branches(robot::parse_recipe_line(cmd, robot_prefix));
-    drop_inert(&mut steps);
+    drop_steps(&mut steps, &|_| false);
+    steps
+}
+
+/// `steps`, of a line of something owlmake builds with an engine of its own, without the
+/// commands that only print ([`robot::prints_alone`]): the engine says what it does itself.
+fn as_an_engine_takes_them(mut steps: Vec<Step>) -> Vec<Step> {
+    drop_steps(&mut steps, &robot::prints_alone);
     steps
 }
 
@@ -7888,20 +7893,20 @@ fn runs_as_lines(
     printed_lines > 0 && ontology_lines > 1
 }
 
-/// Remove the steps the executor would skip, inside conditional branches too.
-fn drop_inert(steps: &mut Vec<Step>) {
-    steps.retain(|s| !matches!(s, Step::Inert(_)));
+/// Remove the steps `is_left_out` names, inside conditional branches too, and what answers
+/// for a list with nothing in it to fail, which never runs.
+fn drop_steps(steps: &mut Vec<Step>, is_left_out: &dyn Fn(&Step) -> bool) {
+    steps.retain(|s| !is_left_out(s));
     for s in steps.iter_mut() {
         match s {
             Step::Branch { then_steps, else_steps, .. } => {
-                drop_inert(then_steps);
-                drop_inert(else_steps);
+                drop_steps(then_steps, is_left_out);
+                drop_steps(else_steps, is_left_out);
             }
-            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => drop_inert(steps),
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => drop_steps(steps, is_left_out),
             _ => {}
         }
     }
-    // What answers for a list with nothing in it to fail never runs.
     steps.retain(|s| !matches!(s, Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } if steps.is_empty()));
 }
 
@@ -8144,7 +8149,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 line,
                 &autos,
                 &target,
-                &|line| opening(line, steps_of_line(line, &robot_prefix, as_lines, stops), &steps),
+                &|line| opening(line, as_an_engine_takes_them(steps_of_line(line, &robot_prefix, as_lines, stops)), &steps),
                 &|_| true,
             );
             if parked.is_blank() {
@@ -8634,18 +8639,19 @@ fn changes_model(step: &Step) -> bool {
 fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) -> bool {
     use crate::build::recipe::FileOp;
     let mut closes = false;
-    // Where a line ends says nothing of what its steps do. Each end is taken out as the
-    // place of the step after it, and put back there while there is one.
-    let mut ends: Vec<usize> = Vec::new();
+    // Where a line ends says nothing of what its steps do, and neither does a command that
+    // only prints. Each is taken out with the place of the step after it, and put back there
+    // while there is one.
+    let mut between: Vec<(usize, Step)> = Vec::new();
     let mut at = 0;
     steps.retain(|s| {
-        let is_end = matches!(s, Step::NextLine);
-        if is_end {
-            ends.push(at);
+        let is_between = matches!(s, Step::NextLine) || robot::prints_alone(s);
+        if is_between {
+            between.push((at, s.clone()));
         } else {
             at += 1;
         }
-        !is_end
+        !is_between
     });
     let same_file = |a: &str, b: &str| {
         std::path::Path::new(a).file_name() == std::path::Path::new(b).file_name()
@@ -8729,8 +8735,8 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
             continue;
         }
         let Step::Op(robot::Op::Annotate(b)) = steps.remove(i + 1) else { unreachable!() };
-        ends.retain(|end| *end != i + 1);
-        ends.iter_mut().filter(|end| **end > i + 1).for_each(|end| *end -= 1);
+        between.retain(|(at, step)| *at != i + 1 || !matches!(step, Step::NextLine));
+        between.iter_mut().filter(|(at, _)| *at > i + 1).for_each(|(at, _)| *at -= 1);
         let Step::Op(robot::Op::Annotate(a)) = &mut steps[i] else { unreachable!() };
         a.ontology_iri = a.ontology_iri.take().or(b.ontology_iri);
         a.version_iri = a.version_iri.take().or(b.version_iri);
@@ -8740,8 +8746,12 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
         a.typed_annotations.extend(b.typed_annotations);
     }
     let held = steps.len();
-    for end in ends.into_iter().rev().filter(|end| (1..held).contains(end)) {
-        steps.insert(end, Step::NextLine);
+    for (at, step) in between.into_iter().rev() {
+        let at = at.min(held);
+        let parts_two = || at > 0 && steps.get(at).is_some_and(|next| !matches!(next, Step::NextLine));
+        if !matches!(step, Step::NextLine) || parts_two() {
+            steps.insert(at, step);
+        }
     }
     closes
 }

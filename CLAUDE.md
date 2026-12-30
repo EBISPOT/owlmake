@@ -68,7 +68,9 @@ Each looked like a small exception. Each broke the purpose.
   its result — `variables`, `default_targets`, `native_qc`, `requires` are all
   this shape.
 - **Nothing in a plan should be inert.** A step that never runs makes the plan
-  claim work it does not do; drop it at ingest instead.
+  claim work it does not do; drop it at ingest instead. A recipe line that does
+  nothing, or only prints (`true`, `pwd`), is no such step: it runs, and a dry
+  run says it.
 - **If a target cannot be named from the plan, it cannot be run.** Record every
   rule, including the grouping ones that have prerequisites and no recipe.
 
