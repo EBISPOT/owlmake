@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 51 entries, 26 faults and 25 conventions.
+The list has 53 entries, 28 faults and 25 conventions.
 
 ## ROBOT
 
@@ -134,6 +134,22 @@ The list has 51 entries, 26 faults and 25 conventions.
 
 - The tool: Removes one of those in no language, and leaves the others.
 - owlmake: Removes every one the change is about.
+
+## OWLTools
+
+### `only` in an OBO file of `owltools` or `ontology-release-runner`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.
+- owlmake: Writes `relationship: R X {all_only="true"}`.
+
+### How the classes of a subset are related, in `ontology-release-runner`
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.
+- owlmake: Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.
 
 ## SSSOM-Java (`sssom-cli` and the `sssom:` commands of ROBOT)
 

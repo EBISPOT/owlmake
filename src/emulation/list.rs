@@ -105,6 +105,14 @@ behaviours! {
         "Removes one of those in no language, and leaves the others.";
         "Removes every one the change is about.";
 
+    // OWLTools.
+    OnlyIsWrittenAsSome("`only` in an OBO file of `owltools` or `ontology-release-runner`"): Fault(Changes), Owltools, EVERY;
+        "Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.";
+        "Writes `relationship: R X {all_only=\"true\"}`.";
+    SubsetsStateOtherRelations("How the classes of a subset are related, in `ontology-release-runner`"): Fault(Changes), Owltools, EVERY;
+        "Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.";
+        "Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.";
+
     // SSSOM-Java.
     DirectEquivalenceIsLost("`sssom:inject --direct` with a mapping of `owl:equivalentClass`"): Fault(Loses), SssomJava, EVERY;
         "States the object equivalent to itself, which says nothing: only the declaration of the object is left.";

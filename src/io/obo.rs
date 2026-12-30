@@ -5664,8 +5664,8 @@ fn record_ac(
                                 // superclass. Inside a conjunction every conjunct
                                 // is a PLAIN `relationship:` clause:
                                 //   C ⊑ (∃R.Y ⊓ ∀R.Z)  →  `R Y` and `R Z`, unqualified.
-                                // Nor is one flagged under the 4.5.6 profile.
-                                if !in_inter && !ctx.owlapi_456 {
+                                let plain = ctx.owlapi_456 && Behaviour::OnlyIsWrittenAsSome.is_reproduced();
+                                if !in_inter && !plain {
                                     q.push(("all_only".to_string(), "true".to_string()));
                                 }
                                 e.relationships.push((

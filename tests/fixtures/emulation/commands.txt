@@ -12,4 +12,7 @@
 1.6 1.6.1 1.7|control.owx|robot convert -i control.ofn -o control.owx
 1.6 1.6.1 1.7|digit-prefix.owl|robot --add-prefix '1n: http://example.org/n/' convert -i plain.ofn -o digit-prefix.owl
 1.6 1.6.1 1.7|xml-prefix.owl|robot --add-prefix 'xml: http://example.org/n/' convert -i plain.ofn -o xml-prefix.owl
+1.6 1.6.1 1.7|oort/subsets/a.obo|ontology-release-runner --allow-overwrite --no-reasoner --asserted --skip-format owx --outdir oort related.obo
+1.6 1.6.1 1.7|oort/subsets/b.obo|ontology-release-runner --allow-overwrite --no-reasoner --asserted --skip-format owx --outdir oort related.obo
 1.6 1.6.1 1.7|named.owl|robot --add-prefix '1n: http://example.org/n/' convert -i named.ofn -o named.owl
+1.7|only.obo|owltools only.ofn -o -f obo only.obo
