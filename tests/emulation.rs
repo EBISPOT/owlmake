@@ -90,14 +90,16 @@ fn an_emulated_release_has_the_faults_of_its_tools() {
 }
 
 /// Without emulation each command writes the correct result, which is none of the tools'.
-/// The two files with a character XML has not are refused, by the character.
+/// The two files with a character XML has not are refused, by the character, and so is a
+/// mapping set whose header states a key twice, by the key.
 #[test]
 fn nothing_emulated_has_none_of_the_faults() {
     let mut wrong = Vec::new();
     for case in cases() {
         let written = written(&case, "none", "");
         if let Err(said) = &written {
-            assert!(said.contains("no XML document can hold the character U+0001"), "`{}`: {said}", case.command);
+            let named = ["no XML document can hold the character U+0001", "duplicate entry with key \"A\""];
+            assert!(named.iter().any(|named| said.contains(named)), "`{}`: {said}", case.command);
         }
         let written = written.ok();
         if written != recorded("owlmake", &case) {

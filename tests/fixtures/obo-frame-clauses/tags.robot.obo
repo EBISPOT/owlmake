@@ -39,7 +39,6 @@ saved-by: v saved-by
 treat-xrefs-as-genus-differentia: v treat-xrefs-as-genus-differentia
 namespace-id-rule: v NamespaceIdRule
 treat-xrefs-as-has-subclass: v treat-xrefs-as-has-subclass
-format-version: v hasOBOFormatVersion
 has_synonym_type: v hasSynonymType
 subsetdef: v SubsetProperty
 

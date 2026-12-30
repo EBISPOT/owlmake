@@ -1,0 +1,68 @@
+Prefix(:=<http://purl.obolibrary.org/obo/one.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/one.owl>
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(Class(obo:X_3))
+Declaration(Class(obo:X_4))
+Declaration(Class(obo:X_5))
+Declaration(Class(obo:X_6))
+Declaration(Class(obo:X_7))
+Declaration(AnnotationProperty(obo:IAO_0000115))
+Declaration(AnnotationProperty(oboInOwl:hasDbXref))
+Declaration(AnnotationProperty(oboInOwl:source))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (the first of two strings is typed in one)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "A:1") Annotation(oboInOwl:hasDbXref "B:1") obo:IAO_0000115 obo:X_1 "Text 1.")
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "B:1") Annotation(oboInOwl:hasDbXref "A:1") obo:IAO_0000115 obo:X_1 "Text 1.")
+AnnotationAssertion(rdfs:label obo:X_1 "the first of two strings is typed in one")
+
+# Class: obo:X_2 (the last of two strings is typed in one)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "A:1") Annotation(oboInOwl:hasDbXref "B:1") obo:IAO_0000115 obo:X_2 "Text 2.")
+AnnotationAssertion(rdfs:label obo:X_2 "the last of two strings is typed in one")
+
+# Class: obo:X_3 (the first is typed in both and a string of another property in one)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "B:1") Annotation(oboInOwl:hasDbXref "A:1") Annotation(oboInOwl:source "c") obo:IAO_0000115 obo:X_3 "Text 3.")
+AnnotationAssertion(rdfs:label obo:X_3 "the first is typed in both and a string of another property in one")
+
+# Class: obo:X_4 (the first is typed in both and the text in one)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "B:1") Annotation(oboInOwl:hasDbXref "A:1") obo:IAO_0000115 obo:X_4 "Text 4.")
+AnnotationAssertion(rdfs:label obo:X_4 "the first is typed in both and the text in one")
+
+# Class: obo:X_5 (another of three strings is typed in each)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "A:1") Annotation(oboInOwl:hasDbXref "C:1") Annotation(oboInOwl:hasDbXref "B:1") obo:IAO_0000115 obo:X_5 "Text 5.")
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "B:1") Annotation(oboInOwl:hasDbXref "C:1") Annotation(oboInOwl:hasDbXref "A:1") obo:IAO_0000115 obo:X_5 "Text 5.")
+AnnotationAssertion(rdfs:label obo:X_5 "another of three strings is typed in each")
+
+# Class: obo:X_6 (the last two of three strings are typed in one and the last in the other)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "A:1") Annotation(oboInOwl:hasDbXref "B:1") Annotation(oboInOwl:hasDbXref "C:1") obo:IAO_0000115 obo:X_6 "Text 6.")
+AnnotationAssertion(rdfs:label obo:X_6 "the last two of three strings are typed in one and the last in the other")
+
+# Class: obo:X_7 (a string beside an address is typed in one)
+
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "A:1") Annotation(oboInOwl:hasDbXref "B:1"^^xsd:anyURI) obo:IAO_0000115 obo:X_7 "Text 7.")
+AnnotationAssertion(Annotation(oboInOwl:hasDbXref "B:1"^^xsd:anyURI) Annotation(oboInOwl:hasDbXref "A:1") obo:IAO_0000115 obo:X_7 "Text 7.")
+AnnotationAssertion(rdfs:label obo:X_7 "a string beside an address is typed in one")
+
+
+)

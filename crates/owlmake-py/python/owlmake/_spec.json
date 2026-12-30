@@ -13245,7 +13245,7 @@
             ""
           ],
           "hidden": false,
-          "help": "Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
+          "help": "Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. With --update it names the format of the ontology that is saved. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
         },
         {
           "id": "use_graphs",
