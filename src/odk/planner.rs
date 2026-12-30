@@ -7691,46 +7691,55 @@ fn attach_mirror_branches(
     let tested: Vec<&str> = IMPORT_SWITCHES.into_iter().filter(|flag| by_recipes.contains_key(*flag)).collect();
     let off_here = IMPORT_SWITCHES.into_iter().filter(|flag| repo.make.reads_variable(flag) && !given(flag));
     let off_here: Vec<&str> = off_here.collect();
-    for half in halves {
-        let there = |import: &ImportPlan, (by_a_case, in_play): (bool, bool)| {
-            let stands = reads_mir && stands_without_mir(&half.repo, &import.id);
-            let is_out = reads_mir && !half.has_on("MIR") && !stands;
-            let is_the_same = || {
-                !by_a_case
-                    && stands == import.mirror_outside_its_switch
-                    && half.makes_the_mirror_alike(&repo.make, &import.id)
-                    && mirror_intermediate(&half.repo, &import.id) == import.mirror_intermediate
-            };
-            if (is_out && !in_play) || is_the_same() {
-                return None;
-            }
-            let mut there = mirror_there(half, import, obobase);
-            there.mirror_outside_its_switch = stands;
-            // The name is a target of the plan or a part of the mirror, and not each under
-            // another value.
-            let name = format!("mirror-{}", import.id);
-            let is_a_part = || native_mirror_targets(&repo.make, std::slice::from_ref(import)).contains(&name);
-            if there.mirror_inputs.contains(&name) && is_a_part() {
-                there.mirror_steps = vec![Step::Refused {
-                    message: format!(
-                        "under `{}` the mirror of `{}` is made from what `{name}` leaves by a recipe of its own, and \
-                         otherwise `{name}` is what fetches it: a plan states the name as one of the two",
-                        half.shown(),
-                        import.id
-                    ),
-                }];
-            }
-            Some(there)
+    let in_half = |half: &OtherHalf, import: &ImportPlan, (by_a_case, in_play): (bool, bool)| {
+        let stands = reads_mir && stands_without_mir(&half.repo, &import.id);
+        let is_out = reads_mir && !half.has_on("MIR") && !stands;
+        let is_the_same = || {
+            !by_a_case
+                && stands == import.mirror_outside_its_switch
+                && half.makes_the_mirror_alike(&repo.make, &import.id)
+                && mirror_intermediate(&half.repo, &import.id) == import.mirror_intermediate
         };
-        state(&half.values, &|flag| on_in(half, flag), half.turns_one_on(), &there);
+        if (is_out && !in_play) || is_the_same() {
+            return None;
+        }
+        let mut there = mirror_there(half, import, obobase);
+        there.mirror_outside_its_switch = stands;
+        // The name is a target of the plan or a part of the mirror, and not each under
+        // another value.
+        let name = format!("mirror-{}", import.id);
+        let is_a_part = || native_mirror_targets(&repo.make, std::slice::from_ref(import)).contains(&name);
+        if there.mirror_inputs.contains(&name) && is_a_part() {
+            there.mirror_steps = vec![Step::Refused {
+                message: format!(
+                    "under `{}` the mirror of `{}` is made from what `{name}` leaves by a recipe of its own, and \
+                     otherwise `{name}` is what fetches it: a plan states the name as one of the two",
+                    half.shown(),
+                    import.id
+                ),
+            }];
+        }
+        Some(there)
+    };
+    for half in halves {
+        state(&half.values, &|flag| on_in(half, flag), half.turns_one_on(), &|import, said| in_half(half, import, said));
         // And for a run that turns on the others that the plan is written with off, where they
         // are read together for nothing else: a recipe that asks for one makes the mirror then.
         let turned_on: Vec<&str> = off_here.iter().copied().filter(|flag| !half.values.contains_key(*flag)).collect();
         let mut values = half.values.clone();
         values.extend(turned_on.iter().map(|flag| (flag.to_string(), "true".to_string())));
-        if !turned_on.is_empty() && !halves.iter().any(|half| half.values == values) {
-            state(&values, &|flag| turned_on.contains(&flag) || on_in(half, flag), true, &there);
+        if turned_on.is_empty() || halves.iter().any(|half| half.values == values) {
+            continue;
         }
+        // One that a conditional tests is read with it on.
+        let by_recipes_alone = turned_on.iter().all(|flag| by_recipes.contains_key(*flag));
+        let read = (!by_recipes_alone).then(|| Some(OtherHalf::of(&repo.make, values.clone(), repo.half_of_a_run(&values)?)));
+        let half = match &read {
+            None => *half,
+            Some(Some(read)) if read.described => read,
+            Some(_) => continue,
+        };
+        state(&values, &|flag| turned_on.contains(&flag) || on_in(half, flag), true, &|import, said| in_half(half, import, said));
     }
     // A switch that recipes alone test is read as on wherever an engine makes something by
     // one ([`MakeModel::with_switches_on`]), so what a recipe does with it off is read apart.
