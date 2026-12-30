@@ -158,7 +158,7 @@ The list has 81 entries, 54 faults and 27 conventions.
 
 *fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
 
-- The tool: Writes them as they are: the spaces of `replaced_by: General Research Use`, a quote or a brace in a cross-reference, a carriage return. No reader takes the file, ROBOT included.
+- The tool: Writes them as they are: the spaces of `replaced_by: General Research Use`, a quote or a brace in a cross-reference, a carriage return, the line break of a label in a remark that names a class. No reader takes the file, ROBOT included.
 - owlmake: Escapes what OBO has an escape for, and writes a statement whose value is more than the word its line holds in `owl-axioms`. A carriage return, which OBO has no way to write, becomes a line break, with a warning.
 
 ### A subset or a synonym type without a description, in an OBO file

@@ -44,6 +44,7 @@
 1.6 1.6.1 1.7|obo-words.obo|robot convert -i obo-words.ofn -o obo-words.obo
 1.6 1.6.1 1.7|obo-quotes.obo|robot convert -i obo-quotes.ofn -o obo-quotes.obo
 1.6 1.6.1 1.7|obo-return.obo|robot convert -i obo-return.ofn -o obo-return.obo
+1.6 1.6.1 1.7|obo-label.obo|robot convert -i obo-label.ofn -o obo-label.obo
 1.6 1.6.1 1.7|obo-disjoint-classes.obo|robot convert -i obo-disjoint-classes.ofn -o obo-disjoint-classes.obo
 1.6 1.6.1 1.7|read-descriptions.ofn|robot convert -i read-descriptions.obo -o read-descriptions.ofn
 1.6 1.6.1 1.7|read-relation.ofn|robot convert -i read-relation.obo -o read-relation.ofn

@@ -125,7 +125,8 @@ fn om(arguments: &str, dir: &Path) -> std::process::Output {
 /// The differences `om diff` finds between the ontology `from` and the OBO file `obo` read
 /// back, but for what the reader of any OBO file states of its own accord: the id of each
 /// frame, the version of the format, the labels of the format's own properties, and
-/// declarations. An unnamed individual has another label in each document.
+/// declarations. One is lost where the ontology written of the OBO file has none for the
+/// entity. An unnamed individual has another label in each document.
 fn differences(from: &Path, obo: &Path) -> Vec<String> {
     let compared = om(&format!("diff --left {} --right {}", from.display(), obo.display()), from.parent().unwrap());
     let said = String::from_utf8(compared.stdout).unwrap().replace("^^xsd:string", "").replace("http://purl.obolibrary.org/obo/", "");
@@ -153,13 +154,18 @@ fn differences(from: &Path, obo: &Path) -> Vec<String> {
             || axiom.starts_with("AnnotationAssertion(rdfs:label <IAO_0")
     };
     let kept: Vec<String> = lost.iter().filter(|axiom| added.contains(axiom)).cloned().collect();
-    let lost = lost.into_iter().filter(|axiom| !kept.contains(axiom)).map(|axiom| format!("- {axiom}"));
+    let again = obo.with_extension("back.ofn");
+    assert!(om(&format!("convert -i {} -o {}", obo.display(), again.display()), obo.parent().unwrap()).status.success());
+    let again = std::fs::read_to_string(again).unwrap().replace("http://purl.obolibrary.org/obo/", "");
+    let declared = |axiom: &str| axiom.starts_with("Declaration(") && again.lines().any(|line| line == axiom);
+    let lost = lost.into_iter().filter(|axiom| !kept.contains(axiom) && !declared(axiom)).map(|axiom| format!("- {axiom}"));
     let added = added.into_iter().filter(|axiom| !kept.contains(axiom) && !of_the_reader(axiom)).map(|axiom| format!("+ {axiom}"));
     lost.chain(added).collect()
 }
 
 /// Without emulation an OBO file reads back as the ontology it was written from. An `and` a
-/// class is below is there as the statements of its parts.
+/// class is below is there as the statements of its parts, and a carriage return as the line
+/// break OBO has.
 #[test]
 fn an_obo_file_reads_back_as_what_it_was_written_from() {
     let mut wrong = Vec::new();
@@ -172,8 +178,12 @@ fn an_obo_file_reads_back_as_what_it_was_written_from() {
         let expected: &[&str] = match case.file.as_str() {
             "obo-only.obo" => &[
                 "- SubClassOf(<X_2> ObjectIntersectionOf(ObjectSomeValuesFrom(<R_1> <X_1>) ObjectAllValuesFrom(<R_1> <X_3>)))",
-                "+ SubClassOf(<X_2> ObjectSomeValuesFrom(<R_1> <X_1>))",
                 "+ SubClassOf(<X_2> ObjectAllValuesFrom(<R_1> <X_3>))",
+                "+ SubClassOf(<X_2> ObjectSomeValuesFrom(<R_1> <X_1>))",
+            ],
+            "obo-return.obo" => &[
+                "- AnnotationAssertion(rdfs:comment <X_1> \"first\r\\nsecond\")",
+                "+ AnnotationAssertion(rdfs:comment <X_1> \"first\\nsecond\")",
             ],
             _ => &[],
         };

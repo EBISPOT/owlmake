@@ -3225,8 +3225,8 @@ struct Ctx {
     known_by_shorthand: HashSet<String>,
 }
 
-/// The OBO identifier of an entity, as the writer spells it: a CURIE in the
-/// document's own prefixes, or the full IRI.
+/// The OBO identifier of an entity, by which a report or a file is named: a CURIE in the
+/// document's own prefixes, a bare name, or the full IRI. Two entities may have one.
 pub struct IdCtx(Ctx);
 
 /// The shorthand that is the id of each of `entities`, which have several: the
@@ -3270,7 +3270,7 @@ impl IdCtx {
     }
 
     pub fn id(&self, iri: &str) -> String {
-        self.0.id(iri)
+        self.0.short_id(iri)
     }
 }
 
@@ -3556,6 +3556,8 @@ impl Ctx {
             Some(iri) => iri == property,
             None if shapes_the_axiom(key) => false,
             None if key.contains(':') => self.address(key).as_deref() == Some(property),
+            // A relation's shorthand is one, where its frame says what it stands for.
+            None if self.known_by_shorthand.contains(property) => self.shorthands[property] == key,
             None => property.strip_prefix(OIO).is_some_and(|local| local == key && url_encode_local(key) == key),
         }
     }
@@ -5051,7 +5053,56 @@ fn without_a_line<'a>(ctx: &Ctx, model: &'a Model) -> Vec<&'a Axiom> {
             }
         },
     };
-    model.ont.iter().filter(has_no_line).collect()
+    let mut without: Vec<&Axiom> = model.ont.iter().filter(has_no_line).collect();
+    if addresses {
+        without.extend(misleading_references(ctx, model));
+    }
+    without
+}
+
+/// The cross-references of relations by which the reader would take a relation for another
+/// one: `xref: RO:0000057` makes a relation that one, and any makes one of a bare name what
+/// it names ([`property_iri`]).
+fn misleading_references<'a>(ctx: &Ctx, model: &'a Model) -> Vec<&'a Axiom> {
+    let mut references: BTreeMap<&str, Vec<(&str, &Axiom)>> = BTreeMap::new();
+    for ac in model.ont.iter() {
+        match &ac.component {
+            Component::DeclareObjectProperty(p) => _ = references.entry(p.0 .0.as_ref()).or_default(),
+            Component::DeclareAnnotationProperty(p) if ctx.metadata_tags.contains(p.0 .0.as_ref()) => {
+                _ = references.entry(p.0 .0.as_ref()).or_default()
+            }
+            _ => {}
+        }
+    }
+    for ac in model.ont.iter() {
+        let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+        let (AnnotationSubject::IRI(subject), Some("hasDbXref")) = (&aa.subject, aa.ann.ap.0.strip_prefix(OIO)) else { continue };
+        let xref = match &aa.ann.av {
+            AnnotationValue::Literal(l) => l.literal().as_str(),
+            AnnotationValue::IRI(i) => i.as_ref(),
+            AnnotationValue::AnonymousIndividual(_) => continue,
+        };
+        if let Some(of_it) = references.get_mut(subject.as_ref()) {
+            of_it.push((xref_id_desc(xref.trim()).0, ac));
+        }
+    }
+    let is_ro = |xref: &str| xref == "RO" || xref.starts_with("RO:");
+    let mut misleading: Vec<&Axiom> = Vec::new();
+    for (relation, mut xrefs) in references {
+        xrefs.sort_by_key(|(xref, _)| fold(xref));
+        let id = ctx.property_id(relation);
+        let bare = !id.contains(':');
+        let names: Vec<&str> = xrefs.iter().map(|(xref, _)| *xref).collect();
+        let read = match names.iter().find(|xref| is_ro(xref)) {
+            _ if bare => ctx.stands_for(&id, &names),
+            Some(ro) => ctx.address(ro),
+            None => Some(relation.to_string()),
+        };
+        if read.as_deref() != Some(relation) {
+            misleading.extend(xrefs.iter().filter(|(xref, _)| bare || is_ro(xref)).map(|(_, ac)| *ac));
+        }
+    }
+    misleading
 }
 
 /// The definitions of a class beside the one its lines state: a frame states one
@@ -5503,6 +5554,13 @@ fn render(
             if let Some(name) = data.get(iri).filter(|sd| sd.name.is_some()).and_then(|sd| pick_comment_name(ctx, iri, sd)) {
                 labels.entry(ctx.id(iri)).or_insert(name);
             }
+        }
+    }
+
+    // A label is a remark at the end of a line, and has to end where the line does.
+    if !Behaviour::OboLinesBreak.is_reproduced() {
+        for label in labels.values_mut().filter(|label| label.contains(['\n', '\r'])) {
+            *label = label.split(['\n', '\r']).map(str::trim).collect::<Vec<_>>().join(" ");
         }
     }
 

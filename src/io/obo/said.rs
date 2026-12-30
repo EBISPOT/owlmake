@@ -15,7 +15,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use horned_owl::model::{
     AnnotatedComponent, Annotation, AnnotationProperty, AnnotationSubject, AnnotationValue, ClassExpression as CE,
-    Component, Literal, MutableOntology, RcStr, SubClassOf,
+    Component, Literal, MutableOntology, OntologyAnnotation, RcStr, SubClassOf,
 };
 use horned_owl::ontology::set::SetOntology;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -75,6 +75,8 @@ pub(super) fn left_by<'a>(
     for ac in model.ont.iter().filter(|ac| !there.contains(&(*ac as *const Axiom))) {
         let is_said = match &ac.component {
             Component::OntologyID(_) | Component::DocIRI(_) | Component::Import(_) => true,
+            // The version of the format is that of the document written.
+            Component::OntologyAnnotation(oa) if is_format_version(oa) => true,
             c => match entities::declaration(c) {
                 // An entity that an axiom names is declared by it, unless the name is that of two
                 // kinds of entity that OWL has under no one name.
@@ -331,6 +333,10 @@ fn label_of_the_format(ac: &Axiom) -> Option<(&str, &str)> {
     (aa.ann.ap.0.as_ref() == RDFS_LABEL && of_the_format()).then(|| (subject.as_ref(), label.literal().as_str()))
 }
 
+fn is_format_version(oa: &OntologyAnnotation<RcStr>) -> bool {
+    oa.0.ap.0.strip_prefix(OIO) == Some("hasOBOFormatVersion")
+}
+
 fn alternative_id(ac: &Axiom) -> Option<&str> {
     match &ac.component {
         Component::AnnotationAssertion(aa) if aa.ann.ap.0.strip_prefix(OIO) == Some("hasAlternativeId") => match &aa.ann.av {
@@ -356,7 +362,7 @@ fn default_namespace<'a>(mut lines: impl Iterator<Item = &'a Axiom>) -> Option<S
 /// of the format's own properties, and what an `alt_id:` says of the merged term.
 fn is_the_readers(ac: &Axiom, default_namespace: Option<&str>, merged: &HashSet<String>) -> bool {
     match &ac.component {
-        Component::OntologyAnnotation(oa) => oa.0.ap.0.strip_prefix(OIO) == Some("hasOBOFormatVersion"),
+        Component::OntologyAnnotation(oa) => is_format_version(oa),
         Component::AnnotationAssertion(aa) => {
             let AnnotationSubject::IRI(subject) = &aa.subject else { return false };
             let text = match &aa.ann.av {

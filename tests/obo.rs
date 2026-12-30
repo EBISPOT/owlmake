@@ -300,6 +300,8 @@ SubClassOf(obo:TST_0000001 obo:TST_0000002)
 
 #[test]
 fn obo_writer_shortens_iris_the_way_oboformat_does() {
+    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+    let _odk = EmulatingOdk::start();
     // `subset:` values are OBO short forms, not full IRIs (`obo/cl#cellxgene_subset`
     // → `cellxgene_subset`, `obo/ubprop#_upper_level` → `ubprop:upper_level`).
     //
@@ -642,7 +644,8 @@ AnnotationAssertion(rdfs:comment obo:X_0000002 \"zzz\")
 }
 
 /// Whether OBO `[Instance]` frames are written and read is process-wide, so the
-/// tests that write or read individuals take turns: two of them switch it off.
+/// tests that write or read individuals take turns: two of them switch it off. So do the ones
+/// that hold owlmake to what a release writes of an input its tool spoils.
 static INSTANCE_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The OBO writer and reader as a build emulating ODK runs them, for as long as
@@ -957,6 +960,8 @@ property_value: IAO:0000233 https://example.org/issue/1 {comment=\"why\"}
 /// twice.
 #[test]
 fn an_xref_list_ends_at_its_unescaped_bracket() {
+    let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+    let _odk = EmulatingOdk::start();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-obo");
     let source = std::fs::read_to_string(dir.join("xref-lists.obo")).unwrap();
     let expected = std::fs::read_to_string(dir.join("xref-lists.robot.obo")).unwrap();
