@@ -16243,6 +16243,30 @@ fn query_writes_a_template_s_blank_nodes_with_the_same_bytes_on_every_run() {
     }
 }
 
+/// `SELECT *` has the variables in the order the query names them, each where it first
+/// does, an inverse path's as it is written. The columns are Jena `arq`'s, and ROBOT's.
+#[test]
+fn select_star_has_the_columns_in_the_order_the_query_names_them() {
+    let data = tmp("star-columns.ttl");
+    std::fs::write(&data, "@prefix : <http://ex/> .\n:x :p :y .\n").unwrap();
+    for (query, columns) in [
+        ("{ ?a ^:p ?d }", "?a\t?d"),
+        ("{ ?c :p ?d OPTIONAL { ?a ^:p ?d } }", "?c\t?d\t?a"),
+        ("{ ?c :p ?d OPTIONAL { ?a ^:p ?d OPTIONAL { ?d :p+ 1 } } }", "?c\t?d\t?a"),
+        ("{ ?c :p ?d OPTIONAL { ?a :p ?d OPTIONAL { ?a :q ?d } } }", "?c\t?d\t?a"),
+        ("{ ?a :q ?c ; ^:p ?d }", "?a\t?c\t?d"),
+        ("{ ?a ^(:p/:q) ?d }", "?a\t?d"),
+    ] {
+        let query = format!("PREFIX : <http://ex/> SELECT * {query}");
+        let run = bin().args(["arq", "--results=tsv", "--data"]).arg(&data).args(["-e", &query]).output().unwrap();
+        assert!(run.status.success(), "{query}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout).lines().next(), Some(columns), "{query}");
+    }
+}
+
+/// What a build that follows ODK 1.6 has ahead of each of its commands.
+const ODK_1_6: [&str; 2] = ["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"];
+
 /// `om arq --results tsv` writes the variables whether or not there is a row, and
 /// a number or a boolean bare where Turtle has it so. The expected tables are Jena
 /// `arq` 6.2.0's.
@@ -16287,7 +16311,9 @@ fn arq_writes_a_table_of_solutions() {
 /// none: a table with every kind of term in it, IRIs with the query's prefixes in the
 /// text form, one without rows, one without columns, and an `ASK`. A language tag is
 /// written as it usually is, in the data and in the query. The `.jena.*` files are Jena
-/// `arq` 6.2.0's.
+/// `arq` 6.2.0's. A build that follows an ODK before 1.7 says a count and an `ASK`'s answer
+/// in other words, and has other names a prefix may shorten: the `.odk-1.6.*` files are
+/// 4.9.0's, where it answers otherwise.
 #[test]
 fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-results");
@@ -16297,14 +16323,22 @@ fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
         .collect();
     answers.sort();
     assert_eq!(answers.len(), 53);
-    let run = |name: &str, results: &[&str]| {
+    let run = |follows: &[&str], name: &str, results: &[&str]| {
         let query = fixtures.join(format!("{name}.sparql"));
-        let run = bin().args(["arq", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(query).args(results).output();
-        run.unwrap()
+        let mut om = bin();
+        om.args(follows).args(["arq", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(query).args(results);
+        om.output().unwrap()
     };
+    let mut early = 0;
     for answer in &answers {
         let (name, form) = answer.split_once(".jena.").unwrap();
         let jena = std::fs::read_to_string(fixtures.join(answer)).unwrap();
+        let of_1_6 = match (name, form) {
+            // 4.9.0 leaves a tag as it is written, and so finds no solution here.
+            ("tags", "count") => Some("Count = 1\n".to_string()),
+            _ => std::fs::read_to_string(fixtures.join(format!("{name}.odk-1.6.{form}"))).ok(),
+        };
+        early += usize::from(of_1_6.is_some());
         let mut spelled = vec![vec!["--results", form]];
         match form {
             "text" => spelled.push(vec![]),
@@ -16312,11 +16346,14 @@ fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
             _ => {}
         }
         for results in spelled {
-            let run = run(name, &results);
-            assert!(run.status.success(), "{answer}: {}", String::from_utf8_lossy(&run.stderr));
-            assert_eq!(String::from_utf8_lossy(&run.stdout), jena, "{answer} {results:?}");
+            for (follows, answer) in [(&[][..], &jena), (&ODK_1_6, of_1_6.as_ref().unwrap_or(&jena))] {
+                let run = run(follows, name, &results);
+                assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+                assert_eq!(&String::from_utf8_lossy(&run.stdout), answer, "{name} {results:?} {follows:?}");
+            }
         }
     }
+    assert_eq!(early, 9);
     for (name, results, message) in [
         ("terms", "table", "Unrecognized output format: table"),
         ("holds", "table", "Unrecognized output format: table"),
@@ -16324,7 +16361,7 @@ fn arq_writes_an_answer_in_the_form_it_is_asked_for() {
         ("holds", "ttl", "written as text, csv, tsv, json or xml, and not as ttl"),
         ("holds", "count", "an ASK has no solutions to count"),
     ] {
-        let run = run(name, &["--results", results]);
+        let run = run(&[], name, &["--results", results]);
         let said = String::from_utf8_lossy(&run.stderr);
         assert!(!run.status.success() && said.contains(message), "{name} {results}: {said}");
         assert!(run.stdout.is_empty(), "{name} {results} wrote an answer");
@@ -19490,8 +19527,9 @@ fn arq_writes_an_empty_cell_for_an_unbound_variable() {
 
 /// `arq` sorts literals by what they are first, then by value and then as they are
 /// written, and settles what is left by every variable of the solution: in the `ORDER BY`
-/// of the query and of a subquery, and in `MIN` and `MAX`. The `.jena.tsv` files are Jena
-/// `arq` 6.2.0's.
+/// of the query and of a subquery, and in `MIN` and `MAX`. In a build that follows an ODK
+/// before 1.7 a token or a name is a string. The `.jena.tsv` files are Jena `arq` 6.2.0's, and
+/// the `.odk-1.6.tsv` ones 4.9.0's, where it answers otherwise.
 #[test]
 fn arq_sorts_values_of_several_kinds() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-order");
@@ -19501,10 +19539,15 @@ fn arq_sorts_values_of_several_kinds() {
         if query.extension().is_none_or(|e| e != "sparql") {
             continue;
         }
-        let run = bin().args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(&query).output().unwrap();
-        assert!(run.status.success(), "{}: {}", query.display(), String::from_utf8_lossy(&run.stderr));
         let jena = std::fs::read_to_string(query.with_extension("jena.tsv")).unwrap();
-        assert_eq!(String::from_utf8_lossy(&run.stdout), jena, "{}", query.display());
+        let of_1_6 = std::fs::read_to_string(query.with_extension("odk-1.6.tsv")).unwrap_or_else(|_| jena.clone());
+        for (follows, answer) in [(&[][..], jena), (&ODK_1_6, of_1_6)] {
+            let mut om = bin();
+            om.args(follows).args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl"));
+            let run = om.arg("--query").arg(&query).output().unwrap();
+            assert!(run.status.success(), "{}: {}", query.display(), String::from_utf8_lossy(&run.stderr));
+            assert_eq!(String::from_utf8_lossy(&run.stdout), answer, "{} {follows:?}", query.display());
+        }
         compared += 1;
     }
     assert_eq!(compared, 12);
@@ -19519,26 +19562,39 @@ fn arq_sorts_values_of_several_kinds() {
 /// `om arq` gives rows that nothing sorts in the order the tables of its graph have their
 /// statements in, groups in that of the hashes of what they share, and writes a graph as
 /// Turtle: the prefixes of the query and of the data, and a block for each subject, the last
-/// one stated first. The answers are those of Jena `arq` 6.2.0
+/// one stated first. A build that follows an ODK before 1.7 has its nodes under other hashes,
+/// and its subjects by the slots of theirs. The answers are those of Jena `arq` 6.2.0, and for
+/// such a build of 4.9.0, which has no order for a blank node that is a block of its own
 /// (scripts/gen_arq_tables_fixture.sh).
 #[test]
 fn arq_answers_in_the_order_of_its_tables_and_writes_a_graph_in_blocks() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-tables");
     let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
-    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
-    let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
-    assert_eq!(answers.len(), queries.lines().count());
+    let (prefixes, queries) = (read("prefixes.sparql"), read("queries.txt"));
+    let queries: Vec<&str> = queries.lines().collect();
     let mut wrong = Vec::new();
-    for (at, (query, recorded)) in queries.lines().zip(answers).enumerate() {
-        let asked = tmp(&format!("arq-tables-{at}.rq"));
-        std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
-        let mut om = bin();
-        let run = om.args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(&asked);
-        let run = run.output().unwrap();
-        assert!(run.status.success(), "{query}: {}", String::from_utf8_lossy(&run.stderr));
-        let given = String::from_utf8(run.stdout).unwrap();
-        if given != recorded {
-            wrong.push(format!("{}: {query}\n--- recorded\n{recorded}--- given\n{given}", at + 1));
+    for (answers, count, follows) in [
+        ("answers.out", 36, &[][..]),
+        ("answers.out", 36, &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"]),
+        ("answers-odk-1.6.out", 33, &ODK_1_6),
+        ("answers-odk-1.6.out", 33, &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"]),
+    ] {
+        let recorded = read(answers);
+        let recorded: Vec<(&str, &str)> =
+            recorded.split("==> ").skip(1).map(|answer| answer.split_once(" <==\n").unwrap()).collect();
+        assert_eq!(recorded.len(), count, "{answers}");
+        for (at, answer) in recorded {
+            let query = queries[at.parse::<usize>().unwrap() - 1];
+            let asked = tmp(&format!("arq-tables-{at}.rq"));
+            std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
+            let mut om = bin();
+            om.args(follows).args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl"));
+            let run = om.arg("--query").arg(&asked).output().unwrap();
+            assert!(run.status.success(), "{query}: {}", String::from_utf8_lossy(&run.stderr));
+            let given = String::from_utf8(run.stdout).unwrap();
+            if given != answer {
+                wrong.push(format!("{answers} {at} {follows:?}: {query}\n--- recorded\n{answer}--- given\n{given}"));
+            }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -21354,6 +21410,27 @@ fn subset_answers_a_query_by_the_names_it_has() {
         }
     }
     assert_eq!(answered, 14);
+}
+
+/// An `owl:Axiom` node that annotates its statement with nothing says no more than the
+/// statement, so beside one that annotates it there is no axiom without annotations. An
+/// update that takes the one annotation of a node away leaves such a node.
+#[test]
+fn a_node_with_no_annotation_is_no_axiom_beside_an_annotated_one() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bare-axiom-nodes");
+    let runs: [(&[&str], &str); 4] = [
+        (&["convert", "-i", "nodes.ttl"], "nodes.ttl.ofn"),
+        (&["convert", "-i", "nodes.owl"], "nodes.owl.ofn"),
+        (&["convert", "-i", "kinds.ttl"], "kinds.ttl.ofn"),
+        (&["query", "-i", "edit.obo", "--update", "unflag.ru"], "unflagged.obo"),
+    ];
+    for (args, recorded) in runs {
+        let to = tmp(recorded);
+        let out = bin().args(args).arg("-o").arg(&to).current_dir(&fixture).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(&to), read(&fixture.join(recorded)), "{recorded}");
+    }
 }
 
 /// `babelon` is told what to do by the word after it, `merge` and `convert` among them,

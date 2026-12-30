@@ -1428,7 +1428,7 @@ def babelon(*, subcommand: Optional[StrOrPath] = None, inputs: Optional[Sequence
     model: (--model) `translate`: the model of the service to ask
     input: (--input / -i) The Babelon translation TSV to convert
     output: (--output / -o) Output file
-    output_format: (--output-format / -t) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
+    output_format: (--output-format / -t) `convert`: `json`, the Babelon profile, or `owl`, an ontology in Turtle. With neither the ontology is in the format the name of the output says
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1495,7 +1495,7 @@ def _chain_babelon(self, *, subcommand: Optional[StrOrPath] = None, inputs: Opti
     model: (--model) `translate`: the model of the service to ask
     input: (--input / -i) The Babelon translation TSV to convert
     output: (--output / -o) Output file
-    output_format: (--output-format / -t) Output format (accepted for babelon-CLI compatibility; only `owl` is emitted)
+    output_format: (--output-format / -t) `convert`: `json`, the Babelon profile, or `owl`, an ontology in Turtle. With neither the ontology is in the format the name of the output says
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2732,21 +2732,19 @@ def _chain_lexmatch(self, *, input: Optional[StrOrPath] = None, add: Optional[Se
 Chain.lexmatch = _chain_lexmatch
 
 
-def kgx(*, action: Optional[StrOrPath] = None, input: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def kgx(*, action: Optional[StrOrPath] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """KGX graph exchange (`kgx transform`): OBO Graph JSON → KGX node/edge TSV, a release's `<ont>_nodes.tsv` / `<ont>_edges.tsv` artefacts
 
     Flags:
     action: [required] kgx sub-command. Only `transform` is implemented — it is the only one the release path runs
-    input: (--input / -i) Input files (kgx takes them positionally after the flags)
-    input_format: (--input-format) Input serialization (`obojson`)
-    output_format: (--output-format) Output serialization (`tsv`)
+    input_format: (--input-format / -i) Input serialization (`obojson`)
+    output_format: (--output-format / -f) Output serialization (`tsv`)
     output: (--output / -o) Output BASE name: kgx writes `<base>_nodes.tsv` and `<base>_edges.tsv`
     list_delimiter: (--list-delimiter) Accepted for CLI compatibility; kgx defaults it to `|`
-    inputs: Positional input files
+    inputs: The OBO graphs to transform
     """
     return _rt.run_command('kgx', {
         "action": action,
-        "input": input,
         "input_format": input_format,
         "output_format": output_format,
         "output": output,
@@ -2755,21 +2753,19 @@ def kgx(*, action: Optional[StrOrPath] = None, input: Optional[Sequence[StrOrPat
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_kgx(self, *, action: Optional[StrOrPath] = None, input: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
+def _chain_kgx(self, *, action: Optional[StrOrPath] = None, input_format: Optional[StrOrPath] = None, output_format: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, list_delimiter: Optional[StrOrPath] = None, inputs: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
     """KGX graph exchange (`kgx transform`): OBO Graph JSON → KGX node/edge TSV, a release's `<ont>_nodes.tsv` / `<ont>_edges.tsv` artefacts
 
     Flags:
     action: [required] kgx sub-command. Only `transform` is implemented — it is the only one the release path runs
-    input: (--input / -i) Input files (kgx takes them positionally after the flags)
-    input_format: (--input-format) Input serialization (`obojson`)
-    output_format: (--output-format) Output serialization (`tsv`)
+    input_format: (--input-format / -i) Input serialization (`obojson`)
+    output_format: (--output-format / -f) Output serialization (`tsv`)
     output: (--output / -o) Output BASE name: kgx writes `<base>_nodes.tsv` and `<base>_edges.tsv`
     list_delimiter: (--list-delimiter) Accepted for CLI compatibility; kgx defaults it to `|`
-    inputs: Positional input files
+    inputs: The OBO graphs to transform
     """
     return self._add('kgx', {
         "action": action,
-        "input": input,
         "input_format": input_format,
         "output_format": output_format,
         "output": output,

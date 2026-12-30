@@ -1,1 +1,1 @@
-STAMP=other :: exit 0 :: 
+PARTS=lines.txt :: exit 0 :: 

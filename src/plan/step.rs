@@ -684,6 +684,11 @@ pub struct Capture {
     /// in a run under every one of them, and in no other. Of a plan's own captures alone.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub under: std::collections::BTreeMap<String, String>,
+    /// The capture is what a variable is, of its name: every step that reads the variable
+    /// refers to this, and a run whose command line gives the variable a value gives them
+    /// that. The command runs in such a run as well. Of a plan's own captures alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub given_by_command_line: bool,
     /// The cases of the parameters it runs under, each a choice of cases a run has all of
     /// (`[[{parameter: VERBOSE, value: '1'}]]`): it runs where one of them is the run's, and
     /// in every run where there is none here. Of a plan's own captures alone.
@@ -816,6 +821,9 @@ pub enum CaptureWord {
         /// as well as files, and itself where it names nothing.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         required: bool,
+        /// Its first name alone, or its last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        only: Option<super::listing::Only>,
         /// The words made for one name: `{each:path}` is the name,
         /// `{each:file}` its last part, `{each:stem}` its last part without
         /// the extension the pattern ends in.
@@ -825,6 +833,8 @@ pub enum CaptureWord {
     /// is about to run: every one where the target is not there or is made whatever its
     /// age, and one that is phony or is not there either.
     Newer { newer: Vec<CaptureWord> },
+    /// How many words these are as the recipe of the target is about to run.
+    Count { count: Vec<CaptureWord> },
     /// The text of a file, which is all the capture gives: as it is, but for the newline it
     /// ends with, and nothing where the file is not there. Text of several lines is no part
     /// of one line of a recipe, and fails its target there.
@@ -861,6 +871,10 @@ impl CaptureWord {
                 CaptureWord::Newer { newer: among } => {
                     out.extend(CaptureWord::listed(among, dir, newer)?.into_iter().filter(|name| newer(name)));
                 }
+                CaptureWord::Count { count } => {
+                    let words = CaptureWord::listed(count, dir, newer)?;
+                    out.push(words.iter().map(|word| word.split_whitespace().count()).sum::<usize>().to_string());
+                }
                 CaptureWord::Plain(text) => out.push(text.clone()),
                 CaptureWord::Text { text_of } => match std::fs::read(dir.join(text_of)) {
                     Ok(bytes) => {
@@ -871,12 +885,13 @@ impl CaptureWord {
                     Err(e) => return Err(anyhow::Error::new(e).context(format!("reading `{text_of}`"))),
                 },
                 CaptureWord::Choice(_) => anyhow::bail!("`{}` is one word among several: it is all a capture gives", word.shown()),
-                CaptureWord::Each { each, excluding, except, required, r#as } => {
+                CaptureWord::Each { each, excluding, except, required, only, r#as } => {
                     let each = super::listing::Each {
                         pattern: each.clone(),
                         excluding: excluding.clone(),
                         except: except.clone(),
                         required: *required,
+                        only: *only,
                     };
                     for name in each.names_under(Some(dir))? {
                         out.extend(r#as.iter().map(|text| super::listing::written_for(text, &each, &name)));
@@ -892,10 +907,15 @@ impl CaptureWord {
         match self {
             CaptureWord::Plain(text) => text.clone(),
             CaptureWord::Text { text_of } => format!("<the text of {text_of}>"),
-            CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
+            CaptureWord::Each { each, r#as, only: None, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
+            CaptureWord::Each { each, r#as, only: Some(_), .. } => format!("<{} for one of {each}>", r#as.join(" ")),
             CaptureWord::Newer { newer } => {
                 let among: Vec<String> = newer.iter().map(CaptureWord::shown).collect();
                 format!("<the newer of {}>", among.join(" "))
+            }
+            CaptureWord::Count { count } => {
+                let of: Vec<String> = count.iter().map(CaptureWord::shown).collect();
+                format!("<how many there are of {}>", of.join(" "))
             }
             CaptureWord::Choice(Choice { r#if, then, r#else }) => {
                 format!("<`{then}` where `{if}` holds a text, and `{else}` where it is empty>")
@@ -918,6 +938,7 @@ impl Capture {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: None,
             under: Default::default(),
             given: Vec::new(),
@@ -971,6 +992,7 @@ impl Capture {
             word: false,
             single_quoted: false,
             prints_nothing: false,
+            given_by_command_line: false,
             message: Some(message),
             under: Default::default(),
             given: Vec::new(),

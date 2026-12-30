@@ -1,0 +1,252 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/merged.owl#"
+     xml:base="http://example.org/merged.owl"
+     xmlns:HP="http://purl.obolibrary.org/obo/HP_"
+     xmlns:IAO="http://purl.obolibrary.org/obo/IAO_"
+     xmlns:ns1="http://example.org/p#"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:MESH="http://id.nlm.nih.gov/mesh/"
+     xmlns:omim="https://omim.org/MIM:"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+     xmlns:MONDO="http://purl.obolibrary.org/obo/MONDO_"
+     xmlns:babelon="https://w3id.org/babelon/"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
+    <owl:Ontology rdf:about="http://example.org/merged.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/p#q -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/p#q"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/IAO_0000115 -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000115"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MONDO_note -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/MONDO_note"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasExactSynonym -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym"/>
+    
+
+
+    <!-- http://www.w3.org/2004/02/skos/core#altLabel -->
+
+    <owl:AnnotationProperty rdf:about="http://www.w3.org/2004/02/skos/core#altLabel"/>
+    
+
+
+    <!-- https://w3id.org/babelon/source_language -->
+
+    <owl:AnnotationProperty rdf:about="https://w3id.org/babelon/source_language"/>
+    
+
+
+    <!-- https://w3id.org/babelon/source_value -->
+
+    <owl:AnnotationProperty rdf:about="https://w3id.org/babelon/source_value"/>
+    
+
+
+    <!-- https://w3id.org/babelon/translation_confidence -->
+
+    <owl:AnnotationProperty rdf:about="https://w3id.org/babelon/translation_confidence"/>
+    
+
+
+    <!-- https://w3id.org/babelon/translation_language -->
+
+    <owl:AnnotationProperty rdf:about="https://w3id.org/babelon/translation_language"/>
+    
+
+
+    <!-- https://w3id.org/babelon/translation_status -->
+
+    <owl:AnnotationProperty rdf:about="https://w3id.org/babelon/translation_status"/>
+    
+
+
+    <!-- https://w3id.org/babelon/translation_type -->
+
+    <owl:AnnotationProperty rdf:about="https://w3id.org/babelon/translation_type"/>
+    
+
+
+    <!-- https://w3id.org/babelon/translator -->
+
+    <owl:AnnotationProperty rdf:about="https://w3id.org/babelon/translator"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotations
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description rdf:about="http://example.org/a#b">
+        <ns1:q xml:lang="fr">adresse</ns1:q>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/a#b"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/p#q"/>
+        <owl:annotatedTarget xml:lang="fr">adresse</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>An address</babelon:source_value>
+        <babelon:translation_language>fr</babelon:translation_language>
+        <babelon:translation_status>UNDER_REVIEW</babelon:translation_status>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://id.nlm.nih.gov/mesh/D004194">
+        <skos:altLabel xml:lang="fr">maladie</skos:altLabel>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://id.nlm.nih.gov/mesh/D004194"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2004/02/skos/core#altLabel"/>
+        <owl:annotatedTarget xml:lang="fr">maladie</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>Of others</babelon:source_value>
+        <babelon:translation_language>fr</babelon:translation_language>
+        <babelon:translation_status>OFFICIAL</babelon:translation_status>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/HP_0000001">
+        <obo:IAO_0000115 xml:lang="nl">&quot;De &quot;&quot;wortel&quot;&quot; (alles)&quot;</obo:IAO_0000115>
+        <oboInOwl:hasExactSynonym xml:lang="nl">Wortel </oboInOwl:hasExactSynonym>
+        <oboInOwl:hasRelatedSynonym xml:lang="ja">根</oboInOwl:hasRelatedSynonym>
+        <rdfs:label xml:lang="de">Alle</rdfs:label>
+        <rdfs:label xml:lang="nl">Alle</rdfs:label>
+        <rdfs:label xml:lang="pt-br">Todos</rdfs:label>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000001"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget xml:lang="nl">&quot;De &quot;&quot;wortel&quot;&quot; (alles)&quot;</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>&quot;The &quot;&quot;root&quot;&quot;&quot;</babelon:source_value>
+        <babelon:translation_confidence rdf:datatype="http://www.w3.org/2001/XMLSchema#double">1.0E-5</babelon:translation_confidence>
+        <babelon:translation_language>nl</babelon:translation_language>
+        <babelon:translation_status>CANDIDATE</babelon:translation_status>
+        <babelon:translation_type>CORRECTION</babelon:translation_type>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000001"/>
+        <owl:annotatedProperty rdf:resource="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+        <owl:annotatedTarget xml:lang="nl">Wortel </owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>Root</babelon:source_value>
+        <babelon:translation_language>nl</babelon:translation_language>
+        <babelon:translation_status>CANDIDATE</babelon:translation_status>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000001"/>
+        <owl:annotatedProperty rdf:resource="http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym"/>
+        <owl:annotatedTarget xml:lang="ja">根</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>Root</babelon:source_value>
+        <babelon:translation_language>ja</babelon:translation_language>
+        <babelon:translation_status>CANDIDATE</babelon:translation_status>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000001"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget xml:lang="de">Alle</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>All</babelon:source_value>
+        <babelon:translation_language>de</babelon:translation_language>
+        <babelon:translation_status>CANDIDATE</babelon:translation_status>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000001"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget xml:lang="nl">Alle</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>All</babelon:source_value>
+        <babelon:translation_confidence rdf:datatype="http://www.w3.org/2001/XMLSchema#double">1.0</babelon:translation_confidence>
+        <babelon:translation_language>nl</babelon:translation_language>
+        <babelon:translation_status>OFFICIAL</babelon:translation_status>
+        <babelon:translation_type>TRANSLATION</babelon:translation_type>
+        <babelon:translator>orcid:0000-0002-1373-1705</babelon:translator>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000001"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget xml:lang="pt-br">Todos</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>All</babelon:source_value>
+        <babelon:translation_confidence rdf:datatype="http://www.w3.org/2001/XMLSchema#double">0.5</babelon:translation_confidence>
+        <babelon:translation_language>pt-BR</babelon:translation_language>
+        <babelon:translation_status>CANDIDATE</babelon:translation_status>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/HP_0000002">
+        <rdfs:label>Zonder taal</rdfs:label>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000002"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>Zonder taal</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>No language</babelon:source_value>
+        <babelon:translation_status>OFFICIAL</babelon:translation_status>
+    </owl:Axiom>
+    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/HP_0000004">
+        <rdfs:label xml:lang="nl">Kleine letters</rdfs:label>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/HP_0000004"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget xml:lang="nl">Kleine letters</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>Small letters</babelon:source_value>
+        <babelon:translation_language>nl</babelon:translation_language>
+        <babelon:translation_status>OFFICIAL</babelon:translation_status>
+    </owl:Axiom>
+    <rdf:Description rdf:about="https://omim.org/MIM:100100">
+        <obo:MONDO_note xml:lang="fr">l&apos;une</obo:MONDO_note>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="https://omim.org/MIM:100100"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/MONDO_note"/>
+        <owl:annotatedTarget xml:lang="fr">l&apos;une</owl:annotatedTarget>
+        <babelon:source_language>en</babelon:source_language>
+        <babelon:source_value>None by it</babelon:source_value>
+        <babelon:translation_language>fr</babelon:translation_language>
+        <babelon:translation_status>OFFICIAL</babelon:translation_status>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

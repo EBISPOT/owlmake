@@ -23,6 +23,25 @@ use std::fmt;
 pub use listing::Each;
 pub use shell::RecipeShell;
 pub use step::{Op, Step};
+
+/// The catalog an ontology command reads beside a document it opens, where it is told of
+/// none.
+pub const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+
+/// What a step states for its catalog where the command is told of none and opens a file of
+/// another folder than the ontology's: each file finds its imports by the catalog in its
+/// own folder, and by none where that folder has none.
+pub const CATALOG_BESIDE_EACH: &str = "{folder}/catalog-v001.xml";
+
+/// The catalog in the folder of `file`, where that is another folder than the ontology's.
+/// An IRI has none.
+pub fn catalog_beside(file: &str) -> Option<String> {
+    if file.contains("://") {
+        return None;
+    }
+    let folder = std::path::Path::new(file.trim_start_matches("./")).parent()?.to_str()?;
+    (!folder.is_empty()).then(|| CATALOG_BESIDE_EACH.replace("{folder}", folder))
+}
 use step as robot;
 
 /// Whether a recipe's steps leave nothing at `target`: there is at least one
@@ -641,6 +660,44 @@ pub struct SwitchVariables {
     pub inputs: std::collections::BTreeMap<String, Parameter>,
 }
 
+/// What the variables of the build configuration are for the runs that a case of its
+/// parameters selects, or values a recipe gives ([`Plan::assigned_cases`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssignedCase {
+    /// The cases or the values of such a run ([`BranchOf::Parameters`],
+    /// [`BranchOf::Assigned`]), with the switches it has where that is so under some alone.
+    pub of: BranchOf,
+    /// Each variable the configuration assigns there and the build reads, where its value is
+    /// another than [`Plan::assigned`] and what is stated of the switches of the run say, as
+    /// [`Plan::assigned`] states one.
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Each variable that decides part of the build there and that the run could give a value,
+    /// none being assigned but a default: it is held to that default, which this gives, as
+    /// [`SwitchVariables::fixed`] does.
+    pub fixed: std::collections::BTreeMap<String, String>,
+    /// How the conditionals tell the values of one of `fixed` apart there, where nothing else
+    /// reads it: a run may give it any value that they do not tell from the default.
+    pub told_by: std::collections::BTreeMap<String, SwitchWords>,
+    /// The switches of other runs, whose text the build of those holds, that the configuration
+    /// leaves to the run there: it may give one any value, and the cases of the parameter say
+    /// what that builds.
+    pub left_to_the_run: std::collections::BTreeSet<String>,
+}
+
+impl AssignedCase {
+    /// The case of the runs that `of` selects, with nothing said of them yet.
+    pub fn of(of: BranchOf) -> AssignedCase {
+        let (assigned, fixed, told_by, left_to_the_run) = Default::default();
+        AssignedCase { of, assigned, fixed, told_by, left_to_the_run }
+    }
+
+    /// Whether a run of these that gives the variable `name` the value `given` is the one the
+    /// plan states, which has it as `default` there ([`AssignedCase::fixed`]).
+    pub fn is_as_good(&self, name: &str, default: &str, given: &str) -> bool {
+        same_value(default, given) || self.told_by.get(name).is_some_and(|words| words.alike(default, given))
+    }
+}
+
 impl Plan {
     /// What every process a step starts runs under.
     pub fn surroundings(&self) -> Surroundings<'_> {
@@ -661,13 +718,6 @@ impl Plan {
                 self.shell = shell;
             }
         }
-    }
-
-    /// The release artefacts that are published from the root of the repository. One
-    /// in a folder of the build directory (`subsets/…`, `reports/…`) stays there:
-    /// the root has no folder for it.
-    pub fn published(&self) -> impl Iterator<Item = &ArtefactPlan> {
-        self.artefacts.iter().filter(|a| !a.missing_rule && !a.target.contains('/'))
     }
 
     /// Export what the cases that `selects` a run by say in place of what the
@@ -734,6 +784,25 @@ impl Plan {
         }
     }
 
+    /// Take out of the mirrors, in a run that turns their switch off (`off`), each file the
+    /// plan has a rule for whose recipe tests the switch itself (`if [ $(MIR) = true ];
+    /// then curl …`). The rule stands under either value, and its recipe says what is done:
+    /// it is no file the run has nothing to make by. A run that has the group made again
+    /// reaches every member.
+    ///
+    /// Asked of the plan before a run's values are given to its steps.
+    pub fn leave_to_their_recipes(&mut self, off: &dyn Fn(&str) -> bool) {
+        let (artefacts, prerequisites) = (&self.artefacts, &self.prerequisites);
+        for group in self.refresh_groups.iter_mut().filter(|g| g.name == "mirrors" && off(&g.flag)) {
+            let tests_it = |target: &String| {
+                let rule = artefacts.iter().chain(prerequisites).find(|a| a.target == *target && !a.missing_rule);
+                let refers = |text: &str| param_refs(text).into_iter().any(|name| name.trim_end() == group.flag);
+                rule.is_some_and(|a| crate::spec::step_texts(&a.steps).iter().any(|(_, _, text)| refers(text)))
+            };
+            group.targets.retain(|target| !tests_it(target));
+        }
+    }
+
     /// Take the variables of the configuration as they are in a run that turns
     /// on the switches `on` says ([`Plan::switch_variables`]). Each case is left with the
     /// switches it is of and nothing more: a run may give those either value still.
@@ -760,6 +829,38 @@ impl Plan {
                 self.take_input(name, input);
             }
         }
+        // What is so under some switches of a run alone is so of it where it has those.
+        let mut of_the_run = Vec::new();
+        for case in &mut self.assigned_cases {
+            let BranchOf::Together { run, switches } = &case.of else { continue };
+            let is_so = switches.iter().all(|(flag, value)| on(flag) == is_on(value));
+            let stated = AssignedCase {
+                of: (**run).clone(),
+                assigned: std::mem::take(&mut case.assigned),
+                fixed: std::mem::take(&mut case.fixed),
+                told_by: std::mem::take(&mut case.told_by),
+                left_to_the_run: std::mem::take(&mut case.left_to_the_run),
+            };
+            of_the_run.extend(is_so.then_some(stated));
+        }
+        self.assigned_cases.extend(of_the_run);
+    }
+
+    /// Take the variables of the configuration as they are in a run that `selects` cases of
+    /// ([`Plan::assigned_cases`]), once those of its switches are taken. Given are the ones that
+    /// have a value there, which are no parameters of such a run.
+    pub fn take_assigned(&mut self, selects: impl Fn(&BranchOf) -> bool) -> Vec<String> {
+        let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
+        let assigned: Vec<(String, Option<String>)> = selected.flat_map(|case| case.assigned.clone()).collect();
+        self.assigned.extend(assigned.iter().cloned());
+        let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
+        for (name, default) in selected.flat_map(|case| &case.fixed) {
+            self.assigned.remove(name);
+            let parameter = self.parameters.entry(name.clone()).or_default();
+            // Which values such a run may give it is asked before ([`AssignedCase::is_as_good`]).
+            (parameter.fixed, parameter.computed, parameter.default) = (false, false, default.clone());
+        }
+        assigned.into_iter().filter_map(|(name, value)| value.map(|_| name)).collect()
     }
 
     /// Take the release version or the day, which `name` says, as `input` gives it.
@@ -1831,6 +1932,10 @@ pub struct Parameter {
     /// read a `%` or a `\` of the value itself: a run that gives one with either is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_pattern: bool,
+    /// The value is the name of a file that a target needs beside others, or that a step names
+    /// by itself (`template --template $(TABLE)`): a run gives it one name and no more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub one_file: bool,
     /// The build configuration assigns the variable itself, and only its
     /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the
@@ -1861,13 +1966,6 @@ pub struct Parameter {
     /// (`ifeq ($(strip $(MODE)),fast)`). Told apart as `cases` are.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub stripped_cases: std::collections::BTreeSet<String>,
-    /// The runs under which this is no parameter: the configuration assigns
-    /// the variable itself inside a conditional on other parameters, and each
-    /// entry names the cases of those under which it does. A run of exactly
-    /// those cases that names a value for it is refused, as a value for any
-    /// variable the configuration assigns is.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub assigned_given: Vec<Vec<Given>>,
     /// What the default is instead under values a recipe of the build gives other
     /// variables ([`Plan::recipe_assignments`]), where the configuration gives this one its
     /// value by those: inside a conditional that tests one of them.
@@ -2762,6 +2860,12 @@ pub struct Plan {
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its
     /// switches, or is refused.
     pub switch_variables: Vec<SwitchVariables>,
+    /// What they are otherwise for the runs of other cases of the parameters (`V = 1` inside
+    /// `ifeq ($(X),a)`), and for those that a recipe gives values. A run is held to these as
+    /// well. One that the configuration assigns for some runs, and leaves to the others, is
+    /// stated here for each it assigns it for and is one of [`parameters`](Self::parameters):
+    /// for a run that has a value here it is none.
+    pub assigned_cases: Vec<AssignedCase>,
     /// Targets declared `.PHONY` by the repo: they are always out of date, whether
     /// or not their recipes write files of their names. Carried so execution can
     /// apply the up-to-date rule to the other targets without ever treating one of
@@ -2839,6 +2943,7 @@ impl Plan {
             .chain(self.exported_cases.iter().map(|case| &case.of))
             .chain(self.transient_target_cases.iter().map(|case| &case.of))
             .chain(self.switch_variables.iter().map(|case| &case.of))
+            .chain(self.assigned_cases.iter().map(|case| &case.of))
             .filter_map(BranchOf::switches_named)
             .flatten()
     }
@@ -2932,7 +3037,8 @@ impl Plan {
             .chain(self.default_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.exported_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.transient_target_cases.iter_mut().map(|case| &mut case.of))
-            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
+            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of))
+            .chain(self.assigned_cases.iter_mut().map(|case| &mut case.of));
         for case in cases {
             let (BranchOf::Switches(values) | BranchOf::Together { switches: values, .. }) = case else { continue };
             *values = std::mem::take(values)

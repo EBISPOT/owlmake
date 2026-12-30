@@ -1,0 +1,2 @@
+ONE=other :: exit 0 :: 
+PARTS=a.txt :: exit 0 :: 

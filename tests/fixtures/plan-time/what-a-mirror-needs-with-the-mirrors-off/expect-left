@@ -1,0 +1,11 @@
+Makefile
+a.rq
+a.rq.template
+a.txt
+b.txt
+edit.txt
+imports/merged_import.owl
+mirror/a.owl
+mirror/b.owl
+mirror/merged.owl
+out.txt
