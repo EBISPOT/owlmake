@@ -56,14 +56,22 @@ impl PlanFormat {
         }
     }
 
-    /// The name of the plan file of a build that a make names by `build_file`
+    /// The name of the plan file of a build that a make names by `build_files`
     /// ([`OwlmakeSpec::build_file`]), where it does: `sub.mk.owlmake.yaml`, for
-    /// `make -f sub.mk`.
-    pub fn file_name_for(self, build_file: Option<&Path>) -> String {
-        match build_file.and_then(Path::file_name) {
-            Some(named) => format!("{}.{}", named.to_string_lossy(), self.file_name()),
-            None => self.file_name().to_string(),
+    /// `make -f sub.mk`, and `a.mk,b.mk.owlmake.yaml` for `make -f a.mk -f b.mk`. It says the
+    /// folder of a file that is in another one, so that two files of one name have a plan file
+    /// each: `a+x.mk` for `a/x.mk`, and `up+x.mk` for `../x.mk`.
+    pub fn file_name_for(self, build_files: &[PathBuf]) -> String {
+        if build_files.is_empty() {
+            return self.file_name().to_string();
         }
+        let part = |part: std::path::Component| match part {
+            std::path::Component::ParentDir => Some("up".to_string()),
+            std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        };
+        let named = |file: &PathBuf| file.components().filter_map(part).collect::<Vec<_>>().join("+");
+        format!("{}.{}", build_files.iter().map(named).collect::<Vec<_>>().join(","), self.file_name())
     }
 
     /// The format a plan file's name implies (JSON only for a `.json` suffix).
@@ -91,18 +99,18 @@ fn is_of_a_named_build(file: &Path) -> bool {
 
 /// The plan file of the build that runs in `dir`, whichever spelling it uses.
 pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
-    find_for(dir, None)
+    find_for(dir, &[])
 }
 
-/// The plan file in `dir` of the build that a make names by `build_file`, or of the one a make
+/// The plan file in `dir` of the build that a make names by `build_files`, or of the one a make
 /// there builds that names none.
 ///
 /// A repo may commit both spellings; that is only meaningful if they describe the SAME
 /// build, so when both are present they are compared and a mismatch is an error
 /// rather than a silent choice between two different plans.
-pub fn find_for(dir: &Path, build_file: Option<&Path>) -> Result<Option<PathBuf>> {
-    let yaml = dir.join(PlanFormat::Yaml.file_name_for(build_file));
-    let json = dir.join(PlanFormat::Json.file_name_for(build_file));
+pub fn find_for(dir: &Path, build_files: &[PathBuf]) -> Result<Option<PathBuf>> {
+    let yaml = dir.join(PlanFormat::Yaml.file_name_for(build_files));
+    let json = dir.join(PlanFormat::Json.file_name_for(build_files));
     match (yaml.is_file(), json.is_file()) {
         (false, false) => Ok(None),
         (true, false) => Ok(Some(yaml)),
@@ -119,6 +127,36 @@ pub fn find_for(dir: &Path, build_file: Option<&Path>) -> Result<Option<PathBuf>
             }
             Ok(Some(yaml))
         }
+    }
+}
+
+/// A path, or a list of several.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum OneOrSeveral {
+    One(String),
+    Several(Vec<String>),
+}
+
+/// A list of paths that a plan file states as the path where it is of one.
+mod one_or_several {
+    use super::OneOrSeveral;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::path::PathBuf;
+
+    pub fn serialize<S: Serializer>(paths: &[PathBuf], to: S) -> Result<S::Ok, S::Error> {
+        let named: Vec<String> = paths.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        match <[String; 1]>::try_from(named) {
+            Ok([one]) => OneOrSeveral::One(one).serialize(to),
+            Err(several) => OneOrSeveral::Several(several).serialize(to),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<PathBuf>, D::Error> {
+        Ok(match OneOrSeveral::deserialize(from)? {
+            OneOrSeveral::One(one) => vec![one.into()],
+            OneOrSeveral::Several(several) => several.into_iter().map(PathBuf::from).collect(),
+        })
     }
 }
 
@@ -188,13 +226,15 @@ pub struct OwlmakeSpec {
     /// The file by which a make names the build this plan is of, from the directory both
     /// are in: `sub.mk`, for a recipe that runs `$(MAKE) -f sub.mk part.txt`. The plan file
     /// has that file's name before its own, `sub.mk.owlmake.yaml`, and the build runs in the
-    /// directory it stands in.
+    /// directory it stands in. A list where the make is given several, which it reads one after
+    /// the other: `[a.mk, b.mk]`, for `$(MAKE) -f a.mk -f b.mk`.
     ///
     /// Absent in the plan of the build that a make there runs when it names no file. A
     /// `Makefile` is named in a directory whose `owlmake.yaml` is of the build in its
     /// `src/ontology`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub build_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "one_or_several")]
+    #[schemars(with = "OneOrSeveral")]
+    pub build_file: Vec<PathBuf>,
     /// Whether owlmake's built-in rules — the standard build — underlie this
     /// file. They do unless the file says otherwise: the rules for the options
     /// resolve to every target, path and switch the file does not state itself.
@@ -2697,7 +2737,7 @@ impl OwlmakeSpec {
             // who want editor validation can add a `$schema` pointing at a shared
             // copy; the loader validates against the built-in schema regardless.
             schema: None,
-            build_file: None,
+            build_file: Vec::new(),
             use_builtin_rules: false,
             standard_build: None,
             default_targets: Some(plan.default_targets.clone()),
@@ -5739,10 +5779,10 @@ pub(crate) fn build_dir_of(dir: &Path) -> PathBuf {
     exec_dir(&dir.join(PLAN_FILE)).1
 }
 
-/// The plan file, in `root`, of the build that a make names by `build_file`, or of the one
+/// The plan file, in `root`, of the build that a make names by `build_files`, or of the one
 /// that a make runs when it names none, as a path of the directory that build runs in.
-pub(crate) fn plan_file_of(root: &Path, build_file: Option<&Path>) -> String {
-    let path = root.join(PlanFormat::Yaml.file_name_for(build_file));
+pub(crate) fn plan_file_of(root: &Path, build_files: &[PathBuf]) -> String {
+    let path = root.join(PlanFormat::Yaml.file_name_for(build_files));
     relative_to(&path, &exec_dir(&path).1).to_string_lossy().into_owned()
 }
 

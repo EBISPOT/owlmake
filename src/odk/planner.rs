@@ -2910,14 +2910,14 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
 fn wait_for_the_plan_file(plan: &mut Plan, make: &super::makefile::MakeModel, repo: &OdkRepo) {
     let place = |name: &str| crate::spec::normalize(&repo.dir.join(name));
     let made: std::collections::HashSet<&str> = plan.prerequisites.iter().map(|a| a.target.as_str()).collect();
-    let plan_file = crate::spec::plan_file_of(&repo.root, repo.build_file.as_deref());
+    let plan_file = crate::spec::plan_file_of(&repo.root, &repo.build_files);
     let its_own = make
         .files_read()
         .iter()
         .filter(|name| !made.contains(name.as_str()))
         .map(|name| place(name))
         .chain(repo.config_file_name().map(|name| place(&name)));
-    let of_another = repo.builds_started(plan).into_iter().filter_map(|build| build.files_from(&repo.dir));
+    let of_another = repo.builds_started(plan).into_iter().flat_map(|build| build.files_from(&repo.dir));
     let of_another = of_another.filter(|(file, _)| !made.contains(file.as_str())).map(|(file, plan_file)| (place(&file), plan_file));
     let mut configuration: std::collections::HashMap<std::path::PathBuf, String> = of_another.collect();
     configuration.extend(its_own.map(|file| (file, plan_file.clone())));

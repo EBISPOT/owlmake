@@ -3,7 +3,8 @@
 //! `cd diffs && make all` starts a make in a directory with a build configuration of its
 //! own, and `make -f sub.mk part.txt` one that reads its rules from another file. Each is
 //! another build, with a plan file of its own in the directory it runs in: `owlmake.yaml` for
-//! the build a make there runs when it names no file, `sub.mk.owlmake.yaml` for the other.
+//! the build a make there runs when it names no file, `sub.mk.owlmake.yaml` for the other. A
+//! make that is given several files reads one after the other, and they are one build.
 //! The plan at the root of a repository is that of its ontology directory alone. Writing the
 //! plan of a build writes those of the builds it starts ([`OdkRepo::builds_started`]), so that
 //! none of them needs its configuration any more.
@@ -15,7 +16,7 @@ use anyhow::{bail, Result};
 
 use super::robot::{makes_started, MakeStarted};
 use super::workflows::{odk_robot_version, Version};
-use super::{checkout_root, main_file, names_the_build_configuration, project_root, OdkRepo};
+use super::{checkout_root, main_files, names_the_build_configuration, project_root, OdkRepo};
 use crate::plan::step::Tolerated;
 use crate::plan::{Plan, Step};
 
@@ -24,36 +25,47 @@ fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// `files` as the options by which a make names them.
+pub(super) fn as_options(files: &[PathBuf]) -> String {
+    files.iter().map(|file| format!("`-f {}`", file.display())).collect::<Vec<_>>().join(" ")
+}
+
 /// A build by the directory it runs in and, where it is not the one a make there runs when
-/// it names no file, the file a make names it by.
+/// it names no file, the files a make names it by, in the order it reads them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Build {
     pub dir: PathBuf,
-    pub file: Option<PathBuf>,
+    pub files: Vec<PathBuf>,
 }
 
 impl Build {
-    /// The build of a make that runs in `dir` and names `file`, or none. A `Makefile` is the
-    /// one it reads by itself, but where `dir` is the root of a repository whose own build
+    /// The build of a make that runs in `dir` and names `files`, or none. A `Makefile` alone is
+    /// the one it reads by itself, but where `dir` is the root of a repository whose own build
     /// runs in its `src/ontology`: there it is named like any other.
-    fn of(dir: &Path, file: Option<&Path>) -> Build {
+    fn of(dir: &Path, files: &[PathBuf]) -> Build {
         let whole = |path: &Path| crate::spec::normalize(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
-        let file = file.unwrap_or(Path::new("Makefile"));
-        let named = crate::spec::relative_to(&whole(&dir.join(file)), &whole(dir));
-        let is_its_own = names_the_build_configuration(&named) && runs_in(dir).ok().flatten().is_none_or(|of| real(&of) == real(dir));
-        Build { dir: dir.to_path_buf(), file: (!is_its_own).then_some(named) }
+        let named = |file: &PathBuf| crate::spec::relative_to(&whole(&dir.join(file)), &whole(dir));
+        let mut files: Vec<PathBuf> = files.iter().map(named).collect();
+        if files.is_empty() {
+            files.push(PathBuf::from("Makefile"));
+        }
+        let is_its_own = matches!(files.as_slice(), [file] if names_the_build_configuration(file))
+            && runs_in(dir).ok().flatten().is_none_or(|of| real(&of) == real(dir));
+        if is_its_own {
+            files.clear();
+        }
+        Build { dir: dir.to_path_buf(), files }
+    }
+
+    /// The files that hold its rules, each by one spelling of its path.
+    fn configuration(&self) -> Vec<PathBuf> {
+        main_files(&self.dir, &self.files).iter().map(|file| crate::spec::normalize(file)).collect()
     }
 
     /// Whether a make given `args` by a recipe of this build is for this build too.
     pub(super) fn is_named_by(&self, args: &[String]) -> bool {
-        let whole = |file: &Path| crate::spec::normalize(&self.dir.join(file));
         let Some(make) = MakeStarted::of(args).filter(|make| make.folder.as_os_str().is_empty()) else { return false };
-        let named = match make.files.as_slice() {
-            [] => whole(Path::new("Makefile")),
-            [file] => whole(file),
-            _ => return false,
-        };
-        named == crate::spec::normalize(&main_file(&self.dir, self.file.as_deref()))
+        Build { dir: self.dir.clone(), files: make.files }.configuration() == self.configuration()
     }
 
     /// Whether a make given `args` by a script or a workflow may be for this build: one that
@@ -61,61 +73,63 @@ impl Build {
     /// says neither a directory nor a file any build may be meant.
     pub(super) fn may_be_named_by(&self, args: &[String], from: &[&Path]) -> bool {
         let Some(make) = MakeStarted::of(args) else { return true };
-        let file = match make.files.as_slice() {
-            [] => Path::new("Makefile"),
-            [file] => file,
-            _ => return false,
-        };
-        let own = crate::spec::normalize(&main_file(&self.dir, self.file.as_deref()));
-        from.iter().any(|dir| crate::spec::normalize(&real(dir).join(&make.folder).join(file)) == own)
+        let named = |dir: &&Path| Build { dir: real(dir).join(&make.folder), files: make.files.clone() }.configuration();
+        let own = self.configuration();
+        from.iter().any(|dir| named(dir) == own)
     }
 
-    /// The file this build's rules are in and its plan file, each as a path of `dir`. The
+    /// Each file this build's rules are in, with its plan file, as paths of `dir`. The
     /// build is a make's that runs there or in a directory below it or beside it.
-    pub(super) fn files_from(&self, dir: &Path) -> Option<(String, String)> {
-        let repository = match &self.file {
-            Some(_) => self.dir.clone(),
-            None => project_root(&self.dir),
+    pub(super) fn files_from(&self, dir: &Path) -> Vec<(String, String)> {
+        let repository = match self.files.is_empty() {
+            false => self.dir.clone(),
+            true => project_root(&self.dir),
         };
-        let plan = self.dir.join(crate::spec::plan_file_of(&repository, self.file.as_deref()));
+        let plan = self.dir.join(crate::spec::plan_file_of(&repository, &self.files));
         let from = |path: &Path| Some(crate::spec::relative_to(path, &real(dir)).to_str()?.to_string());
-        Some((from(&main_file(&self.dir, self.file.as_deref()))?, from(&plan)?))
+        main_files(&self.dir, &self.files).iter().filter_map(|file| Some((from(file)?, from(&plan)?))).collect()
     }
 
     /// Whether the plan files of the two would have one name.
     pub fn has_the_plan_file_of(&self, other: &Build) -> bool {
-        let name = |build: &Build| crate::spec::PlanFormat::Yaml.file_name_for(build.file.as_deref());
+        let name = |build: &Build| crate::spec::PlanFormat::Yaml.file_name_for(&build.files);
         self.dir == other.dir && name(self) == name(other)
     }
 
     /// Whether there is a configuration to read this build from.
     fn is_configured(&self) -> bool {
-        main_file(&self.dir, self.file.as_deref()).is_file()
+        main_files(&self.dir, &self.files).iter().all(|file| file.is_file())
     }
 
     /// The repository this build is of, from its configuration where it has one and from its
     /// plan file where it has none.
     pub fn load(&self) -> Result<OdkRepo> {
-        let Some(file) = &self.file else { return OdkRepo::load(&self.dir) };
-        if self.is_configured() {
-            return OdkRepo::from_configuration(self.dir.clone(), self.dir.clone(), Some(file.clone()));
+        if self.files.is_empty() {
+            return OdkRepo::load(&self.dir);
         }
-        let plan = crate::spec::PlanFormat::Yaml.file_name_for(Some(file));
-        let Some(found) = crate::spec::find_for(&self.dir, Some(file))? else {
+        if self.is_configured() {
+            return OdkRepo::from_configuration(self.dir.clone(), self.dir.clone(), self.files.clone());
+        }
+        let plan = crate::spec::PlanFormat::Yaml.file_name_for(&self.files);
+        let Some(found) = crate::spec::find_for(&self.dir, &self.files)? else {
+            let there = main_files(&self.dir, &self.files);
+            let missing = self.files.iter().zip(there).find(|(_, file)| !file.is_file()).map(|(file, _)| file.display().to_string());
             bail!(
-                "`-f {0}` names a build of its own, and {1} holds neither {0} nor {plan}, the plan file of that build",
-                file.display(),
-                real(&self.dir).display()
+                "{} {} a build of its own, and {} holds neither {} nor {plan}, the plan file of that build",
+                as_options(&self.files),
+                if self.files.len() == 1 { "names" } else { "name" },
+                real(&self.dir).display(),
+                missing.unwrap_or_default(),
             );
         };
         let found = real(&found);
         let repo = OdkRepo::from_plan_file(&found)?;
-        if repo.build_file.as_ref() != Some(file) {
+        if repo.build_files != self.files {
             bail!(
-                "no plan file states the build that `-f {}` names: {} is of the one that `-f {}` does",
-                file.display(),
+                "no plan file states the build that {} is named by: {} is of the one named by {}",
+                as_options(&self.files),
                 found.display(),
-                repo.build_file.unwrap_or_default().display()
+                as_options(&repo.build_files)
             );
         }
         status!("make: building from the plan file {}", found.display());
@@ -125,9 +139,10 @@ impl Build {
 
 impl std::fmt::Display for Build {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match &self.file {
-            Some(file) => write!(f, "build of {} in {}", file.display(), self.dir.display()),
-            None => write!(f, "build of {}", self.dir.display()),
+        let files: Vec<String> = self.files.iter().map(|file| file.display().to_string()).collect();
+        match files.is_empty() {
+            false => write!(f, "build of {} in {}", files.join(" and "), self.dir.display()),
+            true => write!(f, "build of {}", self.dir.display()),
         }
     }
 }
@@ -159,7 +174,7 @@ impl OdkRepo {
     pub(super) fn releases_of_its_repository(&self) -> Option<(Option<Version>, Option<Version>)> {
         let top = checkout_root(&self.root);
         let of = crate::spec::build_dir_of(top);
-        if self.build_file.is_none() && real(&of) == real(&self.dir) {
+        if self.build_files.is_empty() && real(&of) == real(&self.dir) {
             return None;
         }
         if let Some(odk) = super::generated_by(&of) {
@@ -171,7 +186,7 @@ impl OdkRepo {
 
     /// This build, as a make names it.
     pub fn as_named(&self) -> Build {
-        Build { dir: real(&self.dir), file: self.build_file.clone() }
+        Build { dir: real(&self.dir), files: self.build_files.clone() }
     }
 
     /// The builds that the recipes of `plan`, which is this one's, start a make for, where
@@ -180,18 +195,11 @@ impl OdkRepo {
         let mut makes = BTreeSet::new();
         plan.recipes().for_each(|steps| started_by(steps, &mut makes));
         // One that names neither a directory nor a file is for the build a make runs here.
-        if self.build_file.is_none() {
+        if self.build_files.is_empty() {
             makes.remove(&MakeStarted::default());
         }
         let own = self.as_named();
-        let builds = makes.iter().filter_map(|make| {
-            let dir = real(&self.dir.join(&make.folder));
-            match make.files.as_slice() {
-                [] => Some(Build::of(&dir, None)),
-                [file] => Some(Build::of(&dir, Some(file))),
-                _ => None,
-            }
-        });
+        let builds = makes.iter().map(|make| Build::of(&real(&self.dir.join(&make.folder)), &make.files));
         let builds: BTreeSet<Build> = builds.filter(|build| build.is_configured() && *build != own).collect();
         builds.into_iter().collect()
     }
@@ -209,44 +217,36 @@ fn runs_in(path: &Path) -> Result<Option<PathBuf>> {
     Ok(plan.map(|plan| crate::spec::build_dir_of(plan.parent().unwrap_or(Path::new(".")))))
 }
 
-/// The build of a run in `path` that is told to read its rules from `files` (`-f`). One of
-/// them that is the configuration of the repository's own build names that one, but where a
-/// recipe starts the make in another directory than that build runs in.
+/// The build of a run in `path` that is told to read its rules from `files` (`-f`). The
+/// configuration of the repository's own build, where that is all of them, names that one, but
+/// where a recipe starts the make in another directory than that build runs in.
 ///
 /// A make that a recipe starts builds what its own directory says, where a person may name a
 /// target from any folder of the repository: a folder with no build has none, and a
 /// Makefile at a root whose own build runs in `src/ontology` is another one.
 pub fn build_of_a_run(path: &Path, files: &[PathBuf], is_started_by_a_make: bool) -> Result<Build> {
     let of = runs_in(path)?;
-    let of_the_repository = || Build { dir: path.to_path_buf(), file: None };
+    let of_the_repository = || Build { dir: path.to_path_buf(), files: Vec::new() };
     let whole = |file: &Path| -> Result<PathBuf> { Ok(crate::spec::normalize(&std::path::absolute(file)?)) };
-    let mut named: Vec<Build> = Vec::new();
-    for file in files {
+    if let [file] = files {
         let is_the_repositorys = match &of {
             Some(dir) if !is_started_by_a_make || real(dir) == real(path) => {
                 whole(&path.join(file))? == whole(&dir.join("Makefile"))?
             }
             _ => false,
         };
-        let build = if is_the_repositorys { of_the_repository() } else { Build::of(path, Some(file)) };
-        if !named.contains(&build) {
-            named.push(build);
+        if is_the_repositorys {
+            return Ok(of_the_repository());
         }
     }
-    match (named.pop(), named.is_empty()) {
-        (Some(build), true) => return Ok(build),
-        (Some(_), false) => bail!(
-            "{} name one build that is read from several files, and a plan file is of a build that is read from one: \
-             name a file that includes them",
-            files.iter().map(|file| format!("`-f {}`", file.display())).collect::<Vec<_>>().join(" ")
-        ),
-        (None, _) => {}
+    if !files.is_empty() {
+        return Ok(Build::of(path, files));
     }
     let Some(elsewhere) = of.filter(|of| is_started_by_a_make && real(of) != real(path)) else {
         return Ok(of_the_repository());
     };
-    let its_own = Build::of(path, None);
-    if its_own.is_configured() || crate::spec::find_for(path, its_own.file.as_deref())?.is_some() {
+    let its_own = Build::of(path, &[]);
+    if its_own.is_configured() || crate::spec::find_for(path, &its_own.files)?.is_some() {
         return Ok(its_own);
     }
     bail!(

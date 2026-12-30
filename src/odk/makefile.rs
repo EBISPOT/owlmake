@@ -1356,7 +1356,13 @@ impl MakeModel {
     /// The build runs in `dir`, and that is where it looks for the files the one at `path`
     /// includes.
     pub fn parse_file_with(path: &Path, dir: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
-        Self::parse_impl(path, dir, overrides, Under::default())
+        Self::parse_impl(&[path.to_path_buf()], dir, overrides, Under::default())
+    }
+
+    /// [`MakeModel::parse_file_with`], of a configuration that is several files, read in this
+    /// order.
+    pub fn parse_files_with(paths: &[PathBuf], dir: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
+        Self::parse_impl(paths, dir, overrides, Under::default())
     }
 
     /// Parse with some workflow flags bound to values other than `true`.
@@ -1366,8 +1372,13 @@ impl MakeModel {
     /// the same target — uPheno's `tmp/all_pattern_terms.txt` — is invisible to
     /// that parse, so ingest reads it here and records the consequence in the
     /// plan rather than leaving execution to guess it.
-    pub fn parse_file_with_flags(path: &Path, dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
-        Self::parse_impl(path, dir, overrides, under)
+    pub fn parse_files_with_flags(
+        paths: &[PathBuf],
+        dir: &Path,
+        overrides: &[(String, String)],
+        under: Under,
+    ) -> Result<MakeModel> {
+        Self::parse_impl(paths, dir, overrides, under)
     }
 
     /// The workflow switches, by their variables: what owlmake builds with an engine
@@ -1834,9 +1845,11 @@ impl MakeModel {
         m
     }
 
-    fn parse_impl(path: &Path, dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
+    fn parse_impl(paths: &[PathBuf], dir: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
         let mut m = Self::with_flags(dir, overrides, under);
-        m.read_file(path, path.strip_prefix(dir).unwrap_or(path))?;
+        for path in paths {
+            m.read_file(path, path.strip_prefix(dir).unwrap_or(path))?;
+        }
         Ok(m)
     }
 

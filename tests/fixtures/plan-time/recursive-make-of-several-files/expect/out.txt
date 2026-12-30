@@ -1,0 +1,8 @@
+[from values] from values line, values.mk, values.mk rules.mk
+as built
+again from values line
+[] from values values, rules.mk values.mk, rules.mk values.mk
+as built
+one
+two
+one
