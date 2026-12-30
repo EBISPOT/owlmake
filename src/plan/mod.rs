@@ -750,10 +750,13 @@ impl Plan {
     }
 
     /// Take the variables of the configuration as they are in a run that `selects` cases of
-    /// ([`Plan::assigned_cases`]), once those of its switches are taken.
-    pub fn take_assigned(&mut self, selects: impl Fn(&BranchOf) -> bool) {
+    /// ([`Plan::assigned_cases`]), once those of its switches are taken. Given are the ones that
+    /// have a value there, which are no parameters of such a run.
+    pub fn take_assigned(&mut self, selects: impl Fn(&BranchOf) -> bool) -> Vec<String> {
         let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
-        self.assigned.extend(selected.flat_map(|case| case.assigned.clone()));
+        let assigned: Vec<(String, Option<String>)> = selected.flat_map(|case| case.assigned.clone()).collect();
+        self.assigned.extend(assigned.iter().cloned());
+        assigned.into_iter().filter_map(|(name, value)| value.map(|_| name)).collect()
     }
 
     /// Take the release version or the day, which `name` says, as `input` gives it.
@@ -2652,7 +2655,8 @@ pub struct Plan {
     /// What they are otherwise for the runs of other cases of the parameters (`V = 1` inside
     /// `ifeq ($(X),a)`), and for those that a recipe gives values. A run is held to these as
     /// well. One that the configuration assigns for some runs, and leaves to the others, is
-    /// stated here for each it assigns it for, and among [`parameters`](Self::parameters).
+    /// stated here for each it assigns it for and is one of [`parameters`](Self::parameters):
+    /// for a run that has a value here it is none.
     pub assigned_cases: Vec<AssignedCase>,
     /// Targets declared `.PHONY` by the repo: they are always out of date, whether
     /// or not their recipes write files of their names. Carried so execution can

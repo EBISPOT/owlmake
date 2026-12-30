@@ -4138,7 +4138,10 @@ pub fn bind_cases(
         }
     }
     plan.take_exports(of_cases, selects);
-    plan.take_assigned(selects);
+    // One it assigns in these runs is no parameter of them.
+    for name in plan.take_assigned(selects) {
+        plan.parameters.remove(&name);
+    }
     let goal = crate::plan::select(&mut plan.default_target_cases, |g| &mut g.of, of_cases, selects);
     plan.stops.retain(|stop| selects(&stop.of));
     plan.captures.retain(|(_, capture)| {
@@ -9075,11 +9078,17 @@ mod format_floor_tests {
         // (`assigned_cases`). An older build refuses a file with a key it does not know, so the
         // floor stays.
         //
+        // An `each:` may take one of a pattern's names (`only`), and a word of a capture may be
+        // how many there are (`count`). Neither takes a key an older build does not know, so that
+        // build refuses the file, and the floor stays. The names a run gives may leave some out
+        // (`except`), which an `each:` had already: an older build leaves out the files of a
+        // pattern among them as well.
+        //
         // Every path is from the directory the build runs in, as the commands of the file
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "ab7325b1c815628f";
+        const PLAN_SCHEMA_DIGEST: &str = "e5f4820af4dd0c01";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

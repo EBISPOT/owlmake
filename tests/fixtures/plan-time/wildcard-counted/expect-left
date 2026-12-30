@@ -1,0 +1,5 @@
+Makefile
+out.txt
+parts/a.txt
+parts/b.txt
+parts/zz.txt

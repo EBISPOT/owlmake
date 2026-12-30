@@ -578,7 +578,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         let cases_of = |i: usize, depends: &[usize]| {
             (of_these(i, depends) && (i == 0 || is_run(i, depends))).then(|| of_cases(i, depends))
         };
-        let by_case = variables::state_by_case(plan, &readings, &told_apart.variables, &cases_of);
+        let by_case = variables::state_by_case(make, plan, &readings, &told_apart.variables, &cases_of);
         deciding.extend(by_case.into_iter().map(|p| names[p].clone()));
         for name in deciding {
             // One that is read under the other value of a switch alone, or that decides nothing
@@ -640,8 +640,10 @@ struct Reading {
     /// every default.
     plan: Option<Plan>,
     make: Option<MakeModel>,
-    /// The variables the configuration assigns there.
+    /// The variables the configuration assigns there, and those of them that nothing a run's
+    /// environment gives has a part in ([`MakeModel::assigns_alone`]).
     assigns: std::collections::BTreeSet<String>,
+    alone: std::collections::BTreeSet<String>,
     /// The variables it assigns that the build reads, with the value of each, and what the plan
     /// states of them under other values of the switches.
     assigned: std::collections::BTreeMap<String, Option<String>>,
@@ -702,6 +704,7 @@ impl Reading {
         let of_a_switch = |(flag, value): (&String, &String)| (flag.clone(), (value.clone(), plan.switch_words.get(flag).cloned()));
         let switches = plan.gating_flags.iter().map(of_a_switch).collect();
         let assigns = make.all_it_assigns();
+        let alone = assigns.iter().filter(|name| make.assigns_alone(name)).cloned().collect();
         let (assigned, switch_variables) = (make.assigned(), plan.switch_variables.clone());
         Ok(Reading {
             choice,
@@ -709,6 +712,7 @@ impl Reading {
             make: None,
             rest: rest(plan)?,
             assigns,
+            alone,
             assigned,
             switch_variables,
             switches,
@@ -830,7 +834,8 @@ impl ToldApart {
                     .collect(),
                 &depends,
                 &|name, a, b| {
-                    let is_told = is_parameter(name) && a.assigns.contains(name) != b.assigns.contains(name);
+                    let is_told = is_parameter(name)
+                        && (a.assigns.contains(name) != b.assigns.contains(name) || a.alone.contains(name) != b.alone.contains(name));
                     !is_told && a.variables().gives_as(b.variables(), name)
                 },
             ),

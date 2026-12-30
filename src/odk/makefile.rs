@@ -11837,16 +11837,22 @@ impl MakeModel {
     /// a run: another resolution of the configuration, for the runs of another case of a
     /// parameter.
     pub(super) fn note_left_to_the_run_by(&self, other: &MakeModel) {
-        let is_assigned = |name: &String| self.vars.contains_key(name) && !self.defaulted.contains(name);
-        // One it adds to (`V += 1`) is made of what the environment gives.
-        let is_added_to = |name: &String| {
-            let given = [hold(HeldKind::Param, name, ""), format!("$({name}{ADDED_TO})")];
-            other.vars.get(name).is_some_and(|var| given.iter().any(|given| var.value.contains(given.as_str())))
-        };
-        let is_left = |name: &String| !other.vars.contains_key(name) || other.defaulted.contains(name) || is_added_to(name);
         let params = self.params.borrow();
-        let left = params.keys().filter(|name| is_assigned(name) && is_left(name) && !Self::is_run_input(name));
+        let left = params.keys().filter(|name| self.assigns_alone(name) && !other.assigns_alone(name));
         self.left_by_another.borrow_mut().extend(left.cloned());
+    }
+
+    /// Whether what the variable `name` is, wherever this resolution reads it, is what the
+    /// configuration assigns it, and nothing a run's environment gives is in it: no default,
+    /// none that a line reads above the one that assigns it, and none that a line adds to
+    /// (`V += 1`).
+    pub(super) fn assigns_alone(&self, name: &str) -> bool {
+        let given = [hold(HeldKind::Param, name, ""), format!("$({name}{ADDED_TO})")];
+        let is_added_to = |var: &Variable| given.iter().any(|given| var.value.contains(given.as_str()));
+        !Self::is_run_input(name)
+            && self.vars.get(name).is_some_and(|var| !is_added_to(var))
+            && !self.defaulted.contains(name)
+            && !self.read_unassigned.borrow().contains(name)
     }
 
     /// The parameters that this resolution assigns no value, and that decide nothing of the

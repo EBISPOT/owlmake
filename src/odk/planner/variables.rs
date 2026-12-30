@@ -8,7 +8,7 @@
 //!
 //! [`Plan::assigned_cases`]: crate::plan::Plan::assigned_cases
 
-use super::Reading;
+use super::{MakeModel, Reading};
 use crate::plan::{AssignedCase, BranchOf, Case, Plan, SwitchVariables};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -91,33 +91,55 @@ pub(super) fn stated_for(of: &BranchOf, said: Variables, there: Variables, is_on
     out.into_iter().map(|(switches, assigned)| AssignedCase { of: of(switches), assigned }).collect()
 }
 
+/// Say of each value of `stated`, which `make` gives a variable, the blank it ends with where a
+/// step or a file's name may show it: no plan says what the runs of one case build without it,
+/// so one that names the value names the blank too. One it has under a value of a switch alone
+/// is none a command line spells.
+fn with_their_blanks(make: &MakeModel, stated: &mut [AssignedCase]) {
+    let shown = make.ending_blanks.borrow();
+    for case in stated {
+        let of_every_run = case.of.switches_named().is_none();
+        for (name, value) in case.assigned.iter_mut().filter(|(name, value)| value.is_some() && shown.contains(*name)) {
+            *value = of_every_run.then(|| make.default_of_assigned(name));
+        }
+    }
+}
+
 /// State in `plan` what its variables are for the runs of each case of its parameters:
 /// `readings` are the builds under each choice of those, the one `plan` is written under first,
-/// and `told_apart` the variables that are not the same in all of them, each with the
+/// of the configuration as `make` has it, and `told_apart` the variables that are not the same in all of them, each with the
 /// parameters it depends on. `cases` gives the cases of those that a reading is of, where some
 /// run is, every other parameter being at its default there. Given are the parameters that
 /// something stated depends on.
 ///
 /// A variable that the configuration assigns for some runs and leaves to the others is a
 /// parameter for those, and under a value a command line gives it, which stands in the place of
-/// the assigned one. It is stated for each that it is assigned for, and for no run at all.
+/// the assigned one. It is stated for each that it is assigned for, and for no run at all: with
+/// its value where that is all it is there, and with none where the environment of a run has a
+/// part in it.
 #[allow(clippy::type_complexity)]
 pub(super) fn state_by_case(
+    make: &MakeModel,
     plan: &mut Plan,
     readings: &[Reading],
     told_apart: &[(String, Vec<usize>)],
     cases: &dyn Fn(usize, &[usize]) -> Option<Vec<(String, Case)>>,
 ) -> BTreeSet<usize> {
     let left_to_some = |name: &String| {
-        let assigned = readings.iter().filter(|reading| reading.assigns.contains(name)).count();
-        plan.parameters.contains_key(name) && (1..readings.len()).contains(&assigned)
+        let alone = readings.iter().filter(|reading| reading.alone.contains(name)).count();
+        plan.parameters.contains_key(name) && (1..readings.len()).contains(&alone)
     };
     let left: BTreeSet<&String> = told_apart.iter().map(|(name, _)| name).filter(|name| left_to_some(name)).collect();
     plan.assigned.retain(|name, _| !left.contains(name));
     let said = Variables { assigned: &plan.assigned, under: &plan.switch_variables };
+    // A plan that says what is built for every value a command line gives one holds no run to
+    // any ([`crate::plan::Parameter::is_told_by_name`]).
+    let is_told = |name: &str| {
+        plan.parameters.get(name).is_some_and(|parameter| parameter.is_told_by_name() && parameter.replaced_by_command_line)
+    };
     // Those that depend on the same parameters are stated together.
     let mut together: BTreeMap<&Vec<usize>, BTreeSet<&String>> = BTreeMap::new();
-    for (name, depends) in told_apart {
+    for (name, depends) in told_apart.iter().filter(|(name, _)| !is_told(name)) {
         together.entry(depends).or_default().insert(name);
     }
     let mut deciding = BTreeSet::new();
@@ -128,6 +150,12 @@ pub(super) fn state_by_case(
             let is_one = |name: &str| names.contains(&name.to_string()) && !is_replaced(name);
             let of = BranchOf::Parameters(cases.clone());
             let mut stated = stated_for(&of, said, reading.variables(), &is_one);
+            let make = reading.make.as_ref().unwrap_or(make);
+            with_their_blanks(make, &mut stated);
+            // One that the run's environment has a part in there is no value a command line
+            // names.
+            let is_both = |name: &str| plan.parameters.contains_key(name) && !reading.alone.contains(name);
+            stated.iter_mut().flat_map(|case| &mut case.assigned).filter(|(name, _)| is_both(name)).for_each(|(_, value)| *value = None);
             // One it assigns and says no value of takes none from a run, but for one that a
             // conditional tests, whose value the plan states as a switch's.
             let is_said = |name: &String| reading.assigned.contains_key(name) || reading.switches.contains_key(name);

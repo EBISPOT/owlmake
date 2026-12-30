@@ -2248,15 +2248,18 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
                 .join("; ")
         ),
     };
+    // One that a conditional gives its value has it for the parameters of this run.
+    let by_case = plan.assigned_cases.iter().any(|case| case.assigned.contains_key(name));
+    let there = if by_case { " under what else this run gives" } else { "" };
     let Some(written) = written else {
         bail!(
             "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` a value it works \
-             out as it runs, which no command line gives, and the plan is written under that{besides}."
+             out as it runs{there}, which no command line gives, and the plan is written under that{besides}."
         );
     };
     bail!(
         "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` \
-         {written}, and the plan is written under that{besides}. A run may name `{name}` with {} \
+         {written}{there}, and the plan is written under that{besides}. A run may name `{name}` with {} \
          and no other.{}",
         if others.is_empty() { "that value" } else { "those values" },
         if name == crate::plan::LAUNCHER {
@@ -2321,6 +2324,7 @@ fn run_parameters(
 ) -> Result<(Vec<(String, String)>, std::collections::BTreeMap<String, Named>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
     let mut given = std::collections::BTreeMap::new();
+    let mut held = Vec::new();
     for (name, parameter) in &plan.parameters {
         let (value, by) = run_value(name, parameter, assigned);
         let from = match by {
@@ -2355,14 +2359,13 @@ fn run_parameters(
         // give, where the plan is bound to them ([`bind_assigned`]).
         let settled_there = from == "the command line"
             && (plan.assigned.contains_key(name)
-                || plan.assigned_cases.iter().any(|case| case.assigned.contains_key(name))
                 || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
         let stated = from == "the command line" && states_the_half(plan, name, &value);
         // What the configuration makes is worked out as a build runs, and no value is
         // known to be the same.
         let differs = crate::plan::is_another_value(&parameter.default, &value) || (parameter.computed && from != "the plan");
         if parameter.fixed && differs && !settled_there && !stated {
-            return Err(decided_under_another(name, &value, from, parameter));
+            held.push((name, decided_under_another(name, &value, from, parameter)));
         }
         if parameter.defined && value.is_empty() && from != "the plan" {
             bail!(
@@ -2378,6 +2381,17 @@ fn run_parameters(
             );
         }
         values.push((name.clone(), value));
+    }
+    // One that the configuration assigns in the runs of these cases is no parameter in them, and
+    // decides nothing by what it is in others.
+    let case = |name: &str| -> Option<crate::plan::Case> {
+        let value = &values.iter().find(|(n, _)| n == name)?.1;
+        Some(plan.parameters.get(name)?.case(value, given.get(name).copied(), bound))
+    };
+    let is_the_runs = |of: &crate::plan::BranchOf| of.cases().is_some_and(|cases| cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)));
+    let is_assigned = |name: &String| plan.assigned_cases.iter().any(|case| matches!(case.assigned.get(name), Some(Some(_))) && is_the_runs(&case.of));
+    if let Some((_, refused)) = held.into_iter().find(|(name, _)| !is_assigned(name)) {
+        return Err(refused);
     }
     // Two texts a plan tells apart may be one in this run, and it says what each builds and
     // not what both do.
