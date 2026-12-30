@@ -12,8 +12,10 @@ use std::process::Command;
 const BIN: &str = env!("CARGO_BIN_EXE_om");
 
 /// Each release recorded, with the options that have `om` write as it.
-const RELEASES: [(&str, &str); 2] =
-    [("1.7", ""), ("1.6.1", "__emulate-robot-version=1.9.10 __emulate-odk-version=1.6.1")];
+const RELEASES: [(&str, &str); 2] = [
+    ("1.7", "__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0"),
+    ("1.6.1", "__emulate-robot-version=1.9.10 __emulate-odk-version=1.6.1"),
+];
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-plugins")
@@ -484,8 +486,8 @@ fn a_change_may_be_of_any_date() {
     }
 }
 
-/// A build that runs the commands makes the same files from its plan, with no Makefile there,
-/// and says what it runs with the file each writes.
+/// A build that runs the commands under ODK 1.7 makes the files its plugins make from its
+/// plan, with no Makefile there, and says what it runs with the file each writes.
 #[test]
 fn a_build_that_runs_the_commands_makes_what_is_recorded() {
     let dir = folder("a-build");
@@ -496,6 +498,8 @@ fn a_build_that_runs_the_commands_makes_what_is_recorded() {
     let (planned, said) = om(&dir, &["make", "--regenerate", "--plan-only"]);
     assert!(planned, "{said}");
     std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+    std::fs::write(dir.join("owlmake.yaml"), format!("{plan}emulate_odk_version: 1.7.0\n")).unwrap();
 
     let (told, lines) = om(&dir, &["make", "-n"]);
     assert!(told, "{lines}");

@@ -29,6 +29,7 @@ pub(crate) mod java;
 mod query;
 mod render;
 mod table;
+use crate::emulation::Behaviour;
 use crate::model::{default_prefixes, Model};
 
 pub use docs::{docs_batch, docs_page, DocsOptions};
@@ -256,10 +257,10 @@ fn permutations_field<'de, D>(d: D) -> Result<Option<Vec<Permutation>>, D::Error
 where
     D: serde::Deserializer<'de>,
 {
-    if writes_as_0_20() {
-        Option::<Vec<Permutation>>::deserialize(d)
-    } else {
+    if Behaviour::PermutationsAreIgnored.is_reproduced() {
         serde::de::IgnoredAny::deserialize(d).map(|_| None)
+    } else {
+        Option::<Vec<Permutation>>::deserialize(d)
     }
 }
 
@@ -618,11 +619,10 @@ pub fn validate(yaml: &str) -> Result<()> {
     crate::cmd::validate_patterns::validate_text(yaml)
 }
 
-/// Whether output follows the dosdp-tools 0.20.0 generator: data variables fill
-/// logical text unquoted and name IRIs for IRI-valued annotations, and
-/// `permutations` add annotations.
-fn writes_as_0_20() -> bool {
-    dosdp_tools_version() >= (0, 20, 0)
+/// Whether data variables fill logical text unquoted, name IRIs for IRI-valued
+/// annotations, and are named by `permutations`.
+fn data_in_logic() -> bool {
+    !Behaviour::DataVariablesAreTextOnly.is_reproduced()
 }
 
 /// The keys of a pattern's `key` mapping (`vars:`, `data_vars:`, …) in the
@@ -704,7 +704,7 @@ fn generate_rows(
     gopts: &GenerateOptions,
 ) -> Result<SetOntology<RcStr>> {
     let readable = render::Readable { labels, index: &gopts.annotation_index };
-    let renderer = render::Renderer::new(b, pattern, pattern_yaml, &gopts.prefixes, readable, writes_as_0_20())?;
+    let renderer = render::Renderer::new(b, pattern, pattern_yaml, &gopts.prefixes, readable, data_in_logic())?;
     renderer.check_readable()?;
     let options = render::RowOptions {
         restrict_axioms: gopts.restrict_axioms,
@@ -764,7 +764,7 @@ pub fn terms_with(pattern_yaml: &str, data: &str, prefixes: &Prefixes, format: T
     let labels = HashMap::new();
     let index = HashMap::new();
     let readable = render::Readable { labels: &labels, index: &index };
-    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, prefixes, readable, writes_as_0_20())?;
+    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, prefixes, readable, data_in_logic())?;
     let mut found: Vec<String> = Vec::new();
     for ac in renderer.pattern_logical_axioms()? {
         let named: Vec<String> =
@@ -1081,7 +1081,7 @@ pub fn query_sparql(pattern_yaml: &str, opts: &QueryOptions) -> Result<String> {
     let b = Build::new();
     let (labels, index) = (HashMap::new(), HashMap::new());
     let readable = render::Readable { labels: &labels, index: &index };
-    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, &opts.prefixes, readable, writes_as_0_20())?;
+    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, &opts.prefixes, readable, data_in_logic())?;
     query::sparql(&renderer, &pattern, opts.restrict_axioms, opts.reasoner)
 }
 
@@ -1806,20 +1806,11 @@ fn type_literals_as_xsd_string(model: &mut Model) {
     }
 }
 
-/// The dosdp-tools release generation writes as: the one the emulated ODK
-/// release ships, else the newest release owlmake models.
-fn dosdp_tools_version() -> (u32, u32, u32) {
-    crate::build::emulation()
-        .and_then(|e| e.odk)
-        .map_or((0, 20, 0), crate::odk::workflows::odk_dosdp_tools_version)
-}
-
 /// Write `model` as a generator writes an ontology: in functional syntax,
 /// whatever `outfile` is named (`pattern.owl` and `definitions.owl` are both
-/// functional under a `.owl` name), to stdout without one; and before
-/// dosdp-tools 0.20.0, with `^^xsd:string` spelled out on its string literals.
+/// functional under a `.owl` name), to stdout without one.
 pub(crate) fn write_generated(model: &mut Model, outfile: Option<&std::path::Path>) -> Result<()> {
-    let typed = dosdp_tools_version() < (0, 20, 0);
+    let typed = Behaviour::LiteralsSayTheyAreStrings.is_reproduced();
     if typed {
         type_literals_as_xsd_string(model);
     }

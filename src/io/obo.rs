@@ -28,6 +28,7 @@ use horned_owl::model::{
 use horned_owl::ontology::set::SetOntology;
 use std::collections::BTreeSet;
 
+use crate::emulation::Behaviour;
 use crate::model::{default_prefixes, Model};
 use crate::io::natural_order::NaturalOrder;
 use crate::owlapi_hash::axiom_annotations_hash;
@@ -479,27 +480,23 @@ pub fn compress_iri(iri: &str) -> String {
     iri.to_string()
 }
 
-/// Whether OBO `[Instance]` frames are written and read.
-///
-/// A build that emulates a release, of the tool or of the ODK, does neither, as
-/// that release does neither. Its writer spells no individual: a class assertion is dropped and an
-/// object property assertion is left to `owl-axioms:`. Its reader stops at the
-/// first `[Instance]` frame, reporting the line, and keeps what came before. Every
-/// other run writes named individuals as `[Instance]` frames and reads them back.
-/// The plan decides it (`Plan::emulate_robot_version`): `build::set_emulation` sets
-/// it, in a build and in every owlmake process the build starts, and returns it
-/// to this default at the start of every invocation. There is deliberately no
-/// environment override: it decides artefact bytes.
-static INSTANCE_FRAMES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Whether this process leaves individuals to `owl-axioms`, as the OBO files
+/// `om ontology-release-runner` writes do: they have frames for classes and properties alone.
+static INDIVIDUALS_IN_AXIOMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Set whether OBO `[Instance]` frames are written and read — see the static
-/// above.
-pub fn set_instance_frames(on: bool) {
-    INSTANCE_FRAMES.store(on, std::sync::atomic::Ordering::Relaxed);
+/// Whether every OBO file the run writes from here on leaves individuals to `owl-axioms`.
+pub fn leave_individuals_to_axioms(leave: bool) {
+    INDIVIDUALS_IN_AXIOMS.store(leave, std::sync::atomic::Ordering::Relaxed);
 }
 
-fn instance_frames() -> bool {
-    INSTANCE_FRAMES.load(std::sync::atomic::Ordering::Relaxed)
+/// Whether a named individual is written as an `[Instance]` frame.
+fn writes_instances() -> bool {
+    !Behaviour::OboLosesIndividuals.is_reproduced() && !INDIVIDUALS_IN_AXIOMS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether an `[Instance]` frame is read, and not the end of what is.
+fn reads_instances() -> bool {
+    !Behaviour::OboReadingStopsAtInstance.is_reproduced() && !INDIVIDUALS_IN_AXIOMS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 // === Reader ==============================================================
@@ -1041,7 +1038,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             if let Some(s) = current.take() {
                 stanzas.push(s);
             }
-            if kind == "Instance" && !instance_frames() {
+            if kind == "Instance" && !reads_instances() {
                 eprintln!(
                     "error: `[Instance]` frames are not read by a build that emulates a tool \
                      version or an ODK release; parsing stopped at line {}",
@@ -4171,7 +4168,7 @@ fn translated_subjects(model: &Model) -> HashSet<String> {
             _ => None,
         })
         .collect();
-    let instances = instance_frames();
+    let instances = writes_instances();
     let mut out = HashSet::new();
     for ac in model.ont.iter() {
         let subject = match &ac.component {
@@ -4280,7 +4277,7 @@ fn collect_untranslatable<'a>(
             _ => None,
         })
         .collect();
-    let instances = instance_frames();
+    let instances = writes_instances();
     let translated = translated_subjects(model);
     let order = model.natural_order();
     let mut out = Vec::new();
@@ -5515,13 +5512,13 @@ fn record_ac(
         // Individuals are recorded only when the writer spells them as [Instance]
         // frames (see `INSTANCE_FRAMES`); otherwise these three fall through to the
         // arm that ignores them.
-        Component::DeclareNamedIndividual(ni) if instance_frames() => {
+        Component::DeclareNamedIndividual(ni) if writes_instances() => {
             individuals.insert(ni.0 .0.as_ref().to_string());
         }
         // A named individual's class assertion is an `instance_of:` clause of its
         // [Instance] frame. `ClassAssertion(owl:Thing x)` is vacuous, as `is_a:
         // owl:Thing` is, and writes nothing.
-        Component::ClassAssertion(ca) if instance_frames() => {
+        Component::ClassAssertion(ca) if writes_instances() => {
             if let (CE::Class(c), Individual::Named(i)) = (&ca.ce, &ca.i) {
                 let subject = i.0.as_ref().to_string();
                 individuals.insert(subject.clone());
@@ -5535,7 +5532,7 @@ fn record_ac(
         }
         // An assertion between two named individuals is a `relationship:` clause of
         // the subject's [Instance] frame.
-        Component::ObjectPropertyAssertion(opa) if instance_frames() => {
+        Component::ObjectPropertyAssertion(opa) if writes_instances() => {
             if let (OPE::ObjectProperty(r), Individual::Named(from), Individual::Named(to)) =
                 (&opa.ope, &opa.from, &opa.to)
             {
@@ -5667,8 +5664,8 @@ fn record_ac(
                                 // superclass. Inside a conjunction every conjunct
                                 // is a PLAIN `relationship:` clause:
                                 //   C ⊑ (∃R.Y ⊓ ∀R.Z)  →  `R Y` and `R Z`, unqualified.
-                                // Nor is one flagged under the 4.5.6 profile.
-                                if !in_inter && !ctx.owlapi_456 {
+                                let plain = ctx.owlapi_456 && Behaviour::OnlyIsWrittenAsSome.is_reproduced();
+                                if !in_inter && !plain {
                                     q.push(("all_only".to_string(), "true".to_string()));
                                 }
                                 e.relationships.push((

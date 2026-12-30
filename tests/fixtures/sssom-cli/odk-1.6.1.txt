@@ -3995,31 +3995,3 @@ EX:4	nerve	skos:exactMatch	XA:4	semapv:LexicalMatching
 EX:7	coeur	skos:exactMatch	XA:7	semapv:LexicalMatching
 EX:8	Zelle	skos:exactMatch	XA:8	semapv:LexicalMatching
 EX:9	nerve	skos:exactMatch	XA:9	semapv:LexicalMatching
-=== stated-twice
-#curie_map:
-#  A: http://example.org/other/
-#  B: http://example.org/b/
-#  ORCID: https://orcid.org/
-#mapping_set_id: http://example.org/set
-#mapping_set_version: 2
-#creator_id:
-#  - ORCID:0000-0002-0000-0001
-#license: https://creativecommons.org/licenses/by/4.0/
-subject_id	predicate_id	object_id	mapping_justification
-A:1	skos:exactMatch	B:1	semapv:ManualMappingCuration
-=== stated-twice-extra
-#curie_map:
-#  A: http://example.org/other/
-#  B: http://example.org/b/
-#  ORCID: https://orcid.org/
-#mapping_set_id: http://example.org/set
-#mapping_set_version: 2
-#creator_id:
-#  - ORCID:0000-0002-0000-0001
-#license: https://creativecommons.org/licenses/by/4.0/
-#extension_definitions:
-#  - slot_name: my_slot
-#    property: http://sssom.invalid/my_slot
-#my_slot: two
-subject_id	predicate_id	object_id	mapping_justification
-A:1	skos:exactMatch	B:1	semapv:ManualMappingCuration

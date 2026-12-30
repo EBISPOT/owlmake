@@ -1,0 +1,12 @@
+#curie_map:
+#  EX: http://purl.obolibrary.org/obo/EX_
+#mapping_set_id: http://example.org/set
+#mapping_set_title: A set
+#license: http://example.org/licence
+#extension_definitions:
+#- slot_name: ext_when
+#  property: http://example.org/when
+#  type_hint: xsd:dateTime
+subject_id	subject_label	predicate_id	object_id	mapping_justification	confidence	mapping_date	author_label	ext_when
+EX:1	one	skos:exactMatch	EX:2	semapv:ManualMappingCuration	0.9	2024-01-02	Ann|Bo\|b	2024-01-02T03:04:05Z
+EX:3	three	skos:exactMatch	EX:4	semapv:ManualMappingCuration		2024-01-03	Ann	

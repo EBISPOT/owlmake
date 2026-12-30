@@ -64,9 +64,9 @@ const JUSTIFICATIONS_OF_1_0: usize = 9;
 
 /// The justifications a mapping may have in the release this process writes as.
 fn justifications() -> &'static [&'static str] {
-    match super::release::Release::current() {
-        super::release::Release::V1_6_0 => &MAPPING_JUSTIFICATIONS[..JUSTIFICATIONS_OF_1_0],
-        _ => MAPPING_JUSTIFICATIONS,
+    match crate::emulation::Behaviour::SetSchemaOf1_6.is_reproduced() {
+        true => &MAPPING_JUSTIFICATIONS[..JUSTIFICATIONS_OF_1_0],
+        false => MAPPING_JUSTIFICATIONS,
     }
 }
 

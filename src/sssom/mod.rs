@@ -26,7 +26,7 @@ pub mod dosql;
 pub mod header;
 pub mod io;
 pub mod owl;
-pub mod release;
+pub mod prefix_maps;
 mod schema;
 pub mod sssom_cli;
 pub mod table;

@@ -1,16 +1,17 @@
 //! The changes a command line names: as they are (`-k`), in files of the language (`-K`) and
 //! in YAML files (`-Y`), in that order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
-use horned_owl::model::{AnnotationValue, Component};
+use horned_owl::model::{AnnotatedComponent, AnnotationValue, Component, RcStr};
 
 use super::parse::Labels;
 use super::{apply, ids, parse, yaml, Change, Prefixes};
 use crate::cmd::reason::log_error;
+use crate::emulation::Behaviour;
 use crate::model::Model;
 
 #[derive(ClapArgs)]
@@ -52,22 +53,25 @@ impl Given {
     }
 }
 
-/// The labels the ontology gives its nodes, and those of the nodes that changes create, which
-/// come first. `is_a` is `rdfs:subClassOf`, unless a node has it as its label. A label of
-/// several nodes names none.
+/// The labels the ontology gives its nodes, those of the nodes that changes create, which
+/// come first, and those its imports give them, which come last. `is_a` is `rdfs:subClassOf`,
+/// unless a node has it as its label. A label of several nodes names none.
 struct OfAnOntology<'a> {
     model: &'a Model,
     new: HashMap<String, String>,
-    known: Option<HashMap<&'a str, Option<&'a str>>>,
+    known: Option<[HashMap<&'a str, Option<&'a str>>; 2]>,
     count: usize,
 }
 
 const SHORTHAND: &str = "http://www.geneontology.org/formats/oboInOwl#shorthand";
 
-fn known(model: &Model) -> HashMap<&str, Option<&str>> {
-    let nodes = apply::names(model);
+/// The labels `stated` gives `nodes`, each with its node where it is the label of one alone.
+fn known<'a>(
+    nodes: &HashSet<String>,
+    stated: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>,
+) -> HashMap<&'a str, Option<&'a str>> {
     let mut known: HashMap<&str, Option<&str>> = HashMap::new();
-    for ac in apply::own(model) {
+    for ac in stated {
         let Component::AnnotationAssertion(ax) = &ac.component else { continue };
         let property = ax.ann.ap.0.as_ref();
         if property != "http://www.w3.org/2000/01/rdf-schema#label" && property != SHORTHAND {
@@ -77,7 +81,7 @@ fn known(model: &Model) -> HashMap<&str, Option<&str>> {
         else {
             continue;
         };
-        if nodes.contains(node.as_ref() as &str) {
+        if nodes.contains(node.as_ref()) {
             let of = known.entry(label.literal()).or_insert(Some(node.as_ref()));
             if *of != Some(node.as_ref()) {
                 *of = None;
@@ -92,8 +96,17 @@ impl Labels for OfAnOntology<'_> {
         if let Some(iri) = self.new.get(label) {
             return Some(iri.clone());
         }
-        let known = self.known.get_or_insert_with(|| known(self.model));
-        match known.get(label).copied().flatten() {
+        let known = self.known.get_or_insert_with(|| {
+            let model = self.model;
+            let nodes = apply::names(model);
+            let of_the_imports = match Behaviour::ImportedLabelsAreUnknown.is_reproduced() {
+                true => HashMap::new(),
+                false => known(&nodes, model.ont.iter().filter(|ac| model.imported_components.contains(ac))),
+            };
+            [known(&nodes, apply::own(model)), of_the_imports]
+        });
+        let [own, of_the_imports] = known;
+        match own.get(label).or_else(|| of_the_imports.get(label)).copied().flatten() {
             None if label == "is_a" => Some(apply::SUBCLASS_OF.to_string()),
             iri => iri.map(str::to_string),
         }

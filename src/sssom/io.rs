@@ -12,6 +12,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use super::{Mapping, MappingSet, BUILTIN_PREFIXES, MAPPING_JUSTIFICATION_UNSPECIFIED};
+use crate::emulation::Behaviour;
 
 /// Separator for a serialisation name (`csv` → comma, everything else → tab).
 pub fn separator(serialisation: &str) -> char {
@@ -41,9 +42,13 @@ fn dates_in(yaml: &str) -> impl Iterator<Item = String> + '_ {
     DATE.captures_iter(yaml).map(|c| c[1].to_string())
 }
 
-/// The value `text` states in YAML. Of the values a map gives one key, it is the last.
-pub(crate) fn yaml_value(text: &str) -> serde_yaml::Result<serde_yaml::Value> {
-    serde_yaml::from_str::<LastOfEachKey>(text).map(|read| read.0)
+/// The value `text` states in YAML. A map that gives one key two values is refused, or has
+/// the last of them where `lost`, the fault of the tool that reads it so, is reproduced.
+pub(crate) fn yaml_value(text: &str, lost: Behaviour) -> serde_yaml::Result<serde_yaml::Value> {
+    if lost.is_reproduced() {
+        return serde_yaml::from_str::<LastOfEachKey>(text).map(|read| read.0);
+    }
+    serde_yaml::from_str(text)
 }
 
 /// A YAML value in whose maps a key may stand more than once.
@@ -119,7 +124,7 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
     // some have not, the space belongs to the YAML; and where that makes none, to neither.
     let unspaced: String = header_yaml.lines().map(|line| line.strip_prefix(' ').unwrap_or(line).to_string() + "\n").collect();
     let all_spaced = header_yaml.lines().all(|line| line.is_empty() || line.starts_with(' '));
-    if all_spaced || yaml_value(&header_yaml).is_err() {
+    if all_spaced || yaml_value(&header_yaml, Behaviour::KeyStatedTwiceIsLostInParse).is_err() {
         header_yaml = unspaced;
     }
 
@@ -129,14 +134,14 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
     // slot, and so does the namespace it gives a prefix.
     let mut meta_map: serde_yaml::Mapping = serde_yaml::Mapping::new();
     if !header_yaml.trim().is_empty() {
-        let v = yaml_value(&header_yaml).context("parsing embedded SSSOM metadata header")?;
+        let v = yaml_value(&header_yaml, Behaviour::KeyStatedTwiceIsLostInParse).context("parsing embedded SSSOM metadata header")?;
         if let serde_yaml::Value::Mapping(m) = v {
             meta_map = m;
         }
     }
     let stated: Vec<String> = meta_map.keys().map(super::value_to_cell).collect();
     if let Some(ext) = external_meta {
-        let v = yaml_value(ext).context("parsing external SSSOM metadata file")?;
+        let v = yaml_value(ext, Behaviour::KeyStatedTwiceIsLostInParse).context("parsing external SSSOM metadata file")?;
         if let serde_yaml::Value::Mapping(m) = v {
             for (k, val) in m {
                 match (meta_map.get_mut(&k), val) {
@@ -280,7 +285,7 @@ pub fn write_table(ms: &MappingSet, sep: char, condense: bool, sort: bool) -> Re
     let mut out = String::new();
     if !meta.is_empty() {
         let meta = meta.into_iter().map(|(k, v)| (serde_yaml::Value::String(k), v)).collect();
-        let unicode = super::release::Release::current().writes_unicode();
+        let unicode = !crate::emulation::Behaviour::HeaderEscapesUnicode.is_reproduced();
         let yaml = super::header::to_yaml(&meta, |slot| ms.dates.contains(slot), unicode);
         for line in yaml.lines().filter(|line| !line.is_empty() && *line != "---") {
             out.push_str("# ");
@@ -517,13 +522,13 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
     let v: serde_json::Value = serde_json::from_str(text).context("parsing OBO Graphs JSON")?;
     let mut ms = MappingSet::new();
     if let Some(ext) = external_meta {
-        let y = yaml_value(ext).context("parsing external SSSOM metadata file")?;
+        let y = yaml_value(ext, Behaviour::KeyStatedTwiceIsLostInParse).context("parsing external SSSOM metadata file")?;
         if let serde_yaml::Value::Mapping(m) = y {
             apply_metadata(&mut ms, m);
         }
         ms.dates.extend(dates_in(ext));
     }
-    let converter = Converter::merged_with_metadata(&ms.curie_map, super::release::Release::current());
+    let converter = Converter::merged_with_metadata(&ms.curie_map, crate::emulation::Emulation::current());
 
     let Some(graphs) = v.get("graphs").and_then(|g| g.as_array()) else {
         bail!("obographs-json: no `graphs` array found");

@@ -160,7 +160,7 @@ pub fn extract_ontology_subset(mut model: Model, support: &[&Model], subset: &Su
 /// What the ontologies `models` relate the classes of a subset by, across those that
 /// are left out ([`Gaps::Spanned`]); or with [`Gaps::Filled`] nothing, and `classes` is
 /// given every class above one of them.
-fn related(models: &[&Model], classes: &mut HashSet<String>, gaps: Gaps) -> Vec<Component<Str>> {
+pub(crate) fn related(models: &[&Model], classes: &mut HashSet<String>, gaps: Gaps) -> Vec<Component<Str>> {
     if gaps == Gaps::Left {
         return Vec::new();
     }

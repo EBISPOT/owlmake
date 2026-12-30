@@ -83,7 +83,7 @@ fn wrong(fixture: &Path, dir: &Path) -> Vec<String> {
     let _ = std::fs::remove_dir_all(dir);
     copy_tree(&fixture.join("tree"), dir);
     let out = bin()
-        .arg("ontology-release-runner")
+        .args(["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0", "ontology-release-runner"])
         .args(lines(&fixture.join("args")))
         .args(["--outdir", "out"])
         .current_dir(dir)
@@ -118,8 +118,8 @@ fn wrong(fixture: &Path, dir: &Path) -> Vec<String> {
     wrong
 }
 
-/// Every fixture's run leaves the files the real runner leaves, and no other,
-/// and ends as it ends.
+/// Every fixture's run leaves the files the runner of ODK 1.7 leaves where owlmake emulates
+/// it, and no other, and ends as it ends.
 #[test]
 fn a_release_is_the_real_runners_file_for_file() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release-runner");

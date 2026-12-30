@@ -1,0 +1,8 @@
+checked ar with 
+checked de with 
+checked fr with 
+checked zh.old with 
+checked ar with -n 1
+checked de with -n 1
+checked fr with -n 1
+checked zh.old with -n 1

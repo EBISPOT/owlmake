@@ -1,0 +1,5 @@
+fr zh.old
+[fr zh.old], 2 of them
+<fr> <zh.old>
+made of tables/hp-fr.babelon.tsv
+made of tables/hp-zh.old.babelon.tsv
