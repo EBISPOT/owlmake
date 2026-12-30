@@ -8344,10 +8344,16 @@ impl MakeModel {
     /// though the build exports them: a value of theirs is made of what the command prints.
     fn made_by(&self, key: &str, command: &str) -> std::collections::BTreeSet<String> {
         let within = self.held_within.borrow();
+        let own = self.own.borrow();
         let is_exported = |name: &&String| {
-            self.own.borrow().contains_key(*name) || self.exports(name) || super::robot::names(command, name)
+            own.contains_key(*name) || self.exports(name) || super::robot::names(command, name)
         };
-        within.get(key).into_iter().flatten().filter(is_exported).cloned().collect()
+        // No process has one that is kept from them all, whoever gives it a value.
+        let is_withheld = |name: &&String| match own.get(*name).and_then(OwnVariable::said_of_exports) {
+            Some(exported) => !exported,
+            None => self.exports.get(*name) == Some(&false),
+        };
+        within.get(key).into_iter().flatten().filter(|name| is_exported(name) && !is_withheld(name)).cloned().collect()
     }
 
     /// The file whose contents are all that the held command `h` prints, where it has no
