@@ -1,386 +1,399 @@
 repository	case	side	exit	seconds	peak_gb	binary	start	line
 ontology-metadata	qc	odk	0	52	0.2		2026-12-30T00:36:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 ontology-metadata	qc	odk2	0	60	0.2		2026-12-30T00:38:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-ontology-metadata	qc	om	0	1	0.0	f69acd1554f4	2026-12-30T03:36:56Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+ontology-metadata	qc	om	0	1	0.0	3cdee76cd355	2026-12-30T16:32:26Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 ontology-metadata	release	odk	0	68	0.2		2026-12-30T00:37:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 ontology-metadata	release	odk2	0	75	0.2		2026-12-30T00:39:49Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-ontology-metadata	release	om	0	1	0.1	f69acd1554f4	2026-12-30T03:36:57Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+ontology-metadata	release	om	0	1	0.1	3cdee76cd355	2026-12-30T16:32:27Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 rex	qc	odk	0	70	0.2		2026-12-30T00:41:04Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 rex	qc	odk2	0	34	0.2		2026-12-30T00:43:52Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-rex	qc	om	0	1	0.1	bb0df8403a57	2026-12-30T12:20:00Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+rex	qc	om	0	1	0.1	3cdee76cd355	2026-12-30T16:41:19Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 rex	release	odk	0	97	0.3		2026-12-30T00:42:14Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 rex	release	odk2	0	57	0.3		2026-12-30T00:44:27Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-rex	release	om	0	2	0.1	bb0df8403a57	2026-12-30T12:20:01Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+rex	release	om	0	2	0.1	3cdee76cd355	2026-12-30T16:41:21Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 fix	qc	odk	0	53	0.3		2026-12-30T00:45:24Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 fix	qc	odk2	0	69	0.3		2026-12-30T00:47:50Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-fix	qc	om	0	2	0.1	492d59868c3d	2026-12-30T14:41:16Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+fix	qc	om	0	1	0.1	3cdee76cd355	2026-12-30T18:04:03Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 fix	release	odk	0	92	0.3		2026-12-30T00:46:17Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 fix	release	odk2	0	77	0.3		2026-12-30T00:48:59Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-fix	release	om	0	2	0.1	492d59868c3d	2026-12-30T14:41:18Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+fix	release	om	0	2	0.1	3cdee76cd355	2026-12-30T18:04:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 drosophila-developmental-ontology	qc	odk	0	61	2.3		2026-12-30T13:45:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 drosophila-developmental-ontology	qc	odk2	0	139	3.1		2026-12-30T01:17:45Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-drosophila-developmental-ontology	qc	om	0	1	0.1	492d59868c3d	2026-12-30T14:36:49Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+drosophila-developmental-ontology	qc	om	0	2	0.0	7d1483aea1cf	2026-12-30T18:38:15Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 drosophila-developmental-ontology	release	odk	0	132	2.5		2026-12-30T13:46:13Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 drosophila-developmental-ontology	release	odk2	0	174	3.2		2026-12-30T01:20:05Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-drosophila-developmental-ontology	release	om	0	6	0.2	492d59868c3d	2026-12-30T14:36:51Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+drosophila-developmental-ontology	release	om	0	8	0.2	7d1483aea1cf	2026-12-30T18:38:17Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 drosophila-developmental-ontology	imports	odk	0	313	3.5		2026-12-30T01:01:08Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 drosophila-developmental-ontology	imports	odk2	0	596	3.5		2026-12-30T01:06:22Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-drosophila-developmental-ontology	imports	om	0	45	0.8	492d59868c3d	2026-12-30T14:36:03Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+drosophila-developmental-ontology	imports	om	0	44	0.8	7d1483aea1cf	2026-12-30T18:37:31Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 drosophila-developmental-ontology	full	odk	0	714	3.4		2026-12-30T06:18:23Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 drosophila-developmental-ontology	full	odk2	0	472	3.7		2026-12-30T06:30:18Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
-drosophila-developmental-ontology	full	om	0	51	0.8	492d59868c3d	2026-12-30T14:35:11Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+drosophila-developmental-ontology	full	om	0	47	0.8	7d1483aea1cf	2026-12-30T18:36:43Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 adult-mouse-anatomy-ontology	qc	odk	0	85	0.6		2026-12-30T00:50:17Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 adult-mouse-anatomy-ontology	qc	odk2	0	66	0.6		2026-12-30T00:53:36Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-adult-mouse-anatomy-ontology	qc	om	0	3	0.1	bb0df8403a57	2026-12-30T12:43:43Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+adult-mouse-anatomy-ontology	qc	om	0	4	0.1	3cdee76cd355	2026-12-30T17:06:10Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 adult-mouse-anatomy-ontology	release	odk	0	114	0.5		2026-12-30T00:51:42Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 adult-mouse-anatomy-ontology	release	odk2	0	216	0.7		2026-12-30T00:54:43Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-adult-mouse-anatomy-ontology	release	om	0	5	0.1	bb0df8403a57	2026-12-30T12:43:47Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+adult-mouse-anatomy-ontology	release	om	0	4	0.1	3cdee76cd355	2026-12-30T17:06:15Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 adult-mouse-anatomy-ontology	fast	odk	0	83	0.5		2026-12-30T16:02:10Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
 adult-mouse-anatomy-ontology	fast	odk2	0	61	0.6		2026-12-30T16:03:47Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
+adult-mouse-anatomy-ontology	fast	om	0	5	0.2	3cdee76cd355	2026-12-30T17:06:04Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
 adult-mouse-anatomy-ontology	imports	odk	0	1	0.0		2026-12-30T16:03:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 adult-mouse-anatomy-ontology	imports	odk2	0	1	0.0		2026-12-30T16:04:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+adult-mouse-anatomy-ontology	imports	om	0	1	0.0	3cdee76cd355	2026-12-30T17:06:09Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 adult-mouse-anatomy-ontology	components	odk	2	1	0.0		2026-12-30T16:03:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
 adult-mouse-anatomy-ontology	components	odk2	2	1	0.0		2026-12-30T16:04:49Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
+adult-mouse-anatomy-ontology	components	om	2	1	0.0	3cdee76cd355	2026-12-30T17:06:03Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
 unit-ontology	qc	odk	0	98	0.3		2026-12-30T00:58:20Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 unit-ontology	qc	odk2	0	51	0.3		2026-12-30T01:02:23Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-unit-ontology	qc	om	0	1	0.1	bb0df8403a57	2026-12-30T12:20:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+unit-ontology	qc	om	0	1	0.1	3cdee76cd355	2026-12-30T16:42:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 unit-ontology	release	odk	0	145	0.3		2026-12-30T00:59:58Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 unit-ontology	release	odk2	0	159	0.3		2026-12-30T01:03:15Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-unit-ontology	release	om	0	1	0.1	bb0df8403a57	2026-12-30T12:20:48Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+unit-ontology	release	om	0	1	0.1	726f57ec9820	2026-12-30T19:26:52Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 unit-ontology	imports	odk	0	84	0.7		2026-12-30T00:54:59Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 unit-ontology	imports	odk2	0	95	0.7		2026-12-30T00:56:24Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-unit-ontology	imports	om	0	4	0.2	bb0df8403a57	2026-12-30T12:20:41Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+unit-ontology	imports	om	0	3	0.2	726f57ec9820	2026-12-30T19:26:48Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 idpo	qc	odk	0	24	0.2		2026-12-30T00:35:07Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 idpo	qc	odk2	0	56	0.2		2026-12-30T00:36:47Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-idpo	qc	om	0	1	0.0	492d59868c3d	2026-12-30T16:05:14Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+idpo	qc	om	0	1	0.1	3cdee76cd355	2026-12-30T18:24:30Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 idpo	release	odk	0	75	0.2		2026-12-30T00:35:31Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 idpo	release	odk2	0	128	0.2		2026-12-30T00:37:44Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-idpo	release	om	0	2	0.1	492d59868c3d	2026-12-30T16:05:16Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+idpo	release	om	0	2	0.1	3cdee76cd355	2026-12-30T18:24:31Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 idpo	imports	odk	0	1658	6.6		2026-12-30T14:24:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 idpo	imports	odk2	0	1717	6.6		2026-12-30T15:33:21Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+idpo	imports	om	0	439	6.6	726f57ec9820	2026-12-30T19:06:30Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 biological-spatial-ontology	qc	odk	0	59	0.2		2026-12-30T00:39:52Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 biological-spatial-ontology	qc	odk2	0	45	0.2		2026-12-30T00:42:25Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-biological-spatial-ontology	qc	om	0	1	0.1	492d59868c3d	2026-12-30T13:44:14Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+biological-spatial-ontology	qc	om	0	1	0.1	3cdee76cd355	2026-12-30T17:32:19Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 biological-spatial-ontology	release	odk	0	93	0.2		2026-12-30T00:40:52Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 biological-spatial-ontology	release	odk2	0	58	0.2		2026-12-30T00:43:10Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-biological-spatial-ontology	release	om	0	1	0.1	492d59868c3d	2026-12-30T13:44:16Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+biological-spatial-ontology	release	om	0	3	0.1	726f57ec9820	2026-12-30T19:02:48Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 biological-spatial-ontology	imports	odk	0	32	0.2		2026-12-30T13:44:07Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 biological-spatial-ontology	imports	odk2	0	45	0.1		2026-12-30T00:54:14Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-biological-spatial-ontology	imports	om	0	14	0.1	492d59868c3d	2026-12-30T13:44:00Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+biological-spatial-ontology	imports	om	0	14	0.1	726f57ec9820	2026-12-30T19:02:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 semanticchemistry	qc	odk	2	40	0.3		2026-12-30T00:44:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 semanticchemistry	qc	odk2	2	46	0.3		2026-12-30T00:46:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-semanticchemistry	qc	om	2	1	0.1	bb0df8403a57	2026-12-30T12:20:37Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+semanticchemistry	qc	om	2	2	0.1	726f57ec9820	2026-12-30T19:26:44Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 semanticchemistry	release	odk	2	42	0.3		2026-12-30T00:45:28Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 semanticchemistry	release	odk2	2	58	0.2		2026-12-30T00:46:57Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-semanticchemistry	release	om	2	1	0.1	bb0df8403a57	2026-12-30T12:20:39Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+semanticchemistry	release	om	2	1	0.1	726f57ec9820	2026-12-30T19:26:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 semanticchemistry	full	odk	0	258	4.0		2026-12-30T14:20:20Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 semanticchemistry	full	odk2	0	457	4.1		2026-12-30T00:47:55Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+semanticchemistry	full	om	0	45	0.9	726f57ec9820	2026-12-30T19:25:59Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 ogms	qc	odk	0	133	0.3		2026-12-30T00:55:33Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 ogms	qc	odk2	0	132	0.3		2026-12-30T01:04:26Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-ogms	qc	om	0	2	0.1	f69acd1554f4	2026-12-30T03:36:50Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+ogms	qc	om	0	2	0.1	3cdee76cd355	2026-12-30T16:32:20Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 ogms	release	odk	0	176	0.3		2026-12-30T00:57:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 ogms	release	odk2	0	229	0.3		2026-12-30T01:06:38Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-ogms	release	om	0	2	0.1	f69acd1554f4	2026-12-30T03:36:52Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+ogms	release	om	0	3	0.1	3cdee76cd355	2026-12-30T16:32:22Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 ogms	imports	odk	0	224	2.1		2026-12-30T01:00:42Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 ogms	imports	odk2	0	466	2.0		2026-12-30T01:10:27Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-ogms	imports	om	0	28	1.0	f69acd1554f4	2026-12-30T03:36:21Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+ogms	imports	om	0	20	0.7	726f57ec9820	2026-12-30T19:20:08Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 ogms	full	odk	0	335	2.1		2026-12-30T06:00:28Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 ogms	full	odk2	0	198	2.4		2026-12-30T06:06:04Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
-ogms	full	om	0	41	0.7	5dea1ca7f6b9	2026-12-30T06:06:28Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+ogms	full	om	0	21	0.7	726f57ec9820	2026-12-30T19:19:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 fbbi	qc	odk	0	31	0.2		2026-12-30T00:44:08Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 fbbi	qc	odk2	0	44	0.2		2026-12-30T00:45:34Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-fbbi	qc	om	0	2	0.1	492d59868c3d	2026-12-30T14:41:10Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+fbbi	qc	om	0	2	0.1	3cdee76cd355	2026-12-30T18:03:55Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 fbbi	release	odk	0	54	0.2		2026-12-30T00:44:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 fbbi	release	odk2	0	82	0.2		2026-12-30T00:46:19Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-fbbi	release	om	0	3	0.1	492d59868c3d	2026-12-30T14:41:12Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+fbbi	release	om	0	3	0.1	3cdee76cd355	2026-12-30T18:03:58Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 fbbi	imports	odk	0	35	0.1		2026-12-30T14:16:32Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 fbbi	imports	odk2	0	95	0.2		2026-12-30T00:59:32Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-fbbi	imports	om	0	19	0.1	492d59868c3d	2026-12-30T14:40:51Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+fbbi	imports	om	0	19	0.1	726f57ec9820	2026-12-30T19:05:43Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 OMRSE	qc	odk	0	77	0.3		2026-12-30T00:47:41Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 OMRSE	qc	odk2	0	76	0.2		2026-12-30T00:50:34Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-OMRSE	qc	om	0	3	0.1	bb0df8403a57	2026-12-30T12:43:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+OMRSE	qc	om	0	2	0.1	3cdee76cd355	2026-12-30T17:05:54Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 OMRSE	release	odk	0	95	0.2		2026-12-30T00:48:58Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 OMRSE	release	odk2	0	101	0.3		2026-12-30T00:51:51Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-OMRSE	release	om	0	5	0.1	bb0df8403a57	2026-12-30T12:43:37Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+OMRSE	release	om	0	5	0.1	3cdee76cd355	2026-12-30T17:05:57Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 pbpko	qc	odk	0	171	0.9		2026-12-30T01:18:14Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' IMP=false PAT=false MIR=false test
 pbpko	qc	odk2	0	151	0.7		2026-12-30T01:26:32Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' IMP=false PAT=false MIR=false test
-pbpko	qc	om	0	3	0.1	bb0df8403a57	2026-12-30T12:16:45Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' IMP=false PAT=false MIR=false test
+pbpko	qc	om	0	3	0.1	3cdee76cd355	2026-12-30T16:37:50Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' IMP=false PAT=false MIR=false test
 pbpko	release	odk	0	106	0.8		2026-12-30T01:21:05Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
 pbpko	release	odk2	0	91	0.9		2026-12-30T01:29:04Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
-pbpko	release	om	0	5	0.2	bb0df8403a57	2026-12-30T12:16:48Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
+pbpko	release	om	0	5	0.2	3cdee76cd355	2026-12-30T16:37:54Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
 pbpko	metadata	odk	0	7	0.2		2026-12-30T01:22:51Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' metadata_release_test
 pbpko	metadata	odk2	0	7	0.3		2026-12-30T01:30:36Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' metadata_release_test
-pbpko	metadata	om	0	0	0.1	bb0df8403a57	2026-12-30T12:16:44Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' metadata_release_test
+pbpko	metadata	om	0	0	0.1	3cdee76cd355	2026-12-30T16:37:49Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' metadata_release_test
 pbpko	imports	odk	0	212	2.0		2026-12-30T01:22:59Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 pbpko	imports	odk2	0	168	2.1		2026-12-30T01:30:43Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-pbpko	imports	om	0	19	0.8	bb0df8403a57	2026-12-30T12:16:24Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+pbpko	imports	om	0	17	0.8	726f57ec9820	2026-12-30T19:23:15Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+pbpko	own_release	odk	0	211	2.3		2026-12-30T16:04:53Z	make VERSION=2026-12-30 prepare_release_fast && make VERSION=2026-12-30 metadata_release_test && cp ../../pbpko.owl . && make release_diff && rm -f pbpko.owl
+pbpko	own_release	odk2	0	375	2.1		2026-12-30T16:09:58Z	make VERSION=2026-12-30 prepare_release_fast && make VERSION=2026-12-30 metadata_release_test && cp ../../pbpko.owl . && make release_diff && rm -f pbpko.owl
+pbpko	own_release	om	0	23	0.7	726f57ec9820	2026-12-30T19:23:33Z	om make VERSION=2026-12-30 prepare_release_fast && om make VERSION=2026-12-30 metadata_release_test && cp ../../pbpko.owl . && om make release_diff && rm -f pbpko.owl
 zebrafish-anatomical-ontology	qc	odk	2	12	0.1		2026-12-30T01:33:32Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 zebrafish-anatomical-ontology	qc	odk2	2	14	0.1		2026-12-30T01:33:58Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-zebrafish-anatomical-ontology	qc	om	2	0	0.0	bb0df8403a57	2026-12-30T12:30:22Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+zebrafish-anatomical-ontology	qc	om	2	1	0.0	3cdee76cd355	2026-12-30T16:52:15Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 zebrafish-anatomical-ontology	release	odk	2	13	0.1		2026-12-30T01:33:45Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 zebrafish-anatomical-ontology	release	odk2	2	12	0.1		2026-12-30T01:34:13Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-zebrafish-anatomical-ontology	release	om	2	0	0.0	bb0df8403a57	2026-12-30T12:30:23Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+zebrafish-anatomical-ontology	release	om	2	1	0.0	3cdee76cd355	2026-12-30T16:52:16Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 zebrafish-anatomical-ontology	imports	odk	0	91	0.5		2026-12-30T01:16:19Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 zebrafish-anatomical-ontology	imports	odk2	0	64	0.6		2026-12-30T01:17:51Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-zebrafish-anatomical-ontology	imports	om	0	2	0.1	bb0df8403a57	2026-12-30T12:30:19Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+zebrafish-anatomical-ontology	imports	om	0	2	0.1	726f57ec9820	2026-12-30T19:31:38Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 c-elegans-development-ontology	qc	odk	0	80	0.5		2026-12-30T01:34:26Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 c-elegans-development-ontology	qc	odk2	0	57	0.6		2026-12-30T01:37:36Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-c-elegans-development-ontology	qc	om	0	5	0.1	492d59868c3d	2026-12-30T13:44:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-development-ontology	qc	om	0	5	0.1	3cdee76cd355	2026-12-30T17:32:35Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 c-elegans-development-ontology	release	odk	0	110	0.8		2026-12-30T01:35:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 c-elegans-development-ontology	release	odk2	0	110	0.8		2026-12-30T01:38:33Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-c-elegans-development-ontology	release	om	0	10	0.1	492d59868c3d	2026-12-30T13:44:40Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+c-elegans-development-ontology	release	om	0	14	0.1	726f57ec9820	2026-12-30T19:03:08Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 c-elegans-development-ontology	imports	odk	0	43	0.3		2026-12-30T01:18:56Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 c-elegans-development-ontology	imports	odk2	0	43	0.2		2026-12-30T01:19:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-c-elegans-development-ontology	imports	om	0	1	0.1	492d59868c3d	2026-12-30T13:44:32Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+c-elegans-development-ontology	imports	om	0	1	0.1	726f57ec9820	2026-12-30T19:03:06Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 c-elegans-development-ontology	full	odk	0	203	0.7		2026-12-30T06:09:22Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 c-elegans-development-ontology	full	odk2	0	336	0.7		2026-12-30T06:12:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
-c-elegans-development-ontology	full	om	0	12	0.1	492d59868c3d	2026-12-30T13:44:19Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+c-elegans-development-ontology	full	om	0	12	0.1	726f57ec9820	2026-12-30T19:02:53Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 porifera-ontology	qc	odk	0	84	0.3		2026-12-30T01:40:24Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 porifera-ontology	qc	odk2	0	79	0.3		2026-12-30T01:44:26Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-porifera-ontology	qc	om	0	2	0.1	bb0df8403a57	2026-12-30T12:19:02Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+porifera-ontology	qc	om	0	2	0.1	3cdee76cd355	2026-12-30T16:40:16Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 porifera-ontology	release	odk	0	157	0.5		2026-12-30T01:41:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 porifera-ontology	release	odk2	0	101	0.4		2026-12-30T01:45:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-porifera-ontology	release	om	0	3	0.1	bb0df8403a57	2026-12-30T12:19:04Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+porifera-ontology	release	om	0	4	0.1	3cdee76cd355	2026-12-30T16:40:18Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 rxno	qc	odk	0	107	0.3		2026-12-30T01:47:28Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 rxno	qc	odk2	0	39	0.3		2026-12-30T01:51:24Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-rxno	qc	om	0	3	0.1	bb0df8403a57	2026-12-30T12:20:28Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+rxno	qc	om	0	2	0.1	726f57ec9820	2026-12-30T19:25:50Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 rxno	release	odk	0	128	0.4		2026-12-30T01:49:15Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 rxno	release	odk2	0	69	0.5		2026-12-30T01:52:04Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-rxno	release	om	0	4	0.1	bb0df8403a57	2026-12-30T12:20:31Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+rxno	release	om	0	4	0.1	726f57ec9820	2026-12-30T19:25:53Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 hancestro	qc	odk	0	92	0.3		2026-12-30T01:53:13Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 hancestro	qc	odk2	0	107	0.5		2026-12-30T01:57:44Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-hancestro	qc	om	0	3	0.1	492d59868c3d	2026-12-30T16:03:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+hancestro	qc	om	0	3	0.1	3cdee76cd355	2026-12-30T18:16:44Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 hancestro	release	odk	0	177	0.4		2026-12-30T01:54:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 hancestro	release	odk2	0	144	0.5		2026-12-30T01:59:31Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-hancestro	release	om	0	4	0.1	492d59868c3d	2026-12-30T16:03:41Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+hancestro	release	om	0	4	0.1	726f57ec9820	2026-12-30T19:06:18Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 hancestro	imports	odk	0	66	0.8		2026-12-30T06:41:02Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 hancestro	imports	odk2	0	184	0.9		2026-12-30T06:47:08Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-hancestro	imports	om	0	6	0.2	492d59868c3d	2026-12-30T16:02:03Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+hancestro	imports	om	0	5	0.2	726f57ec9820	2026-12-30T19:06:12Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 hancestro	full	odk	0	300	0.9		2026-12-30T06:42:08Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 hancestro	full	odk2	0	220	0.7		2026-12-30T06:50:13Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
-hancestro	full	om	0	8	0.2	492d59868c3d	2026-12-30T15:54:19Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
+hancestro	full	om	0	8	0.2	726f57ec9820	2026-12-30T19:06:04Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release
 apollo-sv	qc	odk	0	116	0.3		2026-12-30T01:23:04Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 apollo-sv	qc	odk2	0	98	0.3		2026-12-30T01:27:52Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-apollo-sv	qc	om	0	4	0.1	bb0df8403a57	2026-12-30T12:45:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+apollo-sv	qc	om	0	4	0.2	3cdee76cd355	2026-12-30T17:07:30Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 apollo-sv	release	odk	0	171	0.3		2026-12-30T01:25:01Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 apollo-sv	release	odk2	0	65	0.3		2026-12-30T01:29:30Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-apollo-sv	release	om	0	6	0.1	bb0df8403a57	2026-12-30T12:45:09Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+apollo-sv	release	om	0	7	0.2	3cdee76cd355	2026-12-30T17:07:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 flybase-controlled-vocabulary	qc	odk	0	43	0.5		2026-12-30T14:17:07Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 flybase-controlled-vocabulary	qc	odk2	0	58	0.4		2026-12-30T02:21:21Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-flybase-controlled-vocabulary	qc	om	0	4	0.1	492d59868c3d	2026-12-30T14:41:24Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+flybase-controlled-vocabulary	qc	om	0	4	0.1	7d1483aea1cf	2026-12-30T18:39:56Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 flybase-controlled-vocabulary	release	odk	0	105	0.5		2026-12-30T14:17:53Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 flybase-controlled-vocabulary	release	odk2	0	423	0.6		2026-12-30T02:22:20Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-flybase-controlled-vocabulary	release	om	0	13	0.2	492d59868c3d	2026-12-30T14:41:29Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+flybase-controlled-vocabulary	release	om	0	14	0.2	7d1483aea1cf	2026-12-30T18:40:01Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 drosophila-phenotype-ontology	qc	odk	0	37	1.4		2026-12-30T14:14:23Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 drosophila-phenotype-ontology	qc	odk2	0	103	1.4		2026-12-30T02:36:33Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-drosophila-phenotype-ontology	qc	om	0	4	0.1	492d59868c3d	2026-12-30T14:37:11Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+drosophila-phenotype-ontology	qc	om	0	4	0.1	7d1483aea1cf	2026-12-30T18:38:38Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 drosophila-phenotype-ontology	release	odk	0	91	1.8		2026-12-30T14:15:01Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 drosophila-phenotype-ontology	release	odk2	0	239	2.5		2026-12-30T02:38:16Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-drosophila-phenotype-ontology	release	om	0	8	0.1	492d59868c3d	2026-12-30T14:37:16Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+drosophila-phenotype-ontology	release	om	0	9	0.1	7d1483aea1cf	2026-12-30T18:38:43Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 drosophila-phenotype-ontology	patterns	odk	0	171	1.6		2026-12-30T06:53:54Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 drosophila-phenotype-ontology	patterns	odk2	0	177	1.6		2026-12-30T06:56:45Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
-drosophila-phenotype-ontology	patterns	om	0	10	0.1	492d59868c3d	2026-12-30T14:37:01Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+drosophila-phenotype-ontology	patterns	om	0	9	0.1	7d1483aea1cf	2026-12-30T18:38:28Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 rsc-cmo	qc	odk	0	121	1.0		2026-12-30T01:30:35Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 rsc-cmo	qc	odk2	0	71	0.9		2026-12-30T01:35:31Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-rsc-cmo	qc	om	0	7	0.2	bb0df8403a57	2026-12-30T12:20:06Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+rsc-cmo	qc	om	0	6	0.2	726f57ec9820	2026-12-30T19:25:32Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 rsc-cmo	release	odk	0	174	0.7		2026-12-30T01:32:37Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 rsc-cmo	release	odk2	0	112	0.6		2026-12-30T01:36:42Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-rsc-cmo	release	om	0	12	0.2	bb0df8403a57	2026-12-30T12:20:14Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+rsc-cmo	release	om	0	10	0.2	726f57ec9820	2026-12-30T19:25:38Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 GENO-ontology	qc	odk	0	47	0.3		2026-12-30T01:38:34Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 GENO-ontology	qc	odk2	0	125	0.3		2026-12-30T01:43:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-GENO-ontology	qc	om	0	2	0.1	bb0df8403a57	2026-12-30T12:42:41Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+GENO-ontology	qc	om	0	2	0.1	3cdee76cd355	2026-12-30T17:04:58Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 GENO-ontology	release	odk	0	86	0.3		2026-12-30T01:39:21Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 GENO-ontology	release	odk2	0	113	0.3		2026-12-30T01:45:16Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-GENO-ontology	release	om	0	3	0.1	bb0df8403a57	2026-12-30T12:42:43Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+GENO-ontology	release	om	0	3	0.1	3cdee76cd355	2026-12-30T17:05:01Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 GENO-ontology	fast	odk	0	144	0.3		2026-12-30T01:40:47Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
 GENO-ontology	fast	odk2	0	151	0.3		2026-12-30T01:47:10Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
-GENO-ontology	fast	om	0	3	0.1	bb0df8403a57	2026-12-30T12:42:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
+GENO-ontology	fast	om	0	4	0.1	3cdee76cd355	2026-12-30T17:04:50Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
 GENO-ontology	imports	odk	0	59	0.5		2026-12-30T01:34:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 GENO-ontology	imports	odk2	0	47	0.5		2026-12-30T01:35:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-GENO-ontology	imports	om	0	3	0.1	bb0df8403a57	2026-12-30T12:42:37Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+GENO-ontology	imports	om	0	3	0.1	726f57ec9820	2026-12-30T19:01:39Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 hao	qc	odk	0	99	0.8		2026-12-30T01:49:41Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 hao	qc	odk2	0	70	0.8		2026-12-30T01:52:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-hao	qc	om	0	8	0.2	492d59868c3d	2026-12-30T16:04:51Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+hao	qc	om	0	7	0.2	3cdee76cd355	2026-12-30T18:16:59Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 hao	release	odk	0	79	0.8		2026-12-30T01:51:20Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 hao	release	odk2	0	212	0.9		2026-12-30T01:53:50Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-hao	release	om	0	12	0.2	492d59868c3d	2026-12-30T16:05:00Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+hao	release	om	0	10	0.2	3cdee76cd355	2026-12-30T18:17:07Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 hao	imports	odk	0	60	0.8		2026-12-30T01:30:35Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 hao	imports	odk2	0	70	0.9		2026-12-30T01:31:35Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-hao	imports	om	0	5	0.2	492d59868c3d	2026-12-30T16:04:45Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+hao	imports	om	0	4	0.2	726f57ec9820	2026-12-30T19:06:24Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 genepio	qc	odk	0	149	0.9		2026-12-30T02:42:16Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 genepio	qc	odk2	0	203	1.0		2026-12-30T02:48:59Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-genepio	qc	om	0	17	0.2	492d59868c3d	2026-12-30T15:41:49Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+genepio	qc	om	0	10	0.2	3cdee76cd355	2026-12-30T18:16:08Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 genepio	release	odk	0	253	0.8		2026-12-30T02:44:45Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 genepio	release	odk2	0	200	0.9		2026-12-30T02:52:23Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-genepio	release	om	0	16	0.3	492d59868c3d	2026-12-30T15:42:07Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+genepio	release	om	0	11	0.3	3cdee76cd355	2026-12-30T18:16:19Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 c-elegans-gross-anatomy-ontology	qc	odk	0	137	1.1		2026-12-30T01:57:22Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 c-elegans-gross-anatomy-ontology	qc	odk2	0	161	0.9		2026-12-30T02:04:50Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-c-elegans-gross-anatomy-ontology	qc	om	0	12	0.5	492d59868c3d	2026-12-30T13:45:07Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-gross-anatomy-ontology	qc	om	0	9	0.5	3cdee76cd355	2026-12-30T17:33:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 c-elegans-gross-anatomy-ontology	release	odk	0	255	1.3		2026-12-30T01:59:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 c-elegans-gross-anatomy-ontology	release	odk2	0	262	1.1		2026-12-30T02:07:31Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-c-elegans-gross-anatomy-ontology	release	om	0	28	0.5	492d59868c3d	2026-12-30T13:45:20Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+c-elegans-gross-anatomy-ontology	release	om	0	26	0.4	726f57ec9820	2026-12-30T19:03:39Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 c-elegans-gross-anatomy-ontology	diff	odk	0	55	0.7		2026-12-30T02:03:54Z	make IMP=FALSE PAT=FALSE MIR=FALSE wbbt.owl
 c-elegans-gross-anatomy-ontology	diff	odk2	0	68	0.8		2026-12-30T02:11:54Z	make IMP=FALSE PAT=FALSE MIR=FALSE wbbt.owl
-c-elegans-gross-anatomy-ontology	diff	om	0	4	0.1	492d59868c3d	2026-12-30T13:44:52Z	om make IMP=FALSE PAT=FALSE MIR=FALSE wbbt.owl
+c-elegans-gross-anatomy-ontology	diff	om	0	4	0.1	726f57ec9820	2026-12-30T19:03:24Z	om make IMP=FALSE PAT=FALSE MIR=FALSE wbbt.owl
 c-elegans-gross-anatomy-ontology	imports	odk	0	32	0.4		2026-12-30T13:44:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 c-elegans-gross-anatomy-ontology	imports	odk2	0	44	0.4		2026-12-30T01:33:27Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
-c-elegans-gross-anatomy-ontology	imports	om	0	10	0.2	492d59868c3d	2026-12-30T13:44:56Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
+c-elegans-gross-anatomy-ontology	imports	om	0	9	0.2	726f57ec9820	2026-12-30T19:03:29Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' refresh-imports
 foodon	qc	odk	0	331	2.3		2026-12-30T02:54:43Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 foodon	qc	odk2	0	305	2.9		2026-12-30T03:06:14Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-foodon	qc	om	0	85	0.7	492d59868c3d	2026-12-30T14:41:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+foodon	qc	om	0	98	0.7	3cdee76cd355	2026-12-30T18:04:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 foodon	release	odk	0	359	2.5		2026-12-30T03:00:15Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 foodon	release	odk2	0	256	2.7		2026-12-30T03:11:19Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-foodon	release	om	0	105	0.7	492d59868c3d	2026-12-30T14:43:12Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+foodon	release	om	0	106	0.8	3cdee76cd355	2026-12-30T18:06:13Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 prefer_ontology	qc	odk	0	185	1.8		2026-12-30T02:34:01Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 prefer_ontology	qc	odk2	0	172	1.8		2026-12-30T02:43:35Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-prefer_ontology	qc	om	0	14	0.3	bb0df8403a57	2026-12-30T12:19:15Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+prefer_ontology	qc	om	0	14	0.3	3cdee76cd355	2026-12-30T16:40:29Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 prefer_ontology	release	odk	0	331	2.1		2026-12-30T02:37:07Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 prefer_ontology	release	odk2	0	416	1.6		2026-12-30T02:46:27Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-prefer_ontology	release	om	0	30	0.5	bb0df8403a57	2026-12-30T12:19:29Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+prefer_ontology	release	om	0	34	0.5	3cdee76cd355	2026-12-30T16:40:44Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 prefer_ontology	diff	odk	0	56	1.6		2026-12-30T02:42:38Z	make IMP=FALSE PAT=FALSE MIR=FALSE prefer-base.owl
 prefer_ontology	diff	odk2	0	78	1.6		2026-12-30T02:53:24Z	make IMP=FALSE PAT=FALSE MIR=FALSE prefer-base.owl
-prefer_ontology	diff	om	0	5	0.2	bb0df8403a57	2026-12-30T12:19:10Z	om make IMP=FALSE PAT=FALSE MIR=FALSE prefer-base.owl
+prefer_ontology	diff	om	0	4	0.2	3cdee76cd355	2026-12-30T16:40:24Z	om make IMP=FALSE PAT=FALSE MIR=FALSE prefer-base.owl
 aism	qc	odk	0	216	2.0		2026-12-30T02:05:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 aism	qc	odk2	0	181	2.3		2026-12-30T02:19:13Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-aism	qc	om	0	19	0.5	bb0df8403a57	2026-12-30T12:43:55Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+aism	qc	om	0	20	0.5	3cdee76cd355	2026-12-30T17:06:22Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 aism	release	odk	0	625	2.9		2026-12-30T02:08:47Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 aism	release	odk2	0	705	2.4		2026-12-30T02:22:15Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-aism	release	om	0	47	0.5	bb0df8403a57	2026-12-30T12:44:15Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+aism	release	om	0	46	0.5	726f57ec9820	2026-12-30T19:01:45Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 environmental-exposure-ontology	qc	odk	0	162	1.1		2026-12-30T03:58:17Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 environmental-exposure-ontology	qc	odk2	0	145	1.9		2026-12-30T04:03:58Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-environmental-exposure-ontology	qc	om	0	30	0.5	492d59868c3d	2026-12-30T14:39:23Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+environmental-exposure-ontology	qc	om	0	28	0.5	3cdee76cd355	2026-12-30T17:56:38Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 environmental-exposure-ontology	release	odk	0	178	1.6		2026-12-30T04:01:00Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 environmental-exposure-ontology	release	odk2	0	229	1.7		2026-12-30T04:06:23Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-environmental-exposure-ontology	release	om	0	55	0.6	492d59868c3d	2026-12-30T14:39:54Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+environmental-exposure-ontology	release	om	0	53	0.6	3cdee76cd355	2026-12-30T18:00:08Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 environmental-exposure-ontology	patterns	odk	0	304	1.9		2026-12-30T07:01:26Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 environmental-exposure-ontology	patterns	odk2	0	370	1.7		2026-12-30T07:06:31Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
-environmental-exposure-ontology	patterns	om	0	58	0.6	492d59868c3d	2026-12-30T14:38:24Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+environmental-exposure-ontology	patterns	om	0	53	0.6	3cdee76cd355	2026-12-30T17:55:45Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 vertebrate-breed-ontology	qc	odk	0	2720	4.2		2026-12-30T04:57:42Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 vertebrate-breed-ontology	qc	odk2	0	3507	4.1		2026-12-30T07:09:37Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-vertebrate-breed-ontology	qc	om	0	254	1.3	bb0df8403a57	2026-12-30T12:20:55Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+vertebrate-breed-ontology	qc	om	0	211	1.3	473b65d6ed4f	2026-12-30T19:37:06Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 vertebrate-breed-ontology	release	odk	0	4244	4.9		2026-12-30T05:58:50Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 vertebrate-breed-ontology	release	odk2	0	2885	4.2		2026-12-30T08:49:42Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-vertebrate-breed-ontology	release	om	0	305	1.3	bb0df8403a57	2026-12-30T12:25:10Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+vertebrate-breed-ontology	release	om	0	286	1.3	473b65d6ed4f	2026-12-30T19:40:38Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 vertebrate-breed-ontology	dadis_local	odk	0	1	0.0		2026-12-30T07:09:34Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-local-sync
-vertebrate-breed-ontology	dadis_local	om	0	0	0.0	bb0df8403a57	2026-12-30T12:20:53Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-local-sync
+vertebrate-breed-ontology	dadis_local	om	0	1	0.0	473b65d6ed4f	2026-12-30T19:37:04Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-local-sync
 vertebrate-breed-ontology	dadis_trans	odk	0	0	0.0		2026-12-30T07:09:36Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-transboundary-sync
-vertebrate-breed-ontology	dadis_trans	om	0	1	0.0	bb0df8403a57	2026-12-30T12:20:54Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-transboundary-sync
+vertebrate-breed-ontology	dadis_trans	om	0	1	0.0	473b65d6ed4f	2026-12-30T19:37:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true IMP=false MIR=false dadis-transboundary-sync
 c-elegans-phenotype-ontology	qc	odk	0	201	2.2		2026-12-30T04:10:13Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 c-elegans-phenotype-ontology	qc	odk2	0	217	1.6		2026-12-30T04:24:29Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-c-elegans-phenotype-ontology	qc	om	0	21	0.4	492d59868c3d	2026-12-30T13:46:28Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+c-elegans-phenotype-ontology	qc	om	0	17	0.4	3cdee76cd355	2026-12-30T17:34:12Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 c-elegans-phenotype-ontology	release	odk	0	362	2.5		2026-12-30T04:13:34Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 c-elegans-phenotype-ontology	release	odk2	0	178	2.0		2026-12-30T04:28:07Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-c-elegans-phenotype-ontology	release	om	0	34	0.4	492d59868c3d	2026-12-30T13:46:50Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+c-elegans-phenotype-ontology	release	om	0	30	0.3	726f57ec9820	2026-12-30T19:04:43Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 c-elegans-phenotype-ontology	patterns	odk	0	292	1.7		2026-12-30T04:19:36Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 c-elegans-phenotype-ontology	patterns	odk2	0	201	1.7		2026-12-30T04:31:05Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
-c-elegans-phenotype-ontology	patterns	om	0	35	0.4	492d59868c3d	2026-12-30T13:45:52Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+c-elegans-phenotype-ontology	patterns	om	0	34	0.4	726f57ec9820	2026-12-30T19:04:08Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 phipo	qc	odk	0	102	2.2		2026-12-30T04:34:28Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 phipo	qc	odk2	0	124	2.4		2026-12-30T04:45:56Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-phipo	qc	om	0	22	0.6	bb0df8403a57	2026-12-30T12:17:49Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+phipo	qc	om	0	22	0.6	3cdee76cd355	2026-12-30T16:38:59Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 phipo	release	odk	0	289	2.4		2026-12-30T04:36:10Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 phipo	release	odk2	0	234	2.4		2026-12-30T04:48:00Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-phipo	release	om	0	48	0.6	bb0df8403a57	2026-12-30T12:18:11Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+phipo	release	om	0	45	0.6	726f57ec9820	2026-12-30T19:24:45Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 phipo	patterns	odk	0	297	2.1		2026-12-30T04:40:59Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 phipo	patterns	odk2	0	344	2.5		2026-12-30T04:51:55Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
-phipo	patterns	om	0	53	0.6	bb0df8403a57	2026-12-30T12:16:55Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+phipo	patterns	om	0	47	0.6	726f57ec9820	2026-12-30T19:23:58Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 ecocore	qc	odk	0	75	2.4		2026-12-30T05:36:56Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 ecocore	qc	odk2	0	215	1.7		2026-12-30T05:50:08Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-ecocore	qc	om	0	11	0.4	492d59868c3d	2026-12-30T14:37:41Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+ecocore	qc	om	0	11	0.4	473b65d6ed4f	2026-12-30T19:32:02Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 ecocore	release	odk	0	362	2.1		2026-12-30T05:38:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 ecocore	release	odk2	0	296	2.1		2026-12-30T05:53:43Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-ecocore	release	om	0	26	0.4	492d59868c3d	2026-12-30T14:37:53Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+ecocore	release	om	0	26	0.4	473b65d6ed4f	2026-12-30T19:32:14Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 ecocore	patterns	odk	2	353	2.7		2026-12-30T05:44:14Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 ecocore	patterns	odk2	2	107	2.4		2026-12-30T05:58:40Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
-ecocore	patterns	om	2	13	0.4	492d59868c3d	2026-12-30T14:37:28Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
+ecocore	patterns	om	2	12	0.4	473b65d6ed4f	2026-12-30T19:31:49Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false MIR=false
 fypo	qc	odk	0	252	2.7		2026-12-30T04:00:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 fypo	qc	odk2	0	287	2.6		2026-12-30T04:15:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-fypo	qc	om	0	114	0.6	492d59868c3d	2026-12-30T15:36:02Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+fypo	qc	om	0	55	0.6	3cdee76cd355	2026-12-30T18:13:06Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 fypo	release	odk	0	644	2.7		2026-12-30T04:05:01Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 fypo	release	odk2	0	635	3.0		2026-12-30T04:20:34Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-fypo	release	om	0	227	0.9	492d59868c3d	2026-12-30T15:37:57Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+fypo	release	om	0	124	0.9	3cdee76cd355	2026-12-30T18:14:02Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 fypo	own_release	odk	0	1311	2.6		2026-12-30T07:12:42Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true synonyms fix_quality_issue clear_obsoletes prepare_release_fast normalise_xsd_string
 fypo	own_release	odk2	0	947	2.7		2026-12-30T07:34:35Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true synonyms fix_quality_issue clear_obsoletes prepare_release_fast normalise_xsd_string
-fypo	own_release	om	0	193	1.1	492d59868c3d	2026-12-30T15:32:48Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true synonyms fix_quality_issue clear_obsoletes prepare_release_fast normalise_xsd_string
+fypo	own_release	om	0	136	1.1	3cdee76cd355	2026-12-30T18:10:49Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true synonyms fix_quality_issue clear_obsoletes prepare_release_fast normalise_xsd_string
 fypo	definitions	odk	0	1	0.0		2026-12-30T10:59:14Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
 fypo	definitions	odk2	0	0	0.0		2026-12-30T11:07:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
-fypo	definitions	om	0	1	0.0	492d59868c3d	2026-12-30T14:45:01Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
+fypo	definitions	om	0	1	0.0	3cdee76cd355	2026-12-30T18:08:04Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
 fypo	imports	odk	0	470	5.9		2026-12-30T10:59:15Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 fypo	imports	odk2	0	456	5.8		2026-12-30T11:07:11Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
-fypo	imports	om	0	160	3.2	492d59868c3d	2026-12-30T14:45:02Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+fypo	imports	om	0	161	3.3	3cdee76cd355	2026-12-30T18:08:06Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 mammalian-phenotype-ontology	qc	odk	0	399	3.3		2026-12-30T04:31:15Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 mammalian-phenotype-ontology	qc	odk2	0	369	3.5		2026-12-30T05:07:07Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-mammalian-phenotype-ontology	qc	om	0	138	1.3	ce0858163a86	2026-12-30T04:38:11Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+mammalian-phenotype-ontology	qc	om	0	115	1.5	3cdee76cd355	2026-12-30T16:26:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 mammalian-phenotype-ontology	release	odk	0	830	3.3		2026-12-30T04:37:55Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 mammalian-phenotype-ontology	release	odk2	0	704	3.7		2026-12-30T05:13:17Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-mammalian-phenotype-ontology	release	om	0	264	1.5	ce0858163a86	2026-12-30T04:51:48Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+mammalian-phenotype-ontology	release	om	0	205	1.3	3cdee76cd355	2026-12-30T16:28:00Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 mammalian-phenotype-ontology	fast	odk	0	801	3.8		2026-12-30T04:51:46Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true prepare_release_fast
 mammalian-phenotype-ontology	fast	odk2	0	734	2.8		2026-12-30T05:25:01Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true prepare_release_fast
-mammalian-phenotype-ontology	fast	om	0	246	1.5	ce0858163a86	2026-12-30T05:05:23Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true prepare_release_fast
+mammalian-phenotype-ontology	fast	om	0	213	1.6	3cdee76cd355	2026-12-30T18:25:20Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true prepare_release_fast
 mammalian-phenotype-ontology	diff	odk	0	118	2.2		2026-12-30T05:05:08Z	make IMP=FALSE PAT=FALSE MIR=FALSE mp.owl
 mammalian-phenotype-ontology	diff	odk2	0	248	2.2		2026-12-30T05:37:16Z	make IMP=FALSE PAT=FALSE MIR=FALSE mp.owl
-mammalian-phenotype-ontology	diff	om	0	34	0.4	492d59868c3d	2026-12-30T16:05:37Z	om make IMP=FALSE PAT=FALSE MIR=FALSE mp.owl
+mammalian-phenotype-ontology	diff	om	0	31	0.5	3cdee76cd355	2026-12-30T18:24:49Z	om make IMP=FALSE PAT=FALSE MIR=FALSE mp.owl
 mammalian-phenotype-ontology	definitions	odk	0	64	2.6		2026-12-30T11:17:16Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
 mammalian-phenotype-ontology	definitions	odk2	0	63	2.6		2026-12-30T11:37:42Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
-mammalian-phenotype-ontology	definitions	om	0	15	0.3	492d59868c3d	2026-12-30T16:05:21Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
+mammalian-phenotype-ontology	definitions	om	0	16	0.3	3cdee76cd355	2026-12-30T18:24:33Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true ../patterns/definitions.owl
 mammalian-phenotype-ontology	patternised	odk	0	4	0.3		2026-12-30T11:18:20Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true remove_patternised_classes
 mammalian-phenotype-ontology	patternised	odk2	0	4	0.3		2026-12-30T11:38:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true remove_patternised_classes
-mammalian-phenotype-ontology	patternised	om	0	1	0.1	55739ba06d91	2026-12-30T11:38:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true remove_patternised_classes
+mammalian-phenotype-ontology	patternised	om	0	1	0.1	3cdee76cd355	2026-12-30T16:26:04Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true remove_patternised_classes
 mammalian-phenotype-ontology	imports	odk	0	1138	6.3		2026-12-30T11:18:25Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 mammalian-phenotype-ontology	imports	odk2	0	1160	6.2		2026-12-30T11:38:53Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
-mammalian-phenotype-ontology	imports	om	0	329	3.4	55739ba06d91	2026-12-30T11:58:17Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+mammalian-phenotype-ontology	imports	om	0	350	3.4	726f57ec9820	2026-12-30T19:13:54Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 MAxO	qc	odk	0	297	1.6		2026-12-30T05:41:29Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 MAxO	qc	odk2	0	183	1.1		2026-12-30T05:55:24Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-MAxO	qc	om	0	15	0.3	bb0df8403a57	2026-12-30T12:42:49Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+MAxO	qc	om	0	15	0.3	3cdee76cd355	2026-12-30T17:05:07Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 MAxO	release	odk	2	536	1.7		2026-12-30T05:46:27Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 MAxO	release	odk2	2	327	1.3		2026-12-30T06:01:39Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-MAxO	release	om	2	24	0.4	bb0df8403a57	2026-12-30T12:43:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+MAxO	release	om	2	27	0.4	3cdee76cd355	2026-12-30T17:05:22Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 zebrafish-phenotype-ontology	qc	odk	0	541	6.2		2026-12-30T09:45:30Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 zebrafish-phenotype-ontology	qc	odk2	0	520	6.1		2026-12-30T10:18:15Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-zebrafish-phenotype-ontology	qc	om	0	243	2.3	bb0df8403a57	2026-12-30T12:30:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+zebrafish-phenotype-ontology	qc	om	0	210	2.3	7d1483aea1cf	2026-12-30T18:49:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 zebrafish-phenotype-ontology	release	odk	0	1017	6.4		2026-12-30T09:54:51Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 zebrafish-phenotype-ontology	release	odk2	0	1136	6.5		2026-12-30T10:30:55Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-zebrafish-phenotype-ontology	release	om	0	450	2.7	bb0df8403a57	2026-12-30T12:34:38Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+zebrafish-phenotype-ontology	release	om	0	488	2.6	7d1483aea1cf	2026-12-30T18:53:17Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 pato	qc	odk	0	227	1.4		2026-12-30T06:09:44Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 pato	qc	odk2	0	217	1.3		2026-12-30T06:49:14Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-pato	qc	om	0	18	0.3	bb0df8403a57	2026-12-30T12:15:32Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+pato	qc	om	0	18	0.3	473b65d6ed4f	2026-12-30T19:36:12Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 pato	release	odk	0	624	1.7		2026-12-30T06:13:31Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 pato	release	odk2	0	236	1.5		2026-12-30T06:52:52Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-pato	release	om	0	31	0.4	bb0df8403a57	2026-12-30T12:15:51Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+pato	release	om	0	30	0.4	473b65d6ed4f	2026-12-30T19:36:30Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 pato	fast	odk	0	535	1.3		2026-12-30T06:23:56Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
 pato	fast	odk2	0	232	1.3		2026-12-30T06:56:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
-pato	fast	om	0	39	0.4	2e6d576e596a	2026-12-30T06:52:02Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
+pato	fast	om	0	31	0.4	473b65d6ed4f	2026-12-30T19:32:50Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true prepare_release_fast
 pato	diff	odk	0	119	1.3		2026-12-30T06:47:12Z	make IMP=FALSE PAT=FALSE MIR=FALSE pato.owl
 pato	diff	odk2	0	43	1.2		2026-12-30T07:00:40Z	make IMP=FALSE PAT=FALSE MIR=FALSE pato.owl
-pato	diff	om	0	8	0.2	2e6d576e596a	2026-12-30T06:51:53Z	om make IMP=FALSE PAT=FALSE MIR=FALSE pato.owl
+pato	diff	om	0	7	0.2	473b65d6ed4f	2026-12-30T19:32:43Z	om make IMP=FALSE PAT=FALSE MIR=FALSE pato.owl
 pato	components	odk	0	1	0.0		2026-12-30T06:49:12Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
 pato	components	odk2	0	0	0.0		2026-12-30T07:01:24Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
-pato	components	om	0	0	0.0	2e6d576e596a	2026-12-30T06:51:52Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
+pato	components	om	0	1	0.0	473b65d6ed4f	2026-12-30T19:32:42Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true recreate-components
 pato	imports	odk	0	323	4.9		2026-12-30T12:03:52Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 pato	imports	odk2	0	331	4.4		2026-12-30T12:09:16Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
-pato	imports	om	0	161	3.2	55739ba06d91	2026-12-30T12:12:48Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
+pato	imports	om	0	169	3.2	473b65d6ed4f	2026-12-30T19:33:21Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx10G' GITHUB_ACTION=true refresh-imports
 obo-relations	fast	odk	0	184	0.3		2026-12-30T03:02:40Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
 obo-relations	fast	odk2	0	186	0.3		2026-12-30T03:06:48Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
-obo-relations	fast	om	0	6	0.1	f69acd1554f4	2026-12-30T03:36:11Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
+obo-relations	fast	om	0	6	0.1	3cdee76cd355	2026-12-30T16:31:28Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release_fast
 obo-relations	qc	odk	0	64	0.3		2026-12-30T03:05:44Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 obo-relations	qc	odk2	0	54	0.3		2026-12-30T03:09:55Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-obo-relations	qc	om	0	2	0.1	f69acd1554f4	2026-12-30T03:36:17Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+obo-relations	qc	om	0	3	0.1	3cdee76cd355	2026-12-30T16:31:34Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+obo-relations	template	odk	2	1	0.0		2026-12-30T16:21:21Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' merge_template
+obo-relations	template	odk2	2	1	0.0		2026-12-30T16:21:23Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' merge_template
+obo-relations	template	om	2	1	0.0	3cdee76cd355	2026-12-30T18:35:01Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' merge_template
 cell-ontology	qc	odk	0	1056	6.4		2026-12-30T12:14:49Z	make test IMP=false PAT=false MIR=false
 cell-ontology	qc	odk2	0	974	6.2		2026-12-30T08:51:54Z	make test IMP=false PAT=false MIR=false
-cell-ontology	qc	om	0	255	8.9	492d59868c3d	2026-12-30T14:15:12Z	om make test IMP=false PAT=false MIR=false
+cell-ontology	qc	om	0	234	8.9	3cdee76cd355	2026-12-30T17:35:51Z	om make test IMP=false PAT=false MIR=false
 cell-ontology	diff	odk	0	741	5.2		2026-12-30T07:25:04Z	make IMP=FALSE PAT=FALSE MIR=FALSE cl-base.owl
 cell-ontology	diff	odk2	0	216	4.8		2026-12-30T09:45:26Z	make IMP=FALSE PAT=FALSE MIR=FALSE cl-base.owl
-cell-ontology	diff	om	0	37	4.2	492d59868c3d	2026-12-30T14:14:34Z	om make IMP=FALSE PAT=FALSE MIR=FALSE cl-base.owl
+cell-ontology	diff	om	0	35	4.2	3cdee76cd355	2026-12-30T17:35:15Z	om make IMP=FALSE PAT=FALSE MIR=FALSE cl-base.owl
 cell-ontology	allocate	odk	0	18	1.5		2026-12-30T07:37:26Z	make allocate-definitive-ids
 cell-ontology	allocate	odk2	0	14	1.7		2026-12-30T09:54:34Z	make allocate-definitive-ids
-cell-ontology	allocate	om	0	9	0.5	492d59868c3d	2026-12-30T14:14:24Z	om make allocate-definitive-ids
+cell-ontology	allocate	om	0	9	0.5	3cdee76cd355	2026-12-30T17:35:05Z	om make allocate-definitive-ids
 cell-ontology	release	odk	0	3197	6.5		2026-12-30T07:37:45Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 cell-ontology	release	odk2	0	3301	6.5		2026-12-30T10:04:09Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
-cell-ontology	release	om	0	901	8.9	55739ba06d91	2026-12-30T09:49:05Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+cell-ontology	release	om	0	783	8.9	3cdee76cd355	2026-12-30T17:39:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
 bio-attribute-ontology	qc	odk	0	1117	6.5		2026-12-30T08:31:03Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
-bio-attribute-ontology	qc	om	0	324	2.9	a822926aff84	2026-12-30T09:39:59Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
+bio-attribute-ontology	qc	om	0	354	2.9	3cdee76cd355	2026-12-30T17:09:09Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false
 bio-attribute-ontology	qc_patterns	odk	0	1288	6.4		2026-12-30T09:08:09Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false MIR=false
-bio-attribute-ontology	qc_patterns	om	0	380	3.2	55739ba06d91	2026-12-30T10:11:52Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false MIR=false
+bio-attribute-ontology	qc_patterns	om	0	398	3.1	3cdee76cd355	2026-12-30T17:15:04Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false MIR=false
 bio-attribute-ontology	definitions	odk	0	186	4.9		2026-12-30T12:32:29Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true ../patterns/definitions.owl
 bio-attribute-ontology	definitions	odk2	0	169	5.0		2026-12-30T13:41:09Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true ../patterns/definitions.owl
-bio-attribute-ontology	definitions	om	0	88	2.4	bb0df8403a57	2026-12-30T12:45:19Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true ../patterns/definitions.owl
+bio-attribute-ontology	definitions	om	0	82	2.4	3cdee76cd355	2026-12-30T17:07:46Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' GITHUB_ACTION=true ../patterns/definitions.owl
 bio-attribute-ontology	release	odk	0	2004	6.5		2026-12-30T13:40:56Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+bio-attribute-ontology	release	odk2	0	2045	6.5		2026-12-30T19:09:37Z	make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false
+bio-attribute-ontology	release	om	0	620	3.5	3cdee76cd355	2026-12-30T17:21:43Z	om make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' prepare_release IMP=false PAT=false MIR=false

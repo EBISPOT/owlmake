@@ -4,7 +4,7 @@ import ast, os, re, subprocess
 W = "/home/user/small-odk/"; t = open(W + "table.md").read().rstrip("\n").split("\n")
 tot = ast.literal_eval(re.match(r"\{.*?\}", t[-1])[0]); rows = t[2:-1]; n = len({r.split("|")[1].split()[0] for r in rows})
 x = open(W + "extra.md").read().rstrip("\n").split("\n"); cell = lambda r, i: [c.strip() for c in r.split("|")][i]
-ex = [sum(int(cell(r, i)) for r in x) for i in (4, 5, 6, 7)]; exf = sum(max(map(int, cell(r, 3).split(" / "))) for r in x)
+ex = [sum(int(cell(r, i)) for r in x) for i in (4, 5, 6, 8)]; exf = sum(max(map(int, cell(r, 3).split(" / "))) for r in x)
 dev = subprocess.run(["git", "-C", "/home/user/owlmake", "merge-base", "HEAD", "origin/dev"], capture_output=True, text=True).stdout[:8]
 b = subprocess.run(["sha256sum", W + "om/om"], capture_output=True, text=True).stdout[:12]; head = os.readlink(W + "om/om")[3:]
 def commits():
@@ -21,6 +21,6 @@ for k, v in {"@N@": str(n), "@DEV@": dev, "@EXTRA@": "\n".join(t[:2] + x),
              "@EXTRANOTE@": open(W + "extranote.in").read().rstrip("\n"), "@COMMITS@": commits(), "@NOTES@": open(W + "notes.in").read().rstrip("\n"),
              "@TOTAL@": f"{len(rows)} lines over {n} repositories, and {files:,} files that either side wrote. {tot['same']:,} are the same bytes, "
                         f"{tot.get('chance', 0)} differ by chance, {tot.get('time', 0)} hold a time, {tot.get('again', 0)} were written by owlmake alone with the bytes they had, "
-                        f"and {tot.get('look', 0)} differ because of owlmake."}.items(): s = s.replace(k, v)
+                        f"{tot.get('tool', 0)} differ because ROBOT is wrong, and {tot.get('look', 0)} because of owlmake."}.items(): s = s.replace(k, v)
 assert "@" not in re.sub(r"`[^`]*`", "", s), re.findall(r"@\w+@", s)
 open("/home/user/owlmake/measurements/small-odk.md", "w").write(s); print(n, len(rows), tot)
