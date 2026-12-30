@@ -1772,6 +1772,15 @@ impl Emulation {
     fn is_stated(&self) -> bool {
         self.robot.is_some() || self.odk.is_some()
     }
+
+    /// Whether the ODK release runs Java 11, as those before 1.7 do. Where the plan states a
+    /// ROBOT version alone, it is the release that has it: 1.7 is the first with 1.9.11.
+    fn runs_java_11(&self) -> bool {
+        match (self.odk, self.robot) {
+            (Some(odk), _) => odk < (1, 7, 0),
+            (None, robot) => robot.is_some_and(|robot| robot < (1, 9, 11)),
+        }
+    }
 }
 
 /// The emulation this process runs under: `None` while no plan governs the run.
@@ -1792,6 +1801,7 @@ pub fn set_emulation(emulation: Option<Emulation>) {
     crate::cmd::diff::set_early(robot.is_some_and(|v| v < ROBOT_1_9_8));
     crate::sssom::release::Release::stated(emulation.and_then(|e| e.odk), robot).set();
     crate::report::set_obo_context(robot);
+    crate::owlapi_hash::set_copies_with_room(emulation.is_some_and(|e| e.runs_java_11()));
     crate::io::obo::set_instance_frames(own_conventions);
     crate::io::obograph::set_individual_restrictions(own_conventions);
     *EMULATION.lock().unwrap_or_else(|e| e.into_inner()) = emulation;

@@ -6581,7 +6581,7 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
     assert_fixture_writes("obo-idspaces", &[("convert", "prefixes.ofn", "prefixes.robot.obo")]);
 }
 
-/// Eight things of an OBO frame, as ROBOT 1.9.11 writes them
+/// Nine things of an OBO frame, as ROBOT 1.9.11 writes them
 /// (`scripts/gen_obo_frame_clauses_fixture.sh`): a text whose property has a tag no frame
 /// has a place for (`oboInOwl:hasSynonymType`) is a clause of that tag below every other; a
 /// shorthand is the id of a property and of nothing else, and no clause has it for an address
@@ -6589,9 +6589,11 @@ fn a_namespace_that_goes_on_from_a_vocabulary_has_an_idspace() {
 /// are one frame, and the first of them by IRI gives the name in a comment; an `IAO_id` with
 /// the frame's id is no clause; the clauses of an intersection that differ in their
 /// qualifiers alone come in the order of its operands; two texts that differ only by a
-/// language or a datatype are one clause, but for a `property_value:`; and a chain that holds
+/// language or a datatype are one clause, but for a `property_value:`; a chain that holds
 /// both ways names its second property in a comment, and the first too where its id is a
-/// number.
+/// number; and the qualifiers of a clause are in the order of a hash set made for all the
+/// annotations of its axiom, those among them that have another place in the clause. The ODK
+/// releases before 1.7 make that set with room for one more.
 #[test]
 fn a_frame_has_the_clauses_of_every_tag_in_order() {
     assert_fixture_writes(
@@ -6604,6 +6606,12 @@ fn a_frame_has_the_clauses_of_every_tag_in_order() {
             ("convert --check false", "operands-of-one-value.ofn", "operands-of-one-value.robot.obo"),
             ("convert --check false", "equal-clauses.ofn", "equal-clauses.robot.obo"),
             ("convert --check false", "chains.ofn", "chains.robot.obo"),
+            ("convert --check false", "annotations-of-an-axiom.ofn", "annotations-of-an-axiom.robot.obo"),
+            (
+                "__emulate-robot-version= __emulate-odk-version=1.6.1 convert --check false",
+                "annotations-of-an-axiom.ofn",
+                "annotations-of-an-axiom.odk-1.6.1.obo",
+            ),
             ("convert --check false", "addresses-with-a-shorthand.ofn", "addresses-with-a-shorthand.robot.obo"),
         ],
     );
