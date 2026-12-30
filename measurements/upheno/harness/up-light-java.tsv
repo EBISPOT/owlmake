@@ -1,0 +1,17 @@
+up.o.mgi	refresh_mgi_mappings
+up.o.match	prepare_patterns_for_matching
+up.o.changed	prepare_changed_patterns
+up.o.data	prepare_dosdp_data_for_generation
+up.o.fillers	add_upheno_ids_to_fillers
+up.o.full	full_patterns_pipeline
+up.o.gz	imports/merged_import.owl.gz
+up.o.norm	normalize_mappings
+up.o.valid	validate_mappings
+up.o.old	upheno-old-model.owl
+up.o.harm	harmonisation_report PAT=false COMP=false IMP=false MIR=false
+up.o.normk	normalize_mappings -k
+up.o.validk	validate_mappings -k
+up.s.mapoff	../mappings/upheno-species-independent.sssom.tsv COMP=false
+up.s.mapon	../mappings/upheno-species-independent.sssom.tsv COMP=true
+up.s.obsoff	IMP=false MIR=false COMP=false PAT=false ../mappings/upheno-species-independent.sssom.tsv	up-obsolete.py
+up.s.obson	IMP=false MIR=false COMP=true PAT=false ../mappings/upheno-species-independent.sssom.tsv	up-obsolete.py

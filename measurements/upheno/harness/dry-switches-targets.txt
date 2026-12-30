@@ -1,0 +1,216 @@
+all COMP=false
+all IMP=FALSE PAT=FALSE MIR=FALSE
+all IMP=false COMP=false
+all IMP=false MIR=false PAT=false
+all IMP=false MIR=false PAT=true
+all IMP=false MIR=true PAT=false
+all IMP=false MIR=true PAT=true
+all IMP=true MIR=false PAT=false
+all IMP=true MIR=false PAT=true
+all IMP=true MIR=true PAT=false
+all IMP_LARGE=false
+all PAT=no MIR=1
+test COMP=false
+test IMP=FALSE PAT=FALSE MIR=FALSE
+test IMP=false COMP=false
+test IMP=false MIR=false PAT=false
+test IMP=false MIR=false PAT=true
+test IMP=false MIR=true PAT=false
+test IMP=false MIR=true PAT=true
+test IMP=true MIR=false PAT=false
+test IMP=true MIR=false PAT=true
+test IMP=true MIR=true PAT=false
+test IMP_LARGE=false
+test PAT=no MIR=1
+all_assets COMP=false
+all_assets IMP=FALSE PAT=FALSE MIR=FALSE
+all_assets IMP=false COMP=false
+all_assets IMP=false MIR=false PAT=false
+all_assets IMP=false MIR=false PAT=true
+all_assets IMP=false MIR=true PAT=false
+all_assets IMP=false MIR=true PAT=true
+all_assets IMP=true MIR=false PAT=false
+all_assets IMP=true MIR=false PAT=true
+all_assets IMP=true MIR=true PAT=false
+all_assets IMP_LARGE=false
+all_assets PAT=no MIR=1
+all_imports COMP=false
+all_imports IMP=FALSE PAT=FALSE MIR=FALSE
+all_imports IMP=false COMP=false
+all_imports IMP=false MIR=false PAT=false
+all_imports IMP=false MIR=false PAT=true
+all_imports IMP=false MIR=true PAT=false
+all_imports IMP=false MIR=true PAT=true
+all_imports IMP=true MIR=false PAT=false
+all_imports IMP=true MIR=false PAT=true
+all_imports IMP=true MIR=true PAT=false
+all_imports IMP_LARGE=false
+all_imports PAT=no MIR=1
+all_mappings COMP=false
+all_mappings IMP=FALSE PAT=FALSE MIR=FALSE
+all_mappings IMP=false COMP=false
+all_mappings IMP=false MIR=false PAT=false
+all_mappings IMP=false MIR=false PAT=true
+all_mappings IMP=false MIR=true PAT=false
+all_mappings IMP=false MIR=true PAT=true
+all_mappings IMP=true MIR=false PAT=false
+all_mappings IMP=true MIR=false PAT=true
+all_mappings IMP=true MIR=true PAT=false
+all_mappings IMP_LARGE=false
+all_mappings PAT=no MIR=1
+patterns COMP=false
+patterns IMP=FALSE PAT=FALSE MIR=FALSE
+patterns IMP=false COMP=false
+patterns IMP=false MIR=false PAT=false
+patterns IMP=false MIR=false PAT=true
+patterns IMP=false MIR=true PAT=false
+patterns IMP=false MIR=true PAT=true
+patterns IMP=true MIR=false PAT=false
+patterns IMP=true MIR=false PAT=true
+patterns IMP=true MIR=true PAT=false
+patterns IMP_LARGE=false
+patterns PAT=no MIR=1
+refresh-imports COMP=false
+refresh-imports IMP=FALSE PAT=FALSE MIR=FALSE
+refresh-imports IMP=false COMP=false
+refresh-imports IMP=false MIR=false PAT=false
+refresh-imports IMP=false MIR=false PAT=true
+refresh-imports IMP=false MIR=true PAT=false
+refresh-imports IMP=false MIR=true PAT=true
+refresh-imports IMP=true MIR=false PAT=false
+refresh-imports IMP=true MIR=false PAT=true
+refresh-imports IMP=true MIR=true PAT=false
+refresh-imports IMP_LARGE=false
+refresh-imports PAT=no MIR=1
+refresh-merged COMP=false
+refresh-merged IMP=FALSE PAT=FALSE MIR=FALSE
+refresh-merged IMP=false COMP=false
+refresh-merged IMP=false MIR=false PAT=false
+refresh-merged IMP=false MIR=false PAT=true
+refresh-merged IMP=false MIR=true PAT=false
+refresh-merged IMP=false MIR=true PAT=true
+refresh-merged IMP=true MIR=false PAT=false
+refresh-merged IMP=true MIR=false PAT=true
+refresh-merged IMP=true MIR=true PAT=false
+refresh-merged IMP_LARGE=false
+refresh-merged PAT=no MIR=1
+upheno-base.owl COMP=false
+upheno-base.owl IMP=FALSE PAT=FALSE MIR=FALSE
+upheno-base.owl IMP=false COMP=false
+upheno-base.owl IMP=false MIR=false PAT=false
+upheno-base.owl IMP=false MIR=false PAT=true
+upheno-base.owl IMP=false MIR=true PAT=false
+upheno-base.owl IMP=false MIR=true PAT=true
+upheno-base.owl IMP=true MIR=false PAT=false
+upheno-base.owl IMP=true MIR=false PAT=true
+upheno-base.owl IMP=true MIR=true PAT=false
+upheno-base.owl IMP_LARGE=false
+upheno-base.owl PAT=no MIR=1
+upheno-basic.owl COMP=false
+upheno-basic.owl IMP=FALSE PAT=FALSE MIR=FALSE
+upheno-basic.owl IMP=false COMP=false
+upheno-basic.owl IMP=false MIR=false PAT=false
+upheno-basic.owl IMP=false MIR=false PAT=true
+upheno-basic.owl IMP=false MIR=true PAT=false
+upheno-basic.owl IMP=false MIR=true PAT=true
+upheno-basic.owl IMP=true MIR=false PAT=false
+upheno-basic.owl IMP=true MIR=false PAT=true
+upheno-basic.owl IMP=true MIR=true PAT=false
+upheno-basic.owl IMP_LARGE=false
+upheno-basic.owl PAT=no MIR=1
+upheno-curated.owl COMP=false
+upheno-curated.owl IMP=FALSE PAT=FALSE MIR=FALSE
+upheno-curated.owl IMP=false COMP=false
+upheno-curated.owl IMP=false MIR=false PAT=false
+upheno-curated.owl IMP=false MIR=false PAT=true
+upheno-curated.owl IMP=false MIR=true PAT=false
+upheno-curated.owl IMP=false MIR=true PAT=true
+upheno-curated.owl IMP=true MIR=false PAT=false
+upheno-curated.owl IMP=true MIR=false PAT=true
+upheno-curated.owl IMP=true MIR=true PAT=false
+upheno-curated.owl IMP_LARGE=false
+upheno-curated.owl PAT=no MIR=1
+components/upheno-bridge.owl COMP=false
+components/upheno-bridge.owl IMP=FALSE PAT=FALSE MIR=FALSE
+components/upheno-bridge.owl IMP=false COMP=false
+components/upheno-bridge.owl IMP=false MIR=false PAT=false
+components/upheno-bridge.owl IMP=false MIR=false PAT=true
+components/upheno-bridge.owl IMP=false MIR=true PAT=false
+components/upheno-bridge.owl IMP=false MIR=true PAT=true
+components/upheno-bridge.owl IMP=true MIR=false PAT=false
+components/upheno-bridge.owl IMP=true MIR=false PAT=true
+components/upheno-bridge.owl IMP=true MIR=true PAT=false
+components/upheno-bridge.owl IMP_LARGE=false
+components/upheno-bridge.owl PAT=no MIR=1
+prepare_release_customised COMP=false
+prepare_release_customised IMP=FALSE PAT=FALSE MIR=FALSE
+prepare_release_customised IMP=false COMP=false
+prepare_release_customised IMP=false MIR=false PAT=false
+prepare_release_customised IMP=false MIR=false PAT=true
+prepare_release_customised IMP=false MIR=true PAT=false
+prepare_release_customised IMP=false MIR=true PAT=true
+prepare_release_customised IMP=true MIR=false PAT=false
+prepare_release_customised IMP=true MIR=false PAT=true
+prepare_release_customised IMP=true MIR=true PAT=false
+prepare_release_customised IMP_LARGE=false
+prepare_release_customised PAT=no MIR=1
+../patterns/pattern.owl COMP=false
+../patterns/pattern.owl IMP=FALSE PAT=FALSE MIR=FALSE
+../patterns/pattern.owl IMP=false COMP=false
+../patterns/pattern.owl IMP=false MIR=false PAT=false
+../patterns/pattern.owl IMP=false MIR=false PAT=true
+../patterns/pattern.owl IMP=false MIR=true PAT=false
+../patterns/pattern.owl IMP=false MIR=true PAT=true
+../patterns/pattern.owl IMP=true MIR=false PAT=false
+../patterns/pattern.owl IMP=true MIR=false PAT=true
+../patterns/pattern.owl IMP=true MIR=true PAT=false
+../patterns/pattern.owl IMP_LARGE=false
+../patterns/pattern.owl PAT=no MIR=1
+imports/merged_import.owl COMP=false
+imports/merged_import.owl IMP=FALSE PAT=FALSE MIR=FALSE
+imports/merged_import.owl IMP=false COMP=false
+imports/merged_import.owl IMP=false MIR=false PAT=false
+imports/merged_import.owl IMP=false MIR=false PAT=true
+imports/merged_import.owl IMP=false MIR=true PAT=false
+imports/merged_import.owl IMP=false MIR=true PAT=true
+imports/merged_import.owl IMP=true MIR=false PAT=false
+imports/merged_import.owl IMP=true MIR=false PAT=true
+imports/merged_import.owl IMP=true MIR=true PAT=false
+imports/merged_import.owl IMP_LARGE=false
+imports/merged_import.owl PAT=no MIR=1
+mirror/merged.owl COMP=false
+mirror/merged.owl IMP=FALSE PAT=FALSE MIR=FALSE
+mirror/merged.owl IMP=false COMP=false
+mirror/merged.owl IMP=false MIR=false PAT=false
+mirror/merged.owl IMP=false MIR=false PAT=true
+mirror/merged.owl IMP=false MIR=true PAT=false
+mirror/merged.owl IMP=false MIR=true PAT=true
+mirror/merged.owl IMP=true MIR=false PAT=false
+mirror/merged.owl IMP=true MIR=false PAT=true
+mirror/merged.owl IMP=true MIR=true PAT=false
+mirror/merged.owl IMP_LARGE=false
+mirror/merged.owl PAT=no MIR=1
+../mappings/uberon.sssom.tsv COMP=false
+../mappings/uberon.sssom.tsv IMP=FALSE PAT=FALSE MIR=FALSE
+../mappings/uberon.sssom.tsv IMP=false COMP=false
+../mappings/uberon.sssom.tsv IMP=false MIR=false PAT=false
+../mappings/uberon.sssom.tsv IMP=false MIR=false PAT=true
+../mappings/uberon.sssom.tsv IMP=false MIR=true PAT=false
+../mappings/uberon.sssom.tsv IMP=false MIR=true PAT=true
+../mappings/uberon.sssom.tsv IMP=true MIR=false PAT=false
+../mappings/uberon.sssom.tsv IMP=true MIR=false PAT=true
+../mappings/uberon.sssom.tsv IMP=true MIR=true PAT=false
+../mappings/uberon.sssom.tsv IMP_LARGE=false
+../mappings/uberon.sssom.tsv PAT=no MIR=1
+harmonisation_report COMP=false
+harmonisation_report IMP=FALSE PAT=FALSE MIR=FALSE
+harmonisation_report IMP=false COMP=false
+harmonisation_report IMP=false MIR=false PAT=false
+harmonisation_report IMP=false MIR=false PAT=true
+harmonisation_report IMP=false MIR=true PAT=false
+harmonisation_report IMP=false MIR=true PAT=true
+harmonisation_report IMP=true MIR=false PAT=false
+harmonisation_report IMP=true MIR=false PAT=true
+harmonisation_report IMP=true MIR=true PAT=false
+harmonisation_report IMP_LARGE=false
+harmonisation_report PAT=no MIR=1

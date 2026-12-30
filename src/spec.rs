@@ -708,6 +708,11 @@ pub struct DosdpPattern {
     /// `--prefixes`: the YAML file of CURIE prefixes the invocation reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefixes: Option<String>,
+    /// `--ontology`: the file a filler's label and annotations are read from, with
+    /// what it imports, by the catalog. A filler of an invocation that names none
+    /// has its IRI where its label would stand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ontology: Option<String>,
     /// What the module's rule makes it from besides its template and its
     /// table — in the standard build, the preprocessed edit file
     /// (`tmp/<id>-preprocess.owl`). Each is brought up to date before the
@@ -1122,7 +1127,7 @@ fn recipe_values_spec(values: &std::collections::BTreeMap<String, String>) -> Re
 
 /// The values a file states: words given one blank apart, as a make given
 /// them reads them.
-fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTreeMap<String, String> {
+pub(crate) fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTreeMap<String, String> {
     stated
         .into_iter()
         .map(|(name, value)| match value {
@@ -8602,6 +8607,9 @@ mod format_floor_tests {
         // An older build ignores the key, and its `om make -n` says what that make would do
         // as well, as it does with the file it writes itself. It builds the same, so the floor
         // stays.
+        //
+        // A pattern states the ontology its labels come from (`ontology`). An older build
+        // refuses the key by name, so the floor stays.
         //
         // An import may say that pattern rules alone make its mirror (`mirror_by_pattern`),
         // that a rule of its own does whose steps do not name it (`mirror_by_its_age`), or that

@@ -23,8 +23,9 @@
 //! With patterns kept (`PAT=false`) none of them has a rule but
 //! `all_pattern_terms.txt`, which is then the terms of the definitions as they stand.
 
-use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use super::*;
 use crate::model::Model;
@@ -155,7 +156,7 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
             if !out_of_date(repo, &beside_table(pattern, "ofn"), made_from(dosdp, batch)) {
                 return Ok(false);
             }
-            make_modules(repo, dosdp, batch, &OnceCell::new())
+            make_modules(repo, dosdp, batch, &LabelsRead::default())
         }
         Product::Terms(pattern) => make_terms(repo, pattern),
         Product::Seed(PatternSeed::OwlSeed) => make_owl_seed(repo, dosdp, target),
@@ -251,6 +252,10 @@ fn batches(dosdp: &DosdpSpec) -> Vec<Vec<&DosdpPattern>> {
 /// annotation property.
 type Labels = (HashMap<String, String>, HashMap<String, HashMap<String, Vec<String>>>);
 
+/// The [`Labels`] of each ontology the modules read, by its path in the plan: one is
+/// read once, at the first module that names it.
+type LabelsRead = RefCell<HashMap<String, Rc<Labels>>>;
+
 /// Every template the plan names, those with no table among them, in the order of
 /// their names.
 fn templates(dosdp: &DosdpSpec) -> Vec<&str> {
@@ -310,14 +315,8 @@ fn make_what_is_read<'f>(repo: &Repo, files: impl IntoIterator<Item = &'f str>, 
 
 /// Make the modules of `batch`, the patterns of one folder, where one of them is not
 /// there or is older than what they are [`made_from`]. They are made together, as one
-/// run of the generator makes them, with the `labels` of the ontology, which are read
-/// at the first batch that needs them.
-fn make_modules(
-    repo: &Repo,
-    dosdp: &DosdpSpec,
-    batch: &[&DosdpPattern],
-    labels: &OnceCell<Labels>,
-) -> Result<bool> {
+/// run of the generator makes them, with the labels of the ontology it names.
+fn make_modules(repo: &Repo, dosdp: &DosdpSpec, batch: &[&DosdpPattern], read: &LabelsRead) -> Result<bool> {
     let Some(first) = batch.first() else { return Ok(false) };
     let folder = Path::new(&first.data).parent().unwrap_or(Path::new("")).display().to_string();
     once(repo, &format!("patterns:{folder}"), || {
@@ -344,11 +343,9 @@ fn make_modules(
                     .with_context(|| format!("reading DOSDP template {}", p.template))
             })
             .collect::<Result<_>>()?;
-        if labels.get().is_none() {
-            let _ = labels.set(labels_of_the_ontology(repo)?);
-        }
-        let (labels, index) = labels.get().expect("the labels were read above");
         for (i, (pattern, template)) in batch.iter().zip(&templates).enumerate() {
+            let named = labels_for(repo, pattern, read)?;
+            let (labels, index) = &*named;
             let options = generate_options(repo, pattern, index)?;
             let name = &pattern.name;
             let table = std::fs::read_to_string(repo.dir.join(&pattern.data))
@@ -399,26 +396,24 @@ fn generate_options(
     })
 }
 
-/// The labels and the annotations the generator fills a pattern's text with. They
-/// come from the edit ontology and its import closure, by the catalog: a filler's
-/// label lives in the imports.
-///
-/// And from `$(OTHER_SRC)`. For OBA that is `patterns/definitions.owl` itself, and it
-/// is how a filler whose only label a pattern gave it resolves at all: `OBA:0000099`
-/// has no `name:` in the edit file, and "membrane potential trait" is its own
-/// `defined_class_name` from a pattern row. Without it the bare IRI would stand in
-/// every definition and synonym that names such a class. This is on the way to
-/// making the definitions, so they are read where they are there and not required.
-fn labels_of_the_ontology(repo: &Repo) -> Result<Labels> {
-    let edit = require_edit_file(repo).context("the pattern stage reads its fillers' labels from the edit ontology")?;
-    let catalog = load_catalog_planned(repo);
-    let edit = crate::io::load(&edit)?;
-    let closure = load_closure(repo, &edit, &catalog)?;
-    let definitions = repo.plan.dosdp.as_ref().map(|d| d.output.as_str()).unwrap_or_default();
-    let others: Vec<Model> =
-        other_src(repo, &[definitions])?.into_iter().filter_map(|p| crate::io::load(&p).ok()).collect();
-    let sources: Vec<&Model> = std::iter::once(&edit).chain(&closure).chain(&others).collect();
-    Ok(crate::dosdp::ontology_context_from_models(&sources))
+/// The labels and the annotations the text of `pattern` is filled with: those of the
+/// ontology its plan names and of what that imports, by the catalog, since a filler's
+/// label lives in the imports. OBA's edit file imports `patterns/definitions.owl`, and
+/// that is how a filler whose only label a pattern gave it resolves at all:
+/// `OBA:0000099` has no `name:` in the edit file, and "membrane potential trait" is its
+/// own `defined_class_name` from a pattern row.
+fn labels_for(repo: &Repo, pattern: &DosdpPattern, read: &LabelsRead) -> Result<Rc<Labels>> {
+    let Some(named) = &pattern.ontology else { return Ok(Rc::default()) };
+    if let Some(labels) = read.borrow().get(named) {
+        return Ok(Rc::clone(labels));
+    }
+    let ontology = crate::io::load(&repo.dir.join(named))
+        .with_context(|| format!("reading `{named}`, which the pattern modules take their labels from"))?;
+    let closure = load_closure(repo, &ontology, &load_catalog_planned(repo))?;
+    let sources: Vec<&Model> = std::iter::once(&ontology).chain(&closure).collect();
+    let labels = Rc::new(crate::dosdp::ontology_context_from_models(&sources));
+    read.borrow_mut().insert(named.clone(), Rc::clone(&labels));
+    Ok(labels)
 }
 
 /// Bring `definitions.owl` up to date with the modules it is merged from, and them
@@ -429,7 +424,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         if dosdp.patterns.is_empty() && dosdp.merged_with.is_empty() {
             return Ok(false);
         }
-        let labels = OnceCell::new();
+        let labels = LabelsRead::default();
         for batch in batches(dosdp) {
             make_modules(repo, dosdp, &batch, &labels)?;
         }

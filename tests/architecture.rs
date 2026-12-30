@@ -899,10 +899,11 @@ fn ingest_starts_no_process() {
     }
     // A directory read under ingest finds files by a convention of the
     // standard build — the configuration file, the edit file, the workflow
-    // files — and is none of a configuration's listings.
+    // files and the scripts that run its make — and is none of a
+    // configuration's listings.
     // Each file has as many as it has: one more is a new way for a plan to take
     // what a directory holds, and a plan takes that by stating the pattern.
-    const DIRECTORY_READS: [(&str, usize); 2] = [("odk.rs", 4), ("odk/workflows.rs", 2)];
+    const DIRECTORY_READS: [(&str, usize); 3] = [("odk.rs", 4), ("odk/lines.rs", 1), ("odk/workflows.rs", 2)];
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let reads =
@@ -924,7 +925,8 @@ fn ingest_starts_no_process() {
 /// list or adds a file, and a build from it does what the tree held that day.
 /// So ingest reads the configuration — the Makefile and what it includes, the
 /// configuration file, the repository's `owlmake.yaml`, the workflows and the
-/// wrapper that name the releases it is built with, the configuration's digest
+/// wrapper that name the releases it is built with, the scripts and workflows
+/// that run its make with values of their own, the configuration's digest
 /// through the gate — and where the repository and its build files are, and a
 /// path the build reads is named in the plan and read by the build.
 ///
@@ -951,7 +953,7 @@ fn ingest_reads_of_the_tree_are_counted() {
         "canonicalize(",
         "try_exists(",
     ];
-    const COUNTED: [(&str, usize); 8] = [
+    const COUNTED: [(&str, usize); 9] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; a seeded ontology's IRI.
         ("odk.rs", 21),
@@ -960,6 +962,8 @@ fn ingest_reads_of_the_tree_are_counted() {
         ("odk/elsewhere.rs", 3),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
+        // The scripts and the workflows, for the values they give a make.
+        ("odk/lines.rs", 2),
         // The Makefile.
         ("odk/makefile.rs", 1),
         // The files it includes, and whether one named under `$(wildcard …)` is there. And
@@ -1158,7 +1162,7 @@ fn a_file_is_dated_now_in_one_place() {
 /// decides what is built does not belong among them.
 #[test]
 fn the_walk_of_a_build_asks_after_files_in_one_way() {
-    const CARRIES_OUT_A_RECIPE: [&str; 22] = [
+    const CARRIES_OUT_A_RECIPE: [&str; 21] = [
         "build_seed",
         "cached_module",
         "edit_file",
@@ -1168,7 +1172,6 @@ fn the_walk_of_a_build_asks_after_files_in_one_way() {
         "leave_also_at",
         "other_src",
         "read_catalog",
-        "require_edit_file",
         "resolve_import",
         "resolve_published_targets",
         "resolve_published_token",

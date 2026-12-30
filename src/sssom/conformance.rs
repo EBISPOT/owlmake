@@ -40,7 +40,8 @@ pub const PREDICATE_MODIFIERS: &[&str] = &["Not"];
 /// `mapping_cardinality_enum` (incl. the NoTermFound `1:0`/`0:1`/`0:0` cases).
 pub const MAPPING_CARDINALITIES: &[&str] = &["1:1", "1:n", "n:1", "n:n", "1:0", "0:1", "0:0"];
 
-/// Permissible `mapping_justification` values (semapv terms).
+/// Permissible `mapping_justification` values (semapv terms), those the first version of
+/// the schema has before the ones 1.1 added ([`JUSTIFICATIONS_OF_1_0`]).
 pub const MAPPING_JUSTIFICATIONS: &[&str] = &[
     "semapv:LexicalMatching",
     "semapv:LogicalReasoning",
@@ -56,6 +57,18 @@ pub const MAPPING_JUSTIFICATIONS: &[&str] = &[
     "semapv:InstanceBasedMatching",
     "semapv:BackgroundKnowledgeBasedMatching",
 ];
+
+/// How many of [`MAPPING_JUSTIFICATIONS`] the first version of the schema has, which is the
+/// one of ODK 1.6: a set of a build that writes as it is refused with any other.
+const JUSTIFICATIONS_OF_1_0: usize = 9;
+
+/// The justifications a mapping may have in the release this process writes as.
+fn justifications() -> &'static [&'static str] {
+    match super::release::Release::current() {
+        super::release::Release::V1_6_0 => &MAPPING_JUSTIFICATIONS[..JUSTIFICATIONS_OF_1_0],
+        _ => MAPPING_JUSTIFICATIONS,
+    }
+}
 
 /// Slots whose presence (on a mapping or the set) was added in 1.1 and therefore
 /// forces `sssom_version = 1.1`.
@@ -253,11 +266,11 @@ fn enums(ms: &MappingSet, e: &mut Vec<String>) {
             check(e, &loc, "mapping_cardinality", v, MAPPING_CARDINALITIES);
         }
         if let Some(v) = m.get("mapping_justification") {
-            check(e, &loc, "mapping_justification", v, MAPPING_JUSTIFICATIONS);
+            check(e, &loc, "mapping_justification", v, justifications());
         }
     }
     if let Some(v) = ms.metadata.get("mapping_justification").map(super::value_to_cell) {
-        check(e, "metadata", "mapping_justification", &v, MAPPING_JUSTIFICATIONS);
+        check(e, "metadata", "mapping_justification", &v, justifications());
     }
 }
 

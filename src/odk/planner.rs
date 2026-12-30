@@ -859,6 +859,9 @@ type Values = std::collections::BTreeMap<String, String>;
 /// one that exists under the set only is a target with no rule otherwise, and
 /// each set planned is one of [`Plan::recipe_assignments`].
 ///
+/// The scripts and the workflows of the repository start makes as well
+/// ([`super::lines`]), and the values those lines give are such sets too.
+///
 /// A run may build any target, so every make a step of the plan starts is
 /// followed. A make given a set builds the goals it names, or what a bare
 /// build makes, and what those need; the makes their steps start are given
@@ -872,8 +875,8 @@ type Values = std::collections::BTreeMap<String, String>;
 /// A set is left out where the plan cannot say what the build under it is: a
 /// value worked out as the build runs in any other way (what a command prints
 /// or a shell expands, a parameter, the directory), something
-/// other than a target that differs, a target that also differs by a switch
-/// or a parameter, a configuration that cannot be planned under the set, or
+/// other than a target that differs, a target that under the set also differs by a
+/// parameter, a configuration that cannot be planned under the set, or
 /// more sets than [`MOST_RECIPE_ASSIGNMENTS`]. A run that gives such a set is
 /// refused by name, as it is for any value the configuration does not give.
 ///
@@ -928,7 +931,15 @@ fn record_recipe_assignments(
     // A run may build any target, so every make a step of the plan starts is
     // one the build starts.
     let mut queue: Vec<(Values, Vec<String>)> = Vec::new();
-    for args in started_makes(plan, None) {
+    // So is every one the repository's own scripts and workflows start. A file states the
+    // sets of those, and is resolved by what it states.
+    let of_scripts = match &repo.spec {
+        Some(_) => Vec::new(),
+        None => super::lines::started(&repo.root, &[&repo.root, &repo.dir]),
+    };
+    let stated = repo.spec.iter().flat_map(|spec| spec.recipe_assignments.iter().flatten());
+    queue.extend(stated.map(|set| (crate::spec::recipe_values(set.clone()), Vec::new())));
+    for args in started_makes(plan, None).into_iter().chain(of_scripts) {
         let make = started(&args, &Values::new());
         if !make.0.is_empty() && !queue.contains(&make) {
             queue.push(make);
@@ -2393,7 +2404,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         None
     } else {
         pattern_pipeline_dir(make)
-            .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), cached_seed_query, &ontbase, version))
+            .map(|dir| {
+                let edit = edit_file.as_deref();
+                plan_dosdp(&repo.dir, &dir, Some(make), edit, cached_seed_query, &ontbase, version)
+            })
     };
     let variables = exec_variables(repo);
     let transient_targets = transient_targets(make, &made, &only_there, &mut transient_target_cases);
@@ -6268,6 +6282,7 @@ fn plan_dosdp(
     dir: &std::path::Path,
     pattern_dir: &str,
     make: Option<&super::makefile::MakeModel>,
+    edit_file: Option<&str>,
     cached_seed_query: Option<String>,
     ontbase: &str,
     version: &str,
@@ -6296,9 +6311,9 @@ fn plan_dosdp(
     // repo with no `definitions.owl` rule to read has the stock single pipeline
     // over `data/default`.
     let pipelines = make
-        .map(|m| dosdp_pipelines(m, dir, pattern_dir))
+        .map(|m| dosdp_pipelines(m, dir, pattern_dir, edit_file))
         .filter(|p: &Vec<(std::path::PathBuf, DosdpGenerateOptions)>| !p.is_empty())
-        .unwrap_or_else(|| vec![(data_dir.clone(), DosdpGenerateOptions::standard())]);
+        .unwrap_or_else(|| vec![(data_dir.clone(), DosdpGenerateOptions::standard(edit_file))]);
 
     // One module for each table of a data directory, under the table's name,
     // from the template of that name.
@@ -6317,6 +6332,7 @@ fn plan_dosdp(
             generate_defined_class: opts.generate_defined_class,
             obo_prefixes: opts.obo_prefixes,
             prefixes: opts.prefixes.clone(),
+            ontology: opts.ontology.clone(),
             needs: opts.needs.clone(),
         });
     }
@@ -6346,6 +6362,7 @@ fn dosdp_pipelines(
     make: &super::makefile::MakeModel,
     dir: &Path,
     pattern_dir: &str,
+    edit_file: Option<&str>,
 ) -> Vec<(std::path::PathBuf, DosdpGenerateOptions)> {
     let mut out: Vec<(std::path::PathBuf, DosdpGenerateOptions)> = Vec::new();
     let Some(rule) = make.rules.get(&format!("{pattern_dir}/definitions.owl")) else {
@@ -6370,7 +6387,7 @@ fn dosdp_pipelines(
                     needs: module_needs(make, r, &format!("{}/", parent.display()), pattern_dir),
                     ..dosdp_generate_options(make, &[r])
                 })
-                .unwrap_or_else(DosdpGenerateOptions::standard);
+                .unwrap_or_else(|| DosdpGenerateOptions::standard(edit_file));
             out.push((data_dir, opts));
         }
     }
@@ -6504,14 +6521,16 @@ struct DosdpGenerateOptions {
     generate_defined_class: bool,
     obo_prefixes: bool,
     prefixes: Option<String>,
+    ontology: Option<String>,
     /// What the rule lists besides its tables and the templates ([`module_needs`]).
     needs: Vec<String>,
 }
 
 impl DosdpGenerateOptions {
-    /// The options of the standard pipeline: OBO prefixes, and nothing else.
-    fn standard() -> DosdpGenerateOptions {
-        DosdpGenerateOptions { obo_prefixes: true, ..Default::default() }
+    /// The options of the standard pipeline where no rule states them: OBO prefixes,
+    /// and the labels of the edit file.
+    fn standard(edit_file: Option<&str>) -> DosdpGenerateOptions {
+        DosdpGenerateOptions { obo_prefixes: true, ontology: edit_file.map(str::to_string), ..Default::default() }
     }
 }
 
@@ -6527,6 +6546,9 @@ fn dosdp_generate_options(
     for rule in rules {
         let mut autos = Autos::of_a_recipe();
         make.with_switches_on(&PATTERN_SWITCHES, &mut autos);
+        // The standard recipe names the ontology as the first of what its rule lists.
+        let listed: Vec<String> = rule.prereqs.iter().map(|p| make.expand(p)).collect();
+        autos.set("<", listed.iter().flat_map(|names| names.split_whitespace()).next().unwrap_or(""));
         for line in &rule.recipe {
             let expanded = make.engine_words(line, &autos, "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
@@ -6557,6 +6579,7 @@ fn dosdp_generate_options(
                     "--generate-defined-class" => out.generate_defined_class = truthy(value()),
                     "--obo-prefixes" => out.obo_prefixes = truthy(value()),
                     "--prefixes" => out.prefixes = value(),
+                    "--ontology" => out.ontology = value(),
                     _ => {}
                 }
             }
@@ -6753,7 +6776,7 @@ pub(crate) fn native_pattern_targets(
     // of names: `definitions.owl` merges one batch per directory. What another one holds
     // is made by the rules there are for it.
     let folders: Vec<std::path::PathBuf> =
-        dosdp_pipelines(make, Path::new(""), &patterndir).into_iter().map(|(folder, _)| folder).collect();
+        dosdp_pipelines(make, Path::new(""), &patterndir, None).into_iter().map(|(folder, _)| folder).collect();
     let is_a_batchs = |t: &str| match folders.is_empty() {
         true => t.starts_with(&format!("{patterndir}/data/")),
         false => Path::new(t).parent().is_some_and(|folder| folders.iter().any(|f| f == folder)),
@@ -7064,7 +7087,10 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     let dosdp = repo
         .yaml
         .use_dosdps
-        .then(|| plan_dosdp(&repo.dir, "../patterns", None, None, &ontbase, version));
+        .then(|| {
+            let edit = repo.edit_file.as_deref().map(str::trim).filter(|file| !file.is_empty());
+            plan_dosdp(&repo.dir, "../patterns", None, edit, None, &ontbase, version)
+        });
     if let Some(d) = &dosdp {
         if !d.patterns.is_empty() && !components.contains(&d.output) {
             components.push(d.output.clone());

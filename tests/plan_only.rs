@@ -8914,6 +8914,86 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// **The acceptance test applied to the labels of the pattern modules.**
+///
+/// A pattern's text is filled with the labels of the ontology the rule of its module
+/// gives the generator, and of what that imports, by the catalog. uPheno gives it one
+/// with labels of its own choosing in place of the edit file's. A generator given none
+/// writes the IRI.
+#[test]
+fn a_pattern_module_has_the_labels_of_the_ontology_its_rule_names() {
+    let root = scratch("labels_of_the_pattern_modules");
+    let ont = root.join("src/ontology");
+    let patterns = root.join("src/patterns");
+    let ontology = |iri: &str, import: &str, label: &str| {
+        format!(
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<http://x.org/{iri}>\n{import}\
+             Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_0000955>))\n\
+             AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/UBERON_0000955> \"{label}\")\n)\n"
+        )
+    };
+    let cases = [
+        ("--ontology=$<", "brain of the edit file cell"),
+        ("--ontology=$(LABELS)", "brain of the labels cell"),
+        ("--ontology imports.owl", "brain of the import cell"),
+        ("", "http://purl.obolibrary.org/obo/UBERON_0000955 cell"),
+    ];
+    for (named, label) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            &format!(
+                "ONT = x\nSRC = x-edit.owl\nLABELS = tmp/labels.owl\nPATTERNDIR = ../patterns\nPAT = true\n\
+                 DOSDP_TSV_FILES_DEFAULT = $(wildcard $(PATTERNDIR)/data/default/*.tsv)\n\
+                 NAMES = $(strip $(patsubst %.tsv,%,$(notdir $(DOSDP_TSV_FILES_DEFAULT))))\n\
+                 MODULES = $(foreach name, $(NAMES), $(PATTERNDIR)/data/default/$(name).ofn)\n\
+                 $(LABELS): labels.txt\n\tcp $< $@\n\
+                 $(MODULES): $(SRC) $(LABELS) $(DOSDP_TSV_FILES_DEFAULT)\n\
+                 \tdosdp-tools generate --infile=$(PATTERNDIR)/data/default --catalog=catalog-v001.xml \
+                 --template=$(PATTERNDIR)/dosdp-patterns --batch-patterns=\"$(NAMES)\" {named} \
+                 --obo-prefixes=true --outfile=$(PATTERNDIR)/data/default\n\
+                 $(PATTERNDIR)/definitions.owl: $(MODULES)\n\
+                 \trobot merge $(addprefix -i , $^) \
+                 annotate --ontology-iri http://x.org/definitions.owl convert -f ofn -o definitions.ofn && mv definitions.ofn $@\n"
+            ),
+        );
+        write(&ont.join("x-edit.owl"), &ontology("x.owl", "", "brain of the edit file"));
+        write(&ont.join("labels.txt"), &ontology("labels.owl", "", "brain of the labels"));
+        write(&ont.join("tmp/.keep"), "");
+        write(
+            &ont.join("imports.owl"),
+            "Ontology(<http://x.org/imports.owl>\nImport(<http://x.org/imported.owl>)\n)\n",
+        );
+        write(&ont.join("imported.owl"), &ontology("imported.owl", "", "brain of the import"));
+        write(
+            &ont.join("catalog-v001.xml"),
+            "<?xml version=\"1.0\"?>\n<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+             <uri name=\"http://x.org/imported.owl\" uri=\"imported.owl\"/>\n</catalog>\n",
+        );
+        write(&patterns.join("data/default/part_of_x.tsv"), "defined_class\tx\nCL:1000001\tUBERON:0000955\n");
+        write(
+            &patterns.join("dosdp-patterns/part_of_x.yaml"),
+            "pattern_name: part_of_x\npattern_iri: http://x.org/part_of_x\nclasses:\n  cell: CL:0000000\n\
+             relations: {}\nvars:\n  x: \"'cell'\"\nname:\n  text: \"%s cell\"\n  vars: [x]\n",
+        );
+        let om = |args: &[&str]| {
+            let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr).to_string();
+            assert!(out.status.success(), "`om make {}` with `{named}`:\n{said}", args.join(" "));
+            said
+        };
+        om(&["--regenerate", "--plan-only"]);
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+        let said = om(&["../patterns/definitions.owl"]);
+        let defined = std::fs::read_to_string(patterns.join("definitions.owl")).unwrap();
+        assert!(
+            defined.contains(&format!(" \"{label}\"")),
+            "with `{named}` the class is not called `{label}`:\n{defined}\n{said}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the pattern modules.**
 ///
 /// `definitions.owl` is made from the pattern modules, and a module from its
@@ -8988,6 +9068,34 @@ fn definitions_are_generated_again_after_the_imports_are_refreshed() {
     let said = om(&["../patterns/definitions.owl"]);
     assert!(made() > refreshed, "after the edit file changed the definitions were not generated again:\n{said}");
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A release file that is made from no pattern is made without one: a request for a
+/// mapping set downloads it, and reads neither the edit file nor a pattern table, as GNU
+/// Make has it with the standard rules.
+#[test]
+fn a_release_file_made_from_no_pattern_is_made_without_the_definitions() {
+    let root = scratch("mapping_without_patterns");
+    let ont = root.join("src/ontology");
+    let port = serve("#mapping_set_id: http://x.org/maps\nsubject_id\tpredicate_id\tobject_id\n");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    write(
+        &root.join("owlmake.yaml"),
+        &format!(
+            "{plan}use_mappings: true\nsssom_mappingset_group:\n\x20 release_mappings: true\n\x20 products:\n\
+             \x20 - {{id: maps, maintenance: mirror, mirror_from: \"http://127.0.0.1:{port}/maps.sssom.tsv\"}}\n"
+        ),
+    );
+    std::fs::create_dir_all(root.join("src/mappings")).unwrap();
+    let out = bin().args(["make", "../mappings/maps.sssom.tsv", "-C"]).arg(&ont).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(root.join("src/mappings/maps.sssom.tsv").is_file(), "the mapping set was not made:\n{said}");
+    for unasked in ["src/patterns/definitions.owl", "src/patterns/data/default/part_of_x.ofn", "src/ontology/tmp/cl-preprocess.owl"] {
+        assert!(!root.join(unasked).exists(), "a request for a mapping set wrote `{unasked}`:\n{said}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

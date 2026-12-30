@@ -1,0 +1,8 @@
+up.c.edit	IMP=false MIR=false test	up-edit-term.py
+up.c.row	IMP=false MIR=false ../patterns/definitions.owl	up-pattern-row.py
+up.c.group	IMP=false MIR=false PAT=false components/upheno-manual-curation.owl	up-grouping.py
+up.c.label	IMP=false MIR=false tmp/upheno-preprocess-dosdp-labels.owl	up-override.py
+up.c.map	IMP=false MIR=false PAT=false ../mappings/upheno-species-independent.sssom.owl	up-mapping.py
+up.s.base	upheno-base.owl SHARED_ROBOT_COMMANDS="unmerge -i components/upheno-special-inference-rules.owl" IMP=false MIR=false PAT=false COMP=false
+up.s.bridge	components/upheno-bridge.owl IMP=false MIR=false PAT=false COMP=true
+up.s.basic	upheno-basic.owl IMP=false MIR=false PAT=false COMP=false

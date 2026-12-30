@@ -1,0 +1,127 @@
+@prefix X: <http://example.org/x_> .
+@prefix Y: <http://example.org/y_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+sssom:confidence a owl:AnnotationProperty .
+
+sssom:mapping_justification a owl:AnnotationProperty .
+
+sssom:predicate_modifier a owl:AnnotationProperty .
+
+X:0 skos:exactMatch Y:4 ;
+    skos:narrowMatch Y:4 .
+
+X:2 skos:exactMatch Y:2 ;
+    skos:relatedMatch Y:2 .
+
+X:3 skos:closeMatch Y:3 ;
+    skos:exactMatch Y:3 .
+
+X:4 oboInOwl:hasDbXref Y:4 ;
+    skos:narrowMatch Y:4 .
+
+X:1 skos:closeMatch Y:1 ;
+    skos:exactMatch Y:1 .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty oboInOwl:hasDbXref ;
+    owl:annotatedSource X:4 ;
+    owl:annotatedTarget Y:4 ;
+    sssom:confidence 3e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:closeMatch ;
+    owl:annotatedSource X:1 ;
+    owl:annotatedTarget Y:1 ;
+    sssom:confidence 8e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:closeMatch ;
+    owl:annotatedSource X:3 ;
+    owl:annotatedTarget Y:3 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:0 ;
+    owl:annotatedTarget Y:4 ;
+    sssom:confidence 3e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:1 ;
+    owl:annotatedTarget Y:1 ;
+    sssom:confidence 4e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:1 ;
+    owl:annotatedTarget Y:1 ;
+    sssom:confidence 8e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:1 ;
+    owl:annotatedTarget Y:1 ;
+    sssom:confidence 8e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:predicate_modifier "Not" .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:1 ;
+    owl:annotatedTarget Y:1 ;
+    sssom:confidence 8e-01 ;
+    sssom:mapping_justification semapv:ManualMappingCuration .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:2 ;
+    owl:annotatedTarget Y:2 ;
+    sssom:confidence 3e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:3 ;
+    owl:annotatedTarget Y:3 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:narrowMatch ;
+    owl:annotatedSource X:0 ;
+    owl:annotatedTarget Y:4 ;
+    sssom:confidence 3e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:narrowMatch ;
+    owl:annotatedSource X:4 ;
+    owl:annotatedTarget Y:4 ;
+    sssom:confidence 3e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:relatedMatch ;
+    owl:annotatedSource X:2 ;
+    owl:annotatedTarget Y:2 ;
+    sssom:confidence 3e-01 ;
+    sssom:mapping_justification semapv:LexicalMatching ;
+    sssom:predicate_modifier "Not" .
+
+[] a owl:Ontology ;
+    dcterms:license "https://example.org/lic"^^xsd:anyURI ;
+    sssom:mapping_set_id "https://example.org/z"^^xsd:anyURI .
+
+

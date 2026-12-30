@@ -1,0 +1,6 @@
+exit 0
+cp a.in a.txt
+cp b.in b.txt
+cp c.in c.txt
+cat a.txt b.txt c.txt > out.txt
+echo "long" >> out.txt
