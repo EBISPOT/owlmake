@@ -77,7 +77,7 @@ use regex::Regex;
 
 use crate::io::manchester_parse::{self, Lookup};
 use crate::model::{default_prefixes, literal_as_made, Model};
-use crate::owlapi_hash::iri_short_form;
+use crate::owlapi_hash::{entity_hash, hashset_order, iri_cmp, iri_short_form};
 use crate::sig::{kind, typed_signature};
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -454,6 +454,8 @@ const INDIVIDUAL: usize = 5;
 /// The names a template's cells may use, per entity kind: for each entity of
 /// the input, the short form of its IRI and each of its `rdfs:label`s; for each
 /// template row, its `ID` and its `LABEL`, under the kind its `TYPE` gives. A
+/// name two entities of a kind have is the one's that comes last in the order a
+/// hash set holds the entities of the input and its imports. A
 /// name no entity has is made from a CURIE or IRI the command line's context
 /// reads, and a property so made is remembered under its kind, so that one
 /// name is not an object property in one cell and a data property in another.
@@ -486,28 +488,30 @@ impl Names {
             }
         }
         let mut seen: HashSet<(u8, String)> = HashSet::new();
+        let mut entities: Vec<(u8, String)> = Vec::new();
         for ac in components {
-            let mut entities = typed_signature(&ac.component);
+            let mut named = typed_signature(&ac.component);
             for a in ac.ann.iter() {
-                annotation_properties_in(a, &mut entities);
+                annotation_properties_in(a, &mut named);
             }
-            for (k, iri) in entities {
-                if !seen.insert((k, iri.clone())) {
-                    continue;
-                }
-                let k = match k {
-                    kind::CLASS => CLASS,
-                    kind::OBJECT_PROPERTY => OBJECT_PROPERTY,
-                    kind::DATA_PROPERTY => DATA_PROPERTY,
-                    kind::ANNOTATION_PROPERTY => ANNOTATION_PROPERTY,
-                    kind::DATATYPE => DATATYPE,
-                    kind::NAMED_INDIVIDUAL => INDIVIDUAL,
-                    _ => continue,
-                };
-                names.add(k, &iri_short_form(&iri), &iri);
-                for label in labels.get(&iri).into_iter().flatten() {
-                    names.add(k, label, &iri);
-                }
+            entities.extend(named.into_iter().filter(|entity| seen.insert(entity.clone())));
+        }
+        entities.sort_by(|a, b| iri_cmp(&a.1, &b.1));
+        let hashes: Vec<i32> = entities.iter().map(|(k, iri)| entity_hash(*k, iri)).collect();
+        for at in hashset_order(&hashes) {
+            let (k, iri) = &entities[at];
+            let k = match *k {
+                kind::CLASS => CLASS,
+                kind::OBJECT_PROPERTY => OBJECT_PROPERTY,
+                kind::DATA_PROPERTY => DATA_PROPERTY,
+                kind::ANNOTATION_PROPERTY => ANNOTATION_PROPERTY,
+                kind::DATATYPE => DATATYPE,
+                kind::NAMED_INDIVIDUAL => INDIVIDUAL,
+                _ => continue,
+            };
+            names.add(k, &iri_short_form(iri), iri);
+            for label in labels.get(iri).into_iter().flatten() {
+                names.add(k, label, iri);
             }
         }
         names
