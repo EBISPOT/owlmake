@@ -954,6 +954,7 @@ fn record_recipe_assignments(
     let mut exports: Vec<crate::plan::ExportCase> = Vec::new();
     let mut defaults: Vec<(String, crate::plan::DefaultGiven)> = Vec::new();
     let mut removed: Vec<String> = Vec::new();
+    let mut covered: Vec<(Told, BranchOf, String)> = Vec::new();
     let mut replaced = std::collections::BTreeSet::new();
     let mut prevent = std::collections::BTreeSet::new();
     let mut at = 0;
@@ -987,6 +988,7 @@ fn record_recipe_assignments(
                 };
                 defaults.extend(of_the_set.defaults);
                 removed.extend(of_the_set.removed);
+                covered.extend(of_the_set.covered);
                 of_the_set.groups.iter().for_each(|group| keep_also(plan, group));
                 for (flag, (value, words)) in of_the_set.switches {
                     plan.gating_flags.extend(value.map(|value| (flag.clone(), value)));
@@ -1038,7 +1040,7 @@ fn record_recipe_assignments(
             None => exports.push(crate::plan::ExportCase { of, exported: [(name.clone(), None)].into(), shell: None }),
         }
     }
-    add_branches(plan, branches);
+    add_branches(plan, branches, &covered);
     orders::drop_those_of_no_run(plan);
     remove_also(plan, &removed);
     plan.default_target_cases.extend(goals);
@@ -1066,6 +1068,8 @@ struct OfTheSet {
     removed: Vec<String>,
     /// What the switches keep the files of.
     groups: Vec<crate::plan::RefreshGroup>,
+    /// The targets that differ and are in such a group there, each with the switch of it.
+    covered: Vec<(Told, crate::plan::BranchOf, String)>,
     /// The switches something depends on there and nothing does otherwise, each with the value
     /// it is written under and the texts that tell its values apart.
     switches: Vec<(String, (Option<String>, Option<crate::plan::SwitchWords>))>,
@@ -1128,8 +1132,10 @@ fn remove_also(plan: &mut Plan, files: &[String]) {
 /// Give each thing `branches` tells of its branches there, which the sets of values that recipes
 /// give have each made alone. One of them may have the plan say of every run what a switch
 /// makes of the thing, and one that says nothing of its switches then builds under that switch
-/// what it builds otherwise.
-fn add_branches(plan: &mut Plan, branches: Vec<(Told, crate::plan::Branch)>) {
+/// what it builds otherwise. So does one whose build has a target outside a group that another
+/// has it in: the group would keep the file there is, and `covered` are the targets that the
+/// build under a set has in one, by its switch.
+fn add_branches(plan: &mut Plan, branches: Vec<(Told, crate::plan::Branch)>, covered: &[(Told, crate::plan::BranchOf, String)]) {
     use crate::plan::{Branch, BranchOf};
     let mut of_each: Vec<(Told, Vec<Branch>)> = Vec::new();
     for (told, branch) in branches {
@@ -1145,6 +1151,18 @@ fn add_branches(plan: &mut Plan, branches: Vec<(Told, crate::plan::Branch)>) {
         let silent: Vec<Branch> = ways.iter().filter(|way| way.assigned().is_some() && !says_of_its_switches(&way.of)).cloned().collect();
         for (set, switches) in silent.iter().flat_map(|set| of_every_run.iter().map(move |switches| (set, switches.clone()))) {
             ways.push(Branch { of: BranchOf::Together { run: Box::new(set.of.clone()), switches }, ..set.clone() });
+        }
+        let groups = plan.refresh_groups.iter().filter(|group| group.targets.contains(&told.0));
+        let flags: Vec<String> = groups.map(|group| group.flag.clone()).filter(|flag| plan.written_on(flag) == Some(true)).collect();
+        for set in ways.iter().filter(|way| way.assigned().is_some()).cloned().collect::<Vec<_>>() {
+            let is_outside = |flag: &&String| !covered.iter().any(|(of, by, group)| *of == told && *by == set.of && group == *flag);
+            let has_a_value = |flag: &&String| set.assigned().is_some_and(|values| values.contains_key(*flag));
+            for flag in flags.iter().filter(|flag| is_outside(flag) && !has_a_value(flag)) {
+                let of = BranchOf::Together { run: Box::new(set.of.clone()), switches: [(flag.clone(), "false".to_string())].into() };
+                if !ways.iter().any(|way| way.of == of) {
+                    ways.push(Branch { of, ..set.clone() });
+                }
+            }
         }
         state_ways(plan, told, ways);
     }
@@ -1321,6 +1339,8 @@ fn recipe_assignment_branches(
         }
         let covered = [(plan, &mine), (alt, &theirs)].into_iter().flat_map(|(plan, a)| a.iter().flat_map(|a| halves::covering(plan, a)));
         let covered = covered.filter(|flag| given(flag).is_none()).collect();
+        let of_groups = theirs.iter().flat_map(|a| halves::covering(alt, a));
+        of_the_set.covered.extend(of_groups.map(|flag| (told.clone(), of.clone(), flag)));
         let (kept, kept_there) = [(plan, &mine), (alt, &theirs)].map(|(plan, a)| a.as_ref().map(|a| keeping(plan, a)).unwrap_or_default()).into();
         let (mine, theirs) = (mine.as_ref().map(without_sets), theirs.as_ref().map(without_sets));
         if mine.iter().chain(&theirs).flat_map(|a| &a.branches).any(|b| by_a_parameter(&b.of)) {
