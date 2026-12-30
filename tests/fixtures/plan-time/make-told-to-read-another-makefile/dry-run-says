@@ -8,7 +8,7 @@ echo own of me > own.txt
 make side.txt
 echo side of me > side.txt
 cat part.txt in.txt > out.txt
-if [ -f in.txt ]; then make -f tools/more.mk tools.txt; fi
+if [ -f in.txt ]; then make -s -f tools/more.mk tools.txt; fi
 (cat in.txt; echo tools) > tools.txt
 cd deep && make -f ../shared.mk c.txt FOR=all
 make -C deep -f ../shared.mk d.txt FOR=deep/c.txt

@@ -25,6 +25,6 @@ mirror/b.owl: other.ofn
 	$(MAKE) -f other.mk part-b.ofn
 	cat part-b.ofn > $@
 mirror/c.owl: small.ofn
-	cd diffs && $(MAKE) part.ofn
+	$(MAKE) -C diffs part.ofn
 	cat diffs/part.ofn > $@
 endif

@@ -10,7 +10,7 @@ cat other.ofn > part-b.ofn
 echo other made part-b.ofn >> runs.txt
 cat part-b.ofn > mirror/b.owl
 cat mirror/b.owl > imports/b_import.owl
-cd diffs && make part.ofn
+make -C diffs part.ofn
 cat ../small.ofn > part.ofn
 echo diffs made part.ofn >> ../runs.txt
 cat diffs/part.ofn > mirror/c.owl
