@@ -1161,11 +1161,9 @@ fn estimate_graph_pattern_size(pattern: &GraphPattern, input_types: &VariableTyp
             length,
         } => {
             let inner = estimate_graph_pattern_size(inner, input_types);
-            if let Some(length) = length {
-                min(inner, *length - *start)
-            } else {
-                inner
-            }
+            length
+                .and_then(|length| length.checked_sub(*start))
+                .map_or(inner, |most| min(inner, most))
         }
     }
 }

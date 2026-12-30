@@ -403,9 +403,9 @@ fn leave_one_out(
     *cliques = roots.into_iter().zip(whelk.equivalents(&by)).collect();
 }
 
-/// Rename the merged classes in what `model` holds of its imports: their axioms, for the
-/// next command that works on them, and what they say of an entity.
-fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) {
+/// Rename the entities `rename` maps in what `model` holds of its imports: their axioms,
+/// for the next command that works on them, and what they say of an entity.
+pub(crate) fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) {
     let mut labels = HashMap::new();
     if let Some(mut apart) = model.imports_apart.take() {
         let mut content = SetOntology::new();

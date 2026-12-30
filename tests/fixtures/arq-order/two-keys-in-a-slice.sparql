@@ -1,0 +1,2 @@
+PREFIX : <http://ex/>
+SELECT ?s ?v { ?s :g ?g ; :v ?v } ORDER BY DESC(?g) ?v LIMIT 7 OFFSET 2

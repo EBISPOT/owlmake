@@ -1,0 +1,349 @@
+all inferences
+Consistent? true
+INFERENCE: AB:5451086 AB:5451086 SubClassOf N49 'label 1'
+INFERENCE: AB:5451086 AB:5451086 SubClassOf AB:9472026 'label 78'
+INFERENCE: AB:5451086 AB:5451086 SubClassOf Z 'label 5'
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo dcd dcd
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo gZXfZ 'label 39'
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N0 'label 83'
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo AB:8616450 'label 53'
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N19 N19
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N17 'label 66'
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N59 N59
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N25 N25
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N13 N13
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N46 N46
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo gXXg gXXg
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N44 N44
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo N42 N42
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo Nothing Nothing
+INFERENCE: AB:5451086 AB:5451086 EquivalentTo AB:6690142 'label 84'
+INFERENCE: Z 'label 5' SubClassOf eZgab 'label 10'
+INFERENCE: Z 'label 5' SubClassOf N50 N50
+INFERENCE: Z 'label 5' SubClassOf AB:7606508 AB:7606508
+INFERENCE: Z 'label 5' SubClassOf N3 'label 27'
+INFERENCE: N19 N19 SubClassOf N49 'label 1'
+INFERENCE: N19 N19 SubClassOf AB:9472026 'label 78'
+INFERENCE: N19 N19 SubClassOf Z 'label 5'
+INFERENCE: N19 N19 EquivalentTo dcd dcd
+INFERENCE: N19 N19 EquivalentTo gZXfZ 'label 39'
+INFERENCE: N19 N19 EquivalentTo N0 'label 83'
+INFERENCE: N19 N19 EquivalentTo AB:8616450 'label 53'
+INFERENCE: N19 N19 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N19 N19 EquivalentTo N17 'label 66'
+INFERENCE: N19 N19 EquivalentTo N59 N59
+INFERENCE: N19 N19 EquivalentTo N25 N25
+INFERENCE: N19 N19 EquivalentTo N13 N13
+INFERENCE: N19 N19 EquivalentTo N46 N46
+INFERENCE: N19 N19 EquivalentTo gXXg gXXg
+INFERENCE: N19 N19 EquivalentTo N44 N44
+INFERENCE: N19 N19 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N19 N19 EquivalentTo N42 N42
+INFERENCE: N19 N19 EquivalentTo Nothing Nothing
+INFERENCE: N19 N19 EquivalentTo AB:6690142 'label 84'
+INFERENCE: N17 'label 66' SubClassOf N49 'label 1'
+INFERENCE: N17 'label 66' SubClassOf AB:9472026 'label 78'
+INFERENCE: N17 'label 66' SubClassOf Z 'label 5'
+INFERENCE: N17 'label 66' EquivalentTo dcd dcd
+INFERENCE: N17 'label 66' EquivalentTo gZXfZ 'label 39'
+INFERENCE: N17 'label 66' EquivalentTo N0 'label 83'
+INFERENCE: N17 'label 66' EquivalentTo AB:8616450 'label 53'
+INFERENCE: N17 'label 66' EquivalentTo N19 N19
+INFERENCE: N17 'label 66' EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N17 'label 66' EquivalentTo N59 N59
+INFERENCE: N17 'label 66' EquivalentTo N25 N25
+INFERENCE: N17 'label 66' EquivalentTo N13 N13
+INFERENCE: N17 'label 66' EquivalentTo N46 N46
+INFERENCE: N17 'label 66' EquivalentTo gXXg gXXg
+INFERENCE: N17 'label 66' EquivalentTo N44 N44
+INFERENCE: N17 'label 66' EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N17 'label 66' EquivalentTo N42 N42
+INFERENCE: N17 'label 66' EquivalentTo Nothing Nothing
+INFERENCE: N17 'label 66' EquivalentTo AB:6690142 'label 84'
+INFERENCE: N13 N13 SubClassOf N49 'label 1'
+INFERENCE: N13 N13 SubClassOf AB:9472026 'label 78'
+INFERENCE: N13 N13 SubClassOf Z 'label 5'
+INFERENCE: N13 N13 SubClassOf dge dge
+INFERENCE: N13 N13 SubClassOf AB:6369922 AB:6369922
+INFERENCE: N13 N13 EquivalentTo dcd dcd
+INFERENCE: N13 N13 EquivalentTo gZXfZ 'label 39'
+INFERENCE: N13 N13 EquivalentTo N0 'label 83'
+INFERENCE: N13 N13 EquivalentTo AB:8616450 'label 53'
+INFERENCE: N13 N13 EquivalentTo N19 N19
+INFERENCE: N13 N13 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N13 N13 EquivalentTo N17 'label 66'
+INFERENCE: N13 N13 EquivalentTo N59 N59
+INFERENCE: N13 N13 EquivalentTo N25 N25
+INFERENCE: N13 N13 EquivalentTo N46 N46
+INFERENCE: N13 N13 EquivalentTo gXXg gXXg
+INFERENCE: N13 N13 EquivalentTo N44 N44
+INFERENCE: N13 N13 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N13 N13 EquivalentTo N42 N42
+INFERENCE: N13 N13 EquivalentTo Nothing Nothing
+INFERENCE: N13 N13 EquivalentTo AB:6690142 'label 84'
+INFERENCE: N59 N59 SubClassOf N49 'label 1'
+INFERENCE: N59 N59 SubClassOf AB:9472026 'label 78'
+INFERENCE: N59 N59 SubClassOf Z 'label 5'
+INFERENCE: N59 N59 SubClassOf dge dge
+INFERENCE: N59 N59 SubClassOf AB:6369922 AB:6369922
+INFERENCE: N59 N59 EquivalentTo dcd dcd
+INFERENCE: N59 N59 EquivalentTo gZXfZ 'label 39'
+INFERENCE: N59 N59 EquivalentTo N0 'label 83'
+INFERENCE: N59 N59 EquivalentTo AB:8616450 'label 53'
+INFERENCE: N59 N59 EquivalentTo N19 N19
+INFERENCE: N59 N59 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N59 N59 EquivalentTo N17 'label 66'
+INFERENCE: N59 N59 EquivalentTo N25 N25
+INFERENCE: N59 N59 EquivalentTo N13 N13
+INFERENCE: N59 N59 EquivalentTo N46 N46
+INFERENCE: N59 N59 EquivalentTo gXXg gXXg
+INFERENCE: N59 N59 EquivalentTo N44 N44
+INFERENCE: N59 N59 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N59 N59 EquivalentTo N42 N42
+INFERENCE: N59 N59 EquivalentTo Nothing Nothing
+INFERENCE: N59 N59 EquivalentTo AB:6690142 'label 84'
+INFERENCE: AB:6690142 'label 84' SubClassOf N49 'label 1'
+INFERENCE: AB:6690142 'label 84' SubClassOf AB:9472026 'label 78'
+INFERENCE: AB:6690142 'label 84' SubClassOf Z 'label 5'
+INFERENCE: AB:6690142 'label 84' EquivalentTo dcd dcd
+INFERENCE: AB:6690142 'label 84' EquivalentTo gZXfZ 'label 39'
+INFERENCE: AB:6690142 'label 84' EquivalentTo N0 'label 83'
+INFERENCE: AB:6690142 'label 84' EquivalentTo AB:8616450 'label 53'
+INFERENCE: AB:6690142 'label 84' EquivalentTo N19 N19
+INFERENCE: AB:6690142 'label 84' EquivalentTo AB:5333317 AB:5333317
+INFERENCE: AB:6690142 'label 84' EquivalentTo N17 'label 66'
+INFERENCE: AB:6690142 'label 84' EquivalentTo N59 N59
+INFERENCE: AB:6690142 'label 84' EquivalentTo N25 N25
+INFERENCE: AB:6690142 'label 84' EquivalentTo N13 N13
+INFERENCE: AB:6690142 'label 84' EquivalentTo N46 N46
+INFERENCE: AB:6690142 'label 84' EquivalentTo gXXg gXXg
+INFERENCE: AB:6690142 'label 84' EquivalentTo N44 N44
+INFERENCE: AB:6690142 'label 84' EquivalentTo AB:5451086 AB:5451086
+INFERENCE: AB:6690142 'label 84' EquivalentTo N42 N42
+INFERENCE: AB:6690142 'label 84' EquivalentTo Nothing Nothing
+INFERENCE: N50 N50 EquivalentTo AB:7606508 AB:7606508
+INFERENCE: N50 N50 EquivalentTo eZgab 'label 10'
+INFERENCE: N50 N50 EquivalentTo N3 'label 27'
+INFERENCE: N50 N50 EquivalentTo Thing Thing
+INFERENCE: eZgab 'label 10' EquivalentTo N50 N50
+INFERENCE: eZgab 'label 10' EquivalentTo AB:7606508 AB:7606508
+INFERENCE: eZgab 'label 10' EquivalentTo N3 'label 27'
+INFERENCE: eZgab 'label 10' EquivalentTo Thing Thing
+INFERENCE: AB:5333317 AB:5333317 SubClassOf N49 'label 1'
+INFERENCE: AB:5333317 AB:5333317 SubClassOf AB:9472026 'label 78'
+INFERENCE: AB:5333317 AB:5333317 SubClassOf Z 'label 5'
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo dcd dcd
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo gZXfZ 'label 39'
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N0 'label 83'
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo AB:8616450 'label 53'
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N19 N19
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N17 'label 66'
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N59 N59
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N25 N25
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N13 N13
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N46 N46
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo gXXg gXXg
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N44 N44
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo N42 N42
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo Nothing Nothing
+INFERENCE: AB:5333317 AB:5333317 EquivalentTo AB:6690142 'label 84'
+INFERENCE: AB:7606508 AB:7606508 EquivalentTo N50 N50
+INFERENCE: AB:7606508 AB:7606508 EquivalentTo eZgab 'label 10'
+INFERENCE: AB:7606508 AB:7606508 EquivalentTo N3 'label 27'
+INFERENCE: AB:7606508 AB:7606508 EquivalentTo Thing Thing
+INFERENCE: N3 'label 27' EquivalentTo N50 N50
+INFERENCE: N3 'label 27' EquivalentTo AB:7606508 AB:7606508
+INFERENCE: N3 'label 27' EquivalentTo eZgab 'label 10'
+INFERENCE: N3 'label 27' EquivalentTo Thing Thing
+INFERENCE: N0 'label 83' SubClassOf N49 'label 1'
+INFERENCE: N0 'label 83' SubClassOf AB:9472026 'label 78'
+INFERENCE: N0 'label 83' SubClassOf Z 'label 5'
+INFERENCE: N0 'label 83' EquivalentTo dcd dcd
+INFERENCE: N0 'label 83' EquivalentTo gZXfZ 'label 39'
+INFERENCE: N0 'label 83' EquivalentTo AB:8616450 'label 53'
+INFERENCE: N0 'label 83' EquivalentTo N19 N19
+INFERENCE: N0 'label 83' EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N0 'label 83' EquivalentTo N17 'label 66'
+INFERENCE: N0 'label 83' EquivalentTo N59 N59
+INFERENCE: N0 'label 83' EquivalentTo N25 N25
+INFERENCE: N0 'label 83' EquivalentTo N13 N13
+INFERENCE: N0 'label 83' EquivalentTo N46 N46
+INFERENCE: N0 'label 83' EquivalentTo gXXg gXXg
+INFERENCE: N0 'label 83' EquivalentTo N44 N44
+INFERENCE: N0 'label 83' EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N0 'label 83' EquivalentTo N42 N42
+INFERENCE: N0 'label 83' EquivalentTo Nothing Nothing
+INFERENCE: N0 'label 83' EquivalentTo AB:6690142 'label 84'
+INFERENCE: gZXfZ 'label 39' SubClassOf N49 'label 1'
+INFERENCE: gZXfZ 'label 39' SubClassOf AB:9472026 'label 78'
+INFERENCE: gZXfZ 'label 39' SubClassOf Z 'label 5'
+INFERENCE: gZXfZ 'label 39' EquivalentTo dcd dcd
+INFERENCE: gZXfZ 'label 39' EquivalentTo N0 'label 83'
+INFERENCE: gZXfZ 'label 39' EquivalentTo AB:8616450 'label 53'
+INFERENCE: gZXfZ 'label 39' EquivalentTo N19 N19
+INFERENCE: gZXfZ 'label 39' EquivalentTo AB:5333317 AB:5333317
+INFERENCE: gZXfZ 'label 39' EquivalentTo N17 'label 66'
+INFERENCE: gZXfZ 'label 39' EquivalentTo N59 N59
+INFERENCE: gZXfZ 'label 39' EquivalentTo N25 N25
+INFERENCE: gZXfZ 'label 39' EquivalentTo N13 N13
+INFERENCE: gZXfZ 'label 39' EquivalentTo N46 N46
+INFERENCE: gZXfZ 'label 39' EquivalentTo gXXg gXXg
+INFERENCE: gZXfZ 'label 39' EquivalentTo N44 N44
+INFERENCE: gZXfZ 'label 39' EquivalentTo AB:5451086 AB:5451086
+INFERENCE: gZXfZ 'label 39' EquivalentTo N42 N42
+INFERENCE: gZXfZ 'label 39' EquivalentTo Nothing Nothing
+INFERENCE: gZXfZ 'label 39' EquivalentTo AB:6690142 'label 84'
+INFERENCE: N25 N25 SubClassOf N49 'label 1'
+INFERENCE: N25 N25 SubClassOf AB:9472026 'label 78'
+INFERENCE: N25 N25 SubClassOf Z 'label 5'
+INFERENCE: N25 N25 EquivalentTo dcd dcd
+INFERENCE: N25 N25 EquivalentTo gZXfZ 'label 39'
+INFERENCE: N25 N25 EquivalentTo N0 'label 83'
+INFERENCE: N25 N25 EquivalentTo AB:8616450 'label 53'
+INFERENCE: N25 N25 EquivalentTo N19 N19
+INFERENCE: N25 N25 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N25 N25 EquivalentTo N17 'label 66'
+INFERENCE: N25 N25 EquivalentTo N59 N59
+INFERENCE: N25 N25 EquivalentTo N13 N13
+INFERENCE: N25 N25 EquivalentTo N46 N46
+INFERENCE: N25 N25 EquivalentTo gXXg gXXg
+INFERENCE: N25 N25 EquivalentTo N44 N44
+INFERENCE: N25 N25 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N25 N25 EquivalentTo N42 N42
+INFERENCE: N25 N25 EquivalentTo Nothing Nothing
+INFERENCE: N25 N25 EquivalentTo AB:6690142 'label 84'
+INFERENCE: N49 'label 1' SubClassOf eZgab 'label 10'
+INFERENCE: N49 'label 1' SubClassOf N50 N50
+INFERENCE: N49 'label 1' SubClassOf N3 'label 27'
+INFERENCE: N46 N46 SubClassOf N49 'label 1'
+INFERENCE: N46 N46 SubClassOf AB:9472026 'label 78'
+INFERENCE: N46 N46 SubClassOf Z 'label 5'
+INFERENCE: N46 N46 EquivalentTo dcd dcd
+INFERENCE: N46 N46 EquivalentTo gZXfZ 'label 39'
+INFERENCE: N46 N46 EquivalentTo N0 'label 83'
+INFERENCE: N46 N46 EquivalentTo AB:8616450 'label 53'
+INFERENCE: N46 N46 EquivalentTo N19 N19
+INFERENCE: N46 N46 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N46 N46 EquivalentTo N17 'label 66'
+INFERENCE: N46 N46 EquivalentTo N59 N59
+INFERENCE: N46 N46 EquivalentTo N25 N25
+INFERENCE: N46 N46 EquivalentTo N13 N13
+INFERENCE: N46 N46 EquivalentTo gXXg gXXg
+INFERENCE: N46 N46 EquivalentTo N44 N44
+INFERENCE: N46 N46 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N46 N46 EquivalentTo N42 N42
+INFERENCE: N46 N46 EquivalentTo Nothing Nothing
+INFERENCE: N46 N46 EquivalentTo AB:6690142 'label 84'
+INFERENCE: dcd dcd SubClassOf N49 'label 1'
+INFERENCE: dcd dcd SubClassOf AB:9472026 'label 78'
+INFERENCE: dcd dcd SubClassOf Z 'label 5'
+INFERENCE: dcd dcd SubClassOf dge dge
+INFERENCE: dcd dcd SubClassOf AB:6369922 AB:6369922
+INFERENCE: dcd dcd EquivalentTo gZXfZ 'label 39'
+INFERENCE: dcd dcd EquivalentTo N0 'label 83'
+INFERENCE: dcd dcd EquivalentTo AB:8616450 'label 53'
+INFERENCE: dcd dcd EquivalentTo N19 N19
+INFERENCE: dcd dcd EquivalentTo AB:5333317 AB:5333317
+INFERENCE: dcd dcd EquivalentTo N17 'label 66'
+INFERENCE: dcd dcd EquivalentTo N59 N59
+INFERENCE: dcd dcd EquivalentTo N25 N25
+INFERENCE: dcd dcd EquivalentTo N13 N13
+INFERENCE: dcd dcd EquivalentTo N46 N46
+INFERENCE: dcd dcd EquivalentTo gXXg gXXg
+INFERENCE: dcd dcd EquivalentTo N44 N44
+INFERENCE: dcd dcd EquivalentTo AB:5451086 AB:5451086
+INFERENCE: dcd dcd EquivalentTo N42 N42
+INFERENCE: dcd dcd EquivalentTo Nothing Nothing
+INFERENCE: dcd dcd EquivalentTo AB:6690142 'label 84'
+INFERENCE: N44 N44 SubClassOf N49 'label 1'
+INFERENCE: N44 N44 SubClassOf AB:9472026 'label 78'
+INFERENCE: N44 N44 SubClassOf Z 'label 5'
+INFERENCE: N44 N44 EquivalentTo dcd dcd
+INFERENCE: N44 N44 EquivalentTo gZXfZ 'label 39'
+INFERENCE: N44 N44 EquivalentTo N0 'label 83'
+INFERENCE: N44 N44 EquivalentTo AB:8616450 'label 53'
+INFERENCE: N44 N44 EquivalentTo N19 N19
+INFERENCE: N44 N44 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N44 N44 EquivalentTo N17 'label 66'
+INFERENCE: N44 N44 EquivalentTo N59 N59
+INFERENCE: N44 N44 EquivalentTo N25 N25
+INFERENCE: N44 N44 EquivalentTo N13 N13
+INFERENCE: N44 N44 EquivalentTo N46 N46
+INFERENCE: N44 N44 EquivalentTo gXXg gXXg
+INFERENCE: N44 N44 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N44 N44 EquivalentTo N42 N42
+INFERENCE: N44 N44 EquivalentTo Nothing Nothing
+INFERENCE: N44 N44 EquivalentTo AB:6690142 'label 84'
+INFERENCE: N42 N42 SubClassOf N49 'label 1'
+INFERENCE: N42 N42 SubClassOf AB:9472026 'label 78'
+INFERENCE: N42 N42 SubClassOf Z 'label 5'
+INFERENCE: N42 N42 SubClassOf dge dge
+INFERENCE: N42 N42 SubClassOf AB:6369922 AB:6369922
+INFERENCE: N42 N42 EquivalentTo dcd dcd
+INFERENCE: N42 N42 EquivalentTo gZXfZ 'label 39'
+INFERENCE: N42 N42 EquivalentTo N0 'label 83'
+INFERENCE: N42 N42 EquivalentTo AB:8616450 'label 53'
+INFERENCE: N42 N42 EquivalentTo N19 N19
+INFERENCE: N42 N42 EquivalentTo AB:5333317 AB:5333317
+INFERENCE: N42 N42 EquivalentTo N17 'label 66'
+INFERENCE: N42 N42 EquivalentTo N59 N59
+INFERENCE: N42 N42 EquivalentTo N25 N25
+INFERENCE: N42 N42 EquivalentTo N13 N13
+INFERENCE: N42 N42 EquivalentTo N46 N46
+INFERENCE: N42 N42 EquivalentTo gXXg gXXg
+INFERENCE: N42 N42 EquivalentTo N44 N44
+INFERENCE: N42 N42 EquivalentTo AB:5451086 AB:5451086
+INFERENCE: N42 N42 EquivalentTo Nothing Nothing
+INFERENCE: N42 N42 EquivalentTo AB:6690142 'label 84'
+INFERENCE: gXXg gXXg SubClassOf N49 'label 1'
+INFERENCE: gXXg gXXg SubClassOf AB:9472026 'label 78'
+INFERENCE: gXXg gXXg SubClassOf Z 'label 5'
+INFERENCE: gXXg gXXg EquivalentTo dcd dcd
+INFERENCE: gXXg gXXg EquivalentTo gZXfZ 'label 39'
+INFERENCE: gXXg gXXg EquivalentTo N0 'label 83'
+INFERENCE: gXXg gXXg EquivalentTo AB:8616450 'label 53'
+INFERENCE: gXXg gXXg EquivalentTo N19 N19
+INFERENCE: gXXg gXXg EquivalentTo AB:5333317 AB:5333317
+INFERENCE: gXXg gXXg EquivalentTo N17 'label 66'
+INFERENCE: gXXg gXXg EquivalentTo N59 N59
+INFERENCE: gXXg gXXg EquivalentTo N25 N25
+INFERENCE: gXXg gXXg EquivalentTo N13 N13
+INFERENCE: gXXg gXXg EquivalentTo N46 N46
+INFERENCE: gXXg gXXg EquivalentTo N44 N44
+INFERENCE: gXXg gXXg EquivalentTo AB:5451086 AB:5451086
+INFERENCE: gXXg gXXg EquivalentTo N42 N42
+INFERENCE: gXXg gXXg EquivalentTo Nothing Nothing
+INFERENCE: gXXg gXXg EquivalentTo AB:6690142 'label 84'
+INFERENCE: dge dge SubClassOf eZgab 'label 10'
+INFERENCE: dge dge SubClassOf N50 N50
+INFERENCE: dge dge SubClassOf AB:7606508 AB:7606508
+INFERENCE: dge dge SubClassOf N3 'label 27'
+INFERENCE: AB:6369922 AB:6369922 SubClassOf eZgab 'label 10'
+INFERENCE: AB:6369922 AB:6369922 SubClassOf N50 N50
+INFERENCE: AB:6369922 AB:6369922 SubClassOf AB:7606508 AB:7606508
+INFERENCE: AB:6369922 AB:6369922 SubClassOf N3 'label 27'
+INFERENCE: AB:9472026 'label 78' SubClassOf eZgab 'label 10'
+INFERENCE: AB:9472026 'label 78' SubClassOf N50 N50
+INFERENCE: AB:9472026 'label 78' SubClassOf AB:7606508 AB:7606508
+INFERENCE: AB:9472026 'label 78' SubClassOf N3 'label 27'
+INFERENCE: AB:8616450 'label 53' SubClassOf N49 'label 1'
+INFERENCE: AB:8616450 'label 53' SubClassOf AB:9472026 'label 78'
+INFERENCE: AB:8616450 'label 53' SubClassOf Z 'label 5'
+INFERENCE: AB:8616450 'label 53' EquivalentTo dcd dcd
+INFERENCE: AB:8616450 'label 53' EquivalentTo gZXfZ 'label 39'
+INFERENCE: AB:8616450 'label 53' EquivalentTo N0 'label 83'
+INFERENCE: AB:8616450 'label 53' EquivalentTo N19 N19
+INFERENCE: AB:8616450 'label 53' EquivalentTo AB:5333317 AB:5333317
+INFERENCE: AB:8616450 'label 53' EquivalentTo N17 'label 66'
+INFERENCE: AB:8616450 'label 53' EquivalentTo N59 N59
+INFERENCE: AB:8616450 'label 53' EquivalentTo N25 N25
+INFERENCE: AB:8616450 'label 53' EquivalentTo N13 N13
+INFERENCE: AB:8616450 'label 53' EquivalentTo N46 N46
+INFERENCE: AB:8616450 'label 53' EquivalentTo gXXg gXXg
+INFERENCE: AB:8616450 'label 53' EquivalentTo N44 N44
+INFERENCE: AB:8616450 'label 53' EquivalentTo AB:5451086 AB:5451086
+INFERENCE: AB:8616450 'label 53' EquivalentTo N42 N42
+INFERENCE: AB:8616450 'label 53' EquivalentTo Nothing Nothing
+INFERENCE: AB:8616450 'label 53' EquivalentTo AB:6690142 'label 84'

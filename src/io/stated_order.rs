@@ -13,8 +13,8 @@
 //! entry that no axiom answers to.
 //!
 //! So are the annotations of one axiom, or of one annotation, that differ in nothing but
-//! what they are annotated with. Their order is recorded by the set of annotations they are
-//! in ([`Annotations`]).
+//! what they are annotated with. Their order is recorded by the axiom and by the set of
+//! annotations they are in ([`Annotations`]).
 //!
 //! In a document of RDF twins are nodes that annotate one statement, and nodes have no
 //! order, so none is recorded.
@@ -26,7 +26,9 @@ use std::hash::{Hash, Hasher};
 
 use horned_owl::curie::PrefixMapping;
 use horned_owl::io::ofn::writer::AsFunctional;
-use horned_owl::model::{AnnotatedComponent, Annotation, Component, MutableOntology, Ontology, RcStr};
+use horned_owl::model::{
+    AnnotatedComponent, Annotation, Component, MutableOntology, Ontology, OntologyAnnotation, RcStr,
+};
 use rustc_hash::FxHashMap;
 
 use crate::identity::compared;
@@ -43,17 +45,25 @@ type Place = (u64, u32);
 pub struct StatedOrder(HashMap<u64, Place>, Annotations);
 
 /// The order a document states the annotations of a set in, for each set that holds two
-/// that differ in nothing but what they are annotated with: by the set, its members.
+/// that differ in nothing but what they are annotated with.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Annotations(HashMap<u64, Vec<u64>>);
+pub(crate) struct Annotations {
+    /// By the axiom ([`entry`]) and the set, its members.
+    of_axioms: HashMap<(u64, u64), Vec<u64>>,
+    /// By the set, its members as the first that has it states them: the order in an axiom
+    /// a command has made of another.
+    of_sets: HashMap<u64, Vec<u64>>,
+}
 
 impl Annotations {
     /// That of `lists`, each the text of the annotations of one thing, as the document
     /// states them. A parse gives a thing the set of its annotations, so `read` is given
-    /// every text and reads each as the annotation of a class's declaration.
+    /// every text and reads each as the annotation of a class's declaration. `axioms` are
+    /// those that have the lists, each as often and where the document states it.
     pub(crate) fn of(
         lists: &[Vec<&str>],
         read: impl FnOnce(&mut dyn Iterator<Item = &str>) -> Option<InOrder>,
+        axioms: impl FnOnce() -> Option<InOrder>,
     ) -> Option<Annotations> {
         let mut order = Annotations::default();
         if lists.is_empty() {
@@ -61,30 +71,51 @@ impl Annotations {
         }
         let read = read(&mut lists.iter().flatten().copied())?;
         let mut read = read.0.into_iter().filter(|ac| matches!(ac.component, Component::DeclareClass(_)));
+        // Each statement of a set, and each axiom that has it: the first is of the first.
+        let mut stated: HashMap<u64, (Vec<Vec<u64>>, Vec<u64>)> = HashMap::new();
         for list in lists {
-            let stated: Vec<_> =
+            let list: Vec<_> =
                 read.by_ref().take(list.len()).flat_map(|ac| crate::strings::one_of_each(ac).ann).collect();
-            order.note(&stated);
+            if let Some((set, members)) = stated_set(&list) {
+                stated.entry(set).or_default().0.push(members);
+            }
+        }
+        for ac in axioms().into_iter().flatten().map(crate::strings::one_of_each) {
+            for set in twin_sets(&ac) {
+                if let Some((_, axioms)) = stated.get_mut(&hashed(set)) {
+                    axioms.push(entry(&ac));
+                }
+            }
+        }
+        for (set, (orders, axioms)) in stated {
+            order.of_sets.insert(set, orders[0].clone());
+            if orders.len() == axioms.len() {
+                for (axiom, members) in axioms.into_iter().zip(orders) {
+                    order.of_axioms.entry((axiom, set)).or_insert(members);
+                }
+            }
         }
         Some(order)
     }
 
-    /// Take note of `stated`, the annotations of one thing as the document states them.
-    fn note(&mut self, stated: &[Annotation<RcStr>]) {
-        let set: BTreeSet<Annotation<RcStr>> = stated.iter().cloned().collect();
-        if has_twins(&set) {
-            self.0.entry(hashed(&set)).or_insert_with(|| stated.iter().map(hashed).collect());
+    /// Take note of `stated`, the annotations of one thing in `axiom` as they are stated.
+    fn note(&mut self, axiom: u64, stated: &[Annotation<RcStr>]) {
+        if let Some((set, members)) = stated_set(stated) {
+            self.of_sets.entry(set).or_insert_with(|| members.clone());
+            self.of_axioms.insert((axiom, set), members);
         }
     }
 
-    /// The members of `set`, those that differ in nothing but their annotations as they are
-    /// stated.
-    fn in_order<'a>(&self, set: &[&'a Annotation<RcStr>]) -> Vec<&'a Annotation<RcStr>> {
+    /// The members of `set`, those that differ in nothing but their annotations as `axiom`
+    /// states them.
+    fn in_order<'a>(&self, axiom: Option<u64>, set: &[&'a Annotation<RcStr>]) -> Vec<&'a Annotation<RcStr>> {
         let mut out = set.to_vec();
-        if self.0.is_empty() || set.len() < 2 {
+        if self.of_sets.is_empty() || set.len() < 2 {
             return out;
         }
-        if let Some(stated) = self.0.get(&hashed(set.iter().copied().collect::<BTreeSet<_>>())) {
+        let set = hashed(set.iter().copied().collect::<BTreeSet<_>>());
+        let of_the_axiom = axiom.and_then(|axiom| self.of_axioms.get(&(axiom, set)));
+        if let Some(stated) = of_the_axiom.or_else(|| self.of_sets.get(&set)) {
             let at = |a: &Annotation<RcStr>| stated.iter().position(|stated| *stated == hashed(a));
             out.sort_by(|a, b| (&a.ap, &a.av).cmp(&(&b.ap, &b.av)).then_with(|| at(a).cmp(&at(b))));
         }
@@ -92,16 +123,16 @@ impl Annotations {
     }
 
     /// `text`, that of what has the annotations `set` in functional syntax, with them, and
-    /// theirs, as they are stated.
-    fn in_text(&self, text: String, set: &BTreeSet<Annotation<RcStr>>, prefixes: &PrefixMapping) -> String {
+    /// theirs, as `axiom` states them.
+    fn in_text(&self, axiom: u64, text: String, set: &BTreeSet<Annotation<RcStr>>, prefixes: &PrefixMapping) -> String {
         if !any_twins(set) {
             return text;
         }
         let one = |a: &Annotation<RcStr>| a.as_functional_with_prefixes(prefixes).to_string();
         let set: Vec<&Annotation<RcStr>> = set.iter().collect();
         let written: Vec<String> = set.iter().map(|a| one(a)).collect();
-        let stated: Vec<String> =
-            self.in_order(&set).into_iter().map(|a| self.in_text(one(a), &a.ann, prefixes)).collect();
+        let in_order = self.in_order(Some(axiom), &set).into_iter();
+        let stated: Vec<String> = in_order.map(|a| self.in_text(axiom, one(a), &a.ann, prefixes)).collect();
         text.replacen(&written.join(" "), &stated.join(" "), 1)
     }
 }
@@ -116,27 +147,110 @@ fn any_twins(set: &BTreeSet<Annotation<RcStr>>) -> bool {
     has_twins(set) || set.iter().any(|a| any_twins(&a.ann))
 }
 
+/// The annotations `ac` has: its own, and those of the annotation an ontology has.
+fn annotations_in(ac: &Axiom) -> impl Iterator<Item = &BTreeSet<Annotation<RcStr>>> {
+    let of_the_ontology = match &ac.component {
+        Component::OntologyAnnotation(annotation) => Some(&annotation.0.ann),
+        _ => None,
+    };
+    std::iter::once(&ac.ann).chain(of_the_ontology)
+}
+
+/// Whether `ac` has annotations whose order is recorded.
+fn has_an_order(ac: &Axiom) -> bool {
+    annotations_in(ac).any(any_twins)
+}
+
+/// Each set of annotations in `ac` that holds two that differ in nothing but their
+/// annotations.
+fn twin_sets(ac: &Axiom) -> Vec<&BTreeSet<Annotation<RcStr>>> {
+    fn add<'a>(set: &'a BTreeSet<Annotation<RcStr>>, out: &mut Vec<&'a BTreeSet<Annotation<RcStr>>>) {
+        out.extend(has_twins(set).then_some(set));
+        set.iter().for_each(|a| add(&a.ann, out));
+    }
+    let mut out = Vec::new();
+    annotations_in(ac).for_each(|set| add(set, &mut out));
+    out
+}
+
+/// The set `stated` makes and its members as they are stated, if it has an order to record.
+fn stated_set(stated: &[Annotation<RcStr>]) -> Option<(u64, Vec<u64>)> {
+    let set: BTreeSet<Annotation<RcStr>> = stated.iter().cloned().collect();
+    has_twins(&set).then(|| (hashed(&set), stated.iter().map(hashed).collect()))
+}
+
+/// What this thread writes: the order the document has its annotations in, and the axiom
+/// being written.
+#[derive(Default)]
+struct Written {
+    order: Annotations,
+    axiom: Option<u64>,
+}
+
 thread_local! {
-    static OF_THE_DOCUMENT: RefCell<Annotations> = RefCell::default();
+    static WRITTEN: RefCell<Written> = RefCell::default();
 }
 
 /// This thread writes a document of `model` until the value returned is dropped, and
 /// [`annotations`] answers for it.
 pub(crate) fn writing(model: &Model) -> impl Drop {
-    struct Before(Annotations);
+    struct Before(Written);
     impl Drop for Before {
         fn drop(&mut self) {
-            OF_THE_DOCUMENT.with(|c| c.replace(std::mem::take(&mut self.0)));
+            WRITTEN.with(|c| c.replace(std::mem::take(&mut self.0)));
         }
     }
-    Before(OF_THE_DOCUMENT.with(|c| c.replace(model.stated_order.1.clone())))
+    Before(WRITTEN.with(|c| c.replace(Written { order: model.stated_order.1.clone(), axiom: None })))
 }
 
-/// A set of annotations of the document being written, those that differ in nothing but
-/// their annotations as it states them.
+/// An axiom whose annotations have an order of their own, to say later what is written of it
+/// ([`writing_of`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Annotated(Option<u64>);
+
+/// `ac`, or none where the document being written has no order for its annotations.
+fn annotated(ac: &Axiom) -> Annotated {
+    let recorded = WRITTEN.with(|c| !c.borrow().order.of_axioms.is_empty()) && has_an_order(ac);
+    Annotated(recorded.then(|| entry(ac)))
+}
+
+/// The axiom this thread writes.
+pub(crate) fn being_written() -> Annotated {
+    Annotated(WRITTEN.with(|c| c.borrow().axiom))
+}
+
+/// This thread writes `ac`, of the document of [`writing`], until the value returned is
+/// dropped.
+pub(crate) fn writing_axiom(ac: &Axiom) -> impl Drop {
+    writing_of(annotated(ac))
+}
+
+/// [`writing_axiom`] of an ontology's annotation `a`.
+pub(crate) fn writing_ontology_annotation(a: &Annotation<RcStr>) -> impl Drop {
+    let recorded = !a.ann.is_empty() && WRITTEN.with(|c| !c.borrow().order.of_axioms.is_empty());
+    let axiom = || Axiom { component: OntologyAnnotation(a.clone()).into(), ann: BTreeSet::new() };
+    writing_of(if recorded { annotated(&axiom()) } else { Annotated::default() })
+}
+
+/// [`writing_axiom`] of the axiom `of`.
+pub(crate) fn writing_of(of: Annotated) -> impl Drop {
+    struct Before(Option<u64>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            WRITTEN.with(|c| c.borrow_mut().axiom = self.0);
+        }
+    }
+    Before(WRITTEN.with(|c| std::mem::replace(&mut c.borrow_mut().axiom, of.0)))
+}
+
+/// A set of annotations of the axiom being written, those that differ in nothing but their
+/// annotations as it states them.
 pub(crate) fn annotations<'a>(set: impl IntoIterator<Item = &'a Annotation<RcStr>>) -> Vec<&'a Annotation<RcStr>> {
     let set: Vec<&Annotation<RcStr>> = set.into_iter().collect();
-    OF_THE_DOCUMENT.with(|c| c.borrow().in_order(&set))
+    WRITTEN.with(|c| {
+        let written = c.borrow();
+        written.order.in_order(written.axiom, &set)
+    })
 }
 
 fn hashed(of: impl Hash) -> u64 {
@@ -250,15 +364,18 @@ impl StatedOrder {
         for (ac, (common, at)) in &other.0 {
             self.0.entry(*ac).or_insert((*common, after + at));
         }
-        for (set, stated) in &other.1 .0 {
-            self.1 .0.entry(*set).or_insert_with(|| stated.clone());
+        for (set, stated) in &other.1.of_sets {
+            self.1.of_sets.entry(*set).or_insert_with(|| stated.clone());
+        }
+        for (of, stated) in &other.1.of_axioms {
+            self.1.of_axioms.entry(*of).or_insert_with(|| stated.clone());
         }
     }
 
     /// With the order the document of `ont` states annotations in, which `read` gives, where
     /// no other tells some apart.
     pub(crate) fn with_annotations(mut self, ont: &Onto, read: impl FnOnce() -> Option<Annotations>) -> StatedOrder {
-        if ont.iter().any(|ac| any_twins(&ac.ann)) {
+        if ont.iter().any(has_an_order) {
             self.1 = read().unwrap_or_default();
         }
         self
@@ -266,15 +383,12 @@ impl StatedOrder {
 
     /// What is recorded of `ac`: its place, taken out, and its lists of annotations.
     pub(crate) fn take(&mut self, ac: &Axiom) -> (Option<Place>, Vec<Vec<Annotation<RcStr>>>) {
-        fn lists(order: &Annotations, set: &BTreeSet<Annotation<RcStr>>, out: &mut Vec<Vec<Annotation<RcStr>>>) {
-            if has_twins(set) {
-                out.push(order.in_order(&set.iter().collect::<Vec<_>>()).into_iter().cloned().collect());
-            }
-            set.iter().for_each(|a| lists(order, &a.ann, out));
-        }
         let mut stated = Vec::new();
-        if !self.1 .0.is_empty() {
-            lists(&self.1, &ac.ann, &mut stated);
+        if !self.1.of_sets.is_empty() && has_an_order(ac) {
+            let axiom = Some(entry(ac));
+            for set in twin_sets(ac) {
+                stated.push(self.1.in_order(axiom, &set.iter().collect::<Vec<_>>()).into_iter().cloned().collect());
+            }
         }
         let place = if self.0.is_empty() { None } else { self.0.remove(&entry(ac)) };
         (place, stated)
@@ -285,7 +399,9 @@ impl StatedOrder {
         if let Some(at) = place {
             self.0.insert(entry(ac), at);
         }
-        annotations.iter().for_each(|stated| self.1.note(stated));
+        if !annotations.is_empty() {
+            annotations.iter().for_each(|stated| self.1.note(entry(ac), stated));
+        }
     }
 
     /// The axioms of `ont` that are twins, those of each kind as they are stated.
@@ -336,7 +452,10 @@ impl Lines {
     pub(crate) fn of(order: &StatedOrder, ont: &Onto, prefixes: &PrefixMapping) -> Lines {
         let mut lines: HashMap<String, Vec<(String, String)>> = HashMap::new();
         let text = |ac: &Axiom| format!("{}\n", ac.as_functional_with_prefixes(prefixes));
-        let in_order = |ac: &Axiom| order.1.in_text(text(ac), &ac.ann, prefixes);
+        let in_order = |ac: &Axiom| {
+            let sets = annotations_in(ac).filter(|set| any_twins(set));
+            sets.fold(text(ac), |text, set| order.1.in_text(entry(ac), text, set, prefixes))
+        };
         let mut add = |written: String, stated: String| {
             // A text may hold a line feed.
             let first = written.split('\n').next().unwrap_or_default().to_string();
@@ -347,8 +466,8 @@ impl Lines {
             written.sort();
             written.into_iter().zip(twins).for_each(|(written, stated)| add(text(written), in_order(stated)));
         }
-        if !order.1 .0.is_empty() {
-            for ac in ont.iter().filter(|ac| any_twins(&ac.ann)) {
+        if !order.1.of_sets.is_empty() {
+            for ac in ont.iter().filter(|ac| has_an_order(ac)) {
                 add(text(ac), in_order(ac));
             }
         }

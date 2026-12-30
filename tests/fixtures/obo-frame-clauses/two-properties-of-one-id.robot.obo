@@ -1,0 +1,28 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Typedef]
+id: RO:2
+name: two
+is_a: regulates ! z regulates
+
+[Typedef]
+id: RO:4
+name: four
+is_a: near ! z near
+
+[Typedef]
+id: near
+name: a near
+name: z near
+comment: the first by IRI
+comment: the second by IRI
+
+[Typedef]
+id: regulates
+name: a_regulates
+name: z regulates
+comment: the first by IRI
+comment: the second by IRI
+

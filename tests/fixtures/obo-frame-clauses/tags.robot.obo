@@ -1,0 +1,78 @@
+format-version: 1.2
+ontology: x
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType>))\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType> <http://purl.obolibrary.org/obo/X_03> \"\")\n)
+
+[Term]
+id: X:02
+name: two
+comment: c
+is_obsolete: true
+consider: X:9
+created_by: me
+creation_date: 2020
+saved-by: v saved-by
+treat-xrefs-as-has-subclass: v treat-xrefs-as-has-subclass
+format-version: v hasOBOFormatVersion
+has_synonym_type: v hasSynonymType
+subsetdef: v SubsetProperty
+idspace: v idspace
+treat-xrefs-as-genus-differentia: v treat-xrefs-as-genus-differentia
+namespace-id-rule: v NamespaceIdRule
+
+[Term]
+id: X:03
+is_a: X:02 ! two
+has_synonym_type: A b
+has_synonym_type: a \{b\} \"c\" {comment="k"}
+has_synonym_type: v hasSynonymType
+remark: v remark
+
+[Term]
+id: X:05
+is_a: X:06
+scope: EXACT
+
+[Term]
+id: X:10
+idspace: v idspace
+saved-by: v saved-by
+treat-xrefs-as-genus-differentia: v treat-xrefs-as-genus-differentia
+namespace-id-rule: v NamespaceIdRule
+treat-xrefs-as-has-subclass: v treat-xrefs-as-has-subclass
+format-version: v hasOBOFormatVersion
+has_synonym_type: v hasSynonymType
+subsetdef: v SubsetProperty
+
+[Term]
+id: X:11
+treat-xrefs-as-equivalent: v treat-xrefs-as-equivalent
+auto-generated-by: v auto-generated-by
+logical-definition-view-relation: v logical-definition-view-relation
+synonymtypedef: v SynonymTypeProperty
+owl-axioms: v owl-axioms
+ontology: v ontology
+treat-xrefs-as-relationship: v treat-xrefs-as-relationship
+
+[Term]
+id: X:12
+default-namespace: v default-namespace
+import: v import
+treat-xrefs-as-is_a: v treat-xrefs-as-is_a
+scope: v hasScope
+remark: v remark
+treat-xrefs-as-reverse-genus-differentia: v treat-xrefs-as-reverse-genus-differentia
+data-version: v data-version
+
+[Typedef]
+id: X:04
+is_transitive: true
+expand_assertion_to: "e" []
+is_metadata_tag: true
+is_class_level: true
+idspace: v idspace
+import: v import
+has_synonym_type: v hasSynonymType
+remark: v remark
+ontology: v ontology
+treat-xrefs-as-relationship: v treat-xrefs-as-relationship
+

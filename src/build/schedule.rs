@@ -6,11 +6,12 @@
 //! with one job the targets are built exactly in that order, and with more the
 //! order is the same wherever the graph forces one.
 //!
-//! A target whose dependency failed is not built: it is reported as skipped,
-//! naming the dependency. Without keep-going, the first failure stops any
-//! further target from starting; the ones already running finish. A target whose
-//! turn came and that is still having what it needs made has not started: a build
-//! asks for its recipe whether the run has ended ([`Ended`]).
+//! The first failure stops any further target from starting; the ones already
+//! running finish. A target whose turn came and that is still having what it needs
+//! made has not started: a build asks for its recipe whether the run has ended
+//! ([`Ended`]). With keep-going the rest are started all the same, a target whose
+//! dependency failed among them: its job makes what else it needs, and says that it
+//! failed.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -29,8 +30,6 @@ pub enum Outcome {
     Done,
     /// Its job returned this error.
     Failed(anyhow::Error),
-    /// Not started: the named dependency did not get built.
-    Skipped { dependency: String },
     /// Its recipe did not start: an earlier failure stopped the run.
     Unstarted,
 }
@@ -86,8 +85,8 @@ pub fn one_at_a_time(graph: &Graph) -> Vec<usize> {
 
 struct State {
     started: Vec<bool>,
-    /// `Some(true)` built, `Some(false)` failed or skipped.
-    done: Vec<Option<bool>>,
+    /// The targets whose job has ended, or that are not to start.
+    done: Vec<bool>,
     outcomes: Vec<Option<Outcome>>,
     running: usize,
     stopped: bool,
@@ -102,7 +101,7 @@ where
     let n = graph.names.len();
     let state = Mutex::new(State {
         started: vec![false; n],
-        done: vec![None; n],
+        done: vec![false; n],
         outcomes: (0..n).map(|_| None).collect(),
         running: 0,
         stopped: false,
@@ -112,9 +111,7 @@ where
     let worker = || {
         let mut st = state.lock().unwrap();
         loop {
-            // Settle what can be settled without running anything: a target
-            // whose dependency failed is skipped, and after a stop nothing new
-            // starts.
+            // After a stop nothing new starts.
             let mut next = None;
             for i in 0..n {
                 if st.started[i] {
@@ -122,52 +119,23 @@ where
                 }
                 if st.stopped {
                     st.started[i] = true;
-                    st.done[i] = Some(false);
+                    st.done[i] = true;
                     st.outcomes[i] = Some(Outcome::Unstarted);
                     continue;
                 }
-                let mut ready = true;
-                let mut failed_dep = None;
-                for &d in &graph.deps[i] {
-                    match st.done[d] {
-                        Some(true) => {}
-                        Some(false) => failed_dep = Some(d),
-                        None => ready = false,
-                    }
-                }
-                if let Some(d) = failed_dep {
-                    st.started[i] = true;
-                    st.done[i] = Some(false);
-                    st.outcomes[i] = Some(Outcome::Skipped { dependency: graph.names[d].clone() });
-                    changed.notify_all();
-                    continue;
-                }
-                if ready && next.is_none() {
+                if next.is_none() && graph.deps[i].iter().all(|&d| st.done[d]) {
                     next = Some(i);
                 }
             }
+            // With nothing running and nothing ready, what is left waits on one another
+            // in a cycle: the earliest of it is built rather than hang.
+            let next = next.or_else(|| (0..n).find(|&i| st.running == 0 && !st.started[i]));
             let Some(i) = next else {
-                if st.running > 0 {
-                    // Nothing ready now: wait for a running target to finish.
-                    st = changed.wait(st).unwrap();
-                    continue;
+                if st.running == 0 {
+                    return;
                 }
-                // Nothing running and nothing ready: everything is settled, or
-                // what is left waits on one another in a cycle. Build the
-                // earliest of those anyway rather than hang.
-                match (0..n).find(|&i| !st.started[i]) {
-                    Some(i) => {
-                        st.started[i] = true;
-                        st.running += 1;
-                        drop(st);
-                        let r = job(i);
-                        st = state.lock().unwrap();
-                        finish(&mut st, i, r, keep_going, ended);
-                        changed.notify_all();
-                        continue;
-                    }
-                    None => return,
-                }
+                st = changed.wait(st).unwrap();
+                continue;
             };
             st.started[i] = true;
             st.running += 1;
@@ -202,25 +170,21 @@ where
 
 fn finish(st: &mut State, i: usize, r: Result<()>, keep_going: bool, ended: &Ended) {
     st.running -= 1;
-    match r {
-        Ok(()) => {
-            st.done[i] = Some(true);
-            st.outcomes[i] = Some(Outcome::Done);
-        }
-        Err(e) => {
-            st.done[i] = Some(false);
-            // One that the end of the run stopped short, or that waited for one it did,
-            // is no failure of its own.
-            let stopped_short = e.is::<NotStarted>() || (ended.is_so() && e.is::<super::claims::FailedEarlier>());
-            st.outcomes[i] = Some(match stopped_short {
-                true => Outcome::Unstarted,
-                false => Outcome::Failed(e),
-            });
-            if !keep_going {
-                st.stopped = true;
-                ended.0.store(true, Ordering::SeqCst);
-            }
-        }
+    st.done[i] = true;
+    let failed = match r {
+        Ok(()) => return st.outcomes[i] = Some(Outcome::Done),
+        Err(e) => e,
+    };
+    // One that the end of the run stopped short, or that waited for one it did, is no
+    // failure of its own.
+    let stopped_short = failed.is::<NotStarted>() || (ended.is_so() && failed.is::<super::claims::FailedEarlier>());
+    st.outcomes[i] = Some(match stopped_short {
+        true => Outcome::Unstarted,
+        false => Outcome::Failed(failed),
+    });
+    if !keep_going {
+        st.stopped = true;
+        ended.0.store(true, Ordering::SeqCst);
     }
 }
 
@@ -251,7 +215,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn graph(edges: &[(usize, &[usize])]) -> Graph {
         Graph {
@@ -281,8 +244,6 @@ mod tests {
         }
     }
 
-    /// A failed target's dependents are skipped and named; without keep-going
-    /// nothing further starts.
     #[test]
     fn one_job_builds_in_the_order_one_at_a_time_gives() {
         // Dependencies that point both ways along the list, and a cycle.
@@ -295,19 +256,18 @@ mod tests {
         assert_eq!(ran.into_inner().unwrap(), one_at_a_time(&g));
     }
 
+    /// With keep-going every target is started, one that depends on a failed one after
+    /// it; without, nothing starts after a failure.
     #[test]
-    fn a_failure_skips_its_dependents() {
+    fn a_failure_stops_what_is_to_start_unless_the_run_keeps_going() {
         let g = graph(&[(0, &[]), (1, &[0]), (2, &[]), (3, &[2])]);
-        let ran = AtomicUsize::new(0);
+        let ran = Mutex::new(Vec::new());
         let outcomes = run(&g, 1, true, &Ended::default(), |i| {
-            ran.fetch_add(1, Ordering::Relaxed);
-            if i == 0 { anyhow::bail!("no") } else { Ok(()) }
+            ran.lock().unwrap().push(i);
+            if i < 2 { anyhow::bail!("no") } else { Ok(()) }
         });
-        assert!(matches!(outcomes[0], Outcome::Failed(_)));
-        assert!(matches!(&outcomes[1], Outcome::Skipped { dependency } if dependency == "t0"));
-        assert!(matches!(outcomes[2], Outcome::Done));
-        assert!(matches!(outcomes[3], Outcome::Done));
-        assert_eq!(ran.load(Ordering::Relaxed), 3);
+        assert!(matches!(outcomes[..], [Outcome::Failed(_), Outcome::Failed(_), Outcome::Done, Outcome::Done]));
+        assert_eq!(ran.into_inner().unwrap(), vec![0, 1, 2, 3]);
 
         let outcomes = run(&g, 1, false, &Ended::default(), |i| if i == 0 { anyhow::bail!("no") } else { Ok(()) });
         assert!(matches!(outcomes[0], Outcome::Failed(_)));

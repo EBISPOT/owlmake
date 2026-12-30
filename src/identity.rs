@@ -215,6 +215,35 @@ impl MutableOntology<RcStr> for Stated {
     }
 }
 
+/// The statements of a document, taken as it makes them.
+#[derive(Default)]
+pub(crate) struct Taken {
+    pub(crate) stated: Stated,
+    /// The untyped form of every one taken that types a string.
+    typed: FxHashSet<Axiom>,
+}
+
+impl Taken {
+    /// Take `ac`, unless one taken before is the same but for the typing of its strings.
+    pub(crate) fn take(&mut self, ac: Axiom) {
+        let untyped = match strings::untyped(&ac) {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(untyped) => Some(untyped),
+        };
+        if !self.typed.is_empty() && self.typed.contains(untyped.as_ref().unwrap_or(&ac)) {
+            return;
+        }
+        if let Some(untyped) = untyped {
+            if let Some(stated) = self.stated.take(&untyped) {
+                self.stated.insert(stated);
+                return;
+            }
+            self.typed.insert(untyped);
+        }
+        self.stated.insert(ac);
+    }
+}
+
 /// Leave one of each axiom `ont` holds.
 pub(crate) fn one_of_each(ont: &mut Onto) {
     let mut held = Held::default();

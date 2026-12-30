@@ -1,0 +1,10 @@
+Prefix(:=<http://example.org/t#>)
+Ontology(<http://example.org/t1>
+Declaration(AnnotationProperty(:r))
+Declaration(AnnotationProperty(:s))
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+SubClassOf(Annotation(Annotation(:r "2") :s "a") Annotation(Annotation(:r "1") :s "a") :A :B)
+SubClassOf(Annotation(Annotation(:r "1") :s "a") Annotation(Annotation(:r "2") :s "a") :B :C)
+)

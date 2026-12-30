@@ -1,0 +1,6 @@
+fetched
+upstream to mirror/a.owl
+made imports/a_import.owl
+upstream to mirror/b.owl
+made imports/b_import.owl
+made imports/c_import.owl
