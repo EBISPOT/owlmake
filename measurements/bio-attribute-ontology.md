@@ -1,38 +1,17 @@
 # OBA measured against ODK
 
-## 30 December 2026: only the plan was measured
+## The measurement of 30 December 2026 (in progress)
 
-OBA was to be measured again on `dev` of 30 December. The work was ended before any build of it
-had started, so **whether OBA builds with today's owlmake as ODK builds it was not measured**.
-Everything below this section, the counts among them, is the measurement of 19 December with
-owlmake `4fe29fe`, on another commit of OBA.
+`dev` at `6d541234` and OBA at `e316892c`, ODK 1.6. Measured so far:
 
-What was measured, with `dev` at `5caa938aa19a6d9a19781f1b2d88fe26256ce765` and OBA at
-`e316892c8ff596fbf4002e6b92ebfc12091dd4ae`, the head of its default branch:
-
-| | 19 Dec | 30 Dec |
-|---|---:|---:|
-| Lines of `owlmake.yaml` | 657 | 544 |
-| Targets that `om make --list-targets` prints | 239 | 249 |
-| Files that `om make --list-files` prints | 144 | 125 |
-
-- The plan is written without an error, and is the same bytes in three clones.
-- With the `Makefile`, `oba.Makefile` and `oba-odk.yaml` moved out, the plan alone lists the same
-  targets and files as with them in the tree.
-- It says which release it follows: `emulate_odk_version: 1.6.0`.
-- OBA changed too. `oba-base.owl` and `reports/release-diff.md` are no longer in the repository,
-  and `public_release` and `help` have other rules.
-
-Not measured on 30 December, on either side: the release (`prepare_release -B`), the CI line
-(`test IMP=false PAT=false MIR=false`), a pattern table added after the plan was written, any of
-OBA's own targets, and whether the nine files that differed on 19 December still do.
-
-**Tools that some of OBA's own targets call and owlmake does not have.** This was read off the
-plan and `om odk-mapping`; the targets were not run. `documentation` needs `runoak statistics` and
-`j2`; `oak_match` needs `runoak annotate` and `runoak lexmatch`; `protein-matches` needs `runoak
-annotate`; `oak_diff` needs `runoak diff-via-mappings`; `phenotype_mappings` needs
-`relation-graph`. owlmake's `runoak` has `ontology-metadata` and `diff` alone. On 19 December the
-release and the CI line ran without any of these.
+- **OBA's release, `prepare_release -B`, does not finish with ODK today, and stops at the same place with
+  owlmake.** The Cell Ontology has made CL:0002485 (retinal melanocyte) obsolete, OBA:0005018 uses it, and the
+  report of OBA's own checks has two errors. Both exit with status 2 and the same report. Of the files both
+  wrote by then 114 are identical and 2 differ, `tmp/pre_seed.txt` and `tmp/pattern_owl_seed.txt`, whose order
+  ROBOT changes from one run to the next (three runs on the same input, three orders, the same lines).
+- **The CI line passes** with owlmake from `owlmake.yaml` alone; ODK's side is still to come.
+- **A pattern table added after the plan was written:** the first line of `dosdp.yml` gives the same 18 modules
+  and the same `definitions.owl`; the plan does not change.
 
 # The measurement of 19 December
 
