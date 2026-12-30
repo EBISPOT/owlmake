@@ -1,0 +1,5 @@
+jobs:
+  build:
+    container: obolibrary/odklite:v1.6.1
+    steps:
+      - run: make

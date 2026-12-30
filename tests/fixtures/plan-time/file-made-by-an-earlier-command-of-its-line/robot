@@ -1,2 +1,2 @@
-The recipes read and write OBO that both programs write the same in a build of ODK 1.6, which `odk.sh`
+The recipes read and write OBO that both programs write the same in a build of ODK 1.6, which the workflow
 states: it was recorded with ROBOT 1.9.8 and owltools 2020-04-06 (obolibrary/odkfull:v1.6, OM=/tools/robot).

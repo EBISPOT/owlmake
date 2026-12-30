@@ -1,3 +1,4 @@
+.github/workflows/build.yml
 Makefile
 a.ofn
 answered.ofn
@@ -26,7 +27,6 @@ in-a-loop.ofn
 in-an-if.ofn
 no-prerequisite.ofn
 obo.ofn
-odk.sh
 on-one-line.ofn
 queried.csv
 queried.ofn
