@@ -327,7 +327,7 @@ pub(crate) fn state(model: &mut Model) {
     }
     model.imported_components.restate(|ac| typed(ac).into_owned());
     let apart = model.imports_apart.as_mut().map(|apart| &mut apart.components);
-    for lent in std::iter::once(&mut model.also_imported).chain(apart) {
+    for lent in [&mut model.also_imported, &mut model.made_of_one].into_iter().chain(apart) {
         *lent = lent.drain().map(|ac| typed(&ac).into_owned()).collect();
     }
 }

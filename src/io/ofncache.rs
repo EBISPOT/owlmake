@@ -56,6 +56,9 @@ pub struct Markers {
     /// imports ([`crate::model::ImportsClosure::outlives_imports`]) and no import
     /// says what it is of.
     pub closure: Vec<ImportSource>,
+    /// The axioms of the document that a command made and none stated, each as a line of
+    /// functional syntax, in order ([`crate::model::Model::made_of_one`]).
+    pub made_of_one: Vec<String>,
     /// The counts of the run, where the document names its unnamed individuals by the
     /// numbers they have in the run ([`crate::io::hand_on`]).
     pub counts: Option<crate::io::Counts>,
@@ -76,6 +79,7 @@ impl Markers {
             && self.sharedowner.is_empty()
             && self.labels.is_empty()
             && self.closure.is_empty()
+            && self.made_of_one.is_empty()
             && self.counts.is_none()
             && self.opened == Opened::default()
     }
@@ -203,6 +207,9 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
         let path = source.path.as_deref().map(|path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
         out.push_str(&format!("#closure {}\n", serde_json::json!([source.iri, path])));
     }
+    for axiom in &m.made_of_one {
+        out.push_str(&format!("#made-of-one {}\n", serde_json::Value::from(axiom.as_str())));
+    }
     if m.opened != Opened::default() {
         let Opened { from, unnamed, named, imports_named, read_back } = &m.opened;
         let (file, iri) = match from {
@@ -268,6 +275,8 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
         } else if let Some(r) = l.strip_prefix("#closure ") {
             let (iri, path) = serde_json::from_str(r).ok()?;
             m.closure.push(ImportSource { iri, path, direct: false });
+        } else if let Some(r) = l.strip_prefix("#made-of-one ") {
+            m.made_of_one.push(serde_json::from_str(r).ok()?);
         } else if let Some(r) = l.strip_prefix("#opened ") {
             type Stated = (Option<PathBuf>, Option<String>, u32, u32, bool, u32);
             let (file, iri, unnamed, named, imports_named, read_back): Stated = serde_json::from_str(r).ok()?;
@@ -308,6 +317,7 @@ mod tests {
             ImportSource { iri: "http://x/part.owl".into(), path: Some("/a folder/part.ofn".into()), direct: false },
             ImportSource { iri: "http://x/web.owl".into(), path: None, direct: false },
         ];
+        m.made_of_one = vec!["EquivalentClasses(Annotation(rdfs:comment \"of\ntwo\") <http://x/A> <http://x/A>)".into()];
         m.opened = Opened { from: Some(ReadFrom::File("/a folder/x.ofn".into())), unnamed: 3, named: 4, imports_named: true, read_back: 1 };
         m
     }
@@ -327,6 +337,7 @@ mod tests {
         assert_eq!(back.sharedowner["http://x/B"].iter().next().unwrap(), "k1\u{1}k2");
         assert_eq!(back.labels, sample().labels);
         assert_eq!(back.closure, sample().closure);
+        assert_eq!(back.made_of_one, sample().made_of_one);
         assert_eq!(back.opened, sample().opened);
     }
 
