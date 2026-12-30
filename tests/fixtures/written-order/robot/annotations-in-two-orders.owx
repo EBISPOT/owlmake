@@ -1,0 +1,530 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://example.org/t"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     ontologyIRI="http://example.org/t">
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty IRI="#s"/>
+        <Literal>ontology</Literal>
+    </Annotation>
+    <Declaration>
+        <Class IRI="#A"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="#B"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="#C"/>
+    </Declaration>
+    <Declaration>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#D"/>
+    </Declaration>
+    <Declaration>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#E"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="#p"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="#q"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="#d"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="#i"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="#j"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="#r"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="#s"/>
+    </Declaration>
+    <EquivalentClasses>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#B"/>
+        <ObjectSomeValuesFrom>
+            <ObjectProperty IRI="#q"/>
+            <Class IRI="#C"/>
+        </ObjectSomeValuesFrom>
+    </EquivalentClasses>
+    <SubClassOf>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#A"/>
+        <Class IRI="#B"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#A"/>
+        <Class IRI="#C"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#A"/>
+        <ObjectSomeValuesFrom>
+            <ObjectProperty IRI="#p"/>
+            <Class IRI="#B"/>
+        </ObjectSomeValuesFrom>
+    </SubClassOf>
+    <SubClassOf>
+        <Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty IRI="#r"/>
+                    <Literal>4</Literal>
+                </Annotation>
+                <AnnotationProperty IRI="#s"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty IRI="#r"/>
+                    <Literal>3</Literal>
+                </Annotation>
+                <AnnotationProperty IRI="#s"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#C"/>
+        <Class IRI="#B"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty IRI="#r"/>
+                    <Literal>3</Literal>
+                </Annotation>
+                <AnnotationProperty IRI="#s"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <Annotation>
+                <Annotation>
+                    <AnnotationProperty IRI="#r"/>
+                    <Literal>4</Literal>
+                </Annotation>
+                <AnnotationProperty IRI="#s"/>
+                <Literal>n</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#C"/>
+        <Class IRI="#D"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectSomeValuesFrom>
+            <ObjectProperty IRI="#p"/>
+            <Class IRI="#C"/>
+        </ObjectSomeValuesFrom>
+        <Class IRI="#B"/>
+    </SubClassOf>
+    <DisjointClasses>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#A"/>
+        <Class IRI="#B"/>
+    </DisjointClasses>
+    <DisjointClasses>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#A"/>
+        <Class IRI="#D"/>
+        <Class IRI="#E"/>
+    </DisjointClasses>
+    <ClassAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#A"/>
+        <NamedIndividual IRI="#i"/>
+    </ClassAssertion>
+    <ClassAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Class IRI="#A"/>
+        <NamedIndividual IRI="#j"/>
+    </ClassAssertion>
+    <ObjectPropertyAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty IRI="#p"/>
+        <NamedIndividual IRI="#i"/>
+        <NamedIndividual IRI="#j"/>
+    </ObjectPropertyAssertion>
+    <ObjectPropertyAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty IRI="#p"/>
+        <NamedIndividual IRI="#j"/>
+        <NamedIndividual IRI="#i"/>
+    </ObjectPropertyAssertion>
+    <DataPropertyAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <DataProperty IRI="#d"/>
+        <NamedIndividual IRI="#i"/>
+        <Literal>1</Literal>
+    </DataPropertyAssertion>
+    <SubObjectPropertyOf>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty IRI="#p"/>
+        <ObjectProperty IRI="#q"/>
+    </SubObjectPropertyOf>
+    <FunctionalObjectProperty>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty IRI="#p"/>
+    </FunctionalObjectProperty>
+    <ObjectPropertyDomain>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <ObjectProperty IRI="#p"/>
+        <Class IRI="#A"/>
+    </ObjectPropertyDomain>
+    <AnnotationAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <IRI>#A</IRI>
+        <Literal>first</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <IRI>#B</IRI>
+        <Literal>second</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>1</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <Annotation>
+            <Annotation>
+                <AnnotationProperty IRI="#r"/>
+                <Literal>2</Literal>
+            </Annotation>
+            <AnnotationProperty IRI="#s"/>
+            <Literal>a</Literal>
+        </Annotation>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <IRI>#C</IRI>
+        <Literal>third</Literal>
+    </AnnotationAssertion>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

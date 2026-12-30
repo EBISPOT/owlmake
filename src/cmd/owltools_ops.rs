@@ -1896,9 +1896,11 @@ fn rebuild(base: Model, comps: Vec<AnnotatedComponent<Str>>) -> Model {
 /// `Consistent? <bool>`, then for each class a line
 /// `INFERENCE: <class> SubClassOf <super>` per direct inferred superclass that no
 /// `SubClassOf` axiom asserts (`owl:Thing` aside), and a line
-/// `INFERENCE: <class> EquivalentTo <other>` per other named class equivalent to
-/// it. Classes are listed in [`listing_order`]; a class's superclasses, and its
-/// equivalents, in hash-set order.
+/// `INFERENCE: <class> EquivalentTo <other>` per other class equivalent to it,
+/// `owl:Thing` and `owl:Nothing` among them. An unsatisfiable class is equivalent to
+/// `owl:Nothing` and to every other, and its direct superclasses are the satisfiable
+/// classes with no satisfiable class below them. Classes are listed in
+/// [`listing_order`]; a class's superclasses, and its equivalents, in hash-set order.
 ///
 /// The property domain/range check above it is skipped under an EL reasoner,
 /// which does not answer property-domain queries.
@@ -1915,7 +1917,7 @@ fn run_reasoner(
     // the last `#` or `/` cut away, then its label in quotes — or the identifier
     // again when it has no label.
     let render = |iri: &str| {
-        let id = ids.id(iri);
+        let id = if is_builtin_class(iri) { iri.to_string() } else { ids.id(iri) };
         let id = id.rsplit_once('#').map_or(id.as_str(), |(_, t)| t);
         let id = id.rsplit_once('/').map_or(id, |(_, t)| t).to_string();
         match labels.get(iri) {
@@ -1988,35 +1990,72 @@ fn run_reasoner(
             _ => None,
         })
         .collect();
-    let mut supers: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
-    for (c, d) in reasoner.direct_subsumptions() {
-        supers.entry(c).or_default().push(d);
-    }
+    let classes = listing_order(&model);
     let mut equivalents: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
     for (c, d) in reasoner.equivalent_class_pairs() {
         equivalents.entry(c.clone()).or_default().push(d.clone());
         equivalents.entry(d).or_default().push(c);
     }
-    // A class's superclasses, or its equivalents, in hash-set order, as the
-    // reasoner's node sets hand them over.
-    fn in_set_order(mut items: Vec<String>) -> Vec<String> {
-        items.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
-        let hashes: Vec<i32> = items.iter().map(|i| crate::owlapi_hash::class_hash(i)).collect();
-        crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| items[i].clone()).collect()
+    for c in reasoner.equivalent_to_thing() {
+        equivalents.entry(c).or_default().push(OWL_THING.to_string());
     }
-    for c in &listing_order(&model) {
+    let mut supers: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for (c, d) in reasoner.direct_subsumptions() {
+        supers.entry(c).or_default().push(d);
+    }
+    use crate::owlapi_hash::{class_hash, class_node_order, hashset_order};
+    // Classes equivalent to one another, as the reasoner's node of them holds them.
+    let node = |members: Vec<String>| -> Vec<String> {
+        class_node_order(&members).into_iter().map(|i| members[i].clone()).collect()
+    };
+    let node_of =
+        |c: &String| node(equivalents.get(c).into_iter().flatten().chain([c]).cloned().collect());
+    // A class's superclasses in the order of the set their nodes are poured into, one node
+    // after another in the order of the set of the nodes, where each goes by the sum of its
+    // members' hashes.
+    let in_set_order = |supers: &[String]| -> Vec<String> {
+        let mut nodes: Vec<Vec<String>> = Vec::new();
+        let mut seen: HashSet<&String> = HashSet::new();
+        for d in supers {
+            if !seen.contains(d) {
+                nodes.push(node_of(d));
+                seen.extend(equivalents.get(d).into_iter().flatten().chain([d]));
+            }
+        }
+        nodes.sort_by(|a, b| a.iter().min().cmp(&b.iter().min()));
+        let hashes: Vec<i32> =
+            nodes.iter().map(|node| node.iter().fold(0i32, |sum, c| sum.wrapping_add(class_hash(c)))).collect();
+        let poured: Vec<&String> = hashset_order(&hashes).into_iter().flat_map(|i| &nodes[i]).collect();
+        let hashes: Vec<i32> = poured.iter().map(|c| class_hash(c)).collect();
+        hashset_order(&hashes).into_iter().map(|i| poured[i].clone()).collect()
+    };
+    // The unsatisfiable classes are one node, below the satisfiable ones nothing else is below.
+    let unsatisfiable: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
+    let nothing = node(unsatisfiable.iter().cloned().chain([OWL_NOTHING.to_string()]).collect());
+    let mut lowest: Vec<String> = Vec::new();
+    if !unsatisfiable.is_empty() {
+        let above_another: HashSet<&String> = supers.values().flatten().collect();
+        lowest.extend(classes.iter().filter(|c| !unsatisfiable.contains(*c) && !above_another.contains(c)).cloned());
+        lowest = in_set_order(&lowest);
+    }
+    for c in &classes {
         if is_builtin_class(c) {
             continue;
         }
         let shown = render(c);
-        for d in in_set_order(supers.get(c).cloned().unwrap_or_default()) {
-            if is_builtin_class(&d) || asserted.contains(&(c.as_str(), d.as_str())) {
+        let (above, equal) = if unsatisfiable.contains(c) {
+            (lowest.clone(), nothing.clone())
+        } else {
+            (in_set_order(supers.get(c).map_or(&[], Vec::as_slice)), node_of(c))
+        };
+        for d in &above {
+            if is_builtin_class(d) || asserted.contains(&(c.as_str(), d.as_str())) {
                 continue;
             }
-            println!("INFERENCE: {shown} SubClassOf {}", render(&d));
+            println!("INFERENCE: {shown} SubClassOf {}", render(d));
         }
-        for d in in_set_order(equivalents.get(c).cloned().unwrap_or_default()) {
-            println!("INFERENCE: {shown} EquivalentTo {}", render(&d));
+        for d in equal.iter().filter(|d| *d != c) {
+            println!("INFERENCE: {shown} EquivalentTo {}", render(d));
         }
     }
     Ok(Some(model))
@@ -2061,8 +2100,11 @@ fn seeds_contains(unsats: &[String], iri: &str) -> bool {
 }
 
 /// `owl:Thing`/`owl:Nothing` — `OWLClass.isBuiltIn()`, which the `-u` loop skips.
+const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+
 fn is_builtin_class(iri: &str) -> bool {
-    iri == "http://www.w3.org/2002/07/owl#Thing" || iri == "http://www.w3.org/2002/07/owl#Nothing"
+    iri == OWL_THING || iri == OWL_NOTHING
 }
 
 /// `owltools --remove-dangling`: drop every axiom whose logical signature
@@ -2476,8 +2518,6 @@ fn export_parents(
 ) -> Result<()> {
     use anyhow::Context;
     use std::io::Write;
-    const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
-    const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
     let props: Vec<String> = prop_tokens
         .iter()
         .map(|t| resolve_property(model, t).with_context(|| format!("owltools: unknown property `{t}`")))

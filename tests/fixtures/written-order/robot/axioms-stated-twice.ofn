@@ -1,0 +1,120 @@
+Prefix(:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/t>
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C10))
+Declaration(Class(:C11))
+Declaration(Class(:C12))
+Declaration(Class(:C20))
+Declaration(Class(:C30))
+Declaration(Class(:C40))
+Declaration(Class(:C41))
+Declaration(Class(:C50))
+Declaration(Class(:C51))
+Declaration(Class(:D))
+Declaration(Class(:E))
+Declaration(Class(:F))
+Declaration(Class(:G))
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+Declaration(ObjectProperty(:r))
+Declaration(ObjectProperty(:s))
+Declaration(ObjectProperty(:t))
+Declaration(NamedIndividual(:i))
+Declaration(NamedIndividual(:j))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :q (:q)
+
+DisjointObjectProperties(Annotation(rdfs:comment "propertyDisjointWith") :q :r)
+
+# Object Property: :r (:r)
+
+ObjectPropertyDomain(Annotation(rdfs:comment "a domain") :r ObjectSomeValuesFrom(:p :A))
+ObjectPropertyRange(Annotation(rdfs:comment "a range") :r ObjectSomeValuesFrom(:p :A))
+
+# Object Property: :s (:s)
+
+EquivalentObjectProperties(Annotation(rdfs:comment "equivalentProperty") :s :t)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :C10 (:C10)
+
+SubClassOf(Annotation(rdfs:comment "a") :C10 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C11 (:C11)
+
+SubClassOf(Annotation(rdfs:comment "a") :C11 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C12 (:C12)
+
+EquivalentClasses(:C12 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C20 (:C20)
+
+EquivalentClasses(:C20 ObjectSomeValuesFrom(:p :A))
+SubClassOf(Annotation(rdfs:comment "b") :C20 ObjectSomeValuesFrom(:p :A))
+SubClassOf(:C20 ObjectSomeValuesFrom(:q :B))
+DisjointClasses(:C20 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C30 (:C30)
+
+EquivalentClasses(Annotation(rdfs:comment "a") :C30 ObjectSomeValuesFrom(:p :A))
+SubClassOf(Annotation(rdfs:comment "a") :C30 ObjectSomeValuesFrom(:p :A))
+DisjointClasses(:C30 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C40 (:C40)
+
+EquivalentClasses(Annotation(rdfs:comment "a") :C40 ObjectSomeValuesFrom(:p :A))
+SubClassOf(:C40 ObjectSomeValuesFrom(:p :A))
+DisjointClasses(Annotation(rdfs:comment "a") :C40 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C41 (:C41)
+
+EquivalentClasses(:C41 ObjectSomeValuesFrom(:p :A))
+SubClassOf(Annotation(rdfs:comment "b") :C41 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C50 (:C50)
+
+EquivalentClasses(Annotation(rdfs:comment "a") :C50 ObjectSomeValuesFrom(:p :A))
+SubClassOf(Annotation(rdfs:comment "b") :C50 ObjectSomeValuesFrom(:p :A))
+DisjointClasses(:C50 ObjectSomeValuesFrom(:p :A))
+
+# Class: :C51 (:C51)
+
+DisjointClasses(:C51 ObjectSomeValuesFrom(:p :A))
+
+# Class: :E (:E)
+
+EquivalentClasses(Annotation(rdfs:comment "equivalentClass") :E :F)
+DisjointClasses(Annotation(rdfs:comment "disjointWith") :E :G)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :i (:i)
+
+ClassAssertion(Annotation(rdfs:comment "a type") ObjectSomeValuesFrom(:p :A) :i)
+SameIndividual(Annotation(rdfs:comment "sameAs") :i :j)
+
+
+SubClassOf(Annotation(rdfs:comment "general") ObjectSomeValuesFrom(:p :A) :D)
+)
