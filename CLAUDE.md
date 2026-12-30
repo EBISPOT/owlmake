@@ -330,6 +330,10 @@ of the pattern target that makes the name for the files there are (`by_pattern`)
 by name where that recipe names all the rule needs (`$^`), or a line gives the target a variable
 of its own.
 
+Under `-k` the rules of a target after one that fails are run all the same. Where the first of
+them went well, one target fails with it, the first that comes to it in the order one job goes,
+and every other is made from it as its rules left it. The run has failed.
+
 A rule for any name at all (`%: %.sh`) makes a name that is asked for, or that a rule of its own
 names, and none that a pattern rule needs, and no pattern rule is used twice on the way to a
 name. Nor does it make one whose name says what kind of file it is: one that fits another

@@ -672,9 +672,10 @@ fn each_need<N>(
 }
 
 /// `made`, what came of making `target`. A failure is recorded (`Repo::failed`), so that
-/// whatever reaches the target later in the run is told so and does not try it again.
+/// whatever reaches the target later in the run is told so and does not try it again. One
+/// left half made is no failure to what comes to it later ([`claims::leave_half_made`]).
 fn noting_a_failure<T>(repo: &Repo, target: &str, made: Result<T>) -> Result<T> {
-    if made.is_err() {
+    if made.is_err() && repo.claims.fails_with(target).is_none() {
         repo.failed.lock().unwrap().insert(target.to_string());
     }
     made
@@ -1935,7 +1936,11 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         })?;
     }
     crate::progress::set_parallel(!one_by_one);
-    let outcomes = schedule::run(&graph, repo.jobs, opts.keep_going, |at| release.artefact(queue[at]));
+    let outcomes = schedule::run(&graph, repo.jobs, opts.keep_going, |at| match release.artefact(queue[at]) {
+        // What needs one left half made is told of it when it comes to it.
+        Err(_) if repo.claims.fails_with(&graph.names[at]).is_some() => Ok(()),
+        made => made,
+    });
     crate::progress::set_parallel(false);
     let mut first_error = None;
     for (pos, outcome) in outcomes.into_iter().enumerate() {
@@ -2019,7 +2024,9 @@ impl<'r> Release<'r> {
     /// it finds a prerequisite that failed and not one that is merely absent; `-k`
     /// decides only whether the run goes on.
     fn has_failed(&self, target: &str) {
-        self.repo.failed.lock().unwrap().insert(target.to_string());
+        if self.repo.claims.fails_with(target).is_none() {
+            self.repo.failed.lock().unwrap().insert(target.to_string());
+        }
         self.failed.lock().unwrap().push(target.to_string());
     }
 
@@ -2031,7 +2038,11 @@ impl<'r> Release<'r> {
             Some(true) if self.repo.failed.lock().unwrap().contains(&a.target) => {
                 return Err(not_remade(&a.target));
             }
-            Some(true) => return Ok(()),
+            // One left half made is a failure to the first that comes to it alone.
+            Some(true) => match self.repo.claims.fails_with(&a.target) {
+                Some(with_it) if with_it == claims::asking_for(self.repo, &a.target) => return Err(not_remade(&a.target)),
+                _ => return Ok(()),
+            },
             // It is being made: what the claim on it says.
             Some(false) => return self.make(a),
             None => self.come_to.lock().unwrap().insert(i, false),
@@ -3307,13 +3318,23 @@ fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()>
 
 /// Build `target` by its recipe, once per run. A build that fails is recorded
 /// as failed (`Repo::failed`), so a later path that reaches the target is told
-/// it failed rather than finding it built.
+/// it failed rather than finding it built. One left half made fails the first
+/// that comes to it alone ([`claims::leave_half_made`]).
 fn run_target_recipe_inner(
     repo: &Repo,
     target: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<()> {
-    noting_a_failure(repo, target, visit_target_recipe(repo, target, seen))
+    let made = visit_target_recipe(repo, target, seen);
+    let Some(fails_with_it) = repo.claims.fails_with(target) else { return noting_a_failure(repo, target, made) };
+    match (made, fails_with_it == claims::asking_for(repo, target)) {
+        (Ok(()), true) => Err(Claimed::failed(target)),
+        (Err(e), false) => {
+            status!("make: *** [{target}] {e:#}");
+            Ok(())
+        }
+        (made, _) => made,
+    }
 }
 
 fn visit_target_recipe(
@@ -3423,7 +3444,8 @@ fn visit_target_recipe(
 /// Make `target` by each of its `rules` ([`ArtefactPlan::rules`]), in order: what one of
 /// them needs is looked at once the one before it has run, and its steps run where the
 /// target, as it was before any of them ran, is out of date by that rule. The first that
-/// fails ends it; under `-k` the others are run, and the target has failed.
+/// fails ends it; under `-k` the others are run, and the target has failed, or is left half
+/// made where the first of its rules did not fail ([`claims::leave_half_made`]).
 fn make_by_each_rule(
     repo: &Repo,
     target: &str,
@@ -3433,10 +3455,15 @@ fn make_by_each_rule(
     let _making = repo.builds().then(|| repo.begin_making(target, &repo.dir.join(target))).transpose()?;
     repo.claims.begin_its_rules(target, repo.made_at(target));
     let mut outcome = Ok(());
-    for rule in rules {
+    for (at, rule) in rules.iter().enumerate() {
         match (make_by_a_rule(repo, target, rule, seen), &outcome) {
             (Ok(()), _) => continue,
-            (failed, Ok(())) => outcome = failed,
+            (failed, Ok(())) => {
+                outcome = failed;
+                if at > 0 && repo.keep_going {
+                    claims::leave_half_made(repo, target);
+                }
+            }
             (Err(e), Err(_)) => status!("make: *** [{target}] {e:#}"),
         }
         if !repo.keep_going {

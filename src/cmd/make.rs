@@ -1233,12 +1233,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let (t, kind) = &kinds[i];
         if !matches!(kind, Kind::Artefact) {
             i += 1;
-            // Steps whose prerequisites were not all made do not run.
+            // Steps whose prerequisites were not all made do not run. One left half made
+            // keeps those of one target alone from it.
             if let Kind::Steps { after } = kind {
                 let failed = repo.failed.lock().unwrap().clone();
-                if let Some(bad) =
-                    after.iter().find(|n| failures.contains(*n) || unmade.contains(*n) || failed.contains(*n))
-                {
+                if let Some(bad) = after.iter().find(|n| match repo.claims.fails_with(n) {
+                    Some(with_it) => with_it.as_deref() == Some(t.as_str()),
+                    None => failures.contains(*n) || unmade.contains(*n) || failed.contains(*n),
+                }) {
                     status!("make: *** [{t}] not remade because of errors: `{bad}` failed in this run");
                     continue;
                 }
@@ -1297,13 +1299,17 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Err(e) if keep_going => {
                 status!("make: [FAIL] {e:#}");
                 let failed = repo.failed.lock().unwrap();
-                if !batch.iter().any(|a| failed.contains(a)) {
+                if !batch.iter().any(|a| failed.contains(a) || repo.claims.fails_with(a).is_some()) {
                     unmade.extend(batch.iter().cloned());
                 }
                 artefact_err = Some(e);
             }
             Err(e) => return Err(e),
         }
+    }
+    // A target left half made fails the run, whether or not another fails with it.
+    if failures.is_empty() && artefact_err.is_none() {
+        failures = repo.claims.half_made();
     }
     // A release made one target at a time is published once the last is made.
     if one_by_one && publish && failures.is_empty() && output_dir == repo.dir && repo.root != repo.dir {
