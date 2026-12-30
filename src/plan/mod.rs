@@ -701,13 +701,6 @@ impl Plan {
         }
     }
 
-    /// The release artefacts that are published from the root of the repository. One
-    /// in a folder of the build directory (`subsets/…`, `reports/…`) stays there:
-    /// the root has no folder for it.
-    pub fn published(&self) -> impl Iterator<Item = &ArtefactPlan> {
-        self.artefacts.iter().filter(|a| !a.missing_rule && !a.target.contains('/'))
-    }
-
     /// Export what the cases that `selects` a run by say in place of what the
     /// plan exports otherwise, and drop every case `of_its_kind` with them.
     pub fn take_exports(
