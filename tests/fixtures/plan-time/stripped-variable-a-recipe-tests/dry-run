@@ -1,0 +1,8 @@
+exit 0
+if [ "false" = "true" ]; then echo "mirroring a"; cp a.src tmp/a.owl; if [ "force" = "force" ] || ! cmp -s tmp/a.owl mirror/a.owl ; then echo "UPDATING" && cp tmp/a.owl mirror/a.owl; else echo "IGNORING"; fi; fi
+if [ "false" = "true" ]; then echo "mirroring b"; cp b.src tmp/b.owl; if [ "" = "force" ] || ! cmp -s tmp/b.owl mirror/b.owl ; then echo "UPDATING" && cp tmp/b.owl mirror/b.owl; else echo "IGNORING"; fi; fi
+echo "[c] [p q] p q [c ] [p   q]" > out.txt
+if [ "c" = "a" ]; then echo is >> out.txt; else echo not >> out.txt; fi
+if [ "p q" = "p q" ]; then cp in.txt c.txt; fi
+if [ "true" = "true" ]; then echo imports >> out.txt; fi
+ls mirror >> out.txt

@@ -148,7 +148,8 @@ makes the same of the name for every value is stated by what it makes: `$(notdir
 `a.txt`. One that does not (`$(notdir $(X).tsv)`) holds the variable to its default. Each such
 name is one word, so a value that is none (`DIR='a b'`) is refused by name for the targets that
 need the file, and is nothing to the others. A variable the configuration goes on to assign
-below the rule is held to its default.
+below the rule is held to its default. The default may be made of another variable
+(`DIR ?= $(BASE)`), which a run may name as well.
 
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
@@ -198,6 +199,11 @@ changed the build is never accepted and ignored. `tests/plan_time.rs` holds
 every fixture to this against GNU Make: planned under one caller's values,
 built from the plan alone under another's.
 
+Text of a recipe may read as a reference of the plan's: `$${version}` is a variable of the
+recipe's shell, and `jq '{version}'` a program. The plan states it with a `!` after the brace
+(`${!version}`), which is no reference, and the run leaves the `!` out (`plan::text`). What a run
+gives a parameter is text as well, whatever it reads as.
+
 A command line gives a value by every operator make reads there: `NAME:=value`, `NAME+=value`,
 which adds to what stands before it on the line or in the environment, and `NAME?=value`,
 which leaves both as they are. A name is whatever make reads as one (`a,b`, `.a`, `1`). What is
@@ -225,7 +231,9 @@ conditional or an immediate assignment takes the value of, or that a line calls
 (`$(call NAME,…)`). A function that puts the value into its answer as it is
 (`$(addprefix $(NAME)-,a b)`, and `addsuffix`, `subst` and `patsubst` by what they put in) is
 none of those: a recipe then has the value in each word. `patsubst` reads a `%` of what it
-puts in, so a value with one there is refused by name (`no_pattern`).
+puts in, so a value with one there is refused by name (`no_pattern`). So does a recipe that reads
+the words of a value and nothing between them, `$(strip $(NAME))`, which the plan refers to as
+`{param:strip NAME}`.
 
 Its value may be made of other variables: ODK's
 `CLEANFILES = $(MAIN_FILES) $(SRCMERGED)` and `GHVERSION = v$(VERSION)`. The default
@@ -305,7 +313,9 @@ variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
 plan. The recipes of what owlmake builds with an engine of its own — a mirror, an
 import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
-run says of the switch. In a build that makes any of those, one the configuration
+run says of the switch. Any other variable the test of such a recipe reads
+(`if [ $(IMP_LARGE) = true ]`) is a branch of the steps of the mirror or the module, and a
+run that turns every step away leaves the file as it was, there or not. In a build that makes any of those, one the configuration
 gives only a default (`IMP ?= true`), or tests and never assigns, takes its value
 from the environment of a run as well, and is off where nothing gives it one; the
 plan states it under `parameters` too (`switch: true`). In any other build it is a
@@ -317,6 +327,13 @@ switch and compares it with a boolean word: `ifeq ($(DEEP),true)` inside
 `ifeq ($(FAST),true)`, with `DEEP ?= false`. Its default stands above those
 conditionals, in the same half of a block, and a build that no plan can state with it
 as a switch holds it to its default.
+
+A target may have several rules, each run for what it needs itself (`x:: a` and `x:: b`). The
+plan states them in order (`op: rule`), and what the recipe of one assigns (`$(eval V := 1)`)
+is there for those after it in a run that runs that one (`gives`). One with no recipe takes that
+of the pattern target that makes the name for the files there are (`by_pattern`). It is refused
+by name where that recipe names all the rule needs (`$^`), or a line gives the target a variable
+of its own.
 
 A rule for any name at all (`%: %.sh`) makes a name that is asked for, or that a rule of its own
 names, and none that a pattern rule needs, and no pattern rule is used twice on the way to a
@@ -385,6 +402,10 @@ is `release` for none, and is itself for every one. The plan states the texts un
 else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text. Where a conditional
 compares a parameter with a text made of either (`ifeq ($(MODE),v$(VERSION))`), it is the
 parameter that is told apart, by that text for the version of the run (`cases: ['v{version}']`).
+One with text beside it (`ifeq (x$(MODE),xfast)`) is told by what the other text has in its
+place. Several that a conditional compares together (`ifeq ($(A)$(B),11)`) are each told by the
+part of the text that may be theirs, where there are few enough ways to part it. Else one of
+them is held to its default.
 
 A value is the whole text, the blank it ends with included: `X=a ` is another value than `a`. The
 version and the day may be given with a blank in them, which a line a shell reads has as it is,
@@ -437,8 +458,9 @@ files in one directory's builds that have the same name (`a/x.mk` and `b/x.mk`).
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
 is two. A target's steps are those of all its lines, so the plan says where a line
-ends (`op: next-line`), wherever another line follows one that can fail. The build
-of a run without `-i` stops at the first step that fails, whichever line it is of.
+ends, wherever another line follows one that can fail: the file has a list for each
+line (`steps: [[a], [b, c]]`). The build of a run without `-i` stops at the first
+step that fails, whichever line it is of.
 
 A recipe may give such a make another value for a variable the configuration
 assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is
@@ -493,7 +515,7 @@ build from the plan alone has none.
 
 A rule may wait for one of those files, or for the ODK yaml (`x.txt: Makefile`), to be
 carried out again when the build changes. The plan states its own file there
-(`needs: [owlmake.yaml]`), since the plan is the configuration once it is written.
+(`needs: [../../owlmake.yaml]`), since the plan is the configuration once it is written.
 
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files
@@ -563,11 +585,27 @@ the names there were on the day it was written.
 Where one rule makes a target for each of several names the repository lists
 itself — a term file for each import — the file states the targets once:
 `each:` the names, `as:` the target made for one, with `{each:name}` where the
-name stands (`plan::names`). That is how the file is written, not something a
-build resolves: reading the file gives one target for each name before anything
-else reads it, and the plan holds every one. The file is written one field to a
-line, with a list of plain values in brackets and a short step of plain values
-in braces (`spec::yaml`).
+name stands and `{each:NAME}` where it does in capitals (`plan::names`). That is how
+the file is written, not something a build resolves: reading the file gives one
+target for each name before anything else reads it, and the plan holds every one.
+
+Imports are stated so too, and in parts: the entries of `imports` with one `id` are
+one import, and each of its fields is in one of them. What all of them have alike is
+then stated once, for all their names, and what one has of its own beside it. No entry
+overrides another: a field stated twice is refused by name.
+
+What fits on a line of 120 columns is written on one, a list in brackets and a map in
+braces; each target and each of several steps opens a line of its own (`spec::yaml`). A
+step that is a command line a shell runs, and says nothing else, is written as the line
+(`- cut -f1 a.tsv > a.txt`).
+
+Every path of the file is from the directory the build runs in (`src/ontology`),
+as the commands the file holds name it: a target is `imports/ro_import.owl` in
+`target`, in `needs` and in a step's command alike.
+
+The file a target's first step reads, its `input`, is the first of its `needs` that is
+not one of its `order_only`. The file says so of a target whose input is another file, and
+`input: null` of one that has none though it needs one.
 
 There is ONE kind of file. Anything else it states — a `version`, an
 `ontology_iri`, `default_targets`, the output conventions it emulates — overrides

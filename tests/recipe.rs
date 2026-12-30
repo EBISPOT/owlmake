@@ -316,11 +316,11 @@ fn a_make_inside_a_shell_construct_builds_from_the_plan() {
          uribase: http://example.org\n\
          edit_format: ofn\n\
          targets:\n\
-         - target: src/ontology/made.txt\n\
+         - target: made.txt\n\
          \x20 steps:\n\
          \x20 - op: print\n\
          \x20   message: made-by-the-plan\n\
-         \x20   dst: src/ontology/made.txt\n",
+         \x20   dst: made.txt\n",
     )
     .unwrap();
     std::fs::write(
@@ -352,7 +352,7 @@ fn build_linked(name: &str, command: &str) -> (PathBuf, bool) {
              uribase: http://example.org\n\
              edit_format: ofn\n\
              targets:\n\
-             - target: src/ontology/linked.owl\n\
+             - target: linked.owl\n\
              \x20 steps:\n\
              \x20 - op: shell\n\
              \x20   command: {command}\n"
@@ -4772,7 +4772,7 @@ fn a_process_the_build_starts_writes_as_the_plan_emulates() {
     for (route, command) in ROUTES {
         for format in ["obo", "json"] {
             plan.push_str(&format!(
-                "- target: src/ontology/{route}.{format}\n  steps:\n  - op: shell\n    command: {}\n",
+                "- target: {route}.{format}\n  steps:\n  - op: shell\n    command: {}\n",
                 command.replace("FORMAT", format)
             ));
             goals.push(format!("{route}.{format}"));
