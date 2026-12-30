@@ -1,0 +1,7 @@
+exit 0
+cp b.txt z.in
+cat z.in > out.txt
+sed 's/^/other of /' a.txt > other.in
+cat z.in other.in > two.txt
+sed 's/^/deepX of /' a.txt > deepX.in
+cat deepX.in other.in > rest.txt

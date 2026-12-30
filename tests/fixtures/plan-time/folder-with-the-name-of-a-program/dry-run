@@ -1,0 +1,6 @@
+exit 0
+r=d/robot; mkdir -p $r; echo hi > $r/x.txt; cat $r/x.txt > out.txt
+p=e/owltools; [ -d $p ] || mkdir -p "$p" && touch $p/y.txt; ls ${p} >> out.txt
+for d in f/robot g/robot; do mkdir -p $d && echo $d >> out.txt; done
+F=h/robot; mkdir -p h; echo "a file" > $F; cat < $F >> out.txt
+n=i/robot; echo "not there: $n" >> out.txt
