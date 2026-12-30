@@ -8868,6 +8868,44 @@ fn a_class_disjoint_with_itself_is_unsatisfiable_in_every_document() {
     }
 }
 
+/// Several axioms that give a data property one expression as its range, and differ only in
+/// their annotations, share its node in RDF: a statement has the node, and each axiom node
+/// names it. Read back, they are all there, each with the range, the one without annotations
+/// too, which the document shows nowhere else. An axiom node that names a node of its own,
+/// or a named datatype, annotates the statement, which is then no axiom beside. ROBOT 1.9.11
+/// wrote `shared-data-range.robot.owl` of the axioms of `shared-data-range.ofn`, and reads
+/// the same number of them back, with a datatype it makes up in each annotated one.
+#[test]
+fn a_data_range_that_axioms_share_is_stated_without_annotations_too() {
+    let ranges = |text: &str| -> Vec<String> {
+        let mut ranges: Vec<String> = text.lines().filter(|l| l.contains("PropertyRange(")).map(str::to_string).collect();
+        ranges.sort();
+        ranges
+    };
+    let stated = ranges(&fixture_text("shared-data-range.ofn"));
+    let text = convert_fixture("shared-data-range.robot.owl", "shared-data-range.ofn", &[]);
+    assert_eq!(ranges(&text), stated, "as ROBOT writes them");
+    let written = convert_fixture("shared-data-range.ofn", "shared-data-range.owl", &[]);
+    assert_eq!(written, fixture_text("shared-data-range.robot.owl"));
+    let ttl = tmp("shared-data-range.ttl");
+    std::fs::write(&ttl, convert_fixture("shared-data-range.ofn", "shared-data-range-out.ttl", &[])).unwrap();
+    let out = tmp("shared-data-range-back.ofn");
+    let mut read = |ttl: &std::path::Path| {
+        let run = bin().args(["convert", "-i"]).arg(ttl).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        ranges(&std::fs::read_to_string(&out).unwrap())
+    };
+    assert_eq!(read(&ttl), stated, "in Turtle");
+
+    let apart = "@prefix : <http://example.org/t#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n<http://example.org/t> a owl:Ontology .\n\
+                 :d a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:oneOf ( \"x\" ) ] .\n\
+                 [] a owl:Axiom ; owl:annotatedSource :d ; owl:annotatedProperty rdfs:range ; rdfs:comment \"a\" ;\n\
+                 owl:annotatedTarget [ a rdfs:Datatype ; owl:oneOf ( \"x\" ) ] .\n";
+    std::fs::write(&ttl, apart).unwrap();
+    assert_eq!(read(&ttl), ["DataPropertyRange(Annotation(rdfs:comment \"a\") :d DataOneOf(\"x\"))"], "on two nodes");
+}
+
 /// Two names that were said to be equivalent, or the same, are one once a command gives both
 /// one name. That says nothing, and nobody stated it, so no document has it, where one that
 /// was stated of a name and itself is kept, under the name it has then. As ROBOT 1.9.11 has
