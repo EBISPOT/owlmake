@@ -166,6 +166,9 @@ pub fn script_main(args: &[String]) -> i32 {
     }
 }
 
+/// The command of `dicer-cli` that is run.
+pub(crate) const DICER_COMMAND: &str = "policy";
+
 fn dicer_run(args: &[String]) -> Result<()> {
     let Some((sub, rest)) = args.split_first() else {
         bail!("usage: dicer-cli policy [--assume-manchester] [--show-owlapi-error] <FILE>");
@@ -189,7 +192,7 @@ fn dicer_run(args: &[String]) -> Result<()> {
             );
             return Ok(());
         }
-        "policy" => {}
+        DICER_COMMAND => {}
         other => bail!(
             "unsupported subcommand `{other}` — owlmake implements `dicer-cli policy` \
              (the one the ODK Makefiles use); see `om validate-id-ranges --help`"
