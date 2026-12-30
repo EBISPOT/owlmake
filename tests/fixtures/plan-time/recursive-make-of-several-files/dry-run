@@ -15,4 +15,6 @@ echo two > two.txt
 make -f one/x.mk -f two/x.mk three.txt
 echo one > one.txt
 cat one.txt >> two.txt
-cat part.txt other.txt one.txt two.txt > out.txt
+make -f Makefile -f rules.mk beside.txt
+echo "from the Makefile, [from the Makefile]" > beside.txt
+cat part.txt other.txt one.txt two.txt beside.txt > out.txt

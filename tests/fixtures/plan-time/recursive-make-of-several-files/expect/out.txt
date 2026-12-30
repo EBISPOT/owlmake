@@ -6,3 +6,4 @@ as built
 one
 two
 one
+from the Makefile, [from the Makefile]

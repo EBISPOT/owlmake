@@ -5,4 +5,10 @@ out.txt: words.txt values.mk
 	$(MAKE) -f rules.mk -f values.mk
 	$(MAKE) -f one/x.mk one.txt
 	$(MAKE) -f two/x.mk two.txt
-	cat part.txt other.txt one.txt two.txt > $@
+	$(MAKE) -f Makefile -f rules.mk beside.txt
+	cat part.txt other.txt one.txt two.txt beside.txt > $@
+
+# With another file beside it, the Makefile is named for what it says.
+X = from the Makefile
+beside.txt:
+	echo "$(X), $(NOW)" > $@
