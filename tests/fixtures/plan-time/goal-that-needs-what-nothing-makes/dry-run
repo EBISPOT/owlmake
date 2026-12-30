@@ -1,5 +1,5 @@
 exit 0
-make all || echo "nothing makes none.c" >> runs.txt
+make all || echo "nothing makes none.txt" >> runs.txt
 make other || echo "nothing makes kept.b" >> runs.txt
 cp kept.c kept.d
 echo kept.d >> runs.txt
