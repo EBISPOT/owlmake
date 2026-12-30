@@ -1,0 +1,23 @@
+imports:
+a_import.owl
+b_import.owl
+
+mirror:
+a.owl
+c.owl
+Ontology(<http://example.org/up>)
+Ontology(<http://example.org/up>)
+Ontology(<http://example.org/up>)
+fetch
+made imports/a_import.owl
+fetch
+fetch
+no mirror of b
+noted
+fetch
+made mirror/a.owl
+made imports/a_import.owl
+made mirror/b.owl
+made imports/b_import.owl
+made mirror/c.owl
+made imports/c_import.owl
