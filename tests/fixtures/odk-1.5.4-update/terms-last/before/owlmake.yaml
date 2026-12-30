@@ -1,0 +1,8 @@
+standard_build: odk-1.5
+emulate_odk_version: 1.5.4
+id: tl
+create_obo_metadata: false
+import_group:
+  ids:
+    - ro
+    - bfo

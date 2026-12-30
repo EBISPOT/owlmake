@@ -8021,7 +8021,7 @@ fn note_the_switches_of_mirrors(make: &super::makefile::MakeModel, halves: &[&Ot
     };
     for flag in IMPORT_SWITCHES {
         if halves.iter().any(|half| is_the_runs(half, flag) && tests(half, flag)) {
-            make.note_a_switch_of_an_engine(flag);
+            make.switch_of_the_engines(flag);
         }
     }
 }
