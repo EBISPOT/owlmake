@@ -7586,9 +7586,10 @@ fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
     };
     let is_a_part = || make.parts_of_mirrors.contains(name) && its_mirror_needs_it();
     // One with no rule fetches nothing. The mirror is made by its own rule where the name is
-    // phony, and is not made otherwise.
+    // phony, and is not made otherwise. A plan file says of the import which it is.
     if make.rule_for(name).is_none() {
-        return its_mirror_needs_it() && !is_a_part();
+        let is_of_a_file = its_mirror.as_ref().is_some_and(|(rule, _)| rule.stated.is_some());
+        return !is_of_a_file && its_mirror_needs_it() && !is_a_part();
     }
     make.mirrors_others_need().contains(name)
         || make.stated.contains(name)
