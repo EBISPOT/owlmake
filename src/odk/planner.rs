@@ -218,6 +218,10 @@ const MOST_READINGS: usize = 128;
 /// case only is a target with no rule under the others. A parameter no target
 /// depends on decides nothing, and a run gives it any value.
 ///
+/// What a run of some cases builds under values of the switches is stated beside those
+/// cases ([`crate::plan::BranchOf::ParametersWith`]) where it is not what the plan says of
+/// the switches for every run. So it is for the default goal.
+///
 /// A parameter whose default the configuration makes of something else
 /// ([`crate::plan::Parameter::computed`]) has a case more, the one of a run that names
 /// no value: the steps then hold what makes the default, and refer to the parameter in
@@ -227,10 +231,10 @@ const MOST_READINGS: usize = 128;
 ///
 /// A parameter stays held to its default where the plan cannot say what
 /// another case of it builds: where something other than a target differs —
-/// the default goal, an import, a listing — where the switch branches of a
-/// target differ, where the configuration cannot be planned under the case,
-/// and where there are more combinations than [`MOST_CASE_COMBINATIONS`], or, of the
-/// ones with a default the configuration makes, than [`MOST_READINGS`].
+/// an import, a listing, what a switch makes of a variable — where the
+/// configuration cannot be planned under the case, and where there are more
+/// combinations than [`MOST_CASE_COMBINATIONS`], or, of the ones with a default
+/// the configuration makes, than [`MOST_READINGS`].
 fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
     tell_parameters_apart(repo, only, plan)?;
     // Where a run's value stands in the place of the one a target has of its own, no run is
@@ -262,6 +266,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             fields.remove("default_target_cases");
             fields.remove("gating_flags");
             fields.remove("switch_words");
+            // So are the targets a switch keeps where it is off ([`Reading::keeps_as`]).
+            fields.remove("refresh_groups");
             // The values of the variables a value of a switch assigns are compared as such.
             fields.remove("switch_variables");
             let others = plan.switch_variables.iter().map(|case| (&case.of, &case.fixed, &case.inputs));
@@ -461,57 +467,65 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         if !exports.is_empty() && plan.exported_cases.iter().any(|e| e.of.switches().is_some()) {
             held.extend(export_depends.iter().copied());
         }
-        // What a switch makes of the goal or of a target is stated once, for every case of the
-        // parameters, so one that a case makes it otherwise is held.
+        // What a switch makes of the goal or of a target is stated once where every case of the
+        // parameters makes it that, and beside the cases that make it something else.
         let goal_of = |i: usize| halves::Ways::of_goal(&plan_of(i).default_targets, &plan_of(i).default_target_cases);
+        let is_alike = |one: &Vec<String>, other: &Vec<String>| one == other;
         let mut goals = goals;
+        let mut of_every_run = goal_of(0);
         for i in (1..combinations).filter(|i| of_these(*i, goal_depends)) {
-            let Some(missing) = goal_of(0).to_state(&goal_of(i), &|one, other| one == other) else {
+            let missing = goal_of(0).to_state(&goal_of(i), &is_alike).unwrap_or_default();
+            of_every_run.state(missing.clone());
+            let missing = missing.into_iter().map(|(values, targets)| crate::plan::GoalCase { of: BranchOf::Switches(values), targets });
+            goals.extend(missing.filter(|goal| !goals.contains(goal)).collect::<Vec<_>>());
+        }
+        for i in (1..combinations).filter(|i| of_these(*i, goal_depends) && is_run(*i, goal_depends)) {
+            let Some(beside) = goal_of(i).beside(&of_every_run, &is_alike) else {
                 held.extend(goal_depends.iter().copied());
                 break;
             };
-            let missing = missing.into_iter().map(|(values, targets)| crate::plan::GoalCase { of: BranchOf::Switches(values), targets });
-            goals.extend(missing.filter(|goal| !goals.contains(goal)).collect::<Vec<_>>());
+            goals.extend(beside.into_iter().map(|(switches, targets)| crate::plan::GoalCase {
+                of: BranchOf::ParametersWith { cases: of_cases(i, goal_depends), switches },
+                targets,
+            }));
         }
         let mut branches: Vec<(Told, Vec<Branch>)> = Vec::new();
         for (target, depends) in &told_apart.targets {
             let of_reading = |i: usize| {
                 Reading::targets(plan_of(i), &readings[i].places).filter(|(name, _)| name == target).last().map(|(_, a)| a)
             };
-            let switches = |i: usize| readings[i].targets.get(target).map(|written| written.1.as_str());
+            // One there is no rule for in a reading is a target without a rule there.
+            let no_rule = ArtefactPlan { missing_rule: true, ..crate::spec::ArtefactSpec::named(&target.0).into_plan() };
+            let ways = |i: usize| halves::Ways::of_target(of_reading(i).unwrap_or(&no_rule));
+            let written = |i: usize| readings[i].targets.get(target);
             let mut of_target: Vec<Branch> = Vec::new();
-            let differ = |i: &usize| switches(*i).is_some() && switches(0).is_some() && switches(*i) != switches(0);
-            let mut is_told = true;
+            let mut of_every_run = ways(0);
+            let differ = |i: &usize| written(0).zip(written(*i)).is_some_and(|(here, there)| here.1 != there.1);
             for i in (0..combinations).filter(differ) {
-                let (Some(here), Some(there)) = (of_reading(0), of_reading(i)) else { continue };
-                let ways = halves::Ways::of_target(here).to_state(&halves::Ways::of_target(there), &halves::build_alike);
-                is_told &= ways.is_some();
-                for (values, branch) in ways.into_iter().flatten() {
+                let missing = ways(0).to_state(&ways(i), &halves::build_alike).unwrap_or_default();
+                of_every_run.state(missing.clone());
+                for (values, branch) in missing {
                     let of = BranchOf::Switches(values);
                     if !of_target.iter().any(|b| b.of == of) {
                         of_target.push(Branch { of, ..branch });
                     }
                 }
             }
-            if !is_told {
-                held.extend(depends);
-                continue;
-            }
             // One reading for each choice of cases of the parameters the target
-            // depends on, every other parameter at its default.
-            for i in (1..combinations).filter(|i| of_these(*i, depends)) {
-                // And none where every run of those cases stops.
-                if !is_run(i, depends) || readings[i].targets.get(target) == readings[0].targets.get(target) {
-                    continue;
+            // depends on, every other parameter at its default. And none where every run of
+            // those cases stops.
+            for i in (1..combinations).filter(|i| of_these(*i, depends) && is_run(*i, depends)) {
+                if written(i).map(|there| &there.0) != written(0).map(|here| &here.0) {
+                    of_target.push(Branch::of(BranchOf::Parameters(of_cases(i, depends)), of_reading(i).unwrap_or(&no_rule)));
                 }
-                let of = BranchOf::Parameters(of_cases(i, depends));
-                of_target.push(match of_reading(i) {
-                    Some(a) => Branch::of(of, a),
-                    None => Branch {
-                        missing_rule: true,
-                        ..Branch::of(of, &crate::spec::ArtefactSpec::named(&target.0).into_plan())
-                    },
-                });
+                let Some(beside) = ways(i).beside(&of_every_run, &halves::build_alike) else {
+                    held.extend(depends);
+                    break;
+                };
+                of_target.extend(beside.into_iter().map(|(switches, branch)| Branch {
+                    of: BranchOf::ParametersWith { cases: of_cases(i, depends), switches },
+                    ..branch
+                }));
             }
             branches.push((target.clone(), of_target));
         }
@@ -534,6 +548,15 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             plan.gating_flags.entry(flag.clone()).or_insert_with(|| value.clone());
             if let Some(words) = words {
                 plan.switch_words.entry(flag.clone()).or_insert_with(|| words.clone());
+            }
+        }
+        for group in readings.iter().flat_map(|reading| &reading.groups) {
+            match plan.refresh_groups.iter_mut().find(|said| said.name == group.name) {
+                Some(said) => {
+                    let more: Vec<String> = group.targets.iter().filter(|target| !said.targets.contains(target)).cloned().collect();
+                    said.targets.extend(more);
+                }
+                None => plan.refresh_groups.push(group.clone()),
             }
         }
         for case in variables {
@@ -649,6 +672,8 @@ struct Reading {
     shell: crate::plan::RecipeShell,
     /// The files the build removes when it is done with them.
     transient: Vec<String>,
+    /// The groups of targets a run keeps as they are.
+    groups: Vec<crate::plan::RefreshGroup>,
     /// What it runs and says as it starts.
     captures: Vec<(String, crate::plan::step::Capture)>,
     /// The names it makes, those of its pattern targets among them.
@@ -689,6 +714,7 @@ impl Reading {
         let makes = makes.map(|a| a.target.clone()).collect();
         let targets = all.iter().cloned().collect();
         let captures = plan.captures.clone();
+        let groups = plan.refresh_groups.clone();
         let goal_cases = plan.default_target_cases.clone();
         let of_a_switch = |(flag, value): (&String, &String)| (flag.clone(), (value.clone(), plan.switch_words.get(flag).cloned()));
         let switches = plan.gating_flags.iter().map(of_a_switch).collect();
@@ -707,6 +733,7 @@ impl Reading {
             exported,
             shell,
             transient,
+            groups,
             captures,
             makes,
             patterns,
@@ -730,6 +757,7 @@ impl Reading {
             && self.targets == other.targets
             && (&self.goal, &self.goal_cases) == (&other.goal, &other.goal_cases)
             && (&self.exported, &self.shell, &self.transient) == (&other.exported, &other.shell, &other.transient)
+            && self.groups == other.groups
             && self.starts_as(other)
     }
 
@@ -744,6 +772,21 @@ impl Reading {
     fn switches_as(&self, other: &Reading) -> bool {
         self.switches.iter().all(|(flag, said)| other.switches.get(flag).is_none_or(|there| there == said))
             && halves::assign_alike((&self.assigned, &self.switch_variables), (&other.assigned, &other.switch_variables))
+    }
+
+    /// Whether a run keeps the targets as they are that one of `other` does, but for those that
+    /// only one of the two has.
+    fn keeps_as(&self, other: &Reading) -> bool {
+        let is_said_by = |one: &Reading, other: &Reading| {
+            one.groups.iter().all(|group| match other.groups.iter().find(|there| there.name == group.name) {
+                Some(there) => {
+                    (&there.flag, there.default) == (&group.flag, group.default)
+                        && group.targets.iter().all(|target| there.targets.contains(target) || !other.makes.contains(target))
+                }
+                None => group.targets.iter().all(|target| !other.makes.contains(target)),
+            })
+        };
+        is_said_by(self, other) && is_said_by(other, self)
     }
 
     /// Whether the build removes the files it does in `other` ([`remove_alike`]).
@@ -803,7 +846,7 @@ impl ToldApart {
             each.filter(|(_, depends)| !depends.is_empty()).collect()
         }
         ToldApart {
-            rest: depends(&|a, b| a.rest == b.rest && a.switches_as(b) && a.removes_as(b)),
+            rest: depends(&|a, b| a.rest == b.rest && a.switches_as(b) && a.removes_as(b) && a.keeps_as(b)),
             goal: depends(&|a, b| (&a.goal, &a.goal_cases) == (&b.goal, &b.goal_cases)),
             exported: depends(&|a, b| (&a.exported, &a.shell) == (&b.exported, &b.shell)),
             start: depends(&|a, b| a.starts_as(b)),

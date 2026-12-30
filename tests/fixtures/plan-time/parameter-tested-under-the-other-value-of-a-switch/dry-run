@@ -1,0 +1,5 @@
+exit 0
+echo fast.txt > fast.txt
+echo b.txt > b.txt
+echo a b.txt > out.txt
+echo more.txt > more.txt
