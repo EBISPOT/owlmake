@@ -1715,7 +1715,7 @@ impl OdkRepo {
 /// ([`crate::plan::listing::expand`]).
 ///
 /// A plan is also refused here for what a plan file could not state of it —
-/// a name used in a way the file has no word for, a value that is no element
+/// a text that holds a word of the file's for a name, a value that is no element
 /// of a list, a pattern outside the repository — so that a build with its
 /// build files in the tree and one from the plan file alone accept the same
 /// configurations.
