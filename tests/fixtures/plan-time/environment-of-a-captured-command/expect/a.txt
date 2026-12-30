@@ -1,0 +1,5 @@
+early //////envgiven/gone/env/
+script    me
+bang //////envgiven/gone/env/
+lazy //////envgiven/gone/env/
+at /

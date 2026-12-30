@@ -2388,6 +2388,17 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         prerequisites,
         artefacts,
     };
+    // A command that sees nothing the build exports sees the same wherever its line stands.
+    if !plan.exports_to_captures() && !repo.built_from_file() {
+        plan.captures.iter_mut().for_each(|(_, capture)| capture.environment.clear());
+        let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets);
+        let recipes = targets.flat_map(|a| std::iter::once(&mut a.steps).chain(a.branches.iter_mut().map(|branch| &mut branch.steps)));
+        for step in recipes.flatten() {
+            if let Step::Capture { commands } = step {
+                commands.iter_mut().for_each(|capture| capture.environment.clear());
+            }
+        }
+    }
     // The file the release version is read out of, where the configuration reads
     // it from one: the file its `VERSION` is, or — for a configuration that
     // names no `VERSION` — the file whose contents the build stamps as its

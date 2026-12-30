@@ -1,0 +1,5 @@
+early plain/made-other/cmdsimple////cmd/gone/env/
+script plain made-other  me
+bang plain/made-other/cmdsimple////cmd/gone/env/
+lazy plain/made-other/cmdsimple//late//cmd//own/def
+at a.txt/a.txt

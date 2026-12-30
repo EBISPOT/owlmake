@@ -1,0 +1,10 @@
+early //////envgiven/gone/env/
+script    me
+bang //////envgiven/gone/env/
+lazy //////envgiven/gone/env/
+at /
+//////envgiven/gone/env/
+me///   me
+//////envgiven/gone/env/ plain
+nothing given, level ''
+${-*-command-variables-*-}

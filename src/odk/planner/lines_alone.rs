@@ -144,7 +144,10 @@ fn read_there<'a>(make: &MakeModel, half: &'a OtherHalf, all: &[MadeCapture]) ->
     let made = there.captures_made();
     let mut changed: BTreeSet<String> = BTreeSet::new();
     for one in made.iter().filter(|made| !made.alone) {
-        let alike = |known: &MadeCapture| known.name == one.name && known.capture.shown() == one.capture.shown();
+        let alike = |known: &MadeCapture| {
+            let (known_capture, capture) = (&known.capture, &one.capture);
+            known.name == one.name && known_capture.shown() == capture.shown() && known_capture.environment == capture.environment
+        };
         let of_a_changed = one.capture.texts().any(|text| capture_refs(text).into_iter().any(|name| changed.contains(name)));
         if !all.iter().any(alike) || of_a_changed {
             changed.insert(one.name.clone());

@@ -254,8 +254,13 @@ prints has the command run when a target's recipe is about to, once for each
 target. A run that assigns the variable gives its own value.
 
 A command whose output the build takes, a `$(shell …)` or a `!=`, is no step's. It
-runs in the environment the run was started with, as in the make of the ODK image
-(GNU Make 4.3): nothing the command line assigns and nothing exported is in it.
+runs in the environment that the make in the image of the ODK a build follows gives it. In a
+build that follows ODK 1.7 (GNU Make 4.4.1) that is the environment of the recipe it stands in:
+what is exported and what the command line assigns. One that runs as the build starts has what
+the lines above its own export, and the plan says of the command which variables are otherwise in
+its environment than in a recipe's (`environment`). In any other build (GNU Make 4.3) it is the
+environment the run was started with: nothing the command line assigns and nothing exported is
+in it.
 
 A value made of the target being built (`export AT = $@`), and one a line gives a
 single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
@@ -407,8 +412,8 @@ Every process a step starts has `MAKEFLAGS` in its environment as make writes
 it — the flags, then each assignment — and `om make` takes what it finds there
 as its own: the assignments, which its own command line overrides, and `-B`,
 `-k` and `-i`. A switch, a parameter or a branched-on variable that a workflow line sets
-therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKEOVERRIDES` and
-`MAKELEVEL` are there too, and `$(MAKELEVEL)` is a parameter whose default is 0.
+therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKELEVEL` and, but in a build that
+follows ODK 1.7, `MAKEOVERRIDES` are there too, and `$(MAKELEVEL)` is a parameter whose default is 0.
 An option the configuration gives every run itself (`MAKEFLAGS += -k`) is
 declared (`run_options`), and one owlmake has not is refused by name.
 

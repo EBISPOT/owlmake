@@ -2440,6 +2440,18 @@ pub(crate) fn generated_by(dir: &Path) -> Option<workflows::Version> {
         .or_else(|| heading().find_map(|line| version(line.strip_prefix("# ODK Version:")?)))
 }
 
+/// Whether the build in `dir` may follow release 1.7 of the ODK or a later one: the release
+/// that generated its configuration, or that of the repository it is in, or the image either
+/// names says so.
+fn may_follow_odk_1_7(dir: &Path) -> bool {
+    let root = project_root(dir);
+    let top = checkout_root(&root);
+    let of_the_repository = || generated_by(&crate::spec::build_dir_of(top));
+    let release = generated_by(dir).or_else(of_the_repository).or_else(|| workflows::odk_image_version(top, dir));
+    let stated = || crate::spec::load(&crate::spec::find_in(top).ok()??).ok()?.emulated_releases().0;
+    release.or_else(stated).is_some_and(|release| release >= (1, 7, 0))
+}
+
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {
     let entries = std::fs::read_dir(dir).map_err(|e| anyhow::anyhow!("{}: {e}", dir.display()))?;
     let mut found: BTreeMap<String, PathBuf> = BTreeMap::new();

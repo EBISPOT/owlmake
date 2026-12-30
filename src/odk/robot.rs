@@ -263,6 +263,35 @@ pub(crate) const BUNDLED: &[&str] = &[
     "tsvalid", "context2csv", "odk-helper", "make-release-assets.py",
 ];
 
+/// The programs that read no variable of their environment but the ones every program may
+/// ([`super::makefile::READ_BY_PROGRAMS`]).
+const READ_NO_VARIABLE: &[&str] = &[
+    "echo", "printf", "cat", "sed", "grep", "egrep", "fgrep", "cut", "sort", "uniq", "head", "tail", "tr", "wc", "ls", "basename",
+    "dirname", "pwd", "date", "test", "[", "true", "false", "seq", "expr", "comm", "cmp", "diff", "cp", "mv", "rm", "mkdir", "touch",
+    "paste", "join", "tac", "rev", "nl", "tee", "realpath", "readlink", "sha256sum", "md5sum", "gzip", "gunzip", "zcat", "jq",
+];
+
+/// Whether the text of the command `line` has the word `name` in it.
+pub(super) fn names(line: &str, name: &str) -> bool {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.match_indices(name).any(|(at, _)| {
+        !line[..at].ends_with(is_part) && !line[at + name.len()..].starts_with(is_part)
+    })
+}
+
+/// Whether the command `line` may read the variable `name` of its environment: it names it,
+/// or it runs a program that may read any.
+pub(super) fn may_read(line: &str, name: &str) -> bool {
+    let reads_none = |command: &String| match SimpleCommand::read_loosely(command).words.iter().find(|word| !is_env_assignment(word)) {
+        Some(word) => READ_NO_VARIABLE.contains(&word.as_str()),
+        None => true,
+    };
+    names(line, name)
+        || super::makefile::READ_BY_PROGRAMS.contains(&name)
+        || line.contains(['`', '(', '{'])
+        || !split_commands(line).iter().all(reads_none)
+}
+
 /// Command words in `line` that owlmake cannot vouch for, deduplicated in first
 /// appearance order. Each pipeline/sequence segment contributes its own command
 /// word, so `git show x | robot convert` reports `git` and not `robot`.

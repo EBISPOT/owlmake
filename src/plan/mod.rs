@@ -468,6 +468,30 @@ impl Exported {
             _ => &[],
         }
     }
+
+    /// The texts that may refer to what a run gives and to what captures printed: the value,
+    /// and those of the commands it is made of.
+    pub fn texts(&self) -> impl Iterator<Item = &String> {
+        let value = match self {
+            Exported::Text(value) | Exported::Made { value, .. } => Some(value),
+            Exported::Withheld(_) | Exported::Given { .. } => None,
+        };
+        value.into_iter().chain(self.commands().iter().flat_map(step::Capture::texts))
+    }
+
+    /// The same with each of its [`Exported::texts`] as `write` gives it.
+    pub fn rewritten(&self, write: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<Exported> {
+        Ok(match self {
+            Exported::Text(value) => Exported::Text(write(value)?),
+            Exported::Withheld(_) | Exported::Given { .. } => self.clone(),
+            Exported::Made { value, commands, overrides, replaces } => Exported::Made {
+                value: write(value)?,
+                commands: commands.iter().map(|command| command.rewritten(write)).collect::<anyhow::Result<_>>()?,
+                overrides: *overrides,
+                replaces: *replaces,
+            },
+        })
+    }
 }
 
 /// What the build configuration exports for a run other than the default one
@@ -655,6 +679,11 @@ impl Plan {
             true
         };
         self.exported.retain(|name, exported| stands(name, exported, false));
+        for (name, value) in self.captures.iter_mut().flat_map(|(_, capture)| &mut capture.environment) {
+            if value.as_mut().is_some_and(|value| !stands(name, value, false)) {
+                *value = None;
+            }
+        }
         for a in self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets) {
             for step in &mut a.steps {
                 if let step::Step::Export { exported } = step {
@@ -2638,8 +2667,15 @@ impl Plan {
         !self.follows_odk_1_7()
     }
 
+    /// Whether a command a build runs for what it prints has the environment of a recipe, what
+    /// the build exports and the assignments of the run in it: in a build that follows ODK 1.7.
+    /// In any other it has the environment the run was started with.
+    pub fn exports_to_captures(&self) -> bool {
+        self.follows_odk_1_7()
+    }
+
     /// Whether this build runs as the image of ODK 1.7 runs one.
-    fn follows_odk_1_7(&self) -> bool {
+    pub fn follows_odk_1_7(&self) -> bool {
         self.emulate_odk_version.is_some_and(|release| release >= (1, 7, 0))
     }
 

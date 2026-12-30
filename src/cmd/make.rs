@@ -671,8 +671,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    let of_this_make =
-        told_to_recipes(makeflags(flags, &reporting, &options, &make_vars.written), &make_vars.written, make_vars.level());
+    let of_this_make = told_to_recipes(
+        makeflags(flags, &reporting, &options, &make_vars.written),
+        &make_vars.written,
+        make_vars.level(),
+        full_plan.follows_odk_1_7(),
+    );
     make_vars.env.extend(of_this_make);
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
@@ -2673,9 +2677,10 @@ fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assign
 /// - `MFLAGS`, the flags of `makeflags` as a command line would give them, without the
 ///   assignments, unless the run assigns `MFLAGS` itself;
 /// - `MAKEOVERRIDES`, only where the run has assignments: the reference make keeps
-///   there, which stands for all of them, unless the run assigns it;
+///   there, which stands for all of them, unless the run assigns it. A build that follows
+///   ODK 1.7 (`as_in_odk_1_7`) tells of none;
 /// - `MAKELEVEL`, how many makes the process is under, whatever the run assigns.
-fn told_to_recipes(makeflags: String, assignments: &[Assignment], level: u32) -> Vec<(String, String)> {
+fn told_to_recipes(makeflags: String, assignments: &[Assignment], level: u32, as_in_odk_1_7: bool) -> Vec<(String, String)> {
     let assigns = |name: &str| assignments.iter().any(|given| given.name == name);
     let flags = match makeflags.split_once(" -- ") {
         Some((flags, _)) => flags,
@@ -2690,7 +2695,7 @@ fn told_to_recipes(makeflags: String, assignments: &[Assignment], level: u32) ->
     if !assigns("MFLAGS") {
         told.push(("MFLAGS".to_string(), as_options));
     }
-    if !assignments.is_empty() && !assigns("MAKEOVERRIDES") {
+    if !assignments.is_empty() && !assigns("MAKEOVERRIDES") && !as_in_odk_1_7 {
         told.push(("MAKEOVERRIDES".to_string(), "${-*-command-variables-*-}".to_string()));
     }
     told.push((MAKELEVEL.to_string(), level.wrapping_add(1).to_string()));
@@ -3404,9 +3409,13 @@ mod tests {
     fn a_recipe_is_told_which_make_runs_it() {
         let told = |flags: &str, given: &[(&str, &str)], level: u32| -> Vec<String> {
             let given = written(given);
-            let told = told_to_recipes(flags.to_string(), &given, level);
+            let told = told_to_recipes(flags.to_string(), &given, level, false);
             told.into_iter().map(|(name, value)| format!("{name}={value}")).collect()
         };
+        // GNU Make 4.4.1, in the image of ODK 1.7, keeps what stands for the assignments to
+        // itself.
+        let there = told_to_recipes(" -- X=1".to_string(), &written(&[("X", "1")]), 0, true);
+        assert_eq!(there.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["MFLAGS", "MAKELEVEL", "MAKEFLAGS"]);
         let reference = "MAKEOVERRIDES=${-*-command-variables-*-}";
         assert_eq!(told("", &[], 0), ["MFLAGS=", "MAKELEVEL=1", "MAKEFLAGS="]);
         assert_eq!(told(" -- X=1", &[("X", "1")], 0), ["MFLAGS=", reference, "MAKELEVEL=1", "MAKEFLAGS= -- X=1"]);

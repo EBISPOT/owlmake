@@ -3610,15 +3610,7 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         *capture = capture.rewritten(&line)?;
     }
     let exported = |exported: &mut crate::plan::Exported| -> Result<()> {
-        use crate::plan::Exported;
-        match exported {
-            Exported::Text(value) => *value = line(value)?,
-            Exported::Withheld(_) | Exported::Given { .. } => {}
-            Exported::Made { value, commands, .. } => {
-                *value = line(value)?;
-                commands.iter_mut().try_for_each(|c| c.rewritten(&line).map(|written| *c = written))?;
-            }
-        }
+        *exported = exported.rewritten(&line)?;
         Ok(())
     };
     bound.exported.values_mut().try_for_each(exported)?;
@@ -6925,6 +6917,7 @@ mod tests {
             message: None,
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -8601,7 +8594,11 @@ mod format_floor_tests {
         //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a170c1a4500a1dd7";
+        //
+        // A capture of the plan's own may say what is otherwise in its environment than in a
+        // recipe's (`environment`). An older build knows no such key there and refuses the
+        // file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "446eeafb8e5f3df9";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8901,6 +8898,11 @@ mod round_trip_tests {
                             message: Some(crate::plan::step::Message::Warning("{capture:1} lines".into())),
                             under: [("MIR".to_string(), "false".to_string())].into(),
                             given: vec![crate::plan::Given::of(&[("WHO".to_string(), crate::plan::Case::Other)])],
+                            environment: [
+                                ("LATE".to_string(), None),
+                                ("EARLY".to_string(), Some(Exported::Text("{capture:DAY}".into()))),
+                            ]
+                            .into(),
                         }],
                         overrides: true,
                         replaces: false,
