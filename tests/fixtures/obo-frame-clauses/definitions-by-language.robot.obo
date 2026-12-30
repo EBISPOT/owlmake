@@ -1,0 +1,80 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: D:1
+def: "A thing." []
+def: "A thing." [PMID:1]
+property_value: IAO:0000119 v=onepage&q=filling%20fat&f=false
+
+[Term]
+id: D:2
+def: "A thing." []
+def: "A thing." [PMID:2]
+
+[Term]
+id: D:3
+def: "A thing." []
+def: "A thing." [PMID:3]
+
+[Term]
+id: D:4
+def: "A thing." []
+def: "A thing." [PMID:4]
+
+[Term]
+id: D:5
+def: "A thing." []
+def: "A thing." [PMID:5]
+
+[Term]
+id: N:1
+name: thing
+name: thing {xref="PMID:1"}
+
+[Term]
+id: N:2
+name: thing
+name: thing {xref="PMID:2"}
+
+[Term]
+id: N:3
+name: thing {xref="PMID:3"}
+name: thing
+
+[Term]
+id: N:4
+name: thing {xref="PMID:4"}
+name: thing
+
+[Term]
+id: N:5
+name: thing
+name: thing {xref="PMID:5"}
+
+[Term]
+id: R:1
+xref: T:1 {xref="PMID:1"}
+xref: T:1
+
+[Term]
+id: R:2
+xref: T:2 {xref="PMID:2"}
+xref: T:2
+
+[Term]
+id: R:3
+xref: T:3 {xref="PMID:3"}
+xref: T:3
+
+[Term]
+id: R:4
+xref: T:4 {xref="PMID:4"}
+xref: T:4
+
+[Term]
+id: R:5
+xref: T:5
+xref: T:5 {xref="PMID:5"}
+

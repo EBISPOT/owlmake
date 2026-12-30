@@ -45,3 +45,33 @@ importer.owl	--use-catalog edit.ofn --extract-bridge-ontologies -d OUT.d -s x &&
 changes.tsv	--use-catalog edit.ofn --verify-changes -p before.ofn -o OUT --id-prefix-filter X: --check-missing-labels
 explained.txt	--use-catalog edit.ofn --run-reasoner -r elk -u -e | grep UNSAT > OUT
 unsatisfiable-removed.ofn	--use-catalog edit.ofn --run-reasoner -r elk -x -o -f ofn OUT
+annotations-of-the-ontology.ofn	header.ofn -o -f ofn OUT
+entailed.ofn	relations.ofn --reasoner elk --silence-elk --tag-entailed-axioms -o -f ofn OUT
+entailed-by-an-import.ofn	--use-catalog edit.ofn --remove-axiom-annotations --reasoner elk --tag-entailed-axioms -o -f ofn OUT
+of-general-axioms.ofn	relations.ofn --reasoner elk --materialize-gcis --set-ontology-id http://purl.obolibrary.org/obo/gcis.owl -o -f ofn OUT
+of-general-axioms-merged.owl	relations.ofn --reasoner elk --materialize-gcis -m -o OUT
+relations-implied.ofn	relations.ofn --reasoner elk --remove-redundant-svfs -o -f ofn OUT
+relations-inferred.ofn	relations.ofn --reasoner mexr --remove-redundant-inferred-svfs -o -f ofn OUT
+relations-as-named.ofn	relations.ofn --reasoner elk --remove-axioms -t EquivalentClasses --materialize-gcis -m --reasoner elk --remove-redundant-svfs -o -f ofn OUT
+query.txt	relations.ofn --reasoner-query -r elk "'part of' some 'lower'" --reasoner-query -r elk --cache X_4 | grep '^[#EDA]' | LC_ALL=C sort > OUT
+query-above.txt	relations.ofn --reasoner elk --reasoner-query -a -l "without a genus" | grep '^[#EDA]' | LC_ALL=C sort > OUT
+query-below.txt	relations.ofn --reasoner elk --reasoner-query -d "R_1 some X_4" | grep '^[#EDA]' | LC_ALL=C sort > OUT
+answers.ofn	--use-catalog edit.ofn --reasoner-query -r elk X_2 --make-ontology-from-results http://purl.obolibrary.org/obo/x/answers.owl -o -f ofn OUT
+answers-of-an-expression.owl	relations.ofn --reasoner-query -r elk "R_2 some X_1" --make-ontology-from-results http://purl.obolibrary.org/obo/answers.owl -o OUT
+copied.ofn	relations.ofn --copy-axioms -m same.ofn -s named-otherwise.ofn -o -f ofn OUT
+copied-alone.owl	relations.ofn --copy-axioms -d -m same.ofn -s named-otherwise.ofn -n --set-ontology-id http://purl.obolibrary.org/obo/copied.owl -o OUT
+copied-where-coherent.ofn	relations.ofn --remove-abox --copy-axioms -l -m same.ofn -s named-otherwise.ofn -n -o -f ofn OUT
+copied-one-by-one.ofn	relations.ofn --remove-abox --copy-axioms --no-strict -m same.ofn -s named-otherwise.ofn -n -o -f ofn OUT
+replaced.ofn	relations.ofn --obsolete-replace X:5 "without a genus" -o -f ofn OUT
+renamed-as-the-same.ofn	named-otherwise.ofn same.ofn --rename-entities-via-equivalent-classes -p http://purl.obolibrary.org/obo/Z_ -q http://purl.obolibrary.org/obo/X_ -o -f ofn OUT
+individuals.ofn	--use-catalog edit.ofn --make-default-abox -o -f ofn OUT
+classes-of-individuals.ofn	relations.ofn --i2c -o -f ofn OUT
+classes-of-individuals-alone.owl	relations.ofn --i2c -s -o OUT
+shorthands-again.ofn	--use-catalog edit.ofn --add-obo-shorthand-to-properties -r -o -f ofn OUT
+module-of-what-is-below.ofn	--use-catalog edit.ofn --reasoner elk --extract-module -d X:2 // -o -f ofn OUT
+taxa-copied.ofn	--use-catalog edit.ofn --create-taxon-disjoint-over-in-taxon -r X:2 --compact -c --set-ontology-id http://purl.obolibrary.org/obo/x/taxa.owl -o -f ofn OUT
+taxa-merged.ofn	--use-catalog edit.ofn --create-taxon-disjoint-over-in-taxon -r X:2 -s -m --set-ontology-id http://purl.obolibrary.org/obo/x/taxa.owl -o -f ofn OUT
+inferences.txt	--use-catalog edit.ofn --run-reasoner -r elk | grep '^INFERENCE' > OUT
+equivalent-classes.owl	same.ofn --assert-inferred-subclass-axioms || sed 's/owlapi:ontology[0-9]*/owlapi:ontology/' assert-equivalent-classes-module.owl > OUT
+unsatisfiable-classes.owl	--use-catalog edit.ofn --assert-inferred-subclass-axioms || sed 's/owlapi:ontology[0-9]*/owlapi:ontology/' assert-unsatisfiable-module.owl > OUT
+dated.obo	dated.ofn -o -f obo OUT

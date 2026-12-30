@@ -1,0 +1,8 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Ontology(<http://purl.obolibrary.org/obo/same.owl>
+EquivalentClasses(obo:X_2 obo:Z_2)
+EquivalentClasses(obo:X_4 obo:Z_4 obo:Z_5)
+EquivalentClasses(obo:X_5 obo:Z_6)
+EquivalentClasses(obo:X_8 obo:Z_8)
+EquivalentClasses(obo:X_99 obo:Z_9)
+)

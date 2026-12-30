@@ -23,6 +23,11 @@ const PLUGINS: &[(&str, &[&str])] = &[
     ("upheno", &["extract-upheno-relations"]),
 ];
 
+/// Every command of the plugins, as a chain names it: `odk:subset`.
+pub fn commands() -> impl Iterator<Item = String> {
+    PLUGINS.iter().flat_map(|(plugin, commands)| commands.iter().map(move |command| format!("{plugin}:{command}")))
+}
+
 /// The name owlmake has the command `word` under, `names` being those of its command line,
 /// where `word` is a plugin's: the bare one (`subset`, for `odk:subset`), or the whole one
 /// where the bare one says something else, or not enough (`odk:import` is no `import`).

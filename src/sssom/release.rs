@@ -1,4 +1,5 @@
-//! The ODK release the set commands write as, and the ontology database with them.
+//! The ODK release the set commands write as, and with them the ontology database,
+//! `babelon merge`, `kgx transform` and `kgcl:mint`.
 //!
 //! What a set command writes depends on more than its input: `sssom parse` gives the
 //! prefixes of the terms it meets the namespaces of a list it holds, and that list, like
@@ -91,6 +92,11 @@ impl Release {
     /// Whether a command says of each mapping what its set says of them all as it reads
     /// the set, and lifts what every mapping says into the set's header as it writes one.
     pub fn lifts_shared_slots(self) -> bool {
+        self >= Release::V1_6_1
+    }
+
+    /// Whether `babelon merge` writes a row that stands twice in its tables once.
+    pub fn merges_identical_rows(self) -> bool {
         self >= Release::V1_6_1
     }
 

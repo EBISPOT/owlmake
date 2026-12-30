@@ -6673,7 +6673,8 @@ fn run_steps(
                 // its result afresh.
                 let before = BannerDocs::of(&model);
                 let cl = closure.for_op(repo, op, &model, catalog)?;
-                model = apply_op(repo, op, model, catalog, work, cl, pipe.as_deref())?;
+                let written = convert_format(repo, op, target, steps);
+                model = apply_op(repo, op, model, catalog, work, cl, pipe.as_deref(), written)?;
                 before.hand_on(repo, &mut model, catalog, target, steps)?;
                 if let Some(t) = target {
                     dump_step(t, &model);
@@ -8526,7 +8527,8 @@ fn run_read_steps(
         .filter(|(path, _)| names_one_file(repo, path, &a.target));
         if let Some((_, format)) = written_here {
             if let Step::Op(op @ Op::Convert { .. }) = step {
-                model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref())?;
+                let written = convert_format(repo, op, Some(&a.target), &a.steps);
+                model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref(), written)?;
             }
             let here = repo.dir.join(&a.target);
             let format = format.or_else(|| crate::io::Format::of_output(&here).ok());
@@ -8671,7 +8673,8 @@ fn run_read_steps(
         };
         let cl = closure.for_op(repo, op, &model, catalog)?;
         let before = BannerDocs::of(&model);
-        model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref())?;
+        let written = convert_format(repo, op, Some(&a.target), &a.steps);
+        model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref(), written)?;
         before.hand_on(repo, &mut model, catalog, Some(&a.target), &a.steps)?;
         dump_step(&a.target, &model);
         write_step_output(repo, op, &mut model, Some(&a.target), closing_write_follows)?;
@@ -8711,7 +8714,7 @@ fn complete_document(
     // BFO class in an `is_a:`) is labelled by the ontology that declares it.
     // MONDO's `filtered.obo` keeps its four imports, so its 34,000 clause
     // comments come from the closure.
-    if a.target.ends_with(".obo") && model_has_imports(model) {
+    if format == Some(crate::io::Format::Obo) && model_has_imports(model) {
         if let Some(cl) = closure.of(repo, model, catalog)? {
             model.imports_closure = cl.imports_closure.clone();
         }
@@ -9321,6 +9324,21 @@ fn clear_staging_of(repo: &Repo, target: &str, steps: &[Step]) {
     }
 }
 
+/// The format `op`, a step of `steps`, writes its ontology in, where it is a `convert`: the
+/// one it states, or else the one the name of its output gives. One that names neither is
+/// the write of `target`, in the format that is written in.
+fn convert_format(repo: &Repo, op: &Op, target: Option<&str>, steps: &[Step]) -> Option<crate::io::Format> {
+    use crate::io::Format;
+    let Op::Convert { format, output, .. } = op else { return None };
+    match (format, output) {
+        (Some(name), _) => Format::from_option(name).ok(),
+        (None, Some(path)) => Format::of_output(Path::new(path)).ok(),
+        (None, None) => {
+            target.and_then(|target| steps_format(repo, target, steps).or_else(|| Format::of_output(Path::new(target)).ok()))
+        }
+    }
+}
+
 /// Write a step's own `-o/--output` when it names a file OTHER than the artefact.
 ///
 /// A rule can produce more than one file. MONDO's `mondo.obo` recipe is
@@ -9486,6 +9504,10 @@ fn names_for_a_template(
 /// An op that works on an ontology fails where there is none
 /// ([`Model::unopened`](crate::model::Model::unopened)): what it would make of
 /// nothing is an empty ontology that looks built.
+///
+/// `written` is the format the op writes the ontology in, for one that does
+/// ([`convert_format`]).
+#[allow(clippy::too_many_arguments)]
 fn apply_op(
     repo: &Repo,
     op: &Op,
@@ -9494,9 +9516,10 @@ fn apply_op(
     work: &Path,
     closure: Option<&crate::model::Model>,
     pipeline_input: Option<&Path>,
+    written: Option<crate::io::Format>,
 ) -> Result<crate::model::Model> {
     if matches!(op, Op::Prefixes { .. }) {
-        return run_op(repo, op, model, catalog, work, closure, pipeline_input);
+        return run_op(repo, op, model, catalog, work, closure, pipeline_input, written);
     }
     let mut model = model;
     // A command's own `-o` is a step of its own, after the command's.
@@ -9512,7 +9535,7 @@ fn apply_op(
             Step::Op(op.clone()).label()
         );
     }
-    let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input)?;
+    let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input, written)?;
     out.unopened = false;
     out.read_from = None;
     out.context = context;
@@ -9532,6 +9555,7 @@ fn opens_an_ontology(op: &Op) -> bool {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_op(
     repo: &Repo,
     op: &Op,
@@ -9541,6 +9565,8 @@ fn run_op(
     closure: Option<&crate::model::Model>,
     // The file the threaded model was loaded from, if any.
     pipeline_input: Option<&Path>,
+    // The format the op writes the ontology in, for one that does.
+    written: Option<crate::io::Format>,
 ) -> Result<crate::model::Model> {
     let mut model = model;
     if std::env::var_os("OM_PIPE_DEBUG").is_some() {
@@ -9749,7 +9775,7 @@ fn run_op(
         Op::Unmerge { catalog: Some(own), second_input, matching } => {
             let by = OpenedBy::catalog(repo, own);
             let op = Op::Unmerge { second_input: second_input.clone(), matching: matching.clone(), catalog: None };
-            run_op(repo, &op, model, &by.catalog, work, closure, pipeline_input)?
+            run_op(repo, &op, model, &by.catalog, work, closure, pipeline_input, written)?
         }
         Op::Unmerge { matching: Some(pattern), .. } => {
             // The files a pattern names are the ones there are now.
@@ -10027,7 +10053,17 @@ fn run_op(
             )?;
             model
         }
-        Op::Mint { temp_id_prefix, id_range_name, id_ranges } => {
+        Op::Mint {
+            temp_id_prefix,
+            minted_id_prefix,
+            min_id,
+            max_id,
+            pad_width,
+            id_range_name,
+            id_ranges,
+            minted_from_property,
+            keep_deprecated,
+        } => {
             // The writer must not materialise declaration stubs for classes the
             // imports already declare, so hand it the closure signature — the
             // standalone command does the same from its own `-i`, which a threaded
@@ -10041,23 +10077,34 @@ fn run_op(
             // one: a plan that names none, or several, does not say which IDs to
             // draw.
             let ranges = match id_ranges.as_slice() {
-                [one] => repo.dir.join(one),
+                _ if minted_id_prefix.is_some() => None,
+                [one] => Some(repo.dir.join(one)),
                 [] => bail!(
                     "mint: there is no ID-range file to draw from: the command names none with \
-                     `--id-ranges`, and no file beside the edit file is named `*-idranges.owl`"
+                     `--id-range-file`, and no file beside the edit file is named `*-idranges.owl`"
                 ),
                 several => bail!(
-                    "mint: more than one ID-range file to draw from: {}; name one with `--id-ranges`",
+                    "mint: more than one ID-range file to draw from: {}; name one with `--id-range-file`",
                     several.join(", ")
                 ),
+            };
+            let number = |option: &str, value: &Option<String>| -> Result<Option<i64>> {
+                let Some(value) = value else { return Ok(None) };
+                value.parse().map(Some).with_context(|| format!("mint: {option} {value} is no number"))
             };
             let args = cmd::mint::Args {
                 input: None,
                 output: None,
                 format: None,
                 temp_id_prefix: temp_id_prefix.clone(),
+                minted_id_prefix: minted_id_prefix.clone(),
+                min_id: number("--min-id", min_id)?,
+                max_id: number("--max-id", max_id)?,
+                pad_width: number("--pad-width", pad_width)?.map(|digits| usize::try_from(digits).unwrap_or(0)),
+                id_range_file: ranges,
                 id_range_name: id_range_name.clone(),
-                id_ranges: Some(ranges),
+                minted_from_property: minted_from_property.clone(),
+                keep_deprecated: *keep_deprecated,
                 common: Default::default(),
             };
             cmd::mint::step(Some(model), &args)?
@@ -10397,9 +10444,9 @@ fn run_op(
         }
         // Format is applied by the write, here or at the end; a name that is none
         // fails the step where it stands. `--clean-obo` transforms the
-        // model up-front (drop GCI axioms, merge comments) when
-        // the artefact is written as OBO — CL's cl.obo uses
-        // `--clean-obo 'simple merge-comments'`.
+        // model up-front (drop GCI axioms, merge comments) where the
+        // step writes OBO, whether it says so or the name of its output
+        // does — CL's cl.obo uses `--clean-obo 'simple merge-comments'`.
         Op::Convert { clean_obo, format, check, .. } => {
             if let Some(name) = format {
                 crate::io::Format::from_option(name)?;
@@ -10410,13 +10457,8 @@ fn run_op(
             if *check == Some(false) {
                 model.obo_structure_check = false;
             }
-            if let Some(spec) = clean_obo {
-                // clean-obo only applies to OBO output. The `convert` step's own
-                // `-f obo` (or the artefact writing `.obo`) marks that; CL's cl.obo
-                // recipe is `convert -f obo --clean-obo 'simple merge-comments'`.
-                if format.as_deref() == Some("obo") {
-                    cmd::convert::apply_clean_obo(&mut model, spec);
-                }
+            if let Some(spec) = clean_obo.as_ref().filter(|_| written == Some(crate::io::Format::Obo)) {
+                cmd::convert::apply_clean_obo(&mut model, spec);
             }
             model
         }

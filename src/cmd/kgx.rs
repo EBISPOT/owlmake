@@ -1,16 +1,24 @@
 //! `kgx transform` — the OBO Graph JSON → KGX TSV export that gives a release its
 //! `<ont>_nodes.tsv` / `<ont>_edges.tsv` pair (and the same pair per subset).
 //!
-//! The transform is small and entirely data-driven once three facts are pinned
-//! down:
+//! What it writes depends on the ODK release it writes as ([`Release`]), and is
+//! data-driven once these facts are pinned down:
 //!
-//! * **The prefix map in force during a transform has FIVE entries** — biolink,
-//!   owlstar, MONARCH, MONARCH_NODE and the empty prefix — with the
-//!   `monarch_context` and `obo_context` JSON-LD contexts as fallbacks, and nothing
-//!   else. Contraction is a namespace-prefix match, so
-//!   `http://identifiers.org/hgnc/10001` stays a full IRI in the output: no map in
-//!   play binds a prefix to that namespace — `monarch_context` does bind `HGNC`,
-//!   but to the genenames.org namespace, which this IRI does not start with.
+//! * **The prefix map in force during a transform is the release's**
+//!   ([`Prefixes`]), with the `monarch_context` and `obo_context` JSON-LD contexts
+//!   beside it. Before ODK 1.7 it has FIVE entries — biolink, owlstar, MONARCH,
+//!   MONARCH_NODE and the empty prefix. Contraction is a namespace-prefix match, so
+//!   `http://identifiers.org/hgnc/10001` is a full IRI in the output there: no map in
+//!   play binds a prefix to that namespace. From ODK 1.7 the map is the context of
+//!   the Biolink model, which binds `HGNC` to it.
+//! * **A relation is given the predicate the Biolink model maps it to from ODK 1.7**
+//!   ([`Predicates`]), so BFO:0000050 is `biolink:part_of`. Before, one that is an
+//!   IRI is `biolink:related_to`, whichever it is.
+//! * **The annotations of an edge's axiom are columns of their own from ODK 1.7**
+//!   ([`edge_annotations`]): its publications, its evidence, who asserted it. Before,
+//!   they are one column, `meta`.
+//! * **A list is written sorted, each value once, but where it is the first of its
+//!   column** ([`Lists`]).
 //! * **The node columns are every key the records DECLARE; the edge columns only
 //!   the keys that actually occur.** Both are ordered by `order_columns`: a fixed
 //!   core order, then the rest sorted. A declared node column survives even when
@@ -19,20 +27,30 @@
 //!   not reproducible: two consecutive runs over the same input differ in that
 //!   column and in nothing else. `_nodes.tsv` IS reproducible.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
 
-/// The prefix map in force during a transform (biolink, owlstar, MONARCH,
-/// MONARCH_NODE and the empty prefix).
+use crate::sssom::release::Release;
+
+/// The prefix map in force during a transform before ODK 1.7 (biolink, owlstar,
+/// MONARCH, MONARCH_NODE and the empty prefix).
 const RUNTIME_PREFIX_MAP: &str = include_str!("../kgx_data/runtime_prefix_map.json");
+/// The prefix map from ODK 1.7: the context of the Biolink model 2.2.5 with those five.
+const RUNTIME_PREFIX_MAP_1_7: &str = include_str!("../kgx_data/runtime_prefix_map-1.7.json");
 /// The `monarch_context` JSON-LD context, the first fallback map.
 const MONARCH_CONTEXT: &str = include_str!("../kgx_data/monarch_context.json");
 /// The `obo_context` JSON-LD context, the second fallback map.
 const OBO_CONTEXT: &str = include_str!("../kgx_data/obo_context.json");
+/// The predicate of each relation that is an IRI, by its CURIE, a line each
+/// (`scripts/gen_kgx_fixture.sh`). One the CURIE alone is on is the predicate itself.
+/// Before ODK 1.7 those are the elements of the Biolink model, 4.2.2, by their names.
+const PREDICATES: &str = include_str!("../kgx_data/predicates-1.6.1.tsv");
+/// From ODK 1.7 they are those of 4.4.4, and every identifier the model maps to one.
+const PREDICATES_1_7: &str = include_str!("../kgx_data/predicates-1.7.tsv");
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -73,9 +91,12 @@ pub fn run(args: Args) -> Result<()> {
     run_args(&args)
 }
 
+/// The command that is run.
+pub(crate) const COMMAND: &str = "transform";
+
 fn run_args(args: &Args) -> Result<()> {
-    if args.action != "transform" {
-        bail!("kgx: only `transform` is implemented (got `{}`)", args.action);
+    if args.action != COMMAND {
+        bail!("kgx: only `{COMMAND}` is implemented (got `{}`)", args.action);
     }
     let fmt = args.input_format.as_deref().unwrap_or("obojson");
     if fmt != "obojson" {
@@ -125,37 +146,154 @@ fn contract_uri(uri: &str, cmaps: &[&Cmap]) -> Option<String> {
     curies.into_iter().find(|c| c.len() == min)
 }
 
+/// The part of a CURIE after its prefix, by its length: the shorter, the longer the
+/// namespace the prefix stands for.
+fn local_len(curie: &str) -> usize {
+    curie.split_once(':').map_or(curie, |(_, local)| local).len()
+}
+
 struct Prefixes {
     runtime: Cmap,
     fallback: Vec<Cmap>,
+    /// Whether a fallback context is asked where the runtime map has an answer, and its
+    /// own taken where it is of a longer namespace.
+    most_specific: bool,
 }
 
 impl Prefixes {
-    fn new() -> Self {
+    fn new(release: Release) -> Self {
+        let of_1_7 = release >= Release::V1_7;
         Prefixes {
-            runtime: load_map(RUNTIME_PREFIX_MAP),
+            runtime: load_map(if of_1_7 { RUNTIME_PREFIX_MAP_1_7 } else { RUNTIME_PREFIX_MAP }),
             fallback: vec![load_map(MONARCH_CONTEXT), load_map(OBO_CONTEXT)],
+            most_specific: of_1_7,
         }
     }
-    /// Contract a URI: try the runtime map, else the two fallback contexts, else
-    /// return the URI unchanged.
+    /// Contract a URI by the runtime map and the two fallback contexts, or return it
+    /// unchanged.
     fn contract(&self, uri: &str) -> String {
-        if let Some(c) = contract_uri(uri, &[&self.runtime]) {
-            return c;
-        }
-        let fb: Vec<&Cmap> = self.fallback.iter().collect();
-        contract_uri(uri, &fb).unwrap_or_else(|| uri.to_string())
+        let fallback = || contract_uri(uri, &self.fallback.iter().collect::<Vec<_>>());
+        let curie = match contract_uri(uri, &[&self.runtime]) {
+            Some(own) if self.most_specific => match fallback() {
+                Some(other) if local_len(&other) < local_len(&own) => Some(other),
+                _ => Some(own),
+            },
+            Some(own) => Some(own),
+            None => fallback(),
+        };
+        curie.unwrap_or_else(|| uri.to_string())
     }
 }
 
-/// The edge store built up before exporting — a multi-digraph keyed
+/// The Biolink predicate of each relation that is an IRI, by its CURIE.
+struct Predicates(HashMap<&'static str, &'static str>);
+
+impl Predicates {
+    fn new(release: Release) -> Self {
+        let table = if release >= Release::V1_7 { PREDICATES_1_7 } else { PREDICATES };
+        Predicates(table.lines().map(|line| line.split_once('\t').unwrap_or((line, line))).collect())
+    }
+
+    fn of(&self, relation: &str) -> &'static str {
+        self.0.get(relation).copied().unwrap_or("biolink:related_to")
+    }
+}
+
+/// A property of a node or an edge.
+#[derive(Clone, Debug, PartialEq)]
+enum Property {
+    Text(String),
+    List(Vec<String>),
+    Flag(bool),
+}
+
+/// A node or an edge: its properties by their names.
+type Record = BTreeMap<String, Property>;
+
+fn text(value: impl Into<String>) -> Property {
+    Property::Text(value.into())
+}
+
+/// Text as a cell holds it: a newline and a tab are spaces.
+fn on_one_line(text: &str) -> String {
+    text.replace(['\n', '\t'], " ")
+}
+
+/// Whether text stands for no value.
+fn is_null(text: &str) -> bool {
+    matches!(text, "" | " ")
+}
+
+/// The properties that hold a list. Some do from the start. Any other is one from the
+/// first record that is written with a list there: that list is written as it is, and
+/// those of later records sorted, each value once.
+struct Lists(BTreeSet<String>);
+
+impl Lists {
+    fn new() -> Self {
+        let from_the_start = [
+            "publications", "qualifiers", "category", "synonym", "same_as", "xrefs", "aggregator_knowledge_source",
+            "supporting_data_source", "provided_by",
+        ];
+        Lists(from_the_start.map(str::to_string).into())
+    }
+
+    /// `record` without the properties that have no value. A list with none is there, since
+    /// it has a column.
+    fn read(&self, record: Record) -> Record {
+        let read = |(key, value): (String, Property)| {
+            let value = match value {
+                Property::Text(text) if is_null(&text) => return None,
+                Property::Text(text) => match self.0.contains(&key) {
+                    true => Property::List(vec![on_one_line(&text)]),
+                    false => Property::Text(on_one_line(&text)),
+                },
+                Property::List(values) => {
+                    let mut values: Vec<_> = values.iter().filter(|v| !is_null(v)).map(|v| on_one_line(v)).collect();
+                    if self.0.contains(&key) {
+                        values.sort();
+                        values.dedup();
+                    }
+                    Property::List(values)
+                }
+                flag => flag,
+            };
+            Some((key, value))
+        };
+        record.into_iter().filter_map(read).collect()
+    }
+
+    /// The cells of `record`, a list joined on `delimiter`. A property with no value has
+    /// none, and a flag that is not set.
+    fn written(&mut self, record: Record, delimiter: &str) -> Row {
+        // A literal `\"` is dropped.
+        let cell = |text: &str| text.replace("\\\"", "");
+        let mut row = Row::new();
+        for (key, value) in self.read(record) {
+            let written = match value {
+                Property::Text(text) => cell(&text),
+                Property::List(values) if values.is_empty() => continue,
+                Property::List(values) => {
+                    self.0.insert(key.clone());
+                    values.iter().map(|v| cell(v)).collect::<Vec<_>>().join(delimiter)
+                }
+                Property::Flag(true) => "True".to_string(),
+                Property::Flag(false) => continue,
+            };
+            row.insert(key, written);
+        }
+        row
+    }
+}
+
+/// The graph built up before exporting — a multi-digraph keyed
 /// `"{subject}-{predicate}-{object}"`.
 ///
 /// Two consequences a streaming reading would miss, both visible on MONDO:
 /// * adding an edge whose key already exists UPDATES it — the attribute maps are
 ///   merged — so where a subject/object pair is joined by more than one relation
-///   only the LAST survives; every non-`is_a` predicate becomes
-///   `biolink:related_to`, so the relation is not part of the key;
+///   of one predicate, `biolink:related_to` for those the Biolink model does not
+///   have, only the LAST survives: the relation is not part of the key;
 /// * the export order is the graph's: by SUBJECT in node-insertion order, then by
 ///   object in the order that subject first reached it, then by key — not the order
 ///   the OBO Graph JSON lists the edges in.
@@ -168,24 +306,27 @@ struct EdgeGraph {
     /// only ever a subject, while `BFO:0000054` was already added as some earlier
     /// edge's object.
     node_order: Vec<String>,
-    seen_nodes: BTreeSet<String>,
+    /// Each node's record. One that is there twice has the properties of both, the later
+    /// where both have one, and a node only an edge mentions has none.
+    nodes: BTreeMap<String, Record>,
     /// Per subject, its objects in insertion order.
     succ: BTreeMap<String, Vec<String>>,
     /// Per (subject, object), the edge keys in insertion order.
     keys: BTreeMap<(String, String), Vec<String>>,
     /// Per (subject, object, key), the surviving record.
-    rows: BTreeMap<(String, String, String), Row>,
+    edges: BTreeMap<(String, String, String), Record>,
 }
 
 impl EdgeGraph {
-    fn add_edge(&mut self, r: Row) {
-        let (s, o) = match (r.get("subject"), r.get("object")) {
-            (Some(s), Some(o)) => (s.clone(), o.clone()),
-            _ => return,
+    fn add_edge(&mut self, r: Record) {
+        let end = |name: &str| match r.get(name) {
+            Some(Property::Text(id)) => Some(id.clone()),
+            _ => None,
         };
-        let key = format!("{s}-{}-{o}", r.get("predicate").map(String::as_str).unwrap_or(""));
-        self.add_node(&s);
-        self.add_node(&o);
+        let (Some(s), Some(predicate), Some(o)) = (end("subject"), end("predicate"), end("object")) else { return };
+        let key = format!("{s}-{predicate}-{o}");
+        self.add_node(&s, Record::new());
+        self.add_node(&o, Record::new());
         let objs = self.succ.entry(s.clone()).or_default();
         if !objs.contains(&o) {
             objs.push(o.clone());
@@ -197,27 +338,21 @@ impl EdgeGraph {
         // Re-adding an edge UPDATES the existing record rather than replacing it, so
         // the survivor keeps any key the newcomer does not set — in MONDO there are
         // pairs whose surviving record carries the `meta` of the edge that lost.
-        match self.rows.get_mut(&(s.clone(), o.clone(), key.clone())) {
-            Some(existing) => existing.extend(r),
-            None => {
-                self.rows.insert((s, o, key), r);
-            }
-        }
+        self.edges.entry((s, o, key)).or_default().extend(r);
     }
-    /// Record a node in insertion order (idempotent).
-    fn add_node(&mut self, id: &str) {
-        if self.seen_nodes.insert(id.to_string()) {
+    /// Add a node, or what `record` says of one that is there.
+    fn add_node(&mut self, id: &str, record: Record) {
+        if !self.nodes.contains_key(id) {
             self.node_order.push(id.to_string());
         }
+        self.nodes.entry(id.to_string()).or_default().extend(record);
     }
-    fn edges_in_order(&self) -> Vec<Row> {
+    fn edges_in_order(&mut self) -> Vec<Record> {
         let mut out = Vec::new();
         for s in &self.node_order {
             for o in self.succ.get(s).into_iter().flatten() {
                 for k in self.keys.get(&(s.clone(), o.clone())).into_iter().flatten() {
-                    if let Some(r) = self.rows.get(&(s.clone(), o.clone(), k.clone())) {
-                        out.push(r.clone());
-                    }
+                    out.extend(self.edges.remove(&(s.clone(), o.clone(), k.clone())));
                 }
             }
         }
@@ -225,7 +360,7 @@ impl EdgeGraph {
     }
 }
 
-/// One output record: ordered key → value, values already flattened to strings.
+/// One output record: the cell of each column that has one.
 type Row = BTreeMap<String, String>;
 
 /// The TSV column order: the core columns in a fixed order (those that occur),
@@ -247,12 +382,6 @@ fn order_columns(core: &[&str], present: &BTreeSet<String>) -> Vec<String> {
     internal.sort();
     out.extend(internal.into_iter().cloned());
     out
-}
-
-/// Make a value fit in a TSV cell: newlines and tabs become spaces and a literal
-/// `\"` is dropped. A list is sanitized element-wise, then joined on the delimiter.
-fn sanitize(v: &str) -> String {
-    v.replace('\n', " ").replace("\\\"", "").replace('\t', " ")
 }
 
 /// The Biolink category a node's CURIE prefix implies, defaulting to
@@ -278,20 +407,23 @@ fn category_for_prefix(curie: &str) -> &'static str {
 
 const SKOS_EXACT_MATCH: &str = "http://www.w3.org/2004/02/skos/core#exactMatch";
 
+/// The columns that lead a node file, in their order.
+fn leading_node_columns(release: Release) -> Vec<&'static str> {
+    let mut leading = vec!["id", "category", "name", "description", "xref", "provided_by", "synonym"];
+    if release >= Release::V1_6_1 {
+        leading.extend(["exact_synonym", "broad_synonym", "narrow_synonym", "related_synonym"]);
+    }
+    leading
+}
+
 fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
-    let pm = Prefixes::new();
-    let mut node_rows: Vec<Row> = Vec::new();
+    let release = Release::current();
+    let pm = Prefixes::new(release);
+    let predicates = Predicates::new(release);
+    let mut lists = Lists::new();
     let mut graph = EdgeGraph::default();
-    let mut node_cols: BTreeSet<String> = ["id", "name", "category", "description", "provided_by"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    let mut edge_cols: BTreeSet<String> = [
-        "id", "subject", "predicate", "object", "relation", "category", "knowledge_source",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    let mut node_cols: BTreeSet<String> = BTreeSet::new();
+    let mut edge_cols: BTreeSet<String> = BTreeSet::new();
 
     for input in inputs {
         // The provenance default is the input file's BASENAME.
@@ -310,24 +442,26 @@ fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
             .unwrap_or_default();
         for g in &graphs {
             for n in g.get("nodes").and_then(|x| x.as_array()).into_iter().flatten() {
-                if let Some(r) = read_node(n, &pm, &provided_by, delim, &mut node_cols) {
-                    if let Some(id) = r.get("id") {
-                        graph.add_node(id);
-                    }
-                    node_rows.push(r);
+                if let Some((id, r)) = read_node(n, &pm, &provided_by, release) {
+                    // A column stays even when every value in it is empty: a node with any
+                    // `synonyms` at all contributes all five synonym properties, so a graph
+                    // with only exact synonyms has the other columns too, all blank.
+                    let r = lists.read(r);
+                    node_cols.extend(r.keys().cloned());
+                    graph.add_node(&id, r);
                 }
             }
         }
         for g in &graphs {
             for e in g.get("edges").and_then(|x| x.as_array()).into_iter().flatten() {
-                if let Some(r) = read_edge(e, &pm, &provided_by) {
+                if let Some(r) = read_edge(e, &pm, &predicates, &provided_by, release) {
+                    let r = lists.read(r);
                     edge_cols.extend(r.keys().cloned());
                     graph.add_edge(r);
                 }
             }
         }
     }
-    let edge_rows: Vec<Row> = graph.edges_in_order();
 
     // The transform is NOT streaming: everything is loaded into an in-memory graph
     // and that graph is exported. Adding an edge whose endpoint is not a node
@@ -336,35 +470,22 @@ fn transform(inputs: &[PathBuf], base: &Path, delim: &str) -> Result<()> {
     // after every real node, in the order the edges first mention them. MONDO leans
     // on this: `mondo.json` describes far fewer nodes than `mondo_nodes.tsv` has
     // rows.
-    {
-        let have: BTreeSet<String> =
-            node_rows.iter().filter_map(|r| r.get("id").cloned()).collect();
-        for id in &graph.node_order {
-            if !have.contains(id) {
-                let mut r = Row::new();
-                r.insert("id".to_string(), id.clone());
-                r.insert("category".to_string(), "biolink:NamedThing".to_string());
-                r.insert("provided_by".to_string(), "Graph".to_string());
-                node_cols.extend(r.keys().cloned());
-                node_rows.push(r);
-            }
+    let edges = graph.edges_in_order();
+    let mut node_rows: Vec<Row> = Vec::new();
+    for id in &graph.node_order {
+        let mut r = graph.nodes.remove(id).unwrap_or_default();
+        for (key, default) in [("category", "biolink:NamedThing"), ("provided_by", "Graph")] {
+            r.entry(key.to_string()).or_insert_with(|| text(default));
         }
+        r.insert("id".to_string(), text(id));
+        node_rows.push(lists.written(r, delim));
     }
+    let edge_rows: Vec<Row> = edges.into_iter().map(|r| lists.written(r, delim)).collect();
 
-    // Node columns are the DECLARED set — a column stays even when every value is
-    // empty (see `put_list`). Edge columns are value-driven instead: `category` and
-    // `provided_by` are edge defaults that an OBO Graph edge never carries, and
-    // neither appears in the output.
-    let used_node: BTreeSet<String> = node_cols.clone();
-    let used_edge: BTreeSet<String> =
-        edge_cols.iter().filter(|c| edge_rows.iter().any(|r| r.contains_key(*c))).cloned().collect();
-    let ncols = order_columns(
-        &["id", "category", "name", "description", "xref", "provided_by", "synonym"],
-        &used_node,
-    );
+    let ncols = order_columns(&leading_node_columns(release), &node_cols);
     let ecols = order_columns(
         &["id", "subject", "predicate", "object", "category", "relation", "provided_by"],
-        &used_edge,
+        &edge_cols,
     );
 
     write_tsv(&with_suffix(base, "_nodes.tsv"), &ncols, &node_rows)?;
@@ -402,38 +523,13 @@ fn write_tsv(path: &Path, cols: &[String], rows: &[Row]) -> Result<()> {
     Ok(())
 }
 
-/// A list-valued property: DEDUPED AND SORTED, then joined on the delimiter.
-///
-/// Every list-typed column is sorted, so a node's `synonym`, `xref`, `same_as`,
-/// `subsets` and the four scoped synonym columns all come out in ascending order
-/// with duplicates collapsed — not in the order the OBO Graph JSON lists them.
-fn put_list(row: &mut Row, cols: &mut BTreeSet<String>, key: &str, vals: Vec<String>, delim: &str) {
-    // The COLUMN is declared even when the value is empty. A node with any
-    // `synonyms` at all contributes all five synonym keys, and the column set is
-    // fixed from those KEYS; only the value is dropped when it turns out empty, and
-    // that is after the column set is settled. So a graph with only exact synonyms
-    // still gets `broad_synonyms` and `narrow_synonyms` columns, both blank.
-    cols.insert(key.to_string());
-    let mut set: BTreeSet<String> = BTreeSet::new();
-    for v in vals {
-        set.insert(sanitize(&v));
-    }
-    if set.is_empty() {
-        return;
-    }
-    let joined = set.into_iter().collect::<Vec<_>>().join(delim);
-    if !joined.is_empty() {
-        row.insert(key.to_string(), joined);
-    }
-}
-
-/// Python's `str()` of a JSON value: the rendering a non-list, non-bool property
-/// takes in the TSV. An edge's `meta` is a mapping, so the cell holds its Python
-/// repr rather than JSON.
+/// Python's `repr` of a JSON value. An edge's `meta` is a mapping before ODK 1.7, so the
+/// cell holds this rather than JSON.
 fn py_repr(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::Null => "None".to_string(),
         serde_json::Value::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+        serde_json::Value::Number(n) if n.is_f64() => format!("Decimal('{n}')"),
         serde_json::Value::Number(n) => n.to_string(),
         serde_json::Value::String(s) => py_str(s),
         serde_json::Value::Array(a) => {
@@ -481,158 +577,345 @@ pub(super) fn py_str(s: &str) -> String {
     }
 }
 
-fn put(row: &mut Row, key: &str, val: &str) {
-    if !val.is_empty() {
-        row.insert(key.to_string(), sanitize(val));
-    }
+/// The members of a list of `meta`'s.
+fn members<'a>(meta: &'a serde_json::Value, name: &str) -> impl Iterator<Item = &'a serde_json::Value> {
+    meta.get(name).and_then(|list| list.as_array()).into_iter().flatten()
+}
+
+/// The text of `value`'s `name`.
+fn text_of<'a>(value: &'a serde_json::Value, name: &str) -> Option<&'a str> {
+    value.get(name)?.as_str()
+}
+
+/// The `val` of each of `these` that has one.
+fn vals<'a>(these: impl Iterator<Item = &'a serde_json::Value>) -> Vec<String> {
+    these.filter_map(|this| text_of(this, "val")).map(str::to_string).collect()
 }
 
 /// Synonym `val`s of a given `pred` (all of them when `pred` is None).
-fn syns(meta: &serde_json::Value, pred: Option<&str>) -> Vec<String> {
-    meta.get("synonyms")
-        .and_then(|s| s.as_array())
-        .map(|a| {
-            a.iter()
-                .filter(|s| match pred {
-                    None => s.get("val").is_some(),
-                    Some(p) => s.get("pred").and_then(|x| x.as_str()) == Some(p),
-                })
-                .filter_map(|s| s.get("val").and_then(|v| v.as_str()).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+fn syns(meta: &serde_json::Value, pred: Option<&str>) -> Property {
+    let asked = |s: &&serde_json::Value| pred.is_none_or(|pred| text_of(s, "pred") == Some(pred));
+    Property::List(vals(members(meta, "synonyms").filter(asked)))
 }
 
+/// A node of an OBO graph, by its CURIE.
 fn read_node(
     n: &serde_json::Value,
     pm: &Prefixes,
     provided_by: &str,
-    delim: &str,
-    cols: &mut BTreeSet<String>,
-) -> Option<Row> {
-    let id = n.get("id")?.as_str()?;
+    release: Release,
+) -> Option<(String, Record)> {
+    let id = text_of(n, "id")?;
     let curie = pm.contract(id);
-    let mut row = Row::new();
-    row.insert("id".to_string(), curie.clone());
-    if let Some(lbl) = n.get("lbl").and_then(|v| v.as_str()) {
-        cols.insert("name".to_string());
-        put(&mut row, "name", lbl);
+    let mut row = Record::new();
+    let mut put = |key: &str, value: Property| {
+        row.insert(key.to_string(), value);
+    };
+    if let Some(lbl) = text_of(n, "lbl") {
+        put("name", text(lbl));
     }
-    cols.insert("iri".to_string());
-    put(&mut row, "iri", id);
+    put("iri", text(id));
     if let Some(meta) = n.get("meta") {
         if let Some(d) = meta.pointer("/definition/val").and_then(|v| v.as_str()) {
-            cols.insert("description".to_string());
-            put(&mut row, "description", d);
+            put("description", text(d));
         }
         // `subsets` keeps only the fragment after `#`.
-        let subsets: Vec<String> = meta
-            .get("subsets")
-            .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str())
-                    .map(|x| match x.split_once('#') {
-                        Some((_, frag)) => frag.to_string(),
-                        None => x.to_string(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         if meta.get("subsets").is_some() {
-            put_list(&mut row, cols, "subsets", subsets, delim);
+            let fragment = |iri: &str| iri.split('#').nth(1).unwrap_or(iri).to_string();
+            put("subsets", Property::List(members(meta, "subsets").filter_map(|x| x.as_str()).map(fragment).collect()));
         }
         if meta.get("synonyms").is_some() {
-            put_list(&mut row, cols, "synonym", syns(meta, None), delim);
-            put_list(&mut row, cols, "exact_synonyms", syns(meta, Some("hasExactSynonym")), delim);
-            put_list(&mut row, cols, "related_synonyms", syns(meta, Some("hasRelatedSynonym")), delim);
-            put_list(&mut row, cols, "broad_synonyms", syns(meta, Some("hasBroadSynonym")), delim);
-            put_list(&mut row, cols, "narrow_synonyms", syns(meta, Some("hasNarrowSynonym")), delim);
+            put("synonym", syns(meta, None));
+            // The column of a scope is in the plural in ODK 1.6.
+            let plural = if release >= Release::V1_6_1 { "" } else { "s" };
+            for (scope, pred) in [
+                ("exact", "hasExactSynonym"),
+                ("related", "hasRelatedSynonym"),
+                ("broad", "hasBroadSynonym"),
+                ("narrow", "hasNarrowSynonym"),
+            ] {
+                put(&format!("{scope}_synonym{plural}"), syns(meta, Some(pred)));
+            }
         }
-        let xrefs: Vec<String> = meta
-            .get("xrefs")
-            .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter().filter_map(|x| x.get("val").and_then(|v| v.as_str()).map(str::to_string)).collect()
-            })
-            .unwrap_or_default();
         if meta.get("xrefs").is_some() {
-            put_list(&mut row, cols, "xref", xrefs, delim);
+            put("xref", Property::List(vals(members(meta, "xrefs"))));
         }
-        if meta.get("deprecated").is_some() {
-            cols.insert("deprecated".to_string());
+        if let Some(deprecated) = meta.get("deprecated").and_then(|v| v.as_bool()) {
+            put("deprecated", Property::Flag(deprecated));
         }
-        if meta.get("deprecated").and_then(|v| v.as_bool()) == Some(true) {
-            // A boolean is rendered as Python's `str(True)`.
-            row.insert("deprecated".to_string(), "True".to_string());
-        }
-        let same_as: Vec<String> = meta
-            .get("basicPropertyValues")
-            .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter(|p| p.get("pred").and_then(|x| x.as_str()) == Some(SKOS_EXACT_MATCH))
-                    .filter_map(|p| p.get("val").and_then(|v| v.as_str()))
-                    .map(|v| pm.contract(v))
-                    .collect()
-            })
-            .unwrap_or_default();
         // Declared unconditionally: the `same_as` column exists as soon as any node
         // has a `meta` block at all, whether or not it holds an exact match.
-        put_list(&mut row, cols, "same_as", same_as, delim);
+        let same_as = members(meta, "basicPropertyValues")
+            .filter(|p| text_of(p, "pred") == Some(SKOS_EXACT_MATCH))
+            .filter_map(|p| text_of(p, "val"))
+            .map(|v| pm.contract(v));
+        put("same_as", Property::List(same_as.collect()));
     }
-    row.insert("category".to_string(), category_for_prefix(&curie).to_string());
-    row.insert("provided_by".to_string(), provided_by.to_string());
-    Some(row)
+    put("category", text(category_for_prefix(&curie)));
+    put("provided_by", text(provided_by));
+    put("id", text(curie.as_str()));
+    Some((curie, row))
 }
 
-fn read_edge(e: &serde_json::Value, pm: &Prefixes, provided_by: &str) -> Option<Row> {
-    let sub = e.get("sub")?.as_str()?;
-    let pred = e.get("pred")?.as_str()?;
-    let obj = e.get("obj")?.as_str()?;
-    let mut row = Row::new();
+fn read_edge(
+    e: &serde_json::Value,
+    pm: &Prefixes,
+    predicates: &Predicates,
+    provided_by: &str,
+    release: Release,
+) -> Option<Record> {
+    let (sub, pred, obj) = (text_of(e, "sub")?, text_of(e, "pred")?, text_of(e, "obj")?);
+    let mut row = Record::new();
     // A fresh uuid4 per edge. This is the one column the export cannot make
     // reproducible: two runs over the same input differ here and nowhere else.
-    row.insert("id".to_string(), format!("urn:uuid:{}", uuid4()));
-    row.insert("subject".to_string(), pm.contract(sub));
-    if is_iri(pred) {
-        // An IRI-shaped predicate gets no Biolink lookup at all: it becomes
-        // `biolink:related_to` with the contracted IRI as `relation`. So the spelling
-        // decides the mapping — BFO:0000050/51 written as IRIs land here, not in the
-        // part_of/has_part mapping the non-IRI branch below gives their bare names.
-        row.insert("predicate".to_string(), "biolink:related_to".to_string());
-        row.insert("relation".to_string(), pm.contract(pred));
+    row.insert("id".to_string(), text(format!("urn:uuid:{}", uuid4())));
+    row.insert("subject".to_string(), text(pm.contract(sub)));
+    // The spelling decides the mapping: a relation written as an IRI is looked up, and one
+    // written by its name has the predicate of that name.
+    let (predicate, relation) = if is_iri(pred) {
+        let relation = pm.contract(pred);
+        (predicates.of(&relation).to_string(), relation)
     } else {
-        let (p, r) = match pred {
+        match pred {
             "is_a" => ("biolink:subclass_of".to_string(), "rdfs:subClassOf".to_string()),
             "has_part" => ("biolink:has_part".to_string(), "BFO:0000051".to_string()),
             "part_of" => ("biolink:part_of".to_string(), "BFO:0000050".to_string()),
             other => (format!("biolink:{}", other.replace(' ', "_")), other.to_string()),
-        };
-        row.insert("predicate".to_string(), p);
-        row.insert("relation".to_string(), r);
-    }
-    row.insert("object".to_string(), pm.contract(obj));
-    // Any other key on the edge record is carried through (`meta`), rendered the
-    // way Python's `str()` would render the parsed JSON value.
-    if let Some(m) = e.as_object() {
-        for (k, v) in m {
-            if k == "sub" || k == "pred" || k == "obj" {
-                continue;
-            }
-            match v {
-                serde_json::Value::String(s) => put(&mut row, k, s),
-                serde_json::Value::Null => {}
-                other => put(&mut row, k, &py_repr(other)),
-            }
         }
+    };
+    row.insert("predicate".to_string(), text(predicate));
+    row.insert("relation".to_string(), text(relation));
+    row.insert("object".to_string(), text(pm.contract(obj)));
+    let annotated = release >= Release::V1_7;
+    if let Some(meta) = e.get("meta").filter(|_| annotated) {
+        row.extend(edge_annotations(meta, pm));
     }
-    row.insert("knowledge_source".to_string(), provided_by.to_string());
+    // Any other key on the edge record is carried through.
+    for (k, v) in e.as_object().into_iter().flatten() {
+        if matches!(k.as_str(), "sub" | "pred" | "obj") || k == "meta" && annotated {
+            continue;
+        }
+        row.extend(property(v).map(|value| (k.clone(), value)));
+    }
+    row.insert("knowledge_source".to_string(), text(provided_by));
     Some(row)
 }
 
+/// A value of an edge as a property of it.
+fn property(value: &serde_json::Value) -> Option<Property> {
+    let written = |value: &serde_json::Value| match value {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Number(number) => number.to_string(),
+        other => py_repr(other),
+    };
+    Some(match without_nulls(value)? {
+        serde_json::Value::Bool(flag) => Property::Flag(flag),
+        serde_json::Value::Array(members) => Property::List(members.iter().map(written).collect()),
+        other => text(written(&other)),
+    })
+}
+
+/// `value` without the members that have no value: a null, an empty or a blank text, a zero,
+/// a `false`, and a list or a map with no members left.
+fn without_nulls(value: &serde_json::Value) -> Option<serde_json::Value> {
+    use serde_json::Value;
+    let member = |value: &Value| {
+        without_nulls(value).filter(|value| match value {
+            Value::Bool(flag) => *flag,
+            Value::Number(number) => number.as_f64() != Some(0.0),
+            Value::Array(members) => !members.is_empty(),
+            Value::Object(members) => !members.is_empty(),
+            _ => true,
+        })
+    };
+    Some(match value {
+        Value::Null => return None,
+        Value::String(text) if is_null(text) => return None,
+        Value::Array(members) => Value::Array(members.iter().filter_map(member).collect()),
+        Value::Object(members) => {
+            Value::Object(members.iter().filter_map(|(name, value)| Some((name.clone(), member(value)?))).collect())
+        }
+        other => other.clone(),
+    })
+}
+
+const PROV_WAS_DERIVED_FROM: &str = "http://www.w3.org/ns/prov#wasDerivedFrom";
+const OIO_EVIDENCE: &str = "http://www.geneontology.org/formats/oboInOwl#evidence";
+const OIO_IS_INFERRED: &str = "http://www.geneontology.org/formats/oboInOwl#is_inferred";
+const SSSOM: &str = "https://w3id.org/sssom/";
+/// The annotation properties that name the source of an axiom.
+const SOURCES: [&str; 3] = [
+    "http://purl.org/dc/elements/1.1/source",
+    "http://purl.org/dc/terms/source",
+    "http://www.geneontology.org/formats/oboInOwl#source",
+];
+/// The annotation properties with a column of their own, beside those of SSSOM.
+const COLUMNS: [(&str, &str); 7] = [
+    ("http://purl.obolibrary.org/obo/IAO_0000233", "term_tracker_item"),
+    ("http://purl.obolibrary.org/obo/IAO_0000116", "editor_note"),
+    ("http://www.w3.org/2000/01/rdf-schema#comment", "comment"),
+    ("http://www.w3.org/2000/01/rdf-schema#seeAlso", "see_also"),
+    ("http://www.geneontology.org/formats/oboInOwl#notes", "notes"),
+    ("http://purl.org/dc/terms/creator", "creator"),
+    ("http://purl.org/dc/elements/1.1/date", "date"),
+];
+/// The columns every edge has, which no annotation is written in.
+const OF_THE_EDGE: [&str; 8] =
+    ["id", "subject", "predicate", "object", "relation", "category", "knowledge_source", "provided_by"];
+
+/// What the source of an axiom is, by the look of its name.
+#[derive(PartialEq)]
+enum Source {
+    Publication,
+    /// A person, who asserted the axiom.
+    Curator,
+    /// A reasoner, which inferred it.
+    Entailment,
+    /// A note of the curators', as `MONDO:Redundant`.
+    Marker,
+    /// An entry of a database.
+    Entry,
+}
+
+impl Source {
+    fn of(value: &str) -> Source {
+        if ["https://orcid.org/", "http://orcid.org/", "ORCID:"].iter().any(|start| value.starts_with(start)) {
+            return Source::Curator;
+        }
+        if matches!(value, "MONDO:Inferred" | "MONDO:Entailed") || value.ends_with("/inferred") {
+            return Source::Entailment;
+        }
+        let (prefix, local) = value.split_once(':').unwrap_or((value, ""));
+        match prefix.to_uppercase().as_str() {
+            "PMID" | "PMCID" | "PMC" | "DOI" | "ISBN" | "ISSN" | "MEDLINE" => Source::Publication,
+            _ if prefix == "MONDO" && !local.starts_with(|c: char| c.is_numeric()) => Source::Marker,
+            _ => Source::Entry,
+        }
+    }
+}
+
+/// What the annotations of an edge's axiom, its `meta`, say of it.
+///
+/// Those the Biolink model has a slot for are in it: the source of the axiom among the
+/// publications or the cross-references, its evidence, and whether a person asserted it or
+/// a reasoner inferred it. `_source` has every source as it is written. An annotation there
+/// is no column for is in `_annotations`, as `property=value`.
+fn edge_annotations(meta: &serde_json::Value, pm: &Prefixes) -> Record {
+    let mut found = Record::new();
+    let mut xrefs = vals(members(meta, "xrefs"));
+    let (mut publications, mut evidence, mut sources, mut others) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut by_a_curator, mut entailed) = (false, false);
+    let mut columns: Vec<(String, Vec<String>)> = Vec::new();
+    for annotation in members(meta, "basicPropertyValues") {
+        let (Some(property), Some(value)) = (text_of(annotation, "pred"), text_of(annotation, "val")) else { continue };
+        if property.is_empty() {
+            continue;
+        }
+        if property == PROV_WAS_DERIVED_FROM {
+            if let Some(source) = information_resource(value) {
+                found.insert("primary_knowledge_source".to_string(), text(source));
+            }
+        } else if SOURCES.contains(&property) {
+            sources.push(value.to_string());
+            match Source::of(value) {
+                Source::Publication => publications.extend(references(value, pm)),
+                Source::Curator => by_a_curator = true,
+                Source::Entailment => entailed = true,
+                Source::Entry => xrefs.extend(references(value, pm)),
+                Source::Marker => {}
+            }
+        } else if property == OIO_EVIDENCE {
+            evidence.push(reference(value, pm));
+        } else if property == OIO_IS_INFERRED {
+            entailed |= value.to_lowercase() == "true";
+        } else if let Some(column) = column_of(property) {
+            match columns.iter_mut().find(|(name, _)| *name == column) {
+                Some((_, values)) => values.push(value.to_string()),
+                None => columns.push((column, vec![value.to_string()])),
+            }
+        } else {
+            others.push(format!("{}={value}", pm.contract(property)));
+        }
+    }
+    // A person's word goes before a reasoner's.
+    let known = match (by_a_curator, entailed) {
+        (true, _) => Some(("knowledge_assertion", Some("manual_agent"))),
+        (_, true) => Some(("logical_entailment", Some("automated_agent"))),
+        _ if !sources.is_empty() => Some(("knowledge_assertion", None)),
+        _ => None,
+    };
+    if let Some((level, agent)) = known {
+        found.insert("knowledge_level".to_string(), text(level));
+        found.extend(agent.map(|agent| ("agent_type".to_string(), text(agent))));
+    }
+    let lists = [("publications", publications), ("has_evidence", evidence), ("xref", xrefs), ("_source", sources)];
+    for (name, values) in lists.into_iter().filter(|(_, values)| !values.is_empty()) {
+        found.insert(name.to_string(), Property::List(values));
+    }
+    for (mut name, mut values) in columns {
+        if OF_THE_EDGE.contains(&name.as_str()) || found.contains_key(&name) {
+            name = format!("annotation_{name}");
+        }
+        let value = if values.len() == 1 { Property::Text(values.remove(0)) } else { Property::List(values) };
+        found.insert(name, value);
+    }
+    if !others.is_empty() {
+        found.insert("_annotations".to_string(), Property::List(others));
+    }
+    found
+}
+
+/// The column of an annotation property, where it has one of its own.
+fn column_of(property: &str) -> Option<String> {
+    let named = COLUMNS.iter().find(|(iri, _)| *iri == property).map(|(_, column)| column.to_string());
+    named.or_else(|| property.strip_prefix(SSSOM).map(snake_case))
+}
+
+/// `MappingSet` as `mapping_set`.
+fn snake_case(name: &str) -> String {
+    static ENDS: std::sync::OnceLock<[regex::Regex; 2]> = std::sync::OnceLock::new();
+    let ends = [r"([A-Z]+)([A-Z][a-z])", r"([a-z\d])([A-Z])"];
+    let ends = ENDS.get_or_init(|| ends.map(|re| regex::Regex::new(re).unwrap()));
+    let parted = ends.iter().fold(name.to_string(), |name, end| end.replace_all(&name, "${1}_${2}").into_owned());
+    parted.replace('-', "_").to_lowercase()
+}
+
+/// The information resource a release IRI of an ontology names, `infores:mondo` for
+/// `…/releases/2026-07-07/components/mondo.owl`.
+fn information_resource(iri: &str) -> Option<String> {
+    let file = iri.rsplit('/').next().unwrap_or(iri);
+    let stem = [".owl", ".obo", ".json", ".ttl"].iter().find_map(|end| file.strip_suffix(end)).unwrap_or(file);
+    match stem.to_lowercase().as_str() {
+        "" => None,
+        "merged_import" => Some("infores:phenio".to_string()),
+        stem => Some(format!("infores:{}", stem.replace('_', "-"))),
+    }
+}
+
+/// The references of a value, which may have several: `PMID:32181500, PMID:32905580`.
+fn references(value: &str, pm: &Prefixes) -> Vec<String> {
+    if !is_iri(value) {
+        let apart = |c: char| matches!(c, ',' | ';') || c.is_whitespace();
+        let several: Vec<&str> = value.split(apart).filter(|part| !part.is_empty()).collect();
+        if several.len() > 1 && several.iter().all(|part| part.contains(':')) {
+            return several.iter().map(|part| reference(part, pm)).collect();
+        }
+    }
+    vec![reference(value, pm)]
+}
+
+/// A reference as a CURIE where it is one or can be made one, with no blanks around its
+/// parts.
+fn reference(value: &str, pm: &Prefixes) -> String {
+    let value = value.trim();
+    match value.split_once(':').filter(|_| !is_iri(value)) {
+        Some((prefix, local)) => pm.contract(&format!("{}:{}", prefix.trim(), local.trim())),
+        None => pm.contract(value),
+    }
+}
+
 fn is_iri(s: &str) -> bool {
-    s.starts_with("http://") || s.starts_with("https://") || s.starts_with("urn:")
+    s.starts_with("http")
 }
 
 /// A random version-4 UUID in the usual 8-4-4-4-12 hex rendering. Not seeded or

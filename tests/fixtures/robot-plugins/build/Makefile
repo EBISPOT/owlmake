@@ -2,7 +2,7 @@ ROBOT = robot --catalog catalog-v001.xml
 O = http://purl.obolibrary.org/obo/ex
 
 .PHONY: all check
-all: patched.ofn patched.obo both.ofn imports.ofn replaced.owl joined.owl new.ofn changes.out.kgcl changes.out.yaml rejects.rej check
+all: patched.ofn patched.obo both.ofn imports.ofn replaced.owl joined.owl new.ofn changes.out.kgcl changes.out.yaml rejects.rej minted.ofn kept.ofn drawn.ofn check
 
 patched.ofn: terms.ofn patch.kgcl
 	$(ROBOT) kgcl:apply -i $< -K patch.kgcl annotate --annotation rdfs:comment again -o $@
@@ -33,6 +33,16 @@ changes.out.yaml: pending.ofn
 
 rejects.rej: terms.ofn rejected.kgcl
 	$(ROBOT) kgcl:apply -i $< -K rejected.kgcl --reject-file $@
+
+minted.ofn: temporary.ofn
+	$(ROBOT) kgcl:mint -i $< --minted-id-prefix http://purl.obolibrary.org/obo/EX_ --min-id 70 --max-id 99 --pad-width 4 -o $@
+
+kept.ofn: temporary.ofn minter-ranges.owl
+	$(ROBOT) kgcl:mint -i $< --id-range-file minter-ranges.owl --minted-from-property http://purl.obolibrary.org/obo/IAO_0000233 \
+		--keep-deprecated convert -f ofn -o $@
+
+drawn.ofn: temporary.ofn
+	$(ROBOT) kgcl:mint -i $< --id-range-name One -o $@
 
 check: terms.ofn
 	$(ROBOT) odk:check -i $< --checks deprecated-references

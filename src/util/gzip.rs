@@ -4,8 +4,8 @@
 //! Three parts: the command line ([`parse`]), the reader of gzip members
 //! ([`Run::expand`]), and the per-operand bookkeeping around both — which file
 //! is read, which is written, what happens to each afterwards
-//! ([`Run::file`], [`Run::stdin`]). Deflating, inflating and the checksums
-//! are flate2's.
+//! ([`Run::file`], [`Run::stdin`]). Deflating is [`deflate`](super::deflate)'s,
+//! and inflating and the checksums are flate2's.
 
 use std::io::{IsTerminal, Read, Write};
 
@@ -19,6 +19,9 @@ const DEFAULT_LEVEL: u32 = 6;
 /// The window a member is expanded through: output leaves in pieces of this
 /// size, and at the end of each member.
 const WINDOW: usize = 0x8000;
+
+/// The flag of a header that holds the name of the file.
+const ORIG_NAME: u8 = 0x08;
 
 /// The longest suffix `-S` takes.
 const MAX_SUFFIX: usize = 30;
@@ -835,7 +838,6 @@ impl Run<'_> {
 fn header(d: &[u8]) -> Result<Header, HeaderError> {
     const HEADER_CRC: u8 = 0x02;
     const EXTRA_FIELD: u8 = 0x04;
-    const ORIG_NAME: u8 = 0x08;
     const COMMENT: u8 = 0x10;
     const ENCRYPTED: u8 = 0x20;
     const RESERVED: u8 = 0xc0;
@@ -897,13 +899,23 @@ fn header(d: &[u8]) -> Result<Header, HeaderError> {
 /// One member holding `data`: a header with MTIME `mtime`, the file name
 /// `name` when there is one, XFL for `level` and OS 3, then `data` deflated at
 /// `level`, then the trailer.
-fn member(data: &[u8], mtime: u32, name: Option<&[u8]>, level: u32) -> Vec<u8> {
-    let mut header = flate2::GzBuilder::new().mtime(mtime).operating_system(3);
+pub(super) fn member(data: &[u8], mtime: u32, name: Option<&[u8]>, level: u32) -> Vec<u8> {
+    let extra = match level {
+        1 => 4,
+        9 => 2,
+        _ => 0,
+    };
+    let mut member = vec![0x1f, 0x8b, 8, if name.is_some() { ORIG_NAME } else { 0 }];
+    member.extend(mtime.to_le_bytes());
+    member.extend([extra, 3]);
     if let Some(name) = name {
-        header = header.filename(name);
+        member.extend(name);
+        member.push(0);
     }
-    let mut encoder = header.write(Vec::with_capacity(data.len() / 3 + 64), flate2::Compression::new(level));
-    encoder.write_all(data).and_then(|()| encoder.finish()).expect("writing to memory does not fail")
+    super::deflate::deflate(data, level, &mut member);
+    member.extend(crc32(data).to_le_bytes());
+    member.extend((data.len() as u32).to_le_bytes());
+    member
 }
 
 /// The CRC-32 of `data`, as a member's trailer and its header checksum use it.

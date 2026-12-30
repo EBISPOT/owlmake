@@ -1,0 +1,8 @@
+INFERENCE: X:7 'defined' SubClassOf X:3 'middle'
+INFERENCE: X:7 'defined' EquivalentTo X:4 'lower'
+INFERENCE: X:6 'old' SubClassOf X:1 'whole'
+INFERENCE: X:6 'old' SubClassOf Y:2 Y:2
+INFERENCE: X:6 'old' SubClassOf X:5 'part of lower'
+INFERENCE: X:6 'old' EquivalentTo Nothing Nothing
+INFERENCE: X:4 'lower' EquivalentTo X:7 'defined'
+INFERENCE: Y:1 'of another space' SubClassOf X:7 'defined'

@@ -30,6 +30,9 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
+/// The commands that are run.
+pub(crate) const COMMANDS: &[&str] = &["ontology-metadata", "diff"];
+
 fn run(args: &[String]) -> anyhow::Result<()> {
     let mut input: Option<String> = None;
     let mut command: Option<String> = None;
@@ -69,30 +72,27 @@ fn run(args: &[String]) -> anyhow::Result<()> {
         }
         i += 1;
     }
+    let Some(command) = command else { anyhow::bail!("no command given") };
+    if !COMMANDS.contains(&command.as_str()) {
+        anyhow::bail!("unsupported command `{command}` ({})", COMMANDS.join(", "));
+    }
     let Some(input) = input else { anyhow::bail!("no --input given") };
-    match command.as_deref() {
-        Some("ontology-metadata") => {}
-        Some("diff") => {
-            let strip = |s: &str| {
-                s.strip_prefix("simpleobo:")
-                    .or_else(|| s.strip_prefix("pronto:"))
-                    .map(str::to_string)
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("unsupported input selector `{s}` (simpleobo:<file>.obo)")
-                    })
-            };
-            let Some(other) = other_input else { anyhow::bail!("diff needs -X <other>") };
-            return super::runoak_diff::run(&super::runoak_diff::DiffArgs {
-                old_path: strip(&input)?,
-                new_path: strip(&other)?,
-                output,
-                output_type,
-                statistics,
-                group_by,
-            });
-        }
-        Some(other) => anyhow::bail!("unsupported command `{other}` (ontology-metadata, diff)"),
-        None => anyhow::bail!("no command given"),
+    if command == "diff" {
+        let strip = |s: &str| {
+            s.strip_prefix("simpleobo:")
+                .or_else(|| s.strip_prefix("pronto:"))
+                .map(str::to_string)
+                .ok_or_else(|| anyhow::anyhow!("unsupported input selector `{s}` (simpleobo:<file>.obo)"))
+        };
+        let Some(other) = other_input else { anyhow::bail!("diff needs -X <other>") };
+        return super::runoak_diff::run(&super::runoak_diff::DiffArgs {
+            old_path: strip(&input)?,
+            new_path: strip(&other)?,
+            output,
+            output_type,
+            statistics,
+            group_by,
+        });
     }
     let Some(path) = input.strip_prefix("pronto:") else {
         anyhow::bail!("unsupported input selector `{input}` (only pronto:<file>.obo)");

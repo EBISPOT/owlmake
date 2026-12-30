@@ -181,13 +181,14 @@ fn unquote(value: &str) -> String {
 
 /// The options of ROBOT command `name` (in any case), with the common ones
 /// before its own and owlmake's ([`EXTRA`]) after them; none for a command
-/// ROBOT does not have, but for those of its plugins in [`PLUGINS`].
+/// ROBOT does not have, but for those of its plugins in [`PLUGINS`] and [`STEPS_OF_PLUGINS`].
 pub(crate) fn command(name: &str) -> Option<Options> {
     let name = name.trim().to_lowercase();
     let extra = EXTRA.iter().filter(|(n, _)| *n == name).flat_map(|(_, defs)| defs.iter());
     COMMANDS
         .iter()
         .chain(PLUGINS)
+        .chain(STEPS_OF_PLUGINS)
         .find(|(n, _)| *n == name)
         .map(|(_, own)| Options::new(COMMON.iter().chain(own.iter()).chain(extra)))
 }
@@ -533,6 +534,26 @@ const PLUGINS: &[(&str, &[OptionDef])] = &[
             OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
             OptionDef { short: None, long: Some("obsolete"), arity: Arity::Values(1) },
             OptionDef { short: None, long: Some("replacement"), arity: Arity::Values(1) },
+        ],
+    ),
+];
+
+/// The options of the commands of plugins that a step of the plan states each option of.
+const STEPS_OF_PLUGINS: &[(&str, &[OptionDef])] = &[
+    (
+        "kgcl:mint",
+        &[
+            OptionDef { short: Some("i"), long: Some("input"), arity: Arity::Values(1) },
+            OptionDef { short: Some("o"), long: Some("output"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("temp-id-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("minted-id-prefix"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("min-id"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("max-id"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("pad-width"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("id-range-file"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("id-range-name"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("minted-from-property"), arity: Arity::Values(1) },
+            OptionDef { short: None, long: Some("keep-deprecated"), arity: Arity::Flag },
         ],
     ),
 ];

@@ -196,13 +196,22 @@ pub enum Op {
         root_files: Vec<String>,
     },
     /// `mint` (KGCL `kgcl:mint`) — replace temporary IDs with definitive ones
-    /// drawn from a named ID range, as an `allocate-definitive-ids` target does.
+    /// drawn from a range, as an `allocate-definitive-ids` target does.
     Mint {
         temp_id_prefix: String,
-        id_range_name: String,
+        /// The range, where the command states it: what its IRIs begin with, its
+        /// first number, the one above its last, and how many digits an ID has.
+        minted_id_prefix: Option<String>,
+        min_id: Option<String>,
+        max_id: Option<String>,
+        pad_width: Option<String>,
+        /// Whose range of an ID policy it is otherwise.
+        id_range_name: Option<String>,
         /// The ID-range files there are to draw from. The command draws from
         /// one: none, or more than one, fails it.
         id_ranges: Vec<String>,
+        minted_from_property: Option<String>,
+        keep_deprecated: bool,
     },
     /// `collapse` — remove intermediate classes with fewer than `threshold`
     /// named subclasses, bridging the hierarchy across them. `threshold` is the
@@ -1648,7 +1657,9 @@ fn op_label(op: &Op) -> String {
         Op::Collapse { threshold, precious, .. } => {
             format!("collapse[t={}, {} precious]", threshold.as_deref().unwrap_or("2"), precious.len())
         }
-        Op::Mint { id_range_name, .. } => format!("mint[{id_range_name}]"),
+        Op::Mint { minted_id_prefix, id_range_name, .. } => {
+            format!("mint[{}]", minted_id_prefix.as_ref().or(id_range_name.as_ref()).map_or("", String::as_str))
+        }
         Op::ExtractUphenoRelations { relations, roots, .. } => {
             format!("extract-upheno-relations[{} rel, {} roots]", relations.len(), roots.len())
         }

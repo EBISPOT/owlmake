@@ -32,13 +32,13 @@ into="$here/tests/fixtures/robot-plugins/odk-$release"
 [ -n "${COMMANDS:-}" ] || rm -rf "$into"
 mkdir -p "$into"
 docker run --rm -i -v "$here/tests/fixtures/robot-plugins:/files" -w /files -e ROBOT_PLUGINS_DIRECTORY="$plugins" \
-  -e into="/files/odk-$release" -e names="${COMMANDS:-import check obsolete-replace apply store extract chain build}" "obolibrary/odkfull:v$release" bash -s <<'IN_IMAGE'
+  -e into="/files/odk-$release" -e names="${COMMANDS:-import check obsolete-replace apply store extract mint chain build}" "obolibrary/odkfull:v$release" bash -s <<'IN_IMAGE'
 set -euo pipefail
 export ROBOT_JAVA_ARGS="-Xmx1G -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
 export made=/tmp/made
 mkdir -p "$made" "$into/base"
 
-declare -A plugin=([import]=odk [check]=odk [obsolete-replace]=odk [apply]=kgcl [store]=kgcl [extract]=kgcl [chain]=)
+declare -A plugin=([import]=odk [check]=odk [obsolete-replace]=odk [apply]=kgcl [store]=kgcl [extract]=kgcl [mint]=kgcl [chain]=)
 
 # base INPUT: INPUT as `robot convert` writes it.
 base() {

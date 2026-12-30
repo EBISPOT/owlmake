@@ -377,16 +377,22 @@ def _chain_unmerge(self, *, input: Optional[Sequence[StrOrPath]] = None, second_
 Chain.unmerge = _chain_unmerge
 
 
-def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, id_ranges: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Allocate definitive IDs for temporary ones from a named ID range (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
+def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, minted_id_prefix: Optional[StrOrPath] = None, min_id: Optional[StrOrPath] = None, max_id: Optional[StrOrPath] = None, pad_width: Optional[StrOrPath] = None, id_range_file: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, minted_from_property: Optional[StrOrPath] = None, keep_deprecated: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Allocate definitive IDs for temporary ones from a range of IDs (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    temp_id_prefix: (--temp-id-prefix) [required] IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is reassigned a definitive ID
-    id_range_name: (--id-range-name) [required] Name (the `allocatedto` owner) of the ID range to draw definitive IDs from, e.g. `Automation` (KGCL `--id-range-name`)
-    id_ranges: (--id-ranges) The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting next to the input file (or in the current directory when piped)
+    temp_id_prefix: (--temp-id-prefix) IRI prefix that marks a temporary ID, e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is given a definitive ID
+    minted_id_prefix: (--minted-id-prefix) What the IRI of a definitive ID begins with, for a range that no ID policy states. Needs `--min-id`
+    min_id: (--min-id) The first number of the range that `--minted-id-prefix` is for
+    max_id: (--max-id) The number above the last one of that range (default: 1000 numbers)
+    pad_width: (--pad-width) How many digits an ID of that range has (default: 7)
+    id_range_file: (--id-range-file) The ID policy to draw definitive IDs from. Defaults to the one `*-idranges.owl` in the folder the command runs in
+    id_range_name: (--id-range-name) Name (the `allocatedto` owner) of the ID range of that policy, e.g. `Automation` (default: `auto-minter`)
+    minted_from_property: (--minted-from-property) The annotation property that links a definitive ID to the temporary one it replaces, as an IRI
+    keep_deprecated: (--keep-deprecated) Keep the temporary terms, as deprecated ones
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -404,8 +410,14 @@ def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = Non
         "output": output,
         "format": format,
         "temp_id_prefix": temp_id_prefix,
+        "minted_id_prefix": minted_id_prefix,
+        "min_id": min_id,
+        "max_id": max_id,
+        "pad_width": pad_width,
+        "id_range_file": id_range_file,
         "id_range_name": id_range_name,
-        "id_ranges": id_ranges,
+        "minted_from_property": minted_from_property,
+        "keep_deprecated": keep_deprecated,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -420,16 +432,22 @@ def mint(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = Non
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, id_ranges: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
-    """Allocate definitive IDs for temporary ones from a named ID range (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
+def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, temp_id_prefix: Optional[StrOrPath] = None, minted_id_prefix: Optional[StrOrPath] = None, min_id: Optional[StrOrPath] = None, max_id: Optional[StrOrPath] = None, pad_width: Optional[StrOrPath] = None, id_range_file: Optional[StrOrPath] = None, id_range_name: Optional[StrOrPath] = None, minted_from_property: Optional[StrOrPath] = None, keep_deprecated: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+    """Allocate definitive IDs for temporary ones from a range of IDs (KGCL `kgcl:mint`; the `allocate-definitive-ids` target)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    temp_id_prefix: (--temp-id-prefix) [required] IRI prefix that marks a temporary ID (KGCL `--temp-id-prefix`), e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is reassigned a definitive ID
-    id_range_name: (--id-range-name) [required] Name (the `allocatedto` owner) of the ID range to draw definitive IDs from, e.g. `Automation` (KGCL `--id-range-name`)
-    id_ranges: (--id-ranges) The `*-idranges.owl` file. Defaults to the single `*-idranges.owl` sitting next to the input file (or in the current directory when piped)
+    temp_id_prefix: (--temp-id-prefix) IRI prefix that marks a temporary ID, e.g. `http://purl.obolibrary.org/obo/CL_99`. Every entity whose IRI starts with this prefix is given a definitive ID
+    minted_id_prefix: (--minted-id-prefix) What the IRI of a definitive ID begins with, for a range that no ID policy states. Needs `--min-id`
+    min_id: (--min-id) The first number of the range that `--minted-id-prefix` is for
+    max_id: (--max-id) The number above the last one of that range (default: 1000 numbers)
+    pad_width: (--pad-width) How many digits an ID of that range has (default: 7)
+    id_range_file: (--id-range-file) The ID policy to draw definitive IDs from. Defaults to the one `*-idranges.owl` in the folder the command runs in
+    id_range_name: (--id-range-name) Name (the `allocatedto` owner) of the ID range of that policy, e.g. `Automation` (default: `auto-minter`)
+    minted_from_property: (--minted-from-property) The annotation property that links a definitive ID to the temporary one it replaces, as an IRI
+    keep_deprecated: (--keep-deprecated) Keep the temporary terms, as deprecated ones
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -447,8 +465,14 @@ def _chain_mint(self, *, input: Optional[StrOrPath] = None, output: Optional[Str
         "output": output,
         "format": format,
         "temp_id_prefix": temp_id_prefix,
+        "minted_id_prefix": minted_id_prefix,
+        "min_id": min_id,
+        "max_id": max_id,
+        "pad_width": pad_width,
+        "id_range_file": id_range_file,
         "id_range_name": id_range_name,
-        "id_ranges": id_ranges,
+        "minted_from_property": minted_from_property,
+        "keep_deprecated": keep_deprecated,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -3201,6 +3225,21 @@ def _chain_odk_info(self, *, tools: bool = False) -> 'Chain':
 Chain.odk_info = _chain_odk_info
 
 
+def odk_mapping(*, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Print how a command written for the ODK is run with `om` alone: its wrapper, `make`, `robot` and its plugins, and the other programs of the ODK's image
+    """
+    return _rt.run_command('odk-mapping', {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def _chain_odk_mapping(self) -> 'Chain':
+    """Print how a command written for the ODK is run with `om` alone: its wrapper, `make`, `robot` and its plugins, and the other programs of the ODK's image
+    """
+    return self._add('odk-mapping', {})
+
+
+Chain.odk_mapping = _chain_odk_mapping
+
+
 def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequence[StrOrPath]]] = None, query_string: Optional[StrOrPath] = None, construct: Optional[Sequence[Sequence[StrOrPath]]] = None, select: Optional[Sequence[Sequence[StrOrPath]]] = None, query_pair: Optional[Sequence[Sequence[StrOrPath]]] = None, queries: Optional[Sequence[StrOrPath]] = None, update: Optional[Sequence[StrOrPath]] = None, output: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, use_graphs: Optional[bool] = None, tdb: Optional[bool] = None, keep_tdb_mappings: Optional[bool] = None, tdb_directory: Optional[StrOrPath] = None, create_tdb: Optional[bool] = None, temporary_file: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Run a SPARQL SELECT/ASK/CONSTRUCT query over the ontology
 
@@ -4148,7 +4187,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
+    plan_only: (--plan-only) Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
@@ -4221,7 +4260,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
+    plan_only: (--plan-only) Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
@@ -6792,6 +6831,7 @@ __all__ = [
     'odk_check',
     'odk_import',
     'odk_info',
+    'odk_mapping',
     'odk_obsolete_replace',
     'ogrep',
     'plugins',

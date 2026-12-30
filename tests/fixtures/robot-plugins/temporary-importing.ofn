@@ -1,0 +1,21 @@
+Prefix(:=<http://purl.obolibrary.org/obo/ex.owl#>)
+Prefix(EX:=<http://purl.obolibrary.org/obo/EX_>)
+Prefix(ORG:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(temp:=<http://purl.obolibrary.org/temp#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/ex-temporary.owl>
+Import(<http://purl.obolibrary.org/obo/ex/imported.owl>)
+
+Declaration(Class(temp:0001))
+
+AnnotationAssertion(rdfs:label temp:0001 "liver"@en)
+
+SubClassOf(temp:0001 EX:0000020)
+)
