@@ -1,0 +1,36 @@
+Prefix(:=<http://example.org/t1#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/t1>
+
+Declaration(Class(<http://example.org/t#A>))
+Declaration(Class(<http://example.org/t#B>))
+Declaration(Class(<http://example.org/t#C>))
+Declaration(AnnotationProperty(<http://example.org/t#r>))
+Declaration(AnnotationProperty(<http://example.org/t#s>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/t#A> (<http://example.org/t#A>)
+
+SubClassOf(Annotation(Annotation(<http://example.org/t#r> "2") <http://example.org/t#s> "a") Annotation(Annotation(<http://example.org/t#r> "1") <http://example.org/t#s> "a") <http://example.org/t#A> <http://example.org/t#B>)
+SubClassOf(Annotation(Annotation(<http://example.org/t#r> "1") <http://example.org/t#s> "a") Annotation(Annotation(<http://example.org/t#r> "2") <http://example.org/t#s> "a") <http://example.org/t#A> <http://example.org/t#C>)
+
+# Class: <http://example.org/t#B> (<http://example.org/t#B>)
+
+SubClassOf(Annotation(Annotation(<http://example.org/t#r> "1") <http://example.org/t#s> "a") Annotation(Annotation(<http://example.org/t#r> "2") <http://example.org/t#s> "a") <http://example.org/t#B> <http://example.org/t#C>)
+
+# Class: <http://example.org/t#C> (<http://example.org/t#C>)
+
+SubClassOf(Annotation(Annotation(<http://example.org/t#r> "2") <http://example.org/t#s> "a") Annotation(Annotation(<http://example.org/t#r> "1") <http://example.org/t#s> "a") <http://example.org/t#C> <http://example.org/t#B>)
+
+
+)

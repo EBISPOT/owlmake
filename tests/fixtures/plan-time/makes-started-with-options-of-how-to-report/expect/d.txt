@@ -1,0 +1,2 @@
+d.txt [w -l4 -Oline][-w -l4 -Oline]
+d.next [w -l4 -Oline][-w -l4 -Oline]

@@ -1,0 +1,296 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/x.owl#"
+     xml:base="http://purl.obolibrary.org/obo/x.owl"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/x.owl">
+        <owl:versionIRI rdf:resource="http://purl.obolibrary.org/obo/x/2026/x.owl"/>
+        <rdfs:comment>the ontology itself</rdfs:comment>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/IAO_0000115 -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000115"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasAlternativeId -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasAlternativeId"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasDbXref -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasExactSynonym -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#inSubset -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#inSubset"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#shorthand -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#shorthand"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#slim -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#slim">
+        <rdfs:label>a slim</rdfs:label>
+    </owl:AnnotationProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BFO_0000050 -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/BFO_0000050">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+        <owl:propertyChainAxiom rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/X_p"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/X_q"/>
+        </owl:propertyChainAxiom>
+        <rdfs:label>part of</rdfs:label>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_p -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/X_p">
+        <rdfs:subPropertyOf rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <oboInOwl:shorthand>ppart</oboInOwl:shorthand>
+        <rdfs:label>proper part of</rdfs:label>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_q -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/X_q"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_1 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_1">
+        <oboInOwl:inSubset rdf:resource="http://purl.obolibrary.org/obo/x#slim"/>
+        <rdfs:label>whole</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_2 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_2">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/X_1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <owl:disjointWith rdf:resource="http://purl.obolibrary.org/obo/X_6"/>
+        <obo:IAO_0000115>The upper one.</obo:IAO_0000115>
+        <oboInOwl:inSubset rdf:resource="http://purl.obolibrary.org/obo/x#slim"/>
+        <rdfs:label>upper</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/IAO_0000115"/>
+        <owl:annotatedTarget>The upper one.</owl:annotatedTarget>
+        <oboInOwl:hasDbXref>X:ref</oboInOwl:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_3 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_3">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <oboInOwl:hasAlternativeId>X:50</oboInOwl:hasAlternativeId>
+        <oboInOwl:hasAlternativeId>X:51</oboInOwl:hasAlternativeId>
+        <oboInOwl:hasDbXref>EC:1.2.3</oboInOwl:hasDbXref>
+        <oboInOwl:hasExactSynonym>in between</oboInOwl:hasExactSynonym>
+        <rdfs:label>middle</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <rdfs:comment>said twice</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_4 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_4">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_3"/>
+        <oboInOwl:hasDbXref>EC:1.2.3 and more</oboInOwl:hasDbXref>
+        <oboInOwl:inSubset>slim</oboInOwl:inSubset>
+        <rdfs:label>lower</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_5 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_5">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/X_3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/X_p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/X_4"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <oboInOwl:hasDbXref>EC:1.10</oboInOwl:hasDbXref>
+        <oboInOwl:inSubset rdf:resource="http://purl.obolibrary.org/obo/x#slim"/>
+        <rdfs:label>part of lower</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_6 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_6">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_8"/>
+        <oboInOwl:hasDbXref>EC:9.9</oboInOwl:hasDbXref>
+        <rdfs:label>old</rdfs:label>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_7 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_7">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/X_4"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+                        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/X_1"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <oboInOwl:inSubset rdf:resource="http://purl.obolibrary.org/obo/slim"/>
+        <rdfs:label>defined</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_8 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_8">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/Y_1 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/Y_1">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_4"/>
+        <oboInOwl:inSubset rdf:resource="http://purl.obolibrary.org/obo/x#other"/>
+        <rdfs:label>of another space</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/Y_2 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/Y_2">
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/Y_1"/>
+    </owl:Class>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_i -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/X_i">
+        <rdf:type rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <obo:BFO_0000050 rdf:resource="http://purl.obolibrary.org/obo/X_j"/>
+        <rdfs:label>one of upper</rdfs:label>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_j -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/X_j">
+        <rdf:type rdf:resource="http://purl.obolibrary.org/obo/X_8"/>
+    </owl:NamedIndividual>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

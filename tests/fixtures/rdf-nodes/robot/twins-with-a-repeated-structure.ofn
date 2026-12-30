@@ -1,0 +1,69 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Class(:A))
+Declaration(Class(:A-after))
+Declaration(Class(:B))
+Declaration(Class(:B-after))
+Declaration(Class(:C))
+Declaration(Class(:C-after))
+Declaration(Class(:D))
+Declaration(Class(:D-after))
+Declaration(Class(:X))
+Declaration(Class(:X-after))
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (:A)
+
+SubClassOf(:A ObjectIntersectionOf(ObjectSomeValuesFrom(:p ObjectIntersectionOf(:C ObjectSomeValuesFrom(:q :X))) ObjectSomeValuesFrom(:p ObjectIntersectionOf(:D ObjectSomeValuesFrom(:q :X)))))
+SubClassOf(Annotation(rdfs:comment "c") :A ObjectIntersectionOf(ObjectSomeValuesFrom(:p ObjectIntersectionOf(:C ObjectSomeValuesFrom(:q :X))) ObjectSomeValuesFrom(:p ObjectIntersectionOf(:D ObjectSomeValuesFrom(:q :X)))))
+
+# Class: :A-after (:A-after)
+
+SubClassOf(Annotation(rdfs:comment "after") :A-after ObjectSomeValuesFrom(:p :A-after))
+
+# Class: :B (:B)
+
+SubClassOf(:B ObjectIntersectionOf(ObjectSomeValuesFrom(:p ObjectIntersectionOf(:C ObjectSomeValuesFrom(:q :X))) ObjectSomeValuesFrom(:p ObjectIntersectionOf(:D ObjectSomeValuesFrom(:q :X)))))
+
+# Class: :B-after (:B-after)
+
+SubClassOf(Annotation(rdfs:comment "after") :B-after ObjectSomeValuesFrom(:p :B-after))
+
+# Class: :C-after (:C-after)
+
+SubClassOf(Annotation(rdfs:comment "after") :C-after ObjectSomeValuesFrom(:p :C-after))
+
+# Class: :D (:D)
+
+EquivalentClasses(:D ObjectIntersectionOf(ObjectSomeValuesFrom(:p ObjectIntersectionOf(:B ObjectSomeValuesFrom(:q :X))) ObjectSomeValuesFrom(:p ObjectIntersectionOf(:C ObjectSomeValuesFrom(:q :X)))))
+
+# Class: :D-after (:D-after)
+
+SubClassOf(Annotation(rdfs:comment "after") :D-after ObjectSomeValuesFrom(:p :D-after))
+
+# Class: :X (:X)
+
+SubClassOf(:X ObjectSomeValuesFrom(:p :X))
+SubClassOf(Annotation(rdfs:comment "z") :X ObjectSomeValuesFrom(:p :X))
+
+# Class: :X-after (:X-after)
+
+SubClassOf(Annotation(rdfs:comment "after") :X-after ObjectSomeValuesFrom(:p :X-after))
+
+
+)

@@ -1,0 +1,34 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+intersection_of: X:2 ! two
+intersection_of: R:1 X:4 {all_some="true"}
+intersection_of: R:1 X:4 {all_some="true", all_only="true"}
+
+[Term]
+id: X:2
+name: two
+
+[Term]
+id: X:3
+name: three
+
+[Term]
+id: X:5
+intersection_of: X:2 ! two
+intersection_of: R:1 X:4
+intersection_of: R:1 X:4 {all_only="true"}
+intersection_of: R:1 X:4 {minCardinality="2"}
+intersection_of: R:1 X:4 {cardinality="2"}
+intersection_of: R:1 X:4 {maxCardinality="3"}
+
+[Term]
+id: X:6
+intersection_of: X:2 ! two
+intersection_of: R:1 X:4 {cardinality="2"}
+intersection_of: R:1 X:4 {cardinality="3"}
+intersection_of: R:1 X:4 {cardinality="12"}
+
