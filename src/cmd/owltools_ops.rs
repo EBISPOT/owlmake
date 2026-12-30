@@ -1092,12 +1092,8 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     for _ in later..rest.len() {
         join(&mut model, &mut support);
     }
-    // The most annotation assertions the source ontology has had.
-    let mut held = 0;
     let mut acts = acts.into_iter().peekable();
     while let Some(act) = acts.next() {
-        let is_annotation = |ac: &&AnnotatedComponent<Str>| matches!(ac.component, Component::AnnotationAssertion(_));
-        held = held.max(model.ont.iter().filter(is_annotation).count());
         model = match act {
             OwltoolsAct::Support => {
                 join(&mut model, &mut support);
@@ -1317,7 +1313,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 if others.iter().any(|other| !crate::cmd::select::entities(other).individuals.is_empty()) {
                     anyhow::bail!("owltools --bpvo is not supported with a support ontology that has individuals");
                 }
-                let made = property_view(&model, &others, &view, held);
+                let made = property_view(&model, &others, &view);
                 match to {
                     ViewTo::Source => made,
                     ViewTo::File(file) => {
@@ -2611,6 +2607,13 @@ fn extract_module(mut model: Model, support: Vec<Support>, opened: &[Support], o
     let (iri, version) = crate::build::model_ontology_id(&whole);
     let mut module = crate::extract::extract(&whole, &seeds, of.method);
     module.detach_import_closure();
+    // What is said of an entity asked for is in the module, though no axiom names it.
+    for ac in whole.ont.iter() {
+        let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+        if matches!(&aa.subject, AnnotationSubject::IRI(iri) if seeds.contains(iri.as_ref())) {
+            module.ont.insert(ac.clone());
+        }
+    }
     let header: Vec<_> = module.ont.iter().filter(|ac| !crate::cmd::merge::is_axiom(&ac.component)).cloned().collect();
     for ac in header {
         module.ont.remove(&ac);
@@ -2650,10 +2653,10 @@ fn export_table(model: &Model, support: &[&Model], header: bool, file: &str) -> 
     let mut rows: Vec<(u32, &String)> = named[0].iter().map(|iri| (slot(class_hash(iri)), iri)).collect();
     rows.extend(named[1].iter().map(|iri| (slot(named_individual_hash(iri)), iri)));
     rows.sort_by_key(|(slot, _)| *slot);
-    let (mut labels, mut definitions) = (owltools_labels(model), owltools_texts(model, DEFINITION, 0));
+    let (mut labels, mut definitions) = (owltools_labels(model), owltools_texts(model, DEFINITION));
     for other in support {
         labels.extend(owltools_labels(other));
-        definitions.extend(owltools_texts(other, DEFINITION, 0));
+        definitions.extend(owltools_texts(other, DEFINITION));
     }
     let text = |texts: &HashMap<String, String>, iri: &str| texts.get(iri).cloned().unwrap_or_else(|| "null".to_string());
     let mut table = String::from(if header { "IRI\tlabel\tdefinition\n" } else { "" });
@@ -2806,59 +2809,51 @@ fn export_parents(
     Ok(())
 }
 
-/// The label owltools reports for each entity: the first literal `rdfs:label`
-/// in a hash set of the entity's label annotations — bucket order by the
-/// annotation's hash, and within a bucket the order the ontology hands the
-/// entity's annotation assertions over, which is bucket order by axiom hash
-/// over every annotation of that subject.
+/// The label owltools reports for each entity ([`owltools_texts`]).
 pub(crate) fn owltools_labels(model: &Model) -> HashMap<String, String> {
-    owltools_texts(model, RDFS_LABEL, 0)
+    owltools_texts(model, RDFS_LABEL)
 }
 
-/// The text `property` gives each entity, of several as [`owltools_labels`] takes it.
-/// An ontology that has had `held` annotation assertions hands them over as one that
-/// has them, where some have gone since.
-pub(crate) fn owltools_texts(model: &Model, property: &str, held: usize) -> HashMap<String, String> {
-    let mut cands: HashMap<String, Vec<(i32, i32, Option<String>)>> = HashMap::new();
-    let mut subject_ann_count: HashMap<String, usize> = HashMap::new();
-    let mut assertions = 0usize;
+/// The text `property` gives each entity: of several, the first in a hash set of the
+/// annotations. Two that share a bucket of it stand in the order of a hash set of
+/// everything that is said of the entity, and two that share one of that as well in the
+/// order of the axioms.
+pub(crate) fn owltools_texts(model: &Model, property: &str) -> HashMap<String, String> {
+    let order = model.natural_order();
+    let mut said: HashMap<&str, (usize, Vec<&AnnotatedComponent<Str>>)> = HashMap::new();
     for ac in model.ont.iter() {
         let Component::AnnotationAssertion(aa) = &ac.component else { continue };
-        assertions += 1;
-        let AnnotationSubject::IRI(subj) = &aa.subject else { continue };
-        let subj = subj.as_ref().to_string();
-        *subject_ann_count.entry(subj.clone()).or_insert(0) += 1;
-        if aa.ann.ap.0.as_ref() != property {
-            continue;
+        let AnnotationSubject::IRI(subject) = &aa.subject else { continue };
+        let (count, texts) = said.entry(subject.as_ref()).or_default();
+        *count += 1;
+        if aa.ann.ap.0.as_ref() == property {
+            texts.push(ac);
         }
-        let (val, dt, lang, is_iri) = crate::io::obo::av_lit_parts(&aa.ann.av);
-        let axiom_hash = crate::owlapi_hash::annotation_assertion_hash(
-            &subj,
-            property,
-            &aa.ann.av,
-            &ac.ann,
-            model.natural_order(),
-        );
-        let ann_hash =
-            crate::io::obo::owlapi_annotation_hash_full(property, &val, dt.as_deref(), lang.as_deref(), is_iri);
-        cands.entry(subj).or_default().push((axiom_hash, ann_hash, (!is_iri).then_some(val)));
     }
-    let assertions = assertions.max(held);
-    cands
-        .into_iter()
-        .filter_map(|(subj, c)| {
-            let total = subject_ann_count.get(&subj).copied().unwrap_or(c.len());
-            let by_axiom: Vec<i32> = c.iter().map(|(h, _, _)| *h).collect();
-            let handed: Vec<&(i32, i32, Option<String>)> =
-                crate::owlapi_hash::subject_assertion_order(&by_axiom, total, assertions)
-                    .into_iter()
-                    .map(|i| &c[i])
-                    .collect();
-            let by_ann: Vec<i32> = handed.iter().map(|(_, h, _)| *h).collect();
-            crate::owlapi_hash::hashset_order(&by_ann)
-                .into_iter()
-                .find_map(|i| handed[i].2.clone())
-                .map(|text| (subj, text))
-        })
-        .collect()
+    let text_of = |(subject, (count, mut texts)): (&str, (usize, Vec<&AnnotatedComponent<Str>>))| {
+        texts.sort_by(|a, b| order.axiom(a, b));
+        let values: Vec<(&AnnotatedComponent<Str>, &AnnotationValue<Str>)> = texts
+            .iter()
+            .filter_map(|ac| match &ac.component {
+                Component::AnnotationAssertion(aa) => Some((*ac, &aa.ann.av)),
+                _ => None,
+            })
+            .collect();
+        let hashes: Vec<i32> = values
+            .iter()
+            .map(|(ac, value)| crate::owlapi_hash::annotation_assertion_hash(subject, property, value, &ac.ann, order))
+            .collect();
+        let values: Vec<&AnnotationValue<Str>> =
+            crate::owlapi_hash::hashset_order_of(&hashes, count).into_iter().map(|i| values[i].1).collect();
+        let parts: Vec<_> = values.iter().map(|value| crate::io::obo::av_lit_parts(value)).collect();
+        let hashes: Vec<i32> = parts
+            .iter()
+            .map(|(text, datatype, lang, is_iri)| {
+                crate::io::obo::owlapi_annotation_hash_full(property, text, datatype.as_deref(), lang.as_deref(), *is_iri)
+            })
+            .collect();
+        let first = crate::owlapi_hash::hashset_order(&hashes).into_iter().find(|&i| !parts[i].3)?;
+        Some((subject.to_string(), parts[first].0.clone()))
+    };
+    said.into_iter().filter_map(text_of).collect()
 }

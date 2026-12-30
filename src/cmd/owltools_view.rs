@@ -65,13 +65,10 @@ fn chains_of(stated: &BTreeMap<OPE<Str>, Vec<Chain>>, property: &OPE<Str>, withi
 /// how they are related to each other: which are equivalent, and which stand
 /// directly above which.
 ///
-/// `held` is how many annotation assertions `model` has had at most, which decides the
-/// label of a class that has several.
-///
 /// The classes of what `model` imports count in what is inferred and are not in the
 /// view. Those of `support`, whose elements the view is to sort, are in it as they are
 /// where the property relates them to anything.
-pub(crate) fn property_view(model: &Model, support: &[&Model], view: &View, held: usize) -> Model {
+pub(crate) fn property_view(model: &Model, support: &[&Model], view: &View) -> Model {
     let build = &model.build;
     let own = |ac: &horned_owl::model::AnnotatedComponent<Str>| !model.imported_components.contains(ac);
     let mut classes: BTreeSet<String> = BTreeSet::from([OWL_THING.to_string()]);
@@ -131,9 +128,9 @@ pub(crate) fn property_view(model: &Model, support: &[&Model], view: &View, held
     let labels = {
         let mut own = model.clone();
         crate::cmd::set_imports_apart(&mut own);
-        owltools_texts(&own, RDFS_LABEL, held)
+        owltools_texts(&own, RDFS_LABEL)
     };
-    let elements: HashMap<String, String> = support.iter().flat_map(|other| owltools_texts(other, RDFS_LABEL, 0)).collect();
+    let elements: HashMap<String, String> = support.iter().flat_map(|other| owltools_texts(other, RDFS_LABEL)).collect();
     let label = |class: &str| {
         labels.get(class).cloned().unwrap_or_else(|| {
             let (_, name) = crate::owlapi_hash::iri_split(class);

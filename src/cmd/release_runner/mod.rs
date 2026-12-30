@@ -34,7 +34,6 @@ pub(crate) mod render;
 mod subset;
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use horned_owl::model::{AnnotatedComponent, AnnotationSubject, ClassExpression as CE, Component, MutableOntology};
