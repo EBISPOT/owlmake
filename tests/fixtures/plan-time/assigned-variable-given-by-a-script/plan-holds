@@ -1,0 +1,2 @@
+recipe_assignments:
+- SHARED_COMMANDS: unmerge -i extra.owl

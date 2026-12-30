@@ -464,6 +464,18 @@ of the files a pattern names (`$(MAKE) check FILES="$^"`) is stated as the
 pattern (`each:`), and its names are read when the plan is resolved, as any
 listing's are. A value no recipe gives is still refused by name.
 
+So it is with the lines of the repository's own scripts and workflows: the shell
+scripts at its root and beside the build configuration, and each `run:` of
+`.github/workflows`. uPheno releases by `prepare_release.sh`, which runs `./run.sh make
+prepare_release_customised SHARED_ROBOT_COMMANDS="unmerge -i …"`: a variable that puts
+commands into three recipes. A value written there is read as one in a recipe is, the
+plan lists the set, and a run that gives it is built under it. A line whose value the
+shell works out (`NAME=$1`) states none. The file states the sets, and it is what a build
+goes by: the scripts are read when the plan is written, and at no other time.
+
+A target may differ under such a set by a switch as well, as uPheno's do by `PAT`. The set
+then has a branch of the target for each value of the switch (`assigned` with `switches`).
+
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
 

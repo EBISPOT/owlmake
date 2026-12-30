@@ -246,24 +246,41 @@ pub(crate) fn sharing(statements: &Triples) -> Sharing {
     let mut out = Sharing::default();
     let mut group = GROUPS;
     let mut groups: FxHashMap<Term, u64> = FxHashMap::default();
-    for node in shared {
-        let mut held = Held::default();
-        definitions.held(node, false, &mut HashSet::new(), &mut held);
+    let nodes: Vec<(Term, Held, Option<String>)> = shared
+        .into_iter()
+        .map(|node| {
+            let mut held = Held::default();
+            definitions.held(node, false, &mut HashSet::new(), &mut held);
+            (node, held, definitions.node(node, 0).map(key))
+        })
+        .collect();
+    let several = definitions.several_of_one_key(&nodes);
+    for (node, held, key) in &nodes {
         let owners: BTreeSet<&str> = held.itself.union(&held.inside).copied().collect();
-        let key = definitions.node(node, 0).map(key);
-        for owner in &owners {
+        let of_one_axiom = |owner: &str| key.as_ref().is_some_and(|key| several.contains(&(owner, key.as_str())));
+        for owner in owners.iter().filter(|owner| !of_one_axiom(owner)) {
             out.owners.entry(owner.to_string()).or_default().insert(key.clone().unwrap_or_else(|| "*".to_string()));
         }
-        if let Some(key) = key.filter(|_| owners.len() > 1 || !held.inside.is_empty()) {
-            group += 1;
-            for owner in held.itself {
-                out.across.entry([owner, key.as_str()].join(SEP)).or_insert(group);
-            }
-            for owner in held.inside {
-                out.across.entry(inside(owner, &key)).or_insert(group);
-            }
-            groups.insert(node, group);
+        let by_axiom: Vec<&str> = owners.iter().copied().filter(|owner| of_one_axiom(owner)).collect();
+        let Some(key) = key else { continue };
+        if owners.len() == 1 && held.inside.is_empty() && by_axiom.is_empty() {
+            continue;
         }
+        group += 1;
+        for owner in held.itself.iter().filter(|owner| !by_axiom.contains(owner)) {
+            out.across.entry([owner, key.as_str()].join(SEP)).or_insert(group);
+        }
+        for owner in held.inside.iter().filter(|owner| !by_axiom.contains(owner)) {
+            out.across.entry(inside(owner, key)).or_insert(group);
+        }
+        if !by_axiom.is_empty() {
+            for (owner, axiom) in definitions.axioms_of_entities(*node) {
+                if by_axiom.contains(&owner) {
+                    out.across.entry(held_by(&axiom, key)).or_insert(group);
+                }
+            }
+        }
+        groups.insert(*node, group);
     }
     for (node, holders) in definitions.of_general_axioms() {
         let Some(key) = definitions.node(node, 0).map(key) else { continue };
@@ -425,8 +442,8 @@ pub(crate) struct Definitions<'a> {
     uses: FxHashMap<Term, Vec<(Term, Term, bool)>>,
     /// For each blank node, the entities it is stated equivalent to or disjoint with, where
     /// no statement of the entity says the same: `_:e owl:disjointWith :A` is an axiom of
-    /// `:A` as `:A owl:disjointWith _:e` is.
-    stated_of: FxHashMap<Term, Vec<Term>>,
+    /// `:A` as `:A owl:disjointWith _:e` is. Each with the predicate.
+    stated_of: FxHashMap<Term, Vec<(Term, Term)>>,
 }
 
 /// The predicates that define a class expression.
@@ -533,12 +550,12 @@ impl<'a> Definitions<'a> {
             }
         }
         let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| statements.term(name)).collect();
-        let mut stated_of: FxHashMap<Term, Vec<Term>> = FxHashMap::default();
+        let mut stated_of: FxHashMap<Term, Vec<(Term, Term)>> = FxHashMap::default();
         for (s, p, o) in statements.stated().filter(|(s, p, _)| either_way.contains(p) && statements.is_blank(*s)) {
             let Object::Node(entity) = o else { continue };
             let said = uses.get(&s).is_some_and(|uses| uses.iter().any(|(e, q, _)| (*e, *q) == (entity, p)));
             if !statements.is_blank(entity) && !said {
-                stated_of.entry(s).or_default().push(entity);
+                stated_of.entry(s).or_default().push((entity, p));
             }
         }
         Definitions { statements, of, uses, stated_of }
@@ -573,10 +590,90 @@ impl<'a> Definitions<'a> {
                 owners.insert(self.statements.name(*subject));
             }
         }
-        for entity in self.stated_of.get(&node).into_iter().flatten() {
+        for (entity, _) in self.stated_of.get(&node).into_iter().flatten() {
             let owners = if inner { &mut held.inside } else { &mut held.itself };
             owners.insert(self.statements.name(*entity));
         }
+    }
+
+    /// The entities that hold several expressions of one key, one of `nodes` among them,
+    /// each with the key. What such an entity holds is told by the axiom that holds it.
+    fn several_of_one_key<'k>(
+        &self,
+        nodes: &'k [(Term, Held<'a>, Option<String>)],
+    ) -> HashSet<(&'a str, &'k str)> {
+        let mut keys: FxHashMap<&'a str, FxHashMap<&'k str, FxHashSet<Term>>> = FxHashMap::default();
+        for (node, held, key) in nodes {
+            let Some(key) = key else { continue };
+            for owner in held.itself.union(&held.inside) {
+                keys.entry(owner).or_default().entry(key).or_default().insert(*node);
+            }
+        }
+        // The nodes each of those entities states something of, or that state something
+        // of it.
+        let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| self.statements.term(name)).collect();
+        let mut reached: Vec<(&'a str, Term)> = Vec::new();
+        for (s, p, o) in self.statements.stated() {
+            let Object::Node(o) = o else { continue };
+            let (entity, node) = match (self.statements.is_blank(s), self.statements.is_blank(o)) {
+                (false, true) => (s, o),
+                (true, false) if either_way.contains(&p) => (o, s),
+                _ => continue,
+            };
+            let entity = self.statements.name(entity);
+            if keys.contains_key(entity) {
+                reached.push((entity, node));
+            }
+        }
+        let mut seen: HashSet<(&str, Term)> = HashSet::new();
+        while let Some((entity, node)) = reached.pop() {
+            if !seen.insert((entity, node)) {
+                continue;
+            }
+            let parts = self.of.get(&node).into_iter().flatten();
+            reached.extend(parts.filter_map(|(_, o)| Some((entity, self.blank(*o)?))));
+            if !self.expression(node) {
+                continue;
+            }
+            let of_entity = keys.get_mut(entity);
+            if let (Some(of_entity), Some(key)) = (of_entity, self.node(node, 0).map(key)) {
+                if let Some(nodes) = of_entity.get_mut(key.as_str()) {
+                    nodes.insert(node);
+                }
+            }
+        }
+        let each = keys.into_iter().flat_map(|(owner, keys)| keys.into_iter().map(move |(key, nodes)| (owner, key, nodes)));
+        each.filter(|(_, _, nodes)| nodes.len() > 1).map(|(owner, key, _)| (owner, key)).collect()
+    }
+
+    /// The axioms of entities that hold `node`, itself or inside another expression, each
+    /// with its entity.
+    fn axioms_of_entities(&self, node: Term) -> Vec<(&'a str, String)> {
+        let stated = StatesAnAxiom::of(self.statements);
+        let either_way: Vec<Term> = EITHER_WAY.iter().filter_map(|name| self.statements.term(name)).collect();
+        let mut out = Vec::new();
+        let mut seen: FxHashSet<Term> = FxHashSet::default();
+        let mut up = vec![node];
+        while let Some(node) = up.pop() {
+            if !seen.insert(node) {
+                continue;
+            }
+            for (subject, p, defines) in self.uses.get(&node).into_iter().flatten() {
+                match defines {
+                    true => up.push(*subject),
+                    false if self.statements.is_blank(*subject) => {}
+                    false => {
+                        let axiom = self.axiom(&stated, *subject, *p, Object::Node(node));
+                        out.extend(axiom.map(|axiom| (self.statements.name(*subject), axiom)));
+                    }
+                }
+            }
+            for (entity, p) in self.stated_of.get(&node).into_iter().flatten() {
+                let axiom = self.axiom(&stated, node, *p, Object::Node(*entity));
+                out.extend(axiom.map(|axiom| (self.statements.name(*entity), axiom)));
+            }
+        }
+        out
     }
 
     /// The expressions of the general axioms that the document names from more than one

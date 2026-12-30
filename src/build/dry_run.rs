@@ -497,13 +497,12 @@ pub(super) fn say_modules(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
     for pattern in batch.iter().filter(|p| !repo.there(&repo.dir.join(&p.template))) {
         status!("make: `{}` is not there: a build stops here unless a step before this one writes it", pattern.template);
     }
-    let ontology = edit_file(repo).map(|file| repo.named(&file));
     let options = |p: &DosdpPattern| -> Vec<String> {
         let mut options = Vec::new();
         options.extend(repo.plan.catalog_file.as_ref().map(|c| format!("--catalog={c}")));
         options.push(format!("--infile={}/", folder(&p.data)));
         options.push(format!("--template={}", folder(&p.template)));
-        options.extend(ontology.as_ref().map(|o| format!("--ontology={o}")));
+        options.extend(p.ontology.as_ref().map(|o| format!("--ontology={o}")));
         if p.obo_prefixes {
             options.push("--obo-prefixes=true".to_string());
         }

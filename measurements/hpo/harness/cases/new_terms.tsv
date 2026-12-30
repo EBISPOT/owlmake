@@ -1,0 +1,4 @@
+ID	LABEL	Definition	Parent	Lay
+ID	LABEL	A IAO:0000115	SC %	A oboInOwl:hasExactSynonym
+HP:9999011	Measured abnormality of the thumb	An abnormality of the thumb, added by a template.	HP:0001172	Thumb, measured
+HP:9999012	Measured abnormality of the toe	An abnormality of a toe, added by a template.	HP:0001780	Toe, measured

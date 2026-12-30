@@ -54,6 +54,7 @@ by_robot rule-atoms.ofn owl ttl
 by_robot shared-pairs.ofn owl ttl
 by_robot shared-samenesses.ofn owl ttl
 by_robot nodes-of-either-side.ttl owl ttl
+by_robot nodes-of-one-text.ttl owl ttl
 # Axioms that differ only in the annotations of their annotations. With up to three axioms
 # of a kind ROBOT writes them as the document states them; with more, in an order that
 # changes from run to run. In RDF/XML, Turtle and Manchester syntax it writes the first alone.
@@ -63,6 +64,23 @@ done
 robot rename -i twins-named.ofn --mapping http://example.org/t#A1 http://example.org/t#Z1 -o robot/twins-named.renamed.ofn
 by_robot annotated-declarations.ofn omn
 by_robot annotations-of-one-text.ofn ofn owx owl ttl
+by_robot annotations-as-stated.ofn ofn owx owl ttl
+by_robot annotated-facts.ofn ofn owx owl ttl omn
+# What a command makes of a document, and of one in another syntax, twice.
+made() {
+  local out="$1"
+  shift
+  robot "$@" -o "robot/$out"
+  robot "$@" -o /tmp/again.ofn
+  cmp "robot/$out" /tmp/again.ofn
+}
+made annotations-as-stated.read-owx.ofn convert -i robot/annotations-as-stated.owx
+made annotated-facts.read-omn.ofn convert -i robot/annotated-facts.omn
+made annotations-as-stated.renamed.ofn rename -i annotations-as-stated.ofn \
+  --mapping http://example.org/t#A http://example.org/t#Z --mapping http://example.org/t#s http://example.org/t#a
+for twins in superclasses assertions equivalences; do
+  made merged-$twins.ofn merge -i merged-$twins-first.ofn -i merged-$twins-second.ofn
+done
 by_owltools prefixes-alone.ofn ofn
 by_owltools annotated-chains.ofn owl ttl
 by_owltools annotated-annotations.ofn owl ttl
