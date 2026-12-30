@@ -78,6 +78,9 @@ behaviours! {
     OboRunsIntoComments("An exclamation mark in a text, in an OBO file"): Fault(Loses), Robot, EVERY;
         "Writes it as it is, and a reader takes what follows it for a comment.";
         "Writes it as `\\!`.";
+    OboLosesDeclarations("What is declared and not used, in an OBO file"): Fault(Loses), Robot, EVERY;
+        "Leaves out the declaration.";
+        "Writes it in `owl-axioms`.";
     OboOnlyInAnAndIsSome("`only` inside an `and`, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes a class below `R some X and R only Y` with `relationship: R Y`, which reads as `R some Y`.";
         "Writes `relationship: R Y {all_only=\"true\"}`.";

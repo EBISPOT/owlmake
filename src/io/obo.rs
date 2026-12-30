@@ -3143,6 +3143,8 @@ struct Ctx {
     /// The natural order of the document's objects, in which the axioms the
     /// writer hashes store their sets.
     order: NaturalOrder,
+    /// The classes a relation is restricted to in a clause, which declares them.
+    fillers: std::cell::RefCell<HashSet<String>>,
     /// Whether an id is written only where a reader of the document takes it for the
     /// address it stands for ([`Ctx::read_back`]).
     reads_back: bool,
@@ -3341,6 +3343,7 @@ impl Ctx {
             used: std::cell::RefCell::new(BTreeSet::new()),
             owlapi_456: model.owlapi_456,
             order: model.natural_order(),
+            fillers: Default::default(),
             reads_back: false,
             renamed_by_xref: HashSet::new(),
         }
@@ -3514,6 +3517,11 @@ impl Ctx {
     /// where the document declares it one.
     fn frame_id(&self, iri: &str) -> String {
         if self.properties.contains(iri) { self.property_id(iri) } else { self.id(iri) }
+    }
+    /// The id of a class a relation is restricted to.
+    fn filler_id(&self, iri: &str) -> String {
+        self.fillers.borrow_mut().insert(iri.to_string());
+        self.id(iri)
     }
     /// The id a named individual is written under — its own `[Instance]` frame and
     /// every `relationship:` that names it: the OBO id when the reader expands that
@@ -5086,10 +5094,12 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     let mut instance_order: Vec<(String, &String)> =
         individuals.iter().map(|i| (ctx.individual_id(i), i)).collect();
     instance_order.sort();
+    let mut instances: Vec<&str> = Vec::new();
     for (id, individual) in instance_order {
         match data.get(individual) {
             Some(sd) if instance_has_content(sd) => {
                 writeln!(body, "[Instance]")?;
+                instances.push(individual);
                 stanza(&mut body, &id, individual, Stanza2::Instance, sd)?;
                 writeln!(body)?;
             }
@@ -5236,9 +5246,25 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         if model.owlapi_456 && !model.obo_drop_untranslatable {
             unt.extend(conflicting_ids(&ctx, model));
         }
+        let mut undeclared = Vec::new();
         if !model.obo_drop_untranslatable {
             unt = unsaid.with(unt);
+            if !Behaviour::OboLosesDeclarations.is_reproduced() {
+                use crate::io::entities::Kind;
+                let framed = terms
+                    .iter()
+                    .chain(&typedefs)
+                    .map(|(_, iri, frame, _)| match frame {
+                        Stanza2::Term => (Kind::Class, *iri),
+                        Stanza2::AnnotationProperty => (Kind::AnnotationProperty, *iri),
+                        _ => (Kind::ObjectProperty, *iri),
+                    })
+                    .chain(instances.iter().map(|iri| (Kind::NamedIndividual, *iri)))
+                    .chain(merged.keys().flat_map(|iri| [Kind::Class, Kind::ObjectProperty].map(|kind| (kind, iri.as_str()))));
+                undeclared = unsaid::undeclared(&ctx, model, framed.collect());
+            }
         }
+        unt.extend(undeclared);
         // A definition in the clause is under the view relation as an
         // `intersection_of:` is, so it is written without it.
         let rewritten: Vec<horned_owl::model::AnnotatedComponent<RcStr>>;
@@ -5695,7 +5721,7 @@ fn record_ac(
                         CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(r), bce } => {
                             match bce.as_ref() {
                                 CE::Class(f) => {
-                                    Some((ctx.property_id(r.0.as_ref()), ctx.id(f.0.as_ref())))
+                                    Some((ctx.property_id(r.0.as_ref()), ctx.filler_id(f.0.as_ref())))
                                 }
                                 _ => None,
                             }
@@ -5775,7 +5801,7 @@ fn record_ac(
                             if let (OPE::ObjectProperty(r), CE::Class(t)) = (ope, bce.as_ref()) {
                                 e.relationships.push((
                                     ctx.property_id(r.0.as_ref()),
-                                    ctx.id(t.0.as_ref()),
+                                    ctx.filler_id(t.0.as_ref()),
                                     axanns.clone(),
                                     gci_quals.clone(),
                                     sc_hash,
@@ -5799,7 +5825,7 @@ fn record_ac(
                                 }
                                 e.relationships.push((
                                     ctx.property_id(r.0.as_ref()),
-                                    ctx.id(t.0.as_ref()),
+                                    ctx.filler_id(t.0.as_ref()),
                                     axanns.clone(),
                                     q,
                                     sc_hash,
@@ -6293,7 +6319,7 @@ fn ce_to_inter_tokens(ctx: &Ctx, ce: &CE<RcStr>) -> Option<(Vec<String>, Vec<(St
 /// how X is reached.
 fn relation_and(ctx: &Ctx, ope: &OPE<RcStr>, filler: &str) -> Vec<String> {
     match ope {
-        OPE::ObjectProperty(r) => vec![ctx.property_id(r.0.as_ref()), ctx.id(filler)],
+        OPE::ObjectProperty(r) => vec![ctx.property_id(r.0.as_ref()), ctx.filler_id(filler)],
         OPE::InverseObjectProperty(_) => vec![ctx.id(filler)],
     }
 }

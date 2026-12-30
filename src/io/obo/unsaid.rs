@@ -6,8 +6,14 @@
 use horned_owl::model::AnnotatedComponent;
 
 use super::*;
+use crate::io::entities::{self, Kind};
 
 type Axiom = AnnotatedComponent<RcStr>;
+
+/// The properties that `format-version:` and the `id:` of a frame are read as.
+const OBO_FORMAT_VERSION: &str = "http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion";
+const OBO_ID: &str = "http://www.geneontology.org/formats/oboInOwl#id";
+
 /// What of an ontology its document's clauses do not say.
 #[derive(Default)]
 pub(super) struct Unsaid<'a> {
@@ -198,4 +204,38 @@ fn is_intersection_of(ctx: &Ctx, parts: &[CE<RcStr>]) -> bool {
 /// Whether `union_of:` lines say the parts of a definition: two classes or more.
 fn is_union_of(parts: &[CE<RcStr>]) -> bool {
     parts.iter().all(|part| matches!(part, CE::Class(_))) && parts.iter().collect::<HashSet<_>>().len() > 1
+}
+
+/// The declarations a document needs beside its other statements. A frame, of one of the
+/// subjects `framed`, declares what it is of, a clause that restricts a relation the class it
+/// restricts it to, and an annotation its property.
+pub(super) fn undeclared<'a>(ctx: &Ctx, model: &'a Model, framed: HashSet<(Kind, &str)>) -> Vec<&'a Axiom> {
+    let mut annotates: HashSet<&str> = HashSet::from([OBO_FORMAT_VERSION]);
+    if !framed.is_empty() {
+        annotates.insert(OBO_ID);
+    }
+    for axiom in model.ont.iter() {
+        let mut annotations: Vec<&Annotation<RcStr>> = axiom.ann.iter().collect();
+        match &axiom.component {
+            Component::AnnotationAssertion(aa) => annotations.push(&aa.ann),
+            Component::OntologyAnnotation(oa) => annotations.push(&oa.0),
+            Component::SubAnnotationPropertyOf(of) => annotates.extend([of.sub.0.as_ref(), of.sup.0.as_ref()]),
+            _ => {}
+        }
+        while let Some(annotation) = annotations.pop() {
+            annotates.insert(annotation.ap.0.as_ref());
+            annotations.extend(&annotation.ann);
+        }
+    }
+    let fillers = ctx.fillers.borrow();
+    let is_undeclared = |axiom: &&Axiom| {
+        let Some((kind, iri)) = entities::declaration(&axiom.component) else { return false };
+        let is_named = match kind {
+            Kind::Class => fillers.contains(iri),
+            Kind::AnnotationProperty => annotates.contains(iri),
+            _ => false,
+        };
+        !axiom.ann.is_empty() || !(entities::is_builtin(kind, iri) || framed.contains(&(kind, iri)) || is_named)
+    };
+    model.ont.iter().filter(is_undeclared).collect()
 }
