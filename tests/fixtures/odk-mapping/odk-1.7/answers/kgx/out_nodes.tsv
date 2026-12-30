@@ -1,0 +1,12 @@
+id	category	name	description	xref	provided_by	deprecated	iri	same_as	subsets
+OBO:X_0000001	biolink:OntologyClass	body part			in.json		http://purl.obolibrary.org/obo/X_0000001		
+OBO:X_0000002	biolink:OntologyClass	leg	A limb that an animal stands on.	Y:1	in.json		http://purl.obolibrary.org/obo/X_0000002		limbs
+OBO:X_0000003	biolink:OntologyClass	hind leg			in.json		http://purl.obolibrary.org/obo/X_0000003		limbs
+OBO:X_0000004	biolink:OntologyClass	body			in.json		http://purl.obolibrary.org/obo/X_0000004		
+OBO:X_0000005	biolink:OntologyClass	obsolete foot			in.json	True	http://purl.obolibrary.org/obo/X_0000005		
+BFO:0000050	biolink:OntologyClass	part of			in.json		http://purl.obolibrary.org/obo/BFO_0000050		
+IAO:0000115	biolink:OntologyClass				in.json		http://purl.obolibrary.org/obo/IAO_0000115		
+IAO:0100001	biolink:OntologyClass				in.json		http://purl.obolibrary.org/obo/IAO_0100001		
+OBO:x#limbs	biolink:OntologyClass				in.json		http://purl.obolibrary.org/obo/x#limbs		
+OIO:hasDbXref	biolink:OntologyClass				in.json		http://www.geneontology.org/formats/oboInOwl#hasDbXref		
+OIO:inSubset	biolink:OntologyClass				in.json		http://www.geneontology.org/formats/oboInOwl#inSubset		

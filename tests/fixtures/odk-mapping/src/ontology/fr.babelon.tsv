@@ -1,0 +1,3 @@
+subject_id	predicate_id	source_language	source_value	translation_language	translation_value	translation_status
+X:0000003	rdfs:label	en	hind leg	fr	patte arrière	OFFICIAL
+X:0000002	rdfs:label	en	leg	fr	patte	OFFICIAL

@@ -242,34 +242,6 @@ fn unread_release_runner(line: &str) -> Option<Step> {
     })
 }
 
-/// The bundled tools, shimmed onto owlmake's own subcommands at execution.
-///
-/// This MUST stay in step with `crate::build::recipe::install_shims`: a command
-/// word the shim dir serves but this list omits is reported by `unvouched_tools`
-/// as a missing external dependency, and the plan's preflight then asks the user
-/// to install something owlmake already provides.
-pub(crate) const BUNDLED: &[&str] = &[
-    // owlmake under its own name, which is how the standard build's recipes
-    // spell a command line.
-    "om",
-    // A recipe's own `make`, which builds from this repository's plan.
-    "make",
-    "robot", "jq", "arq", "sssom", "sssom-cli", "kgx", "dosdp-tools", "dosdp",
-    "owltools", "ontology-release-runner", "sed", "grep", "egrep", "fgrep", "comm", "gzip", "gunzip", "zcat",
-    // A recipe's fetches, in every shape it gives them.
-    "curl", "wget",
-    // Helper command words a recipe can spell inline. Nothing else on the machine
-    // provides them, so owlmake serves each one from its own implementation.
-    "dicer-cli", "check-rdfxml", "odk-info", "sha256sum", "fastobo-validator",
-    "simple_pattern_tester.py", "runoak",
-    // The OBO stanza filter, under the name of the script repositories call.
-    "obo-grep.pl", "obo-grep",
-    // The ontology SQL database (`semsql make <name>.db`).
-    "semsql",
-    // Helpers of ODK's own that the standard build's recipes name.
-    "tsvalid", "context2csv", "odk-helper", "make-release-assets.py",
-];
-
 /// The programs that read no variable of their environment but the ones every program may
 /// ([`super::makefile::READ_BY_PROGRAMS`]).
 const READ_NO_VARIABLE: &[&str] = &[
@@ -330,7 +302,7 @@ fn unvouched_tools(line: &str) -> Vec<String> {
             || (word == "amm" && runs_the_id_range_check())
             || word.starts_with(['$', '`'])
             || base.starts_with('$')
-            || BUNDLED.contains(&base)
+            || crate::build::recipe::serves(base)
             || RUNNABLE_SHELL.contains(&base)
             || is_shell_syntax(base)
             || is_python(base)

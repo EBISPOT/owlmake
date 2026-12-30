@@ -1,0 +1,14 @@
+# curie_map:
+#   X: http://purl.obolibrary.org/obo/X_
+#   Y: http://purl.obolibrary.org/obo/Y_
+#   owl: http://www.w3.org/2002/07/owl#
+#   rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+#   rdfs: http://www.w3.org/2000/01/rdf-schema#
+#   semapv: https://w3id.org/semapv/vocab/
+#   skos: http://www.w3.org/2004/02/skos/core#
+#   sssom: https://w3id.org/sssom/
+# license: https://creativecommons.org/publicdomain/zero/1.0/
+# mapping_set_id: https://w3id.org/sssom/mappings/x
+subject_id	subject_label	predicate_id	object_id	mapping_justification
+X:0000002	leg	skos:exactMatch	Y:0000001	semapv:ManualMappingCuration
+X:0000003	hind leg	skos:broadMatch	Y:0000001	semapv:ManualMappingCuration
