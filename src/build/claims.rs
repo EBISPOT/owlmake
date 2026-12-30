@@ -19,7 +19,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
-use super::{failed_has, memo_has, same_path, same_target, Repo};
+use anyhow::Result;
+
+use super::{failed_has, memo_has, noting_a_failure, same_path, same_target, Repo};
 use crate::plan::step::Step;
 
 /// A thread that builds targets.
@@ -338,6 +340,13 @@ impl Claim<'_> {
     /// Record the target as built, so no later visit builds it again.
     pub(crate) fn succeed(&mut self) {
         self.succeeded = true;
+    }
+
+    /// Give the claim up with `made`, what came of making the target. A failure is recorded
+    /// first, so that a builder which waits for the target is told of it, and neither takes the
+    /// file there is for a built one nor makes it again.
+    pub(crate) fn settle<T>(self, made: Result<T>) -> Result<T> {
+        noting_a_failure(self.repo, &self.key, made)
     }
 }
 

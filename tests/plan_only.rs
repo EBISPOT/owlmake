@@ -6252,6 +6252,38 @@ fn each_of_a_targets_rules_is_run_for_what_it_needs_itself() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Of several jobs that wait for one target, each is told that its recipe failed, whichever of
+/// them comes to it first and however soon after: under `-k` none is made from the file that
+/// the recipe left half written, and the recipe runs once. It is so for targets of the release
+/// as for others.
+#[test]
+fn each_job_that_waits_for_a_target_is_told_that_it_failed() {
+    let root = scratch("told_of_a_failure");
+    let needing: Vec<String> = (0..12).map(|n| format!("n{n}")).collect();
+    let needing = needing.join(" ");
+    for (at, (released, goal)) in [("", "together"), (&needing, "all")].into_iter().enumerate() {
+        let dir = root.join(at.to_string());
+        let makefile = format!("MAIN_FILES = {released}\nall together: {needing}\n{needing}: p\n\tcp p $@\np: a\n\techo half >> $@; false\n");
+        write(&dir.join("Makefile"), &makefile);
+        write(&dir.join("a"), "a");
+        let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&dir).output().unwrap();
+        let out = om(&["--plan-only", "--regenerate"]);
+        assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        // Which job is let go when differs from run to run.
+        for run in 0..25 {
+            let out = om(&["-k", "-j12", goal]);
+            let told = format!("run {run} with a release of `{released}`:\n{}", String::from_utf8_lossy(&out.stderr));
+            assert!(!out.status.success(), "{told}");
+            let made: Vec<&str> = needing.split(' ').filter(|name| dir.join(name).exists()).collect();
+            assert!(made.is_empty(), "made from what a recipe that failed left: {made:?}, {told}");
+            assert_eq!(std::fs::read_to_string(dir.join("p")).unwrap(), "half\n", "{told}");
+            std::fs::remove_file(dir.join("p")).unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Under `-k` a target whose first double-colon rule went well and a later one failed fails
 /// the first target that comes to it alone: every other is made from it as its rules left it,
 /// and the run has failed. One whose first rule failed fails all that need it. It is so

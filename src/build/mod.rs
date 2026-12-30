@@ -2162,6 +2162,12 @@ impl<'r> Release<'r> {
         self.repo.stage(at, self.stages, head, detail)
     }
 
+    /// The stage of the artefact `a`.
+    fn stage_of(&self, a: &ArtefactPlan) -> crate::progress::Stage {
+        let (head, detail) = crate::plan::describe_artefact(a);
+        self.stage(&head, &detail)
+    }
+
     /// Record that `target` failed. That is recorded whatever `-k` says, so what needs
     /// it finds a prerequisite that failed and not one that is merely absent; `-k`
     /// decides only whether the run goes on.
@@ -2304,10 +2310,6 @@ impl<'r> Release<'r> {
 
     fn make(&self, a: &'r ArtefactPlan) -> Result<()> {
         let repo = self.repo;
-        let stage = || {
-            let (head, detail) = crate::plan::describe_artefact(a);
-            self.stage(&head, &detail)
-        };
         let out = self.opts.output_dir.join(&a.target);
         // A pin outranks everything below, the prerequisite walk included:
         // under `MIR=false` the rule that would rebuild this artefact
@@ -2327,7 +2329,7 @@ impl<'r> Release<'r> {
         // The release did not write the target at `out` itself: its file, where
         // there is one, is left there too.
         let stands = || -> Result<()> {
-            let stage = stage();
+            let stage = self.stage_of(a);
             let left = leave_in_output_dir(repo, &a.target, &out);
             match &left {
                 Ok(()) => stage.finish_ok(),
@@ -2376,11 +2378,18 @@ impl<'r> Release<'r> {
                 return Ok(());
             }
         };
+        let made = self.make_what_is_claimed(a, &out, &mut held);
+        held.settle(made)
+    }
+
+    /// Make the artefact `a` at `out`, which this builder has claimed as `held`.
+    fn make_what_is_claimed(&self, a: &'r ArtefactPlan, out: &Path, held: &mut claims::Claim) -> Result<()> {
+        let repo = self.repo;
         // The target is as old as it was when its turn came, whatever a prerequisite wrote
         // under its name on the way.
         let before = match repo.claims.before_its_rules(&a.target) {
             Some(made) => made,
-            None => repo.modified(&out),
+            None => repo.modified(out),
         };
         let mut on_the_way = OnTheWay::to(&a.needs);
         each_need(repo, &a.needs, |need| {
@@ -2427,18 +2436,18 @@ impl<'r> Release<'r> {
         {
             status!("make: `{}` is up to date", a.target);
             repo.claims.leave(&a.target);
-            stage().finish_ok();
+            self.stage_of(a).finish_ok();
             return Ok(());
         }
         // Every artefact goes through the one step pipeline. A shell step
         // (perl/grep/sed, an `if`/`for` construct, a `jq`/`sssom` call, …) runs
         // where it sits, so an otherwise-native artefact keeps the in-memory path
         // for every step around it.
-        let stage = stage();
-        match run_artefact(repo, a, &self.catalog, &self.work, &self.opts.output_dir, &out) {
+        let stage = self.stage_of(a);
+        match run_artefact(repo, a, &self.catalog, &self.work, &self.opts.output_dir, out) {
             Ok(()) => {
                 if repo.builds() {
-                    mirror_into_ontology_dir(repo, &a.target, &out);
+                    mirror_into_ontology_dir(repo, &a.target, out);
                 }
                 held.succeed();
                 stage.finish_ok();
@@ -2578,6 +2587,12 @@ impl<'r> Release<'r> {
             }
         };
         held.succeed();
+        held.settle(self.claimed_file(target))
+    }
+
+    /// Bring up to date the file `target`, which this builder has claimed.
+    fn claimed_file(&self, target: &str) -> Result<()> {
+        let repo = self.repo;
         // A pinned target's rules are not in play, so the file on disk is final and
         // the walk must not descend through it. It has to be
         // decided HERE, before the recursion below — `imports/merged_import.owl` is
@@ -3395,6 +3410,19 @@ fn visit_import_module(
             return Ok(false);
         }
     };
+    let made = make_the_claimed_module(repo, imp, name, seen, &mut held);
+    held.settle(made)
+}
+
+/// Bring the import module `name`, which this builder has claimed as `held`, up to date.
+/// Whether it was made again.
+fn make_the_claimed_module(
+    repo: &Repo,
+    imp: &crate::plan::ImportPlan,
+    name: &str,
+    seen: &mut std::collections::HashSet<String>,
+    held: &mut claims::Claim,
+) -> Result<bool> {
     // A module the run keeps only because that is the group's default is still
     // the product of its own rule: it is rebuilt when what it is made from is
     // newer than it, as any file target is. EFO fetches one mirror by rule,
@@ -3629,9 +3657,18 @@ fn visit_target_recipe(
         }
     };
     // Visited is settled, whatever comes of it: a target that failed is recorded
-    // failed when this returns, and the next path that reaches it is told so
-    // rather than trying it again.
+    // failed, and the next path that reaches it is told so rather than trying it
+    // again.
     held.succeed();
+    held.settle(make_what_is_claimed(repo, target, seen))
+}
+
+/// Make `target`, which this builder has claimed, by its rule or each of its rules.
+fn make_what_is_claimed(
+    repo: &Repo,
+    target: &str,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<()> {
     let a = repo.target(target).ok_or_else(|| {
         anyhow::anyhow!(
             "no rule to make target `{target}`: the plan defines no such target. \
