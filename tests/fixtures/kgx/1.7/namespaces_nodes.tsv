@@ -1,0 +1,35 @@
+id	category	name	provided_by	iri	same_as
+GO:0008150	biolink:BiologicalProcess	biological_process	namespaces.json	http://purl.obolibrary.org/obo/GO_0008150	
+GO:0003674	biolink:MolecularActivity	molecular_function	namespaces.json	http://purl.obolibrary.org/obo/GO_0003674	
+GO:0005575	biolink:CellularComponent	cellular_component	namespaces.json	http://purl.obolibrary.org/obo/GO_0005575	
+RO:0002211	biolink:OntologyClass	regulates	namespaces.json	http://purl.obolibrary.org/obo/RO_0002211	
+CL:0000000	biolink:Cell	cell	namespaces.json	http://purl.obolibrary.org/obo/CL_0000000	
+PR:000000001	biolink:Protein	protein	namespaces.json	http://purl.obolibrary.org/obo/PR_000000001	
+FBcv:0000129	biolink:SexQualifier	female-limited	namespaces.json	http://purl.obolibrary.org/obo/FBcv_0000129	
+PATO:0000001	biolink:OntologyClass	quality	namespaces.json	http://purl.obolibrary.org/obo/PATO_0000001	
+CHEBI:24431	biolink:ChemicalSubstance	chemical entity	namespaces.json	http://purl.obolibrary.org/obo/CHEBI_24431	
+HP:0000118	biolink:PhenotypicFeature	Phenotypic abnormality	namespaces.json	http://purl.obolibrary.org/obo/HP_0000118	
+UBERON:0000061	biolink:CellularComponent	anatomical structure	namespaces.json	http://purl.obolibrary.org/obo/UBERON_0000061	
+MONDO:0000001	biolink:Disease	disease	namespaces.json	http://purl.obolibrary.org/obo/MONDO_0000001	
+NCBITaxon:1	biolink:OrganismTaxon	root	namespaces.json	http://purl.obolibrary.org/obo/NCBITaxon_1	
+OBO:X_1	biolink:Disease	the last namespace counts	namespaces.json	http://purl.obolibrary.org/obo/X_1	
+OBO:X_2	biolink:OntologyClass	the last one names nothing	namespaces.json	http://purl.obolibrary.org/obo/X_2	
+CL:0000001	biolink:Cell	the last one names nothing	namespaces.json	http://purl.obolibrary.org/obo/CL_0000001	
+OBO:X_3	biolink:PhenotypicFeature	a namespace by another name	namespaces.json	http://purl.obolibrary.org/obo/X_3	
+OBO:X_4	biolink:CellularComponent	one of two words	namespaces.json	http://purl.obolibrary.org/obo/X_4	
+OBO:X_5	biolink:OntologyClass	capitals	namespaces.json	http://purl.obolibrary.org/obo/X_5	
+OBO:X_6	biolink:BiologicalProcess	capitals of a name	namespaces.json	http://purl.obolibrary.org/obo/X_6	
+OBO:X_7	biolink:BiologicalProcess	in capitals	namespaces.json	http://purl.obolibrary.org/obo/X_7	
+OBO:X_8	biolink:BiologicalProcess	as a class	namespaces.json	http://purl.obolibrary.org/obo/X_8	
+OBO:X_9	biolink:BiologicalProcess	as a CURIE of the model	namespaces.json	http://purl.obolibrary.org/obo/X_9	
+OBO:X_10	biolink:PartOf	as a slot	namespaces.json	http://purl.obolibrary.org/obo/X_10	
+OBO:X_11	biolink:GrossAnatomicalStructure	with a sign	namespaces.json	http://purl.obolibrary.org/obo/X_11	
+OBO:X_12	biolink:GrossAnatomicalStructure	with another sign	namespaces.json	http://purl.obolibrary.org/obo/X_12	
+OBO:X_13	biolink:ChemicalEntity	an identifier	namespaces.json	http://purl.obolibrary.org/obo/X_13	
+OBO:X_14	biolink:OntologyClass	an identifier of a relation	namespaces.json	http://purl.obolibrary.org/obo/X_14	
+OBO:X_15	biolink:OntologyClass	empty	namespaces.json	http://purl.obolibrary.org/obo/X_15	
+OBO:X_16	biolink:RNAProduct	an acronym	namespaces.json	http://purl.obolibrary.org/obo/X_16	
+OBO:X_17	biolink:OntologyClass	one with digits	namespaces.json	http://purl.obolibrary.org/obo/X_17	
+OBO:X_18	biolink:OntologyClass	a plural	namespaces.json	http://purl.obolibrary.org/obo/X_18	
+OBO:X_19	biolink:OntologyClass	the class for what has no other	namespaces.json	http://purl.obolibrary.org/obo/X_19	
+CHEBI:1	biolink:ChemicalSubstance	the class for what has no other	namespaces.json	http://purl.obolibrary.org/obo/CHEBI_1	

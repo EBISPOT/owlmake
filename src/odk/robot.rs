@@ -1081,7 +1081,7 @@ fn bool_arg(it: &mut std::iter::Peekable<std::vec::IntoIter<String>>, default: b
     match it.peek() {
         Some(v) if !v.starts_with('-') => {
             let v = it.next().unwrap();
-            matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes")
+            crate::cmd::babelon::boolean(&v).unwrap_or(false)
         }
         _ => default,
     }

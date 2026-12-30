@@ -1,0 +1,10 @@
+source_language	source_value	subject_id	predicate_id	translation_language	translation_value	translation_status	translation_confidence
+en	All	HP:0000001	rdfs:label	nl	Alle	OFFICIAL	1.0
+en	Tall	HP:0000002	rdfs:label	nl	Lang	CANDIDATE	
+en	Tall	HP:0000002	rdfs:label	ja	高い	CANDIDATE	0.5
+en	"A ""tall"" one"	HP:0000002	IAO:0000115	ja	"""高い"""	審査済	2.0
+en	Short	HP:0000003	rdfs:label	ja	低い	NOT_TRANSLATED	
+		HP:0000004	rdfs:label	ja	x	CANDIDATE	
+en	No predicate	HP:0000005		ja	y	CANDIDATE	
+en	No status	HP:0000006	rdfs:label	pt-BR	z		1000.0
+de	Alle	HP:0000001	rdfs:label	en	All	CANDIDATE	
