@@ -7529,10 +7529,10 @@ fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
         its_mirror.as_ref().is_some_and(needs)
     };
     let is_a_part = || make.parts_of_mirrors.contains(name) && its_mirror_needs_it();
-    // One with no rule fetches nothing. The mirror is made by its own steps where something
-    // makes the name, or it is phony, and is not made otherwise.
+    // One with no rule fetches nothing. The mirror is made by its own rule where the name is
+    // phony, and is not made otherwise.
     if make.rule_for(name).is_none() {
-        return has_steps && its_mirror_needs_it() && !is_a_part();
+        return its_mirror_needs_it() && !is_a_part();
     }
     make.mirrors_others_need().contains(name)
         || make.stated.contains(name)
@@ -7952,7 +7952,24 @@ fn attach_mirror_branches(
         // another value.
         let name = format!("mirror-{}", import.id);
         let is_a_part = || native_mirror_targets(&repo.make, std::slice::from_ref(import)).contains(&name);
-        if there.mirror_inputs.contains(&name) && is_a_part() {
+        let needs_what_has_no_rule = half.repo.make.rule_for(&name).is_none() && fetched_by_name(&half.repo, &import.id);
+        if needs_what_has_no_rule && is_a_part() {
+            // Nothing makes the name there, so nothing makes the mirror, unless the name is
+            // phony: the rule of the mirror is all there is then.
+            let file = format!("{}/{}.owl", mirror_dir(&half.repo.make), import.id);
+            let by_a_pattern = half.repo.make.rule_for(&file).is_some_and(|(_, stem)| stem.is_some());
+            match half.repo.make.phony.contains(&name) {
+                true => there.mirror_inputs.push(name.clone()),
+                false if by_a_pattern => return Some(made_by_nothing(&half.repo, &import.id)),
+                false => {
+                    let message = format!("no rule to make target `{name}`, needed by `{file}`, under `{}`", half.shown());
+                    there.mirror_steps = vec![Step::Refused { message }];
+                    there.mirror_inputs.clear();
+                    return Some(there);
+                }
+            }
+        }
+        if there.mirror_inputs.contains(&name) && !there.mirror_steps.is_empty() && is_a_part() {
             there.mirror_steps = vec![Step::Refused {
                 message: format!(
                     "under `{}` the mirror of `{}` is made from what `{name}` leaves by a recipe of its own, and \

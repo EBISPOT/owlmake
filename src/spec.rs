@@ -9239,7 +9239,12 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "326ca55625ac57cd";
+        //
+        // What a line says is on the way to others by a listing, or of a file that is precious
+        // too, has a key of its own (`listed_on_the_way`), and a case of the files a run does
+        // not keep says which of those it has and has not (`listed`, `not_listed`). An older
+        // build refuses each of the keys, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "893cd1d36a958ac8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

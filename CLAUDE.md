@@ -331,15 +331,25 @@ keeps or removes (`transient_target_cases`), and which targets are `precious` to
 that keep one file, each under a switch of its own, have it go where a run turns both off, and
 that is a case of the two. A missing one is made after everything else its
 target needs, and only where the target is made. Where `.INTERMEDIATE` names what is made from
-the files of a pattern, the plan states it as the pattern, and as what a run has under its own
+the files of a pattern, the plan states it as the pattern, under a key of its own
+(`listed_on_the_way`), and says which of these a run has under its own
 values of the switches where the line stands inside a conditional. A file of those that a rule
 names stays in a run without the line, and one that is precious stays in every run.
 
-A file on the way that is there already is made again where it is older than what it is made
-from, if patterns alone name it. One that a line names (`.SECONDARY`, `.INTERMEDIATE`) is on the
-way all the same, and is made again only with what needs it. The plan tells them apart by the
+A file on the way that is there already is a file like any other where patterns alone name it: it
+is made again where it is older than what it is made from, and stays. So is one that a line names
+(`.SECONDARY`, `.INTERMEDIATE`) where it is there as the run comes to it for a target that needs
+it. Where the run comes to it behind another file on the way that is not there, it is on the way
+all the same: it is made again only with what needs it, once all else that is needed is made, and
+goes when the build is done, though it was there before the run. In a build that follows ODK 1.7
+one of those that the run did not make stays. The plan tells the two apart by the
 name or the pattern it states among the files it removes and the `precious` ones: with
-`.SECONDARY: f.b` and `.PRECIOUS: %.b` it lists both `f.b` and the pattern.
+`.SECONDARY: f.b` and `.PRECIOUS: %.b` it lists both `f.b` and the pattern. A line that names no
+file (`.SECONDARY:`) has no pattern among those it removes, and says nothing of a file that
+patterns alone name but that it stays.
+
+A target with no recipe that what it needs writes (`all.txt: write`) is as old to the rest of the
+run as it was when its turn came, so what is made from it is made again by the next run.
 
 One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
 pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first
@@ -428,6 +438,12 @@ recipe run. `--keep imports` names the group, and keeps every module. `MIR=false
 `--keep mirrors` go by the same rule for a mirror: its import says that the rule stands
 outside the switch (`mirror_outside_its_switch`), as those of OBA's `swisslipids` and
 `lipidmaps` do.
+
+What needs a name that a switch took the only rule of fails, as it does where nothing ever made
+the name, whether the name is of a file or of none (`mirror-a:` and `.PHONY: mirror-a` inside
+`ifeq ($(MIR),true)`, and `mirror/a.owl: mirror-a` outside it). A name is phony in the runs that
+have a line which says so. One that is phony and has no rule is a target with nothing to do, and the
+plan states it as that; one that is not, it states as a target with no rule.
 
 Another rule may make a mirror where a switch has its other value: a pattern rule outside
 `ifeq ($(MIR),true)` beside a rule of the mirror's own inside it, the rule in the half of an

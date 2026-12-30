@@ -1,0 +1,31 @@
+exit 0
+echo old > mirror/a.owl
+echo old > imports/b_import.owl
+echo old > file.txt
+for file in imports/a_import.owl b.txt c.txt; do echo old > $file; done
+for name in first second; do echo "$name" >> runs.txt; make MIR=false imports/a_import.owl b.txt c.txt new.txt; done
+if [ -f put-a ]; then true; else echo "writes a" >> runs.txt; touch put-a; cp up.ofn mirror/a.owl; fi
+cp mirror/a.owl imports/a_import.owl
+echo "module" >> runs.txt
+if [ -f put-b ]; then true; else echo "writes b" >> runs.txt; touch put-b; cp up.ofn imports/b_import.owl; fi
+cp imports/b_import.owl b.txt
+echo "b.txt" >> runs.txt
+if [ -f put-file ]; then true; else echo "writes file" >> runs.txt; touch put-file; cp up.ofn file.txt; fi
+cp file.txt c.txt
+echo "c.txt" >> runs.txt
+if [ -f there.txt ]; then true; else echo "writes there" >> runs.txt; cp up.ofn there.txt; fi
+cp there.txt new.txt
+echo "new.txt" >> runs.txt
+if [ -f put-a ]; then true; else echo "writes a" >> runs.txt; touch put-a; cp up.ofn mirror/a.owl; fi
+cp mirror/a.owl imports/a_import.owl
+echo "module" >> runs.txt
+if [ -f put-b ]; then true; else echo "writes b" >> runs.txt; touch put-b; cp up.ofn imports/b_import.owl; fi
+cp imports/b_import.owl b.txt
+echo "b.txt" >> runs.txt
+if [ -f put-file ]; then true; else echo "writes file" >> runs.txt; touch put-file; cp up.ofn file.txt; fi
+cp file.txt c.txt
+echo "c.txt" >> runs.txt
+if [ -f there.txt ]; then true; else echo "writes there" >> runs.txt; cp up.ofn there.txt; fi
+cp there.txt new.txt
+echo "new.txt" >> runs.txt
+cat imports/a_import.owl b.txt c.txt new.txt runs.txt > out.txt

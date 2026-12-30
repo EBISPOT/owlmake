@@ -1,0 +1,9 @@
+exit 0
+cp mirror/a.owl imports/a_import.owl
+echo "module" >> runs.txt
+cat imports/a_import.owl > out.txt
+touch -d '1 hour ago' mirror/a.owl
+make MIR=true mirror/a.owl
+echo "looks at mirror/a.owl" >> runs.txt
+if [ false = true ]; then cp up.ofn mirror/a.owl; fi
+cat mirror/a.owl >> out.txt

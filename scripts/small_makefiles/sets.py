@@ -271,6 +271,13 @@ def released():
         yield {**case, "id": "released-" + case["id"], "makefile": "RELEASE_ASSETS = h.owl\n" + change(case["makefile"]), "states": states, "runs": runs}
 
 
+def side_by_side():
+    """[`on_the_way`] with two jobs, without what the recipes note, whose order is any."""
+    for case in on_the_way(5, 400):
+        text = "".join(line for line in case["makefile"].splitlines(True) if "log.txt" not in line)
+        yield {**case, "id": "jobs-" + case["id"], "makefile": text, "runs": [["-j2"] + run for run in case["runs"]]}
+
+
 def kept_lines():
     """Files that lines under one, two and three switches keep and remove, by name and by the
     files a pattern names (as #1071)."""
@@ -382,7 +389,7 @@ def of_odk_1_7(cases):
 SETS = {
     "needs": needs, "put-in-place": put_in_place, "fetch-tests": fetch_tests, "mirrors": mirrors, "mirrors2": lambda: mirrors(2), "left-copies": left_copies,
     "on-the-way": on_the_way, "on-the-way2": lambda: on_the_way(2, 1500), "kept-lines": kept_lines, "switches": switches, "switches2": lambda: switches(2, 1000),
-    "released": released,
+    "released": released, "side-by-side": side_by_side,
     "left-copies-1.7": lambda: of_odk_1_7(left_copies()), "on-the-way-1.7": lambda: of_odk_1_7(on_the_way(3, 700)),
     "kept-lines-1.7": lambda: of_odk_1_7(kept_lines()),
 }
