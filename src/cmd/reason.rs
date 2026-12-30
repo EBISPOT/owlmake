@@ -1617,7 +1617,8 @@ impl Hierarchy {
         let (root, imports) = crate::cmd::closure_documents(model)?;
         let closure: Vec<&Model> = std::iter::once(&root).chain(imports.iter().map(|(_, import)| import)).collect();
         let queue = crate::reason::elk_order::class_queue_of_closure(&closure);
-        let (direct, equivalent) = (el.direct_subsumptions(), el.equivalent_class_pairs());
+        let (direct, mut equivalent) = (el.direct_subsumptions(), el.equivalent_class_pairs());
+        equivalent.extend(self.top().iter().map(|class| (OWL_THING.to_string(), class.clone())));
         Ok(Some(crate::reason::elk_order::Nodes::of(&queue, &direct, &equivalent, &self.classified.unsat, numbers, nth)))
     }
 
