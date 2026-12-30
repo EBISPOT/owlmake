@@ -917,13 +917,15 @@ fn record_recipe_assignments(
     // A run may build any target, so every make a step of the plan starts is
     // one the build starts.
     let mut queue: Vec<(Values, Vec<String>)> = Vec::new();
-    // So is every one the repository's own scripts and workflows start. A file states the
-    // sets of those, and is resolved by what it states.
-    let of_scripts = match &repo.spec {
-        Some(_) => Vec::new(),
-        None => super::lines::started(&repo.root, &[&repo.root, &repo.dir]),
-    };
     let own_build = repo.as_named();
+    // So is every one the repository's own scripts and workflows start for it. A file states
+    // the sets of those, and is resolved by what it states.
+    let places = [repo.root.as_path(), repo.dir.as_path()];
+    let mut of_scripts = match &repo.spec {
+        Some(_) => Vec::new(),
+        None => super::lines::started(&repo.root, &places),
+    };
+    of_scripts.retain(|args| own_build.may_be_named_by(args, &places));
     let stated = repo.spec.iter().flat_map(|spec| spec.recipe_assignments.iter().flatten());
     queue.extend(stated.map(|set| (crate::spec::recipe_values(set.clone()), Vec::new())));
     for args in started_makes(plan, None, &own_build).into_iter().chain(of_scripts) {

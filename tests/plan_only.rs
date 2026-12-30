@@ -12085,6 +12085,37 @@ fn a_build_no_plan_file_states_is_refused_where_a_make_names_it() {
     assert!(!ok && said.contains("the plan file of that one is called x.mk.owlmake.yaml"), "{said}");
 }
 
+/// The values that a repository's scripts give a make are stated by the plan of the build that
+/// make is for: not by this one's where the make names another file or another directory.
+#[test]
+fn a_plan_states_the_values_a_script_gives_a_make_of_its_own_build() {
+    let root = scratch("values_of_scripts");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let rules = "PARTS = a.txt\nout.txt: $(PARTS) every.in\n\tcat $^ > $@\n";
+    let ont = root.join("src/ontology");
+    write(&ont.join("Makefile"), &format!("{rules}\t$(MAKE) -f sub.mk\n"));
+    write(&ont.join("sub.mk"), &rules.replace("out", "sub"));
+    let release = "make PARTS=b.txt\nmake -f Makefile PARTS=c.txt\nmake -f sub.mk PARTS=d.txt\nmake -C other PARTS=e.txt\n\
+                   make -C ../other PARTS=f.txt\n";
+    write(&ont.join("release.sh"), release);
+    write(&root.join("release.sh"), "make -C src/ontology PARTS=g.txt\nmake -f src/ontology/Makefile PARTS=h.txt\n");
+    write(&ont.join("every.in"), "every");
+    for name in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+        write(&ont.join(format!("{name}.txt")), name);
+    }
+    let out = bin().args(["make", "--regenerate", "--plan-only"]).current_dir(&ont).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let given = |plan: &str| -> Vec<String> {
+        let plan: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(root.join(plan)).unwrap()).unwrap();
+        let sets = plan["recipe_assignments"].as_sequence().cloned().unwrap_or_default();
+        let mut given: Vec<String> = sets.iter().map(|set| set["PARTS"].as_str().unwrap().to_string()).collect();
+        given.sort();
+        given
+    };
+    assert_eq!(given("owlmake.yaml"), ["b.txt", "c.txt", "g.txt", "h.txt"]);
+    assert_eq!(given("src/ontology/sub.mk.owlmake.yaml"), ["d.txt"]);
+}
+
 /// **The acceptance test applied to a build that is not at the top of its checkout.**
 ///
 /// A repository may keep a project in a folder of its own, laid out as the ODK lays one out

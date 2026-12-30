@@ -56,6 +56,20 @@ impl Build {
         named == crate::spec::normalize(&main_file(&self.dir, self.file.as_deref()))
     }
 
+    /// Whether a make given `args` by a script or a workflow may be for this build: one that
+    /// runs in a directory of `from`. A line may go to a directory first, so of a make that
+    /// says neither a directory nor a file any build may be meant.
+    pub(super) fn may_be_named_by(&self, args: &[String], from: &[&Path]) -> bool {
+        let Some(make) = MakeStarted::of(args) else { return true };
+        let file = match make.files.as_slice() {
+            [] => Path::new("Makefile"),
+            [file] => file,
+            _ => return false,
+        };
+        let own = crate::spec::normalize(&main_file(&self.dir, self.file.as_deref()));
+        from.iter().any(|dir| crate::spec::normalize(&real(dir).join(&make.folder).join(file)) == own)
+    }
+
     /// The file this build's rules are in and its plan file, each as a path of `dir`. The
     /// build is a make's that runs there or in a directory below it or beside it.
     pub(super) fn files_from(&self, dir: &Path) -> Option<(String, String)> {
