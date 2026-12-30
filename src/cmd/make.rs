@@ -2394,7 +2394,9 @@ fn run_parameters(
             Some(Named::InTheEnvironment) => "the environment",
             None => continue,
         };
-        if crate::plan::is_another_value(default, value) {
+        // A switch may have any value there that the build does not tell from the default.
+        let is_as_good = plan.switches().contains(name.as_str()) && plan.words_of(name).alike(default, value);
+        if crate::plan::is_another_value(default, value) && !is_as_good {
             let there = crate::plan::Parameter { fixed: true, default: default.to_string(), ..Default::default() };
             return Err(decided_under_another(name, value, from, &there));
         }
