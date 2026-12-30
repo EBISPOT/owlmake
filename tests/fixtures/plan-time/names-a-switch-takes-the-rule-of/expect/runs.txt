@@ -1,0 +1,18 @@
+nothing makes mirror-a
+mirror b
+nothing makes terms
+nothing makes stamp
+nothing makes stamp for an order-only need
+nothing makes stamp for one on the way
+noted.txt
+fetched a
+mirror a
+fetched b
+mirror b
+terms
+module
+stamp
+file
+kept
+noted
+noted.txt

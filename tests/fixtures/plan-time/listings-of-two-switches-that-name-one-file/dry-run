@@ -1,0 +1,36 @@
+exit 0
+make IMP=false all
+cp f.x f.y
+cp f.y f.z
+cp g.x g.y
+cp g.y g.z
+cp k.a k.b
+cp k.b k.c
+cp l.a l.b
+cp l.b l.c
+rm f.y l.b
+ls f.* g.* k.* l.* > out.txt
+rm -f *.y *.b *.z *.c
+make MIR=false all
+cp f.x f.y
+cp f.y f.z
+cp g.x g.y
+cp g.y g.z
+cp k.a k.b
+cp k.b k.c
+cp l.a l.b
+cp l.b l.c
+rm f.y g.y
+ls f.* g.* k.* l.* >> out.txt
+rm -f *.y *.b *.z *.c
+make IMP=false MIR=false all
+cp f.x f.y
+cp f.y f.z
+cp g.x g.y
+cp g.y g.z
+cp k.a k.b
+cp k.b k.c
+cp l.a l.b
+cp l.b l.c
+rm l.b k.b
+ls f.* g.* k.* l.* >> out.txt

@@ -14,10 +14,12 @@ states neither, do nothing of what is listed here under what the tool does.
 
 A **fault** is where the tool is wrong: it loses a statement, changes what the ontology says, writes a file that
 is not valid for its format, or refuses a valid input. A **convention** is where neither is: an order, a layout,
-the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
-1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
+the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.5 has ROBOT 1.9.5, 1.5.1 and
+1.5.2 have 1.9.6, 1.5.4 has 1.9.7, 1.6 has 1.9.8, 1.6.1 has 1.9.10 and 1.7 has 1.9.11. A file that states a
+release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
+release before 1.5 has what 1.5 has.
 
-The list has 77 entries, 50 faults and 27 conventions.
+The list has 80 entries, 50 faults and 30 conventions.
 
 ## ROBOT
 
@@ -184,14 +186,28 @@ The list has 77 entries, 50 faults and 27 conventions.
 
 ### The layout of a Markdown or an HTML diff
 
-*convention; ODK before 1.6*
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
 
 - The tool: Lists the changes of a frame by the kind of their axioms alone.
 - owlmake: Lists them by the axioms as they are written.
 
+### The built-in prefix map of ROBOT 1.9.5
+
+*convention; ODK 1.5*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.5 has, without `AfPO`, `GALLONT`, `OCCO` and `SLSO`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
+### The built-in prefix map of ROBOT 1.9.6 and 1.9.7
+
+*convention; ODK 1.5.1 to 1.5.4*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.6 and 1.9.7 have, without `BMONT`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
 ### The built-in prefix map of ROBOT 1.9.8
 
-*convention; ODK 1.6*
+*convention; ODK 1.6 alone*
 
 - The tool: Shortens and expands CURIEs by the map ROBOT 1.9.8 has.
 - owlmake: Uses the map of ROBOT 1.9.11.
@@ -554,7 +570,7 @@ The list has 77 entries, 50 faults and 27 conventions.
 
 ### Where `tsvalid` writes what it finds
 
-*convention; ODK before 1.6*
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
 
 - The tool: Writes it to standard output.
 - owlmake: Writes it to standard error.
@@ -581,3 +597,10 @@ The list has 77 entries, 50 faults and 27 conventions.
 
 - The tool: Leaves it out.
 - owlmake: Has it there.
+
+### A file on the way to others that was there before the run
+
+*convention; ODK 1.7*
+
+- The tool: Keeps it where the run did not make it.
+- owlmake: Removes it where the run came to it behind another file on the way.

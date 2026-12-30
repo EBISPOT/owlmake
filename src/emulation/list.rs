@@ -7,7 +7,7 @@
 //! of the two a behaviour is stays a word to change here and nothing in the code.
 
 use super::Kind::{Convention, Fault};
-use super::Release::{self, Before1_6, V1_6, V1_6_1, V1_7};
+use super::Release::{self, V1_5, V1_5_1, V1_6, V1_6_1, V1_7};
 use super::Tool::{self, *};
 use super::Wrong::*;
 use super::Kind;
@@ -28,6 +28,11 @@ pub struct Entry {
 const EVERY: &[Release] = &[V1_6, V1_6_1, V1_7];
 const SINCE_1_6_1: &[Release] = &[V1_6_1, V1_7];
 const UP_TO_1_6_1: &[Release] = &[V1_6, V1_6_1];
+const BEFORE_1_6: &[Release] = &[V1_5, V1_5_1];
+
+/// What ODK 1.6 has and no release before it, each of which has an entry of its own beside
+/// it.
+pub(super) const OF_1_6_ALONE: &[Behaviour] = &[Behaviour::OboContextOf1_6];
 
 macro_rules! behaviours {
     ($($behaviour:ident($name:literal): $kind:expr, $tool:expr, $releases:expr; $tool_does:literal; $owlmake_does:literal;)*) => {
@@ -123,9 +128,15 @@ behaviours! {
     UpdateDropsPrefixes("Prefixes after `query --update`"): Convention, Robot, &[V1_6];
         "Writes only the prefixes a name of the updated ontology uses.";
         "Keeps the prefixes of the document.";
-    DiffListsByKind("The layout of a Markdown or an HTML diff"): Convention, Robot, &[Before1_6];
+    DiffListsByKind("The layout of a Markdown or an HTML diff"): Convention, Robot, BEFORE_1_6;
         "Lists the changes of a frame by the kind of their axioms alone.";
         "Lists them by the axioms as they are written.";
+    OboContextOf1_5("The built-in prefix map of ROBOT 1.9.5"): Convention, Robot, &[V1_5];
+        "Shortens and expands CURIEs by the map ROBOT 1.9.5 has, without `AfPO`, `GALLONT`, `OCCO` and `SLSO`.";
+        "Uses the map of ROBOT 1.9.11.";
+    OboContextOf1_5_1("The built-in prefix map of ROBOT 1.9.6 and 1.9.7"): Convention, Robot, &[V1_5_1];
+        "Shortens and expands CURIEs by the map ROBOT 1.9.6 and 1.9.7 have, without `BMONT`.";
+        "Uses the map of ROBOT 1.9.11.";
     OboContextOf1_6("The built-in prefix map of ROBOT 1.9.8"): Convention, Robot, &[V1_6];
         "Shortens and expands CURIEs by the map ROBOT 1.9.8 has.";
         "Uses the map of ROBOT 1.9.11.";
@@ -283,7 +294,7 @@ behaviours! {
     ArqReadsCommentsInAPattern("A `#` under the flag `x` in `arq`"): Fault(Changes), Arq, &[V1_7];
         "Takes a `#` in the pattern, and all that follows it, for a comment, and a blank between `[` and `]` for nothing.";
         "Looks for the `#`, and for the blank.";
-    TsvalidWritesToStdout("Where `tsvalid` writes what it finds"): Convention, Tsvalid, &[Before1_6];
+    TsvalidWritesToStdout("Where `tsvalid` writes what it finds"): Convention, Tsvalid, BEFORE_1_6;
         "Writes it to standard output.";
         "Writes it to standard error.";
     CapturesHaveTheRecipesEnvironment("The environment of a `$(shell …)`"): Convention, Make, &[V1_7];
@@ -295,4 +306,7 @@ behaviours! {
     OverridesAreNotExported("`MAKEOVERRIDES` in the environment of a recipe"): Convention, Make, &[V1_7];
         "Leaves it out.";
         "Has it there.";
+    FilesOnTheWayStay("A file on the way to others that was there before the run"): Convention, Make, &[V1_7];
+        "Keeps it where the run did not make it.";
+        "Removes it where the run came to it behind another file on the way.";
 }

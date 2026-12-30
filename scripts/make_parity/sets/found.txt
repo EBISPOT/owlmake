@@ -1,0 +1,156 @@
+=== mirror_with_an_else_of_its_own
+--- Makefile
+IMP = false
+MIR = false
+IMPORTS = a
+.PHONY: all_imports mirror-a
+all_imports: imports/a_import.owl
+ifeq ($(IMP),true)
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+endif
+mirror-a:
+	cp up.ofn tmp/mirror-a.owl
+ifeq ($(MIR),true)
+mirror/%.owl: mirror-%
+	cp tmp/mirror-$*.owl $@
+else
+mirror/a.owl:
+	@echo "Not refreshing $@"
+endif
+--- up.ofn age=900
+Ontology(<http://ex.org/new>)
+--- tmp/keep age=900
+k
+--- mirror/keep age=900
+k
+--- imports/keep age=900
+k
+--- runs
+IMP=true MIR=true all_imports
+=== name_and_phony_under_mir
+--- Makefile
+MIR = false
+IMPORTS = a
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+ifeq ($(MIR),true)
+.PHONY: mirror-a
+mirror-a:
+	cp up.ofn tmp/mirror-a.owl
+endif
+mirror/a.owl: mirror-a
+	if [ -f tmp/mirror-a.owl ]; then cp tmp/mirror-a.owl $@; fi
+--- up.ofn age=900
+Ontology(<http://ex.org/new>)
+--- tmp/keep age=900
+k
+--- mirror/keep age=900
+k
+--- imports/keep age=900
+k
+--- runs
+mirror/a.owl
+=== imp_that_only_a_recipe_under_mir_reads
+--- Makefile
+IMP = true
+MIR = false
+IMPORTS = a
+all: imports/a_import.owl
+imports/a_import.owl: mirror/a.owl
+	cp $< $@
+ifeq ($(MIR),true)
+mirror/a.owl: up.ofn
+	if [ $(IMP) = true ]; then cp up.ofn $@; fi
+endif
+--- up.ofn age=900
+Ontology(<http://ex.org/new>)
+--- mirror/a.owl age=800
+Ontology(<http://ex.org/old>)
+--- imports/keep age=900
+k
+--- runs
+IMP=false all
+=== need_that_writes_the_mirror
+--- Makefile
+MIR = true
+IMPORTS = z
+imports/%_import.owl: mirror/%.owl
+	cp $< $@
+all: imports/z_import.owl
+.PHONY: write
+write:
+	cp up.ofn mirror/z.owl
+ifeq ($(MIR),true)
+mirror/z.owl: up.ofn
+	cp $< $@
+else
+mirror/z.owl: write
+endif
+--- up.ofn age=900
+Ontology(<http://ex.org/new>)
+--- mirror/z.owl age=800
+Ontology(<http://ex.org/old>)
+--- imports/z_import.owl age=700
+Ontology(<http://ex.org/mod>)
+--- runs
+MIR=false all
+=== listing_and_name
+--- Makefile
+IMP = true
+MIR = true
+all: f.t
+f.t: f.y
+	cp $< $@
+f.y: f.x
+	cp $< $@
+ifeq ($(IMP),true)
+.INTERMEDIATE: f.y
+endif
+ifeq ($(MIR),true)
+.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard f*.x))
+endif
+--- f.x age=900
+f
+--- runs
+IMP=false all
+=== file_reached_through_a_missing_intermediate
+--- Makefile
+all: f.t
+.INTERMEDIATE: f.y f.z
+f.t: f.z g
+	echo "made $@" >> runs.txt
+	cat $^ > $@
+%.z: %.y
+	echo "made $@" >> runs.txt
+	cat $^ > $@
+%.y: %.x
+	echo "made $@" >> runs.txt
+	cat $^ > $@
+g:
+	echo "made $@" >> runs.txt
+	echo g > $@
+--- f.x age=900
+x
+--- f.y age=850
+y
+--- runs
+all
+-B all
+=== file_reached_through_a_missing_intermediate_small
+--- Makefile
+all: f.t
+.INTERMEDIATE: f.y f.z
+f.t: f.z
+	cat $^ > $@
+%.z: %.y
+	cat $^ > $@
+%.y: %.x
+	cat $^ > $@
+--- f.x age=900
+x
+--- f.y age=850
+y
+--- runs
+all
+-B all

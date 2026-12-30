@@ -8977,6 +8977,50 @@ fn a_list_of_files_holds_no_phony_mirror() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `--list-targets` gives the mirrors a run can make under its own values of the switches,
+/// from the plan alone as with the Makefile: one whose rule stands under `MIR` is none of
+/// them with the mirrors off, until its file is there. GNU Make has a rule for the same
+/// names, where it is installed.
+#[test]
+fn a_mirror_that_goes_with_its_switch_is_listed_where_the_switch_is_on() {
+    let root = scratch("mirrors_listed");
+    let ont = root.join("src/ontology");
+    let makefile = "ONT = x\nSRC = x-edit.owl\nROBOT = robot\nIMPORTS = a b\nMIR = true\nIMP = true\n\
+         .PHONY: all_imports\nall_imports: imports/a_import.owl imports/b_import.owl\n\
+         imports/%_import.owl: mirror/%.owl\n\t$(ROBOT) extract -i $< -T terms.txt --method BOT -o $@\n\
+         ifeq ($(MIR),true)\nmirror/a.owl: up.ofn\n\tcp $< $@\nendif\n\
+         mirror/b.owl: up.ofn\n\tcp $< $@\n";
+    let up = "Ontology(<http://x.org/up.owl>\nDeclaration(Class(<http://x.org/A>))\n)\n";
+    write(&root.join("src/ontology/Makefile"), makefile);
+    write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");
+    write(&ont.join("up.ofn"), up);
+    write(&ont.join("terms.txt"), "http://x.org/A\n");
+    let listed = |mir: &str| -> String {
+        let out = bin().args(["make", "--list-targets", &format!("MIR={mir}"), "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let names = String::from_utf8_lossy(&out.stdout).to_string();
+        names.lines().filter(|name| name.starts_with("mirror/")).collect::<Vec<_>>().join(" ")
+    };
+    let make_has = |name: &str, mir: &str| -> Option<bool> {
+        let out = Command::new("make").args(["-n", name, &format!("MIR={mir}"), "-C"]).arg(&ont).output().ok()?;
+        Some(out.status.success())
+    };
+    for (name, mir, has) in
+        [("a", "true", true), ("b", "true", true), ("a", "false", false), ("b", "false", true)]
+    {
+        assert_ne!(make_has(&format!("mirror/{name}.owl"), mir), Some(!has), "make on `{name}` under MIR={mir}");
+    }
+    let both = "mirror/a.owl mirror/b.owl";
+    assert_eq!((listed("true").as_str(), listed("false").as_str()), (both, "mirror/b.owl"));
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    assert_eq!((listed("true").as_str(), listed("false").as_str()), (both, "mirror/b.owl"));
+    write(&ont.join("mirror/a.owl"), up);
+    assert_eq!(listed("false"), both, "a mirror that is there is a target");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the switches an engine's recipes test.**
 ///
 /// A build whose mirror, module and pattern recipes test `MIR`, `IMP` and `PAT`
