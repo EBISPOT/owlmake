@@ -7520,6 +7520,13 @@ fn a_node_of_either_side_of_an_axiom_keeps_its_number() {
     assert_written_in_order("robot", "nodes-of-either-side.ttl", &["owl", "ttl"]);
 }
 
+/// An entity that is stated of two nodes of one text has a number for each, whichever of
+/// its axioms name them.
+#[test]
+fn an_entity_has_a_number_for_each_of_two_nodes_of_one_text() {
+    assert_written_in_order("robot", "nodes-of-one-text.ttl", &["owl", "ttl"]);
+}
+
 /// Two axioms that differ only in what their annotations are annotated with are two axioms,
 /// in every syntax and of every kind, written as the document states them; a rename leaves
 /// them so. ROBOT 1.9.11 does that in functional syntax and OWL/XML while an ontology has no
@@ -7558,6 +7565,18 @@ fn axioms_that_differ_in_what_their_annotations_are_annotated_with_are_all_writt
     assert_eq!(written_in(&dir, &rename, "twins-renamed.ofn").unwrap(), read("robot/twins-named.renamed.ofn"));
 }
 
+/// A merge has the axioms of one document that differ from those of another in what their
+/// annotations are annotated with after them, each document's as it states them.
+#[test]
+fn a_merge_has_axioms_that_differ_in_their_annotations_in_the_order_of_its_inputs() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    for kind in ["superclasses", "assertions", "equivalences"] {
+        let [first, second] = ["first", "second"].map(|n| format!("merged-{kind}-{n}.ofn"));
+        let merged = written_in(&dir, &["merge", "-i", &first, "-i", &second], &format!("merged-{kind}.ofn")).unwrap();
+        assert_eq!(merged, std::fs::read_to_string(dir.join(format!("robot/merged-{kind}.ofn"))).unwrap(), "{kind}");
+    }
+}
+
 /// An axiom keeps each of two annotations that differ only in what they are annotated with,
 /// and states what they say of it once in RDF. The annotations of an entity's declarations
 /// are one set in Manchester syntax.
@@ -7565,6 +7584,30 @@ fn axioms_that_differ_in_what_their_annotations_are_annotated_with_are_all_writt
 fn an_axiom_keeps_annotations_that_differ_in_what_they_are_annotated_with() {
     assert_written_in_order("robot", "annotations-of-one-text.ofn", &["ofn", "owx", "owl", "ttl"]);
     assert_written_in_order("robot", "annotated-declarations.ofn", &["omn"]);
+}
+
+/// Annotations of one axiom, or of one annotation, that differ only in what they are
+/// annotated with are written as the document states them, in every syntax. So they are
+/// where the document is in OWL/XML or Manchester syntax, and after a rename of what they
+/// name.
+#[test]
+fn annotations_that_differ_in_what_they_are_annotated_with_are_written_as_stated() {
+    assert_written_in_order("robot", "annotations-as-stated.ofn", &["ofn", "owx", "owl", "ttl"]);
+    assert_written_in_order("robot", "annotated-facts.ofn", &["ofn", "owx", "owl", "ttl", "omn"]);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    let [a, z, s, t] = ["A", "Z", "s", "a"].map(|name| format!("http://example.org/t#{name}"));
+    let made: [(&str, &[&str]); 3] = [
+        ("annotations-as-stated.read-owx.ofn", &["convert", "-i", "robot/annotations-as-stated.owx"]),
+        ("annotated-facts.read-omn.ofn", &["convert", "-i", "robot/annotated-facts.omn"]),
+        (
+            "annotations-as-stated.renamed.ofn",
+            &["rename", "-i", "annotations-as-stated.ofn", "--mapping", &a, &z, "--mapping", &s, &t],
+        ),
+    ];
+    for (name, command) in made {
+        let expected = std::fs::read_to_string(dir.join("robot").join(name)).unwrap();
+        assert_eq!(written_in(&dir, command, name).unwrap(), expected, "{name}");
+    }
 }
 
 /// An individual's edges to those it is the same as are in the order in which its graph
