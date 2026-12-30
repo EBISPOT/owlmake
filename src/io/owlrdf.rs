@@ -2580,6 +2580,7 @@ fn annotation_roots(
     let source = |n: u64| format!("        <owl:annotatedSource rdf:nodeID=\"genid{n}\"/>\n");
     // The later pairs of an axiom written as pairs annotate the same nodes.
     let more: String = nested.sources.iter().map(|n| source(*n)).collect();
+    let _written = crate::io::stated_order::writing_of(nested.of);
     annotation_nodes(&nested.anns, &source(node), &more, &mut ids, &mut roots, prefixes);
     roots
 }
@@ -6132,6 +6133,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             None => format!("        <owl:annotatedSource rdf:nodeID=\"{ONTOLOGY_NODE}\"/>\n"),
         };
         let mut roots = Vec::new();
+        let _written = crate::io::stated_order::writing_ontology_annotation(a);
         annotation_nodes(&BTreeSet::from([a.clone()]), &source, "", &mut ids.iter().copied(), &mut roots, &prefixes);
         for (_, root) in roots {
             header_roots.push_str(&root);

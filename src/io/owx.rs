@@ -554,6 +554,7 @@ impl<W: Write> Renderer<'_, W> {
             C::OntologyID(_) | C::DocIRI(_) | C::Import(_) | C::OntologyAnnotation(_) => return Ok(()),
         };
         self.xml.start(name)?;
+        let _written = crate::io::stated_order::writing_axiom(ac);
         self.annotations(ac.ann.iter())?;
         match &ac.component {
             C::DeclareClass(e) => self.entity("Class", e.0.as_ref())?,
@@ -802,7 +803,10 @@ pub fn save<W: Write>(model: &Model, prefixes: &[(String, String)], w: &mut W) -
             _ => None,
         })
         .collect();
-    r.annotations(ont_anns)?;
+    for a in order.sorted_annotations(ont_anns) {
+        let _written = crate::io::stated_order::writing_ontology_annotation(a);
+        r.annotation(a)?;
+    }
 
     let mut decls: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     let mut axioms: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
@@ -885,14 +889,16 @@ pub(crate) fn annotations_of(text: &str) -> Option<Annotations> {
     let mut reader = quick_xml::Reader::from_str(text);
     let mut open: Vec<Within> = Vec::new();
     let mut lists = Vec::new();
+    // The statements that hold them, and the lists there were when the last began.
+    let (mut statements, mut before_it) = (String::new(), 0);
     // What stands ahead of the ontology's first statement, and the end of the ontology.
     let mut head = None;
     let mut end = "";
     loop {
         let from = reader.buffer_position() as usize;
         let event = reader.read_event().ok()?;
-        if open.len() == 1 && head.is_none() && matches!(event, Event::Start(_) | Event::Empty(_)) {
-            head = Some(&text[..from]);
+        if let (1, None, Event::Start(e) | Event::Empty(e)) = (open.len(), head, &event) {
+            head = (e.local_name().as_ref() != b"Prefix").then(|| &text[..from]);
         }
         match event {
             Event::Start(e) => open.push((from, e.local_name().as_ref() == b"Annotation", Vec::new())),
@@ -904,6 +910,10 @@ pub(crate) fn annotations_of(text: &str) -> Option<Annotations> {
                 } else if held.len() > 1 && held.iter().any(|a| a.matches("Annotation>").count() > 2) {
                     lists.push(held);
                 }
+                if open.len() == 1 && lists.len() > before_it {
+                    statements.push_str(&text[begins..to]);
+                    before_it = lists.len();
+                }
                 if let (true, Some(around)) = (is_one, open.last_mut()) {
                     around.2.push(&text[begins..to]);
                 }
@@ -913,14 +923,18 @@ pub(crate) fn annotations_of(text: &str) -> Option<Annotations> {
         }
     }
     let head = head.unwrap_or_default();
-    Annotations::of(&lists, |stated| {
-        let class = r#"<Class IRI="urn:a"/>"#;
-        let axioms: String = stated.map(|a| format!("<Declaration>{a}{class}</Declaration>")).collect();
+    let read = |axioms: &str| {
         let document = format!("{head}{axioms}{end}");
         let read: (InOrder, horned_owl::curie::PrefixMapping) =
             horned_owl::io::owx::reader::read(&mut document.as_bytes(), horned_owl::io::ParserConfiguration::default()).ok()?;
         Some(read.0)
-    })
+    };
+    let class = r#"<Class IRI="urn:a"/>"#;
+    Annotations::of(
+        &lists,
+        |stated| read(&stated.map(|a| format!("<Declaration>{a}{class}</Declaration>")).collect::<String>()),
+        || read(&statements),
+    )
 }
 
 /// Rewrite an OWL/XML document so that every IRI in it is absolute and written
