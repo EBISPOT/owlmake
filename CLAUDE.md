@@ -262,8 +262,13 @@ prints has the command run when a target's recipe is about to, once for each
 target. A run that assigns the variable gives its own value.
 
 A command whose output the build takes, a `$(shell …)` or a `!=`, is no step's. It
-runs in the environment the run was started with, as in the make of the ODK image
-(GNU Make 4.3): nothing the command line assigns and nothing exported is in it.
+runs in the environment that the make in the image of the ODK a build follows gives it. In a
+build that follows ODK 1.7 (GNU Make 4.4.1) that is the environment of the recipe it stands in:
+what is exported and what the command line assigns. One that runs as the build starts has what
+the lines above its own export, and the plan says of the command which variables are otherwise in
+its environment than in a recipe's (`environment`). In any other build (GNU Make 4.3) it is the
+environment the run was started with: nothing the command line assigns and nothing exported is
+in it.
 
 A value made of the target being built (`export AT = $@`), and one a line gives a
 single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
@@ -299,6 +304,12 @@ that is a case of the two. A missing one is made after everything else its
 target needs, and only where the target is made. Where `.INTERMEDIATE` names what is made from
 the files of a pattern, the plan states it as the pattern, unless the line stands inside a
 conditional or another line keeps one of those files: a file a rule names stays then.
+
+A file on the way that is there already is made again where it is older than what it is made
+from, if patterns alone name it. One that a line names (`.SECONDARY`, `.INTERMEDIATE`) is on the
+way all the same, and is made again only with what needs it. The plan tells them apart by the
+name or the pattern it states among the files it removes and the `precious` ones: with
+`.SECONDARY: f.b` and `.PRECIOUS: %.b` it lists both `f.b` and the pattern.
 
 One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
 pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first
@@ -355,7 +366,11 @@ the configuration under the other value of each switch, and under those of two o
 more together where they have a part in one thing: two variables of one
 prerequisite list, a conditional inside another. A branch, a goal and a case of
 what is exported name the switches they are for (`group`, or `groups` for several),
-and a run is built by the one that names the most of its own. What the variables of
+and a run is built by the one that names the most of its own. A switch may make another
+thing of a target for one case of a parameter, or for the values a recipe gives: VBO's rule
+for a module stands under `IMP`, and `ifeq ($(WIKIDATA_REFRESH),true)` gives it a second. A
+branch or a goal then names both (`given` or `assigned`, with `under: {IMP: 'false'}`), and
+under its switches a run of that case is built by those branches alone. What the variables of
 the configuration are under those values is stated as well (`switch_variables`), so
 a run is held to the value a variable has in the half it builds: with `X = false`
 and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
@@ -450,8 +465,8 @@ Every process a step starts has `MAKEFLAGS` in its environment as make writes
 it — the flags, then each assignment — and `om make` takes what it finds there
 as its own: the assignments, which its own command line overrides, and `-B`,
 `-k` and `-i`. A switch, a parameter or a branched-on variable that a workflow line sets
-therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKEOVERRIDES` and
-`MAKELEVEL` are there too, and `$(MAKELEVEL)` is a parameter whose default is 0.
+therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKELEVEL` and, but in a build that
+follows ODK 1.7, `MAKEOVERRIDES` are there too, and `$(MAKELEVEL)` is a parameter whose default is 0.
 An option the configuration gives every run itself (`MAKEFLAGS += -k`) is
 declared (`run_options`), and one owlmake has not is refused by name.
 
@@ -462,8 +477,15 @@ a build of its own, with a plan file of its own beside it (`diffs/owlmake.yaml`)
 needs its Makefile. The plan file at the root of a repository is that of its ontology
 directory alone. A directory with neither a Makefile nor a plan file refuses such a
 make, which is what make does, where a person may name a target of the repository
-from any folder of it. So is one refused at the root of a repository that has a
-Makefile there besides the one in `src/ontology`: no plan file states that build.
+from any folder of it.
+
+So is a make that names its file a build of its own (`$(MAKE) -f sub.mk part.txt`). Its
+plan file stands in the directory it runs in and has the name of that file before its own,
+`sub.mk.owlmake.yaml`, and says which file that is (`build_file: sub.mk`, or
+`../shared.mk` as the make names it). A Makefile at the root of a repository besides the
+one in `src/ontology` is such a build too: `Makefile.owlmake.yaml`. What no plan file
+states is refused by name: a make given several files with `-f`, and the second of two
+files in one directory's builds that have the same name (`a/x.mk` and `b/x.mk`).
 
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
@@ -496,7 +518,7 @@ shell works out (`NAME=$1`) states none. The file states the sets, and it is wha
 goes by: the scripts are read when the plan is written, and at no other time.
 
 A target may differ under such a set by a switch as well, as uPheno's do by `PAT`. The set
-then has a branch of the target for each value of the switch (`assigned` with `switches`).
+then has a branch of the target for each value of the switch (`assigned` with `under`).
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
@@ -538,6 +560,17 @@ and the file is as it was written. The configuration file's digest is the one
 thing ingest reads off the tree. A listing a recipe line holds is read when the
 recipe runs, in either spelling, and so are the names a function made of one
 where they stand as text in a command.
+
+The words one file holds are such a list too, `$(shell cat names.txt)` or
+`$(file <names.txt)`: ZP keeps the names of its patterns in one. Where something is made of
+each word, the file states it (`each: '{words:names.txt}'`) and the words are read when the
+plan is resolved, so a curator who adds one has it in the next build. Of a step's own words,
+such as an option repeated for each (`--link-annotation dc:source $(url)`), the file is read as
+the recipe is about to run, since a target may need it. A name that is one word of a file is a
+reference to it (`{file:version.txt}`), and is refused by name where the file holds several.
+The words in another order (`$(sort …)`), the folder one of them names, and the files of a
+pattern that a file holds (`$(wildcard $(shell cat F))`) are refused by name too.
+`$(file <NAME)` as text of a recipe is the text of the file as the recipe starts.
 
 What a file cannot state that way refuses the plan by name (P5): a conditional
 on a listing, since which rules exist would depend on the files; a count of the
@@ -766,7 +799,9 @@ owlmake's ontology command however a step reaches it, and one called `owltools`
 is owlmake's `owltools`**: bare or by a path (EFO commits `bin/robot` and
 `bin/owltools` and names them `../../bin/robot`, `../../bin/owltools`), as a
 command word, in an assignment ahead of a command (`ROBOT=$(ROBOT) python3 …`),
-in an assignment of the run, in the test of a branch, and through the launcher a
+in an assignment of the run, in the test of a branch, by a name the shell puts together
+as the line runs (`$$B/$$t`, told apart by a word owlmake puts ahead of it), as a path
+that a script is given (`python3 x.py ../../bin/robot`), and through the launcher a
 repository holds, whose `java -jar robot.jar` or `java … owltools.cli.CommandLineInterface`
 is this binary. Every shell a step starts is made in one place
 (`build::recipe::step_shell`), which is what gives it owlmake's commands under

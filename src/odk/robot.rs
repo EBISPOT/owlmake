@@ -143,9 +143,13 @@ pub(crate) fn is_make(tok: &str) -> bool {
 fn make_args(words: &[String]) -> Vec<String> {
     // Named beside a directory, a file is that directory's.
     let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
-    let file = |named: &str| match !elsewhere && super::names_the_build_configuration(named) {
-        true => Vec::new(),
-        false => vec!["-f".to_string(), named.to_string()],
+    let file = |named: &str| {
+        // The one the line itself stands in, too (`-f $(firstword $(MAKEFILE_LIST))`).
+        let named = super::makefile::build_files::as_plain_names(named);
+        match !elsewhere && super::names_the_build_configuration(&named) {
+            true => Vec::new(),
+            false => vec!["-f".to_string(), named],
+        }
     };
     let mut out: Vec<String> = Vec::new();
     let mut words = crate::cmd::make_options::plain(words).into_iter();
@@ -265,6 +269,35 @@ pub(crate) const BUNDLED: &[&str] = &[
     // Helpers of ODK's own that the standard build's recipes name.
     "tsvalid", "context2csv", "odk-helper", "make-release-assets.py",
 ];
+
+/// The programs that read no variable of their environment but the ones every program may
+/// ([`super::makefile::READ_BY_PROGRAMS`]).
+const READ_NO_VARIABLE: &[&str] = &[
+    "echo", "printf", "cat", "sed", "grep", "egrep", "fgrep", "cut", "sort", "uniq", "head", "tail", "tr", "wc", "ls", "basename",
+    "dirname", "pwd", "date", "test", "[", "true", "false", "seq", "expr", "comm", "cmp", "diff", "cp", "mv", "rm", "mkdir", "touch",
+    "paste", "join", "tac", "rev", "nl", "tee", "realpath", "readlink", "sha256sum", "md5sum", "gzip", "gunzip", "zcat", "jq",
+];
+
+/// Whether the text of the command `line` has the word `name` in it.
+pub(super) fn names(line: &str, name: &str) -> bool {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.match_indices(name).any(|(at, _)| {
+        !line[..at].ends_with(is_part) && !line[at + name.len()..].starts_with(is_part)
+    })
+}
+
+/// Whether the command `line` may read the variable `name` of its environment: it names it,
+/// or it runs a program that may read any.
+pub(super) fn may_read(line: &str, name: &str) -> bool {
+    let reads_none = |command: &String| match SimpleCommand::read_loosely(command).words.iter().find(|word| !is_env_assignment(word)) {
+        Some(word) => READ_NO_VARIABLE.contains(&word.as_str()),
+        None => true,
+    };
+    names(line, name)
+        || super::makefile::READ_BY_PROGRAMS.contains(&name)
+        || line.contains(['`', '(', '{'])
+        || !split_commands(line).iter().all(reads_none)
+}
 
 /// Command words in `line` that owlmake cannot vouch for, deduplicated in first
 /// appearance order. Each pipeline/sequence segment contributes its own command
@@ -1507,6 +1540,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Whether the command is the chain's first, which has an ontology only
     // when it names an input.
     let mut first_command = true;
+    // Whether the command before it made the folder of a dataset, and so handed nothing on.
+    let mut after_a_dataset = false;
     // Whether a command so far has handed on an ontology, which is then the one
     // every later command works on.
     let mut handed_on = false;
@@ -1522,6 +1557,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // ROBOT command reads its own as ROBOT reads them, and runs only when
         // what follows names the next command.
         let mut opts: Vec<(String, Vec<String>)> = Vec::new();
+        let mut makes_a_dataset = false;
         if let Some(options) = super::robot_cli::command(&name) {
             let given: Vec<String> = by_short_name.iter().chain(&toks[i..]).cloned().collect();
             let parsed = match super::robot_cli::parse(&options, &given) {
@@ -1554,6 +1590,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
                 steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
             }
+            // A `query` that makes a dataset's folder and nothing else hands nothing on: the
+            // command after it opens a document of its own, as a chain's first does.
+            let creates = |(k, v): &(String, Vec<String>)| {
+                k == "--create-tdb" && v.first().is_some_and(|v| crate::cmd::read_bool("create-tdb", v).is_ok_and(|on| on))
+            };
+            makes_a_dataset = name == "query" && !handed_on && !given("--update") && opts.iter().any(creates);
             // A command that is handed an ontology takes no `--input`, and does not
             // read an `--input-iri`; `merge` and `unmerge` read each as one more.
             if handed_on && !matches!(name.as_str(), "merge" | "unmerge") {
@@ -1568,7 +1610,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                     opts.retain(|(option, _)| !matches!(option.as_str(), "--left" | "--left-iri" | "--left-catalog"));
                 }
             }
-            handed_on |= options.long("input").is_some();
+            handed_on |= options.long("input").is_some() && !makes_a_dataset;
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
@@ -1616,9 +1658,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         let own_document = opened_by(own.clone());
         if first_command {
             chain_catalog = own_document.clone();
-            if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
-                steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
+            // The document that is opened ahead of all others is the rule's input, which a step
+            // names where it has a catalog of its own.
+            if let Some(input) = opens.as_ref().filter(|_| chain_catalog.is_some() || after_a_dataset) {
+                steps.push(Step::Boundary { input: Some(input.clone()), catalog: chain_catalog.clone() });
             }
+            input_named &= !after_a_dataset;
         }
         // A later one that opens documents says by which catalog itself, where that is
         // another than the chain's.
@@ -1707,7 +1752,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 Some(_) => subtractions.extend(pattern.map(|pattern| of(None, Some(pattern)))),
             }
         }
-        first_command = false;
+        (first_command, after_a_dataset) = (makes_a_dataset, makes_a_dataset);
         // A command reads its CURIEs with the chain's prefix options and its own,
         // and the command after it with the chain's alone. One run from its own
         // command line has its own there, and is given the chain's ahead of them. An
@@ -2053,10 +2098,11 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             switch("--include-annotations", true, false);
             let collapse_import_closure = switch("--collapse-import-closure", true, false).unwrap_or(false) && merge;
             let ancestors = has("--ancestors");
+            let errors = val("--errors");
             if before && after {
                 Step::Refused { message: "MERGE ERROR merge-before and merge-after cannot be combined".into() }
             } else {
-                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors })
             }
         }
         "rename" => Step::Op(Op::Rename {
@@ -2611,9 +2657,36 @@ pub(crate) fn makes_in(line: &str) -> Vec<String> {
     makes.map(|(_, args)| args.join(" ")).collect()
 }
 
+/// Another build that a make may be started for: the directory it runs in, from the one its
+/// line stands in, and the files its words name as holding the build (`-f sub.mk`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct MakeStarted {
+    pub folder: PathBuf,
+    pub files: Vec<PathBuf>,
+}
+
+impl MakeStarted {
+    /// The one that a make given `words` is for, where they say it by its names.
+    pub(crate) fn of(words: &[String]) -> Option<MakeStarted> {
+        let words = make_args(words);
+        let mut files = Vec::new();
+        for (at, word) in words.iter().enumerate() {
+            if word == "-f" {
+                files.push(PathBuf::from(named_folder(words.get(at + 1)?)?));
+            }
+        }
+        let names_a_folder = words.iter().any(|word| word.starts_with("-C") || word.starts_with("--directory"));
+        let folder = match names_a_folder {
+            true => folder_named(&words)?,
+            false => PathBuf::new(),
+        };
+        Some(MakeStarted { folder, files })
+    }
+}
+
 /// The directory a make's own words have it run in, where they name one: `sub`, for
 /// `make -C sub all`.
-pub(crate) fn folder_named(words: &[String]) -> Option<PathBuf> {
+fn folder_named(words: &[String]) -> Option<PathBuf> {
     let mut words = words.iter();
     let mut at: Option<PathBuf> = None;
     while let Some(word) = words.next() {
@@ -2628,16 +2701,16 @@ pub(crate) fn folder_named(words: &[String]) -> Option<PathBuf> {
     at
 }
 
-/// `word`, which names a directory, where it is its name and nothing the shell or a run
-/// has yet to put in.
+/// `word`, which names a directory or a file, where it is its name and nothing the shell or
+/// a run has yet to put in.
 fn named_folder(word: &str) -> Option<&str> {
     let word = word.trim_end_matches(')');
     (!word.is_empty() && word != "-" && !word.contains(['$', '`', '{', '*', '?', '~'])).then_some(word)
 }
 
-/// The directories, each from the one a shell runs `line` in, that the makes it starts run
-/// in, where the line names another: `sub`, for `cd sub && make all`.
-pub(crate) fn folders_of_makes(line: &str) -> Vec<PathBuf> {
+/// The builds that the makes `line` starts are for, where a shell runs it and it says them by
+/// their names: that of `sub`, for `cd sub && make all`.
+pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
     let mut at = Some(PathBuf::new());
     let mut out = Vec::new();
     for (program, words) in programs_of(line) {
@@ -2645,8 +2718,8 @@ pub(crate) fn folders_of_makes(line: &str) -> Vec<PathBuf> {
             let to = words.iter().find(|word| !word.starts_with('-') || *word == "-");
             at = to.and_then(|to| Some(at.take()?.join(named_folder(to)?)));
         } else if is_make(&program) {
-            let named = folder_named(&words).unwrap_or_default();
-            out.extend(at.as_ref().map(|at| at.join(named)).filter(|folder| !folder.as_os_str().is_empty()));
+            let named = MakeStarted::of(&words);
+            out.extend(at.as_ref().zip(named).map(|(at, named)| MakeStarted { folder: at.join(named.folder), ..named }));
         }
     }
     out

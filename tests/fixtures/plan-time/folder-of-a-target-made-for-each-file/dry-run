@@ -1,0 +1,8 @@
+exit 0
+mkdir -p made
+echo a.txt in made from a.tsv in in and in/ > made/a.txt
+cat in/a.tsv >> made/a.txt
+mkdir -p made
+echo b.c.txt in made from b.c.tsv in in and in/ > made/b.c.txt
+cat in/b.c.tsv >> made/b.c.txt
+cat made/a.txt made/b.c.txt > out.txt

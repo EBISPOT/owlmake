@@ -1,0 +1,2 @@
+exit 0
+cp src/a.tsv maps/a.tsv

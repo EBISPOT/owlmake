@@ -1,0 +1,40 @@
+exit 0
+echo early >> runs.txt
+touch -d '10 minutes ago' named.src of-a-pattern.src alone.src some/one.src some/two.src
+echo early > named.mid
+echo early > of-a-pattern.kept
+echo early > alone.kept
+echo early > some/one.low
+touch -d '1 hour ago' named.mid of-a-pattern.kept alone.kept some/one.low
+touch named.end of-a-pattern.last alone.last some/one.out
+echo named.mid >> runs.txt
+cat named.src > named.mid
+echo named.next >> runs.txt
+cat named.mid > named.next
+echo named.end >> runs.txt
+cat named.next > named.end
+echo of-a-pattern.kept >> runs.txt
+cat of-a-pattern.src > of-a-pattern.kept
+echo of-a-pattern.then >> runs.txt
+cat of-a-pattern.kept > of-a-pattern.then
+echo of-a-pattern.last >> runs.txt
+cat of-a-pattern.then > of-a-pattern.last
+echo alone.kept >> runs.txt
+cat alone.src > alone.kept
+echo alone.then >> runs.txt
+cat alone.kept > alone.then
+echo alone.last >> runs.txt
+cat alone.then > alone.last
+echo some/one.low >> runs.txt
+cat some/one.src > some/one.low
+echo some/one.high >> runs.txt
+cat some/one.low > some/one.high
+echo some/one.out >> runs.txt
+cat some/one.high > some/one.out
+echo some/two.low >> runs.txt
+cat some/two.src > some/two.low
+echo some/two.high >> runs.txt
+cat some/two.low > some/two.high
+echo some/two.out >> runs.txt
+cat some/two.high > some/two.out
+rm of-a-pattern.then some/two.low some/one.high some/two.high named.next some/one.low alone.then

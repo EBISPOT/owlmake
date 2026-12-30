@@ -10,15 +10,15 @@
 //!
 //! - a LISTING, `ls PATTERN…` with or without `| grep -v TEXT` after it, read
 //!   as a `$(wildcard …)` is read, from the directory listing;
+//! - the WORDS OF A FILE, `cat FILE` or `$(file <FILE)`, where something is made of each;
 //! - the check of the build configuration against the rules generated from
 //!   it, a comparison of the file's SHA-256 with the one the rules record.
 //!
 //! Any other command in such a place refuses the plan, by name. Asking takes a
 //! [`Structural`], which says what the answer decides and can be made only by
-//! the constructors below, one for each thing a plan's shape is made of. A
-//! listing is answered with no reading of the directory: one stand-in name
-//! takes the place of the names its pattern will give
-//! ([`crate::plan::listing`]).
+//! the constructors below, one for each thing a plan's shape is made of. Neither
+//! a directory nor a file is read for a list: one stand-in name takes the place of
+//! the names the pattern or the file will give ([`crate::plan::listing`]).
 
 use std::path::Path;
 
@@ -31,6 +31,9 @@ pub(crate) struct Structural {
     tests: bool,
     /// The answer is a name the plan states, or part of one, as it is given.
     is_a_name: bool,
+    /// Each word of the answer has something made of it: a target, a prerequisite, what a
+    /// function makes of a word.
+    is_a_list: bool,
 }
 
 impl Structural {
@@ -40,6 +43,7 @@ impl Structural {
             decides: format!("it names the targets of the rule `{}`", rule.trim()),
             tests: false,
             is_a_name: true,
+            is_a_list: true,
         }
     }
 
@@ -50,6 +54,7 @@ impl Structural {
             decides: format!("it names the prerequisites of `{}`", targets.trim()),
             tests: false,
             is_a_name: true,
+            is_a_list: true,
         }
     }
 
@@ -60,6 +65,7 @@ impl Structural {
             decides: format!("the conditional on `{}` tests it", operand.trim()),
             tests: true,
             is_a_name: false,
+            is_a_list: false,
         }
     }
 
@@ -70,6 +76,7 @@ impl Structural {
             decides: format!("`{}` includes the files it names", line.trim()),
             tests: true,
             is_a_name: false,
+            is_a_list: false,
         }
     }
 
@@ -79,6 +86,7 @@ impl Structural {
             decides: format!("`{}` names the target a bare build makes", crate::plan::DEFAULT_GOAL),
             tests: true,
             is_a_name: false,
+            is_a_list: false,
         }
     }
 
@@ -92,7 +100,20 @@ impl Structural {
             decides: format!("`$({})` computes names the plan states out of it", call.trim()),
             tests: false,
             is_a_name: matches!(name, "firstword" | "lastword" | "addprefix" | "addsuffix"),
+            is_a_list: true,
         }
+    }
+
+    /// This, asked as the names of a rule are read (`here`), each word of which is one: a function
+    /// that puts text beside a word does so to each, and one name is what a file holds nowhere.
+    pub(crate) fn in_a_rule(self, here: bool) -> Structural {
+        Structural { is_a_name: self.is_a_name && !here, ..self }
+    }
+
+    /// This, asked by what takes one of the words, or is one text whatever words are in it: a
+    /// file it is given the text of holds one name.
+    pub(crate) fn of_one_name(self) -> Structural {
+        Structural { is_a_list: false, ..self }
     }
 
     /// The value is part of the name of the variable the reference
@@ -102,6 +123,7 @@ impl Structural {
             decides: format!("it names the variable `$({})` reads", reference.trim()),
             tests: false,
             is_a_name: false,
+            is_a_list: true,
         }
     }
 
@@ -117,12 +139,19 @@ impl Structural {
         self.is_a_name
     }
 
+    /// Whether the answer is a list the plan states something of each word of, which may be
+    /// the words a file holds.
+    pub(crate) fn is_a_list(&self) -> bool {
+        self.is_a_list
+    }
+
     /// The output is what the line `line` of the configuration says, which may be a rule.
     pub(crate) fn line_of_a_rule(line: &str) -> Structural {
         Structural {
             decides: format!("the line `{}` says what it is, which may be a rule", line.trim()),
             tests: true,
             is_a_name: false,
+            is_a_list: false,
         }
     }
 
@@ -132,6 +161,7 @@ impl Structural {
             decides: format!("it names the variable of the line `{}`", line.trim()),
             tests: false,
             is_a_name: false,
+            is_a_list: false,
         }
     }
 
@@ -142,6 +172,7 @@ impl Structural {
             decides: format!("the plan states what `{}` is", expression.trim()),
             tests: false,
             is_a_name: true,
+            is_a_list: false,
         }
     }
 
@@ -152,13 +183,14 @@ impl Structural {
             decides: format!("it names a path in the `{field}` of a step of `{target}`"),
             tests: false,
             is_a_name: true,
+            is_a_list: false,
         }
     }
 
     /// The output names files given to `what`, which owlmake builds with an
     /// engine of its own.
     pub(crate) fn engine(what: &str) -> Structural {
-        Structural { decides: format!("it names files of {what}"), tests: false, is_a_name: true }
+        Structural { decides: format!("it names files of {what}"), tests: false, is_a_name: true, is_a_list: false }
     }
 
     /// The value is a whole word of the command line a step of `target` is
@@ -168,13 +200,14 @@ impl Structural {
             decides: format!("it is a word of a step of `{target}`"),
             tests: false,
             is_a_name: false,
+            is_a_list: false,
         }
     }
 
     /// The value stands in the recipe of `what`, which is built by an engine
     /// of owlmake's own and not by steps a plan states.
     pub(crate) fn engine_recipe(what: &str) -> Structural {
-        Structural { decides: format!("it stands in the recipe of {what}"), tests: false, is_a_name: false }
+        Structural { decides: format!("it stands in the recipe of {what}"), tests: false, is_a_name: false, is_a_list: false }
     }
 
     /// The exit status says whether the build configuration is the one its
@@ -184,6 +217,7 @@ impl Structural {
             decides: "it checks the build configuration against the rules generated from it".to_string(),
             tests: false,
             is_a_name: false,
+            is_a_list: false,
         }
     }
 
@@ -240,7 +274,7 @@ pub(crate) fn listing(command: &str, why: &Structural) -> Result<(Vec<String>, V
 pub(crate) fn no_listing(command: &str, what: &str, why: &Structural) -> String {
     format!(
         "`{command}` is no listing owlmake reads itself ({what}); only `ls PATTERN…`, with or without \
-         `| grep -v TEXT`, is answered while a plan is written, and {}",
+         `| grep -v TEXT`, and the words of one file (`cat FILE`) are answered while a plan is written, and {}",
         why.decides()
     )
 }

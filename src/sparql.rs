@@ -10,6 +10,7 @@ use anyhow::{anyhow, bail, Result};
 use oxigraph::model::{GraphName, Term, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
+use spareval::LiteralOrder;
 use spargebra::algebra::{Expression, GraphPattern};
 use spargebra::{Query, SparqlParser};
 
@@ -781,7 +782,7 @@ impl Queryable {
     /// of a `SELECT` are in the order its `ORDER BY` puts them ([`sorted`]).
     fn answer(&self, sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<Answer> {
         let mut sorting = None;
-        let query = PreparedQuery::parse_as(sparql, |pattern| match sorted::Sorting::read(rewrite(pattern), sparql) {
+        let query = PreparedQuery::parse_as(sparql, |pattern| match sorted::Sorting::read(rewrite(pattern), sparql, LiteralOrder::AsWritten) {
             Ok((read, solutions)) => {
                 sorting = Some((read, solutions.clone()));
                 solutions
@@ -1418,18 +1419,36 @@ impl PreparedQuery {
         })
     }
 
-    /// The query with each of its language tags read as `spell` spells it.
-    pub(crate) fn parse_with_tags(sparql: &str, spell: fn(&str) -> String) -> Result<PreparedQuery> {
-        PreparedQuery::parse_by(SparqlParser::new().with_language_tags(spell), sparql, |pattern| pattern)
+    /// The query as `om arq` answers it, and what the `ORDER BY` of a `SELECT` does to the
+    /// rows it gives: each language tag is read as `spell` spells it, and literals are
+    /// sorted by what they are first.
+    pub(crate) fn parse_for_arq(sparql: &str, spell: fn(&str) -> String) -> Result<(PreparedQuery, RowOrder)> {
+        let (parser, literals) = (SparqlParser::new().with_language_tags(spell), LiteralOrder::ByKind);
+        let selects = PreparedQuery::select_pattern(sparql)?.is_some();
+        let mut sorting = None;
+        let query = PreparedQuery::parse_by(parser, SparqlEvaluator::new().with_literal_order(literals), sparql, |pattern| {
+            if !selects {
+                return pattern;
+            }
+            match sorted::Sorting::read(pattern, sparql, literals) {
+                Ok((read, solutions)) => {
+                    sorting = Some(read);
+                    solutions
+                }
+                Err(pattern) => pattern,
+            }
+        })?;
+        Ok((query, RowOrder(sorting)))
     }
 
     /// The query with `rewrite` applied to its pattern.
     fn parse_as(sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<PreparedQuery> {
-        PreparedQuery::parse_by(SparqlParser::new(), sparql, rewrite)
+        PreparedQuery::parse_by(SparqlParser::new(), SparqlEvaluator::new(), sparql, rewrite)
     }
 
     fn parse_by(
         parser: SparqlParser,
+        evaluator: SparqlEvaluator,
         sparql: &str,
         rewrite: impl FnOnce(GraphPattern) -> GraphPattern,
     ) -> Result<PreparedQuery> {
@@ -1444,7 +1463,7 @@ impl PreparedQuery {
         let names_graphs = dataset.is_some() || has_graph_pattern(sparql);
         patterns::route_query(&mut query).map_err(|why| anyhow!("{why}"))?;
         let patterns = Arc::new(patterns::Patterns::default());
-        Ok(PreparedQuery { query: patterns.register(SparqlEvaluator::new()).for_query(query), patterns, names_graphs })
+        Ok(PreparedQuery { query: patterns.register(evaluator).for_query(query), patterns, names_graphs })
     }
 
     /// Read the query's default graph from `graphs`, or from the union of
@@ -1469,6 +1488,24 @@ impl PreparedQuery {
         consumed
     }
 }
+
+/// What the `ORDER BY` of a query has done to the rows it gives, and what follows it.
+pub(crate) struct RowOrder(Option<sorted::Sorting>);
+
+impl RowOrder {
+    /// The columns and the rows of the query, from those of the pattern it is evaluated as.
+    pub(crate) fn apply(self, columns: Vec<String>, rows: Rows) -> (Vec<String>, Rows) {
+        let found = order::Ordered { columns, rows };
+        let Ordered { columns, rows } = match self.0 {
+            Some(sorting) => sorting.apply(found),
+            None => found,
+        };
+        (columns, rows)
+    }
+}
+
+/// The rows of a table, a term or nothing in each column.
+type Rows = Vec<Vec<Option<Term>>>;
 
 /// Apply the update `sparql` to `store`, parsed as [`PreparedQuery`] parses a
 /// query.

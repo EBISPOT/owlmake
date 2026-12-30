@@ -134,14 +134,11 @@ pub struct Recording {
 }
 
 fn hash(s: &Node, p: &RcStr, o: &Node) -> u128 {
-    use std::hash::{Hash, Hasher};
-    let of = |seed: u64| {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        seed.hash(&mut h);
-        (s, AsRef::<str>::as_ref(p), o).hash(&mut h);
-        h.finish()
-    };
-    (u128::from(of(1)) << 64) | u128::from(of(2))
+    use siphasher::sip128::{Hasher128, SipHasher13};
+    use std::hash::Hash;
+    let mut h = SipHasher13::new();
+    (s, AsRef::<str>::as_ref(p), o).hash(&mut h);
+    h.finish128().as_u128()
 }
 
 impl Recording {

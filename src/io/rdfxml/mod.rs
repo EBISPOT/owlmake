@@ -6,12 +6,15 @@
 //! anonymous individual takes. [`Statements`] records both, for this parse
 //! and for the Turtle reader's.
 
+mod annotations;
 mod declared;
 pub(crate) mod dtd;
 pub(crate) mod order;
 pub(crate) mod parse;
 
+use std::borrow::Cow;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use anyhow::Result;
 use horned_owl::model::{
@@ -57,11 +60,8 @@ pub(crate) struct Read {
     /// The statements, their predicates and objects in the current vocabulary
     /// ([`order::Order::synonym`]).
     pub statements: Triples,
-    /// The order its statements are read in, beyond the order the parse made
-    /// them: the axiom nodes and `owl:Annotation` nodes, by label, in the order
-    /// their annotations are read, and the statements whose literal the
-    /// document types `xsd:string`.
-    pub order: horned_owl::io::rdf::reader::StatementOrder,
+    /// The order its statements are read in, beyond the order the parse made them.
+    order: ReadingOrder,
     /// The count after the document: the next blank node's number.
     pub next: u64,
     /// The prefixes the document declares, in the order it declares them: the
@@ -125,6 +125,16 @@ pub(crate) struct Read {
 
 /// A statement read as an axiom about expressions, with the annotations of the axiom.
 pub(crate) type OfExpressions = ((Term, Term, Term), std::collections::BTreeSet<Annotation<RcStr>>);
+
+/// What of a document's nodes and statements is read before what, as
+/// [`horned_owl::io::rdf::reader::StatementOrder`] tells it.
+struct ReadingOrder {
+    /// The axiom nodes, and the `owl:Annotation` nodes, in the order their annotations are
+    /// read.
+    axiom_nodes: Vec<Term>,
+    annotation_nodes: Vec<Term>,
+    header_copies: Vec<horned_owl::io::rdf::reader::HeaderCopy>,
+}
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
 /// a literal by its lexical form.
@@ -288,7 +298,6 @@ type Filed = (Term, Term, Lit);
 
 /// How a document spells a literal beside its text: the datatype it states,
 /// and the language tag in force, in lower case.
-#[derive(Clone, PartialEq, Eq, Hash)]
 struct Spelling {
     datatype: Option<Term>,
     lang: Option<String>,
@@ -296,23 +305,49 @@ struct Spelling {
 
 impl Read {
     /// Leave out the statements at `places`, in ascending order and counted as
-    /// [`Triples::stated`] gives them. `order` names statements by where they are, so
-    /// what it names after one of them moves up.
+    /// [`Triples::stated`] gives them.
     pub(crate) fn leave_out(&mut self, places: &[usize]) {
-        if places.is_empty() {
-            return;
-        }
-        let mut at = 0;
-        self.statements.statements.retain(|_| {
-            at += 1;
-            places.binary_search(&(at - 1)).is_err()
+        let mut places = places.iter().copied().peekable();
+        self.keep(|at, _| places.next_if_eq(&at).is_none());
+    }
+
+    /// Leave out the statements `keep` does not keep, of each of which it is told where it
+    /// is, and what it states. The order names statements by where they are, so what it
+    /// names after one of them moves up.
+    pub(crate) fn keep(&mut self, mut keep: impl FnMut(usize, &(Term, Term, Object)) -> bool) {
+        use horned_owl::io::rdf::reader::HeaderCopy;
+        let copied = self.order.header_copies.iter_mut().filter_map(|copy| match copy {
+            HeaderCopy::Statement(at) => Some(at),
+            HeaderCopy::Block(_) => None,
         });
-        let moved = |at: usize| places.binary_search(&at).err().map(|before| at - before);
-        self.order.typed_strings = self.order.typed_strings.iter().filter_map(|&at| moved(at)).collect();
-        for copy in &mut self.order.header_copies {
-            if let horned_owl::io::rdf::reader::HeaderCopy::Statement(at) = copy {
-                *at = moved(*at).unwrap_or(*at);
+        let mut copied: Vec<(&mut usize, usize)> = copied.map(|at| (at, 0)).collect();
+        let mut at = 0;
+        self.statements.statements.retain(|statement| {
+            let kept = keep(at, statement);
+            if !kept {
+                copied.iter_mut().filter(|(copy, _)| at < **copy).for_each(|(_, before)| *before += 1);
             }
+            at += 1;
+            kept
+        });
+        copied.into_iter().for_each(|(at, before)| *at -= before);
+    }
+
+    /// The order the statements there are now are read in, for the reader they are given to.
+    pub(crate) fn statement_order(&self) -> horned_owl::io::rdf::reader::StatementOrder {
+        let labels = |nodes: &[Term]| -> Vec<String> {
+            let label = |node: &Term| {
+                let name = self.statements.name(*node);
+                name.strip_prefix("_:").unwrap_or(name).to_string()
+            };
+            nodes.iter().map(label).collect()
+        };
+        let stated = self.statements.stated().enumerate();
+        horned_owl::io::rdf::reader::StatementOrder {
+            axiom_nodes: labels(&self.order.axiom_nodes),
+            annotation_nodes: labels(&self.order.annotation_nodes),
+            typed_strings: stated.filter(|(_, (_, _, o))| self.statements.is_typed_string(*o)).map(|(at, _)| at).collect(),
+            header_copies: self.order.header_copies.clone(),
         }
     }
 }
@@ -533,17 +568,49 @@ impl Iterator for IntoTriples {
     }
 }
 
+/// The terms of the vocabulary that a statement is told by as it is made.
+#[derive(Clone, Copy)]
+struct Words {
+    rdf_type: Term,
+    /// [`DEPRECATED_TYPES`].
+    deprecated_types: [Term; 2],
+    deprecated: Term,
+    class: Term,
+    rdfs_class: Term,
+    annotated_target: Term,
+    imports: Term,
+    boolean: Term,
+    string: Term,
+}
+
+impl Words {
+    fn of(order: &mut order::Order) -> Words {
+        Words {
+            rdf_type: order.term(RDF_TYPE),
+            deprecated_types: DEPRECATED_TYPES.map(|name| order.term(name)),
+            deprecated: order.term(OWL_DEPRECATED),
+            class: order.term(OWL_CLASS),
+            rdfs_class: order.term(RDFS_CLASS),
+            annotated_target: order.term(OWL_AXIOM_PARTS[1]),
+            imports: order.term(OWL_IMPORTS),
+            boolean: order.term(XSD_BOOLEAN),
+            string: order.term(XSD_STRING),
+        }
+    }
+}
+
 /// A document's statements as the parse makes them, and the order the reader
 /// translates them in.
 pub(crate) struct Statements {
     order: order::Order,
+    words: Words,
     statements: Vec<Statement>,
     /// The subject, predicate and text of every untyped literal statement
     /// and every one typed `xsd:string`, which are one literal: of the two,
     /// the subject's statement is the one the document makes first.
     strings: FxHashSet<(Term, Term, Lit)>,
     spellings: Vec<Spelling>,
-    spelling_ids: FxHashMap<Spelling, u32>,
+    spelling_ids: FxHashMap<(Option<Term>, order::Lang), u32>,
     /// The literal statements the reader files under another subject or
     /// predicate than the document's, by index, with what it files them under.
     refiled: FxHashMap<usize, Filed>,
@@ -562,8 +629,11 @@ impl Statements {
     /// for a literal — and each anonymous individual as it is named,
     /// `MINT _:genid<n> for node`.
     pub(crate) fn new(first_id: u64, trace: bool) -> Statements {
+        let mut order = order::Order::new(first_id, trace);
+        let words = Words::of(&mut order);
         Statements {
-            order: order::Order::new(first_id, trace),
+            order,
+            words,
             statements: Vec::new(),
             strings: Default::default(),
             spellings: Vec::new(),
@@ -1220,16 +1290,6 @@ impl Statements {
         let ontologies_apart = self.name_ontologies_apart();
         self.name_expressions_apart(&mut names);
         self.name_blocks_apart(&mut names);
-        let typed_strings = self
-            .statements
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, _, o))| self.is_typed_string(*o))
-            .map(|(i, _)| i)
-            .collect();
-        let unlabel = |nodes: &[String]| -> Vec<String> {
-            nodes.iter().map(|n| n.strip_prefix("_:").unwrap_or(n).to_string()).collect()
-        };
         let header_copies = names
             .header_copies
             .iter()
@@ -1242,10 +1302,9 @@ impl Statements {
                 )),
             })
             .collect();
-        let order = horned_owl::io::rdf::reader::StatementOrder {
-            axiom_nodes: unlabel(&names.axiom_nodes),
-            annotation_nodes: unlabel(&names.annotation_nodes),
-            typed_strings,
+        let order = ReadingOrder {
+            axiom_nodes: std::mem::take(&mut names.axiom_nodes),
+            annotation_nodes: std::mem::take(&mut names.annotation_nodes),
             header_copies,
         };
         let mut lent = self.lent();
@@ -1813,12 +1872,8 @@ impl Statements {
                 }
             }
         }
-        let labels: FxHashMap<&str, &str> =
-            labels.iter().map(|(node, label)| (self.order.name(*node), self.order.name(*label))).collect();
         for node in names.axiom_nodes.iter_mut().chain(&mut names.annotation_nodes) {
-            if let Some(label) = labels.get(node.as_str()) {
-                *node = label.to_string();
-            }
+            *node = labels.get(node).copied().unwrap_or(*node);
         }
     }
 
@@ -1904,14 +1959,12 @@ impl Statements {
         out
     }
 
-    fn spelling(&mut self, spelling: Spelling) -> u32 {
-        if let Some(&n) = self.spelling_ids.get(&spelling) {
-            return n;
-        }
-        let n = self.spellings.len() as u32;
-        self.spellings.push(spelling.clone());
-        self.spelling_ids.insert(spelling, n);
-        n
+    /// The number of the spelling with this datatype and this language.
+    fn spelling(&mut self, datatype: Option<Term>, lang: order::Lang) -> u32 {
+        *self.spelling_ids.entry((datatype, lang)).or_insert_with(|| {
+            self.spellings.push(Spelling { datatype, lang: self.order.tag(lang).map(str::to_string) });
+            self.spellings.len() as u32 - 1
+        })
     }
 }
 
@@ -1956,69 +2009,210 @@ impl parse::Sink for Statements {
         self.order.next_id()
     }
     fn resource(&mut self, s: &str, p: &str, o: &str) -> Result<()> {
-        if self.trace {
-            eprintln!("T {s} {p} {o}");
-        }
-        let (st, pt, ot) = (self.order.term(s), self.order.term(p), self.order.term(o));
-        let st = self.order.subject(st);
-        // A deprecated class or property is annotated `owl:deprecated true`, and
-        // its type says no more of it. An `rdfs:Class` is a class.
-        let statement = if p == RDF_TYPE && DEPRECATED_TYPES.contains(&o) && !s.starts_with("_:") {
-            let boolean = self.order.term(XSD_BOOLEAN);
-            let spelling = self.spelling(Spelling { datatype: Some(boolean), lang: None });
-            let literal = self.order.lit("true", None, Some(XSD_BOOLEAN));
-            (st, self.order.term(OWL_DEPRECATED), Object::Literal(literal, spelling))
-        } else if p == RDF_TYPE && o == RDFS_CLASS && !crate::io::run_options().strict {
-            (st, pt, Object::Node(self.order.term(OWL_CLASS)))
-        } else {
-            (st, self.order.synonym(pt), Object::Node(self.order.synonym(ot)))
-        };
-        if p == OWL_AXIOM_PARTS[1] && o == RDFS_CLASS && !crate::io::run_options().strict {
-            self.annotated_classes.push(self.statements.len());
-        }
-        self.statements.push(statement);
-        self.order.resource(st, pt, ot);
-        if self.order.is_a_rule(statement.1, ot) {
-            if let Some((rule, ..)) = self.statements.last_mut() {
-                *rule = self.order.rule_node(st);
-            }
-        }
-        // An imported document is numbered where its importer names it.
-        if names_import(p, o) {
-            let next = self.order.next();
-            let named = crate::io::imports::named(o, next);
-            let after = next + named.taken;
-            if self.trace && after != next {
-                eprintln!("IMPORT {o} takes {next}..{after}");
-            }
-            self.order.go_on_from(after);
-            self.order.learn(named.kinds);
-        }
+        let (s, p, o) = (self.order.term(s), self.order.term(p), self.order.term(o));
+        self.state_resource(s, p, o);
         Ok(())
     }
     fn literal(&mut self, s: &str, p: &str, v: &str, lang: Option<&str>, dt: Option<&str>) -> Result<()> {
-        if self.trace {
-            eprintln!("{}", literal_line(s, p, v, lang, dt));
-        }
-        let (st, named) = (self.order.term(s), self.order.term(p));
-        let st = self.order.rule_node(st);
-        let pt = self.order.synonym(named);
+        let (s, p) = (self.order.term(s), self.order.term(p));
         let datatype = dt.map(|d| self.order.term(d));
-        let tag = lang.filter(|l| !l.is_empty()).map(str::to_ascii_lowercase);
-        let string = dt == Some(XSD_STRING) || (dt.is_none() && tag.is_none());
-        let filed = self.order.literal(st, named, v, lang, dt);
-        let literal = filed.2;
-        if !string || self.strings.insert((st, pt, literal)) {
-            if filed != (st, pt, literal) {
-                self.refiled.insert(self.statements.len(), filed);
-            }
-            let spelling = self.spelling(Spelling { datatype, lang: tag });
-            self.statements.push((st, pt, Object::Literal(literal, spelling)));
-        }
+        self.state_literal(s, p, v, lang, datatype);
         Ok(())
     }
     fn prefix(&mut self, name: &str, namespace: &str) {
         self.prefixes.push((name.to_string(), namespace.to_string()));
+    }
+}
+
+impl Statements {
+    /// Take the statement `s p o` of the document, whose object is a node.
+    fn state_resource(&mut self, s: Term, p: Term, o: Term) {
+        if self.trace {
+            eprintln!("T {} {} {}", self.order.name(s), self.order.name(p), self.order.name(o));
+        }
+        let words = self.words;
+        let of = self.order.subject(s);
+        // A deprecated class or property is annotated `owl:deprecated true`, and
+        // its type says no more of it. An `rdfs:Class` is a class.
+        let statement = if p == words.rdf_type
+            && words.deprecated_types.contains(&o)
+            && !self.order.name(s).starts_with("_:")
+        {
+            let spelling = self.spelling(Some(words.boolean), 0);
+            let literal = self.order.lit("true", 0, Some(words.boolean));
+            (of, words.deprecated, Object::Literal(literal, spelling))
+        } else if p == words.rdf_type && o == words.rdfs_class && !crate::io::run_options().strict {
+            (of, p, Object::Node(words.class))
+        } else {
+            (of, self.order.synonym(p), Object::Node(self.order.synonym(o)))
+        };
+        if p == words.annotated_target && o == words.rdfs_class && !crate::io::run_options().strict {
+            self.annotated_classes.push(self.statements.len());
+        }
+        self.statements.push(statement);
+        self.order.resource(of, p, o);
+        if self.order.is_a_rule(statement.1, o) {
+            if let Some((rule, ..)) = self.statements.last_mut() {
+                *rule = self.order.rule_node(of);
+            }
+        }
+        // An imported document is numbered where its importer names it.
+        if p == words.imports && names_import(OWL_IMPORTS, self.order.name(o)) {
+            let import = self.order.name(o).to_string();
+            let next = self.order.next();
+            let named = crate::io::imports::named(&import, next);
+            let after = next + named.taken;
+            if self.trace && after != next {
+                eprintln!("IMPORT {import} takes {next}..{after}");
+            }
+            self.order.go_on_from(after);
+            self.order.learn(named.kinds);
+        }
+    }
+
+    /// Take the statement of the document that the value of `p` for `s` is a literal.
+    fn state_literal(&mut self, s: Term, p: Term, v: &str, lang: Option<&str>, datatype: Option<Term>) {
+        if self.trace {
+            let datatype = datatype.map(|d| self.order.name(d));
+            eprintln!("{}", literal_line(self.order.name(s), self.order.name(p), v, lang, datatype));
+        }
+        let of = self.order.rule_node(s);
+        let property = self.order.synonym(p);
+        let lang = lang.map_or(0, |tag| self.order.lang(tag));
+        let string = datatype == Some(self.words.string) || (datatype.is_none() && lang == 0);
+        let filed = self.order.literal(of, p, v, lang, datatype);
+        let literal = filed.2;
+        if !string || self.strings.insert((of, property, literal)) {
+            if filed != (of, property, literal) {
+                self.refiled.insert(self.statements.len(), filed);
+            }
+            let spelling = self.spelling(datatype, lang);
+            self.statements.push((of, property, Object::Literal(literal, spelling)));
+        }
+    }
+
+    /// Take the statements of an RDF/XML document as its parse hands them over.
+    fn take(&mut self, handed: &mut dyn Iterator<Item = Handed<'_>>) {
+        let mut unnamed: Vec<u64> = Vec::new();
+        let mut terms: Vec<Term> = Vec::new();
+        for item in handed {
+            match item {
+                Handed::Prefix(name, namespace) => self.prefixes.push((name, namespace)),
+                Handed::Unnamed => unnamed.push(self.order.next_id()),
+                Handed::Named(name) => terms.push(self.order.term(&name)),
+                Handed::Stated(n) => {
+                    let label = format!("_:{}", individual_label(unnamed[n as usize]));
+                    terms.push(self.order.term(&label));
+                }
+                Handed::Resource(statement) => {
+                    let [s, p, o] = statement.map(|n| terms[n as usize]);
+                    self.state_resource(s, p, o);
+                }
+                Handed::Literal([s, p], value, lang, datatype) => {
+                    let datatype = datatype.map(|n| terms[n as usize]);
+                    self.state_literal(terms[s as usize], terms[p as usize], &value, lang.as_deref(), datatype);
+                }
+            }
+        }
+    }
+}
+
+/// What the parse of an RDF/XML document hands over, in the order of the document. A node
+/// goes by how many are named before it, each at the first statement it is in.
+enum Handed<'d> {
+    Prefix(String, String),
+    /// A blank node the document has no name for takes its number.
+    Unnamed,
+    /// The next node: the one of this name, or the blank node that this many took a number
+    /// before.
+    Named(Arc<str>),
+    Stated(u32),
+    Resource([u32; 3]),
+    /// A subject and a predicate, the text of the literal, its language and its datatype.
+    Literal([u32; 2], Cow<'d, str>, Option<Arc<str>>, Option<u32>),
+}
+
+/// The end of an RDF/XML document's parse that hands over what it reads.
+struct Hands<'t, 'd> {
+    to: &'t mut dyn FnMut(Handed<'d>) -> bool,
+    ids: FxHashMap<Arc<str>, u32>,
+    nodes: Vec<HandedNode>,
+    /// How many blank nodes without a name there are, and how many nodes a statement names.
+    unnamed: u32,
+    stated: u32,
+}
+
+/// A node of a parse: what it is until a statement names it, and then its number.
+enum HandedNode {
+    Named(Arc<str>),
+    Unnamed(u32),
+    Stated(u32),
+}
+
+impl<'d> Hands<'_, 'd> {
+    /// Hand on `item`. The parse ends where nothing takes it.
+    fn hand(&mut self, item: Handed<'d>) -> Result<()> {
+        anyhow::ensure!((self.to)(item), "nothing reads the statements of the document");
+        Ok(())
+    }
+
+    /// The number of a node that a statement names.
+    fn stated(&mut self, node: u32) -> Result<u32> {
+        let node = &mut self.nodes[node as usize];
+        let first = match node {
+            HandedNode::Stated(n) => return Ok(*n),
+            HandedNode::Named(name) => Handed::Named(name.clone()),
+            HandedNode::Unnamed(n) => Handed::Stated(*n),
+        };
+        let n = self.stated;
+        *node = HandedNode::Stated(n);
+        self.stated += 1;
+        self.hand(first)?;
+        Ok(n)
+    }
+}
+
+impl<'d> parse::NodeSink<'d> for Hands<'_, 'd> {
+    type Node = u32;
+
+    fn named(&mut self, name: &str) -> u32 {
+        if let Some(&node) = self.ids.get(name) {
+            return node;
+        }
+        let (name, node): (Arc<str>, u32) = (name.into(), self.nodes.len() as u32);
+        self.nodes.push(HandedNode::Named(name.clone()));
+        self.ids.insert(name, node);
+        node
+    }
+
+    fn unnamed(&mut self) -> u32 {
+        self.nodes.push(HandedNode::Unnamed(self.unnamed));
+        self.unnamed += 1;
+        // Where nothing takes it, nothing takes the statement the node is in.
+        (self.to)(Handed::Unnamed);
+        self.nodes.len() as u32 - 1
+    }
+
+    fn resource(&mut self, s: &u32, p: &u32, o: &u32) -> Result<()> {
+        let statement = [self.stated(*s)?, self.stated(*p)?, self.stated(*o)?];
+        self.hand(Handed::Resource(statement))
+    }
+
+    fn literal(
+        &mut self,
+        s: &u32,
+        p: &u32,
+        value: Cow<'d, str>,
+        lang: Option<&Arc<str>>,
+        datatype: Option<&u32>,
+    ) -> Result<()> {
+        let of = [self.stated(*s)?, self.stated(*p)?];
+        let datatype = datatype.map(|d| self.stated(*d)).transpose()?;
+        self.hand(Handed::Literal(of, value, lang.cloned(), datatype))
+    }
+
+    fn prefix(&mut self, name: &str, namespace: &str) {
+        (self.to)(Handed::Prefix(name.to_string(), namespace.to_string()));
     }
 }
 
@@ -2057,7 +2251,7 @@ impl parse::Sink for ImportStatements {
 /// as [`read`] resolves them.
 pub(crate) fn imports(bytes: &[u8], base: Option<String>) -> Result<Vec<String>> {
     let mut named = ImportStatements::default();
-    parse::Parser::new(&mut named, base).parse(bytes)?;
+    parse::parse(bytes, &mut named, base)?;
     Ok(named.iris)
 }
 
@@ -2068,7 +2262,16 @@ pub(crate) fn imports(bytes: &[u8], base: Option<String>) -> Result<Vec<String>>
 pub(crate) fn read(bytes: &[u8], first_id: u64, trace: bool, base: Option<String>) -> Result<Read> {
     let mut statements = Statements::new(first_id, trace);
     statements.order.rules_go_by_node = true;
-    parse::Parser::new(&mut statements, base).parse(bytes)?;
+    let text = parse::text(bytes)?;
+    let ((), parsed) = crate::read_ahead(
+        |to| {
+            let hands = Hands { to, ids: Default::default(), nodes: Vec::new(), unnamed: 0, stated: 0 };
+            parse::Parser::new(hands, base).parse(&text)
+        },
+        |handed| statements.take(handed),
+    );
+    parsed?;
+    drop(text);
     statements.finish()
 }
 
@@ -2136,5 +2339,47 @@ mod tests {
         assert_eq!(subject("http://example.org/anon#d"), "_:genid2147483652");
         assert_eq!(subject("http://www.w3.org/2000/01/rdf-schema#label"), "_:genid2147483653");
         assert_eq!(read.next, 2147483654);
+    }
+
+    /// A document of `things` classes, each under a class of no name, that closes with `end`.
+    fn long(things: usize, end: &str) -> String {
+        let mut doc = String::from(
+            r#"<rdf:RDF xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+"#,
+        );
+        for i in 0..things {
+            doc.push_str(&format!(
+                "<owl:Class rdf:about=\"http://example.org/c{i}\"><rdfs:subClassOf><owl:Class>\
+                 <owl:complementOf rdf:resource=\"http://example.org/c0\"/></owl:Class></rdfs:subClassOf></owl:Class>\n"
+            ));
+        }
+        doc + end
+    }
+
+    /// Of a document of many more statements than the parse is ahead by, all are there, in
+    /// the order the document states them, with its blank nodes numbered in that order.
+    #[test]
+    fn a_long_document_is_read_in_its_order() {
+        let read = read(long(30_000, "</rdf:RDF>").as_bytes(), 0, false, None).unwrap();
+        let stated: Vec<String> =
+            read.statements.into_iter().filter(|t| !t.subject.is_blank_node()).map(|t| format!("{} {}", t.subject, t.object)).collect();
+        let class = "<http://www.w3.org/2002/07/owl#Class>";
+        let expected = (0..30_000).flat_map(|i| {
+            let subject = format!("<http://example.org/c{i}>");
+            [format!("{subject} {class}"), format!("{subject} _:genid{i}")]
+        });
+        assert_eq!(stated.len(), 60_000);
+        for (stated, expected) in stated.into_iter().zip(expected) {
+            assert_eq!(stated, expected);
+        }
+    }
+
+    #[test]
+    fn a_long_document_that_breaks_off_is_refused_as_a_short_one_is() {
+        let refused = |things| read(long(things, "<owl:Class></rdf:RDF>").as_bytes(), 0, false, None).err().unwrap().to_string();
+        let place = |message: String| message.chars().filter(|c| !c.is_ascii_digit()).collect::<String>();
+        assert_eq!(place(refused(30_000)), place(refused(1)));
     }
 }

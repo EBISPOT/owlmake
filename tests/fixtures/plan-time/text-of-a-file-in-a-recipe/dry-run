@@ -1,0 +1,6 @@
+exit 0
+sed 's/^/made of /' lines.txt > made.txt
+echo "another  line" > out.txt
+echo "[] [another line]" >> out.txt
+echo  >> out.txt
+printf '%s\n'  >> out.txt

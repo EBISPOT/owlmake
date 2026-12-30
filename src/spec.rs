@@ -56,6 +56,16 @@ impl PlanFormat {
         }
     }
 
+    /// The name of the plan file of a build that a make names by `build_file`
+    /// ([`OwlmakeSpec::build_file`]), where it does: `sub.mk.owlmake.yaml`, for
+    /// `make -f sub.mk`.
+    pub fn file_name_for(self, build_file: Option<&Path>) -> String {
+        match build_file.and_then(Path::file_name) {
+            Some(named) => format!("{}.{}", named.to_string_lossy(), self.file_name()),
+            None => self.file_name().to_string(),
+        }
+    }
+
     /// The format a plan file's name implies (JSON only for a `.json` suffix).
     pub fn of_path(path: &Path) -> PlanFormat {
         match path.extension().and_then(|e| e.to_str()) {
@@ -65,14 +75,34 @@ impl PlanFormat {
     }
 }
 
-/// The plan file in `dir`, whichever spelling it uses.
+/// Whether `file` has the name of a plan file, of a build that a make names
+/// ([`PlanFormat::file_name_for`]) or of a directory's own.
+pub(crate) fn is_a_plan_file(file: &Path) -> bool {
+    is_of_a_named_build(file) || file.file_name().is_some_and(|name| name == PLAN_FILE || name == PLAN_FILE_JSON)
+}
+
+/// Whether `file` has the name of the plan file of a build that a make names
+/// ([`PlanFormat::file_name_for`]).
+fn is_of_a_named_build(file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let named = |own: &str| name.strip_suffix(own).and_then(|name| name.strip_suffix('.')).is_some_and(|name| !name.is_empty());
+    [PLAN_FILE, PLAN_FILE_JSON].into_iter().any(named)
+}
+
+/// The plan file of the build that runs in `dir`, whichever spelling it uses.
+pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
+    find_for(dir, None)
+}
+
+/// The plan file in `dir` of the build that a make names by `build_file`, or of the one a make
+/// there builds that names none.
 ///
-/// A repo may commit both; that is only meaningful if they describe the SAME
+/// A repo may commit both spellings; that is only meaningful if they describe the SAME
 /// build, so when both are present they are compared and a mismatch is an error
 /// rather than a silent choice between two different plans.
-pub fn find_in(dir: &Path) -> Result<Option<PathBuf>> {
-    let yaml = dir.join(PLAN_FILE);
-    let json = dir.join(PLAN_FILE_JSON);
+pub fn find_for(dir: &Path, build_file: Option<&Path>) -> Result<Option<PathBuf>> {
+    let yaml = dir.join(PlanFormat::Yaml.file_name_for(build_file));
+    let json = dir.join(PlanFormat::Json.file_name_for(build_file));
     match (yaml.is_file(), json.is_file()) {
         (false, false) => Ok(None),
         (true, false) => Ok(Some(yaml)),
@@ -155,6 +185,16 @@ pub struct OwlmakeSpec {
     /// accepted by every version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_owlmake_version: Option<String>,
+    /// The file by which a make names the build this plan is of, from the directory both
+    /// are in: `sub.mk`, for a recipe that runs `$(MAKE) -f sub.mk part.txt`. The plan file
+    /// has that file's name before its own, `sub.mk.owlmake.yaml`, and the build runs in the
+    /// directory it stands in.
+    ///
+    /// Absent in the plan of the build that a make there runs when it names no file. A
+    /// `Makefile` is named in a directory whose `owlmake.yaml` is of the build in its
+    /// `src/ontology`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_file: Option<String>,
     /// Whether owlmake's built-in rules — the standard build — underlie this
     /// file. They do unless the file says otherwise: the rules for the options
     /// resolve to every target, path and switch the file does not state itself.
@@ -716,6 +756,10 @@ pub struct DosdpSpec {
     /// The patterns that are BUILT: a template paired with its data table.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patterns: Vec<DosdpPattern>,
+    /// What else the repository's rule for `output` merges with them, each file made by its
+    /// own rule first where it has one: ZP's labels of the patterns its classes match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merged_with: Vec<String>,
     /// What happens to the per-pattern products once they are merged: the rest of
     /// the repo's `definitions.owl` pipeline, in order.
     ///
@@ -1224,16 +1268,16 @@ pub(crate) fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTree
 
 /// The fields a file states what selects a branch or a goal with: the group and
 /// value of a switch, or those of several (`groups`), the values a recipe gives
-/// (`assigned`), with values of switches beside them (`switches`) or without, or the
-/// cases of parameters (`given`).
+/// (`assigned`), or the cases of parameters (`given`), each of these two alone or with the
+/// values of switches beside it (`under`).
 #[derive(Default)]
 struct Selects {
     group: Option<String>,
     value: Option<String>,
     groups: std::collections::BTreeMap<String, String>,
     assigned: RecipeValuesSpec,
-    switches: std::collections::BTreeMap<String, String>,
     given: Vec<GivenSpec>,
+    under: std::collections::BTreeMap<String, String>,
 }
 
 impl Selects {
@@ -1249,12 +1293,8 @@ impl Selects {
                 Selects { groups: values.iter().map(|(flag, v)| (group(flag), v.clone())).collect(), ..Selects::default() }
             }
             BranchOf::Assigned(values) => Selects { assigned: recipe_values_spec(values), ..Selects::default() },
-            BranchOf::AssignedWith { assigned, switches } => Selects {
-                assigned: recipe_values_spec(assigned),
-                switches: switches.iter().map(|(flag, v)| (group(flag), v.clone())).collect(),
-                ..Selects::default()
-            },
             BranchOf::Parameters(cases) => Selects { given: GivenSpec::of(cases), ..Selects::default() },
+            BranchOf::Together { run, switches } => Selects { under: switches.clone(), ..Selects::of(run) },
         }
     }
 
@@ -1266,23 +1306,23 @@ impl Selects {
             .chain(self.groups)
             .map(|(group, value)| (crate::plan::switch_flag(&group), value))
             .collect();
-        match switches.is_empty() {
-            false => BranchOf::Switches(switches),
-            true if !self.switches.is_empty() => BranchOf::AssignedWith {
-                assigned: recipe_values(self.assigned),
-                switches: self.switches.into_iter().map(|(group, v)| (crate::plan::switch_flag(&group), v)).collect(),
-            },
+        let run = match switches.is_empty() {
+            false => return BranchOf::Switches(switches),
             true if !self.assigned.is_empty() => BranchOf::Assigned(recipe_values(self.assigned)),
             true => BranchOf::Parameters(GivenSpec::cases(self.given)),
+        };
+        match self.under.is_empty() {
+            true => run,
+            false => BranchOf::Together { run: Box::new(run), switches: self.under },
         }
     }
 }
 
 impl BranchSpec {
     fn into_branch(self) -> crate::plan::Branch {
-        let Self { group, value, groups, assigned, switches, given, .. } = self;
+        let Self { group, value, groups, assigned, given, under, .. } = self;
         crate::plan::Branch {
-            of: Selects { group, value, groups, assigned, switches, given }.into_branch_of(),
+            of: Selects { group, value, groups, assigned, given, under }.into_branch_of(),
             input: self.input,
             needs: self.needs,
             order_only: self.order_only,
@@ -1304,14 +1344,14 @@ impl BranchSpec {
     }
 
     fn from_branch(b: &crate::plan::Branch) -> BranchSpec {
-        let Selects { group, value, groups, assigned, switches, given } = Selects::of(&b.of);
+        let Selects { group, value, groups, assigned, given, under } = Selects::of(&b.of);
         BranchSpec {
             group,
             value,
             groups,
             assigned,
-            switches,
             given,
+            under,
             input: b.input.clone(),
             needs: b.needs.clone(),
             order_only: b.order_only.clone(),
@@ -1356,14 +1396,16 @@ pub struct BranchSpec {
     /// exactly these values builds the target this way.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
-    /// With `assigned`: the values of switches that select it besides, each with its
-    /// group's name, where such a run builds the target in more than one way.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub switches: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the target depends on which selects it: a
     /// run whose values are of exactly these cases builds the target this way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
+    /// The values of rebuild switches, by the name of each (`MIR: 'false'`), that select it
+    /// beside `given` or `assigned`. Where one of a target's entries says so of a run, that
+    /// run is built under its switches by such entries alone, and not by the ones that name a
+    /// `group` or `groups`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub under: std::collections::BTreeMap<String, String>,
     /// As the entry's own, for the texts of this branch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stem_values: Vec<crate::plan::stem_values::StemValue>,
@@ -1427,26 +1469,26 @@ pub struct GoalCaseSpec {
     /// The entry of `recipe_assignments` which selects them.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
-    /// With `assigned`: the values of switches that select them besides.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub switches: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the answer depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
+    /// The values of rebuild switches that select them beside `given` or `assigned`, as a
+    /// branch of a target states them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub under: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub targets: Vec<String>,
 }
 
 impl GoalCaseSpec {
     fn from_case(case: &crate::plan::GoalCase) -> GoalCaseSpec {
-        let Selects { group, value, groups, assigned, switches, given } = Selects::of(&case.of);
-        GoalCaseSpec { group, value, groups, assigned, switches, given, targets: case.targets.clone() }
+        let Selects { group, value, groups, assigned, given, under } = Selects::of(&case.of);
+        GoalCaseSpec { group, value, groups, assigned, given, under, targets: case.targets.clone() }
     }
 
     fn into_case(self) -> crate::plan::GoalCase {
-        let Self { group, value, groups, assigned, switches, given, targets } = self;
-        let of = Selects { group, value, groups, assigned, switches, given }.into_branch_of();
-        crate::plan::GoalCase { of, targets }
+        let Self { group, value, groups, assigned, given, under, targets } = self;
+        crate::plan::GoalCase { of: Selects { group, value, groups, assigned, given, under }.into_branch_of(), targets }
     }
 }
 
@@ -2120,6 +2162,10 @@ pub enum StepSpec {
         /// skipped instead of failing the step.
         #[serde(default, skip_serializing_if = "is_false")]
         force: bool,
+        /// The table each such row is written to, where there is one: tab-separated, or
+        /// comma-separated under a name that ends in `.csv`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        errors: Option<String>,
     },
     /// Rewrite entity IRIs from a mapping file. Named `rename-terms` in the plan
     /// to make clear it renames ontology entities, not files.
@@ -2651,6 +2697,7 @@ impl OwlmakeSpec {
             // who want editor validation can add a `$schema` pointing at a shared
             // copy; the loader validates against the built-in schema regardless.
             schema: None,
+            build_file: None,
             use_builtin_rules: false,
             standard_build: None,
             default_targets: Some(plan.default_targets.clone()),
@@ -3101,6 +3148,12 @@ pub fn bind_version(
             each_text_outside_steps(field, &mut |text| {
                 if unread.is_none() && !crate::plan::file_refs(text).is_empty() {
                     match crate::plan::bind_files(text, &mut |file| read_as_text(dir, file)) {
+                        Ok(bound) if matches!(key.as_str(), "targets" | "default_targets") && bound.contains(char::is_whitespace) => {
+                            unread = Some(anyhow::anyhow!(
+                                "`{}`, which the plan names one file by, holds several words (`{bound}`)",
+                                crate::plan::file_refs(text).join("`, `")
+                            ))
+                        }
                         Ok(bound) => *text = bound,
                         Err(e) => unread = Some(e),
                     }
@@ -3123,7 +3176,12 @@ pub fn bind_version(
     }
     let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
-    Ok(bound.into_plan(dir))
+    let mut bound = bound.into_plan(dir);
+    // What the run has settled of a module, which no plan states.
+    for (module, settled) in bound.imports.iter_mut().zip(&plan.imports) {
+        module.by_its_rule = settled.by_its_rule;
+    }
+    Ok(bound)
 }
 
 /// The fields of a plan, its steps besides, that refer to what a command prints.
@@ -3404,7 +3462,10 @@ impl Bound<'_> {
                     );
                 }
                 let said = field == "message" && !word && stands_in_quotes(&given);
-                if !said && given.contains(|c| read_as_more(c, word, field)) {
+                // The version and the day are given to the step after this, which says then
+                // what a word cannot hold of them.
+                let own = [crate::plan::VERSION_REF, crate::plan::VERSION_TODAY].iter().fold(given.clone(), |own, of| own.replace(of, ""));
+                if !said && own.contains(|c| read_as_more(c, word, field)) {
                     refuse_value!(
                         "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
                          plain text of {}, and a step takes it as that in its `{field}`",
@@ -3765,15 +3826,7 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         *capture = capture.rewritten(&line)?;
     }
     let exported = |exported: &mut crate::plan::Exported| -> Result<()> {
-        use crate::plan::Exported;
-        match exported {
-            Exported::Text(value) => *value = line(value)?,
-            Exported::Withheld(_) | Exported::Given { .. } => {}
-            Exported::Made { value, commands, .. } => {
-                *value = line(value)?;
-                commands.iter_mut().try_for_each(|c| c.rewritten(&line).map(|written| *c = written))?;
-            }
-        }
+        *exported = exported.rewritten(&line)?;
         Ok(())
     };
     bound.exported.values_mut().try_for_each(exported)?;
@@ -3942,24 +3995,31 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         a.branches.retain(|b| b.switches().is_none());
         let Some(b) = chosen else { continue };
         a.take(b);
-        let module = plan.imports.iter_mut().find(|i| crate::plan::plain_name(&i.output) == crate::plan::plain_name(&a.target));
-        module.into_iter().for_each(|module| module.by_its_rule = true);
+        made_by_its_rule(&mut plan.imports, &a.target);
     }
     // And the rule that makes each mirror. The group of the mirrors holds every one, and the
     // import says whether `MIR` decides its rule.
     let mirrors = mirror_dir(&plan.variables).to_string();
     for i in plan.imports.iter_mut() {
         let branches = std::mem::take(&mut i.mirror_branches);
+        let chosen = chosen_by_switches(&branches, |b| &b.of, &on).cloned();
         // Where the plan states no rule for the mirror of one, the run may have a rule for any
         // mirror that makes no file and says so (`@echo "Not refreshing $@"`).
-        let said = || {
-            let is_out = !on("MIR") && !i.mirror_outside_its_switch;
-            is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &format!("{mirrors}/{}.owl", i.id), &plan.transient_targets, i.mirror_intermediate))?
-        };
-        let Some(branch) = chosen_by_switches(&branches, |b| &b.of, &on).cloned().or_else(said) else { continue };
-        let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
-        taken.extend(of_others.map(|flag| (flag.clone(), format!("{mirrors}/{}.owl", i.id))));
-        i.take_mirror(branch);
+        let (outside, intermediate) = chosen
+            .as_ref()
+            .map_or((i.mirror_outside_its_switch, i.mirror_intermediate), |b| (b.mirror_outside_its_switch, b.mirror_intermediate));
+        let mirror = format!("{mirrors}/{}.owl", i.id);
+        let is_out = !on("MIR") && !outside;
+        let said = is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &mirror, &plan.transient_targets, intermediate)).flatten();
+        for branch in chosen.into_iter().chain(said) {
+            let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
+            taken.extend(of_others.map(|flag| (flag.clone(), mirror.clone())));
+            // The group of the imports has the mirror for what the recipe it replaces asks.
+            if i.mirror_tests_imports && !branch.mirror_tests_imports {
+                taken.push(("IMP".to_string(), mirror.clone()));
+            }
+            i.take_mirror(branch);
+        }
     }
     for (flag, target) in taken {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {
@@ -4004,6 +4064,13 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         plan.default_targets = goal.targets.clone();
     }
     plan
+}
+
+/// Have the module of `imports` that `target` is be made by the recipe the run has for it, and
+/// not by the pipeline the plan states of it ([`crate::plan::ImportPlan::by_its_rule`]).
+fn made_by_its_rule(imports: &mut [crate::plan::ImportPlan], target: &str) {
+    let module = imports.iter_mut().find(|i| crate::plan::plain_name(&i.output) == crate::plan::plain_name(target));
+    module.into_iter().for_each(|module| module.by_its_rule = true);
 }
 
 /// Whether one of `steps` refers to the value a run gives the parameter `name`.
@@ -4063,37 +4130,21 @@ pub fn bind_cases(
         .iter()
         .filter_map(|(name, value)| Some((name.as_str(), plan.parameters.get(name)?.case(value, named.get(name).copied(), bound))))
         .collect();
+    let is_the_runs = |cases: &[(String, Case)]| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case));
+    let selects = |of: &crate::plan::BranchOf| of.cases().is_some_and(is_the_runs);
+    let of_cases = |of: &crate::plan::BranchOf| of.cases().is_some();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
-        let chosen = a
-            .branches
-            .iter()
-            .find(|b| {
-                b.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
-            })
-            .cloned();
-        a.branches.retain(|b| b.cases().is_none());
-        if let Some(b) = chosen {
+        if let Some(b) = crate::plan::select(&mut a.branches, |b| &mut b.of, of_cases, selects) {
             a.take(b);
+            made_by_its_rule(&mut plan.imports, &a.target);
         }
     }
-    plan.take_exports(
-        |of| of.cases().is_some(),
-        |of| of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case))),
-    );
-    let (of_cases, of_switches): (Vec<_>, Vec<_>) =
-        std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
-    plan.default_target_cases = of_switches;
-    plan.stops.retain(|stop| {
-        stop.of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
-    });
+    plan.take_exports(of_cases, selects);
+    let goal = crate::plan::select(&mut plan.default_target_cases, |g| &mut g.of, of_cases, selects);
+    plan.stops.retain(|stop| selects(&stop.of));
     plan.captures.retain(|(_, capture)| {
-        let is_the_runs = |given: &Vec<crate::plan::Given>| {
-            crate::plan::Given::cases(given.clone()).iter().all(|(name, case)| run.get(name.as_str()) == Some(case))
-        };
-        capture.given.is_empty() || capture.given.iter().any(is_the_runs)
-    });
-    let goal = of_cases.into_iter().find(|g| {
-        g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+        let runs = |given: &Vec<crate::plan::Given>| is_the_runs(&crate::plan::Given::cases(given.clone()));
+        capture.given.is_empty() || capture.given.iter().any(runs)
     });
     if let Some(goal) = goal {
         plan.default_targets = goal.targets;
@@ -4118,31 +4169,17 @@ pub fn bind_cases(
 /// A target that comes out differently under an entry carries it as a branch;
 /// this swaps in the branch of `run`, and drops every other.
 pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<String, String>>) -> Plan {
-    let selects = |of: Option<&std::collections::BTreeMap<String, String>>| of.is_some() && of == run;
+    let selects = |of: &crate::plan::BranchOf| of.assigned().is_some() && of.assigned() == run;
+    let of_values = |of: &crate::plan::BranchOf| of.assigned().is_some();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
-        let of_the_run: Vec<_> = a.branches.iter().filter(|b| selects(b.assigned())).cloned().collect();
-        a.branches.retain(|b| b.assigned().is_none() && of_the_run.is_empty());
-        // Under such values the target is as they say, with its own branch for each
-        // value of a switch it differs by.
-        for b in of_the_run {
-            match b.of.clone().within_the_values() {
-                Some(of) => a.branches.push(crate::plan::Branch { of, ..b }),
-                None => a.take(b),
-            }
+        if let Some(b) = crate::plan::select(&mut a.branches, |b| &mut b.of, of_values, selects) {
+            a.take(b);
+            made_by_its_rule(&mut plan.imports, &a.target);
         }
     }
-    plan.take_exports(|of| of.assigned().is_some(), |of| selects(of.assigned()));
-    let (of_values, others): (Vec<_>, Vec<_>) =
-        std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.of.assigned().is_some());
-    let of_the_run: Vec<_> = of_values.into_iter().filter(|g| selects(g.of.assigned())).collect();
-    if of_the_run.is_empty() {
-        plan.default_target_cases = others;
-    }
-    for goal in of_the_run {
-        match goal.of.within_the_values() {
-            Some(of) => plan.default_target_cases.push(crate::plan::GoalCase { of, targets: goal.targets }),
-            None => plan.default_targets = goal.targets,
-        }
+    plan.take_exports(of_values, selects);
+    if let Some(goal) = crate::plan::select(&mut plan.default_target_cases, |g| &mut g.of, of_values, selects) {
+        plan.default_targets = goal.targets;
     }
     plan
 }
@@ -4323,7 +4360,7 @@ const DATA_FIELDS: [&str; 18] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 119] = [
+const STATED_FIELDS: [&str; 121] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -4351,6 +4388,7 @@ const STATED_FIELDS: [&str; 119] = [
     "dump_unsatisfiable",
     "each",
     "equivalent_classes_allowed",
+    "errors",
     "except",
     "exclude_tautologies",
     "exclude_term_files",
@@ -4436,6 +4474,7 @@ const STATED_FIELDS: [&str; 119] = [
     "term_files",
     "term_list",
     "terms",
+    "text_of",
     "threshold",
     "trim",
     "under",
@@ -4468,6 +4507,18 @@ pub(crate) fn rewrite_step_strings(
             Ok(spec.into_step())
         })
         .collect()
+}
+
+/// `step` with what it states for each word of a file made of the words the file holds now,
+/// under `dir` ([`crate::plan::listing::expand_words`]): one step, or one for each word. A word
+/// stands in the step as the plain text of it, so `is_plain` says why one is none.
+pub(crate) fn step_with_words(step: &Step, dir: &Path, is_plain: &dyn Fn(&str) -> Option<String>) -> Result<Vec<Step>> {
+    let mut value = serde_json::to_value([StepSpec::from_step(step)])
+        .context("internal: a step did not serialize while the words of a file were put in it")?;
+    crate::plan::listing::expand_words(&mut value, dir, is_plain)?;
+    let steps: Vec<StepSpec> = serde_json::from_value(value)
+        .context("internal: a step did not read back after the words of a file were put in it")?;
+    Ok(steps.into_iter().map(StepSpec::into_step).collect())
 }
 
 /// Every string of `value`, a step or anything that holds steps as a plan
@@ -4861,13 +4912,14 @@ impl StepSpec {
                 output: output.clone(),
                 check: *check,
             },
-            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => StepSpec::Template {
+            Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors } => StepSpec::Template {
                 templates: templates.clone(),
                 external_template: external_template.clone(),
                 merge: *merge,
                 collapse_import_closure: *collapse_import_closure,
                 ancestors: *ancestors,
                 force: *force,
+                errors: errors.clone(),
             },
             Op::Rename { mappings, mapping, prefix_mappings, allow_missing, allow_duplicates } => StepSpec::Rename {
                 mappings: mappings.clone(),
@@ -5248,8 +5300,8 @@ impl StepSpec {
             StepSpec::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
                 Step::Op(Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source })
             }
-            StepSpec::Template { templates, external_template, merge, collapse_import_closure, ancestors, force } => {
-                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
+            StepSpec::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors } => {
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors })
             }
             StepSpec::Rename { mappings, mapping, prefix_mappings, allow_missing, allow_duplicates } => {
                 Step::Op(Op::Rename {
@@ -5680,15 +5732,16 @@ pub fn schema_pretty() -> String {
 // compared with another.
 
 /// The directory a plan at `plan_path` is in, and the one its build runs in —
-/// `src/ontology` where the repo has one, the plan's own directory otherwise.
-fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
+/// `src/ontology` where the repo has one, the plan's own directory otherwise. The build of
+/// a plan that a make names by a file runs where that plan stands.
+pub(crate) fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
     let file_dir = plan_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .to_path_buf();
     let nested = file_dir.join("src/ontology");
-    let exec = if nested.is_dir() { nested } else { file_dir.clone() };
+    let exec = if !is_of_a_named_build(plan_path) && nested.is_dir() { nested } else { file_dir.clone() };
     (file_dir, exec)
 }
 
@@ -5697,10 +5750,11 @@ pub(crate) fn build_dir_of(dir: &Path) -> PathBuf {
     exec_dir(&dir.join(PLAN_FILE)).1
 }
 
-/// The plan file of the repository at `root` as a path of the directory its build runs in.
-pub(crate) fn plan_file_of(root: &Path) -> String {
-    let (file_dir, exec) = exec_dir(&root.join(PLAN_FILE));
-    relative_to(&file_dir.join(PLAN_FILE), &exec).to_string_lossy().into_owned()
+/// The plan file, in `root`, of the build that a make names by `build_file`, or of the one
+/// that a make runs when it names none, as a path of the directory that build runs in.
+pub(crate) fn plan_file_of(root: &Path, build_file: Option<&Path>) -> String {
+    let path = root.join(PlanFormat::Yaml.file_name_for(build_file));
+    relative_to(&path, &exec_dir(&path).1).to_string_lossy().into_owned()
 }
 
 /// Resolve `.`/`..` lexically (no filesystem, no symlink semantics), so a path
@@ -5724,7 +5778,7 @@ pub(crate) fn normalize(p: &Path) -> PathBuf {
 }
 
 /// `path` expressed relative to `base`, using `..` to climb where needed.
-fn relative_to(path: &Path, base: &Path) -> PathBuf {
+pub(crate) fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let (p, b) = (normalize(path), normalize(base));
     let mut pc: Vec<_> = p.components().collect();
     let mut bc: Vec<_> = b.components().collect();
@@ -5977,8 +6031,11 @@ fn spell_paths(value: &mut serde_json::Value, dir: &Path) {
             // name it leaves out, are paths whatever characters they hold. So
             // is a pattern a step reads the files of when it runs.
             let states_each = o.contains_key("each") && o.contains_key("as");
+            // A name left out of the words of a file is no path.
+            let made_of_words = o.get("each").and_then(|each| each.as_str()).is_some_and(|each| crate::plan::Each::of(each, &[]).is_a_list_of_words());
             for (k, v) in o.iter_mut() {
-                if states_each && matches!(k.as_str(), "each" | "except") {
+                if states_each && made_of_words && k == "except" {
+                } else if states_each && matches!(k.as_str(), "each" | "except") {
                     match v {
                         serde_json::Value::String(pattern) => *pattern = pattern_spelled(pattern, dir),
                         serde_json::Value::Array(names) => {
@@ -6012,7 +6069,11 @@ const HELD_STEM: &str = "\u{E011}";
 /// written in is a path, and its last part is kept as it is written. The names a run
 /// gives (`{param:TSV}`) are spelled as it gives them.
 fn pattern_spelled(pattern: &str, dir: &Path) -> String {
-    if pattern.starts_with('/') || crate::plan::Each::of(pattern, &[]).parameter().is_some() {
+    let each = crate::plan::Each::of(pattern, &[]);
+    if let Some(file) = each.words_of() {
+        return crate::plan::Each::of_words(&pattern_spelled(file, dir)).pattern;
+    }
+    if pattern.starts_with('/') || each.parameter().is_some() {
         return pattern.to_string();
     }
     let (within, last) = match pattern.rfind('/') {
@@ -6075,7 +6136,7 @@ fn spell_document(value: &mut serde_json::Value, dir: &Path) {
         // same words.
         if matches!(
             key.as_str(),
-            "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
+            "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops" | "build_file"
         ) {
             continue;
         }
@@ -7307,6 +7368,7 @@ mod tests {
             message: None,
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -7697,6 +7759,7 @@ imports:
                 { "each": "../patterns/default/*.tsv", "as": "../ontology/../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "./*.md", "excluding": ["draft"], "as": ["-i", "./tmp/{each:file}"] },
                 { "each": "{param:TSV}", "as": "{each:path}" },
+                { "each": "{words:./names.txt}", "as": ["{each:path}", "{each:path}.txt", "../made/{each:path}.tsv", "--name {each:path}"] },
             ],
             "input": { "each": "../../docs/./*.md", "first": true, "as": "{each:path}" },
         });
@@ -7706,6 +7769,7 @@ imports:
                 { "each": "../patterns/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "*.md", "excluding": ["draft"], "as": ["-i", "tmp/{each:file}"] },
                 { "each": "{param:TSV}", "as": "{each:path}" },
+                { "each": "{words:names.txt}", "as": ["{each:path}", "{each:path}.txt", "../made/{each:path}.tsv", "--name {each:path}"] },
             ],
             "input": { "each": "../../docs/*.md", "first": true, "as": "{each:path}" },
         });
@@ -8227,6 +8291,10 @@ mod format_floor_tests {
     #[test]
     fn plan_schema_is_pinned() {
         // Updated deliberately, in the same commit as any schema change.
+        //
+        // `build_file` says which build a plan file named after another file is of
+        // (`sub.mk.owlmake.yaml`). No older build looks for a plan file of such a name, and
+        // one that is given it refuses the key, so PLAN_FORMAT_MIN_VERSION stays put.
         //
         // `emulate_odk_version` arrives beside `emulate_robot_version`, both
         // `#[serde(default)]`, so a plan written before it still loads: neither
@@ -8980,9 +9048,8 @@ mod format_floor_tests {
         // as well, as it does with the file it writes itself. It builds the same, so the floor
         // stays.
         //
-        // A branch, or a goal, for the values a recipe or a script gives may name switches
-        // beside them (`switches`), and a pattern states the ontology its labels come from
-        // (`ontology`). An older build refuses either key by name, so the floor stays.
+        // A pattern states the ontology its labels come from (`ontology`). An older build
+        // refuses the key by name, so the floor stays.
         //
         // An import may say that pattern rules alone make its mirror (`mirror_by_pattern`),
         // that a rule of its own does whose steps do not name it (`mirror_by_its_age`), or that
@@ -9020,6 +9087,22 @@ mod format_floor_tests {
         //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
+        // A branch, and what a bare build makes, may be for values of the switches in the runs
+        // of a case of the parameters, or of values a recipe gives (`under`, beside `given` or
+        // `assigned`), a `template` may keep the rows it cannot read in a file (`errors`), and
+        // the pattern definitions may be merged with more than their modules (`merged_with`).
+        // An older build refuses each of the keys, so the floor stays. So it does for a capture
+        // that gives the text of a file (`text_of`).
+        //
+        // What is made of each name may be made of the words a file holds
+        // (`each: '{words:names.txt}'`), and a name left out may hold a `*`. An older build takes
+        // the first for the name of a file that is not there and the second for one name, makes
+        // nothing or too much, and does not say so. As for `netrc`, the floor stays, and the
+        // release that ships them is the version to raise it to.
+        //
+        // A capture of the plan's own may say what is otherwise in its environment than in a
+        // recipe's (`environment`). An older build knows no such key there and refuses the
+        // file, so the floor stays.
         //
         // Every path is from the directory the build runs in, as the commands of the file
         // name it. An older build takes it for one from the file's own directory, and finds
@@ -9032,7 +9115,7 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "ba838a8799c24491";
+        const PLAN_SCHEMA_DIGEST: &str = "85b12ef6ae652765";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9235,11 +9318,13 @@ mod round_trip_tests {
                         )
                     },
                     crate::plan::Branch {
-                        needs: vec!["data.tsv".into(), "bridge.owl".into()],
+                        needs: vec!["committed.tsv".into()],
                         ..crate::plan::Branch::of(
-                            crate::plan::BranchOf::AssignedWith {
-                                assigned: [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
-                                switches: [("BRI".to_string(), "false".to_string())].into_iter().collect(),
+                            crate::plan::BranchOf::Together {
+                                run: Box::new(crate::plan::BranchOf::Assigned(
+                                    [("TSV".to_string(), "data.tsv".to_string())].into(),
+                                )),
+                                switches: [("BRI".to_string(), "false".to_string())].into(),
                             },
                             &ArtefactSpec::named("tiny.owl").into_plan(),
                         )
@@ -9288,11 +9373,11 @@ mod round_trip_tests {
                     targets: vec!["tmp/seed.txt".into()],
                 },
                 crate::plan::GoalCase {
-                    of: crate::plan::BranchOf::AssignedWith {
-                        assigned: [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
-                        switches: [("BRI".to_string(), "false".to_string())].into_iter().collect(),
+                    of: crate::plan::BranchOf::Together {
+                        run: Box::new(crate::plan::BranchOf::Parameters(vec![("MODE".into(), crate::plan::Case::Other)])),
+                        switches: [("BRI".to_string(), "false".to_string()), ("MIR".to_string(), "false".to_string())].into(),
                     },
-                    targets: vec!["tmp/no-bridge.txt".into()],
+                    targets: vec!["qc".into(), "tiny.owl".into()],
                 },
             ],
             phony: vec!["qc".into()],
@@ -9379,6 +9464,11 @@ mod round_trip_tests {
                             message: Some(crate::plan::step::Message::Warning("{capture:1} lines".into())),
                             under: [("MIR".to_string(), "false".to_string())].into(),
                             given: vec![crate::plan::Given::of(&[("WHO".to_string(), crate::plan::Case::Other)])],
+                            environment: [
+                                ("LATE".to_string(), None),
+                                ("EARLY".to_string(), Some(Exported::Text("{capture:DAY}".into()))),
+                            ]
+                            .into(),
                         }],
                         overrides: true,
                         replaces: false,
@@ -9689,6 +9779,7 @@ mod round_trip_tests {
                 collapse_import_closure: true,
                 ancestors: true,
                 force: true,
+                errors: Some("errors.tsv".into()),
             }),
             Step::UnsupportedOptions {
                 command: "reason".into(),

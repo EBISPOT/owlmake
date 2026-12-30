@@ -1,0 +1,4 @@
+exit 0
+robot template --prefix "X: http://x.org/" --template terms.tsv --force true --errors errors.tsv -o made.owl
+cut -f 2,3 errors.tsv > out.txt
+grep -c 'x.org/' made.owl >> out.txt

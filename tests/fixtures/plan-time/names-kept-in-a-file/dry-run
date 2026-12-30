@@ -1,0 +1,15 @@
+exit 0
+mkdir -p tables
+echo "table c" > tables/c.tsv
+mkdir -p tables
+echo "table d" > tables/d.tsv
+mkdir -p tables
+echo "table a" > tables/a.tsv
+echo "more c.more" > c.more
+echo "more d.more" > d.more
+echo "more a.more" > a.more
+echo "other x" > x.other
+echo "other y" > y.other
+cat tables/c.tsv tables/d.tsv tables/a.tsv c.more d.more a.more > out.txt
+echo "tables/c.tsv first" >> out.txt
+echo --name c --name d --name a >> out.txt
