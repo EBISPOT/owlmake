@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 76 entries, 47 faults and 29 conventions.
+The list has 77 entries, 47 faults and 30 conventions.
 
 ## ROBOT
 
@@ -576,3 +576,10 @@ The list has 76 entries, 47 faults and 29 conventions.
 
 - The tool: Leaves it out.
 - owlmake: Has it there.
+
+### A file on the way to others that was there before the run
+
+*convention; ODK 1.7*
+
+- The tool: Keeps it where the run did not make it.
+- owlmake: Removes it where the run came to it behind another file on the way.

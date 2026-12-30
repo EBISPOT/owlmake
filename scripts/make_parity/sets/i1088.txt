@@ -1,0 +1,83 @@
+=== a
+--- Makefile
+all: own.one
+%.one: V = b
+own.one: private V ?= a
+%.one:
+	echo "[$(V)][$$V]" > $@
+--- runs
+own.one V=given
+own.one
+env:V=e own.one
+env:V=e own.one V=given
+x.one V=given
+x.one
+env:V=e x.one
+=== b
+--- Makefile
+%.one: V = b
+own.one: private V ?= a
+%.one:
+	echo "[$(V)][$$V]" > $@
+other.txt:
+	echo "[$(V)][$$V]" > $@
+--- runs
+own.one V=given
+other.txt V=given
+other.txt
+own.one
+env:V=e other.txt
+env:V=e own.one
+=== c
+--- Makefile
+all: own.one
+%.one: export V = b
+own.one: private V ?= a
+%.one:
+	echo "[$(V)][$$V]" > $@
+--- runs
+own.one V=given
+own.one
+env:V=e own.one
+x.one V=given
+=== d
+--- Makefile
+own.one: private V ?= a
+%.one: V := b
+%.one:
+	echo "[$(V)][$$V]" > $@
+all: own.one x.one
+sub:
+	$(MAKE) own.one V=r
+--- runs
+all V=given
+all
+env:V=e all
+sub
+sub V=c
+=== e
+--- Makefile
+all: own.one
+own.one: private V ?= a
+own.one: V = c
+%.one:
+	echo "[$(V)][$$V]" > $@
+--- runs
+own.one V=given
+own.one
+env:V=e own.one
+x.one V=given
+=== f
+--- Makefile
+all: own.one
+own.one: private V ?= a
+%.one:
+	echo "[$(V)][$$V]" > $@
+--- runs
+own.one V=given
+own.one
+env:V=e own.one
+x.one V=given
+x.one
+env:V=e x.one
+own.one x.one V=given

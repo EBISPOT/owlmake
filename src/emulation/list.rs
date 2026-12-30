@@ -297,4 +297,7 @@ behaviours! {
     OverridesAreNotExported("`MAKEOVERRIDES` in the environment of a recipe"): Convention, Make, &[V1_7];
         "Leaves it out.";
         "Has it there.";
+    FilesOnTheWayStay("A file on the way to others that was there before the run"): Convention, Make, &[V1_7];
+        "Keeps it where the run did not make it.";
+        "Removes it where the run came to it behind another file on the way.";
 }

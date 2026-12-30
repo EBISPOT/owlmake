@@ -374,6 +374,7 @@ mod tests {
             intermediate: false,
             branches: vec![],
             always: false,
+            phony: false,
             terminal: false,
             not_for: Vec::new(),
             made_with: Vec::new(),
