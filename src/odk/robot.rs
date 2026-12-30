@@ -1780,11 +1780,29 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // Each `-o` writes a file where the command stands, and the chain goes on
         // with the model. (The rule's final `-o $@` is dropped by the caller —
         // the pipeline's closing write already is that write.) A `query` that updates
-        // nothing writes its results alone.
-        let writes_results_alone = matches!(&steps[at], Step::Op(Op::Query { updates, .. }) if updates.is_empty());
-        if !models_own_output && !writes_results_alone {
+        // nothing writes its results alone, and one that updates writes the ontology in
+        // the format `--format` names, whatever its file is called.
+        let updates = match &steps[at] {
+            Step::Op(Op::Query { updates, .. }) => Some(!updates.is_empty()),
+            _ => None,
+        };
+        if !models_own_output && updates != Some(false) {
+            let format = opts
+                .iter()
+                .find(|(option, _)| updates.is_some() && (option == "--format" || option == "-f"))
+                .and_then(|(_, values)| values.first());
             for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
-                steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
+                steps.extend(values.first().map(|path| {
+                    Step::Op(match format {
+                        Some(_) => Op::Convert {
+                            format: format.cloned(),
+                            clean_obo: None,
+                            output: Some(path.clone()),
+                            check: None,
+                        },
+                        None => Op::Write { path: path.clone() },
+                    })
+                }));
             }
         }
         if let (Some((collapses, input, catalog)), Some(mut merges)) = (merged_after, generated) {
