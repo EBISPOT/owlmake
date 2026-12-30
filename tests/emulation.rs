@@ -165,7 +165,8 @@ fn differences(from: &Path, obo: &Path) -> Vec<String> {
 
 /// Without emulation an OBO file reads back as the ontology it was written from. An `and` a
 /// class is below is there as the statements of its parts, and a carriage return as the line
-/// break OBO has.
+/// break OBO has. An `alt_id:` says that the term is merged into the one that has it, of a term
+/// that the ontology says one half of that too.
 #[test]
 fn an_obo_file_reads_back_as_what_it_was_written_from() {
     let mut wrong = Vec::new();
@@ -180,6 +181,17 @@ fn an_obo_file_reads_back_as_what_it_was_written_from() {
                 "- SubClassOf(<X_2> ObjectIntersectionOf(ObjectSomeValuesFrom(<R_1> <X_1>) ObjectAllValuesFrom(<R_1> <X_3>)))",
                 "+ SubClassOf(<X_2> ObjectAllValuesFrom(<R_1> <X_3>))",
                 "+ SubClassOf(<X_2> ObjectSomeValuesFrom(<R_1> <X_1>))",
+            ],
+            "obo-parts.obo" => &[
+                "- SubClassOf(<X_4> ObjectIntersectionOf(ObjectSomeValuesFrom(<R_1> <X_2>) ObjectAllValuesFrom(<R_1> <X_2>)))",
+                "+ SubClassOf(<X_4> ObjectAllValuesFrom(<R_1> <X_2>))",
+                "+ SubClassOf(<X_4> ObjectSomeValuesFrom(<R_1> <X_2>))",
+            ],
+            "obo-merged.obo" => &[
+                "+ AnnotationAssertion(<IAO_0000231> <X_3> <IAO_0000227>)",
+                "+ AnnotationAssertion(<IAO_0100001> <X_3> <X_1>)",
+                "+ AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <X_1> \"X:2\")",
+                "+ AnnotationAssertion(owl:deprecated <X_3> \"true\"^^xsd:boolean)",
             ],
             "obo-return.obo" => &[
                 "- AnnotationAssertion(rdfs:comment <X_1> \"first\r\\nsecond\")",

@@ -79,7 +79,7 @@ behaviours! {
         "Takes every definition for one by that relation: it leaves out one that is no `R some X`, and writes one by another relation without the relation, so that it reads as one by this.";
         "Writes the lines of a definition by that relation, and any other in `owl-axioms` as the two subclass axioms it is made of, which it reads as the definition.";
     OboIdsLoseTheAddress("Short names that stand for another address, in an OBO file"): Fault(Changes), Robot, EVERY;
-        "Writes `http://a.org/x#foo` and `http://b.org/y#foo` both as `foo`, one term with the parents of both, and `foo` reads as a name of the ontology's own. A class, a relation, a subset and a value are all named so.";
+        "Writes `http://a.org/x#foo` and `http://b.org/y#foo` both as `foo`, one term with the parents of both, and `foo` reads as a name of the ontology's own. A class, a relation, a subset, a value and the ontology itself are named so.";
         "Writes a name the reader takes for the address, and the address in full where there is none.";
     OboShorthandLosesTheAddress("A relation known by its shorthand alone, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes `id: part_of` for a relation that states no cross-reference to its address, which the file then has nowhere.";

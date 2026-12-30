@@ -45,6 +45,14 @@
 1.6 1.6.1 1.7|obo-quotes.obo|robot convert -i obo-quotes.ofn -o obo-quotes.obo
 1.6 1.6.1 1.7|obo-return.obo|robot convert -i obo-return.ofn -o obo-return.obo
 1.6 1.6.1 1.7|obo-label.obo|robot convert -i obo-label.ofn -o obo-label.obo
+1.6 1.6.1 1.7|obo-ontology-name.obo|robot convert -i obo-ontology-name.ofn -o obo-ontology-name.obo
+1.6 1.6.1 1.7|obo-names.obo|robot convert -i obo-names.ofn -o obo-names.obo
+1.6 1.6.1 1.7|obo-parts.obo|robot convert -i obo-parts.ofn -o obo-parts.obo
+1.6 1.6.1 1.7|obo-texts.obo|robot convert -i obo-texts.ofn -o obo-texts.obo
+1.6 1.6.1 1.7|obo-merged.obo|robot convert -i obo-merged.ofn -o obo-merged.obo
+1.6 1.6.1 1.7|obo-addresses.obo|robot convert -i obo-addresses.ofn -o obo-addresses.obo
+1.6 1.6.1 1.7|obo-reference.obo|robot convert -i obo-reference.ofn -o obo-reference.obo
+1.6 1.6.1 1.7|obo-class-level.obo|robot convert -i obo-class-level.ofn -o obo-class-level.obo
 1.6 1.6.1 1.7|obo-disjoint-classes.obo|robot convert -i obo-disjoint-classes.ofn -o obo-disjoint-classes.obo
 1.6 1.6.1 1.7|read-descriptions.ofn|robot convert -i read-descriptions.obo -o read-descriptions.ofn
 1.6 1.6.1 1.7|read-relation.ofn|robot convert -i read-relation.obo -o read-relation.ofn

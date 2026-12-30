@@ -1072,8 +1072,16 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The arguments that lead a command of a build that emulates ODK 1.7, whose ROBOT is 1.9.11.
+const ODK_1_7: &str = "__emulate-robot-version=1.9.11 __emulate-odk-version=1.7.0";
+
+/// Have the build in `dir` be one that runs in the image of ODK 1.7, which its plan emulates.
+fn in_the_image_of_1_7(dir: &Path) {
+    std::fs::write(dir.join("odk.sh"), "docker run --rm -ti obolibrary/odkfull:v1.7 \"$@\"\n").unwrap();
+}
+
 /// Hold what each of `commands` writes to a file of `fixture`'s `robot` folder, run as a
-/// command and as the recipe of a build from the plan alone. A command is given with the
+/// command and as the recipe of a build from the plan alone, both emulating ODK 1.7. A command is given with the
 /// name of its output and that of the file it is held to; the fixture's other files are
 /// where it runs. What `explain` writes is its report, unless the command names a file for
 /// that itself. Returns that directory.
@@ -1101,7 +1109,7 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
     };
     std::fs::create_dir_all(dir.join("command")).unwrap();
     for (command, wrote, _) in commands {
-        om(&format!("{} command/{wrote}", writing(command)));
+        om(&format!("{ODK_1_7} {} command/{wrote}", writing(command)));
     }
     same("command");
 
@@ -1111,6 +1119,7 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
         makefile += &format!("\n{target}:\n\tmkdir -p build && robot {} $@\n", writing(command));
     }
     std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    in_the_image_of_1_7(&dir);
     om("make --plan-only --regenerate");
     std::fs::remove_file(dir.join("Makefile")).unwrap();
     om("make all");
@@ -7592,7 +7601,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
         for (target, line, how) in &lines {
             let ran = std::process::Command::new("sh")
-                .args(["-c", &format!("{BIN} {line}")])
+                .args(["-c", &format!("{BIN} {ODK_1_7} {line}")])
                 .current_dir(&typed)
                 .output()
                 .unwrap();
@@ -7600,6 +7609,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             makefile.push_str(&format!("{target}:\n\t$(ROBOT) {line}\n"));
         }
         std::fs::write(made.join("Makefile"), makefile).unwrap();
+        in_the_image_of_1_7(&made);
         let out = std::process::Command::new(BIN).args(["make", "-k"]).current_dir(&made).output().unwrap();
         let said = String::from_utf8_lossy(&out.stderr);
         // `Error: 2 target(s) failed: t3.ofn, t4.ofn`.

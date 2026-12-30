@@ -1,0 +1,42 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+name: x1
+intersection_of: X:2 ! x2
+intersection_of: R:2 X:4 {all_some="true"} ! r2 x4
+equivalent_to: X:4 {comment="c"} ! x4
+equivalent_to: X:4 ! x4
+relationship: R:1 X:2 {maxCardinality="0"} ! r1 x2
+relationship: R:1 X:3 {gci_filler="X:2", all_only="true", gci_relation="R:1"} ! r1 x3
+
+[Term]
+id: X:2
+name: x2
+intersection_of: X:3 ! x3
+intersection_of: X:4 ! x4
+
+[Term]
+id: X:3
+name: x3
+intersection_of: X:4 ! x4
+intersection_of: R:1 X:1 {cardinality="0"} ! r1 x1
+
+[Term]
+id: X:4
+name: x4
+intersection_of: X:1 ! x1
+intersection_of: R:1 X:2 {all_only="true"} ! r1 x2
+intersection_of: R:1 X:2 {minCardinality="2"} ! r1 x2
+relationship: R:1 X:2 ! r1 x2
+
+[Typedef]
+id: R:1
+name: r1
+
+[Typedef]
+id: R:2
+name: r2
+
