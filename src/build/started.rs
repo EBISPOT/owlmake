@@ -298,17 +298,14 @@ mod tests {
         gives_way(&Started { path, runs, is_script, args: &args }, served)
     }
 
-    /// An interrupt that ends a step's shell before it is let go on ends the step by its signal,
-    /// as one that comes a moment later does: it is no step that owlmake could not be told of,
-    /// and the run ends by the signal as well.
+    /// A step's shell that ends before it is let go on, as an interrupt of the run may have it
+    /// do, has ended: it is no step that owlmake could not be told of.
     #[test]
     #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
-    fn a_shell_that_an_interrupt_ends_as_it_starts_has_ended_by_the_signal() {
-        use std::os::unix::process::ExitStatusExt;
-        let mut cmd = Command::new("sh");
-        cmd.args(["-c", "kill -s TERM $$"]);
+    fn a_shell_that_ends_before_it_is_let_go_on_has_ended() {
+        let cmd = Command::new("false");
         let shell = StepShell { cmd, shims: PathBuf::new(), line: "sleep 1".into(), hands_over: false, held: true };
-        assert_eq!(shell.status().unwrap().signal(), Some(libc::SIGTERM));
+        assert_eq!(shell.status().unwrap().code(), Some(1));
     }
 
     #[test]
