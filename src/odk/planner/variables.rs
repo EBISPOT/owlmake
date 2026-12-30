@@ -88,7 +88,7 @@ pub(super) fn stated_for(of: &BranchOf, said: Variables, there: Variables, is_on
         true => of.clone(),
         false => BranchOf::Together { run: Box::new(of.clone()), switches },
     };
-    out.into_iter().map(|(switches, assigned)| AssignedCase { of: of(switches), assigned }).collect()
+    out.into_iter().map(|(switches, assigned)| AssignedCase { of: of(switches), assigned, fixed: BTreeMap::new() }).collect()
 }
 
 /// Say of each value of `stated`, which `make` gives a variable, the blank it ends with where a
@@ -161,17 +161,21 @@ pub(super) fn state_by_case(
             // conditional tests, whose value the plan states as a switch's.
             let is_said = |name: &String| reading.assigned.contains_key(name) || reading.switches.contains_key(name);
             let unsaid = names.iter().filter(|name| left.contains(**name) && reading.assigns.contains(**name) && !is_said(name));
-            // Nor does one that is a switch in other runs and read here at the default the plan
-            // holds it to: what its values build is stated for those runs.
+            let unsaid: Assigned = unsaid.filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
+            // One that is a switch in other runs and has nothing but a default here is held to
+            // that: what its values build is stated for those runs alone.
             let is_held = |name: &str| plan.parameters.get(name).is_some_and(|parameter| parameter.fixed);
-            let is_a_default = |name: &str| is_held(name) && !reading.switches.contains_key(name) && make.looks_up(name);
+            let is_a_default = |name: &String| !reading.assigns.contains(name) && make.looks_up(name);
             let is_a_switch = |name: &str| readings.iter().any(|reading| reading.switches.contains_key(name));
-            let defaults = names.iter().filter(|name| is_a_switch(name) && is_a_default(name) && !reading.alone.contains(**name));
-            let unsaid: Assigned = unsaid.chain(defaults).filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
-            if !unsaid.is_empty() {
+            let held = names.iter().filter(|name| is_one(name) && is_held(name) && is_a_switch(name) && is_a_default(name));
+            let fixed: Values = held.map(|name| (name.to_string(), make.default_of_assigned(name))).collect();
+            if !(unsaid.is_empty() && fixed.is_empty()) {
                 match stated.iter_mut().find(|case| case.of == of) {
-                    Some(case) => case.assigned.extend(unsaid),
-                    None => stated.insert(0, AssignedCase { of, assigned: unsaid }),
+                    Some(case) => {
+                        case.assigned.extend(unsaid);
+                        case.fixed = fixed;
+                    }
+                    None => stated.insert(0, AssignedCase { of, assigned: unsaid, fixed }),
                 }
             }
             if !stated.is_empty() {
@@ -209,7 +213,7 @@ pub(super) fn of_a_set(of: &BranchOf, values: &Values, plan: &Plan, there: &Plan
     let base_differs = |name: &str| plan.assigned.get(name) != there.assigned.get(name);
     let held: Assigned = in_cases.filter(|name| is_one(name) && (!alike(name) || base_differs(name))).map(|name| (name.clone(), None)).collect();
     if !held.is_empty() {
-        out.push(AssignedCase { of: of.clone(), assigned: held });
+        out.push(AssignedCase { of: of.clone(), assigned: held, fixed: BTreeMap::new() });
     }
     out
 }

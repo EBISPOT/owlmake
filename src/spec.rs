@@ -1685,19 +1685,24 @@ pub struct AssignedCaseSpec {
     pub under: std::collections::BTreeMap<String, String>,
     /// Each variable that has another value there, with that; `null` for one no command
     /// line can spell.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Each variable that decides part of the build there and that nothing assigns but a
+    /// default, with that default: a run that gives it another value there is refused.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fixed: std::collections::BTreeMap<String, String>,
 }
 
 impl AssignedCaseSpec {
     fn from_case(case: &crate::plan::AssignedCase) -> AssignedCaseSpec {
         let Selects { assigned: assigned_by, given, under, .. } = Selects::of(&case.of);
-        AssignedCaseSpec { assigned_by, given, under, assigned: case.assigned.clone() }
+        AssignedCaseSpec { assigned_by, given, under, assigned: case.assigned.clone(), fixed: case.fixed.clone() }
     }
 
     fn into_case(self) -> crate::plan::AssignedCase {
-        let Self { assigned_by, given, under, assigned } = self;
+        let Self { assigned_by, given, under, assigned, fixed } = self;
         let of = Selects { assigned: assigned_by, given, under, ..Selects::default() }.into_branch_of();
-        crate::plan::AssignedCase { of, assigned }
+        crate::plan::AssignedCase { of, assigned, fixed }
     }
 }
 
@@ -9619,10 +9624,12 @@ mod round_trip_tests {
                 let by_a_recipe = BranchOf::Assigned([("TSV".to_string(), "data.tsv".to_string())].into());
                 let switches = [("BRI".to_string(), "false".to_string())].into();
                 let assigned = |value: Option<&str>| [("TABLE".to_string(), value.map(str::to_string))].into();
+                let fixed = [("EXTRA".to_string(), "b.txt".to_string())];
+                let together = BranchOf::Together { run: Box::new(given()), switches };
                 vec![
-                    AssignedCase { of: given(), assigned: assigned(Some("fast.tsv")) },
-                    AssignedCase { of: BranchOf::Together { run: Box::new(given()), switches }, assigned: assigned(None) },
-                    AssignedCase { of: by_a_recipe, assigned: assigned(Some("data.tsv")) },
+                    AssignedCase { of: given(), assigned: assigned(Some("fast.tsv")), fixed: fixed.into() },
+                    AssignedCase { of: together, assigned: assigned(None), fixed: Default::default() },
+                    AssignedCase { of: by_a_recipe, assigned: assigned(Some("data.tsv")), fixed: Default::default() },
                 ]
             },
         };

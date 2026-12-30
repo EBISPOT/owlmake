@@ -2372,7 +2372,22 @@ fn run_parameters(
     };
     let is_the_runs = |of: &crate::plan::BranchOf| of.cases().is_some_and(|cases| cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)));
     let is_assigned = |name: &String| plan.assigned_cases.iter().any(|case| matches!(case.assigned.get(name), Some(Some(_))) && is_the_runs(&case.of));
-    if let Some((_, refused)) = held.into_iter().find(|(name, _)| !is_assigned(name)) {
+    // One that they hold to a default is the parameter it is held to there.
+    let of_the_run = plan.assigned_cases.iter().filter(|case| is_the_runs(&case.of));
+    let fixed: std::collections::BTreeMap<&String, &String> = of_the_run.flat_map(|case| &case.fixed).collect();
+    for (name, default) in &fixed {
+        let Some((_, value)) = values.iter().find(|(n, _)| n == *name) else { continue };
+        let from = match given.get(*name) {
+            Some(Named::OnTheCommandLine) => "the command line",
+            Some(Named::InTheEnvironment) => "the environment",
+            None => continue,
+        };
+        if crate::plan::is_another_value(default, value) {
+            let there = crate::plan::Parameter { fixed: true, default: default.to_string(), ..Default::default() };
+            return Err(decided_under_another(name, value, from, &there));
+        }
+    }
+    if let Some((_, refused)) = held.into_iter().find(|(name, _)| !is_assigned(name) && !fixed.contains_key(name)) {
         return Err(refused);
     }
     // Two texts a plan tells apart may be one in this run, and it says what each builds and

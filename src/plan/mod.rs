@@ -645,6 +645,10 @@ pub struct AssignedCase {
     /// another than [`Plan::assigned`] and what is stated of the switches of the run say, as
     /// [`Plan::assigned`] states one.
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Each variable that decides part of the build there and that the run could give a value,
+    /// none being assigned but a default: it is held to that default, which this gives, as
+    /// [`SwitchVariables::fixed`] does.
+    pub fixed: std::collections::BTreeMap<String, String>,
 }
 
 impl Plan {
@@ -770,9 +774,9 @@ impl Plan {
         let mut of_the_run = Vec::new();
         for case in &mut self.assigned_cases {
             let BranchOf::Together { run, switches } = &case.of else { continue };
-            let assigned = std::mem::take(&mut case.assigned);
+            let (assigned, fixed) = (std::mem::take(&mut case.assigned), std::mem::take(&mut case.fixed));
             if switches.iter().all(|(flag, value)| on(flag) == is_on(value)) {
-                of_the_run.push(AssignedCase { of: (**run).clone(), assigned });
+                of_the_run.push(AssignedCase { of: (**run).clone(), assigned, fixed });
             }
         }
         self.assigned_cases.extend(of_the_run);
@@ -785,6 +789,12 @@ impl Plan {
         let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
         let assigned: Vec<(String, Option<String>)> = selected.flat_map(|case| case.assigned.clone()).collect();
         self.assigned.extend(assigned.iter().cloned());
+        let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
+        for (name, default) in selected.flat_map(|case| &case.fixed) {
+            self.assigned.remove(name);
+            let parameter = self.parameters.entry(name.clone()).or_default();
+            (parameter.fixed, parameter.computed, parameter.default) = (true, false, default.clone());
+        }
         assigned.into_iter().filter_map(|(name, value)| value.map(|_| name)).collect()
     }
 
