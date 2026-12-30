@@ -156,6 +156,9 @@ pub struct OdkRepo {
     /// The files by which a make names this build, from `dir`, where it is another than the
     /// one a make in `dir` reads when it names none ([`OwlmakeSpec::build_file`]).
     pub build_files: Vec<PathBuf>,
+    /// The words of each make that the recipes of the repository's other builds start for this
+    /// one ([`OdkRepo::given_by_other_builds`]), once they are looked for.
+    pub(crate) given_by_others: std::sync::Arc<std::sync::OnceLock<Vec<Vec<String>>>>,
     pub yaml: OdkYaml,
     pub make: makefile::MakeModel,
     /// When the repo has no Makefile (or ODK config) but does ship an edit
@@ -607,6 +610,7 @@ impl OdkRepo {
             dir,
             root,
             build_files: Vec::new(),
+            given_by_others: Default::default(),
             yaml,
             make,
             edit_file: None,
@@ -686,6 +690,7 @@ impl OdkRepo {
                     dir,
                     root,
                     build_files: Vec::new(),
+            given_by_others: Default::default(),
                     yaml,
                     make: makefile::MakeModel::default(),
                     edit_file: Some(edit),
@@ -730,6 +735,7 @@ impl OdkRepo {
                     dir,
                     root,
                     build_files: Vec::new(),
+            given_by_others: Default::default(),
                     yaml,
                     make: makefile::MakeModel::default(),
                     edit_file: Some(seed),
@@ -749,7 +755,13 @@ impl OdkRepo {
             );
         }
         let root = project_root(&dir);
-        Self::from_configuration(dir, root, Vec::new())
+        Ok(Self::from_configuration(dir, root, Vec::new())?.saying_what_it_noted())
+    }
+
+    /// This repository, once what reading its configuration had to say of the lines is said.
+    fn saying_what_it_noted(self) -> OdkRepo {
+        self.make.noted().iter().for_each(|note| status!("{note}"));
+        self
     }
 
     /// The repository whose rules are in `build_files`, where a make that runs in `dir` names
@@ -770,9 +782,6 @@ impl OdkRepo {
             Ok(make)
         };
         let (make, assumed) = past_what_stops_it(&[], &|cases| read(makefile::Under { cases, ..Default::default() }))?;
-        // Each reading of the configuration comes to the same lines. This one says what it
-        // has to say of them, once.
-        make.noted().iter().for_each(|note| status!("{note}"));
         let standard = builtin::StandardBuild::of_release(generated_by(&dir));
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
@@ -815,6 +824,7 @@ impl OdkRepo {
             dir: dir.clone(),
             root,
             build_files: build_files.clone(),
+            given_by_others: Default::default(),
             yaml,
             make,
             edit_file: None,
@@ -939,6 +949,7 @@ impl OdkRepo {
             switched: Default::default(),
             one_half: false,
             build_files: spec.build_file.clone(),
+            given_by_others: Default::default(),
             spec: Some(spec),
             builtin: config,
             changed_in_generated: Default::default(),
@@ -1296,6 +1307,7 @@ impl OdkRepo {
             dir: self.dir.clone(),
             root: self.root.clone(),
             build_files: self.build_files.clone(),
+            given_by_others: self.given_by_others.clone(),
             yaml: self.yaml.clone(),
             make,
             edit_file: self.edit_file.clone(),

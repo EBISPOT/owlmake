@@ -8325,6 +8325,9 @@ mod format_floor_tests {
         // (`sub.mk.owlmake.yaml`). No older build looks for a plan file of such a name, and
         // one that is given it refuses the key, so PLAN_FORMAT_MIN_VERSION stays put.
         //
+        // A list there is of a build that is read from several files. A build that knows the key
+        // for one file alone refuses the list, so PLAN_FORMAT_MIN_VERSION stays put.
+        //
         // `emulate_odk_version` arrives beside `emulate_robot_version`, both
         // `#[serde(default)]`, so a plan written before it still loads: neither
         // is present, and the current tool generation is read, which is what the
@@ -9144,7 +9147,7 @@ mod format_floor_tests {
         // (`keep_deprecated`) and links the new ones to them (`minted_from_property`). As
         // for `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "85b12ef6ae652765";
+        const PLAN_SCHEMA_DIGEST: &str = "378c16e4ad2b24fb";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -12175,10 +12175,10 @@ fn a_build_no_plan_file_states_is_refused_where_a_make_names_it() {
     }
     let (ok, said) = run(&[]);
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
-    assert!(ok && [read("x.txt"), read("made-by-b"), read("both.txt")] == ["a\n", "", "a\n"], "{said}");
+    assert!(ok && [read("x.txt"), read("made-by-b"), read("both.txt")] == ["b\n", "b\n", "a\n"], "{said}");
     std::fs::remove_file(root.join("x.txt")).unwrap();
-    let (ok, said) = run(&["-f", "b/x.mk", "x.txt"]);
-    assert!(ok && read("x.txt") == "b\n", "{said}");
+    let (ok, said) = run(&["-f", "a/x.mk", "x.txt"]);
+    assert!(ok && read("x.txt") == "a\n", "{said}");
     for (args, refusal) in [
         (&["-f", "none.mk", "x.txt"][..], "none.mk.owlmake.yaml"),
         (&["-f", "b/x.mk", "-f", "a/x.mk", "x.txt"], "b+x.mk,a+x.mk.owlmake.yaml"),

@@ -941,15 +941,17 @@ fn record_recipe_assignments(
     let own_build = repo.as_named();
     // So is every one the repository's own scripts and workflows start for it. A file states
     // the sets of those, and is resolved by what it states.
-    let places = [repo.root.as_path(), repo.dir.as_path()];
-    let mut of_scripts = match &repo.spec {
+    let mut of_others = match &repo.spec {
         Some(_) => Vec::new(),
-        None => super::lines::started(&repo.root, &places),
+        None => own_build.given_by_scripts(),
     };
-    of_scripts.retain(|args| own_build.may_be_named_by(args, &places));
+    // And every one that the recipes of the repository's other builds start for it.
+    if repo.spec.is_none() && !assigned.is_empty() {
+        of_others.extend(repo.given_by_other_builds(plan).iter().cloned());
+    }
     let stated = repo.spec.iter().flat_map(|spec| spec.recipe_assignments.iter().flatten());
     queue.extend(stated.map(|set| (crate::spec::recipe_values(set.clone()), Vec::new())));
-    for args in started_makes(plan, None, &own_build).into_iter().chain(of_scripts) {
+    for args in started_makes(plan, None, &own_build).into_iter().chain(of_others) {
         let make = started(&args, &Values::new());
         if !make.0.is_empty() && !queue.contains(&make) {
             queue.push(make);

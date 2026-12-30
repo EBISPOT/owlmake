@@ -9,7 +9,7 @@
 //! plan of a build writes those of the builds it starts ([`OdkRepo::builds_started`]), so that
 //! none of them needs its configuration any more.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
@@ -108,7 +108,8 @@ impl Build {
             return OdkRepo::load(&self.dir);
         }
         if self.is_configured() {
-            return OdkRepo::from_configuration(self.dir.clone(), self.dir.clone(), self.files.clone());
+            let repo = OdkRepo::from_configuration(self.dir.clone(), self.dir.clone(), self.files.clone())?;
+            return Ok(repo.saying_what_it_noted());
         }
         let plan = crate::spec::PlanFormat::Yaml.file_name_for(&self.files);
         let Some(found) = crate::spec::find_for(&self.dir, &self.files)? else {
@@ -137,6 +138,37 @@ impl Build {
     }
 }
 
+/// How many makes with values of their own the recipes of other builds are read to start for one.
+const MOST_GIVEN: usize = 32;
+
+/// The words among `words`, those of a make, that give a variable a value.
+fn assignments(words: &[String]) -> Vec<String> {
+    words.iter().filter(|word| crate::plan::Assignment::read(word).is_some()).cloned().collect()
+}
+
+impl Build {
+    /// The words of each make that the repository's scripts and workflows start for this build.
+    pub(super) fn given_by_scripts(&self) -> Vec<Vec<String>> {
+        let root = if self.files.is_empty() { project_root(&self.dir) } else { self.dir.clone() };
+        let places = [root.as_path(), self.dir.as_path()];
+        let mut makes = super::lines::started(&root, &places);
+        makes.retain(|args| self.may_be_named_by(args, &places));
+        makes
+    }
+
+    /// The makes that this build's recipes start for other builds, by its configuration, where
+    /// the recipes of others start it with the words `given`.
+    fn makes_given(&self, given: Vec<Vec<String>>) -> Result<Vec<(Build, Vec<String>)>> {
+        let root = if self.files.is_empty() { project_root(&self.dir) } else { self.dir.clone() };
+        let repo = OdkRepo::from_configuration(self.dir.clone(), root, self.files.clone())?;
+        if !repo.make.starts_a_make {
+            return Ok(Vec::new());
+        }
+        let _ = repo.given_by_others.set(given);
+        Ok(repo.makes_of_other_builds(&repo.symbolic_plan(&[])?))
+    }
+}
+
 impl std::fmt::Display for Build {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let files: Vec<String> = self.files.iter().map(|file| file.display().to_string()).collect();
@@ -147,12 +179,15 @@ impl std::fmt::Display for Build {
     }
 }
 
-/// The builds that the makes `steps` start are for, where a step says them by their names.
-fn started_by(steps: &[Step], out: &mut BTreeSet<MakeStarted>) {
+/// The builds that the makes `steps` start are for, where a step says them by their names,
+/// each with the words of the make.
+fn started_by(steps: &[Step], out: &mut Vec<(MakeStarted, Vec<String>)>) {
     for step in steps {
         match step {
             Step::Shell { command, .. } => out.extend(makes_started(command)),
-            Step::OwlmakeCli { name, args, .. } if name == "make" => out.extend(MakeStarted::of(args)),
+            Step::OwlmakeCli { name, args, .. } if name == "make" => {
+                out.extend(MakeStarted::of(args).map(|make| (make, args.clone())));
+            }
             Step::OrElse { steps, command, .. } => {
                 started_by(steps, out);
                 out.extend(makes_started(command));
@@ -192,16 +227,74 @@ impl OdkRepo {
     /// The builds that the recipes of `plan`, which is this one's, start a make for, where
     /// each has a configuration, and so a plan file, of its own.
     pub fn builds_started(&self, plan: &Plan) -> Vec<Build> {
-        let mut makes = BTreeSet::new();
+        let builds: BTreeSet<Build> = self.makes_of_other_builds(plan).into_iter().map(|(build, _)| build).collect();
+        builds.into_iter().filter(Build::is_configured).collect()
+    }
+
+    /// The makes that the recipes of `plan`, which is this one's, start for other builds, each
+    /// by its build and its words.
+    fn makes_of_other_builds(&self, plan: &Plan) -> Vec<(Build, Vec<String>)> {
+        let mut makes = Vec::new();
         plan.recipes().for_each(|steps| started_by(steps, &mut makes));
-        // One that names neither a directory nor a file is for the build a make runs here.
-        if self.build_files.is_empty() {
-            makes.remove(&MakeStarted::default());
-        }
         let own = self.as_named();
-        let builds = makes.iter().map(|make| Build::of(&real(&self.dir.join(&make.folder)), &make.files));
-        let builds: BTreeSet<Build> = builds.filter(|build| build.is_configured() && *build != own).collect();
-        builds.into_iter().collect()
+        // One that names neither a directory nor a file is for the build a make runs here.
+        let is_own = |make: &MakeStarted| self.build_files.is_empty() && *make == MakeStarted::default();
+        let makes = makes.into_iter().filter(|(make, _)| !is_own(make));
+        let makes = makes.map(|(make, words)| (Build::of(&real(&self.dir.join(&make.folder)), &make.files), words));
+        makes.filter(|(build, _)| *build != own).collect()
+    }
+
+    /// The words of each make that the recipes of the repository's other builds start for this
+    /// one, with those the make that runs the recipe was given ahead of them, as a make hands
+    /// them on. `plan` is this one's so far.
+    ///
+    /// The other builds are those that the makes of a recipe lead to, from the ones that may
+    /// be started by name in the folder this one runs in or in one above it, up to the top of the
+    /// checkout: the one a make there runs, and that of its `src/ontology`. A build that this one
+    /// starts may start it in turn. Each is read from its configuration, so that the answer is
+    /// one of the repository, whichever build of it a plan is written for.
+    pub(super) fn given_by_other_builds(&self, plan: &Plan) -> &[Vec<String>] {
+        self.given_by_others.get_or_init(|| {
+            let own = self.as_named();
+            let mut known: BTreeMap<Build, Vec<Vec<String>>> = BTreeMap::new();
+            let mut left: Vec<Build> = self.builds_that_may_start_it().into_iter().filter(|build| *build != own).collect();
+            left.push(own.clone());
+            while let Some(build) = left.pop() {
+                let given = known.entry(build.clone()).or_insert_with(|| build.given_by_scripts()).clone();
+                let makes = match build == own {
+                    true => self.makes_of_other_builds(plan),
+                    // One that cannot be planned starts none.
+                    false => build.makes_given(given.clone()).unwrap_or_default(),
+                };
+                for (to, words) in makes.into_iter().filter(|(to, _)| to.is_configured()) {
+                    let under = std::iter::once(Vec::new()).chain(given.iter().cloned());
+                    for words in under.map(|under| [assignments(&under), words.clone()].concat()) {
+                        let there = known.entry(to.clone()).or_insert_with(|| to.given_by_scripts());
+                        if assignments(&words).is_empty() || there.contains(&words) || there.len() >= MOST_GIVEN {
+                            continue;
+                        }
+                        there.push(words);
+                        if to != own && !left.contains(&to) {
+                            left.push(to.clone());
+                        }
+                    }
+                }
+            }
+            known.remove(&own).unwrap_or_default()
+        })
+    }
+
+    /// The builds from which a make may be started for this one ([`OdkRepo::given_by_other_builds`]).
+    fn builds_that_may_start_it(&self) -> BTreeSet<Build> {
+        let dir = real(&self.dir);
+        let top = dir.ancestors().find(|above| above.join(".git").exists());
+        // Outside of a checkout, the folders above it that have a build of their own.
+        let above = dir.ancestors().enumerate().take_while(|(n, above)| match top {
+            Some(top) => above.starts_with(top),
+            None => *n == 0 || above.join("Makefile").is_file(),
+        });
+        let builds = above.flat_map(|(_, above)| [Build::of(above, &[]), Build::of(&above.join("src/ontology"), &[])]);
+        builds.filter(Build::is_configured).collect()
     }
 }
 

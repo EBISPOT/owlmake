@@ -2692,8 +2692,8 @@ fn named_folder(word: &str) -> Option<&str> {
 }
 
 /// The builds that the makes `line` starts are for, where a shell runs it and it says them by
-/// their names: that of `sub`, for `cd sub && make all`.
-pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
+/// their names, each with the words of the make: that of `sub`, for `cd sub && make all`.
+pub(crate) fn makes_started(line: &str) -> Vec<(MakeStarted, Vec<String>)> {
     let mut at = Some(PathBuf::new());
     let mut out = Vec::new();
     for (program, words) in programs_of(line) {
@@ -2701,8 +2701,8 @@ pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
             let to = words.iter().find(|word| !word.starts_with('-') || *word == "-");
             at = to.and_then(|to| Some(at.take()?.join(named_folder(to)?)));
         } else if is_make(&program) {
-            let named = MakeStarted::of(&words);
-            out.extend(at.as_ref().zip(named).map(|(at, named)| MakeStarted { folder: at.join(named.folder), ..named }));
+            let named = at.as_ref().zip(MakeStarted::of(&words));
+            out.extend(named.map(|(at, named)| (MakeStarted { folder: at.join(named.folder), ..named }, words)));
         }
     }
     out
