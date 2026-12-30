@@ -198,7 +198,8 @@ impl MakeModel {
         if let Some(stated) = self.needed_path_stated(parked, &file).filter(|_| file.contains(HELD_OPEN)) {
             return stated;
         }
-        let file = parked.from_the_build_dir(file);
+        let from_here = parked.held.iter().enumerate().find_map(|(n, (held, _))| self.path_from_here(held, file.strip_prefix(&parked_word(n))?));
+        let file = from_here.unwrap_or(file);
         let opens = parked.held.iter().enumerate().find_map(|(n, (held, _))| {
             file.strip_prefix(&parked_word(n)).filter(|rest| self.is_a_path_stated(held, rest)).map(|rest| (held, rest.to_string()))
         });

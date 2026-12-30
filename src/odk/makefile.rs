@@ -7736,14 +7736,6 @@ impl Parked {
         self.held.iter().zip(&self.reads).all(|((h, _), reads)| h.kind != HeldKind::Backticks || *reads)
     }
 
-    /// The file `named` on the line as the directory the build runs in holds it,
-    /// where the line names it from there (`$(CURDIR)/x.ofn`).
-    pub(super) fn from_the_build_dir(&self, named: String) -> String {
-        let directories = self.held.iter().enumerate().filter(|(_, (h, _))| h.kind == HeldKind::Param && h.key == CURDIR);
-        let within = directories.map(|(n, _)| format!("{}/", parked_word(n))).find_map(|dir| named.strip_prefix(&dir));
-        within.map(str::to_string).unwrap_or(named)
-    }
-
     /// Whether a shell has to read the whole line, given the steps owlmake
     /// read out of it.
     ///
@@ -8789,6 +8781,12 @@ impl MakeModel {
                     (StepText::Other, HeldKind::Param) if open == 0 && out.is_empty() && rest.is_empty() && self.names_the_file_of_a_list(&held.key) => {
                         self.params.borrow_mut().entry(held.key.clone()).or_default().one_file = true;
                         out.push_str(&crate::plan::Each::of_parameter(&held.key).first_name(self.next_reading()));
+                    }
+                    // One under the directory the build runs in, or under one above it, is stated
+                    // from there.
+                    (StepText::Other, _) if open == 0 && out.is_empty() && self.path_from_here(held, rest).is_some() => {
+                        out = self.path_from_here(held, rest).unwrap_or_default();
+                        rest = "";
                     }
                     (StepText::Other, _) => {
                         let why = || super::gate::Structural::step_path(target, field);

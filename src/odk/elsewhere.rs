@@ -41,6 +41,34 @@ fn folders_in(steps: &[Step], out: &mut BTreeSet<PathBuf>) {
     }
 }
 
+/// What stands for the text a pattern target's name gives, in the name of a directory.
+const ANY_NAME: char = '\u{e000}';
+
+/// `steps` of a pattern target, with [`ANY_NAME`] for the text its name gives.
+fn for_any_name(steps: &[Step]) -> Vec<Step> {
+    let any = ANY_NAME.to_string();
+    let marked = crate::spec::rewrite_step_strings(steps, &mut |_, _, text| Ok(Some(text.replace(crate::plan::stems::STEM, &any))));
+    marked.unwrap_or_else(|_| steps.to_vec())
+}
+
+/// The directories `folder` may be from `dir`: the one it names, or each there is of a name
+/// that has any text for [`ANY_NAME`].
+fn directories_named(dir: &Path, folder: &Path) -> Vec<PathBuf> {
+    let mut found = vec![dir.to_path_buf()];
+    for part in folder.components() {
+        let part = part.as_os_str().to_string_lossy();
+        found = match part.split_once(ANY_NAME) {
+            None => found.iter().map(|at| at.join(&*part)).collect(),
+            Some((before, after)) => {
+                let is_one = |name: &str| name.len() > before.len() + after.len() && name.starts_with(before) && name.ends_with(after);
+                let there = found.iter().filter_map(|at| std::fs::read_dir(at).ok()).flatten().flatten();
+                there.filter(|entry| entry.file_name().to_str().is_some_and(is_one)).map(|entry| entry.path()).collect()
+            }
+        };
+    }
+    found
+}
+
 impl OdkRepo {
     /// The releases of the ODK and of its ontology command that the repository's own build
     /// says it follows, where this is the build of another directory: the release that
@@ -59,15 +87,21 @@ impl OdkRepo {
     }
 
     /// The directories the recipes of `plan`, which is this build's, start a make in, where
-    /// each has a build configuration, and so a plan file, of its own.
+    /// each has a build configuration, and so a plan file, of its own. A recipe for a pattern
+    /// (`build-%`, by `cd sources/$* && make all`) starts one in each directory there is of
+    /// such a name.
     pub fn builds_started(&self, plan: &Plan) -> Vec<PathBuf> {
         let mut folders = BTreeSet::new();
-        for target in plan.prerequisites.iter().chain(&plan.artefacts).chain(&plan.pattern_targets) {
+        for target in plan.prerequisites.iter().chain(&plan.artefacts) {
             folders_in(&target.steps, &mut folders);
             target.branches.iter().for_each(|branch| folders_in(&branch.steps, &mut folders));
         }
+        for target in &plan.pattern_targets {
+            folders_in(&for_any_name(&target.steps), &mut folders);
+            target.branches.iter().for_each(|branch| folders_in(&for_any_name(&branch.steps), &mut folders));
+        }
         let own = real(&self.root);
-        let started = folders.iter().map(|folder| real(&self.dir.join(folder)));
+        let started = folders.iter().flat_map(|folder| directories_named(&self.dir, folder)).map(|dir| real(&dir));
         let started: BTreeSet<PathBuf> =
             started.filter(|dir| dir.join("Makefile").is_file() && real(&project_root(dir)) != own).collect();
         started.into_iter().collect()

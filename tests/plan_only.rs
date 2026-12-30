@@ -12006,6 +12006,69 @@ fn a_make_started_in_another_directory_builds_what_that_directory_says() {
     assert!(!root.join("src/ontology/x.txt").exists(), "{said}");
 }
 
+/// A build in a directory below another may name that one's files by the path `pwd` prints
+/// (`$(realpath $(HERE)/../../)/unmerge.ofn`). Its plan file says where they are from its own
+/// directory, so it builds what GNU Make does with every Makefile gone. A rule for a pattern
+/// that starts a build in the directory its name gives has a plan file written for each there
+/// is, whether or not a rule names it.
+#[test]
+fn a_build_names_the_files_of_a_directory_above_it() {
+    let repository = |name: &str| {
+        let root = scratch(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let ont = root.join("src/ontology");
+        let ontology = |classes: &[&str]| {
+            let declared: String = classes.iter().map(|c| format!("Declaration(Class(<http://example.org/{c}>))\n")).collect();
+            format!("Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://example.org/o>\n{declared})\n")
+        };
+        write(&ont.join("unmerge.ofn"), &ontology(&["B"]));
+        write(&ont.join("Makefile"), "build-%:\n\tcd sources/$* && make all -B\nall: build-one\n");
+        write(&ont.join("sources/one/source.ofn"), &ontology(&["A", "B"]));
+        write(
+            &ont.join("sources/two/Makefile"),
+            "all: ../one/fourth.txt\n../one/fourth.txt:\n\tbasename $(shell pwd) > $@\n",
+        );
+        write(
+            &ont.join("sources/one/Makefile"),
+            "HERE := $(shell pwd)\n\
+             ONT_DIR := $(realpath $(HERE)/../../)\n\
+             all: first.ofn second.ofn third.txt\n\
+             first.ofn: source.ofn\n\trobot unmerge -i source.ofn -i $(ONT_DIR)/unmerge.ofn -o $@\n\
+             second.ofn: source.ofn\n\trobot merge -i $(ONT_DIR)/unmerge.ofn -i $(realpath $(CURDIR)/..)/one/$< -o $@\n\
+             third.txt: source.ofn\n\tcat $(ONT_DIR)/unmerge.ofn > $@\n",
+        );
+        root
+    };
+    let read = |root: &Path| {
+        ["first.ofn", "second.ofn", "third.txt", "fourth.txt"].map(|f| std::fs::read_to_string(root.join("src/ontology/sources/one").join(f)).unwrap_or_default())
+    };
+
+    // GNU Make runs owlmake's ontology command as `robot`.
+    let by_make = repository("above-make");
+    write(&by_make.join("bin/robot"), &format!("#!/bin/sh\nexec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_om")));
+    let made = Command::new("chmod").args(["+x"]).arg(by_make.join("bin/robot")).status().unwrap();
+    assert!(made.success());
+    let path = format!("{}:{}", by_make.join("bin").display(), std::env::var("PATH").unwrap());
+    let out = Command::new("make").args(["build-one", "build-two"]).current_dir(by_make.join("src/ontology")).env("PATH", path).env_remove("MAKEFLAGS").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let expected = read(&by_make);
+    assert!(expected[0].contains("/A>") && !expected[0].contains("/B>") && expected[1].contains("/B>") && expected[3] == "two\n", "{expected:?}");
+
+    let root = repository("above-om");
+    let run = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(root.join("src/ontology")).output().unwrap();
+        assert!(out.status.success(), "{args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    run(&["--regenerate", "--plan-only"]);
+    let plan = std::fs::read_to_string(root.join("src/ontology/sources/one/owlmake.yaml")).unwrap();
+    assert!(plan.contains("../../unmerge.ofn"), "{plan}");
+    for makefile in ["Makefile", "sources/one/Makefile", "sources/two/Makefile"] {
+        std::fs::remove_file(root.join("src/ontology").join(makefile)).unwrap();
+    }
+    run(&["build-one", "build-two"]);
+    assert_eq!(read(&root), expected, "{plan}");
+}
+
 /// **The acceptance test applied to a build that is not at the top of its checkout.**
 ///
 /// A repository may keep a project in a folder of its own, laid out as the ODK lays one out
