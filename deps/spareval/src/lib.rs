@@ -9,6 +9,7 @@ mod error;
 mod eval;
 mod expression;
 mod model;
+mod moment;
 mod number;
 mod service;
 mod update;
@@ -18,11 +19,12 @@ pub use crate::dataset::ExpressionTriple;
 pub use crate::dataset::{ExpressionTerm, InternalQuad, QueryableDataset};
 pub use crate::error::QueryEvaluationError;
 pub use crate::eval::CancellationToken;
-pub use crate::eval::{LiteralOrder, SortedTerm, cmp_as_written, cmp_terms, cmp_text, stable_sort_by};
+pub use crate::eval::{Dialect, Faults, Rules, SortedTerm, cmp_as_written, cmp_terms, cmp_text, stable_sort_by};
 use crate::eval::{EvalNodeWithStats, SimpleEvaluator, Timer};
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluatorContext, build_expression_evaluator,
 };
+pub use crate::expression::there_is_no;
 pub use crate::number::{Decimal, Integer, double_to_string, float_to_string, plain_number};
 pub use crate::model::{QueryResults, QuerySolution, QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
@@ -75,7 +77,7 @@ pub struct QueryEvaluator {
     custom_aggregate_functions: CustomAggregateFunctionRegistry,
     without_optimizations: bool,
     run_stats: bool,
-    literal_order: LiteralOrder,
+    rules: Rules,
     cancellation_token: Option<CancellationToken>,
 }
 
@@ -334,11 +336,11 @@ impl QueryEvaluator {
         self
     }
 
-    /// How `ORDER BY`, `MIN` and `MAX` tell literals of several kinds apart.
+    /// The rules a query is evaluated by.
     #[inline]
     #[must_use]
-    pub fn with_literal_order(mut self, order: LiteralOrder) -> Self {
-        self.literal_order = order;
+    pub fn with_rules(mut self, rules: Rules) -> Self {
+        self.rules = rules;
         self
     }
 
@@ -394,6 +396,7 @@ impl QueryEvaluator {
         struct Context<'a> {
             now: Option<DateTime>,
             custom_functions: &'a CustomFunctionRegistry,
+            rules: Rules,
         }
 
         impl<'a> ExpressionEvaluatorContext<'a> for Context<'a> {
@@ -476,6 +479,10 @@ impl QueryEvaluator {
                 None
             }
 
+            fn rules(&self) -> Rules {
+                self.rules
+            }
+
             fn custom_functions(&mut self) -> &CustomFunctionRegistry {
                 self.custom_functions
             }
@@ -486,6 +493,7 @@ impl QueryEvaluator {
             &mut Context {
                 now: None,
                 custom_functions: &self.custom_functions,
+                rules: self.rules,
             },
         )
         .ok()?(&substitutions.into_iter().collect::<HashMap<_, _>>())
@@ -600,7 +608,7 @@ impl QueryEvaluator {
             self.cancellation_token.clone().unwrap_or_default(),
             dataset_spec,
             self.run_stats,
-            self.literal_order,
+            self.rules,
         )
     }
 }

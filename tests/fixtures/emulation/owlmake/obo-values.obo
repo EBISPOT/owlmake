@@ -1,10 +1,15 @@
 format-version: 1.2
 idspace: oio http://www.geneontology.org/formats/oboInOwl# 
 ontology: x
-owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(Annotation(<http://www.geneontology.org/formats/oboInOwl#date> \"yesterday\")\n\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#date>))\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_1> \"Y:7\")\n)
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(Annotation(<http://www.geneontology.org/formats/oboInOwl#date> \"yesterday\")\n\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/R_1>))\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#creation_date>))\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#date>))\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))\nDeclaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))\n\n############################\n#   Object Properties\n############################\n\n# Object Property: <http://purl.obolibrary.org/obo/R_1> (<http://purl.obolibrary.org/obo/R_1>)\n\nSubObjectPropertyOf(<http://purl.obolibrary.org/obo/R_1> owl:topObjectProperty)\n\n\n\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#creation_date> <http://purl.obolibrary.org/obo/X_1> \"2020-01-01T00:00:00Z\"^^xsd:dateTime)\nAnnotationAssertion(Annotation(rdfs:label \"a\") <http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/X_1> \"A:1\")\nAnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_1> \"Y:7\")\n)
 
 [Term]
 id: X:1
 name: x1
+xref: A:1 "b"
 is_obsolete: false
+creation_date: 2020-01-01T00:00:00Z
+
+[Typedef]
+id: R:1
 

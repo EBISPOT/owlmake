@@ -144,7 +144,7 @@ The list has 81 entries, 54 faults and 27 conventions.
 
 *fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
 
-- The tool: Leaves out `owl:deprecated false`, a `date` that is none, an `oboInOwl:id` other than the frame's, the datatype of a value whose line is a text, and one of two statements that come to one line.
+- The tool: Leaves out `owl:deprecated false`, a `date` that is none, an `oboInOwl:id` other than the frame's, the datatype of a value whose line is a text, a relation below `owl:topObjectProperty`, and one of two statements that come to one line.
 - owlmake: Writes `is_obsolete: false`, and the others in `owl-axioms`.
 
 ### A class or a relation that is only declared, in an OBO file
