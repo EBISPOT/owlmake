@@ -22,6 +22,7 @@ use crate::spec;
 use super::make_options::Reporting;
 
 #[derive(ClapArgs)]
+#[command(version, display_name = "om", disable_version_flag = true)]
 pub struct Args {
     /// Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as
     /// release artefacts (matched by filename `oba.owl`, artefact name `base`, or
@@ -31,6 +32,10 @@ pub struct Args {
     /// repo is built.
     #[arg(value_name = "TARGET")]
     pub targets: Vec<String>,
+    /// Print owlmake's version, as `om --version` does, and build nothing.
+    #[arg(long = "version", action = clap::ArgAction::Version)]
+    pub version: Option<bool>,
+
     /// `-B`/`--always-make`: run every target's recipe even when its output is
     /// newer than its prerequisites. Execution applies the up-to-date test to
     /// recipe targets, so without this there is no way to force a rebuild
@@ -1231,12 +1236,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let (t, kind) = &kinds[i];
         if !matches!(kind, Kind::Artefact) {
             i += 1;
-            // Steps whose prerequisites were not all made do not run.
+            // Steps whose prerequisites were not all made do not run. One left half made
+            // keeps those of one target alone from it.
             if let Kind::Steps { after } = kind {
                 let failed = repo.failed.lock().unwrap().clone();
-                if let Some(bad) =
-                    after.iter().find(|n| failures.contains(*n) || unmade.contains(*n) || failed.contains(*n))
-                {
+                if let Some(bad) = after.iter().find(|n| match repo.claims.fails_with(n) {
+                    Some(with_it) => with_it.as_deref() == Some(t.as_str()),
+                    None => failures.contains(*n) || unmade.contains(*n) || failed.contains(*n),
+                }) {
                     status!("make: *** [{t}] not remade because of errors: `{bad}` failed in this run");
                     continue;
                 }
@@ -1295,13 +1302,17 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Err(e) if keep_going => {
                 status!("make: [FAIL] {e:#}");
                 let failed = repo.failed.lock().unwrap();
-                if !batch.iter().any(|a| failed.contains(a)) {
+                if !batch.iter().any(|a| failed.contains(a) || repo.claims.fails_with(a).is_some()) {
                     unmade.extend(batch.iter().cloned());
                 }
                 artefact_err = Some(e);
             }
             Err(e) => return Err(e),
         }
+    }
+    // A target left half made fails the run, whether or not another fails with it.
+    if failures.is_empty() && artefact_err.is_none() {
+        failures = repo.claims.half_made();
     }
     // A release made one target at a time is published once the last is made.
     if one_by_one && publish && failures.is_empty() && output_dir == repo.dir && repo.root != repo.dir {
@@ -1350,6 +1361,7 @@ fn make_target(
         );
     }
     let mut args = Args {
+        version: None,
         targets: std::iter::once(target.to_string()).chain(assignments.iter().cloned()).collect(),
         always_make: false,
         build_files: Vec::new(),
@@ -1487,6 +1499,7 @@ fn obtain_plan(
             }
         }
     };
+    plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     pattern_targets_of_the_run(&mut plan, run);
     add_pattern_goals(&repo, &mut plan, goals)?;
     let plan = bind_run_inputs(&repo, plan, run)?;
@@ -1561,6 +1574,7 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
+    let plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
     pattern_targets_of_the_run(&mut plan, run);

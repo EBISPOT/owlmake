@@ -1,0 +1,2 @@
+MODE=m :: exit 2 :: Makefile:5: *** set X.  Stop.
+X=q ; Y=z :: exit 2 :: make: *** No rule to make target 'd/q.csv'.  Stop.

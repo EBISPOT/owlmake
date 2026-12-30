@@ -1109,6 +1109,13 @@ pub struct MakeModel {
     named_in_needs: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// Those of the resolution this one is another of, which names no file by any other.
     named_in_needs_there: Option<std::collections::BTreeSet<String>>,
+    /// The parameters the plan is written for the runs that name: a line of the configuration
+    /// stops the build where a run names no value for one. A target may be named by such a one
+    /// ([`MakeModel::expand_targets_for`]).
+    pub(super) named_by_every_run: std::collections::BTreeSet<String>,
+    /// The other parameters a target is named by, which may be such ones
+    /// ([`MakeModel::ways_past_the_stop`]).
+    names_a_target: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The files that are named so, each as a plan states it.
     files_needed: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The variables the configuration gives a value of its own that no plan tells a run
@@ -1174,24 +1181,32 @@ struct Taking {
     /// Those it reads after it has assigned them, each with the value its steps hold,
     /// or `None` for one no command line spells.
     its_own: std::collections::BTreeMap<String, Option<String>>,
+    /// The ways to write the value of a parameter for which a function of the recipe makes
+    /// another text of the names it opens than its steps hold
+    /// ([`crate::plan::ArtefactPlan::not_written_as`]). `None` where no recipe is being read.
+    not_written_as: Option<std::collections::BTreeMap<String, Vec<String>>>,
+}
+
+/// What a recipe that has been read has to do with the variables of the configuration
+/// ([`ReadingARecipe::done`]).
+pub(super) struct OfARecipe {
+    /// What it gives to the recipes run after it, and takes from those run before it.
+    pub(super) variables: crate::plan::RecipeVariables,
+    /// The variables that pass between recipes whose value its steps hold as it assigns them
+    /// itself, each with that value ([`crate::plan::ArtefactPlan::own_variables`]).
+    pub(super) its_own: std::collections::BTreeMap<String, Option<String>>,
+    /// As [`crate::plan::ArtefactPlan::not_written_as`].
+    pub(super) not_written_as: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl ReadingARecipe<'_> {
-    /// What the recipe gives to the recipes run after it, and takes from those run
-    /// before it, its lines having been read with `autos`; and the variables that pass
-    /// between recipes whose value its steps hold as it assigns them itself, each with
-    /// that value ([`crate::plan::ArtefactPlan::own_variables`]). A command a value it
-    /// gives is made of joins its `captures`.
-    #[allow(clippy::type_complexity)]
-    pub(super) fn done(
-        self,
-        autos: &Autos,
-        captures: &mut Captures,
-    ) -> (crate::plan::RecipeVariables, std::collections::BTreeMap<String, Option<String>>) {
+    /// What the recipe has to do with the variables of the configuration, its lines having
+    /// been read with `autos`. A command a value it gives is made of joins its `captures`.
+    pub(super) fn done(self, autos: &Autos, captures: &mut Captures) -> OfARecipe {
         let make = self.make;
         let mut gives = std::collections::BTreeMap::new();
         let mut overrides = std::collections::BTreeSet::new();
-        for (name, AssignedInARecipe { variable, overrides: over }) in autos.assigned() {
+        for (name, AssignedInARecipe { variable, overrides: over, .. }) in autos.assigned() {
             if !make.handed.get(&name).is_some_and(|handed| make.others_than(&handed.to, self.target)) {
                 continue;
             }
@@ -1204,7 +1219,11 @@ impl ReadingARecipe<'_> {
             gives.insert(name, stated.then(|| make.written(&variable.value, captures, Some(self.target))));
         }
         let taking = make.taking.replace(self.before);
-        (crate::plan::RecipeVariables { gives, overrides, ..taking.variables }, taking.its_own)
+        OfARecipe {
+            variables: crate::plan::RecipeVariables { gives, overrides, ..taking.variables },
+            its_own: taking.its_own,
+            not_written_as: taking.not_written_as.unwrap_or_default(),
+        }
     }
 }
 
@@ -1246,6 +1265,9 @@ struct ByRecipes {
     /// Those of them a command line gives a value in place of the recipe's: the
     /// ones assigned without `override`.
     yield_to_a_command_line: std::collections::BTreeSet<String>,
+    /// And those of which a recipe assigns one the plan does not tell a run's value from
+    /// ([`AssignedInARecipe::told`]).
+    untold: std::collections::BTreeSet<String>,
     read: OfRecipes,
     /// The names a line of theirs has its shell read (`$$NAME`).
     read_by_a_shell: OfRecipes,
@@ -1786,10 +1808,12 @@ impl MakeModel {
             Lists::Of(lists) => m.lists_told = Some(lists.clone()),
         }
         m.without_blanks = under.without_blanks.cloned().unwrap_or_default();
+        m.named_by_every_run = under.cases.iter().map(|(name, _)| name).filter(|name| m.is_assumed_named(name)).cloned().collect();
         if let Some(first) = under.first {
             m.ending_blanks = first.ending_blanks.share();
             (m.defaults, m.computed, m.untold) = (first.defaults.share(), first.computed.share(), first.untold.share());
             m.named_in_needs_there = Some(first.named_in_needs.borrow().clone());
+            m.named_by_every_run = first.named_by_every_run.clone();
             m.holdings = first.holdings.share();
             m.replaced_by_command_line = first.replaced_by_command_line.share();
         }
@@ -1996,21 +2020,29 @@ impl MakeModel {
         cases: &[(String, crate::plan::Case)],
     ) -> Vec<Vec<(String, crate::plan::Case)>> {
         let tested = self.tested_parameters();
+        let names_a_target = self.names_a_target.borrow();
         let mut names: Vec<&String> = Vec::new();
-        for name in self.stopped_by.iter().filter(|name| tested.contains_key(*name)) {
+        for name in self.stopped_by.iter().filter(|name| tested.contains_key(*name) || names_a_target.contains(*name)) {
             names.retain(|before| *before != name);
             names.push(name);
         }
         let mut ways = Vec::new();
         for name in names {
-            let texts = &tested[name];
+            let others = || cases.iter().filter(|(other, _)| other != name).cloned();
+            // One a target is named by is held to its default here, and a run that names it
+            // names the target by that.
+            let Some(texts) = tested.get(name) else {
+                if !self.is_assumed_named(name) {
+                    ways.push(others().chain([(name.clone(), crate::plan::Case::Other)]).collect());
+                }
+                continue;
+            };
             let here = self.assumed_case(name).unwrap_or_else(|| match self.computed(name) {
                 true => crate::plan::Case::Unnamed,
                 false => self.case_of(name, texts),
             });
             for case in texts.cases().into_iter().chain([crate::plan::Case::Other]).filter(|case| *case != here) {
-                let others = cases.iter().filter(|(other, _)| other != name).cloned();
-                ways.push(others.chain([(name.clone(), case)]).collect());
+                ways.push(others().chain([(name.clone(), case)]).collect());
             }
         }
         ways
@@ -2207,7 +2239,7 @@ impl MakeModel {
                 let targets: Vec<String> = match installs_one {
                     true => Vec::new(),
                     false => self
-                        .saying(&line, || self.expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s)))
+                        .saying(&line, || self.expand_targets_for(&targets_s))
                         .split_whitespace()
                         .map(name_written)
                         .collect(),
@@ -2376,10 +2408,12 @@ impl MakeModel {
         Some([&names.replace('$', "$$"), its_own.unwrap_or_default(), recipe.unwrap_or_default()].concat())
     }
 
-    /// `targets`, those of the rule `line`, as one kind of rule has them: names with a `%`, or
-    /// names without. A line whose first name has one and another has none is no rule. Where
-    /// the first has none, a name with one is that of no file any rule makes.
+    /// `targets`, those of the rule `line`, as one kind of rule has them: names with the `%` of
+    /// a pattern, or names without. A line whose first name has one and another has none is no
+    /// rule. Where the first has none, a name with one is that of a file, `%` and all, and so is
+    /// a name whose `%` has a backslash before it ([`PERCENT`]).
     fn of_one_kind(&mut self, targets: Vec<String>, line: &str) -> Vec<String> {
+        let targets: Vec<String> = targets.iter().map(|target| with_its_percents_read(target)).collect();
         let patterns = targets.iter().filter(|target| is_pattern(target)).count();
         if patterns == 0 || patterns == targets.len() {
             return targets;
@@ -2391,8 +2425,41 @@ impl MakeModel {
             ));
             return targets;
         }
-        self.noted.push(format!("make: warning: `{}` is a rule for its names without a `%` alone", line.trim()));
-        targets.into_iter().filter(|target| !is_pattern(target)).collect()
+        let as_text = |target: String| if is_pattern(&target) { target.replace('%', &PERCENT.to_string()) } else { target };
+        let targets: Vec<String> = targets.into_iter().map(as_text).collect();
+        let of_a_file = targets.iter().find(|target| target.contains(PERCENT)).map(|target| with_percents(target));
+        self.noted.push(format!(
+            "make: warning: `{}` names a target without a `%` first, so `{}` is a file of that name there and no pattern",
+            line.trim(),
+            of_a_file.unwrap_or_default()
+        ));
+        targets
+    }
+
+    /// Have what names a target with a `%` in its name name it as its rule does
+    /// ([`PERCENT`]): what another rule needs, and what is declared phony. Asked once every
+    /// line is read. What a pattern rule needs, and what says of a pattern which files to
+    /// keep, has the `%` of the pattern.
+    pub(super) fn name_targets_with_a_percent(&mut self) {
+        let named: std::collections::BTreeMap<String, String> =
+            self.rules.keys().filter(|target| target.contains(PERCENT)).map(|target| (with_percents(target), target.clone())).collect();
+        if named.is_empty() {
+            return;
+        }
+        let as_its_rule_does = |needs: &mut Vec<String>| {
+            needs.iter_mut().filter_map(|need| named.get(need.as_str()).map(|target| (target, need))).for_each(|(target, need)| *need = target.clone());
+        };
+        for (_, rule) in self.rules.iter_mut().filter(|(target, _)| !is_pattern(target) && !declares_about_targets(target)) {
+            for rule in std::iter::once(&mut rule.prereqs).chain(std::iter::once(&mut rule.order_only)) {
+                as_its_rule_does(rule);
+            }
+            rule.several.iter_mut().for_each(|one| {
+                as_its_rule_does(&mut one.prereqs);
+                as_its_rule_does(&mut one.order_only);
+            });
+        }
+        let phony: Vec<String> = self.phony.iter().filter_map(|name| named.get(name).cloned()).collect();
+        self.phony.extend(phony);
     }
 
     /// Take the default goal from a rule for `targets`, where nothing names one yet: the
@@ -3857,6 +3924,13 @@ impl MakeModel {
             && name != crate::plan::LAUNCHER
     }
 
+    /// Whether the variable `name` has the value a run gives it, or a default in plain text, and
+    /// a plan may tell one from the run's command line from that.
+    fn is_left_to_a_run(&self, name: &str) -> bool {
+        let is_text = |default: &Variable| self.defaulted.contains(name) && !default.value.contains('$');
+        self.is_left_to_the_caller(name) && self.tells_a_command_line(name) && self.vars.get(name).is_none_or(is_text)
+    }
+
     /// `val` expanded where it is assigned to `name`, for a simply expanded
     /// variable: each command it holds is given a name ([`MakeModel::name_held`]).
     fn expanded_once(&self, name: &str, val: &str) -> String {
@@ -4544,6 +4618,21 @@ impl MakeModel {
             let given = autos.given(name);
             let before = given.clone().or_else(|| self.vars.get(name).filter(|_| !left_to_the_run).cloned());
             let now = |value: &str| self.expand_inner(value, autos, depth + 1);
+            // It adds to what a run gives the variable, where nothing else has given it a value:
+            // to its default, or to what the environment has. A command line's value stands as
+            // it is, but where the line says `override`.
+            let adds_to_the_runs = op == "+="
+                && match autos.assigned().get(name) {
+                    Some(given) => given.told,
+                    None => before.is_none() && !self.own.borrow().contains_key(name) && self.is_left_to_a_run(name),
+                };
+            if adds_to_the_runs && !overrides {
+                self.replaced_by_command_line.borrow_mut().insert(name.to_string());
+                self.tests.borrow_mut().entry(name.to_string()).or_default();
+                if matches!(self.assumed.get(name), Some(crate::plan::Case::Replaced(_))) {
+                    continue;
+                }
+            }
             // What is added to is what the recipes run before this one leave there.
             let taken = match op {
                 "+=" if given.is_none() => {
@@ -4571,6 +4660,16 @@ impl MakeModel {
                     let added = if flavor { now(&value) } else { value };
                     Variable { value: format!("{}{added}", taken.unwrap_or_else(follows)), simple: flavor, bare: None }
                 }
+                "+=" if adds_to_the_runs && before.is_none() => {
+                    let is_nothing = self.adds_to_nothing(name);
+                    let read = match self.vars.contains_key(name) {
+                        true => self.value_of_the_builds(name, autos, depth),
+                        false => self.unassigned(name),
+                    };
+                    let mut variable = Variable::recursive(if is_nothing { String::new() } else { read });
+                    variable.add(&Variable::recursive(value));
+                    variable
+                }
                 "+=" => {
                     let mut variable = before.unwrap_or_else(|| {
                         let why = || super::gate::Structural::plan_value(&format!("$({name})"));
@@ -4589,19 +4688,23 @@ impl MakeModel {
                 "=" => Variable::recursive(value),
                 _ => self.simple_variable(&value, &now),
             };
-            self.assigned_by_the_recipe(name, overrides, autos);
-            table.borrow_mut().insert(name.to_string(), AssignedInARecipe { variable, overrides });
+            self.assigned_by_the_recipe(name, overrides, adds_to_the_runs, autos);
+            table.borrow_mut().insert(name.to_string(), AssignedInARecipe { variable, overrides, told: adds_to_the_runs });
         }
     }
 
     /// Record that the recipe read with `autos` assigns the variable `name`, in
-    /// place of a command line's value where it `overrides` one.
-    fn assigned_by_the_recipe(&self, name: &str, overrides: bool, autos: &Autos) {
+    /// place of a command line's value where it `overrides` one, and as one the plan tells
+    /// from that where it is `told`.
+    fn assigned_by_the_recipe(&self, name: &str, overrides: bool, told: bool, autos: &Autos) {
         let Some(target) = autos.recipe_of() else { return };
         let mut by_recipes = self.by_recipes.borrow_mut();
         by_recipes.assign.entry(name.to_string()).or_default().insert(target.to_string());
         if !overrides {
             by_recipes.yield_to_a_command_line.insert(name.to_string());
+        }
+        if !told {
+            by_recipes.untold.insert(name.to_string());
         }
     }
 
@@ -4751,12 +4854,12 @@ impl MakeModel {
     /// Hold each parameter that no recipe reads but the one that assigns it to its
     /// default, once every recipe has been read. A command line's value stands in place
     /// of the one the recipe assigns, which the steps hold, and the plan is written
-    /// under none. Of one that passes between recipes each target says what its steps
-    /// hold ([`ReadingARecipe::done`]).
+    /// under none. One that a recipe only adds to is told from that. Of one that passes
+    /// between recipes each target says what its steps hold ([`ReadingARecipe::done`]).
     pub(super) fn fix_what_recipes_assign(&self) {
         let by_recipes = self.by_recipes.borrow();
         let fixed = |name: &&String| self.params.borrow().contains_key(*name) && !self.handed.contains_key(*name);
-        for name in by_recipes.assign.keys().filter(fixed).collect::<Vec<_>>() {
+        for name in by_recipes.untold.iter().filter(fixed).collect::<Vec<_>>() {
             self.fix_parameter(name);
         }
     }
@@ -4765,7 +4868,8 @@ impl MakeModel {
     /// which it has assigned it, where the variable passes between recipes: a command
     /// line that names it another gives the recipe that.
     fn read_as_the_recipe_assigns_it(&self, name: &str, value: &str, autos: &Autos) {
-        if autos.recipe_of().is_none() || !self.handed.contains_key(name) || autos.overrides(name) {
+        let is_told = autos.assigned().get(name).is_some_and(|given| given.told);
+        if autos.recipe_of().is_none() || !self.handed.contains_key(name) || autos.overrides(name) || is_told {
             return;
         }
         let value = self.stated_value(value);
@@ -4795,7 +4899,8 @@ impl MakeModel {
     /// Begin to read the recipe of `target`: what its lines, read until
     /// [`ReadingARecipe::done`], take from other recipes is kept.
     pub(super) fn read_a_recipe<'a>(&'a self, target: &'a str) -> ReadingARecipe<'a> {
-        ReadingARecipe { make: self, target, before: self.taking.take() }
+        let taking = Taking { not_written_as: Some(Default::default()), ..Default::default() };
+        ReadingARecipe { make: self, target, before: self.taking.replace(taking) }
     }
 
     /// Whether expanding `text` runs an `$(eval …)`: it holds one, or reads a
@@ -6048,6 +6153,9 @@ impl MakeModel {
     /// What the function `name`, given `args` as they are written, makes of `expanded`,
     /// what each of them expands to.
     fn given_text(&self, name: &str, args: &str, expanded: &[String], autos: &Autos) -> String {
+        // A `%` is one to every function, whether or not it is the text of a target's name.
+        let texts: Vec<String> = expanded.iter().map(|text| with_percents(text)).collect();
+        let expanded = &texts[..];
         // A function computes on text, so a command its arguments hold is
         // answered now. `shell` takes one as part of its own command, and
         // `wildcard` is itself held: what its patterns
@@ -6504,12 +6612,42 @@ pub struct Autos {
     given: Option<std::rc::Rc<std::cell::RefCell<HashMap<String, AssignedInARecipe>>>>,
 }
 
+/// `target`, one a rule line gives, with the `%` of a pattern as it stands, and any other as
+/// text ([`PERCENT`]): one ahead of which a backslash stands. The backslashes ahead of a `%`
+/// are read in pairs, and the first that has none left over is the pattern's.
+fn with_its_percents_read(target: &str) -> String {
+    if !target.contains("\\%") {
+        return target.to_string();
+    }
+    let (mut read, mut left) = (String::new(), target);
+    while let Some(at) = left.find('%') {
+        let ahead = left[..at].trim_end_matches('\\');
+        let backslashes = at - ahead.len();
+        read.push_str(ahead);
+        read.push_str(&"\\".repeat(backslashes / 2));
+        if backslashes % 2 == 0 {
+            return read + &left[at..];
+        }
+        read.push(PERCENT);
+        left = &left[at + 1..];
+    }
+    read + left
+}
+
+/// `text` with each `%` that is text as it is ([`PERCENT`]).
+pub(super) fn with_percents(text: &str) -> String {
+    text.replace(PERCENT, "%")
+}
+
 /// What a recipe line assigns a variable (`$(eval NAME := …)`).
 #[derive(Debug, Clone)]
 struct AssignedInARecipe {
     variable: Variable,
     /// In place of a command line's value, and of any assigned without `override`.
     overrides: bool,
+    /// Added to what the run gives the variable, which the plan tells from a command line's
+    /// value ([`MakeModel::is_left_to_a_run`]).
+    told: bool,
 }
 
 impl Autos {
@@ -6575,7 +6713,7 @@ impl Autos {
     /// both is a normal one.
     pub(super) fn of_rule(target: &str, needs: &Needed, order_only: &[String], stem: Option<&Stem>) -> Autos {
         let mut autos = Autos::of_a_recipe();
-        autos.set("@", target);
+        autos.set("@", &folders::as_a_recipe_reads(target));
         autos.set_needs(needs);
         let mut last: Vec<&str> = Vec::new();
         for name in order_only {
@@ -7548,6 +7686,10 @@ pub(super) const COMMAND_ALONE: &str = "line";
 /// What a value read for no target holds where it names the one being built.
 const NO_TARGET: char = '\u{f8ff}';
 
+/// What stands for the `%` of a target that is text and no pattern's, while the configuration
+/// is read: a plan has the `%` ([`MakeModel::name_targets_with_a_percent`]).
+pub(super) const PERCENT: char = '\u{f8fc}';
+
 /// After the name of a variable in a reference: what a line of the configuration adds to,
 /// the variable having a default ([`MakeModel::default_added_to`]).
 const ADDED_TO: char = '\u{5}';
@@ -7628,19 +7770,25 @@ struct Held {
     /// in the text, the name for a named one.
     key: String,
     /// The command; it may hold others, whose output is part of it. Of the value of a
-    /// parameter it is [`WORDS`] where only its words are read, and nothing otherwise.
+    /// parameter it is [`WORDS`] where only its words are read, [`OPENS_A_PATH`] where it
+    /// opens the name of a file, and nothing otherwise.
     command: String,
 }
 
 /// What is held of a parameter whose words alone are read (`$(strip $(NAME))`).
 const WORDS: &str = "strip";
 
+/// What is held of a parameter whose value opens the name of a file, in a recipe that has the
+/// name from the build (`$<`).
+const OPENS_A_PATH: &str = "path";
+
 impl Held {
     /// `value`, that of the parameter held, as it is read here.
     fn as_read(&self, value: String) -> String {
-        match self.command == WORDS {
-            true => crate::plan::words_of(&value),
-            false => value,
+        match self.command.as_str() {
+            WORDS => crate::plan::words_of(&value),
+            OPENS_A_PATH => crate::plan::plain_name(&value).to_string(),
+            _ => value,
         }
     }
 }
@@ -9188,7 +9336,7 @@ impl MakeModel {
                     // A file of a folder of the run is stated with the reference, as it is
                     // among what the target needs.
                     (StepText::Other, HeldKind::Param) if open == 0 && out.is_empty() && self.is_a_path_stated(held, rest) => {
-                        out.push_str(&self.capture(held, Quoting::Quoted, captures, target))
+                        out.push_str(&self.carried_parameter(&held.key, Quoting::Quoted))
                     }
                     (StepText::Other, _) => {
                         let why = || super::gate::Structural::step_path(target, field);
@@ -11037,7 +11185,7 @@ impl MakeModel {
         if how.export == Some(false) && !self.keeps_what_is_said_of_exports() {
             return false;
         }
-        let targets = self.expand_for(targets, &|| super::gate::Structural::target_names(targets));
+        let targets = self.expand_targets_for(targets);
         for of in targets.split_whitespace().map(name_written).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
             // by name: those for a pattern, and one's own, are the recipe's.
@@ -11535,12 +11683,14 @@ impl MakeModel {
         value
     }
 
-    /// The reference a step writes for `h`, a parameter: to its value, or to the words of it.
+    /// The reference a step writes for `h`, a parameter: to its value, to the words of it, or
+    /// to it as it opens the name of a file.
     fn carried_as_read(&self, h: &Held, quoting: Quoting) -> String {
         let reference = self.carried_parameter(&h.key, quoting);
-        match h.command == WORDS {
-            true => crate::plan::param_words_ref(&h.key),
-            false => reference,
+        match h.command.as_str() {
+            WORDS => crate::plan::param_words_ref(&h.key),
+            OPENS_A_PATH if h.key != CURDIR => crate::plan::param_path_ref(&h.key),
+            _ => reference,
         }
     }
 
