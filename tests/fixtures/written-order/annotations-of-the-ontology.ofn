@@ -1,0 +1,12 @@
+Prefix(:=<http://example.org/t#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/t> <http://example.org/t/1>
+Annotation(Annotation(Annotation(:r "4") :s "b") Annotation(Annotation(:r "3") :s "b") :s "o0")
+Annotation(Annotation(Annotation(:r "3") :s "b") Annotation(Annotation(:r "5") :s "b") :s "o1")
+Annotation(Annotation(Annotation(:r "1") :s "t") Annotation(Annotation(:s "2") :s "t") Annotation(Annotation(:r "0") Annotation(:s "3") :s "t") :r "o2")
+Annotation(Annotation(Annotation(rdfs:comment :A) :r "6") Annotation(Annotation(:s "x"@en) :r "7"^^xsd:int) rdfs:comment "o3")
+Annotation(rdfs:comment "plain")
+Declaration(AnnotationProperty(:s))
+Declaration(AnnotationProperty(:r))
+)

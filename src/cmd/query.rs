@@ -249,14 +249,10 @@ fn answer(
                 return Ok(Vec::new());
             }
             let (written, plain) = match (syntax_named(name, true), &graph) {
-                (Syntax::Turtle, Some(graph)) => (
-                    crate::io::jena_ttl::write_pretty(
-                        graph,
-                        &q.prefixes(sparql),
-                        crate::io::jena_ttl::Dialect::Query,
-                    ),
-                    RdfFormat::Turtle,
-                ),
+                (Syntax::Turtle, Some(graph)) => {
+                    use crate::io::jena_ttl::{write_pretty, Dialect};
+                    (Some(write_pretty(graph, &q.prefixes(sparql), Dialect::Query)), RdfFormat::Turtle)
+                }
                 (Syntax::NTriples | Syntax::NQuads, Some(graph)) => {
                     (Some(crate::io::jena_ttl::write_ntriples(graph)), RdfFormat::NTriples)
                 }
@@ -811,7 +807,7 @@ fn write_result(out: Option<&std::path::Path>, written: &[u8]) -> anyhow::Result
 
 /// The graph a CONSTRUCT or a DESCRIBE gives, its triples in the order they go
 /// into it. `None` for a CONSTRUCT whose template names a triple as a term.
-fn result_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io::jena_ttl::JenaGraph>> {
+pub(crate) fn result_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io::jena_ttl::JenaGraph>> {
     if crate::sparql::query_form(sparql) == QueryForm::Describe {
         return described_graph(q, sparql).map(Some);
     }
@@ -822,7 +818,6 @@ fn result_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io:
 /// about each blank node those name, at every depth.
 fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jena_ttl::JenaGraph> {
     use crate::io::jena_ttl::{JNode, JenaGraph};
-    use crate::sparql::jena_order as jo;
 
     fn add_about(
         q: &Queryable,
@@ -847,14 +842,14 @@ fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jen
     }
 
     // The nodes are described in the order of a hash set of them.
-    let nodes: Vec<JNode> = q.described(sparql)?.iter().filter_map(crate::sparql::jena_node).collect();
-    let hashes: Vec<i32> = nodes
-        .iter()
-        .map(|n| match n {
-            JNode::Iri(name) | JNode::Bnode(name) => jo::node_hash(name),
-            JNode::Lit { .. } => 0,
+    let described = q.described(sparql)?;
+    let nodes = described.iter().filter_map(|term| Some((crate::sparql::jena_node(term)?, term)));
+    let (nodes, hashes): (Vec<JNode>, Vec<i32>) = nodes
+        .map(|(node, term)| {
+            let hash = if matches!(node, JNode::Lit { .. }) { None } else { q.hash_of(term) };
+            (node, hash.unwrap_or_default())
         })
-        .collect();
+        .unzip();
     let mut graph = JenaGraph::default();
     for i in crate::owlapi_hash::hashset_order(&hashes) {
         add_about(q, &nodes[i], &mut graph, &mut Default::default())?;
@@ -898,7 +893,7 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
             Ok(match t {
                 TermPattern::Variable(v) => bound(v.as_str()),
                 TermPattern::NamedNode(n) => crate::sparql::jena_node(&Term::NamedNode(n.clone())),
-                TermPattern::Literal(l) => crate::sparql::jena_node(&Term::Literal(l.clone())),
+                TermPattern::Literal(l) => crate::sparql::jena_node(&Term::Literal(q.literal_as_held(l))),
                 TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}b{}", blank_nodes[b.as_str()]))),
                 #[allow(unreachable_patterns)]
                 _ => return Err(()),

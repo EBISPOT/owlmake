@@ -7809,6 +7809,80 @@ fn an_axiom_stated_over_several_nodes_has_the_nodes_of_the_one_it_is_read_from()
     assert_written_in_order("robot", "axioms-stated-twice.owl", &["owl", "ttl", "ofn"]);
 }
 
+/// An axiom that an axiom node annotates is stated by nothing else, whatever it is about and
+/// whichever statement has it without annotations: one over other nodes, one with the sides
+/// exchanged, or a node that lists two things. A node that states an axiom of its own with
+/// annotations is an axiom beside one without.
+#[test]
+fn an_annotated_axiom_is_not_stated_plainly_too() {
+    assert_written_in_order("robot", "plain-and-annotated.owl", &["owl", "ttl", "ofn"]);
+}
+
+/// A node of an annotated axiom that stands inside another expression of the class is named
+/// there, and one of the same text that is another node is written out. An axiom that has one
+/// node twice has none in common with another.
+#[test]
+fn a_node_of_an_annotated_axiom_is_named_inside_another_expression() {
+    assert_written_in_order("robot", "nodes-inside-and-outside.owl", &["owl", "ttl"]);
+}
+
+/// What annotates the annotations of an ontology, to two levels, is written in the order the
+/// header's statements are held in.
+#[test]
+fn annotations_of_the_annotations_of_an_ontology_are_written_in_their_order() {
+    assert_written_in_order("robot", "annotations-of-the-ontology.ofn", &["owl", "ttl"]);
+}
+
+/// An annotation that annotates itself, or one that annotates it, says nothing: a document
+/// that has one is refused, in whatever syntax and by whichever name the node goes.
+#[test]
+fn an_annotation_that_annotates_itself_is_refused() {
+    let head = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix ex: <http://example.org/> .\n\
+                <http://example.org/o> a owl:Ontology .\nex:p a owl:AnnotationProperty .\n\
+                ex:a a owl:Class ; ex:p \"x\" .\n";
+    let block = |node: &str, kind: &str, of: &str| {
+        format!(
+            "{node} a owl:{kind} ; owl:annotatedSource {of} ; owl:annotatedProperty ex:p ; \
+             owl:annotatedTarget \"x\" ; ex:p \"x\" .\n"
+        )
+    };
+    let on_an_axiom = block("_:m", "Axiom", "ex:a");
+    for (name, blocks, said) in [
+        ("itself", block("_:n", "Axiom", "_:n"), "The annotation _:n annotates itself"),
+        (
+            "each-other",
+            block("_:n", "Axiom", "_:k") + &block("_:k", "Annotation", "_:n"),
+            "The annotation _:n annotates itself: _:k annotates _:n, _:n annotates _:k",
+        ),
+        (
+            "with-an-iri",
+            block("ex:n", "Axiom", "ex:n"),
+            "The annotation http://example.org/n annotates itself",
+        ),
+        (
+            "on-the-way",
+            on_an_axiom + &block("_:n", "Annotation", "_:m , _:n"),
+            "The annotation _:n annotates itself",
+        ),
+    ] {
+        let input = tmp(&format!("self-annotation-{name}.ttl"));
+        std::fs::write(&input, format!("{head}{blocks}")).unwrap();
+        for command in [&["convert", "-o"][..], &["query", "--format", "ttl", "--query", "/dev/null"]] {
+            let out = tmp(&format!("self-annotation-{name}.owl"));
+            let run = bin().arg(command[0]).arg("-i").arg(&input).args(&command[1..]).arg(&out).output().unwrap();
+            let error = String::from_utf8_lossy(&run.stderr);
+            assert_eq!(run.status.code(), Some(1), "{name}, {command:?}: {error}");
+            assert!(error.lines().any(|line| line.trim() == said), "{name}, {command:?}: {error}");
+        }
+    }
+    // One that no axiom has is not read, and is in nobody's way.
+    let input = tmp("self-annotation-of-nothing.ttl");
+    std::fs::write(&input, format!("{head}{}", block("_:n", "Annotation", "_:n"))).unwrap();
+    let out = tmp("self-annotation-of-nothing.owl");
+    let run = bin().args(["convert", "-i"]).arg(&input).arg("-o").arg(out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+}
+
 /// Two axioms that differ only in what their annotations are annotated with are two axioms,
 /// in every syntax and of every kind, written as the document states them; a rename leaves
 /// them so. ROBOT 1.9.11 does that in functional syntax and OWL/XML while an ontology has no
@@ -15840,6 +15914,16 @@ fn a_part_of_a_query_is_looked_up_by_what_each_row_binds_and_reduced_drops_neigh
     assert_queries_answered("query-parts", "classes.ttl", false, false);
 }
 
+/// The first row that reaches several patterns decides the order they are asked in, by what
+/// it binds of the variables of the `OPTIONAL` parts before them, and each row is looked up
+/// by what it binds itself. Patterns in an `OPTIONAL` are put in order for each row. The rows
+/// that a `UNION` is joined with come by the variable the first of each side share, and those
+/// without it last. scripts/gen_query_answers_fixture.sh records the rows.
+#[test]
+fn patterns_after_several_optional_parts_are_asked_as_the_first_row_has_them() {
+    assert_queries_answered("query-optionals", "classes.ttl", false, false);
+}
+
 /// Texts of no language, texts in several, and numbers beside texts compare in a circle:
 /// `"b"@de` before `"a"@en`, that before `"a b"`, and that before `"b"@de`. The rows of an
 /// `ORDER BY` over them are sorted from the order the graph finds them in, those a
@@ -16256,7 +16340,9 @@ fn arq_names_blank_nodes_alike_on_every_run() {
             String::from_utf8(run.stdout).unwrap()
         };
         let first = run();
-        assert!(first.contains("_:b0") && !first.contains("genid"), "{query}:\n{first}");
+        // A graph has a label for a node that several of its statements name, and no other.
+        let named = !query.starts_with("CONSTRUCT { ?x :of");
+        assert!(first.contains("_:b0") == named && !first.contains("genid"), "{query}:\n{first}");
         if let Some(want) = want {
             assert_eq!(first, want, "{query}");
         }
@@ -19404,7 +19490,36 @@ fn arq_sorts_values_of_several_kinds() {
     // an IRI and the texts `10`, `1x` and `é`.
     let construct = "PREFIX : <http://ex/> CONSTRUCT { ?s :v ?v } { ?s :v ?v } ORDER BY ?v LIMIT 1 OFFSET 3";
     let run = bin().args(["arq", "--data"]).arg(fixtures.join("data.ttl")).args(["-e", construct]).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "<http://ex/c> <http://ex/v> \"é\" .\n");
+    let prefixes = "PREFIX :    <http://ex/>\nPREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n";
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("{prefixes}\n:c      :v      \"é\" .\n"));
+}
+
+/// `om arq` gives rows that nothing sorts in the order the tables of its graph have their
+/// statements in, groups in that of the hashes of what they share, and writes a graph as
+/// Turtle: the prefixes of the query and of the data, and a block for each subject, the last
+/// one stated first. The answers are those of Jena `arq` 6.2.0
+/// (scripts/gen_arq_tables_fixture.sh).
+#[test]
+fn arq_answers_in_the_order_of_its_tables_and_writes_a_graph_in_blocks() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-tables");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let (prefixes, queries, answers) = (read("prefixes.sparql"), read("queries.txt"), read("answers.out"));
+    let answers: Vec<&str> = answers.split("==> ").skip(1).map(|a| a.split_once('\n').unwrap().1).collect();
+    assert_eq!(answers.len(), queries.lines().count());
+    let mut wrong = Vec::new();
+    for (at, (query, recorded)) in queries.lines().zip(answers).enumerate() {
+        let asked = tmp(&format!("arq-tables-{at}.rq"));
+        std::fs::write(&asked, format!("{prefixes}{query}\n")).unwrap();
+        let mut om = bin();
+        let run = om.args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(&asked);
+        let run = run.output().unwrap();
+        assert!(run.status.success(), "{query}: {}", String::from_utf8_lossy(&run.stderr));
+        let given = String::from_utf8(run.stdout).unwrap();
+        if given != recorded {
+            wrong.push(format!("{}: {query}\n--- recorded\n{recorded}--- given\n{given}", at + 1));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
