@@ -6887,7 +6887,8 @@ pub(crate) fn native_mirror_targets(
         }
         let staged = i.mirror_steps.iter().any(|s| puts_file(s, &is_copy) || writes_file(s, &is_copy));
         // A rule that has no recipe, and does not need the name, has no part of it.
-        let is_apart = i.mirror_has_no_recipe() && !fetches_by_its_name(make, &file, &name);
+        let has_no_recipe = make.rule_for(&file).is_some_and(|(rule, _)| rule.recipe.is_empty());
+        let is_apart = has_no_recipe && !fetches_by_its_name(make, &file, &name);
         if !is_apart && (staged || make.phony.contains(&name) || make.rule_for(&name).is_some()) {
             out.insert(name);
         }
@@ -8030,8 +8031,18 @@ fn attach_mirror_branches(
                 false if by_a_pattern => return Some(made_by_nothing(&half.repo, &import.id)),
                 false => {
                     let message = format!("no rule to make target `{name}`, needed by `{file}`, under `{}`", half.shown());
-                    there.mirror_steps = vec![Step::Refused { message }];
-                    there.mirror_inputs.clear();
+                    let refused = Step::Refused { message };
+                    let has_no_recipe = half.repo.make.rule_for(&file).is_some_and(|(rule, _)| rule.recipe.is_empty());
+                    // The name may be that of a file, and a rule without a recipe then leaves the
+                    // mirror as it stands.
+                    (there.mirror_steps, there.mirror_inputs) = match has_no_recipe {
+                        true => {
+                            there.source = "<custom mirror script>".to_string();
+                            let condition = crate::plan::step::Condition::FileExists(name.clone());
+                            (vec![Step::Branch { condition, then_steps: Vec::new(), else_steps: vec![refused] }], vec![name.clone()])
+                        }
+                        false => (vec![refused], Vec::new()),
+                    };
                     return Some(there);
                 }
             }
@@ -9091,7 +9102,9 @@ impl LeftBehind {
                 && (may_be.peek().is_some() || made_for_a_run())
                 && !may_be.any(|path| by_itself.keeps(make, path))
         };
-        self.intermediate.iter().filter(is_one).cloned().collect()
+        let mut listed: Vec<String> = self.intermediate.iter().filter(is_one).cloned().collect();
+        listed.sort();
+        listed
     }
 
     /// Whether a line calls `path` precious, by its name or by the pattern of its rule.

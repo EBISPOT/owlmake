@@ -4250,14 +4250,17 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         .filter(|a| !a.missing_rule)
         .map(|a| a.target.as_str())
         .collect();
-    // A mirror and a module have theirs with their import. Whether the switches of the two have
-    // a part in one is what the import says besides.
+    // A mirror and a module have theirs with their import, and so has the name that fetches a
+    // mirror by a recipe the import states. Whether the switches of the two have a part in one is
+    // what the import says besides.
     let of_imports: Vec<String> = plan
         .imports
         .iter()
         .flat_map(|i| {
             let mirror = (!i.has_no_mirror_rule()).then(|| format!("{mirrors}/{}.owl", i.id));
-            mirror.into_iter().chain((!i.steps.is_empty()).then(|| i.output.clone()))
+            let name = format!("mirror-{}", i.id);
+            let name = (!i.mirror_steps.is_empty() && !i.mirror_inputs.contains(&name)).then_some(name);
+            mirror.into_iter().chain(name).chain((!i.steps.is_empty()).then(|| i.output.clone()))
         })
         .collect();
     for g in plan.refresh_groups.iter_mut().filter(|g| off(&g.flag)) {
