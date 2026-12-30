@@ -5684,13 +5684,17 @@ fn paths_spelled(s: &str, dir: &Path) -> String {
 /// program found on the search path. So is `words`, the words a recipe lists
 /// as it runs: a pattern among them is listed from the directory the recipe
 /// runs in, and its names are words of that command line. So is what a recipe gives
-/// and takes (`recipe_variables`): it is text of the lines that read it.
+/// and takes (`recipe_variables`), and what one of a target's several rules gives those
+/// after it (`gives`, `overrides`): it is text of the lines that read it.
 ///
 /// `variables` is deliberately NOT here. A recorded variable's value is a path or
 /// a list of them (`SRC`, `ROBOT`, `MIRRORDIR`, `VQUERIES`) — that is why it is
 /// recorded at all — so it is spelled as every other declared path is.
 fn is_free_text_key(key: &str) -> bool {
-    matches!(key, "command" | "message" | "args" | "requires" | "words" | "recipe_variables")
+    matches!(
+        key,
+        "command" | "message" | "args" | "requires" | "words" | "recipe_variables" | "gives" | "overrides"
+    )
 }
 
 /// Keys whose value is a LITERAL — an annotation's text, which may contain a `/`

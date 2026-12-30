@@ -6254,21 +6254,22 @@ fn each_of_a_targets_rules_is_run_for_what_it_needs_itself() {
 
 /// A variable that the recipe of one of a target's rules assigns is there for the rules after
 /// it in a run that runs that one, and a rule with no recipe is run by that of the pattern rule
-/// that fits, for what it needs and what the pattern rule needs. The lines `log.txt` holds after
-/// each run are those GNU Make 4.3 leaves.
+/// that fits, for what it needs and what the pattern rule needs. What is assigned is text, and
+/// is as the recipe has it, a path as well. The lines `log.txt` holds after each run are those
+/// GNU Make 4.3 leaves.
 #[test]
 fn a_rule_gives_the_next_what_it_assigns_and_takes_a_pattern_rules_recipe() {
     let root = scratch("rules_that_pass_on");
-    let makefile = "log.txt:: a.in\n\t$(eval V := 1)echo a >> $@\n\
+    let makefile = "log.txt:: a.in\n\t$(eval V := ./b.txt)echo a >> $@\n\
                     log.txt:: b.in\n\techo V=$(V) >> $@\nlog.txt:: c.in\n\
                     %.txt: %.src\n\techo from-$< >> $@\n";
     let runs: [(&[&str], &str); 6] = [
-        (&[], "a V=1 from-log.src"),
-        (&[], "a V=1 from-log.src"),
-        (&["b.in"], "a V=1 from-log.src V="),
-        (&["a.in", "c.in"], "a V=1 from-log.src V= a from-log.src"),
-        (&["log.src"], "a V=1 from-log.src V= a from-log.src from-log.src"),
-        (&["a.in", "b.in"], "a V=1 from-log.src V= a from-log.src from-log.src a V=1"),
+        (&[], "a V=./b.txt from-log.src"),
+        (&[], "a V=./b.txt from-log.src"),
+        (&["b.in"], "a V=./b.txt from-log.src V="),
+        (&["a.in", "c.in"], "a V=./b.txt from-log.src V= a from-log.src"),
+        (&["log.src"], "a V=./b.txt from-log.src V= a from-log.src from-log.src"),
+        (&["a.in", "b.in"], "a V=./b.txt from-log.src V= a from-log.src from-log.src a V=./b.txt"),
     ];
     let files = ["a.in", "b.in", "c.in", "log.src"];
     write(&root.join("Makefile"), makefile);
