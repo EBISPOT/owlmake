@@ -205,11 +205,7 @@ fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result
     match claim(repo, &stage) {
         Claimed::Held(mut held) => {
             held.succeed();
-            let made = make();
-            if made.is_err() {
-                repo.failed.lock().unwrap().insert(stage);
-            }
-            made
+            held.settle(make())
         }
         Claimed::Built => Ok(false),
         Claimed::Failed => Err(Claimed::failed(&stage)),
@@ -281,14 +277,16 @@ fn made_from<'b>(dosdp: &'b DosdpSpec, batch: &'b [&DosdpPattern]) -> impl Itera
 /// name no rule makes (`.PHONY: .FORCE`) is no file: it has the modules made in every run.
 fn make_what_modules_need(repo: &Repo, dosdp: &DosdpSpec, batch: &[&DosdpPattern]) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
-    for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
+    let needs = batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need));
+    let made = each_need(repo, needs, |need| {
         let made = make_by_its_rule(repo, need, "the pattern modules")?;
         if !made && !repo.plan.is_phony(need) && !repo.there(&repo.dir.join(need)) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
-    }
+        Ok(())
+    });
     let tables = batch.iter().map(|p| p.data.as_str());
-    make_what_is_read(repo, tables.chain(templates(dosdp)), "the pattern modules")
+    and_the_rest(repo, made, || make_what_is_read(repo, tables.chain(templates(dosdp)), "the pattern modules"))
 }
 
 /// Bring `file`, which `product` is made from, up to date by the plan's own rule for it, and
@@ -307,10 +305,8 @@ fn make_by_its_rule(repo: &Repo, file: &str, product: &str) -> Result<bool> {
 /// are downloaded and copied to their places. One that none makes is read as it stands.
 fn make_what_is_read<'f>(repo: &Repo, files: impl IntoIterator<Item = &'f str>, product: &str) -> Result<()> {
     let mut looked_at: HashSet<&str> = HashSet::new();
-    for file in files.into_iter().filter(|file| looked_at.insert(file)) {
-        make_by_its_rule(repo, file, product)?;
-    }
-    Ok(())
+    let files = files.into_iter().filter(|file| looked_at.insert(file));
+    each_need(repo, files, |file| make_by_its_rule(repo, file, product).map(|_| ()))
 }
 
 /// Make the modules of `batch`, the patterns of one folder, where one of them is not
@@ -425,14 +421,16 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
             return Ok(false);
         }
         let labels = LabelsRead::default();
-        for batch in batches(dosdp) {
-            make_modules(repo, dosdp, &batch, &labels)?;
-        }
-        for file in &dosdp.merged_with {
-            if !make_by_its_rule(repo, file, "the pattern definitions")? && !repo.there(&repo.dir.join(file)) {
-                bail!("no rule to make target `{file}`, needed by `{}`", dosdp.output);
-            }
-        }
+        let made = each_need(repo, batches(dosdp), |batch| make_modules(repo, dosdp, &batch, &labels).map(|_| ()));
+        let merged_with = || {
+            each_need(repo, &dosdp.merged_with, |file| {
+                if !make_by_its_rule(repo, file, "the pattern definitions")? && !repo.there(&repo.dir.join(file)) {
+                    bail!("no rule to make target `{file}`, needed by `{}`", dosdp.output);
+                }
+                Ok(())
+            })
+        };
+        and_the_rest(repo, made, merged_with)?;
         let modules: Vec<String> = dosdp.patterns.iter().map(|p| beside_table(p, "ofn")).collect();
         if !out_of_date(repo, &dosdp.output, modules.iter().chain(&dosdp.merged_with).map(String::as_str)) {
             return Ok(false);
@@ -588,14 +586,11 @@ fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> 
             make_terms_found(repo, &dosdp.output, query, target)?;
             return Ok(true);
         }
-        let mut needs = Vec::new();
-        for pattern in &dosdp.patterns {
-            make_terms(repo, pattern)?;
-            needs.push(beside_table(pattern, "txt"));
-        }
         let owl_seed = Path::new(target).with_file_name(PatternSeed::OWL_SEED).to_string_lossy().into_owned();
-        make_owl_seed(repo, dosdp, &owl_seed)?;
-        needs.push(owl_seed);
+        let made = each_need(repo, &dosdp.patterns, |pattern| make_terms(repo, pattern).map(|_| ()));
+        and_the_rest(repo, made, || make_owl_seed(repo, dosdp, &owl_seed).map(|_| ()))?;
+        let terms = dosdp.patterns.iter().map(|pattern| beside_table(pattern, "txt"));
+        let needs: Vec<String> = terms.chain([owl_seed]).collect();
         if !out_of_date(repo, target, needs.iter().map(String::as_str)) {
             return Ok(false);
         }
