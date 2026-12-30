@@ -1,0 +1,2 @@
+PREFIX : <http://ex/>
+SELECT ?g (MIN(?v) AS ?a) (MAX(?v) AS ?b) { ?s :g ?g ; :v ?v } GROUP BY ?g ORDER BY ?g

@@ -462,6 +462,7 @@ pub struct SimpleEvaluator<'a, D: QueryableDataset<'a>> {
     custom_functions: Rc<CustomFunctionRegistry>,
     custom_aggregate_functions: Rc<CustomAggregateFunctionRegistry>,
     run_stats: bool,
+    literal_order: LiteralOrder,
     /// The variables that a pattern under evaluation is given terms of that join only
     /// themselves, by the join around it.
     exact: RefCell<Vec<Variable>>,
@@ -477,6 +478,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
         cancellation_token: CancellationToken,
         dataset_spec: QueryDatasetSpecification,
         run_stats: bool,
+        literal_order: LiteralOrder,
     ) -> Result<Self, QueryEvaluationError> {
         Ok(Self {
             dataset: EvalDataset::new(dataset, dataset_spec, cancellation_token)?,
@@ -486,6 +488,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
             custom_functions,
             custom_aggregate_functions,
             run_stats,
+            literal_order,
             exact: RefCell::default(),
         })
     }
@@ -1641,6 +1644,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         })
                     })
                     .collect::<Result<Vec<_>, QueryEvaluationError>>()?;
+                let literal_order = self.literal_order;
                 Rc::new(move |from| {
                     let mut errors = Vec::default();
                     let values = child(from)
@@ -1666,7 +1670,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         .collect::<Vec<_>>();
                     let values = stable_sort_by(values, &|(a, _), (b, _)| {
                         for (comp, (a, b)) in by.iter().zip(a.iter().zip(b)) {
-                            let order = cmp_terms(a.as_ref(), b.as_ref());
+                            let order = cmp_terms(a.as_ref(), b.as_ref(), literal_order);
                             let order = match comp {
                                 ComparatorFunction::Asc(_) => order,
                                 ComparatorFunction::Desc(_) => order.reverse(),
@@ -1990,34 +1994,36 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     }
                 }
                 AggregateFunction::Min => {
+                    let literal_order = self.literal_order;
                     let evaluator =
                         self.term_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MinAccumulator::default())),
+                            accumulator: Some(Box::new(MinAccumulator { min: None, literal_order })),
                         })
                     } else {
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MinAccumulator::default())),
+                            accumulator: Some(Box::new(MinAccumulator { min: None, literal_order })),
                         })
                     }
                 }
                 AggregateFunction::Max => {
+                    let literal_order = self.literal_order;
                     let evaluator =
                         self.term_evaluator(expr, encoded_variables, stat_children)?;
                     if *distinct {
                         Box::new(move || AccumulatorWrapper::DistinctExpression {
                             evaluator: Rc::clone(&evaluator),
                             seen: FxHashSet::default(),
-                            accumulator: Some(Box::new(MaxAccumulator::default())),
+                            accumulator: Some(Box::new(MaxAccumulator { max: None, literal_order })),
                         })
                     } else {
                         Box::new(move || AccumulatorWrapper::Expression {
                             evaluator: Rc::clone(&evaluator),
-                            accumulator: Some(Box::new(MaxAccumulator::default())),
+                            accumulator: Some(Box::new(MaxAccumulator { max: None, literal_order })),
                         })
                     }
                 }
@@ -2236,6 +2242,7 @@ impl<'a, D: QueryableDataset<'a>> Clone for SimpleEvaluator<'a, D> {
             custom_functions: Rc::clone(&self.custom_functions),
             custom_aggregate_functions: Rc::clone(&self.custom_aggregate_functions),
             run_stats: self.run_stats,
+            literal_order: self.literal_order,
             exact: RefCell::default(),
         }
     }
@@ -2643,15 +2650,15 @@ impl Accumulator for AvgAccumulator {
     }
 }
 
-#[derive(Default)]
 struct MinAccumulator {
     min: Option<SortedTerm>,
+    literal_order: LiteralOrder,
 }
 
 impl Accumulator for MinAccumulator {
     fn accumulate(&mut self, element: Term) {
         let element = SortedTerm::from(element);
-        if self.min.is_none() || cmp_terms(Some(&element), self.min.as_ref()) == Ordering::Less {
+        if self.min.is_none() || cmp_terms(Some(&element), self.min.as_ref(), self.literal_order) == Ordering::Less {
             self.min = Some(element);
         }
     }
@@ -2661,15 +2668,15 @@ impl Accumulator for MinAccumulator {
     }
 }
 
-#[derive(Default)]
 struct MaxAccumulator {
     max: Option<SortedTerm>,
+    literal_order: LiteralOrder,
 }
 
 impl Accumulator for MaxAccumulator {
     fn accumulate(&mut self, element: Term) {
         let element = SortedTerm::from(element);
-        if cmp_terms(Some(&element), self.max.as_ref()) == Ordering::Greater {
+        if cmp_terms(Some(&element), self.max.as_ref(), self.literal_order) == Ordering::Greater {
             self.max = Some(element);
         }
     }
@@ -2780,19 +2787,66 @@ impl From<Term> for SortedTerm {
     }
 }
 
+/// How two literals are told apart where their values do not tell them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LiteralOrder {
+    /// By their texts, whatever each of them is.
+    #[default]
+    AsWritten,
+    /// By what they are first: strings, language-tagged strings, numbers, booleans, points
+    /// in time (`xsd:dateTime` and the parts of a date), dates, times, durations, and then
+    /// all others, those whose text their datatype has no value for among them.
+    ByKind,
+}
+
+/// The place [`LiteralOrder::ByKind`] gives the kind of a literal.
+fn kind_of_literal(literal: &SortedTerm) -> u8 {
+    match &literal.value {
+        ExpressionTerm::StringLiteral(_) => 0,
+        ExpressionTerm::OtherTypedLiteral { datatype, .. } if *datatype == xsd::NORMALIZED_STRING => 0,
+        ExpressionTerm::LangStringLiteral { .. } => 1,
+        #[cfg(feature = "sparql-12")]
+        ExpressionTerm::DirLangStringLiteral { .. } => 1,
+        ExpressionTerm::IntegerLiteral(_)
+        | ExpressionTerm::DecimalLiteral(_)
+        | ExpressionTerm::FloatLiteral(_)
+        | ExpressionTerm::DoubleLiteral(_) => 2,
+        ExpressionTerm::BooleanLiteral(_) => 3,
+        ExpressionTerm::DateTimeLiteral(_) => 4,
+        #[cfg(feature = "calendar-ext")]
+        ExpressionTerm::GYearLiteral(_)
+        | ExpressionTerm::GYearMonthLiteral(_)
+        | ExpressionTerm::GMonthLiteral(_)
+        | ExpressionTerm::GMonthDayLiteral(_)
+        | ExpressionTerm::GDayLiteral(_) => 4,
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::DateLiteral(_) => 5,
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::TimeLiteral(_) => 6,
+        #[cfg(feature = "sep-0002")]
+        ExpressionTerm::DurationLiteral(_)
+        | ExpressionTerm::YearMonthDurationLiteral(_)
+        | ExpressionTerm::DayTimeDurationLiteral(_) => 7,
+        _ => 8,
+    }
+}
+
 /// The order `ORDER BY`, `MIN` and `MAX` put two terms in.
 ///
-/// An unbound value comes first, then blank nodes, then IRIs, then literals.
+/// An unbound value comes first, then blank nodes, then IRIs, then literals, which are
+/// ordered by `literals`. By [`LiteralOrder::ByKind`] two of one kind compare by value,
+/// and as written where that leaves them equal or cannot rank them. By
+/// [`LiteralOrder::AsWritten`]:
 /// Two literals holding one kind of value compare by that value: two numbers,
 /// two plain strings, two booleans, two of one date or time type, two
 /// durations. Two language-tagged strings compare by tag, letter case aside,
 /// and then by text. Every other pair of literals, and any pair its value
 /// leaves equal or cannot rank, compares as written ([`cmp_as_written`]).
 ///
-/// This is not a total order: a number sorts among numbers by value and
+/// That is not a total order: a number sorts among numbers by value and
 /// against a string by its digits, so `2 < 10`, `10 < "1x"` and `"1x" < 2` all
 /// hold. [`stable_sort_by`] is the sort that takes such a comparison.
-pub fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>) -> Ordering {
+pub fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>, literals: LiteralOrder) -> Ordering {
     match (a, b) {
         (Some(a), Some(b)) => match &a.value {
             ExpressionTerm::BlankNode(a) => match &b.value {
@@ -2806,14 +2860,14 @@ pub fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>) -> Ordering {
             },
             #[cfg(feature = "sparql-12")]
             ExpressionTerm::Triple(a) => match &b.value {
-                ExpressionTerm::Triple(b) => cmp_triples(a, b),
+                ExpressionTerm::Triple(b) => cmp_triples(a, b, literals),
                 _ => Ordering::Greater,
             },
             _ => match &b.value {
                 ExpressionTerm::NamedNode(_) | ExpressionTerm::BlankNode(_) => Ordering::Greater,
                 #[cfg(feature = "sparql-12")]
                 ExpressionTerm::Triple(_) => Ordering::Less,
-                _ => cmp_literals(a, b),
+                _ => cmp_literals(a, b, literals),
             },
         },
         (Some(_), None) => Ordering::Greater,
@@ -2822,9 +2876,24 @@ pub fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>) -> Ordering {
     }
 }
 
+/// Whether a duration has years or months, and whether it has days or a time, by its text.
+fn parts_of_duration(duration: &SortedTerm) -> Option<(bool, bool)> {
+    let Term::Literal(literal) = &duration.term else {
+        return None;
+    };
+    let (date, time) = literal.value().split_once('T').unwrap_or((literal.value(), ""));
+    Some((date.contains(['Y', 'M']), date.contains('D') || !time.is_empty()))
+}
+
 /// Two literals in sort order: by value where both hold one kind of value and
 /// the values differ, as written otherwise.
-fn cmp_literals(a: &SortedTerm, b: &SortedTerm) -> Ordering {
+fn cmp_literals(a: &SortedTerm, b: &SortedTerm, literals: LiteralOrder) -> Ordering {
+    if literals == LiteralOrder::ByKind {
+        let kinds = kind_of_literal(a).cmp(&kind_of_literal(b));
+        if kinds != Ordering::Equal {
+            return kinds;
+        }
+    }
     let by_value = match (&a.value, &b.value) {
         (ExpressionTerm::StringLiteral(a), ExpressionTerm::StringLiteral(b)) => {
             Some(cmp_text(a, b))
@@ -2840,12 +2909,24 @@ fn cmp_literals(a: &SortedTerm, b: &SortedTerm) -> Ordering {
             },
         ) => Some(cmp_tags(la, lb).then_with(|| cmp_text(va, vb))),
         (ExpressionTerm::BooleanLiteral(a), ExpressionTerm::BooleanLiteral(b)) => Some(a.cmp(b)),
+        (
+            ExpressionTerm::StringLiteral(a) | ExpressionTerm::OtherTypedLiteral { value: a, .. },
+            ExpressionTerm::StringLiteral(b) | ExpressionTerm::OtherTypedLiteral { value: b, .. },
+        ) if literals == LiteralOrder::ByKind => Some(cmp_text(a, b)),
+        // How long a month is depends on the month, so two durations of other parts have
+        // no order of their own.
+        _ if literals == LiteralOrder::ByKind
+            && kind_of_literal(a) == 7
+            && parts_of_duration(a) != parts_of_duration(b) =>
+        {
+            None
+        }
         (a, b) => partial_cmp_literals(a, b),
     };
     match by_value {
         Some(Ordering::Equal) | None => {
             if let (Term::Literal(a), Term::Literal(b)) = (&a.term, &b.term) {
-                cmp_as_written(a, b)
+                cmp_as_written(a, b, literals)
             } else {
                 Ordering::Equal
             }
@@ -2856,8 +2937,10 @@ fn cmp_literals(a: &SortedTerm, b: &SortedTerm) -> Ordering {
 
 /// Two literals compared as they are written: by lexical form, then a plain
 /// string before a language-tagged one before one of any other datatype; two
-/// tagged strings by tag, two typed literals by datatype IRI.
-pub fn cmp_as_written(a: &Literal, b: &Literal) -> Ordering {
+/// tagged strings by tag, two typed literals by datatype IRI. By
+/// [`LiteralOrder::ByKind`], which of the three it is comes ahead of the lexical form,
+/// and so does the tag of a tagged string.
+pub fn cmp_as_written(a: &Literal, b: &Literal, literals: LiteralOrder) -> Ordering {
     fn kind(literal: &Literal) -> u8 {
         if literal.language().is_some() {
             1
@@ -2867,7 +2950,13 @@ pub fn cmp_as_written(a: &Literal, b: &Literal) -> Ordering {
             2
         }
     }
-    cmp_text(a.value(), b.value())
+    let ahead = match (literals, a.language(), b.language()) {
+        (LiteralOrder::AsWritten, ..) => Ordering::Equal,
+        (LiteralOrder::ByKind, Some(la), Some(lb)) => cmp_tags(la, lb),
+        (LiteralOrder::ByKind, ..) => kind(a).cmp(&kind(b)),
+    };
+    ahead
+        .then_with(|| cmp_text(a.value(), b.value()))
         .then_with(|| kind(a).cmp(&kind(b)))
         .then_with(|| match (a.language(), b.language()) {
             (Some(la), Some(lb)) => cmp_tags(la, lb).then_with(|| cmp_text(la, lb)),
@@ -2919,7 +3008,7 @@ pub fn stable_sort_by<T>(mut values: Vec<T>, cmp: &impl Fn(&T, &T) -> Ordering) 
 }
 
 #[cfg(feature = "sparql-12")]
-fn cmp_triples(a: &ExpressionTriple, b: &ExpressionTriple) -> Ordering {
+fn cmp_triples(a: &ExpressionTriple, b: &ExpressionTriple, literals: LiteralOrder) -> Ordering {
     match match &a.subject {
         NamedOrBlankNode::BlankNode(a) => match &b.subject {
             NamedOrBlankNode::BlankNode(b) => a.as_str().cmp(b.as_str()),
@@ -2934,6 +3023,7 @@ fn cmp_triples(a: &ExpressionTriple, b: &ExpressionTriple) -> Ordering {
             Ordering::Equal => cmp_terms(
                 Some(&Term::from(a.object.clone()).into()),
                 Some(&Term::from(b.object.clone()).into()),
+                literals,
             ),
             o => o,
         },
