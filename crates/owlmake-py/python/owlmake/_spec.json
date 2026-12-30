@@ -17185,7 +17185,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well"
+          "help": "Only print the plan, each of its targets with its steps; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well"
         },
         {
           "id": "plan_format",

@@ -107,11 +107,8 @@ pub struct Args {
 
     /// Print every target this repo can build, one per line, and exit.
     ///
-    /// The only stable machine-readable view of the runnable target surface:
-    /// `--plan-only` prints the plan's Display, which never enumerates
-    /// `prerequisites` by name, so the recipe targets — the whole point of
-    /// recording them — were invisible. `tests/plan_only.rs` compares this
-    /// between a repo with its Makefile and the same repo without one.
+    /// This is the stable machine-readable view of the runnable target surface, by name
+    /// alone: `--plan-only` prints the targets with their steps, for a person to read.
     #[arg(long)]
     pub list_targets: bool,
 
@@ -123,8 +120,8 @@ pub struct Args {
     #[arg(long, conflicts_with = "list_targets")]
     pub list_files: bool,
 
-    /// Only print the plan; do not build anything, and write nothing. Add
-    /// `--regenerate` to write the plan file as well.
+    /// Only print the plan, each of its targets with its steps; do not build
+    /// anything, and write nothing. Add `--regenerate` to write the plan file as well.
     #[arg(long)]
     pub plan_only: bool,
 
