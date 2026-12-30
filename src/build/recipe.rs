@@ -1777,6 +1777,7 @@ pub(crate) const PROGRAMS: &[(&str, &str)] = &[
     // A recipe that recurses (`$(MAKE) …`, or `make …` inside an `if … fi`) builds the
     // target from this repository's plan: there is no Makefile for any other `make` to read.
     ("make", "make"),
+    ("gmake", "make"),
     ("robot", "robot"),
     ("owltools", "owltools"),
     (crate::cmd::release_runner::NAME, "ontology-release-runner"),
@@ -1786,6 +1787,8 @@ pub(crate) const PROGRAMS: &[(&str, &str)] = &[
     ("sssom-cli", "sssom transform"),
     // The `<ont>_nodes.tsv`/`_edges.tsv` release artefacts.
     ("kgx", "kgx"),
+    // The tables of a translated ontology.
+    ("babelon", "babelon"),
     // The ontology SQL database (`semsql make <name>.db`), a release asset for repos
     // that publish one.
     ("semsql", "semsql"),
@@ -1799,11 +1802,13 @@ pub(crate) const PROGRAMS: &[(&str, &str)] = &[
     ("runoak", "runoak"),
     ("check-rdfxml", "check-rdfxml"),
     ("simple_pattern_tester.py", "simple_pattern_tester.py"),
+    ("simple-pattern-tester", "simple_pattern_tester.py"),
     ("odk-info", "odk-info"),
     ("odk-helper", "odk-helper"),
     ("tsvalid", "tsvalid"),
     ("context2csv", "context2csv"),
     ("make-release-assets.py", "make-release-assets.py"),
+    ("update_repo", "update-repo"),
     // The OBO stanza filter, under the name of the script repositories call.
     ("obo-grep.pl", "obo-grep"),
     ("obo-grep", "obo-grep"),

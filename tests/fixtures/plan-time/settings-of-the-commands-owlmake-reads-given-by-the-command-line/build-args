@@ -1,0 +1,7 @@
+FMT=ttl
+REASONER=structural
+CLEAN=strict
+MODE=none
+THRESHOLD=3
+env ALLOWED=none
+env KIND=tsv
