@@ -364,9 +364,9 @@ The list has 53 entries, 27 faults and 26 conventions.
 - The tool: Writes a row as often as its tables have it.
 - owlmake: Writes it once.
 
-## Semantic SQL
+## relation-graph, which `semsql` runs too
 
-### Relations in an ontology database
+### What a range, an `only` or an at-most restriction leads to
 
 *fault: loses a statement; ODK 1.6*
 

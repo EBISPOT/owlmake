@@ -19896,6 +19896,57 @@ fn ubergraph_follows_a_union_to_what_an_only_restriction_asks_about() {
     ubergraph_matches_the_relation_graph_of("only-asks");
 }
 
+/// `om relation-graph` writes the links the ODK's program writes for one property: by the
+/// properties below it, along a chain, from a range, and of a class to itself. In a build
+/// that follows ODK 1.6 nothing follows from a range, nor from an axiom with an `only` or an
+/// at-most restriction. The program writes the lines in another order each time it runs, and
+/// owlmake writes them sorted. Recorded by scripts/gen_relation_graph_links_fixture.sh.
+#[test]
+fn relation_graph_writes_the_links_of_a_property() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
+    let of_1_6 = &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"][..];
+    let of_1_7 = &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"][..];
+    let releases: [(&str, &[&[&str]]); 2] = [("1.6", &[of_1_6]), ("1.7", &[of_1_7, &[]])];
+    let mut held = 0;
+    for recorded in std::fs::read_dir(fixtures.join("links")).unwrap().map(|entry| entry.unwrap().path()) {
+        let file = recorded.file_name().unwrap().to_str().unwrap();
+        let Some((of, release)) = file.strip_suffix(".nt").and_then(|file| file.split_once(".odk-")) else { continue };
+        let (name, property) = of.split_once('.').unwrap();
+        let own = fixtures.join("links").join(format!("{name}.ofn"));
+        let ontology = if own.is_file() { own } else { fixtures.join(format!("{name}.ofn")) };
+        let expected = std::fs::read_to_string(&recorded).unwrap();
+        for emulated in releases.iter().find(|(of, _)| *of == release).unwrap().1 {
+            let output = tmp("links.nt");
+            let ran = bin()
+                .args(*emulated)
+                .args(["relation-graph", "--ontology-file"])
+                .arg(&ontology)
+                .args(["--property", &format!("http://example.org/{property}"), "--mode", "rdf", "--output-file"])
+                .arg(&output)
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+            assert_eq!(std::fs::read_to_string(&output).unwrap(), expected, "{file}, {emulated:?}");
+            held += 1;
+        }
+    }
+    assert_eq!(held, 24);
+
+    // What it has not is refused by name, and an import that is not there fails.
+    let refused = |args: &[&str], ontology: &str, says: &str| {
+        let input = tmp("links.ofn");
+        std::fs::write(&input, ontology).unwrap();
+        let output = tmp("refused.nt");
+        let ran = bin().args(["relation-graph", "--ontology-file"]).arg(&input).arg("--output-file").arg(&output).args(args).output().unwrap();
+        assert!(!ran.status.success());
+        assert!(String::from_utf8_lossy(&ran.stderr).contains(says), "{}", String::from_utf8_lossy(&ran.stderr));
+        assert!(!output.exists());
+    };
+    refused(&["--output-subclasses", "true"], "Ontology()", "unsupported option `--output-subclasses`");
+    refused(&["--mode", "owl"], "Ontology()", "unsupported --mode `owl`");
+    refused(&[], "Ontology(<http://example.org/o> Import(<file:///no/such/import.owl>))", "/no/such/import.owl");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.

@@ -205,7 +205,7 @@ behaviours! {
     IdenticalRowsStay("Rows that stand twice in `babelon merge`"): Convention, Babelon, &[V1_6];
         "Writes a row as often as its tables have it.";
         "Writes it once.";
-    RelationGraphPassesOverLimits("Relations in an ontology database"): Fault(Loses), SemanticSql, &[V1_6];
+    RelationGraphPassesOverLimits("What a range, an `only` or an at-most restriction leads to"): Fault(Loses), RelationGraph, &[V1_6];
         "Passes over the range of a property, and over an axiom with an `only` or an at-most restriction in it, so the relations that follow from them are missing.";
         "Reads them.";
     ArqOfJena4_9("The answers of `arq`"): Convention, Arq, UP_TO_1_6_1;
