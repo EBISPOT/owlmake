@@ -18,7 +18,7 @@ image="${ODK_IMAGE:-obolibrary/odkfull:v1.7}"
 docker run --rm -i -v "$here/tests/fixtures/owltools-operations:/files" -w /files "$image" bash -s <<'IN_IMAGE'
 set -euo pipefail
 export JAVA_OPTS=-Xmx1G
-owltools --version | head -1
+owltools --version | sed -n 1p
 log() { owltools "$@" 2>> /tmp/log; }
 while IFS=$'\t' read -r name args; do
   file="${name%.*}.owltools.${name##*.}"

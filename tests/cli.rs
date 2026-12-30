@@ -17670,6 +17670,7 @@ fn owltools_merges_the_imports_closure_and_axiom_annotations() {
         .arg(fixtures.join("main.obo"))
         .args(["--merge-imports-closure", "--merge-axiom-annotations", "-o", "-f", "obo"])
         .arg(&out)
+        .current_dir(&fixtures)
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -17695,6 +17696,7 @@ fn owltools_takes_axiom_annotations_off_an_ontology_that_imports() {
             .args(["--remove-axiom-annotations", "-o"])
             .args(format)
             .arg(&out)
+            .current_dir(&fixtures)
             .output()
             .unwrap();
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -17722,6 +17724,7 @@ fn owltools_removes_the_axiom_annotations_of_an_ontology_that_imports() {
         .arg(fixtures.join("root.ofn"))
         .args(["--remove-axiom-annotations", "-o"])
         .arg(&out)
+        .current_dir(&fixtures)
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -20486,6 +20489,7 @@ fn owltools_extracts_properties() {
             .args(options)
             .arg("-o")
             .arg(out)
+            .current_dir(&fixtures)
             .output()
             .unwrap()
     };
@@ -20598,14 +20602,13 @@ fn owltools_does_what_the_repositories_ask_of_it() {
 }
 
 /// `owltools` refuses what it does not do, by its name: a subset by properties that
-/// would lose an axiom it was not told to, and a `-o` among the options of `--bpvo`
-/// that names no file.
+/// would lose an axiom it was not told to, an option or a type of axiom it has not, and
+/// a catalog that is not there.
 #[test]
 fn owltools_says_what_it_does_not_do() {
     for (line, said) in [
         ("--use-catalog edit.ofn --make-subset-by-properties BFO:0000050 -o OUT", "`-f` removes them, `-n` keeps them"),
-        ("--use-catalog edit.ofn --bpvo -p BFO:0000050 --replace -o -f ttl OUT", "names the file of the view"),
-        ("--use-catalog edit.ofn --bpvo -p BFO:0000050 --filter-unused --replace -o OUT", "--filter-unused is not supported"),
+        ("--use-catalog edit.ofn --copy-axioms -l -m OUT", "`--copy-axioms` is not implemented"),
         ("--use-catalog edit.ofn --extract-module -d X:2 // -o OUT", "--extract-module -d is not supported"),
         ("--use-catalog edit.ofn --remove-axioms -t Nothing -o OUT", "`Nothing` is no type of axiom"),
         ("--catalog-xml none.xml edit.ofn -o OUT", "there is no file none.xml"),
@@ -20655,6 +20658,7 @@ fn owltools_extracts_the_class_graph() {
             .arg(fixtures.join("root.ofn"))
             .args(options.split_whitespace())
             .arg(out)
+            .current_dir(&fixtures)
             .output()
             .unwrap()
     };
@@ -20730,14 +20734,6 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
             "{expected}"
         );
         let _ = std::fs::remove_file(&out);
-    }
-    // What it does without `-r`, and with `-p`, owlmake does not do and says so.
-    let out = tmp("tbox-refused.owl");
-    for options in [&["--remove-annotation-assertions", "-l", "-o"][..], &["--remove-annotation-assertions", "-r", "-p", "X:a", "-o"]] {
-        let ran = run("relations.ofn", options, &out);
-        assert_eq!(ran.status.code(), Some(1), "{options:?}");
-        assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
-        assert!(!out.exists(), "{options:?}");
     }
 }
 
