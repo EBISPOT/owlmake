@@ -931,4 +931,36 @@ mod tests {
         }
         assert!(fetches("cd d && { x=$(wget -qO- U); }") && !fetches("echo curl | cat > wget"));
     }
+
+    /// What an assignment gives a variable is a program where the line starts it, gives it to a
+    /// script, or leaves it to what it starts. Where the line puts it in anywhere else, it is
+    /// text.
+    #[test]
+    fn a_value_is_a_program_unless_the_line_uses_it_as_text() {
+        let named = |line: &str| programs(line).iter().any(|p| p.named == Named::Text && p.name == "d/robot");
+        for line in [
+            "R=d/robot ./x.sh",
+            "r=d/robot; $r a",
+            "r=d/robot; ./x.sh \"$r\" b",
+            "r=d/robot; ./x.sh ${r}",
+            "r=d/robot; eval \"$r a\"",
+            "r=d/robot; sh -c \"$r a\"",
+            "r=d/robot; echo \"$r a\" | sh",
+            "export r=d/robot; ./x.sh",
+        ] {
+            assert!(named(line), "{line}");
+        }
+        for line in [
+            "r=d/robot; mkdir -p $r; echo hi > $r/x.txt",
+            "r=d/robot; cat < $r",
+            "r=d/robot; echo \"$r\"",
+            "r=d/robot; [ -x \"$r\" ] && $r a",
+            "r=d/robot; ./x.sh $r/a",
+            "r=d/robot; ls $(echo $r)",
+            "r=d/robot; sh -c \"ls $r\"",
+            "r=d/robot; for f in $r/*; do ./x.sh $f; done",
+        ] {
+            assert!(!named(line), "{line}");
+        }
+    }
 }

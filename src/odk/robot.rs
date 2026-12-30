@@ -371,11 +371,22 @@ pub(super) fn require_backtick_tools(step: &mut Step) {
         }
         _ => {}
     }
+    for_each_within(step, &mut require_backtick_tools);
+}
+
+/// Give `with` what each shell step in `step` requires.
+pub(super) fn for_each_requires(step: &mut Step, with: &mut dyn FnMut(&mut Vec<String>)) {
+    if let Step::Shell { requires, .. } | Step::OrElse { requires, .. } = step {
+        with(requires);
+    }
+    for_each_within(step, &mut |step| for_each_requires(step, with));
+}
+
+/// Give `with` each step that `step` holds.
+fn for_each_within(step: &mut Step, with: &mut dyn FnMut(&mut Step)) {
     match step {
-        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(require_backtick_tools),
-        Step::Branch { then_steps, else_steps, .. } => {
-            then_steps.iter_mut().chain(else_steps).for_each(require_backtick_tools);
-        }
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(with),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter_mut().chain(else_steps).for_each(with),
         _ => {}
     }
 }

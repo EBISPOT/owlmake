@@ -43,7 +43,10 @@ impl MakeModel {
         }
         self.own_defaults.named.insert(of.to_string());
         self.say_whether_private(name, how.private);
-        self.say_whether_exported(name, how.exported);
+        match how.export {
+            None if self.keeps_what_is_said_of_exports() => {}
+            said => self.say_whether_exported(name, said),
+        }
     }
 
     fn say_whether_private(&mut self, name: &str, private: bool) {
@@ -53,18 +56,20 @@ impl MakeModel {
         };
     }
 
-    fn say_whether_exported(&mut self, name: &str, exported: bool) {
-        match exported {
-            true => {
+    /// `said` is what a line says of the environments that have the variable `name`; one that
+    /// says nothing takes back what was said.
+    fn say_whether_exported(&mut self, name: &str, said: Option<bool>) {
+        match said {
+            Some(true) => {
                 self.exports.insert(name.to_string(), true);
                 self.own_defaults.given_alone.remove(name);
             }
             // What a line marked `override` assigns stands in no environment.
-            false if self.settled.contains(name) => {
+            _ if self.settled.contains(name) || said == Some(false) => {
                 self.exports.insert(name.to_string(), false);
                 self.withheld.insert(name.to_string());
             }
-            false => {
+            _ => {
                 self.exports.remove(name);
                 self.own_defaults.given_alone.insert(name.to_string());
             }
@@ -98,6 +103,7 @@ impl MakeModel {
             // For one target, the variable had no value where the line stands.
             let assigned = is_pattern(&of) && self.has_a_value_for_all(&name);
             let marked = if how.private { "private " } else { "" };
+            let is_exported = how.export == Some(true);
             let what = |what: &str| {
                 format!(
                     "`{of}: {marked}{name} ?= …`, a default for a variable that has a value: once a run comes to the first \
@@ -127,17 +133,20 @@ impl MakeModel {
             }
             let exported = self.exports_where_assigned(&name);
             // An `export` below the line for a target has the last word.
-            if !asked || (exported && (how.exported || !is_pattern(&of))) {
+            let says_nothing = how.export.is_none() && !is_pattern(&of) && self.keeps_what_is_said_of_exports();
+            if !asked || says_nothing || (exported && (is_exported || !is_pattern(&of))) {
                 continue;
             }
             if !is_pattern(&of) || all_that_ask_fit {
                 // What a run gives the variable is exported as it was, where the line says so.
-                if assigned || !how.exported {
-                    self.say_whether_exported(&name, how.exported);
+                if assigned || !is_exported {
+                    self.say_whether_exported(&name, how.export);
+                } else {
+                    self.own_defaults.given_alone.remove(&name);
                 }
-            } else if assigned && how.exported != exported {
+            } else if assigned && is_exported != exported {
                 self.refuse(what(&format!("whether the shell of a recipe has `{name}`, which one reads, is another thing than before")));
-            } else if assigned || !how.exported {
+            } else if assigned || !is_exported {
                 self.hold_in_environment(&name, HeldInEnvironment::Processes);
             }
         }

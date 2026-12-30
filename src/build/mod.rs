@@ -5748,10 +5748,21 @@ fn steps_with_captures(
     }
     let exports = |step: &Step| matches!(step, Step::Export { .. });
     let (leading, rest): (Vec<Step>, Vec<Step>) = rest.into_iter().partition(exports);
-    // The value of a variable is whatever text the command printed.
-    let mut leading = crate::spec::rewrite_step_strings(&leading, &mut |_, _, text| {
-        Ok(Some(bind_captures(text, &|n| lookup(n).map(|(v, _)| v))))
-    })?;
+    // The value of a variable is whatever text the command printed. One that states commands of
+    // its own refers to those by their numbers, and they run for each environment it is part of
+    // ([`Repo::exported_value`]).
+    let as_printed = |exported: &crate::plan::Exported| {
+        let its_own = |n: &str| n.parse::<usize>().is_ok() && !exported.commands().is_empty();
+        exported.rewritten(&|text| Ok(bind_captures(text, &|n| lookup(n).filter(|_| !its_own(n)).map(|(v, _)| v))))
+    };
+    let leading = leading.into_iter().map(|step| match step {
+        Step::Export { exported } => {
+            let exported = exported.iter().map(|(name, exported)| Ok((name.clone(), as_printed(exported)?)));
+            Ok(Step::Export { exported: exported.collect::<Result<_>>()? })
+        }
+        step => Ok(step),
+    });
+    let mut leading = leading.collect::<Result<Vec<Step>>>()?;
     let bound = crate::spec::rewrite_step_strings(&rest, &mut |position, field, text| {
         let names = capture_refs(text);
         if names.is_empty() {

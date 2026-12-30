@@ -3403,24 +3403,13 @@ impl Bound<'_> {
     /// plan states — a path, a target — is refused wherever a plan says it: the plan
     /// names those, but for a file the target needs, which a run may name (`needed`).
     fn steps(&self, target: &str, steps: &[Step], needed: &dyn Fn(&str) -> bool) -> Result<Vec<Step>> {
-        // The commands a capture step runs are command lines of a shell, and the value of
-        // a variable in the environment is whatever text it is.
-        let exported = |exported: &crate::plan::Exported| -> Result<crate::plan::Exported> {
-            use crate::plan::Exported;
-            Ok(match exported.clone() {
-                Exported::Text(value) => Exported::Text((self.line)(&value)?),
-                Exported::Withheld(withheld) => Exported::Withheld(withheld),
-                Exported::Given { command_line_only } => Exported::Given { command_line_only },
-                Exported::Made { value, commands, overrides, replaces } => {
-                    Exported::Made { value: (self.line)(&value)?, commands, overrides, replaces }
-                }
-            })
-        };
+        // The commands a capture step runs, and those that make the value of a variable in the
+        // environment, are command lines of a shell. The value is whatever text it is.
         let steps: Vec<Step> = steps
             .iter()
             .map(|s| match s {
                 Step::Export { exported: named } => Ok(Step::Export {
-                    exported: named.iter().map(|(name, value)| Ok((name.clone(), exported(value)?))).collect::<Result<_>>()?,
+                    exported: named.iter().map(|(name, value)| Ok((name.clone(), value.rewritten(self.line)?))).collect::<Result<_>>()?,
                 }),
                 Step::Capture { commands } => Ok(Step::Capture {
                     commands: commands

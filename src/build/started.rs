@@ -281,3 +281,75 @@ fn refuse_unseen(dir: &Path) -> Result<()> {
     ))
     .into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What gives way to owlmake's where a process names `path` and the program `runs` runs for
+    /// it with `args`: a script where `runs` is not what `path` is called. Every path is of a
+    /// file.
+    fn way(path: &str, runs: &str, args: &str) -> Option<(&'static str, usize)> {
+        let args: Vec<String> = args.split(' ').map(str::to_string).collect();
+        let is_script = path.rsplit('/').next() != Some(runs) && args.iter().skip(1).any(|arg| arg == path);
+        gives_way(&Started { path, runs, is_script, args: &args }, served)
+    }
+
+    #[test]
+    fn a_program_is_owlmakes_by_its_name_and_by_what_an_interpreter_or_java_is_given() {
+        for (path, runs, args, expected) in [
+            ("tools/robot", "robot", "robot merge", Some(("robot", 0))),
+            ("tools/robot", "dash", "/bin/sh tools/robot merge", Some(("robot", 1))),
+            ("tools/owltools", "env", "/usr/bin/env bash tools/owltools a", Some(("owltools", 2))),
+            ("/usr/bin/bash", "bash", "bash -eu -o pipefail x/robot merge", Some(("robot", 4))),
+            ("/usr/bin/python3.12", "python3.12", "python3 -W ignore -u robot a", Some(("robot", 4))),
+            ("/usr/bin/perl", "perl", "perl -w s/obo-grep.pl -r x", Some(("obo-grep.pl", 2))),
+            ("/jvm/bin/java", "java", "java -Xmx1G -jar a/robot.jar merge", Some(("java", 0))),
+            ("/jvm/bin/java", "java", "java -cp a.jar owltools.cli.CommandLineInterface x", Some(("java", 0))),
+            // The name is an argument, or a program of its own is given by an option.
+            ("/bin/cat", "cat", "cat tools/robot", None),
+            ("/bin/sh", "dash", "sh -c robot tools/robot", None),
+            ("/bin/sh", "dash", "sh x.sh tools/robot", None),
+            ("/bin/sh", "dash", "sh -s tools/robot", None),
+            ("/usr/bin/python3", "python3", "python3 -m robot", None),
+            ("/usr/bin/perl", "perl", "perl -ne print tools/robot", None),
+            ("/jvm/bin/java", "java", "java -jar a.jar robot.jar", None),
+            ("/jvm/bin/java", "java", "java -cp robot.jar Main", None),
+            ("tools/robot.py", "python3", "python3 tools/robot.py", None),
+        ] {
+            assert_eq!(way(path, runs, args), expected, "{args}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_file_called_robot_is_told_by_what_the_system_makes_of_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::scratch::dir().join("kinds");
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        for (place, body, mode, expected) in [
+            ("a", "#!/bin/sh\necho hi\n", 0o755, Some(Kind::Program)),
+            ("b", "#!/bin/sh\njava -jar $D/robot.jar \"$@\"\n", 0o755, Some(Kind::Launcher)),
+            ("c", "java -jar robot.jar\n", 0o755, Some(Kind::Unstarted)),
+            ("d", "\u{7f}ELF\0\0", 0o755, Some(Kind::Program)),
+            ("e", "#!/bin/sh\n", 0o644, None),
+        ] {
+            let file = dir.join(place).join("robot");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, body).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(kind_of(&file), expected, "{place}");
+        }
+        let there: Vec<String> =
+            in_the_repository(&dir.join("a")).iter().map(|(file, _)| file.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(there, ["a", "b", "c", "d"]);
+        // Nothing says what is started: the first that would not come to owlmake's is named.
+        let refused = refuse_unseen(&dir.join("b")).unwrap_err();
+        assert!(is_refused(&refused) && refused.to_string().contains("kinds/a/robot"), "{refused}");
+        for foreign in ["a", "c", "d"] {
+            std::fs::remove_file(dir.join(foreign).join("robot")).unwrap();
+        }
+        refuse_unseen(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

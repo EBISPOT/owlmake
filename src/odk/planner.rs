@@ -3847,7 +3847,7 @@ fn plan_rule_alone(
     resolve_build_config_branches(&mut steps, repo);
     crate::plan::lines::tidy(&mut steps);
     if !steps.is_empty() {
-        let mut exported = make.own_exports(target, &autos, &mut captures);
+        let mut exported = make.own_exports(target, &autos);
         exported.extend(environment);
         if !exported.is_empty() {
             steps.insert(0, Step::Export { exported });
