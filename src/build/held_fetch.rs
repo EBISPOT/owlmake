@@ -191,6 +191,9 @@ struct Stage {
     lines: Lines,
     /// Whether its command is `cd`.
     changes_folder: bool,
+    /// Whether its command is `command`, which starts the program it is given unless it is asked
+    /// where that is (`command -v robot`).
+    may_ask: bool,
     /// Whether a script is among what it runs, to which a file it is given may be a program.
     runs_a_script: bool,
     /// The words read so far that are taken together: what `eval` runs, and what `echo`
@@ -549,6 +552,7 @@ impl<'a> Scan<'a> {
         self.may_run(word);
         stage.lines = Lines::given_to(&name);
         stage.changes_folder = name == "cd";
+        stage.may_ask = name == "command";
         stage.runs_a_script = names_a_script(&name) || name.contains('/') && !name.starts_with('/');
         self.runs_text |= stage.lines == Lines::Unknown;
         self.programs.push(Program {
@@ -582,6 +586,7 @@ impl<'a> Scan<'a> {
                 stage.lines = Lines::Unknown;
             }
             Lines::Starts if is_assignment(&text) => self.value(&word),
+            Lines::Starts if stage.may_ask && matches!(text.as_str(), "-v" | "-V") => stage.lines = Lines::None,
             // An option, the value of one, or how long a `timeout` gives.
             Lines::Starts if !text.starts_with(|c: char| c.is_alphabetic() || "./$~_[:".contains(c)) => {}
             Lines::Starts | Lines::Program => self.command(stage, &word, from, Named::Started),
@@ -930,6 +935,15 @@ mod tests {
             assert_eq!(hold(line, "om"), line);
         }
         assert!(fetches("cd d && { x=$(wget -qO- U); }") && !fetches("echo curl | cat > wget"));
+    }
+
+    /// `command -v` says where a program is and starts none: the name stays, for the shell to
+    /// find.
+    #[test]
+    fn a_program_that_is_asked_for_is_not_started() {
+        let started = |line: &str| programs(line).iter().any(|p| p.named.runs() && p.name == "robot");
+        assert!(started("command robot a") && started("command -p robot a") && started("time -v robot a"));
+        assert!(!started("command -v robot > o") && !started("R=$(command -V robot)"));
     }
 
     /// What an assignment gives a variable is a program where the line starts it, gives it to a
