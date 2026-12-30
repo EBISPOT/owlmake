@@ -3459,6 +3459,9 @@ impl MakeModel {
         // A default yields to what a run gives the variable, marked so or not.
         if overrides && op != "?=" {
             self.overriding.insert(name.to_string());
+            // It has this value whatever a run gives it, where another resolution may leave it
+            // to its recipes.
+            self.recipe_only.remove(name);
             let is_taken_above = self.inputs_read.borrow().contains_key(name);
             if Self::is_run_input(name) && !self.settled.contains(name) && (op == "+=" || is_taken_above) {
                 self.partly_overriding.insert(name.to_string());
@@ -11756,6 +11759,12 @@ impl MakeModel {
         self.looked_up.borrow().contains(name)
     }
 
+    /// Whether the variable `name` is what a line marked `override` assigns it, whatever a run
+    /// gives it.
+    pub(super) fn keeps_its_own(&self, name: &str) -> bool {
+        self.overriding.contains(name) && self.settled.contains(name)
+    }
+
     /// Whether this resolution reads the variable `name` where nothing assigns it.
     pub(super) fn reads_unassigned(&self, name: &str) -> bool {
         self.read_unassigned.borrow().contains(name)
@@ -12008,7 +12017,10 @@ impl MakeModel {
             return;
         }
         match self.vars.contains_key(name) && !self.left_to_the_run(name) {
-            true => drop(self.reads.borrow_mut().insert(name.to_string())),
+            true => {
+                self.reads.borrow_mut().insert(name.to_string());
+                self.looked_up.borrow_mut().insert(name.to_string());
+            }
             false => self.fix_parameter(name),
         }
     }

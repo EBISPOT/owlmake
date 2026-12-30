@@ -51,6 +51,12 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     if !of_every_run.is_empty() {
         return super::build(&read_without(repo, &of_every_run)?, only);
     }
+    // Nor does it hold one for the runs of a case of its parameters: the value a variable has in
+    // those is named with its blank.
+    let of_cases = plan.assigned_cases.iter_mut().flat_map(|case| &mut case.assigned).filter(|(name, _)| unsaid.contains(name));
+    for value in of_cases.filter_map(|(_, value)| value.as_mut()).filter(|value| !value.ends_with([' ', '\t'])) {
+        value.push(' ');
+    }
     if unsaid.is_empty() || describe(repo, only, &mut plan, &unsaid)? {
         return Ok(plan);
     }

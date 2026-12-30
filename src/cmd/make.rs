@@ -1704,7 +1704,17 @@ fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
 /// The value `run` gives the variable `name` of `plan`: on its command line, or in its
 /// environment where that gives the variable one.
 fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
-    let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !plan.assigned.contains_key(name);
+    // One that the build assigns for the runs of the cases of this one is not the environment's.
+    let is_the_runs = |(of, case): &(String, crate::plan::Case)| {
+        plan.parameters.get(of).is_some_and(|parameter| {
+            let (value, by) = run_value(of, parameter, &run.all);
+            parameter.case(&value, by, &str::to_string) == *case
+        })
+    };
+    let of_the_run = |case: &&crate::plan::AssignedCase| case.of.cases().is_some_and(|cases| cases.iter().all(is_the_runs));
+    let mut of_the_run = plan.assigned_cases.iter().filter(of_the_run);
+    let is_assigned = plan.assigned.contains_key(name) || of_the_run.any(|case| matches!(case.assigned.get(name), Some(Some(_))));
+    let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !is_assigned;
     let in_environment = || {
         let parameter = plan.parameters.get(name).filter(by_environment)?;
         parameter_in_environment(name).map(|value| parameter.with_what_is_added(value))

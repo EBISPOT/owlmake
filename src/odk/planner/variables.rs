@@ -91,23 +91,9 @@ pub(super) fn stated_for(of: &BranchOf, said: Variables, there: Variables, is_on
     out.into_iter().map(|(switches, assigned)| AssignedCase { of: of(switches), assigned, fixed: BTreeMap::new() }).collect()
 }
 
-/// Say of each value of `stated`, which `make` gives a variable, the blank it ends with where a
-/// step or a file's name may show it: no plan says what the runs of one case build without it,
-/// so one that names the value names the blank too. One it has under a value of a switch alone
-/// is none a command line spells.
-fn with_their_blanks(make: &MakeModel, stated: &mut [AssignedCase]) {
-    let shown = make.ending_blanks.borrow();
-    for case in stated {
-        let of_every_run = case.of.switches_named().is_none();
-        for (name, value) in case.assigned.iter_mut().filter(|(name, value)| value.is_some() && shown.contains(*name)) {
-            *value = of_every_run.then(|| make.default_of_assigned(name));
-        }
-    }
-}
-
 /// State in `plan` what its variables are for the runs of each case of its parameters:
 /// `readings` are the builds under each choice of those, the one `plan` is written under first,
-/// of the configuration as `make` has it, and `told_apart` the variables that are not the same
+/// of the configuration as `written` has it, and `told_apart` the variables that are not the same
 /// in all of them, each with the parameters it depends on. `cases` gives the cases of those that
 /// a reading is of, where some run is, every other parameter being at its default there. Given
 /// are the parameters that something stated depends on.
@@ -119,7 +105,7 @@ fn with_their_blanks(make: &MakeModel, stated: &mut [AssignedCase]) {
 /// part in it.
 #[allow(clippy::type_complexity)]
 pub(super) fn state_by_case(
-    make: &MakeModel,
+    written: &MakeModel,
     plan: &mut Plan,
     readings: &[Reading],
     told_apart: &[(String, Vec<usize>)],
@@ -148,11 +134,22 @@ pub(super) fn state_by_case(
     for (depends, names) in together {
         for (reading, cases) in readings.iter().enumerate().filter_map(|(i, reading)| Some((reading, cases(i, depends)?))) {
             let is_replaced = |name: &str| cases.iter().any(|(of, case)| of == name && matches!(case, Case::Replaced(_)));
-            let is_one = |name: &str| names.contains(&name.to_string()) && !is_replaced(name);
+            let make = reading.make.as_ref().unwrap_or(written);
+            // One that nothing reads in these runs, or that keeps its own value there, may be given
+            // any. What reads it under another value of a switch is not known here, and which
+            // names a pattern target makes otherwise is read once for the readings that give a
+            // variable one value.
+            let has_halves = !(plan.switch_variables.is_empty() && reading.switch_variables.is_empty() && reading.switches.is_empty());
+            let is_read = |name: &str| {
+                let as_here = |other: &&Reading| other.assigned.get(name) == reading.assigned.get(name);
+                let is_looked_up = |other: &Reading| other.make.as_ref().unwrap_or(written).looks_up(name);
+                has_halves || make.looks_up(name) || readings.iter().filter(as_here).any(is_looked_up)
+            };
+            let is_one = |name: &str| {
+                names.contains(&name.to_string()) && !is_replaced(name) && is_read(name) && !make.keeps_its_own(name)
+            };
             let of = BranchOf::Parameters(cases.clone());
             let mut stated = stated_for(&of, said, reading.variables(), &is_one);
-            let make = reading.make.as_ref().unwrap_or(make);
-            with_their_blanks(make, &mut stated);
             // One that the run's environment has a part in there is no value a command line
             // names.
             let is_both = |name: &str| plan.parameters.contains_key(name) && !reading.alone.contains(name);
