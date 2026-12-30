@@ -143,9 +143,13 @@ pub(crate) fn is_make(tok: &str) -> bool {
 fn make_args(words: &[String]) -> Vec<String> {
     // Named beside a directory, a file is that directory's.
     let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
-    let file = |named: &str| match !elsewhere && super::names_the_build_configuration(named) {
-        true => Vec::new(),
-        false => vec!["-f".to_string(), named.to_string()],
+    let file = |named: &str| {
+        // The one the line itself stands in, too (`-f $(firstword $(MAKEFILE_LIST))`).
+        let named = super::makefile::build_files::as_plain_names(named);
+        match !elsewhere && super::names_the_build_configuration(&named) {
+            true => Vec::new(),
+            false => vec!["-f".to_string(), named],
+        }
     };
     let mut out: Vec<String> = Vec::new();
     let mut words = crate::cmd::make_options::plain(words).into_iter();
@@ -265,6 +269,35 @@ pub(crate) const BUNDLED: &[&str] = &[
     // Helpers of ODK's own that the standard build's recipes name.
     "tsvalid", "context2csv", "odk-helper", "make-release-assets.py",
 ];
+
+/// The programs that read no variable of their environment but the ones every program may
+/// ([`super::makefile::READ_BY_PROGRAMS`]).
+const READ_NO_VARIABLE: &[&str] = &[
+    "echo", "printf", "cat", "sed", "grep", "egrep", "fgrep", "cut", "sort", "uniq", "head", "tail", "tr", "wc", "ls", "basename",
+    "dirname", "pwd", "date", "test", "[", "true", "false", "seq", "expr", "comm", "cmp", "diff", "cp", "mv", "rm", "mkdir", "touch",
+    "paste", "join", "tac", "rev", "nl", "tee", "realpath", "readlink", "sha256sum", "md5sum", "gzip", "gunzip", "zcat", "jq",
+];
+
+/// Whether the text of the command `line` has the word `name` in it.
+pub(super) fn names(line: &str, name: &str) -> bool {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.match_indices(name).any(|(at, _)| {
+        !line[..at].ends_with(is_part) && !line[at + name.len()..].starts_with(is_part)
+    })
+}
+
+/// Whether the command `line` may read the variable `name` of its environment: it names it,
+/// or it runs a program that may read any.
+pub(super) fn may_read(line: &str, name: &str) -> bool {
+    let reads_none = |command: &String| match SimpleCommand::read_loosely(command).words.iter().find(|word| !is_env_assignment(word)) {
+        Some(word) => READ_NO_VARIABLE.contains(&word.as_str()),
+        None => true,
+    };
+    names(line, name)
+        || super::makefile::READ_BY_PROGRAMS.contains(&name)
+        || line.contains(['`', '(', '{'])
+        || !split_commands(line).iter().all(reads_none)
+}
 
 /// Command words in `line` that owlmake cannot vouch for, deduplicated in first
 /// appearance order. Each pipeline/sequence segment contributes its own command
@@ -2618,9 +2651,36 @@ pub(crate) fn makes_in(line: &str) -> Vec<String> {
     makes.map(|(_, args)| args.join(" ")).collect()
 }
 
+/// Another build that a make may be started for: the directory it runs in, from the one its
+/// line stands in, and the files its words name as holding the build (`-f sub.mk`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct MakeStarted {
+    pub folder: PathBuf,
+    pub files: Vec<PathBuf>,
+}
+
+impl MakeStarted {
+    /// The one that a make given `words` is for, where they say it by its names.
+    pub(crate) fn of(words: &[String]) -> Option<MakeStarted> {
+        let words = make_args(words);
+        let mut files = Vec::new();
+        for (at, word) in words.iter().enumerate() {
+            if word == "-f" {
+                files.push(PathBuf::from(named_folder(words.get(at + 1)?)?));
+            }
+        }
+        let names_a_folder = words.iter().any(|word| word.starts_with("-C") || word.starts_with("--directory"));
+        let folder = match names_a_folder {
+            true => folder_named(&words)?,
+            false => PathBuf::new(),
+        };
+        Some(MakeStarted { folder, files })
+    }
+}
+
 /// The directory a make's own words have it run in, where they name one: `sub`, for
 /// `make -C sub all`.
-pub(crate) fn folder_named(words: &[String]) -> Option<PathBuf> {
+fn folder_named(words: &[String]) -> Option<PathBuf> {
     let mut words = words.iter();
     let mut at: Option<PathBuf> = None;
     while let Some(word) = words.next() {
@@ -2635,16 +2695,16 @@ pub(crate) fn folder_named(words: &[String]) -> Option<PathBuf> {
     at
 }
 
-/// `word`, which names a directory, where it is its name and nothing the shell or a run
-/// has yet to put in.
+/// `word`, which names a directory or a file, where it is its name and nothing the shell or
+/// a run has yet to put in.
 fn named_folder(word: &str) -> Option<&str> {
     let word = word.trim_end_matches(')');
     (!word.is_empty() && word != "-" && !word.contains(['$', '`', '{', '*', '?', '~'])).then_some(word)
 }
 
-/// The directories, each from the one a shell runs `line` in, that the makes it starts run
-/// in, where the line names another: `sub`, for `cd sub && make all`.
-pub(crate) fn folders_of_makes(line: &str) -> Vec<PathBuf> {
+/// The builds that the makes `line` starts are for, where a shell runs it and it says them by
+/// their names: that of `sub`, for `cd sub && make all`.
+pub(crate) fn makes_started(line: &str) -> Vec<MakeStarted> {
     let mut at = Some(PathBuf::new());
     let mut out = Vec::new();
     for (program, words) in programs_of(line) {
@@ -2652,8 +2712,8 @@ pub(crate) fn folders_of_makes(line: &str) -> Vec<PathBuf> {
             let to = words.iter().find(|word| !word.starts_with('-') || *word == "-");
             at = to.and_then(|to| Some(at.take()?.join(named_folder(to)?)));
         } else if is_make(&program) {
-            let named = folder_named(&words).unwrap_or_default();
-            out.extend(at.as_ref().map(|at| at.join(named)).filter(|folder| !folder.as_os_str().is_empty()));
+            let named = MakeStarted::of(&words);
+            out.extend(at.as_ref().zip(named).map(|(at, named)| MakeStarted { folder: at.join(named.folder), ..named }));
         }
     }
     out

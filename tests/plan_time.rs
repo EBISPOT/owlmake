@@ -110,6 +110,20 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// Whether `file` is a plan file: that of a folder's own build, or of one that a recipe
+/// starts by the name of a file (`sub.mk.owlmake.yaml`).
+fn is_a_plan(file: &str) -> bool {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    name == "owlmake.yaml" || name.ends_with(".owlmake.yaml")
+}
+
+/// What the plan files under `dir` hold, where the build in it has one.
+fn plans(dir: &Path) -> Option<String> {
+    let plans = files(dir).into_iter().filter(|(file, _)| is_a_plan(file));
+    let plans: BTreeMap<String, String> = plans.map(|(file, text)| (file, String::from_utf8(text).unwrap())).collect();
+    plans.contains_key("owlmake.yaml").then(|| plans.into_iter().map(|(file, text)| format!("# {file}\n{text}")).collect())
+}
+
 /// The files `after` holds that `before` lacks or holds differently.
 fn written(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
     after.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect()
@@ -245,7 +259,7 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
             assert!(ok, "{} {label}: {stderr}", name(fixture));
             let changed: Vec<String> = written(&before, &files(&dir))
                 .into_keys()
-                .filter(|f| !(label == "regenerate" && f == "owlmake.yaml"))
+                .filter(|f| !(label == "regenerate" && is_a_plan(f)))
                 .collect();
             assert!(
                 changed.is_empty(),
@@ -326,7 +340,7 @@ fn a_plan_does_not_change_when_only_data_does() {
             }
             let (ok, _, stderr) = om(&dir, &args);
             assert!(ok, "{} {test}: {stderr}", name(fixture));
-            let text = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
+            let text = plans(&dir).expect("the plan file");
             let _ = std::fs::remove_dir_all(&dir);
             text
         };
@@ -367,9 +381,9 @@ fn a_plan_is_the_same_whatever_files_there_are() {
             let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
             // The file is written from the configuration, and the plan it
             // resolves to over a tree without its files may be one no build runs.
-            let text = std::fs::read_to_string(dir.join("owlmake.yaml"));
+            let text = plans(&dir);
             let _ = std::fs::remove_dir_all(&dir);
-            text.unwrap_or_else(|_| panic!("{} {test}: no plan file, {ok}\n{stderr}", name(fixture)))
+            text.unwrap_or_else(|| panic!("{} {test}: no plan file, {ok}\n{stderr}", name(fixture)))
         };
         let without = plan("files-gone", &|dir| {
             for file in files(dir).into_keys().filter(|f| !is_configuration(f)) {
@@ -430,7 +444,7 @@ fn a_plan_does_not_change_when_files_come_and_go() {
                 }
                 let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
                 assert!(ok, "{label} {test}: {stderr}");
-                let text = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
+                let text = plans(&dir).expect("the plan file");
                 let _ = std::fs::remove_dir_all(&dir);
                 text
             };
@@ -480,12 +494,12 @@ fn a_plan_alone_builds_what_make_builds_after_files_come_and_go() {
             let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
             assert!(ok, "{label}: {stderr}");
             take_out_the_configuration(&dir);
-            let plan = std::fs::read(dir.join("owlmake.yaml")).unwrap();
+            let plan = plans(&dir).unwrap();
             change_the_tree(fixture, change, &dir);
             let (ok, _, stderr) = om(&dir, &build);
             assert!(ok, "{label} from the plan alone: {stderr}");
             assert!(!stderr.to_lowercase().contains("regenerat"), "{label}: asks for a regeneration\n{stderr}");
-            assert_eq!(plan, std::fs::read(dir.join("owlmake.yaml")).unwrap(), "{label}: the build changed the plan file");
+            assert_eq!(plan, plans(&dir).unwrap(), "{label}: the build changed the plan file");
             holds(&files(&dir), "from the plan alone", &stderr);
             let _ = std::fs::remove_dir_all(&dir);
 
@@ -882,11 +896,11 @@ fn a_dry_run_says_what_make_says() {
 
 /// The files a build leaves are the ones GNU Make leaves (`expect-left`): a file
 /// a recipe removes is gone, and owlmake leaves none of its own. The build
-/// configuration, which a build from the plan alone runs without, and the plan file
+/// configuration, which a build from the plan alone runs without, and the plan files
 /// are not counted.
 /// A fixture recorded without the list is held to nothing here.
 fn assert_leaves_what_make_leaves(fixture: &Path, built: &BTreeMap<String, Vec<u8>>, how: &str, stderr: &str) {
-    let own = |f: &str| is_configuration(f) || f == "owlmake.yaml";
+    let own = |f: &str| is_configuration(f) || is_a_plan(f);
     let make_left: Vec<String> = lines(fixture, "expect-left").into_iter().filter(|f| !own(f)).collect();
     if make_left.is_empty() {
         return;

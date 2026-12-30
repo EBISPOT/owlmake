@@ -31,7 +31,7 @@
 mod scratch;
 mod spread;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use owlmake::odk::OdkRepo;
@@ -3084,8 +3084,8 @@ fn differences_under(
         .collect();
     let resolved: Vec<(String, bool)> = given.clone().into_iter().collect();
     // The targets a run of the switches makes, each with how, and what else the plan
-    // says of the run: what a bare one makes, and what is exported.
-    let makes = |mut plan: Plan| -> (BTreeMap<String, serde_json::Value>, Vec<String>, Plan) {
+    // says of the run: what a bare one makes, what is exported, and what it has no rule for.
+    let makes = |mut plan: Plan| -> (BTreeMap<String, serde_json::Value>, Vec<String>, Plan, HashSet<String>) {
         // One a plan leaves out has the value it is written under.
         let written: BTreeMap<String, bool> =
             plan.gating_flags.keys().map(|flag| (flag.clone(), plan.written_on(flag) == Some(true))).collect();
@@ -3104,7 +3104,7 @@ fn differences_under(
         };
         let targets = plan.prerequisites.iter().chain(&plan.artefacts).filter(made).map(how).collect();
         let goal = plan.default_targets.iter().filter(|target| !without.contains(*target)).cloned().collect();
-        (targets, goal, plan)
+        (targets, goal, plan, without)
     };
     // What the engines have the say of: the mirrors and the pattern products they
     // make themselves, and with `IMP=false` whatever is made from a mirror, which
@@ -3115,7 +3115,7 @@ fn differences_under(
             || plan.imports.iter().any(|i| *target == format!("mirror-{}", i.id))
             || (values.get("IMP").is_some_and(|value| !plan.turned_on("IMP", value)) && imports.is_some_and(|g| g.targets.contains(target)))
     };
-    let ((here, goal_here, plan_here), (there, goal_there, plan_there)) = (makes(planned()?), makes(there));
+    let ((here, goal_here, plan_here, without), (there, goal_there, plan_there, _)) = (makes(planned()?), makes(there));
     // What only such a file is made from is asked for by neither.
     let of_an_engine: Vec<&String> =
         plan.prerequisites.iter().filter(|a| by_an_engine(&a.target)).flat_map(|a| &a.needs).collect();
@@ -3150,7 +3150,21 @@ fn differences_under(
         held_there.retain(|name| alone.contains(name));
     }
     out.extend(held_there.iter().map(|name| format!("`{name}` is free in the plan and held in the configuration")));
-    if goal_here != goal_there {
+    // A plan states what a bare build makes in one order. A target that one without a rule
+    // under these values needs is made there all the same, where the plan has it, and the
+    // configuration comes to it by another way. Every other target is in its place.
+    let needs_of = |target: &str| -> Vec<String> {
+        let every = plan_here.prerequisites.iter().chain(&plan_here.artefacts);
+        every.filter(|a| a.target == target).flat_map(|a| a.needs.clone()).collect()
+    };
+    let is_needed = |target: &String| {
+        let needed: Vec<String> = without.iter().flat_map(|gone| needs_of(gone)).collect();
+        owlmake::plan::reaches(&needed, &needs_of, &|reached| reached == target)
+    };
+    let placed = |goal: &[String]| -> Vec<String> { goal.iter().filter(|target| !is_needed(target)).cloned().collect() };
+    let all_of = |goal: &[String]| -> BTreeSet<String> { goal.iter().cloned().collect() };
+    let are_alike = || (all_of(&goal_here), placed(&goal_here)) == (all_of(&goal_there), placed(&goal_there));
+    if goal_here != goal_there && !are_alike() {
         out.push(format!("a bare build makes other targets:\n  plan: {goal_here:?}\n  configuration: {goal_there:?}"));
     }
     for target in here.keys().chain(there.keys()).collect::<std::collections::BTreeSet<_>>() {
@@ -3368,11 +3382,7 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             failed.extend(hold(root.file_name().unwrap().to_string_lossy().into_owned(), root));
         }
     }
-    // A bare build of `bridges` makes the same targets under `COMP=false`, in the order
-    // of the plan and not of the configuration: a mapping set it releases is one its
-    // component reads, and there no rule makes the component.
-    let of_1_7 = fixtures_of("odk-1.7").into_iter().filter(|fixture| !fixture.ends_with("bridges"));
-    let fixtures: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(of_1_7).collect();
+    let fixtures: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.7")).collect();
     let of_fixtures = spread::over(&fixtures, |fixture| {
         let root = repository_for(fixture, "under_switches");
         let failed = hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
