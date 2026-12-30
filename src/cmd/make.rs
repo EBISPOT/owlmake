@@ -1218,6 +1218,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // together, and what comes between them runs between them — the order a
     // caller lists its goals in is part of what it asked for.
     let mut artefact_err: Option<anyhow::Error> = None;
+    // What ended the run before its last goal, where artefacts were being made.
+    let mut ended_by: Option<anyhow::Error> = None;
     let mut defaulted_built = false;
     // The goals that are neither targets nor files, each with what is said of it.
     let mut no_targets: Vec<(&String, String)> = Vec::new();
@@ -1304,18 +1306,26 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 artefact_err = Some(e);
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                ended_by = Some(e);
+                break;
+            }
         }
     }
     // A release made one target at a time is published once the last is made.
-    if one_by_one && publish && failures.is_empty() && output_dir == repo.dir && repo.root != repo.dir {
-        publish_release(&repo, &full_plan, &output_dir)?;
+    let one_by_one_made = one_by_one && failures.is_empty() && ended_by.is_none();
+    if one_by_one_made && publish && output_dir == repo.dir && repo.root != repo.dir {
+        ended_by = publish_release(&repo, &full_plan, &output_dir).err();
     }
     // Whatever this run wrote on its way to something else and does not keep —
     // excluding the targets the caller named, which are goals rather than
     // intermediates however the plan classifies them. What a goal needs is none:
-    // `all: out.txt` keeps no `out.txt` the build says it removes.
+    // `all: out.txt` keeps no `out.txt` the build says it removes. A build that failed
+    // removes them too.
     build::sweep_transients(&repo, &full_plan, &goals, &there_before, dry_run);
+    if let Some(e) = ended_by {
+        return Err(e);
+    }
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();
         if let Some(e) = &artefact_err {

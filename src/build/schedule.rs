@@ -8,8 +8,11 @@
 //!
 //! A target whose dependency failed is not built: it is reported as skipped,
 //! naming the dependency. Without keep-going, the first failure stops any
-//! further target from starting; the ones already running finish.
+//! further target from starting; the ones already running finish. A target whose
+//! turn came and that is still having what it needs made has not started: a build
+//! asks for its recipe whether the run has ended ([`Ended`]).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 
 use anyhow::Result;
@@ -28,8 +31,40 @@ pub enum Outcome {
     Failed(anyhow::Error),
     /// Not started: the named dependency did not get built.
     Skipped { dependency: String },
-    /// Not started: an earlier failure stopped the run.
+    /// Its recipe did not start: an earlier failure stopped the run.
     Unstarted,
+}
+
+/// Whether a failure has ended the run, for every graph of one build and whatever
+/// their targets have made on the way.
+#[derive(Default)]
+pub struct Ended(AtomicBool);
+
+/// Why a recipe did not start: a target made beside it failed, and the run goes on past
+/// no failure.
+#[derive(Debug)]
+pub struct NotStarted;
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not made: a target made beside it failed, which ends the run")
+    }
+}
+
+impl std::error::Error for NotStarted {}
+
+impl Ended {
+    fn is_so(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Refuse a recipe that would start after the failure that ended the run.
+    pub fn refuse(&self) -> Result<()> {
+        match self.is_so() {
+            true => Err(NotStarted.into()),
+            false => Ok(()),
+        }
+    }
 }
 
 /// The order [`run`] builds the targets of `graph` in with one job and no
@@ -58,8 +93,9 @@ struct State {
     stopped: bool,
 }
 
-/// Build every target of `graph` with `job`, on up to `jobs` threads.
-pub fn run<F>(graph: &Graph, jobs: usize, keep_going: bool, job: F) -> Vec<Outcome>
+/// Build every target of `graph` with `job`, on up to `jobs` threads. Without
+/// `keep_going` the first that fails ends the run, which `ended` then says.
+pub fn run<F>(graph: &Graph, jobs: usize, keep_going: bool, ended: &Ended, job: F) -> Vec<Outcome>
 where
     F: Fn(usize) -> Result<()> + Sync,
 {
@@ -126,7 +162,7 @@ where
                         drop(st);
                         let r = job(i);
                         st = state.lock().unwrap();
-                        finish(&mut st, i, r, keep_going);
+                        finish(&mut st, i, r, keep_going, ended);
                         changed.notify_all();
                         continue;
                     }
@@ -138,7 +174,7 @@ where
             drop(st);
             let r = job(i);
             st = state.lock().unwrap();
-            finish(&mut st, i, r, keep_going);
+            finish(&mut st, i, r, keep_going, ended);
             changed.notify_all();
         }
     };
@@ -164,7 +200,7 @@ where
     st.outcomes.into_iter().map(|o| o.unwrap_or(Outcome::Unstarted)).collect()
 }
 
-fn finish(st: &mut State, i: usize, r: Result<()>, keep_going: bool) {
+fn finish(st: &mut State, i: usize, r: Result<()>, keep_going: bool, ended: &Ended) {
     st.running -= 1;
     match r {
         Ok(()) => {
@@ -173,9 +209,16 @@ fn finish(st: &mut State, i: usize, r: Result<()>, keep_going: bool) {
         }
         Err(e) => {
             st.done[i] = Some(false);
-            st.outcomes[i] = Some(Outcome::Failed(e));
+            // One that the end of the run stopped short, or that waited for one it did,
+            // is no failure of its own.
+            let stopped_short = e.is::<NotStarted>() || (ended.is_so() && e.is::<super::claims::FailedEarlier>());
+            st.outcomes[i] = Some(match stopped_short {
+                true => Outcome::Unstarted,
+                false => Outcome::Failed(e),
+            });
             if !keep_going {
                 st.stopped = true;
+                ended.0.store(true, Ordering::SeqCst);
             }
         }
     }
@@ -223,7 +266,7 @@ mod tests {
         let g = graph(&[(0, &[]), (1, &[0]), (2, &[0]), (3, &[1, 2]), (4, &[])]);
         for jobs in [1, 3] {
             let order = Mutex::new(Vec::new());
-            let outcomes = run(&g, jobs, false, |i| {
+            let outcomes = run(&g, jobs, false, &Ended::default(), |i| {
                 order.lock().unwrap().push(i);
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 Ok(())
@@ -245,7 +288,7 @@ mod tests {
         // Dependencies that point both ways along the list, and a cycle.
         let g = graph(&[(0, &[3]), (1, &[]), (2, &[0, 1]), (3, &[]), (4, &[5]), (5, &[4])]);
         let ran = Mutex::new(Vec::new());
-        run(&g, 1, false, |i| {
+        run(&g, 1, false, &Ended::default(), |i| {
             ran.lock().unwrap().push(i);
             Ok(())
         });
@@ -256,7 +299,7 @@ mod tests {
     fn a_failure_skips_its_dependents() {
         let g = graph(&[(0, &[]), (1, &[0]), (2, &[]), (3, &[2])]);
         let ran = AtomicUsize::new(0);
-        let outcomes = run(&g, 1, true, |i| {
+        let outcomes = run(&g, 1, true, &Ended::default(), |i| {
             ran.fetch_add(1, Ordering::Relaxed);
             if i == 0 { anyhow::bail!("no") } else { Ok(()) }
         });
@@ -266,7 +309,7 @@ mod tests {
         assert!(matches!(outcomes[3], Outcome::Done));
         assert_eq!(ran.load(Ordering::Relaxed), 3);
 
-        let outcomes = run(&g, 1, false, |i| if i == 0 { anyhow::bail!("no") } else { Ok(()) });
+        let outcomes = run(&g, 1, false, &Ended::default(), |i| if i == 0 { anyhow::bail!("no") } else { Ok(()) });
         assert!(matches!(outcomes[0], Outcome::Failed(_)));
         assert!(matches!(outcomes[2], Outcome::Unstarted));
     }

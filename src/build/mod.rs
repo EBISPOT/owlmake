@@ -135,6 +135,9 @@ pub struct Repo<'a> {
     /// ([`dry_run`]). Whatever asks the walk of a build whether a file is there, or
     /// how old it is, asks [`Repo::there`] and [`Repo::modified`].
     dry_run: Option<&'a Pretended>,
+    /// Whether a failure has ended the run: no recipe starts then, those of the targets
+    /// that others are waiting for among them.
+    ended: schedule::Ended,
     /// How many targets may be built at once. One builds them in sequence on
     /// the calling thread — the goals in the order given, each after what it
     /// needs; more builds every target whose prerequisites are done, in that
@@ -219,6 +222,7 @@ impl<'a> Repo<'a> {
             captured: &repo.captured,
             claims: &repo.claims,
             dry_run: opts.dry_run.then_some(&repo.pretended),
+            ended: Default::default(),
             // What a run would do is said in the order one job does it.
             jobs: if opts.dry_run { 1 } else { opts.jobs.max(1) },
             assume_new: opts.assume_new.clone(),
@@ -278,8 +282,9 @@ impl<'a> Repo<'a> {
     /// Run `make`, which makes `target` at `file`, and the files the plan says it makes
     /// with it. One it leaves unfinished goes: in any build when the run is interrupted,
     /// and where the plan says so ([`Plan::delete_on_error`]) when `make` fails, but for a
-    /// run that goes on past what fails.
+    /// run that goes on past what fails. A run that a failure has ended makes nothing.
     fn making<T>(&self, target: &str, file: &Path, make: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.ended.refuse()?;
         let running = self.begin_making(target, file)?;
         let made = make();
         if made.is_err() && self.plan.delete_on_error && !self.ignore_errors {
@@ -1941,7 +1946,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         })?;
     }
     crate::progress::set_parallel(!one_by_one);
-    let outcomes = schedule::run(&graph, repo.jobs, opts.keep_going, |at| release.artefact(queue[at]));
+    let outcomes = schedule::run(&graph, repo.jobs, opts.keep_going, &repo.ended, |at| release.artefact(queue[at]));
     crate::progress::set_parallel(false);
     let mut first_error = None;
     for (pos, outcome) in outcomes.into_iter().enumerate() {
@@ -2185,6 +2190,7 @@ impl<'r> Release<'r> {
         // (perl/grep/sed, an `if`/`for` construct, a `jq`/`sssom` call, …) runs
         // where it sits, so an otherwise-native artefact keeps the in-memory path
         // for every step around it.
+        repo.ended.refuse()?;
         let stage = stage();
         match run_artefact(repo, a, &self.catalog, &self.work, &self.opts.output_dir, &out) {
             Ok(()) => {
@@ -3542,12 +3548,20 @@ fn make_by_a_rule(
                 }
                 r
             };
-            let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &job);
+            let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &repo.ended, &job);
+            let mut not_started = None;
             for (i, outcome) in outcomes.into_iter().enumerate() {
-                seen.insert(to_build[i].need.clone());
-                if let schedule::Outcome::Failed(e) = outcome {
-                    failures.push((to_build[i].need.clone(), e));
+                let pre = to_build[i].need;
+                seen.insert(pre.clone());
+                match outcome {
+                    schedule::Outcome::Failed(e) => failures.push((pre.clone(), e)),
+                    schedule::Outcome::Unstarted => not_started = not_started.or(Some(pre)),
+                    schedule::Outcome::Done | schedule::Outcome::Skipped { .. } => {}
                 }
+            }
+            // What failed is another builder's to say, where it is none of these.
+            if let (Some(pre), true) = (not_started, failures.is_empty()) {
+                failures.push((pre.clone(), schedule::NotStarted.into()));
             }
             return;
         }
@@ -3730,6 +3744,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // variable expansion; what a command of theirs prints is put in when the
     // target's capture step has run (`steps_with_captures`).
     if a.has_a_recipe() {
+        repo.ended.refuse()?;
         if repo.builds() {
             status!("make: running target `{target}`");
         }

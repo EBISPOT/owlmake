@@ -12104,6 +12104,72 @@ fn a_build_names_the_files_of_a_directory_above_it() {
     assert_eq!(read(&root), expected, "{plan}");
 }
 
+/// A build that fails removes the files that it made only on the way to others, as one that
+/// succeeds does, whether what failed is released (`ASSETS`) or not. The files it leaves,
+/// and what is in them, are those GNU Make leaves, with the Makefile and from the plan
+/// alone. No recipe starts once another has failed, in a run of several at once either.
+#[test]
+fn a_build_that_fails_removes_what_it_made_on_the_way() {
+    let by_patterns = "%.mid: %.tmp\n\tcat $< > $@\n%.tmp: %.src\n\tcat $< > $@\n";
+    let cases = [
+        ("one.owl", "one.owl: a.mid b.mid\n\tfalse\n"),
+        ("one.owl", "one.owl: a.mid b.mid\n\tcat $^ > $@\n\tfalse\n"),
+        ("one.txt", "one.txt: a.mid b.mid\n\tfalse\n"),
+        ("one.owl two.owl", "one.owl: a.mid\n\tfalse\ntwo.owl: b.mid\n\tcat $< > $@\n"),
+        ("one.owl two.owl", "one.owl: a.mid\n\tcat $< > $@\ntwo.owl: b.mid\n\tfalse\n"),
+        ("-k one.owl two.owl", "one.owl: a.mid\n\tfalse\ntwo.owl: b.mid\n\tcat $< > $@\n"),
+        ("two.owl", "two.owl: one.owl b.mid\n\tcat $^ > $@\none.owl: a.mid\n\tfalse\n"),
+        ("a.tmp one.owl", "one.owl: a.mid b.mid\n\tfalse\n"),
+        ("one.owl", ".PRECIOUS: %.tmp\none.owl: a.mid\n\tfalse\n"),
+        ("one.owl", ".SECONDARY: a.tmp\none.owl: a.mid b.mid\n\tfalse\n"),
+        ("one.owl", "one.owl: a.mid old.mid\n\tfalse\n"),
+        ("one.owl", "one.owl: a.mid b.odd\n\tcat $^ > $@\n%.odd: %.tmp\n\techo half > $@\n\tfalse\n"),
+        ("-j4 one.txt", "one.txt: slow.txt b.odd\n\tcat $^ > $@\nslow.txt: a.slow\n\tcat $< > $@\n%.slow: %.src\n\tsleep 1; cat $< > $@\n%.odd:\n\tfalse\n"),
+    ];
+    let root = scratch("fails-on-the-way");
+    let repository = |makefile: &str| {
+        let _ = std::fs::remove_dir_all(&root);
+        for source in ["a.src", "b.src", "old.src", "old.tmp"] {
+            write(&root.join(source), &format!("{source}\n"));
+        }
+        write(&root.join("Makefile"), makefile);
+    };
+    let left = || -> Vec<(String, String)> {
+        let files = std::fs::read_dir(&root).unwrap().map(|f| f.unwrap().path());
+        let mut files: Vec<_> = files
+            .map(|f| (f.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&f).unwrap()))
+            .filter(|(name, _)| !["Makefile", "owlmake.yaml"].contains(&name.as_str()))
+            .collect();
+        files.sort();
+        files
+    };
+    for (goals, rules) in cases {
+        let makefile = format!("ASSETS = one.owl two.owl\n{rules}{by_patterns}");
+        let run = |mut command: Command| {
+            let out = command.args(goals.split(' ')).current_dir(&root).env_remove("MAKEFLAGS").output().unwrap();
+            assert!(!out.status.success(), "{goals}\n{rules}");
+            (left(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        repository(&makefile);
+        let (expected, _) = run(Command::new("make"));
+        let om = || {
+            let mut om = bin();
+            om.arg("make");
+            om
+        };
+        repository(&makefile);
+        let (made, said) = run(om());
+        assert_eq!(made, expected, "{goals}\n{rules}\n{said}");
+        repository(&makefile);
+        let out = bin().args(["make", "--plan-only", "--regenerate"]).current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{rules}\n{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        let (made, said) = run(om());
+        assert_eq!(made, expected, "from the plan alone: {goals}\n{rules}\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to a build that is not at the top of its checkout.**
 ///
 /// A repository may keep a project in a folder of its own, laid out as the ODK lays one out
