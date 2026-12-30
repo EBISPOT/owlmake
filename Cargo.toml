@@ -38,6 +38,8 @@ thiserror = "=1.0.69"
 # loader reads the XML itself. horned-owl depends on the same version on every
 # target, so the wasm build carries no second copy.
 quick-xml = "=0.37.5"
+# How many places of a terminal a cell takes, for the tables `babelon statistics` prints.
+unicode-width = "=0.2.2"
 # default-features disabled to drop the `rocksdb` feature: it pulls in
 # `oxrocksdb-sys`, which compiles a bundled RocksDB C++ library (cc + bindgen)
 # for oxigraph's on-disk persistent `Store`. We only ever use the in-memory

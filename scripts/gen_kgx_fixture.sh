@@ -62,6 +62,28 @@ with open(f"/data/predicates-{release}.tsv", "w") as out:
     for curie, found in sorted(table.items()):
         if found:
             out.write(curie + ("" if found == curie else "\t" + found) + "\n")
+
+# What `ObographSource` makes the category of a node from, for a namespace that names an
+# element of the model, by its name or another, or an identifier the model maps to one.
+import inflection, stringcase
+
+def category(name):
+    words = inflection.underscore(name) if "OBO" in name else stringcase.snakecase(name)
+    return "biolink:" + inflection.camelize(words)
+
+with open(f"/data/categories-{release}.tsv", "w") as out:
+    for name in toolkit.view.all_elements():
+        print("name", name, category(name), sep="\t", file=out)
+    for name, aliases in toolkit.view.all_aliases().items():
+        for alias in aliases:
+            print("alias", alias, category(name), sep="\t", file=out)
+    for identifier in sorted(map(str, toolkit.view.get_mapping_index())):
+        try:
+            name = toolkit.get_element_by_mapping(identifier)
+        except IndexError:
+            continue
+        if name:
+            print("id", identifier, category(name), sep="\t", file=out)
 if release == "1.7":
     prefixes = {prefix: iri for prefix, iri in PrefixManager().prefix_map.items() if iri}
     with open("/data/runtime_prefix_map-1.7.json", "w") as out:

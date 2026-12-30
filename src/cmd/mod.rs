@@ -1456,6 +1456,7 @@ pub(crate) mod manchester_markdown;
 pub mod explain_unsat;
 pub mod babelon;
 pub mod babelon_tsv;
+pub mod babelon_xliff;
 pub mod collapse;
 // The repo-hygiene commands — not ontology transformations, but gates a release
 // has to pass, and native because the `om` binary is all a repo has: ID-policy

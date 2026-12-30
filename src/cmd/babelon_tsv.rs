@@ -21,7 +21,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
+use unicode_width::UnicodeWidthStr;
 
 use crate::sssom::release::Release;
 
@@ -296,6 +297,105 @@ pub fn merge(
         df.drop_duplicates();
     }
     Ok(df)
+}
+
+// ---------------------------------------------------------------------------
+// statistics
+// ---------------------------------------------------------------------------
+
+/// How many translations `table` has, as `babelon statistics` prints it: of each pair of
+/// languages, then of each predicate between them, then of each status.
+pub fn statistics(table: &Table) -> Result<String> {
+    let languages = ["source_language", "translation_language"];
+    let counted = [
+        ("Source Language; Target Language", None),
+        ("Source Language; Target Language; Predicate ID", Some("predicate_id")),
+        ("Source Language; Target Language; Translation Status", Some("translation_status")),
+    ];
+    let mut out = String::new();
+    for (title, third) in counted {
+        let columns: Vec<&str> = languages.into_iter().chain(third).collect();
+        if let Some(missing) = columns.iter().find(|&&c| !table.columns.iter().any(|column| column == c)) {
+            bail!("babelon statistics: the table has no column `{missing}`");
+        }
+        // A row with none of one of them is in no group.
+        let mut groups: BTreeMap<Vec<&str>, usize> = BTreeMap::new();
+        for row in &table.rows {
+            let key: Option<Vec<&str>> = columns.iter().map(|&c| row.get(c).map(String::as_str)).collect();
+            if let Some(key) = key {
+                *groups.entry(key).or_default() += 1;
+            }
+        }
+        let rule = "-".repeat(80);
+        out += &format!("{rule}\nNumber of translations by: {title}\n{rule}\n{}", grid(&columns, &groups));
+    }
+    Ok(out)
+}
+
+/// The groups as a table in a frame, a line between two of them, with the count of each at
+/// the right.
+fn grid(columns: &[&str], groups: &BTreeMap<Vec<&str>, usize>) -> String {
+    let mut rows: Vec<Vec<String>> = vec![columns.iter().map(|c| c.to_string()).chain(["count".to_string()]).collect()];
+    for (key, count) in groups {
+        rows.push(key.iter().map(|cell| cell.trim().to_string()).chain([count.to_string()]).collect());
+    }
+    // A column has two places more than its name takes, or what its widest cell takes.
+    let width = |column: usize| {
+        let cells = rows[1..].iter().map(|row| row[column].width());
+        cells.chain([rows[0][column].width() + 2]).max().unwrap_or_default()
+    };
+    let widths: Vec<usize> = (0..=columns.len()).map(width).collect();
+    let line = |row: &[String]| {
+        let cells = row.iter().zip(&widths).enumerate().map(|(column, (cell, width))| {
+            let space = " ".repeat(width - cell.width());
+            match column == columns.len() && !groups.is_empty() {
+                true => format!(" {space}{cell} "),
+                false => format!(" {cell}{space} "),
+            }
+        });
+        format!("│{}│\n", cells.collect::<Vec<_>>().join("│"))
+    };
+    let across = |left: &str, fill: &str, cross: &str, right: &str| {
+        let cells: Vec<String> = widths.iter().map(|width| fill.repeat(width + 2)).collect();
+        format!("{left}{}{right}\n", cells.join(cross))
+    };
+    let body: Vec<String> = rows[1..].iter().map(|row| line(row)).collect();
+    across("╒", "═", "╤", "╕")
+        + &line(&rows[0])
+        + &across("╞", "═", "╪", "╡")
+        + &body.join(&across("├", "─", "┼", "┤"))
+        + &across("╘", "═", "╧", "╛")
+}
+
+// ---------------------------------------------------------------------------
+// translate
+// ---------------------------------------------------------------------------
+
+/// `babelon translate`: the table with a translation of every value. A value that has none
+/// is one a translation service is to be asked for, which owlmake does not do: a table with
+/// such a value fails, and one with none is written as it is.
+///
+/// `update` asks for every value again, those that have a translation too.
+pub fn translate(table: &Table, update: bool, model: &str) -> Result<()> {
+    if let Some(missing) = ["source_value", "translation_language"].iter().find(|&&c| !table.columns.iter().any(|column| column == c)) {
+        bail!("the table has no column `{missing}`");
+    }
+    let to_translate: Vec<&BTreeMap<String, String>> =
+        table.rows.iter().filter(|row| row.contains_key("source_value") && (update || !row.contains_key("translation_value"))).collect();
+    let Some(first) = to_translate.first() else { return Ok(()) };
+    let named = |column: &str| first.get(column).map_or("", String::as_str);
+    let service = if model == "deepl" { "DeepL" } else { "OpenAI" };
+    bail!(
+        "{} of its {} rows {}, the first the {} of {} (`{}`). A translation service would be asked for them ({service}, \
+         model `{model}`), which owlmake does not do, so nothing is written. Translate them in the table, or have \
+         `auto_translate` off in the build",
+        to_translate.len(),
+        table.rows.len(),
+        if update { "are to be translated again" } else { "have no translation" },
+        named("predicate_id"),
+        named("subject_id"),
+        named("source_value"),
+    )
 }
 
 // ---------------------------------------------------------------------------

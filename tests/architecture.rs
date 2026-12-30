@@ -4,6 +4,8 @@
 //! compiler cannot see. Adding a name to one of these lists is a decision, and
 //! the comment beside it must say which category it falls into.
 
+mod scratch;
+
 use std::path::Path;
 
 /// Every `.rs` file under `dir`, recursively.
@@ -1344,4 +1346,91 @@ fn a_copy_of_a_configuration_shares_no_cell_with_it() {
     let offenders: Vec<&str> = code().filter(|line| line.contains("Rc<") || line.contains("Arc<") || line.contains('&')).collect();
     assert!(code().any(|line| line.contains(": Shared<")), "no field of `MakeModel` is a `Shared`");
     assert!(offenders.is_empty(), "a copy of a `MakeModel` shares these with it (use `Shared`):\n{}", offenders.join("\n"));
+}
+
+/// The names a program goes by that owlmake answers: those its command line takes ahead of
+/// its own commands, those a recipe's first word is read as, and those of its commands that
+/// a program of the ODK's image has too (`scripts/gen_odk_mapping_fixture.sh`).
+fn programs_owlmake_answers() -> std::collections::BTreeSet<String> {
+    let source = |file: &str| std::fs::read_to_string(src_root().join(file)).unwrap();
+    let between = |text: String, from: &str, to: &str| {
+        let start = text.find(from).unwrap_or_else(|| panic!("`{from}` is in none of the code"));
+        let end = text[start..].find(to).map_or(text.len(), |end| start + end);
+        text[start..end].to_string()
+    };
+    let quoted = |text: &str, patterns: &[&str]| -> Vec<String> {
+        let patterns = patterns.iter().flat_map(|pattern| text.match_indices(pattern).map(|(at, _)| at + pattern.len()));
+        patterns.map(|at| text[at..].split('"').next().unwrap().trim_start_matches('/').to_string()).collect()
+    };
+    let answered = between(source("cli.rs"), "pub fn run_argv(", "\n}\n");
+    let mut names = quoted(&answered, &["Some(\""]);
+    let first_words = source("odk/robot.rs");
+    names.extend(quoted(&first_words, &["toks[0] == \"", "toks[0].ends_with(\""]));
+    names.extend(quoted(&between(first_words, "fn is_make(", "\n}\n"), &["matches!(tok, \"", " | \"", "ends_with(\""]));
+    let spec = std::process::Command::new(env!("CARGO_BIN_EXE_om")).arg("__cli-spec").output().unwrap();
+    let spec: serde_json::Value = serde_json::from_slice(&spec.stdout).unwrap();
+    let programs = include_str!("fixtures/odk-mapping/odk-1.7/programs.txt");
+    let of_a_command = spec["commands"].as_array().unwrap().iter().flat_map(|command| {
+        let aliases = command["aliases"].as_array().into_iter().flatten();
+        std::iter::once(&command["name"]).chain(aliases).map(|name| name.as_str().unwrap().to_string())
+    });
+    names.extend(of_a_command.filter(|name| programs.lines().any(|program| program == name)));
+    // Commands of `om` for an ontology, with the names of programs for text, and the wrapper
+    // of a repository, which is no program but a file of it.
+    const ANOTHER_THING: &[&str] = &["diff", "expand", "test", "run.sh"];
+    names.retain(|name| !name.starts_with("__") && !ANOTHER_THING.contains(&name.as_str()));
+    names.into_iter().collect()
+}
+
+/// **A program owlmake answers is owlmake's however a recipe starts it.** A line that is one
+/// command names its program where owlmake reads it. A loop, a script, `sh -c`, `xargs` and
+/// a pipe have it started by a shell or by another program, which look it up on their
+/// `PATH`: on a machine with none of the ODK's programs, a name that is not served there
+/// (`build::recipe::PROGRAMS`) is `command not found`.
+#[test]
+#[cfg(unix)]
+fn a_program_owlmake_answers_is_found_by_whatever_starts_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch::dir().join("programs");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    // The machine has a shell and `xargs`, and no other program.
+    let of_the_machine = |name: &str| {
+        let folders = std::env::var_os("PATH").unwrap();
+        std::env::split_paths(&folders).map(|folder| folder.join(name)).find(|program| program.is_file()).unwrap()
+    };
+    for name in ["sh", "xargs"] {
+        std::os::unix::fs::symlink(of_the_machine(name), bin.join(name)).unwrap();
+    }
+    // An `om` that says what it is given.
+    let om = dir.join("om");
+    std::fs::write(&om, "#!/bin/sh\necho \"om $*\"\n").unwrap();
+    std::fs::set_permissions(&om, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let environment = owlmake::build::recipe::Environment {
+        variables: vec![("PATH".to_string(), Some(bin.display().to_string()))],
+        ..Default::default()
+    };
+    let names = programs_owlmake_answers();
+    for known in ["robot", "babelon", "gmake", "sssom", "sed", "curl", "dicer-cli", "update_repo"] {
+        assert!(names.contains(known), "`{known}` is not among the names read from the code: {names:?}");
+    }
+    let mut not_found = Vec::new();
+    for name in &names {
+        std::fs::write(dir.join("script.sh"), format!("{name} given\n")).unwrap();
+        for (starts_it, line) in [
+            ("a loop", format!("for f in 1; do {name} given; done > out.txt")),
+            ("a script", "sh script.sh > out.txt".to_string()),
+            ("sh -c", format!("sh -c '{name} given' > out.txt")),
+            ("xargs", format!("echo given | xargs {name} > out.txt")),
+            ("a pipe", format!("echo x | {name} given > out.txt")),
+        ] {
+            // What a fetch prints is held until it is all there, which this `om` never says.
+            let _ = owlmake::build::recipe::run_line(&line, &dir, &om, "robot", &environment);
+            let said = std::fs::read_to_string(dir.join("out.txt")).unwrap_or_default();
+            if !said.starts_with("om ") || !said.trim_end().ends_with("given") {
+                not_found.push(format!("{name}, started by {starts_it}: {said:?}"));
+            }
+        }
+    }
+    assert!(not_found.is_empty(), "a recipe on a machine without the ODK does not find:\n  {}", not_found.join("\n  "));
 }
