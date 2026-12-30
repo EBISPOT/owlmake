@@ -1,0 +1,9 @@
+Ontology(<http://example.org/up>)
+Ontology(<http://example.org/up>)
+Ontology(<http://example.org/up>)
+nothing makes the mirror of a
+that of b does nothing
+looked at c
+that of c does nothing
+looked at c
+looked at c

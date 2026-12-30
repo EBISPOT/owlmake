@@ -1,0 +1,7 @@
+Ontology(<http://example.org/a-module>)
+Ontology(<http://example.org/b-module>)
+Ontology(<http://example.org/a-up>)
+Ontology(<http://example.org/b-up>)
+no mirror of b was fetched
+module imports/a_import.owl
+module imports/b_import.owl
