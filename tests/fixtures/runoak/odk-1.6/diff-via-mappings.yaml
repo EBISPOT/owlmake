@@ -40,11 +40,11 @@ left_predicate_id: rdfs:subClassOf
 category: Identical
 left_subject_label: weight
 left_object_label: trait
-right_subject_id: VT:0000005
+right_subject_id: VT:0000003
 right_object_id: VT:0000001
 right_predicate_ids:
 - rdfs:subClassOf
-right_subject_label: weight, other
+right_subject_label: weight trait
 right_object_label: trait
 subject_mapping_cardinality: 1:n
 
@@ -55,11 +55,11 @@ left_predicate_id: rdfs:subClassOf
 category: Identical
 left_subject_label: weight
 left_object_label: trait
-right_subject_id: VT:0000003
+right_subject_id: VT:0000005
 right_object_id: VT:0000001
 right_predicate_ids:
 - rdfs:subClassOf
-right_subject_label: weight trait
+right_subject_label: weight, other
 right_object_label: trait
 subject_mapping_cardinality: 1:n
 object_mapping_cardinality: 1:n

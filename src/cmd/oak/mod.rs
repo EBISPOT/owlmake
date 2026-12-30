@@ -5,6 +5,7 @@
 //! is written again where the ontology is newer.
 
 pub mod annotate;
+pub mod lexmatch;
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,17 @@ pub(super) const ALIASES: [&str; 7] = [
     "oio:hasBroadSynonym",
     "skos:altLabel",
     "IAO:0000118",
+];
+
+/// The predicates that map a term to another.
+pub(super) const MATCHES: [&str; 7] = [
+    "skos:broadMatch",
+    "skos:narrowMatch",
+    "skos:closeMatch",
+    "skos:exactMatch",
+    "skos:relatedMatch",
+    "oio:hasDbXref",
+    "owl:sameAs",
 ];
 
 /// An ontology's SQL database, open for reading.
@@ -53,6 +65,35 @@ impl Ontology {
     pub(super) fn label(&self, id: &str) -> Result<Option<String>> {
         let mut statement = self.db.prepare_cached("SELECT value FROM rdfs_label_statement WHERE subject = ?")?;
         Ok(statement.query_row([id], |row| row.get(0)).optional()?.flatten())
+    }
+
+    /// The terms that have an identifier and are not obsolete.
+    pub(super) fn terms(&self) -> Result<Vec<String>> {
+        let sql = "SELECT id FROM node WHERE id NOT IN (SELECT id FROM deprecated_node)";
+        let ids: Vec<Option<String>> = self.rows(sql, &[], |row| row.get(0))?;
+        Ok(ids.into_iter().flatten().filter(|id| !id.starts_with("_:") && !id.starts_with("<urn:swrl")).collect())
+    }
+
+    /// Each mapping: the term, the predicate, and what the term is mapped to, an IRI without
+    /// the brackets it stands in.
+    pub(super) fn mappings(&self) -> Result<Vec<(String, String, String)>> {
+        let sql = format!(
+            "SELECT subject, predicate, coalesce(value, object) FROM statements WHERE predicate IN ({})",
+            holes(MATCHES.len())
+        );
+        let mut rows: Vec<(String, String, String)> =
+            self.rows(&sql, &MATCHES, |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        for (_, _, target) in &mut rows {
+            if let Some(iri) = target.strip_prefix('<') {
+                *target = iri.strip_suffix('>').unwrap_or(iri).to_string();
+            }
+        }
+        Ok(rows)
+    }
+
+    /// The prefixes terms are shortened by, each with its namespace.
+    pub(super) fn prefixes(&self) -> Result<Vec<(String, String)>> {
+        self.rows("SELECT prefix, base FROM prefix", &[], |row| Ok((row.get(0)?, row.get(1)?)))
     }
 }
 

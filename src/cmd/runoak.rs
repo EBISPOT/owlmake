@@ -33,7 +33,7 @@ pub fn main(args: &[String]) -> i32 {
 }
 
 /// The commands that are run.
-pub(crate) const COMMANDS: &[&str] = &["ontology-metadata", "diff", "annotate"];
+pub(crate) const COMMANDS: &[&str] = &["ontology-metadata", "diff", "annotate", "lexmatch"];
 
 /// The options that go ahead of any command, each with whether a value follows it.
 const GLOBAL: &[(&str, bool)] = &[("--input", true), ("--stacktrace", false)];
@@ -49,6 +49,7 @@ fn options_of(command: &str) -> &'static [(&'static str, bool)] {
             ("--group-by-property", true),
         ],
         "annotate" => &[("--matches-whole-text", false), ("--text-file", true), ("--output", true), ("--output-type", true)],
+        "lexmatch" => &[("--output", true)],
         _ => &[],
     }
 }
@@ -150,6 +151,7 @@ fn of_a_database(command: &str, input: &str, given: &Given) -> anyhow::Result<()
                 other => anyhow::bail!("unsupported output type `{}` of `annotate` (csv)", other.unwrap_or("yaml")),
             }
         }
+        "lexmatch" => oak::lexmatch::mappings(input)?,
         _ => unreachable!("`{command}` is none of the commands"),
     };
     match given.value("--output") {

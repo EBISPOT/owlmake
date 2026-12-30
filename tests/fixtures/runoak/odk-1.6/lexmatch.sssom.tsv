@@ -8,7 +8,7 @@
 #   skos: http://www.w3.org/2004/02/skos/core#
 #   sssom: https://w3id.org/sssom/
 # license: https://w3id.org/sssom/license/unspecified
-# mapping_set_id: https://w3id.org/sssom/mappings/40d356a1-fdca-49e3-b4f5-5281bee8c518
+# mapping_set_id: https://w3id.org/sssom/mappings/7a3237a4-0113-4204-a4ae-84b5d7da6f5e
 subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	mapping_tool	confidence	subject_match_field	object_match_field	match_string
 OBA:0000002	Body  Weight	skos:closeMatch	OBA:0000003	weight	semapv:LexicalMatching	oaklib	0.5	oio:hasRelatedSynonym	oio:hasExactSynonym	weight
 OBA:0000002	Body  Weight	skos:closeMatch	OBA:0000003	weight	semapv:LexicalMatching	oaklib	0.5	oio:hasRelatedSynonym	rdfs:label	weight

@@ -19980,6 +19980,9 @@ fn runoak_refuses(folder: &std::path::Path, args: &[&str], says: &str) {
     assert!(!ran.status.success() && said.contains(says), "{args:?}: {said}");
 }
 
+const OF_ODK_1_6: [&str; 2] = ["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"];
+const OF_ODK_1_7: [&str; 2] = ["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"];
+
 /// `runoak annotate --matches-whole-text` writes what the ODK writes, but for a line with a
 /// `_` or a `%`, which names the terms that have that character in their names and no other.
 #[test]
@@ -20011,6 +20014,28 @@ fn runoak_annotate_names_the_terms_a_line_is_a_name_of() {
     );
     runoak_refuses(&folder, &[&of(&["-i", "left.db"])[..], &["--lexical-index-file", "x"]].concat(), "unsupported option `--lexical-index-file`");
     runoak_refuses(&folder, &[&of(&["-i", "left.db"])[..], &["red"]].concat(), "unsupported argument `red` of `annotate`");
+}
+
+/// What `runoak lexmatch` of the ODK writes, but for the identifier of the set, which it draws
+/// by lot and owlmake makes of what is in the set.
+#[test]
+fn runoak_lexmatch_maps_the_terms_that_share_a_name() {
+    let folder = runoak_folder("runoak-lexmatch");
+    let without_id = |set: &str| -> String {
+        let (ids, rest): (Vec<&str>, Vec<&str>) =
+            set.split_inclusive('\n').partition(|line| line.starts_with("# mapping_set_id: https://w3id.org/sssom/mappings/"));
+        assert_eq!(ids.len(), 1);
+        rest.concat()
+    };
+    let line = ["runoak", "-i", "sqlite:left.owl", "lexmatch"];
+    for (release, emulated) in [("1.6", &OF_ODK_1_6[..]), ("1.7", &OF_ODK_1_7), ("1.7", &[])] {
+        let written = runoak(&folder, &[emulated, &line].concat());
+        assert_eq!(without_id(&written), without_id(&runoak_recorded(release, "lexmatch.sssom.tsv")));
+        assert_eq!(runoak(&folder, &[emulated, &line].concat()), written);
+    }
+    runoak(&folder, &["runoak", "-i", "left.db", "lexmatch", "-o", "out.tsv"]);
+    assert_eq!(std::fs::read_to_string(folder.join("out.tsv")).unwrap(), runoak(&folder, &line));
+    runoak_refuses(&folder, &[&line[..], &["-R", "rules.yaml"]].concat(), "unsupported option `-R`");
 }
 
 /// The reference count of a term is the number of classes that refer to it, itself among

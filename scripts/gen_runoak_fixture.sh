@@ -33,7 +33,7 @@ db.commit()' "$name.db"
 done
 runoak -i left.db annotate --matches-whole-text --text-file terms.txt -O csv -o "$out/annotate.tsv"
 runoak -i left.db lexmatch -o "$out/lexmatch.sssom.tsv" 2> /dev/null
-runoak --input sqlite:left.owl diff-via-mappings -X sqlite:right.owl \
+PYTHONHASHSEED=0 runoak --input sqlite:left.owl diff-via-mappings -X sqlite:right.owl \
   --mapping-input left-right.sssom.tsv -o "$out/diff-via-mappings.yaml" 2> /dev/null
 runoak -i left.db statistics --has-prefix OBA > "$out/statistics.yml"
 wc -c "$out"/*

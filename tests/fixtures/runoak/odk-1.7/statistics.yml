@@ -3,7 +3,7 @@ ontologies:
 - id: obo:left.owl
   version: obo:left/releases/2026-01-01/left.owl
 was_generated_by:
-  started_at_time: '2026-12-30T19:56:52.580180'
+  started_at_time: '2026-12-30T20:08:05.503154'
   was_associated_with: OAK
   acted_on_behalf_of: root
 class_count: 6
