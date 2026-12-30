@@ -1,0 +1,85 @@
+wrapped	sh run.sh robot convert -i a.ofn -o out.obo
+contained	docker run --rm -v "$PWD/../..":/work -w /work/src/ontology obolibrary/odkfull robot convert -i a.ofn -o out.obo
+make	sh run.sh make who.txt WHO=me
+make-B	make -B who.txt
+prepare_release	make prepare_release
+refresh-imports	make refresh-imports
+refresh-imports-excluding-large	make refresh-imports-excluding-large
+all_imports	make all_imports
+test	make test
+chain	robot --prefix "Z: http://example.org/" merge -i a.ofn -i b.ofn reason --reasoner ELK annotate --ontology-iri Z:o -o out.ofn
+annotate	robot annotate -i a.ofn --ontology-iri http://example.org/o -o out.ofn
+collapse	robot collapse -i a.ofn --threshold 3 -o out.ofn
+convert	robot convert -i a.ofn -o out.obo
+diff	robot diff --left a.ofn --right b.ofn -o out.txt
+expand	robot expand -i a.ofn -o out.ofn
+explain	robot explain -i a.ofn --reasoner ELK --axiom "X:0000003 SubClassOf X:0000001" --prefix "X: http://purl.obolibrary.org/obo/X_" --explanation out.md
+export	robot export -i a.ofn --header "ID|LABEL|SubClass Of" --export out.tsv
+export-prefixes	robot --noprefixes --add-prefix "Z: http://example.org/" export-prefixes -o out.json
+extract	robot extract -i a.ofn --method BOT --term obo:X_0000003 -o out.ofn
+filter	robot filter -i a.ofn --term obo:X_0000002 --select "self annotations" -o out.ofn
+materialize	robot materialize -i a.ofn --reasoner ELK --term obo:BFO_0000050 -o out.ofn
+measure	robot measure -i a.ofn --metrics essential -o out.tsv
+merge	robot merge -i a.ofn -i b.ofn -o out.ofn
+mirror	robot mirror -i a.ofn -d mirrored -o catalog.xml
+query	robot query -i a.ofn --query labels.rq out.tsv
+reason	robot reason -i a.ofn --reasoner ELK -o out.ofn
+reduce	robot reduce -i a.ofn --reasoner ELK -o out.ofn
+relax	robot relax -i a.ofn -o out.ofn
+remove	robot remove -i a.ofn --term obo:X_0000002 -o out.ofn
+rename	robot rename -i a.ofn --mappings rename.tsv -o out.ofn
+repair	robot repair -i a.ofn -o out.ofn
+report	robot report -i a.ofn --fail-on none -o out.tsv
+template	robot template --template template.tsv -o out.ofn
+unmerge	robot unmerge -i a.ofn -i b.ofn -o out.ofn
+validate-profile	robot validate-profile -i a.ofn --profile EL -o out.txt
+verify	robot verify -i a.ofn --queries none.rq -O .
+kgcl_apply	robot kgcl:apply -i a.ofn --kgcl "rename X:0000002 from 'leg' to 'limb'" --prefix "X: http://purl.obolibrary.org/obo/X_" -o out.ofn
+kgcl_extract	robot kgcl:store -i a.ofn --kgcl "create exact synonym 'limb' for X:0000002" --prefix "X: http://purl.obolibrary.org/obo/X_" kgcl:extract -K out.kgcl -o out.ofn
+kgcl_store	robot kgcl:store -i a.ofn --kgcl "create exact synonym 'limb' for X:0000002" --prefix "X: http://purl.obolibrary.org/obo/X_" -o out.ofn
+kgcl_mint	robot kgcl:mint -i temp.ofn --temp-id-prefix http://purl.obolibrary.org/obo/X_99 --id-range-name Automation -o out.ofn
+odk_check	robot odk:check -i a.ofn --checks deprecated-references
+odk_check-align	robot odk:check-align -i a.ofn --reasoner ELK --upper-ontology b.ofn --report-output out.txt
+odk_extract-orcids	robot odk:extract-orcids -i a.ofn --orcid-file orcidio.ofn -o out.ofn
+odk_import	robot odk:import -i a.ofn --add http://example.org/z.owl -o out.ofn
+odk_normalize	robot odk:normalize -i a.ofn --subset-decls true --synonym-decls true -o out.ofn
+odk_obsolete-replace	robot odk:obsolete-replace -i a.ofn --obsolete obo:X_0000002 --replacement obo:X_0000001 -o out.ofn
+odk_subset	robot odk:subset -i a.ofn --subset limbs --reasoner ELK -o out.ofn
+sssom_inject	robot sssom:inject -i a.ofn --sssom maps.sssom.tsv --hasdbxref -o out.ofn
+sssom_rename	robot sssom:rename -i a.ofn --sssom maps.sssom.tsv -o out.ofn
+sssom_xref-extract	robot sssom:xref-extract -i a.ofn --mapping-file out.sssom.tsv --all-xrefs
+dosdp-tools_generate	dosdp-tools generate --obo-prefixes=true --template=leg.yaml --infile=leg.tsv --outfile=out.ofn
+dosdp-tools_terms	dosdp-tools terms --obo-prefixes=true --template=leg.yaml --infile=leg.tsv --outfile=out.txt
+dosdp-tools_query	dosdp-tools query --obo-prefixes=true --template=leg.yaml --ontology=a.ofn --outfile=out.tsv
+dosdp-tools_prototype	dosdp-tools prototype --obo-prefixes=true --template=leg.yaml --outfile=out.ofn
+dosdp-tools_docs	dosdp-tools docs --obo-prefixes=true --template=leg.yaml --infile=leg.tsv --outfile=out.md
+dosdp	dosdp validate -i leg.yaml
+sssom	sssom convert maps.sssom.tsv --output-format owl -o out.ttl
+sssom_sort	sssom sort maps.sssom.tsv -o out.tsv
+sssom-cli	sssom-cli --input maps.sssom.tsv --rule "predicate==skos:exactMatch -> include()" --output out.sssom.tsv
+kgx	kgx transform --input-format obojson --output-format tsv -o out in.json
+dicer-cli	dicer-cli policy --assume-manchester --show-owlapi-error x-idranges.owl
+runoak	runoak -i pronto:c.obo ontology-metadata
+odk-helper	odk-helper context2csv context.json
+babelon	babelon merge fr.babelon.tsv de.babelon.tsv -o out.tsv
+babelon_convert	babelon convert fr.babelon.tsv --output-format json -o out.json
+owltools	owltools a.ofn --remove-axiom-annotations -o -f obo out.obo
+ontology-release-runner	ontology-release-runner a.ofn --outdir . --reasoner elk --allow-overwrite --skip-release-folder --no-subsets
+semsql	semsql make x.db
+arq	arq --data=x.ttl --query=labels.rq --results=TSV
+fastobo-validator	fastobo-validator c.obo
+obo-grep.pl	obo-grep.pl --noheader -r "hind" c.obo
+check-rdfxml	check-rdfxml x.owl
+odk-info	odk-info
+tsvalid	tsvalid table.tsv
+context2csv	context2csv < context.json
+jq	jq -c .[] context.json
+sed	sed -e s/b/c/ words.txt
+grep	grep -c b words.txt
+egrep	egrep "a|c" words.txt
+fgrep	fgrep a words.txt
+comm	comm -3 one.txt two.txt
+sha256sum	sha256sum words.txt
+gzip	gzip one.txt
+gunzip	gunzip -c words.txt.gz
+zcat	zcat words.txt.gz
