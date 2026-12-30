@@ -21,7 +21,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, Result};
 
@@ -40,9 +40,11 @@ pub(super) fn tells() -> bool {
         if !super::recipe::is_owlmake_itself() {
             return false;
         }
-        let Ok(mut child) = held(&super::recipe::owlmake_exe(), Path::new("/bin/true")).spawn() else { return false };
+        let mut shell = held(&super::recipe::owlmake_exe(), Path::new("/bin/sh"));
+        let Ok(mut child) = shell.args(["-c", ":"]).spawn() else { return false };
         match let_go(child.id(), Path::new(""), Path::new("")) {
-            Ok(watched) => watched.wait(&mut child).is_ok(),
+            // It says that the shell was started, and lets it be looked at.
+            Ok(watched) => matches!(watched.told.recv(), Ok(Told::Ended { started: 1.., .. })),
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -91,14 +93,15 @@ fn until_it_stops(pid: Pid) -> io::Result<()> {
 }
 
 /// A process that is let go on and whose end is waited for.
-pub(super) struct Watched(Receiver<Told>);
+pub(super) struct Watched {
+    told: Receiver<Told>,
+    refused: Arc<Mutex<Option<Refused>>>,
+}
 
 /// What the thread that traces a step says of the step's shell.
 enum Told {
-    /// It has ended.
-    Ended(ExitStatus),
-    /// It was ended, with all of the step.
-    Refused(Refused),
+    /// It has ended, and the processes of the step had started this many programs by then.
+    Ended { status: ExitStatus, started: usize },
     /// It has become a program that is not traced, whose end is told to who started it.
     LetGo,
 }
@@ -107,10 +110,13 @@ impl Watched {
     /// Wait for the end of `child`, the process this is of, and say how it ended. An error
     /// where the step was ended for what it was to start.
     pub fn wait(self, child: &mut Child) -> Result<ExitStatus> {
-        match self.0.recv().context("the thread that is told what a step starts ended")? {
-            Told::Ended(status) => Ok(status),
-            Told::Refused(why) => Err(why.into()),
-            Told::LetGo => Ok(child.wait()?),
+        let status = match self.told.recv().context("the thread that is told what a step starts ended")? {
+            Told::Ended { status, .. } => status,
+            Told::LetGo => child.wait()?,
+        };
+        match self.refused.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            Some(why) => Err(why.into()),
+            None => Ok(status),
         }
     }
 }
@@ -121,15 +127,17 @@ impl Watched {
 pub(super) fn let_go(pid: u32, shims: &Path, dir: &Path) -> io::Result<Watched> {
     let pid = pid as Pid;
     let (attached, attaches) = channel();
-    let (ended, ends) = channel();
+    let (ended, told) = channel();
+    let refused = Arc::new(Mutex::new(None));
     let mut step = Step {
         first: pid,
         ended: Some(ended),
+        started: 0,
         processes: HashSet::from([pid]),
         given_way: HashMap::new(),
         shims: shims.to_path_buf(),
         dir: dir.to_path_buf(),
-        refused: None,
+        refused: refused.clone(),
     };
     // What is traced is so by one thread, which alone is told of it. It lives for as long
     // as a process of the step does, one that the recipe leaves running behind it included.
@@ -143,7 +151,7 @@ pub(super) fn let_go(pid: u32, shims: &Path, dir: &Path) -> io::Result<Watched> 
         }
     })?;
     let is = attaches.recv().unwrap_or_else(|_| Err(io::ErrorKind::BrokenPipe.into()));
-    is.map(|()| Watched(ends))
+    is.map(|()| Watched { told, refused })
 }
 
 /// Have `pid` traced by this thread once it is held back, and let it go on.
@@ -171,6 +179,8 @@ struct Step {
     /// The step's shell, and who waits for its end.
     first: Pid,
     ended: Option<Sender<Told>>,
+    /// How many programs its processes have started.
+    started: usize,
     /// The processes and threads there are.
     processes: HashSet<Pid>,
     /// Those that are about to start owlmake's command in place of their own, by the path of
@@ -179,7 +189,7 @@ struct Step {
     shims: PathBuf,
     dir: PathBuf,
     /// Why the step was ended.
-    refused: Option<Refused>,
+    refused: Arc<Mutex<Option<Refused>>>,
 }
 
 impl Step {
@@ -199,15 +209,34 @@ impl Step {
                 self.processes.remove(&pid);
                 self.given_way.remove(&pid);
                 if pid == self.first {
-                    let ended = Told::Ended(ExitStatus::from_raw(status));
-                    let told = self.refused.take().map_or(ended, Told::Refused);
-                    self.tell(told);
+                    self.tell(Told::Ended { status: ExitStatus::from_raw(status), started: self.started });
                 }
                 continue;
             }
-            // A process that is gone by now cannot be asked for anything, and its end is told.
-            let _ = self.stopped(pid, libc::WSTOPSIG(status), status >> 16);
+            match self.stopped(pid, libc::WSTOPSIG(status), status >> 16) {
+                Ok(()) => {}
+                // It is gone by now, and its end is told next.
+                Err(e) if matches!(e.raw_os_error(), Some(libc::ESRCH)) || e.kind() == io::ErrorKind::NotFound => {}
+                // It is stopped still.
+                Err(e) => self.goes_on_unseen(pid, &e),
+            }
         }
+    }
+
+    /// The process `pid` has started a program that the system lets no one read, so that owlmake
+    /// is told its name alone (`why`). It goes on, unless by that name it is owlmake's, or one
+    /// that is to have more rights than who starts it: it has them only where nobody traces it.
+    fn goes_on_unseen(&mut self, pid: Pid, why: &io::Error) {
+        let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+        let name = name.trim_end();
+        let is_its_own = started::served(name).is_none() && !["sudo", "su", "doas", "pkexec"].contains(&name);
+        if is_its_own && why.kind() == io::ErrorKind::PermissionDenied && trace(libc::PTRACE_CONT, pid, 0, 0).is_ok() {
+            return;
+        }
+        self.refuse(format!(
+            "a process of the step started `{name}`, which the system does not let owlmake look at, so that owlmake is \
+             not told what it starts ({why})"
+        ));
     }
 
     /// Tell whoever waits for the step's shell what has come of it.
@@ -255,6 +284,7 @@ impl Step {
     /// `pid` has started a program, and has run nothing of it.
     fn starts(&mut self, pid: Pid) -> io::Result<()> {
         self.given_way.remove(&pid);
+        self.started += 1;
         let stopped = Stopped(pid);
         let runs = std::fs::metadata(stopped.of("exe"))?;
         if is_owlmake(&runs) {
@@ -350,7 +380,7 @@ impl Step {
         if self.ended.is_none() {
             status!("make: {why}");
         }
-        self.refused.get_or_insert(Refused(why));
+        self.refused.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(Refused(why));
         for pid in &self.processes {
             // SAFETY: the process is traced by this thread, so the number is still its own.
             unsafe { libc::kill(*pid, libc::SIGKILL) };
@@ -419,7 +449,7 @@ impl Stopped {
         // A program of a smaller word has entries of eight bytes.
         let half = |bytes: &[u8]| u64::from(u32::from_ne_bytes(bytes.try_into().expect("four bytes")));
         let small = || entries.chunks_exact(8).find(|entry| half(&entry[..4]) == NAMED).map(|entry| half(&entry[4..]));
-        at.or_else(small).ok_or_else(|| io::ErrorKind::NotFound.into())
+        at.or_else(small).ok_or_else(|| io::ErrorKind::InvalidData.into())
     }
 
     /// The text at `at` in the process, up to the nul that ends it.
