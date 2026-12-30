@@ -704,6 +704,11 @@ pub struct DosdpPattern {
     /// `--prefixes`: the YAML file of CURIE prefixes the invocation reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefixes: Option<String>,
+    /// `--ontology`: the file a filler's label and annotations are read from, with
+    /// what it imports, by the catalog. A filler of an invocation that names none
+    /// has its IRI where its label would stand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ontology: Option<String>,
     /// What the module's rule makes it from besides its template and its
     /// table — in the standard build, the preprocessed edit file
     /// (`tmp/<id>-preprocess.owl`). Each is brought up to date before the
@@ -1118,7 +1123,7 @@ fn recipe_values_spec(values: &std::collections::BTreeMap<String, String>) -> Re
 
 /// The values a file states: words given one blank apart, as a make given
 /// them reads them.
-fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTreeMap<String, String> {
+pub(crate) fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTreeMap<String, String> {
     stated
         .into_iter()
         .map(|(name, value)| match value {
@@ -1130,13 +1135,15 @@ fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTreeMap<String,
 
 /// The fields a file states what selects a branch or a goal with: the group and
 /// value of a switch, or those of several (`groups`), the values a recipe gives
-/// (`assigned`), or the cases of parameters (`given`).
+/// (`assigned`), with values of switches beside them (`switches`) or without, or the
+/// cases of parameters (`given`).
 #[derive(Default)]
 struct Selects {
     group: Option<String>,
     value: Option<String>,
     groups: std::collections::BTreeMap<String, String>,
     assigned: RecipeValuesSpec,
+    switches: std::collections::BTreeMap<String, String>,
     given: Vec<GivenSpec>,
 }
 
@@ -1153,6 +1160,11 @@ impl Selects {
                 Selects { groups: values.iter().map(|(flag, v)| (group(flag), v.clone())).collect(), ..Selects::default() }
             }
             BranchOf::Assigned(values) => Selects { assigned: recipe_values_spec(values), ..Selects::default() },
+            BranchOf::AssignedWith { assigned, switches } => Selects {
+                assigned: recipe_values_spec(assigned),
+                switches: switches.iter().map(|(flag, v)| (group(flag), v.clone())).collect(),
+                ..Selects::default()
+            },
             BranchOf::Parameters(cases) => Selects { given: GivenSpec::of(cases), ..Selects::default() },
         }
     }
@@ -1167,6 +1179,10 @@ impl Selects {
             .collect();
         match switches.is_empty() {
             false => BranchOf::Switches(switches),
+            true if !self.switches.is_empty() => BranchOf::AssignedWith {
+                assigned: recipe_values(self.assigned),
+                switches: self.switches.into_iter().map(|(group, v)| (crate::plan::switch_flag(&group), v)).collect(),
+            },
             true if !self.assigned.is_empty() => BranchOf::Assigned(recipe_values(self.assigned)),
             true => BranchOf::Parameters(GivenSpec::cases(self.given)),
         }
@@ -1175,9 +1191,9 @@ impl Selects {
 
 impl BranchSpec {
     fn into_branch(self) -> crate::plan::Branch {
-        let Self { group, value, groups, assigned, given, .. } = self;
+        let Self { group, value, groups, assigned, switches, given, .. } = self;
         crate::plan::Branch {
-            of: Selects { group, value, groups, assigned, given }.into_branch_of(),
+            of: Selects { group, value, groups, assigned, switches, given }.into_branch_of(),
             input: self.input,
             needs: self.needs,
             order_only: self.order_only,
@@ -1199,12 +1215,13 @@ impl BranchSpec {
     }
 
     fn from_branch(b: &crate::plan::Branch) -> BranchSpec {
-        let Selects { group, value, groups, assigned, given } = Selects::of(&b.of);
+        let Selects { group, value, groups, assigned, switches, given } = Selects::of(&b.of);
         BranchSpec {
             group,
             value,
             groups,
             assigned,
+            switches,
             given,
             input: b.input.clone(),
             needs: b.needs.clone(),
@@ -1250,6 +1267,10 @@ pub struct BranchSpec {
     /// exactly these values builds the target this way.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
+    /// With `assigned`: the values of switches that select it besides, each with its
+    /// group's name, where such a run builds the target in more than one way.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub switches: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the target depends on which selects it: a
     /// run whose values are of exactly these cases builds the target this way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1316,6 +1337,9 @@ pub struct GoalCaseSpec {
     /// The entry of `recipe_assignments` which selects them.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
+    /// With `assigned`: the values of switches that select them besides.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub switches: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the answer depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
@@ -1325,13 +1349,14 @@ pub struct GoalCaseSpec {
 
 impl GoalCaseSpec {
     fn from_case(case: &crate::plan::GoalCase) -> GoalCaseSpec {
-        let Selects { group, value, groups, assigned, given } = Selects::of(&case.of);
-        GoalCaseSpec { group, value, groups, assigned, given, targets: case.targets.clone() }
+        let Selects { group, value, groups, assigned, switches, given } = Selects::of(&case.of);
+        GoalCaseSpec { group, value, groups, assigned, switches, given, targets: case.targets.clone() }
     }
 
     fn into_case(self) -> crate::plan::GoalCase {
-        let Self { group, value, groups, assigned, given, targets } = self;
-        crate::plan::GoalCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), targets }
+        let Self { group, value, groups, assigned, switches, given, targets } = self;
+        let of = Selects { group, value, groups, assigned, switches, given }.into_branch_of();
+        crate::plan::GoalCase { of, targets }
     }
 }
 
@@ -1366,7 +1391,7 @@ impl TransientCaseSpec {
 
     fn into_case(self) -> crate::plan::TransientCase {
         let Self { group, value, groups, targets, kept } = self;
-        let of = Selects { group, value, groups, assigned: Default::default(), given: Vec::new() }.into_branch_of();
+        let of = Selects { group, value, groups, ..Selects::default() }.into_branch_of();
         crate::plan::TransientCase { of, targets, kept }
     }
 }
@@ -1427,14 +1452,14 @@ pub struct ExportCaseSpec {
 
 impl ExportCaseSpec {
     fn from_case(case: &crate::plan::ExportCase) -> ExportCaseSpec {
-        let Selects { group, value, groups, assigned, given } = Selects::of(&case.of);
+        let Selects { group, value, groups, assigned, given, .. } = Selects::of(&case.of);
         let (exported, shell) = (case.exported.clone(), case.shell.clone());
         ExportCaseSpec { group, value, groups, assigned, given, exported, shell }
     }
 
     fn into_case(self) -> crate::plan::ExportCase {
         let Self { group, value, groups, assigned, given, exported, shell } = self;
-        let of = Selects { group, value, groups, assigned, given }.into_branch_of();
+        let of = Selects { group, value, groups, assigned, given, ..Selects::default() }.into_branch_of();
         crate::plan::ExportCase { of, exported, shell }
     }
 }
@@ -3896,18 +3921,29 @@ pub fn bind_cases(
 pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<String, String>>) -> Plan {
     let selects = |of: Option<&std::collections::BTreeMap<String, String>>| of.is_some() && of == run;
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
-        let chosen = a.branches.iter().find(|b| selects(b.assigned())).cloned();
-        a.branches.retain(|b| b.assigned().is_none());
-        if let Some(b) = chosen {
-            a.take(b);
+        let of_the_run: Vec<_> = a.branches.iter().filter(|b| selects(b.assigned())).cloned().collect();
+        a.branches.retain(|b| b.assigned().is_none() && of_the_run.is_empty());
+        // Under such values the target is as they say, with its own branch for each
+        // value of a switch it differs by.
+        for b in of_the_run {
+            match b.of.clone().within_the_values() {
+                Some(of) => a.branches.push(crate::plan::Branch { of, ..b }),
+                None => a.take(b),
+            }
         }
     }
     plan.take_exports(|of| of.assigned().is_some(), |of| selects(of.assigned()));
     let (of_values, others): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.of.assigned().is_some());
-    plan.default_target_cases = others;
-    if let Some(goal) = of_values.into_iter().find(|g| selects(g.of.assigned())) {
-        plan.default_targets = goal.targets;
+    let of_the_run: Vec<_> = of_values.into_iter().filter(|g| selects(g.of.assigned())).collect();
+    if of_the_run.is_empty() {
+        plan.default_target_cases = others;
+    }
+    for goal in of_the_run {
+        match goal.of.within_the_values() {
+            Some(of) => plan.default_target_cases.push(crate::plan::GoalCase { of, targets: goal.targets }),
+            None => plan.default_targets = goal.targets,
+        }
     }
     plan
 }
@@ -8567,6 +8603,10 @@ mod format_floor_tests {
         // as well, as it does with the file it writes itself. It builds the same, so the floor
         // stays.
         //
+        // A branch, or a goal, for the values a recipe or a script gives may name switches
+        // beside them (`switches`), and a pattern states the ontology its labels come from
+        // (`ontology`). An older build refuses either key by name, so the floor stays.
+        //
         // An import may say that pattern rules alone make its mirror (`mirror_by_pattern`),
         // that a rule of its own does whose steps do not name it (`mirror_by_its_age`), or that
         // the rule stands outside `MIR` (`mirror_outside_its_switch`). An older build refuses
@@ -8597,7 +8637,7 @@ mod format_floor_tests {
         //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "c92f89ab9b67a783";
+        const PLAN_SCHEMA_DIGEST: &str = "40a533348a16c7d5";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8783,6 +8823,16 @@ mod round_trip_tests {
                             &ArtefactSpec::named("tiny.owl").into_plan(),
                         )
                     },
+                    crate::plan::Branch {
+                        needs: vec!["data.tsv".into(), "bridge.owl".into()],
+                        ..crate::plan::Branch::of(
+                            crate::plan::BranchOf::AssignedWith {
+                                assigned: [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
+                                switches: [("BRI".to_string(), "false".to_string())].into_iter().collect(),
+                            },
+                            &ArtefactSpec::named("tiny.owl").into_plan(),
+                        )
+                    },
                 ],
             }],
             pattern_targets: vec![ArtefactPlan {
@@ -8825,6 +8875,13 @@ mod round_trip_tests {
                         [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
                     ),
                     targets: vec!["tmp/seed.txt".into()],
+                },
+                crate::plan::GoalCase {
+                    of: crate::plan::BranchOf::AssignedWith {
+                        assigned: [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
+                        switches: [("BRI".to_string(), "false".to_string())].into_iter().collect(),
+                    },
+                    targets: vec!["tmp/no-bridge.txt".into()],
                 },
             ],
             phony: vec!["qc".into()],
@@ -9060,7 +9117,7 @@ mod round_trip_tests {
         assert_eq!(back.xml_entities, plan.xml_entities, "xml_entities was dropped");
         assert_eq!(
             back.artefacts[0].branches.len(),
-            3,
+            4,
             "branches was dropped — flipping a switch would then leave the target with no \
              recipe at all, which is the fault the field exists to prevent"
         );

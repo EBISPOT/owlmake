@@ -259,6 +259,12 @@ pub enum BranchOf {
     /// its own. A run whose assignments to those variables are exactly these
     /// builds the target this way.
     Assigned(std::collections::BTreeMap<String, String>),
+    /// Such values (`assigned`), and values of rebuild switches beside them: how a run
+    /// that gives the first builds a target which differs by those switches as well.
+    AssignedWith {
+        assigned: std::collections::BTreeMap<String, String>,
+        switches: std::collections::BTreeMap<String, String>,
+    },
 }
 
 /// One of the cases the conditionals of a configuration tell a parameter's
@@ -852,11 +858,27 @@ impl BranchOf {
         }
     }
 
+    /// These values a recipe gives, beside the values of switches that `other` is. `None`
+    /// where either is something else.
+    pub fn with_switches_of(&self, other: &BranchOf) -> Option<BranchOf> {
+        let (Some(assigned), Some(switches)) = (self.assigned(), other.switches()) else { return None };
+        Some(BranchOf::AssignedWith { assigned: assigned.clone(), switches: switches.clone() })
+    }
+
+    /// Under the values of a recipe that this answers to, which switches it is for: `None`
+    /// where it is what is built under them whatever the switches.
+    pub fn within_the_values(self) -> Option<BranchOf> {
+        match self {
+            BranchOf::AssignedWith { switches, .. } => Some(BranchOf::Switches(switches)),
+            _ => None,
+        }
+    }
+
     /// The values a recipe gives variables the configuration assigns, that
     /// this answers to.
     pub fn assigned(&self) -> Option<&std::collections::BTreeMap<String, String>> {
         match self {
-            BranchOf::Assigned(values) => Some(values),
+            BranchOf::Assigned(values) | BranchOf::AssignedWith { assigned: values, .. } => Some(values),
             _ => None,
         }
     }

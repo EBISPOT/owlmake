@@ -80,6 +80,12 @@ impl Release {
         self >= Release::V1_7
     }
 
+    /// Whether a command says of each mapping what its set says of them all as it reads
+    /// the set, and lifts what every mapping says into the set's header as it writes one.
+    pub fn lifts_shared_slots(self) -> bool {
+        self >= Release::V1_6_1
+    }
+
     /// Whether `rdfs:subClassOf` has an inverse, `sssom:superClassOf`.
     pub fn inverts_subclasses(self) -> bool {
         self < Release::V1_7

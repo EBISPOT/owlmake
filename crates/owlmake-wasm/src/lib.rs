@@ -365,8 +365,8 @@ impl MappingSet {
             "tsv" | "sssom" => sssom_io::write_table(&self.inner, '\t', false, false),
             "csv" => sssom_io::write_table(&self.inner, ',', false, false),
             "json" => sssom_io::to_json(&self.inner, false),
-            "ttl" | "turtle" => sssom_io::to_turtle(&self.inner, false),
-            "owl" => sssom_io::to_turtle(&self.inner, true),
+            "ttl" | "turtle" => owlmake::sssom::turtle::to_turtle(&self.inner, false),
+            "owl" => owlmake::sssom::turtle::to_turtle(&self.inner, true),
             other => return Err(JsError::new(&format!("unknown sssom output format: {other}"))),
         }
         .map_err(js_err)
