@@ -1,0 +1,9 @@
+exit 0
+cat c.txt b.txt > out.txt
+echo "all: c.txt b.txt" >> out.txt
+echo "newer: c.txt b.txt" >> out.txt
+echo "how many: 2" >> out.txt
+echo "the others: b.txt" >> out.txt
+echo -i c.txt -i b.txt >> out.txt
+if [ 2 = 1 ]; then echo one file >> out.txt; else echo two files >> out.txt; fi
+echo "b.txt and [c.txt]" > last.txt

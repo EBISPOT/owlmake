@@ -194,14 +194,25 @@ pub(super) fn state_by_case(
             let fixed: Values = held.filter(|(name, default)| is_a_switch(name) || default.ends_with([' ', '\t'])).collect();
             let told = fixed.keys().filter_map(|name| Some((name.clone(), make.told_by_conditionals_alone(name)?)));
             let told_by: BTreeMap<String, SwitchWords> = told.collect();
-            if !(unsaid.is_empty() && fixed.is_empty()) {
-                match stated.iter_mut().find(|case| case.of == of) {
-                    Some(case) => {
-                        case.assigned.extend(unsaid);
-                        (case.fixed, case.told_by) = (fixed, told_by);
-                    }
-                    None => stated.insert(0, AssignedCase { assigned: unsaid, fixed, told_by, ..AssignedCase::of(of) }),
-                }
+            // One that the configuration assigns there and leaves to other runs, with no value
+            // stated of it for these.
+            let is_stated = |name: &str| {
+                let here = |case: &&AssignedCase| case.of == of;
+                stated.iter().filter(here).any(|case| matches!(case.assigned.get(name), Some(Some(_))))
+            };
+            let takes_from_it = |name: &str| plan.parameters.get(name).is_some_and(|p| !p.command_line_only && !p.overrides);
+            let environment_ignored: BTreeSet<String> = names
+                .iter()
+                .filter(|name| left.contains(**name) && reading.alone.contains(**name) && takes_from_it(name) && !is_stated(name))
+                .map(|name| name.to_string())
+                .collect();
+            if !(unsaid.is_empty() && fixed.is_empty() && environment_ignored.is_empty()) {
+                let at = stated.iter().position(|case| case.of == of).unwrap_or_else(|| {
+                    stated.insert(0, AssignedCase::of(of));
+                    0
+                });
+                stated[at].assigned.extend(unsaid);
+                (stated[at].fixed, stated[at].told_by, stated[at].environment_ignored) = (fixed, told_by, environment_ignored);
             }
             if !stated.is_empty() {
                 deciding.extend(depends.iter().copied());

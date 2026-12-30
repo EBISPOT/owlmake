@@ -11391,6 +11391,7 @@ mod aggregate_tests {
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -11503,6 +11504,7 @@ mod sequence_tests {
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
         }

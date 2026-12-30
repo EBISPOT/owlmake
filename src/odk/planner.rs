@@ -11,6 +11,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use crate::plan::listing::first_prerequisite;
+use crate::plan::one_file::{self, OneFile};
 use crate::plan::stems::Stem;
 use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
@@ -2201,6 +2202,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     own_variables: Default::default(),
                     not_written_as: Default::default(),
                     stem_values: Vec::new(),
+                    if_one_file: Vec::new(),
                     recipe_variables: Default::default(),
                     intermediate: false,
                     branches: vec![],
@@ -2647,11 +2649,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // A command that sees nothing the build exports sees the same wherever its line stands.
     if !plan.exports_to_captures() && !repo.built_from_file() {
         plan.captures.iter_mut().for_each(|(_, capture)| capture.environment.clear());
-        for step in plan.recipes_mut().flatten() {
-            if let Step::Capture { commands } = step {
-                commands.iter_mut().for_each(|capture| capture.environment.clear());
+        plan.change_recipes(&mut |steps| {
+            for step in steps {
+                if let Step::Capture { commands } = step {
+                    commands.iter_mut().for_each(|capture| capture.environment.clear());
+                }
             }
-        }
+        });
     }
     // The file the release version is read out of, where the configuration reads
     // it from one: the file its `VERSION` is, or — for a configuration that
@@ -2974,11 +2978,13 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
     plan.prerequisites.retain(|a| is_a_target(&a.target));
     plan.artefacts.retain(|a| is_a_target(&a.target));
     plan.pattern_targets.retain(|a| is_a_target(&a.target));
+    let is_kept = |way: &OneFile| way.names.iter().flatten().all(keep);
     let of_rules = |steps: &mut Vec<Step>| {
         for step in steps {
-            if let Step::Rule { needs, order_only, input, .. } = step {
+            if let Step::Rule { needs, order_only, input, if_one_file, .. } = step {
                 needs.retain(keep);
                 order_only.retain(keep);
+                if_one_file.retain(is_kept);
                 if input.as_ref().is_some_and(|i| !keep(i)) {
                     *input = needs.iter().find(|n| !order_only.contains(n)).cloned();
                 }
@@ -2989,6 +2995,7 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
     for a in every.filter(|a| !MakeModel::provides_plugins(&a.target)) {
         a.needs.retain(keep);
         a.order_only.retain(keep);
+        a.if_one_file.retain(is_kept);
         of_rules(&mut a.steps);
         // The input is the first prerequisite; with that one gone, the next is.
         if a.input.as_ref().is_some_and(|i| !keep(i)) {
@@ -2997,6 +3004,7 @@ fn drop_inert_targets(plan: &mut Plan, make: &MakeModel) {
         for b in &mut a.branches {
             b.needs.retain(keep);
             b.order_only.retain(keep);
+            b.if_one_file.retain(is_kept);
             of_rules(&mut b.steps);
             if b.input.as_ref().is_some_and(|i| !keep(i)) {
                 b.input = None;
@@ -3043,13 +3051,16 @@ fn wait_for_the_plan_file(plan: &mut Plan, make: &super::makefile::MakeModel, re
         let mut seen = std::collections::HashSet::new();
         names.retain(|name| !configuration.values().any(|plan_file| plan_file == name) || seen.insert(name.clone()));
     };
+    let restate_ways = |ways: &mut Vec<OneFile>| ways.iter_mut().flat_map(|way| way.names.iter_mut().flatten()).for_each(restate);
     for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         restate_all(&mut a.needs);
         restate_all(&mut a.order_only);
+        restate_ways(&mut a.if_one_file);
         a.input.iter_mut().for_each(restate);
         for b in &mut a.branches {
             restate_all(&mut b.needs);
             restate_all(&mut b.order_only);
+            restate_ways(&mut b.if_one_file);
             b.input.iter_mut().for_each(restate);
         }
     }
@@ -3107,22 +3118,17 @@ fn read_own_catalog(plan: &mut Plan) {
             _ => true,
         });
     }
-    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
-        let opened_by_own = |steps: &[Step], input: &Option<String>| {
-            matches!(steps.first(), Some(Step::Boundary { input: Some(i), catalog: Some(c) })
-                if is_own(c) && Some(i) == input.as_ref())
-        };
-        if opened_by_own(&a.steps, &a.input) {
-            a.steps.remove(0);
-        }
-        read(&mut a.steps, &names_own, &is_own);
-        for b in &mut a.branches {
-            if opened_by_own(&b.steps, &b.input) {
-                b.steps.remove(0);
+    let targets = plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut());
+    targets.for_each(|a| {
+        a.change_recipes(&mut |steps, input| {
+            let opened_by_own = matches!(steps.first(), Some(Step::Boundary { input: Some(i), catalog: Some(c) })
+                if is_own(c) && Some(i) == input);
+            if opened_by_own {
+                steps.remove(0);
             }
-            read(&mut b.steps, &names_own, &is_own);
-        }
-    }
+            read(steps, &names_own, &is_own);
+        })
+    });
 }
 
 /// Drop the recorded `ROBOT` launcher when no step in the plan spells it.
@@ -3596,7 +3602,8 @@ fn plan_rule_read(
 ) -> Option<ArtefactPlan> {
     use crate::plan::listing::same_prerequisite;
     let by_its_own_rule = by.is_none();
-    let mut planned = plan_rule_alone(repo, make, robot_prefix, target, by)?;
+    let mut planned = plan_rule_alone(repo, make, robot_prefix, target, by.clone())?;
+    state_one_file(repo, make, robot_prefix, by, &mut planned);
     if !by_its_own_rule || make.stated.contains(target) {
         return Some(planned);
     }
@@ -3617,6 +3624,83 @@ fn plan_rule_read(
         }
     }
     Some(planned)
+}
+
+/// Have `planned`, a target as the rule `by` makes it, say how it is made in a run in which
+/// names it needs are one file ([`one_file`]), where its recipe does anything else then.
+///
+/// The rule is read again for each way, as one that names the file once. What a plan cannot
+/// state of one fails the target in a run of that way alone.
+fn state_one_file(
+    repo: &OdkRepo,
+    make: &MakeModel,
+    robot_prefix: &str,
+    by: Option<(&super::makefile::Rule, Option<Stem>)>,
+    planned: &mut ArtefactPlan,
+) {
+    if planned.steps.is_empty() || planned.rules().is_some() || !make.of_one_file.borrow().is_empty() {
+        return;
+    }
+    let ways = one_file::ways(&planned.needs.iter().filter(|name| make.is_one_name(name)).cloned().collect::<Vec<_>>());
+    if ways.is_empty() {
+        return;
+    }
+    let steps = |a: &ArtefactPlan| {
+        let mut steps = serde_json::json!(crate::spec::ArtefactSpec::from_plan(a).steps);
+        crate::plan::listing::canonical(&mut steps);
+        steps
+    };
+    // What a target says of its variables is asked before its steps are chosen, so what is said
+    // of one way is said of them all.
+    let is_said = |there: &ArtefactPlan| {
+        let own = there.own_variables.iter().all(|(name, value)| planned.own_variables.get(name) == Some(value));
+        let not_written_as = there.not_written_as.iter().all(|(name, ways)| planned.not_written_as.get(name) == Some(ways));
+        let writes = |a: &ArtefactPlan| (a.side_effect_only, a.stdout_file.clone());
+        own && not_written_as && writes(there) == writes(planned) && there.recipe_variables == planned.recipe_variables
+    };
+    let mut differs = false;
+    let computed = make.stem_values.borrow().len();
+    let ways: Vec<OneFile> = ways
+        .into_iter()
+        .map(|names| {
+            let unstated = |why: String| {
+                vec![Step::Refused {
+                    message: format!(
+                        "no plan can state how `{}` is made where {} are one file: {why}",
+                        crate::plan::stems::spelled(&planned.target),
+                        names.iter().flatten().map(|name| format!("`{}`", crate::plan::stems::spelled(name))).collect::<Vec<_>>().join(" and ")
+                    ),
+                }]
+            };
+            make.of_one_file.replace(names.clone());
+            let (there, unstated_there) = make.leaving_no_trace(|| {
+                let (refused, held) = (make.uncarried.borrow().clone(), make.held_to_their_defaults());
+                let (there, met) = make.met_by(|| plan_rule_alone(repo, make, robot_prefix, &planned.target, by.clone()));
+                let mut why = met.unstated;
+                why.extend(met.stops_with);
+                why.extend(make.uncarried.borrow().difference(&refused).cloned());
+                let held = make.held_to_their_defaults().into_iter().filter(|name| !held.contains(name));
+                why.extend(held.map(|name| format!("it depends on what `{name}` is")));
+                (there, why)
+            });
+            make.of_one_file.take();
+            let (input, steps_there) = match there {
+                None => (None, unstated("it has no rule then".into())),
+                Some(_) if !unstated_there.is_empty() => (None, unstated(unstated_there.join("; "))),
+                Some(there) if !is_said(&there) => (None, unstated("its recipe does other than make it".into())),
+                Some(there) => {
+                    differs |= there.input != planned.input || steps(&there) != steps(planned);
+                    (there.input.filter(|input| planned.input.as_ref() != Some(input)), there.steps)
+                }
+            };
+            differs |= matches!(steps_there[..], [Step::Refused { .. }]);
+            OneFile { names, input, steps: steps_there }
+        })
+        .collect();
+    match differs {
+        true => planned.if_one_file = ways,
+        false => make.stem_values.borrow_mut().truncate(computed),
+    }
 }
 
 /// [`plan_rule_read`], with what the rule itself gives the target.
@@ -3684,6 +3768,7 @@ fn plan_rule_alone(
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
             intermediate: false,
@@ -3729,7 +3814,7 @@ fn plan_rule_alone(
     let prereq_input =
         prereqs.first().filter(|first| *first != target).and_then(|_| make.first_needed(&prereqs, target));
     let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
-    let order_only = without_itself(order_only);
+    let order_only = one_file::told_apart(&without_itself(order_only), &listed.once, &make.of_one_file.borrow());
     let mut autos = Autos::of_rule(target, &listed, &order_only, stem.as_ref().or(rule.stem.as_ref()));
     if let Some(first) = prereq_input.as_ref().filter(|first| crate::plan::stem_values::holds_value(first)) {
         autos.set("<", first);
@@ -4027,6 +4112,7 @@ fn plan_rule_alone(
         not_written_as: of_the_recipe.not_written_as,
         recipe_variables,
         stem_values: Vec::new(),
+        if_one_file: Vec::new(),
     })
 }
 
@@ -6113,7 +6199,7 @@ fn as_written(a: &ArtefactPlan) -> serde_json::Value {
     let spec = crate::spec::ArtefactSpec::from_plan(a);
     let from = [&a.needs, &a.order_only];
     let writes = (a.side_effect_only, &a.stdout_file);
-    let variables = (&a.own_variables, &a.not_written_as, &a.recipe_variables, &a.stem_values);
+    let variables = (&a.own_variables, &a.not_written_as, &a.recipe_variables, &a.stem_values, &spec.if_one_file);
     let mut said = serde_json::json!([from, a.input, spec.steps, a.always, writes, variables]);
     crate::plan::listing::canonical(&mut said);
     said
@@ -7379,6 +7465,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         own_variables: Default::default(),
         not_written_as: Default::default(),
         stem_values: Vec::new(),
+        if_one_file: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
@@ -7419,6 +7506,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         own_variables: Default::default(),
         not_written_as: Default::default(),
         stem_values: Vec::new(),
+        if_one_file: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
@@ -7453,6 +7541,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: Vec::new(),
@@ -9916,7 +10005,8 @@ fn order_only_of(needs: &[String], normal: &[String]) -> Vec<String> {
 /// What the recipe of `rule`, the rule for `target`, reads as its prerequisites.
 fn listed_prereqs(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Needed {
     let [all, normal] = [true, false].map(|order_only| named_prereqs(repo, rule, stem, target, order_only));
-    Needed::among(&all, &normal, target)
+    let needed = Needed::among(&all, &normal, target);
+    Needed { once: one_file::told_apart(&needed.once, &[], &repo.make.of_one_file.borrow()), ..needed }
 }
 
 /// The prerequisites `rule` names for `target`, as often as it names each, in the order

@@ -777,6 +777,9 @@ pub struct MakeModel {
     /// (`python merge.py $^`), and not as the words of a list a step reads, which
     /// are stated one by one (`merge -i {stem:1}`).
     pub(super) lists_as_text: std::cell::Cell<bool>,
+    /// Which of the names the rule being read needs are one file, where it is read for a run
+    /// in which some are ([`crate::plan::one_file`]).
+    pub(super) of_one_file: std::cell::RefCell<Vec<Vec<String>>>,
     /// Whether what is made of one word of such a list, read with [`EACH_WORD`] in its
     /// place, depends on which word it is.
     word_told: std::cell::Cell<bool>,
@@ -5807,6 +5810,17 @@ impl MakeModel {
         crate::plan::stem_values::values_in(text).any(|n| !is_one(&self.stem_values.borrow(), n))
     }
 
+    /// Whether `name`, a prerequisite, is the name of one file whatever a run or the name of a
+    /// pattern target gives in it.
+    pub(super) fn is_one_name(&self, name: &str) -> bool {
+        !self.holds_words_of_the_name(name)
+    }
+
+    /// The parameters that a run may give no value but their defaults, as far as is known.
+    pub(super) fn held_to_their_defaults(&self) -> Vec<String> {
+        self.params.borrow().iter().filter(|(_, parameter)| parameter.fixed).map(|(name, _)| name.clone()).collect()
+    }
+
     /// Whether `text` is nothing but values computed from the name each of which may be
     /// nothing.
     fn may_be_nothing(&self, text: &str) -> bool {
@@ -9274,9 +9288,8 @@ impl MakeModel {
                     }
                     HeldKind::Computed => self.listed_capture(h, target),
                     HeldKind::Newer => {
-                        let mut capture = self.listed_capture(h, target);
-                        capture.words = vec![crate::plan::step::CaptureWord::Newer { newer: capture.words }];
-                        capture
+                        let newer = self.names_a_run_gives(&h.command).unwrap_or_else(|| self.listed_capture(h, target).words);
+                        crate::plan::step::Capture::of_words(vec![crate::plan::step::CaptureWord::Newer { newer }])
                     }
                     HeldKind::Counted => {
                         let mut capture = self.listed_capture(h, target);
@@ -9330,6 +9343,25 @@ impl MakeModel {
     fn text_of(&self, command: &str, captures: &mut Captures, target: Option<&str>) -> crate::plan::step::CaptureWord {
         let file = self.written(command.trim_start_matches(TEXT_OF), captures, target);
         crate::plan::step::CaptureWord::Text { text_of: file }
+    }
+
+    /// The words of `names`, what a target needs, as a plan states them where a run gives part
+    /// of one and none stands for the names of a listing.
+    fn names_a_run_gives(&self, names: &str) -> Option<Vec<crate::plan::step::CaptureWord>> {
+        let by_a_run = |piece: &Piece| matches!(piece, Piece::Held(held) if held.kind == HeldKind::Param);
+        let all = pieces(names);
+        let is_stated = all.iter().all(|piece| by_a_run(piece) || matches!(piece, Piece::Text(_)));
+        if !is_stated || !all.iter().any(by_a_run) || crate::plan::listing::holds_stand_in(names) {
+            return None;
+        }
+        let stated = |word: &str| {
+            let words = pieces(word).into_iter().map(|piece| match piece {
+                Piece::Text(text) => text.to_string(),
+                Piece::Held(held) => self.carried_as_read(&held, Quoting::Quoted),
+            });
+            crate::plan::step::CaptureWord::Plain(words.collect())
+        };
+        Some(names.split_whitespace().map(stated).collect())
     }
 
     /// The capture of what was made of a listing, `h`, in a recipe of

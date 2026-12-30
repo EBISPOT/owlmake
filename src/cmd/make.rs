@@ -1630,7 +1630,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     };
     let stated: Vec<(String, String)> = values.iter().map(as_stated).collect();
     let plan = spec::bind_parameters(plan, &stated, &repo.dir)?;
-    let plan = at_the_release(&plan)?;
+    let mut plan = at_the_release(&plan)?;
+    // Every name a target needs is told now, but for what the name of a pattern target gives.
+    let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites);
+    targets.for_each(crate::plan::one_file::settle_target);
     // A value the environment gives stands where no command line names another, and where
     // the build assigns none.
     let stands = |name: &str| !plan.assigned.contains_key(name);
@@ -1743,8 +1746,7 @@ fn cases_of_the_run<'p>(plan: &'p Plan, run: &'p MakeVars) -> impl Iterator<Item
 /// environment where that gives the variable one.
 fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
     // One that the build assigns for the runs of the cases of this one is not the environment's.
-    let is_assigned_there = |case: &crate::plan::AssignedCase| matches!(case.assigned.get(name), Some(Some(_)));
-    let is_assigned = plan.assigned.contains_key(name) || cases_of_the_run(plan, run).any(is_assigned_there);
+    let is_assigned = plan.assigned.contains_key(name) || cases_of_the_run(plan, run).any(|case| case.assigns(name));
     let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !is_assigned;
     let in_environment = || {
         let parameter = plan.parameters.get(name).filter(by_environment)?;
@@ -2424,7 +2426,11 @@ fn run_parameters(
         Some(plan.parameters.get(name)?.case(value, given.get(name).copied(), bound))
     };
     let is_the_runs = |of: &crate::plan::BranchOf| of.cases().is_some_and(|cases| cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)));
-    let is_assigned = |name: &String| plan.assigned_cases.iter().any(|case| matches!(case.assigned.get(name), Some(Some(_))) && is_the_runs(&case.of));
+    let of_these: std::collections::BTreeSet<String> = {
+        let there = |name: &&String| plan.assigned_cases.iter().any(|case| case.assigns(name) && is_the_runs(&case.of));
+        plan.parameters.keys().filter(there).cloned().collect()
+    };
+    let is_assigned = |name: &String| of_these.contains(name);
     // One that they hold to a default is the parameter it is held to there.
     let of_the_run = plan.assigned_cases.iter().filter(|case| is_the_runs(&case.of));
     let fixed: Vec<_> = of_the_run.flat_map(|case| case.fixed.iter().map(move |(name, default)| (name, default, case))).collect();
@@ -2442,6 +2448,13 @@ fn run_parameters(
     }
     if let Some((_, refused)) = held.into_iter().find(|(name, _)| !is_assigned(name) && !fixed.iter().any(|(held, ..)| held == name)) {
         return Err(refused);
+    }
+    // Nor does one that they assign take what the environment of the run has for it.
+    for (name, value) in values.iter_mut().filter(|(name, _)| of_these.contains(name)) {
+        if given.get(name) == Some(&Named::InTheEnvironment) {
+            given.remove(name);
+            value.clone_from(&plan.parameters[name].default);
+        }
     }
     // Two texts a plan tells apart may be one in this run, and it says what each builds and
     // not what both do.

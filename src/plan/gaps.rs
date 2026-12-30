@@ -36,7 +36,7 @@ impl Recipes {
     /// by each of its branches, since which of them runs is for a run to say.
     pub fn of<'a>(targets: impl Iterator<Item = &'a ArtefactPlan>) -> Recipes {
         let by_target = targets
-            .flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)).map(move |s| (a, s)))
+            .flat_map(|a| a.recipes().map(move |s| (a, s)))
             .filter(|(_, steps)| !steps.is_empty())
             .map(|(a, steps)| (a.target.clone(), steps.clone()))
             .collect();
@@ -383,6 +383,7 @@ mod tests {
             recipe_variables: Default::default(),
             by_pattern: None,
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
         };
         let targets = [target("components/a.owl", &["a.tsv", "edit.owl"], "make-a"), target("a.tsv", &[], "make-tsv")];
         let gaps = || {

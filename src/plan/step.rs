@@ -903,6 +903,17 @@ impl CaptureWord {
         Ok(out)
     }
 
+    /// The word with what `write` makes of each text of it that is a word as it is written.
+    fn rewritten(&self, write: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<CaptureWord> {
+        let all = |words: &[CaptureWord]| words.iter().map(|word| word.rewritten(write)).collect::<anyhow::Result<Vec<_>>>();
+        Ok(match self {
+            CaptureWord::Plain(text) => CaptureWord::Plain(write(text)?),
+            CaptureWord::Newer { newer } => CaptureWord::Newer { newer: all(newer)? },
+            CaptureWord::Count { count } => CaptureWord::Count { count: all(count)? },
+            CaptureWord::Each { .. } | CaptureWord::Text { .. } | CaptureWord::Choice(_) => self.clone(),
+        })
+    }
+
     /// The word as a message names it.
     fn shown(&self) -> String {
         match self {
@@ -1023,7 +1034,7 @@ impl Capture {
             Some(Choice { r#if, then, r#else }) => {
                 vec![CaptureWord::Choice(Choice { r#if: write(r#if)?, then: write(then)?, r#else: write(r#else)? })]
             }
-            None => self.words.clone(),
+            None => self.words.iter().map(|word| word.rewritten(write)).collect::<anyhow::Result<_>>()?,
         };
         let message = self.message.as_ref().map(|message| Ok::<_, anyhow::Error>(message.saying(write(message.text())?)));
         let value = |value: &Option<crate::plan::Exported>| value.as_ref().map(|value| value.rewritten(write)).transpose();
@@ -1188,6 +1199,9 @@ pub enum Step {
     /// and what that needs before the rule's own `needs`
     /// ([`crate::plan::stems::choose_for_the_files`]). Where there is none the rule makes what
     /// it needs and does nothing more.
+    ///
+    /// `if_one_file` says of this rule what [`crate::plan::ArtefactPlan::if_one_file`] says of a
+    /// target.
     Rule {
         needs: Vec<String>,
         order_only: Vec<String>,
@@ -1197,6 +1211,7 @@ pub enum Step {
         gives: std::collections::BTreeMap<String, Option<String>>,
         overrides: std::collections::BTreeSet<String>,
         by_pattern: bool,
+        if_one_file: Vec<super::one_file::OneFile>,
     },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two

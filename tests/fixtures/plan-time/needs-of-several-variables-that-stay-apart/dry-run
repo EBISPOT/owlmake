@@ -1,0 +1,7 @@
+exit 0
+cat b.txt c.txt > out.txt
+echo "b.txt c.txt" >> out.txt
+cat data/c.txt c.txt > here.txt
+echo "data/c.txt c.txt" >> here.txt
+echo "first b.txt c.txt" > twice.txt
+echo "second b.txt" >> twice.txt

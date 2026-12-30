@@ -21,6 +21,7 @@ mod keys;
 mod written;
 mod yaml;
 
+use crate::plan::one_file::OneFile;
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
 use crate::build::recipe::FileOp;
 use crate::plan::step::{self as step, AnnotateSpec, Op, SelectionSpec, Step};
@@ -1016,6 +1017,13 @@ pub struct ArtefactSpec {
     /// make the target.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
+    /// How the target is built in a run in which some of its `needs` are one file: those a
+    /// run names (`{param:X}.txt` and `b.txt` in a run with `X=b`), and those of a pattern
+    /// target (`{stem}.txt` and `b.txt` for `b.out`). Its recipe reads each file it needs
+    /// once, and `steps` are for files that are all told apart. A run in which names are one
+    /// file that no entry says is refused where it would make the target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub if_one_file: Vec<OneFileSpec>,
     /// What the recipe gives to the recipes run after it, and takes from those run
     /// before it.
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
@@ -1164,6 +1172,7 @@ impl ArtefactSpec {
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
         })
@@ -1257,6 +1266,7 @@ impl ArtefactSpec {
             own_variables: self.own_variables,
             not_written_as: self.not_written_as,
             stem_values: self.stem_values,
+            if_one_file: self.if_one_file.into_iter().map(OneFileSpec::into_plan).collect(),
             recipe_variables: self.recipe_variables,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
@@ -1284,6 +1294,7 @@ impl ArtefactSpec {
             own_variables: a.own_variables.clone(),
             not_written_as: a.not_written_as.clone(),
             stem_values: a.stem_values.clone(),
+            if_one_file: a.if_one_file.iter().map(OneFileSpec::from_plan).collect(),
             recipe_variables: a.recipe_variables.clone(),
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
@@ -1292,6 +1303,33 @@ impl ArtefactSpec {
             when: Vec::new(),
             artefact: false,
         }
+    }
+}
+
+/// How a target is built where some of the names it needs are one file
+/// ([`crate::plan::one_file::OneFile`]).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneFileSpec {
+    /// Each file that several of the target's `needs` name, by those names.
+    pub names: Vec<Vec<String>>,
+    /// The file the pipeline opens with there, where it is another than the target's `input`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    /// What is done in place of the target's own `steps`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepSpec>,
+}
+
+impl OneFileSpec {
+    fn from_plan(way: &crate::plan::one_file::OneFile) -> OneFileSpec {
+        let steps = way.steps.iter().map(StepSpec::from_step).collect();
+        OneFileSpec { names: way.names.clone(), input: way.input.clone(), steps }
+    }
+
+    fn into_plan(self) -> crate::plan::one_file::OneFile {
+        let steps = self.steps.into_iter().map(StepSpec::into_step).collect();
+        crate::plan::one_file::OneFile { names: self.names, input: self.input, steps }
     }
 }
 
@@ -1406,6 +1444,7 @@ impl BranchSpec {
             own_variables: self.own_variables,
             not_written_as: self.not_written_as,
             stem_values: self.stem_values,
+            if_one_file: self.if_one_file.into_iter().map(OneFileSpec::into_plan).collect(),
             recipe_variables: self.recipe_variables,
         }
     }
@@ -1436,6 +1475,7 @@ impl BranchSpec {
             own_variables: b.own_variables.clone(),
             not_written_as: b.not_written_as.clone(),
             stem_values: b.stem_values.clone(),
+            if_one_file: b.if_one_file.iter().map(OneFileSpec::from_plan).collect(),
             recipe_variables: b.recipe_variables.clone(),
         }
     }
@@ -1514,6 +1554,9 @@ pub struct BranchSpec {
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub not_written_as: std::collections::BTreeMap<String, Vec<String>>,
+    /// As the entry's own, of the branch's `needs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub if_one_file: Vec<OneFileSpec>,
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
     pub recipe_variables: crate::plan::RecipeVariables,
 }
@@ -1765,19 +1808,24 @@ pub struct AssignedCaseSpec {
     /// leaves to such a run: it may give one any value.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub left_to_the_run: std::collections::BTreeSet<String>,
+    /// The parameters of other runs that the configuration assigns in such a run: what its
+    /// environment holds for one is not read, as make reads none for a variable that is
+    /// assigned. One that `assigned` gives a value is not named here.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub environment_ignored: std::collections::BTreeSet<String>,
 }
 
 impl AssignedCaseSpec {
     fn from_case(case: &crate::plan::AssignedCase) -> AssignedCaseSpec {
         let Selects { assigned: assigned_by, given, under, .. } = Selects::of(&case.of);
-        let crate::plan::AssignedCase { assigned, fixed, told_by, left_to_the_run, .. } = case.clone();
-        AssignedCaseSpec { assigned_by, given, under, assigned, fixed, told_by, left_to_the_run }
+        let crate::plan::AssignedCase { assigned, fixed, told_by, left_to_the_run, environment_ignored, .. } = case.clone();
+        AssignedCaseSpec { assigned_by, given, under, assigned, fixed, told_by, left_to_the_run, environment_ignored }
     }
 
     fn into_case(self) -> crate::plan::AssignedCase {
-        let Self { assigned_by, given, under, assigned, fixed, told_by, left_to_the_run } = self;
+        let Self { assigned_by, given, under, assigned, fixed, told_by, left_to_the_run, environment_ignored } = self;
         let of = Selects { assigned: assigned_by, given, under, ..Selects::default() }.into_branch_of();
-        crate::plan::AssignedCase { of, assigned, fixed, told_by, left_to_the_run }
+        crate::plan::AssignedCase { of, assigned, fixed, told_by, left_to_the_run, environment_ignored }
     }
 }
 
@@ -2742,6 +2790,9 @@ pub enum StepSpec {
         /// none where there is no such pattern target.
         #[serde(default, skip_serializing_if = "is_false")]
         by_pattern: bool,
+        /// As a target's own `if_one_file`, of what this rule needs.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        if_one_file: Vec<OneFileSpec>,
     },
     /// An ontology subcommand owlmake implements on its CLI but not as a pipeline
     /// op; executed by invoking the owlmake binary's matching subcommand with
@@ -3533,7 +3584,21 @@ impl Bound<'_> {
                 other => Ok(other.clone()),
             })
             .collect::<Result<_>>()?;
-        rewrite_step_strings(&steps, &mut |position, field, text| {
+        // What one of several rules does where names it needs are one file is steps of a target.
+        let ways: Vec<Vec<OneFile>> = steps
+            .iter()
+            .map(|step| match step {
+                Step::Rule { if_one_file, .. } => if_one_file.iter().map(|way| self.way(target, way, needed)).collect(),
+                _ => Ok(Vec::new()),
+            })
+            .collect::<Result<_>>()?;
+        let mut steps = steps;
+        for step in &mut steps {
+            if let Step::Rule { if_one_file, .. } = step {
+                if_one_file.clear();
+            }
+        }
+        let mut steps = rewrite_step_strings(&steps, &mut |position, field, text| {
             // The tools a command line needs are read off the line, and follow it.
             if position == StepText::ShellLine || field == "requires" {
                 return (self.line)(text).map(Some);
@@ -3576,6 +3641,21 @@ impl Bound<'_> {
                 }
             }
             (self.line)(text).map(Some)
+        })?;
+        for (step, ways) in steps.iter_mut().zip(ways) {
+            if let Step::Rule { if_one_file, .. } = step {
+                *if_one_file = ways;
+            }
+        }
+        Ok(steps)
+    }
+
+    /// What `target` does where names it needs are one file, as [`Bound::steps`] has its steps.
+    fn way(&self, target: &str, way: &OneFile, needed: &dyn Fn(&str) -> bool) -> Result<OneFile> {
+        Ok(OneFile {
+            names: way.names.iter().map(|names| names.iter().map(|name| self.path(target, name)).collect()).collect::<Result<_>>()?,
+            input: way.input.as_ref().map(|input| self.path(target, input)).transpose()?,
+            steps: self.steps(target, &way.steps, needed)?,
         })
     }
 }
@@ -3829,7 +3909,6 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
     if named.is_empty() {
         return Ok(None);
     }
-    refuse_one_name_for_two_needs(plan, &named, &looked_for, given)?;
     let mut spec = OwlmakeSpec::from_plan(plan);
     spec.targets.retain(|target| !looked_for.contains(target.target.as_str()));
     // Which of them the run keeps is settled as it makes them, and one that the plan states
@@ -3855,43 +3934,6 @@ pub fn name_targets(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &P
     let bound: OwlmakeSpec =
         serde_json::from_value(value).context("internal: a plan did not read back while its targets were named")?;
     Ok(Some(bound.into_plan(dir)))
-}
-
-/// Refuse a run that gives two of the files a target of `plan` needs one name, where one of them
-/// at least is among `looked_for`: a target needs a file once, and its steps name each of the two
-/// (`cat {param:path X}.in b.in`). `named` has the name of each target that a run names, and
-/// `given` is the value the run gives a parameter.
-fn refuse_one_name_for_two_needs(
-    plan: &Plan,
-    named: &std::collections::BTreeMap<String, String>,
-    looked_for: &std::collections::BTreeSet<&str>,
-    given: &dyn Fn(&str) -> Option<String>,
-) -> Result<()> {
-    use crate::plan::{param_refs, BranchOf, Case};
-    let is_another_runs = |of: &BranchOf| {
-        let is_not = |(name, case): &(String, Case)| (*case == Case::Unnamed) == given(name).is_some();
-        of.cases().is_some_and(|cases| cases.iter().any(is_not))
-    };
-    for a in plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets) {
-        let of_this_run = a.branches.iter().filter(|branch| !is_another_runs(&branch.of)).map(|branch| &branch.needs);
-        for needs in std::iter::once(&a.needs).chain(of_this_run) {
-            let mut there: std::collections::BTreeMap<&str, &str> = Default::default();
-            for need in needs {
-                let name = named.get(need).unwrap_or(need);
-                let Some(other) = there.insert(name, need) else { continue };
-                let Some(of_the_run) = [need, other].into_iter().find(|need| looked_for.contains(need)) else { continue };
-                let said: Vec<String> =
-                    param_refs(of_the_run).iter().map(|name| format!("`{name}={}`", given(name).unwrap_or_default())).collect();
-                bail!(
-                    "{} names the file `{of_the_run}` `{name}`, which `{}` needs beside it, and its steps would have it \
-                     twice: give a value that names a file of its own",
-                    said.join(", "),
-                    a.target,
-                );
-            }
-        }
-    }
-    Ok(())
 }
 
 /// `plan` with every reference to a parameter replaced by the value this run
@@ -4019,21 +4061,32 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
     // target says so where it is made, and no other target is stopped by it.
     type Lists<'l> = [Option<&'l mut Vec<String>>; 4];
     type Ways = std::collections::BTreeMap<String, Vec<String>>;
-    let build = |target: &str, steps: &mut Vec<Step>, ways: &Ways, lists: Lists, input: &mut Option<String>| -> Result<()> {
+    let build = |target: &str,
+                 steps: &mut Vec<Step>,
+                 if_one_file: &mut Vec<OneFile>,
+                 ways: &Ways,
+                 lists: Lists,
+                 input: &mut Option<String>|
+     -> Result<()> {
         let mut paths: Vec<&mut String> = lists.into_iter().flatten().flatten().chain(input).collect();
         let named: std::collections::BTreeSet<String> =
             paths.iter().filter(|path| !(run.refs)(path).is_empty()).map(|path| crate::plan::plain_name(path).to_string()).collect();
         let written = run.is_written_as_the_steps_hold(target, ways);
-        let bound = written.and_then(|()| run.steps(target, steps, &|text| named.contains(crate::plan::plain_name(text))));
+        let needed = |text: &str| named.contains(crate::plan::plain_name(text));
+        let bound = written.and_then(|()| {
+            let bound = if_one_file.iter().map(|way| run.way(target, way, &needed)).collect::<Result<Vec<_>>>()?;
+            Ok((run.steps(target, steps, &needed)?, bound))
+        });
         let each: Result<Vec<String>> = paths.iter().map(|path| run.path(target, path)).collect();
         match bound.and_then(|steps| Ok((steps, each?))) {
             Ok((bound, each)) => {
-                *steps = bound;
+                (*steps, *if_one_file) = bound;
                 paths.into_iter().zip(each).for_each(|(path, bound)| *path = bound);
             }
             Err(e) => {
                 let OfAValue(why) = e.downcast()?;
                 *steps = vec![Step::Refused { message: format!("{BY_A_VALUE}{why}") }];
+                if_one_file.clear();
                 for path in &mut paths {
                     **path = run.as_named(path)?;
                 }
@@ -4043,12 +4096,13 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
     };
     for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
         let [own, own_order_only] = of_its_own(&mut a.own_rule);
-        build(&a.target, &mut a.steps, &a.not_written_as, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
+        let lists = [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only];
+        build(&a.target, &mut a.steps, &mut a.if_one_file, &a.not_written_as, lists, &mut a.input)?;
         of_recipes(&mut a.recipe_variables)?;
         for branch in a.branches.iter_mut() {
             let [own, own_order_only] = of_its_own(&mut branch.own_rule);
             let lists = [Some(&mut branch.needs), Some(&mut branch.order_only), own, own_order_only];
-            build(&a.target, &mut branch.steps, &branch.not_written_as, lists, &mut branch.input)?;
+            build(&a.target, &mut branch.steps, &mut branch.if_one_file, &branch.not_written_as, lists, &mut branch.input)?;
             of_recipes(&mut branch.recipe_variables)?;
         }
     }
@@ -4063,10 +4117,10 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
         let mirror = format!("the mirror of `{}`", i.id);
         let build = |steps: &mut Vec<Step>, inputs: &mut Vec<String>, order_only: &mut Vec<String>| -> Result<()> {
             let named: Vec<String> = inputs.iter().chain(&*order_only).cloned().collect();
-            *steps = run.steps(&mirror, steps, &|text| named.iter().any(|name| name == text))?;
-            for path in inputs.iter_mut().chain(order_only) {
-                *path = run.path(&mirror, path)?;
-            }
+            let bound: Vec<String> = named.iter().map(|path| run.path(&mirror, path)).collect::<Result<_>>()?;
+            let there = run.steps(&mirror, steps, &|text| named.iter().any(|name| name == text))?;
+            *steps = crate::plan::one_file::told_apart_in(&mirror, there, steps, &named, &bound);
+            inputs.iter_mut().chain(order_only).zip(bound).for_each(|(path, bound)| *path = bound);
             Ok(())
         };
         build(&mut i.mirror_steps, &mut i.mirror_inputs, &mut i.mirror_order_only)?;
@@ -4902,7 +4956,17 @@ impl StepSpec {
             Step::Refused { message } => StepSpec::Refused { message: message.clone() },
             Step::Capture { commands } => StepSpec::Capture { commands: commands.clone() },
             Step::Export { exported } => StepSpec::Export { exported: exported.clone() },
-            Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern } => {
+            Step::Rule {
+                needs,
+                order_only,
+                input,
+                side_effect_only,
+                stdout_file,
+                gives,
+                overrides,
+                by_pattern,
+                if_one_file,
+            } => {
                 StepSpec::Rule {
                     needs: needs.clone(),
                     order_only: order_only.clone(),
@@ -4912,6 +4976,7 @@ impl StepSpec {
                     gives: gives.clone(),
                     overrides: overrides.clone(),
                     by_pattern: *by_pattern,
+                    if_one_file: if_one_file.iter().map(OneFileSpec::from_plan).collect(),
                 }
             }
             Step::OwlmakeCli { name, args, environment, not_started_in_dry_run } => {
@@ -5745,9 +5810,27 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::Export { exported } => Step::Export { exported },
-            StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern } => {
-                Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern }
-            }
+            StepSpec::Rule {
+                needs,
+                order_only,
+                input,
+                side_effect_only,
+                stdout_file,
+                gives,
+                overrides,
+                by_pattern,
+                if_one_file,
+            } => Step::Rule {
+                needs,
+                order_only,
+                input,
+                side_effect_only,
+                stdout_file,
+                gives,
+                overrides,
+                by_pattern,
+                if_one_file: if_one_file.into_iter().map(OneFileSpec::into_plan).collect(),
+            },
             StepSpec::OwlmakeCli { command, args, not_started_in_dry_run } => {
                 let (name, environment) = match command {
                     CliCommand::Named(name) => (name, Vec::new()),
@@ -7546,6 +7629,7 @@ mod tests {
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -8121,6 +8205,7 @@ imports:
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -8153,6 +8238,7 @@ imports:
             own_variables: Default::default(),
             not_written_as: Default::default(),
             stem_values: Vec::new(),
+            if_one_file: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -9549,6 +9635,11 @@ mod round_trip_tests {
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
                 not_written_as: [("DIR".to_string(), vec![".".to_string(), "./".to_string()])].into(),
                 stem_values: vec![],
+                if_one_file: vec![OneFile {
+                    names: vec![vec!["{param:X}.txt".into(), "extra.txt".into()]],
+                    input: Some("extra.txt".into()),
+                    steps: vec![Step::File(FileOp::Touch { paths: vec!["tmp/seed.txt".into()] })],
+                }],
                 recipe_variables: crate::plan::RecipeVariables {
                     gives: [("L".to_string(), Some("{given:L }more".to_string())), ("M".to_string(), None)].into_iter().collect(),
                     overrides: ["L".to_string()].into_iter().collect(),
@@ -9571,6 +9662,11 @@ mod round_trip_tests {
                         gives: [("V".to_string(), Some("1".to_string())), ("W".to_string(), None)].into(),
                         overrides: ["V".to_string()].into(),
                         by_pattern: false,
+                        if_one_file: vec![OneFile {
+                            names: vec![vec!["a.txt".into(), "{param:X}".into()]],
+                            input: None,
+                            steps: vec![Step::File(FileOp::Touch { paths: vec!["tmp/log.txt".into()] })],
+                        }],
                     },
                     Step::Shell { command: "./say.sh a.txt".into(), requires: vec![], not_started_in_dry_run: false },
                     Step::Rule {
@@ -9582,6 +9678,7 @@ mod round_trip_tests {
                         gives: Default::default(),
                         overrides: Default::default(),
                         by_pattern: true,
+                        if_one_file: vec![],
                     },
                     Step::File(FileOp::Touch { paths: vec!["tmp/log.txt".into()] }),
                     Step::NextLine,
@@ -9611,6 +9708,7 @@ mod round_trip_tests {
                 own_variables: Default::default(),
                 not_written_as: Default::default(),
                 stem_values: Vec::new(),
+                if_one_file: Vec::new(),
                 recipe_variables: Default::default(),
                 intermediate: false,
                 branches: vec![
@@ -9877,6 +9975,7 @@ mod round_trip_tests {
                         fixed: fixed.into(),
                         told_by: told_by.into(),
                         left_to_the_run: ["QUICK".to_string()].into(),
+                        environment_ignored: ["MODE".to_string()].into(),
                         assigned: assigned(Some("fast.tsv")),
                         ..AssignedCase::of(given())
                     },
