@@ -1057,26 +1057,18 @@ impl ParserState {
     }
 
     fn parse_iri(&self, iri: String) -> Result<Iri<String>, IriParseError> {
-        let strict = if let Some(base_iri) = &self.base_iri {
-            base_iri.resolve(&iri)
-        } else {
-            Iri::parse(iri.clone())
-        };
-        // owlmake: fall back to an UNCHECKED IRI rather than failing the parse.
+        // owlmake: an IRI is resolved UNCHECKED rather than failing the parse.
         // Ontology repositories ship query files naming IRIs that RFC 3987 does not
         // admit, and those queries are expected to run. MONDO's
         // `qc-illegal-properties.sparql` names
         // `<http://www.geneontology.org/formats/oboInOwl#http://purl.obolibrary.org/obo/mondo#source>`,
         // whose second `#` makes the fragment invalid; rejecting it failed the whole
         // query, and a QC check that cannot run is a check that silently stops
-        // guarding. The term is kept VERBATIM, so it still matches the identical
-        // string on the data side, which om's RDF parser accepts on the same grounds.
-        strict.or_else(|e| {
-            if self.base_iri.is_some() {
-                Err(e)
-            } else {
-                Ok(Iri::parse_unchecked(iri))
-            }
+        // guarding. The term matches the identical string on the data side, which
+        // om's RDF parser accepts on the same grounds.
+        Ok(match &self.base_iri {
+            Some(base_iri) => resolve(base_iri, &iri),
+            None => Iri::parse(iri.clone()).unwrap_or_else(|_| Iri::parse_unchecked(iri)),
         })
     }
 
@@ -1092,6 +1084,41 @@ impl ParserState {
                 new_var
             }))
     }
+}
+
+/// owlmake: the IRI `text` is under `base`, its characters unchecked. A text with a `:` ahead of
+/// any `/`, `?` and `#` is absolute, whatever stands before it, and only its dot segments are
+/// taken out. Under a base that is a file, `file:x` is relative.
+pub fn resolve(base: &Iri<String>, text: &str) -> Iri<String> {
+    let Some(colon) = text.find([':', '/', '?', '#']).filter(|at| text[*at..].starts_with(':')) else {
+        return base.resolve_unchecked(text);
+    };
+    let (scheme, after) = (&text[..colon], &text[colon + 1..]);
+    if scheme == "file" && base.scheme() == "file" && !after.starts_with('/') {
+        return base.resolve_unchecked(after);
+    }
+    let authority = after.strip_prefix("//").map_or(0, |host| 2 + host.find(['/', '?', '#']).unwrap_or(host.len()));
+    let path = colon + 1 + authority;
+    let end = text[path..].find(['?', '#']).map_or(text.len(), |at| path + at);
+    if !text[path..end].starts_with('/') {
+        return Iri::parse_unchecked(text.to_owned());
+    }
+    let mut segments: Vec<&str> = Vec::new();
+    let mut parts = text[path + 1..end].split('/').peekable();
+    while let Some(part) = parts.next() {
+        match part {
+            "." | ".." => {
+                if part == ".." {
+                    segments.pop();
+                }
+                if parts.peek().is_none() {
+                    segments.push("");
+                }
+            }
+            part => segments.push(part),
+        }
+    }
+    Iri::parse_unchecked(format!("{}/{}{}", &text[..path], segments.join("/"), &text[end..]))
 }
 
 fn unescape_iriref(mut input: &str) -> Result<String, &'static str> {
@@ -2513,7 +2540,8 @@ parser! {
             }
         } / ANON() { BlankNode::default() }
 
-        rule IRIREF() -> Iri<String> = "<" i:$((!['>'] [_])*) ">" {?
+        // owlmake: no blank, control character or any of `<>"{}|^`\` in an IRI, but a `\u` for one.
+        rule IRIREF() -> Iri<String> = "<" i:$((!['\0'..=' ' | '<' | '>' | '"' | '{' | '}' | '|' | '^' | '`' | '\\'] [_] / "\\u" / "\\U")*) ">" {?
             state.parse_iri(unescape_iriref(i)?).map_err(|_| "IRI parsing failed")
         }
 
@@ -2528,7 +2556,7 @@ parser! {
                 for chunk in local.split('\\') { // We remove \
                     iri.push_str(chunk);
                 }
-                Iri::parse(iri).map_err(|_| "IRI parsing failed")
+                Ok(Iri::parse(iri.clone()).unwrap_or_else(|_| Iri::parse_unchecked(iri)))
             } else {
                 Err("Prefix not found")
             }

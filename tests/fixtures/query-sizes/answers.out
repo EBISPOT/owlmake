@@ -1,0 +1,824 @@
+==> 1 <==
+?term	?label
+<http://ex/c10>	"l0"
+<http://ex/c11>	"l13"
+<http://ex/c15>	"l20"
+<http://ex/c16>	"l24"
+<http://ex/c18>	"l7"
+<http://ex/c18>	"l8"
+<http://ex/c20>	"l14"
+<http://ex/c22>	"l18"
+<http://ex/c23>	"l25"
+<http://ex/c27>	"l1"
+<http://ex/c27>	"l15"
+<http://ex/c28>	"l3"
+<http://ex/c31>	"l13"
+<http://ex/c33>	"l21"
+<http://ex/c33>	"l3"
+<http://ex/c34>	"l4"
+<http://ex/c34>	"l7"
+<http://ex/c35>	"l0"
+<http://ex/c35>	"l5"
+<http://ex/c3>	"l24"
+<http://ex/c4>	"l11"
+<http://ex/c5>	"l6"
+<http://ex/c5>	"l8"
+<http://ex/c6>	"l21"
+<http://ex/c7>	"l20"
+==> 2 <==
+?l8	?t0	?t1
+"l18"	<http://ex/c22>	<http://ex/c13>
+"l5"	<http://ex/c29>	<http://ex/c20>
+"l5"	<http://ex/c29>	<http://ex/c5>
+==> 3 <==
+?l2	?t0	?t8
+"y"	<http://ex/c3>	<http://ex/c0>
+"y"	<http://ex/c3>	<http://ex/c3>
+"z"	<http://ex/c21>	<http://ex/c13>
+"z"	<http://ex/c21>	<http://ex/c21>
+"z"	<http://ex/c21>	<http://ex/c5>
+==> 4 <==
+?l11	?l2	?p4	?t0	?t5
+"X"@en	"x"	<http://ex/n>	<http://ex/c5>	<http://ex/c29>
+"x"	2	<http://ex/n>	<http://ex/c17>	<http://ex/c32>
+"y"	"z"	<http://ex/k>	<http://ex/c9>	<http://ex/c1>
+"z"	"z"	<http://ex/k>	<http://ex/c9>	<http://ex/c1>
+4	2	<http://ex/n>	<http://ex/c17>	<http://ex/c32>
+==> 5 <==
+?l2	?l6	?t0
+"y"	"y"	<http://ex/c3>
+"z"	"z"	<http://ex/c21>
+"z"	4	<http://ex/c21>
+4	"z"	<http://ex/c21>
+4	4	<http://ex/c21>
+==> 6 <==
+?t0	?t5
+<http://ex/c11>	<http://ex/c28>
+<http://ex/c12>	<http://ex/c27>
+<http://ex/c12>	<http://ex/c30>
+<http://ex/c13>	<http://ex/c22>
+<http://ex/c13>	<http://ex/c4>
+<http://ex/c14>	<http://ex/c18>
+<http://ex/c15>	<http://ex/c26>
+<http://ex/c15>	<http://ex/c7>
+<http://ex/c17>	<http://ex/c32>
+<http://ex/c21>	<http://ex/c28>
+<http://ex/c22>	<http://ex/c1>
+<http://ex/c26>	<http://ex/c2>
+<http://ex/c27>	<http://ex/c0>
+<http://ex/c29>	<http://ex/c1>
+<http://ex/c31>	<http://ex/c1>
+<http://ex/c34>	<http://ex/c2>
+<http://ex/c35>	<http://ex/c1>
+<http://ex/c5>	<http://ex/c8>
+<http://ex/c7>	<http://ex/c6>
+<http://ex/c9>	<http://ex/c1>
+<http://ex/c9>	<http://ex/c2>
+==> 7 <==
+?t0	?t13
+<http://ex/c22>	<http://ex/c13>
+<http://ex/c29>	<http://ex/c20>
+<http://ex/c29>	<http://ex/c5>
+==> 8 <==
+?l5	?t0	?t12	?t8
+"X"@en	<http://ex/c29>	<http://ex/c12>	<http://ex/c29>
+"X"@en	<http://ex/c29>	<http://ex/c26>	<http://ex/c29>
+"X"@en	<http://ex/c29>	<http://ex/c3>	<http://ex/c29>
+==> 9 <==
+?l2	?t0	?t5
+1	<http://ex/c24>	<http://ex/c20>
+4	<http://ex/c17>	<http://ex/c32>
+==> 10 <==
+?t0
+<http://ex/c0>
+<http://ex/c10>
+<http://ex/c11>
+<http://ex/c12>
+<http://ex/c13>
+<http://ex/c14>
+<http://ex/c15>
+<http://ex/c16>
+<http://ex/c17>
+<http://ex/c18>
+<http://ex/c19>
+<http://ex/c1>
+<http://ex/c20>
+<http://ex/c21>
+<http://ex/c22>
+<http://ex/c23>
+<http://ex/c24>
+<http://ex/c25>
+<http://ex/c26>
+<http://ex/c27>
+<http://ex/c28>
+<http://ex/c2>
+<http://ex/c30>
+<http://ex/c31>
+<http://ex/c32>
+<http://ex/c33>
+<http://ex/c34>
+<http://ex/c35>
+<http://ex/c3>
+<http://ex/c4>
+<http://ex/c5>
+<http://ex/c6>
+<http://ex/c7>
+<http://ex/c8>
+<http://ex/c9>
+==> 11 <==
+?l13	?t0	?t1
+"l0"	<http://ex/c35>	<http://ex/c1>
+"l13"	<http://ex/c31>	<http://ex/c17>
+"l13"	<http://ex/c31>	<http://ex/c1>
+"l13"	<http://ex/c9>	<http://ex/c1>
+"l13"	<http://ex/c9>	<http://ex/c2>
+"l18"	<http://ex/c22>	<http://ex/c1>
+"l5"	<http://ex/c29>	<http://ex/c1>
+"l5"	<http://ex/c35>	<http://ex/c1>
+==> 12 <==
+?t0	?t1
+<http://ex/c11>	<http://ex/c28>
+<http://ex/c12>	<http://ex/c27>
+<http://ex/c12>	<http://ex/c30>
+<http://ex/c13>	<http://ex/c22>
+<http://ex/c13>	<http://ex/c4>
+<http://ex/c14>	<http://ex/c18>
+<http://ex/c15>	<http://ex/c26>
+<http://ex/c15>	<http://ex/c7>
+<http://ex/c19>	<http://ex/c5>
+<http://ex/c20>	<http://ex/c29>
+<http://ex/c21>	<http://ex/c20>
+<http://ex/c21>	<http://ex/c28>
+<http://ex/c22>	<http://ex/c1>
+<http://ex/c23>	<http://ex/c15>
+<http://ex/c24>	<http://ex/c20>
+<http://ex/c26>	<http://ex/c2>
+<http://ex/c27>	<http://ex/c0>
+<http://ex/c29>	<http://ex/c1>
+<http://ex/c31>	<http://ex/c17>
+<http://ex/c31>	<http://ex/c1>
+<http://ex/c33>	<http://ex/c24>
+<http://ex/c34>	<http://ex/c21>
+<http://ex/c34>	<http://ex/c2>
+<http://ex/c35>	<http://ex/c1>
+<http://ex/c5>	<http://ex/c8>
+<http://ex/c7>	<http://ex/c6>
+<http://ex/c9>	<http://ex/c2>
+==> 13 <==
+?t0
+<http://ex/c0>
+<http://ex/c10>
+<http://ex/c11>
+<http://ex/c12>
+<http://ex/c13>
+<http://ex/c14>
+<http://ex/c15>
+<http://ex/c16>
+<http://ex/c17>
+<http://ex/c18>
+<http://ex/c19>
+<http://ex/c1>
+<http://ex/c20>
+<http://ex/c21>
+<http://ex/c22>
+<http://ex/c23>
+<http://ex/c24>
+<http://ex/c25>
+<http://ex/c26>
+<http://ex/c27>
+<http://ex/c28>
+<http://ex/c29>
+<http://ex/c29>
+<http://ex/c2>
+<http://ex/c30>
+<http://ex/c31>
+<http://ex/c32>
+<http://ex/c33>
+<http://ex/c34>
+<http://ex/c35>
+<http://ex/c3>
+<http://ex/c4>
+<http://ex/c5>
+<http://ex/c6>
+<http://ex/c7>
+<http://ex/c8>
+<http://ex/c9>
+<http://ex/c9>
+==> 14 <==
+?l2	?t0	?t5
+"1"	<http://ex/c20>	<http://ex/c21>
+"1"	<http://ex/c20>	<http://ex/c24>
+"X"@en	<http://ex/c29>	<http://ex/c20>
+"X"@en	<http://ex/c29>	<http://ex/c5>
+"x"	<http://ex/c30>	<http://ex/c12>
+"x"	<http://ex/c32>	<http://ex/c17>
+"x"	<http://ex/c5>	<http://ex/c19>
+"y"	<http://ex/c0>	<http://ex/c27>
+"z"	<http://ex/c21>	<http://ex/c34>
+"z"	<http://ex/c5>	<http://ex/c19>
+1	<http://ex/c20>	<http://ex/c21>
+1	<http://ex/c20>	<http://ex/c24>
+1	<http://ex/c2>	<http://ex/c26>
+1	<http://ex/c2>	<http://ex/c34>
+2	<http://ex/c30>	<http://ex/c12>
+2	<http://ex/c8>	<http://ex/c5>
+3	<http://ex/c15>	<http://ex/c23>
+3	<http://ex/c2>	<http://ex/c26>
+3	<http://ex/c2>	<http://ex/c34>
+3	<http://ex/c6>	<http://ex/c7>
+4	<http://ex/c21>	<http://ex/c34>
+4	<http://ex/c24>	<http://ex/c33>
+4	<http://ex/c32>	<http://ex/c17>
+==> 15 <==
+?l12	?l2	?l9	?p11	?t0
+"X"@en	"l5"	"X"@en	<http://ex/n>	<http://ex/c29>
+"X"@en	"l5"	"l5"	<http://www.w3.org/2000/01/rdf-schema#label>	<http://ex/c29>
+"X"@en	"l5"	"x"	<http://ex/k>	<http://ex/c29>
+"X"@en	"l5"	<http://ex/c1>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://ex/c29>
+"X"@en	"l5"	<http://www.w3.org/2002/07/owl#Class>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex/c29>
+==> 16 <==
+?t0	?t1
+<http://ex/c11>	<http://ex/c28>
+<http://ex/c12>	<http://ex/c27>
+<http://ex/c12>	<http://ex/c30>
+<http://ex/c13>	<http://ex/c22>
+<http://ex/c13>	<http://ex/c4>
+<http://ex/c14>	<http://ex/c18>
+<http://ex/c15>	<http://ex/c26>
+<http://ex/c15>	<http://ex/c7>
+<http://ex/c17>	<http://ex/c32>
+<http://ex/c19>	<http://ex/c5>
+<http://ex/c20>	<http://ex/c29>
+<http://ex/c21>	<http://ex/c20>
+<http://ex/c21>	<http://ex/c28>
+<http://ex/c22>	<http://ex/c1>
+<http://ex/c23>	<http://ex/c15>
+<http://ex/c24>	<http://ex/c20>
+<http://ex/c26>	<http://ex/c2>
+<http://ex/c27>	<http://ex/c0>
+<http://ex/c29>	<http://ex/c1>
+<http://ex/c31>	<http://ex/c17>
+<http://ex/c31>	<http://ex/c1>
+<http://ex/c33>	<http://ex/c24>
+<http://ex/c34>	<http://ex/c21>
+<http://ex/c34>	<http://ex/c2>
+<http://ex/c35>	<http://ex/c1>
+<http://ex/c5>	<http://ex/c29>
+<http://ex/c5>	<http://ex/c8>
+<http://ex/c7>	<http://ex/c6>
+<http://ex/c9>	<http://ex/c1>
+<http://ex/c9>	<http://ex/c2>
+==> 17 <==
+?l2	?t0	?t5
+"l14"	<http://ex/c20>	<http://ex/c29>
+"l6"	<http://ex/c5>	<http://ex/c29>
+"l8"	<http://ex/c5>	<http://ex/c29>
+"l9"	<http://ex/c13>	<http://ex/c22>
+==> 18 <==
+?l14	?l17	?t0	?t1	?t5
+"l14"	"l14"	<http://ex/c33>	<http://ex/c24>	<http://ex/c20>
+"l14"	"l14"	<http://ex/c34>	<http://ex/c21>	<http://ex/c20>
+"l15"	"l15"	<http://ex/c19>	<http://ex/c5>	<http://ex/c8>
+"l15"	"l20"	<http://ex/c19>	<http://ex/c5>	<http://ex/c8>
+"l17"	"l17"	<http://ex/c13>	<http://ex/c22>	<http://ex/c1>
+"l17"	"l17"	<http://ex/c20>	<http://ex/c29>	<http://ex/c1>
+"l17"	"l17"	<http://ex/c5>	<http://ex/c29>	<http://ex/c1>
+"l17"	"l8"	<http://ex/c13>	<http://ex/c22>	<http://ex/c1>
+"l17"	"l8"	<http://ex/c20>	<http://ex/c29>	<http://ex/c1>
+"l17"	"l8"	<http://ex/c5>	<http://ex/c29>	<http://ex/c1>
+"l18"	"l18"	<http://ex/c12>	<http://ex/c27>	<http://ex/c0>
+"l20"	"l15"	<http://ex/c19>	<http://ex/c5>	<http://ex/c8>
+"l20"	"l20"	<http://ex/c15>	<http://ex/c26>	<http://ex/c2>
+"l20"	"l20"	<http://ex/c19>	<http://ex/c5>	<http://ex/c8>
+"l21"	"l21"	<http://ex/c15>	<http://ex/c7>	<http://ex/c6>
+"l22"	"l22"	<http://ex/c31>	<http://ex/c17>	<http://ex/c32>
+"l3"	"l3"	<http://ex/c34>	<http://ex/c21>	<http://ex/c28>
+"l5"	"l5"	<http://ex/c19>	<http://ex/c5>	<http://ex/c29>
+"l5"	"l5"	<http://ex/c21>	<http://ex/c20>	<http://ex/c29>
+"l5"	"l5"	<http://ex/c24>	<http://ex/c20>	<http://ex/c29>
+"l7"	"l7"	<http://ex/c23>	<http://ex/c15>	<http://ex/c26>
+"l8"	"l17"	<http://ex/c13>	<http://ex/c22>	<http://ex/c1>
+"l8"	"l17"	<http://ex/c20>	<http://ex/c29>	<http://ex/c1>
+"l8"	"l17"	<http://ex/c5>	<http://ex/c29>	<http://ex/c1>
+"l8"	"l8"	<http://ex/c13>	<http://ex/c22>	<http://ex/c1>
+"l8"	"l8"	<http://ex/c20>	<http://ex/c29>	<http://ex/c1>
+"l8"	"l8"	<http://ex/c5>	<http://ex/c29>	<http://ex/c1>
+==> 19 <==
+?l6	?t0	?t1
+"1"	<http://ex/c26>	<http://ex/c15>
+"1"	<http://ex/c7>	<http://ex/c15>
+"X"@en	<http://ex/c27>	<http://ex/c12>
+"X"@en	<http://ex/c2>	<http://ex/c26>
+"X"@en	<http://ex/c30>	<http://ex/c12>
+"x"	<http://ex/c1>	<http://ex/c29>
+"x"	<http://ex/c1>	<http://ex/c9>
+"x"	<http://ex/c28>	<http://ex/c11>
+"x"	<http://ex/c2>	<http://ex/c9>
+"z"	<http://ex/c1>	<http://ex/c9>
+"z"	<http://ex/c20>	<http://ex/c21>
+"z"	<http://ex/c28>	<http://ex/c21>
+"z"	<http://ex/c2>	<http://ex/c9>
+1	<http://ex/c18>	<http://ex/c14>
+1	<http://ex/c22>	<http://ex/c13>
+1	<http://ex/c4>	<http://ex/c13>
+2	<http://ex/c20>	<http://ex/c24>
+3	<http://ex/c32>	<http://ex/c17>
+3	<http://ex/c5>	<http://ex/c19>
+4	<http://ex/c2>	<http://ex/c26>
+==> 20 <==
+?t0	?t1
+<http://ex/c11>	<http://ex/c28>
+<http://ex/c12>	<http://ex/c27>
+<http://ex/c12>	<http://ex/c30>
+<http://ex/c13>	<http://ex/c22>
+<http://ex/c13>	<http://ex/c4>
+<http://ex/c14>	<http://ex/c18>
+<http://ex/c15>	<http://ex/c26>
+<http://ex/c15>	<http://ex/c7>
+<http://ex/c17>	<http://ex/c32>
+<http://ex/c19>	<http://ex/c5>
+<http://ex/c20>	<http://ex/c29>
+<http://ex/c21>	<http://ex/c20>
+<http://ex/c21>	<http://ex/c28>
+<http://ex/c22>	<http://ex/c1>
+<http://ex/c23>	<http://ex/c15>
+<http://ex/c24>	<http://ex/c20>
+<http://ex/c27>	<http://ex/c0>
+<http://ex/c29>	<http://ex/c1>
+<http://ex/c31>	<http://ex/c17>
+<http://ex/c31>	<http://ex/c1>
+<http://ex/c33>	<http://ex/c24>
+<http://ex/c34>	<http://ex/c21>
+<http://ex/c34>	<http://ex/c2>
+<http://ex/c35>	<http://ex/c1>
+<http://ex/c5>	<http://ex/c29>
+<http://ex/c5>	<http://ex/c8>
+<http://ex/c7>	<http://ex/c6>
+<http://ex/c9>	<http://ex/c1>
+==> 21 <==
+?l5	?p7	?t0	?t1
+"l18"	<http://www.w3.org/2000/01/rdf-schema#label>	<http://ex/c22>	<http://ex/c13>
+<http://ex/c1>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://ex/c22>	<http://ex/c13>
+<http://www.w3.org/2002/07/owl#Class>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex/c22>	<http://ex/c13>
+==> 22 <==
+?l13	?t0	?t5	?t9
+"l0"	<http://ex/c35>	<http://ex/c1>	<http://ex/c22>
+"l0"	<http://ex/c35>	<http://ex/c1>	<http://ex/c29>
+"l0"	<http://ex/c35>	<http://ex/c1>	<http://ex/c31>
+"l0"	<http://ex/c35>	<http://ex/c1>	<http://ex/c35>
+"l0"	<http://ex/c35>	<http://ex/c1>	<http://ex/c9>
+"l13"	<http://ex/c31>	<http://ex/c17>	<http://ex/c31>
+"l13"	<http://ex/c31>	<http://ex/c1>	<http://ex/c22>
+"l13"	<http://ex/c31>	<http://ex/c1>	<http://ex/c29>
+"l13"	<http://ex/c31>	<http://ex/c1>	<http://ex/c31>
+"l13"	<http://ex/c31>	<http://ex/c1>	<http://ex/c35>
+"l13"	<http://ex/c31>	<http://ex/c1>	<http://ex/c9>
+"l13"	<http://ex/c9>	<http://ex/c1>	<http://ex/c22>
+"l13"	<http://ex/c9>	<http://ex/c1>	<http://ex/c29>
+"l13"	<http://ex/c9>	<http://ex/c1>	<http://ex/c31>
+"l13"	<http://ex/c9>	<http://ex/c1>	<http://ex/c35>
+"l13"	<http://ex/c9>	<http://ex/c1>	<http://ex/c9>
+"l13"	<http://ex/c9>	<http://ex/c2>	<http://ex/c26>
+"l13"	<http://ex/c9>	<http://ex/c2>	<http://ex/c34>
+"l13"	<http://ex/c9>	<http://ex/c2>	<http://ex/c9>
+"l18"	<http://ex/c22>	<http://ex/c1>	<http://ex/c22>
+"l18"	<http://ex/c22>	<http://ex/c1>	<http://ex/c29>
+"l18"	<http://ex/c22>	<http://ex/c1>	<http://ex/c31>
+"l18"	<http://ex/c22>	<http://ex/c1>	<http://ex/c35>
+"l18"	<http://ex/c22>	<http://ex/c1>	<http://ex/c9>
+"l5"	<http://ex/c29>	<http://ex/c1>	<http://ex/c22>
+"l5"	<http://ex/c29>	<http://ex/c1>	<http://ex/c29>
+"l5"	<http://ex/c29>	<http://ex/c1>	<http://ex/c31>
+"l5"	<http://ex/c29>	<http://ex/c1>	<http://ex/c35>
+"l5"	<http://ex/c29>	<http://ex/c1>	<http://ex/c9>
+"l5"	<http://ex/c35>	<http://ex/c1>	<http://ex/c22>
+"l5"	<http://ex/c35>	<http://ex/c1>	<http://ex/c29>
+"l5"	<http://ex/c35>	<http://ex/c1>	<http://ex/c31>
+"l5"	<http://ex/c35>	<http://ex/c1>	<http://ex/c35>
+"l5"	<http://ex/c35>	<http://ex/c1>	<http://ex/c9>
+==> 23 <==
+?l5	?p7	?t0	?t12	?t8
+"X"@en	<http://ex/n>	<http://ex/c29>	<http://ex/c29>	<http://ex/c20>
+"X"@en	<http://ex/n>	<http://ex/c29>	<http://ex/c29>	<http://ex/c5>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c14>	<http://ex/c20>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c14>	<http://ex/c5>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c17>	<http://ex/c20>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c17>	<http://ex/c5>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c30>	<http://ex/c20>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c30>	<http://ex/c5>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c32>	<http://ex/c20>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c32>	<http://ex/c5>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c5>	<http://ex/c20>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c5>	<http://ex/c5>
+==> 24 <==
+?l5	?t0	?t1
+"1"	<http://ex/c26>	<http://ex/c15>
+"1"	<http://ex/c7>	<http://ex/c15>
+"X"@en	<http://ex/c27>	<http://ex/c12>
+"X"@en	<http://ex/c2>	<http://ex/c26>
+"X"@en	<http://ex/c30>	<http://ex/c12>
+"x"	<http://ex/c1>	<http://ex/c29>
+"x"	<http://ex/c1>	<http://ex/c9>
+"x"	<http://ex/c28>	<http://ex/c11>
+"x"	<http://ex/c2>	<http://ex/c9>
+"z"	<http://ex/c1>	<http://ex/c9>
+"z"	<http://ex/c20>	<http://ex/c21>
+"z"	<http://ex/c28>	<http://ex/c21>
+"z"	<http://ex/c2>	<http://ex/c9>
+1	<http://ex/c18>	<http://ex/c14>
+1	<http://ex/c22>	<http://ex/c13>
+1	<http://ex/c4>	<http://ex/c13>
+2	<http://ex/c20>	<http://ex/c24>
+3	<http://ex/c32>	<http://ex/c17>
+3	<http://ex/c5>	<http://ex/c19>
+4	<http://ex/c2>	<http://ex/c26>
+==> 25 <==
+?t0	?t1
+<http://ex/c0>	<http://ex/c27>
+<http://ex/c15>	<http://ex/c23>
+<http://ex/c17>	<http://ex/c31>
+<http://ex/c18>	<http://ex/c14>
+<http://ex/c1>	<http://ex/c22>
+<http://ex/c1>	<http://ex/c29>
+<http://ex/c1>	<http://ex/c31>
+<http://ex/c1>	<http://ex/c35>
+<http://ex/c1>	<http://ex/c9>
+<http://ex/c20>	<http://ex/c21>
+<http://ex/c20>	<http://ex/c24>
+<http://ex/c21>	<http://ex/c34>
+<http://ex/c22>	<http://ex/c13>
+<http://ex/c24>	<http://ex/c33>
+<http://ex/c26>	<http://ex/c15>
+<http://ex/c27>	<http://ex/c12>
+<http://ex/c28>	<http://ex/c11>
+<http://ex/c28>	<http://ex/c21>
+<http://ex/c29>	<http://ex/c20>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c2>	<http://ex/c26>
+<http://ex/c2>	<http://ex/c34>
+<http://ex/c2>	<http://ex/c9>
+<http://ex/c30>	<http://ex/c12>
+<http://ex/c32>	<http://ex/c17>
+<http://ex/c4>	<http://ex/c13>
+<http://ex/c5>	<http://ex/c19>
+<http://ex/c6>	<http://ex/c7>
+<http://ex/c8>	<http://ex/c5>
+==> 26 <==
+?t0	?t1	?t5	?t9
+<http://ex/c15>	<http://ex/c23>	<http://ex/c26>	<http://ex/c23>
+<http://ex/c15>	<http://ex/c23>	<http://ex/c7>	<http://ex/c23>
+<http://ex/c17>	<http://ex/c31>	<http://ex/c32>	<http://ex/c31>
+<http://ex/c20>	<http://ex/c21>	<http://ex/c29>	<http://ex/c21>
+<http://ex/c20>	<http://ex/c21>	<http://ex/c29>	<http://ex/c24>
+<http://ex/c20>	<http://ex/c24>	<http://ex/c29>	<http://ex/c21>
+<http://ex/c20>	<http://ex/c24>	<http://ex/c29>	<http://ex/c24>
+<http://ex/c21>	<http://ex/c34>	<http://ex/c20>	<http://ex/c34>
+<http://ex/c21>	<http://ex/c34>	<http://ex/c28>	<http://ex/c34>
+<http://ex/c22>	<http://ex/c13>	<http://ex/c1>	<http://ex/c13>
+<http://ex/c24>	<http://ex/c33>	<http://ex/c20>	<http://ex/c33>
+<http://ex/c26>	<http://ex/c15>	<http://ex/c2>	<http://ex/c15>
+<http://ex/c27>	<http://ex/c12>	<http://ex/c0>	<http://ex/c12>
+<http://ex/c29>	<http://ex/c20>	<http://ex/c1>	<http://ex/c20>
+<http://ex/c29>	<http://ex/c20>	<http://ex/c1>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>	<http://ex/c1>	<http://ex/c20>
+<http://ex/c29>	<http://ex/c5>	<http://ex/c1>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c19>	<http://ex/c29>	<http://ex/c19>
+<http://ex/c5>	<http://ex/c19>	<http://ex/c8>	<http://ex/c19>
+<http://ex/c7>	<http://ex/c15>	<http://ex/c6>	<http://ex/c15>
+==> 27 <==
+?l5	?p7	?t0	?t1	?t10
+"x"	<http://ex/n>	<http://ex/c17>	<http://ex/c32>	<http://ex/c14>
+"x"	<http://ex/n>	<http://ex/c17>	<http://ex/c32>	<http://ex/c17>
+"x"	<http://ex/n>	<http://ex/c17>	<http://ex/c32>	<http://ex/c30>
+"x"	<http://ex/n>	<http://ex/c17>	<http://ex/c32>	<http://ex/c32>
+"x"	<http://ex/n>	<http://ex/c17>	<http://ex/c32>	<http://ex/c5>
+"z"	<http://ex/k>	<http://ex/c9>	<http://ex/c1>	<http://ex/c13>
+"z"	<http://ex/k>	<http://ex/c9>	<http://ex/c1>	<http://ex/c21>
+"z"	<http://ex/k>	<http://ex/c9>	<http://ex/c1>	<http://ex/c5>
+==> 28 <==
+?l6	?t0	?t12
+"x"	<http://ex/c29>	<http://ex/c1>
+"x"	<http://ex/c29>	<http://ex/c1>
+"x"	<http://ex/c9>	<http://ex/c1>
+"x"	<http://ex/c9>	<http://ex/c1>
+"x"	<http://ex/c9>	<http://ex/c2>
+"x"	<http://ex/c9>	<http://ex/c2>
+"z"	<http://ex/c9>	<http://ex/c1>
+"z"	<http://ex/c9>	<http://ex/c1>
+"z"	<http://ex/c9>	<http://ex/c2>
+"z"	<http://ex/c9>	<http://ex/c2>
+==> 29 <==
+?l17	?t0
+"l0"	<http://ex/c35>
+"l13"	<http://ex/c31>
+"l13"	<http://ex/c9>
+"l18"	<http://ex/c22>
+"l5"	<http://ex/c29>
+"l5"	<http://ex/c35>
+==> 30 <==
+?l5	?l9	?t0	?t1
+"1"	"l25"	<http://ex/c23>	<http://ex/c15>
+"X"@en	"l20"	<http://ex/c15>	<http://ex/c26>
+"x"	"l14"	<http://ex/c20>	<http://ex/c29>
+"x"	"l6"	<http://ex/c5>	<http://ex/c29>
+"x"	"l8"	<http://ex/c5>	<http://ex/c29>
+"y"	"l0"	<http://ex/c35>	<http://ex/c1>
+"y"	"l13"	<http://ex/c31>	<http://ex/c1>
+"y"	"l13"	<http://ex/c9>	<http://ex/c1>
+"y"	"l18"	<http://ex/c22>	<http://ex/c1>
+"y"	"l5"	<http://ex/c29>	<http://ex/c1>
+"y"	"l5"	<http://ex/c35>	<http://ex/c1>
+"z"	"l0"	<http://ex/c35>	<http://ex/c1>
+"z"	"l13"	<http://ex/c31>	<http://ex/c1>
+"z"	"l13"	<http://ex/c9>	<http://ex/c1>
+"z"	"l18"	<http://ex/c22>	<http://ex/c1>
+"z"	"l4"	<http://ex/c34>	<http://ex/c21>
+"z"	"l5"	<http://ex/c29>	<http://ex/c1>
+"z"	"l5"	<http://ex/c35>	<http://ex/c1>
+"z"	"l7"	<http://ex/c34>	<http://ex/c21>
+1	"l0"	<http://ex/c21>	<http://ex/c28>
+1	"l12"	<http://ex/c12>	<http://ex/c30>
+1	"l13"	<http://ex/c11>	<http://ex/c28>
+1	"l14"	<http://ex/c12>	<http://ex/c30>
+1	"l21"	<http://ex/c33>	<http://ex/c24>
+1	"l3"	<http://ex/c33>	<http://ex/c24>
+2	"l0"	<http://ex/c21>	<http://ex/c28>
+2	"l10"	<http://ex/c17>	<http://ex/c32>
+2	"l13"	<http://ex/c11>	<http://ex/c28>
+2	"l21"	<http://ex/c33>	<http://ex/c24>
+2	"l3"	<http://ex/c33>	<http://ex/c24>
+3	"l13"	<http://ex/c31>	<http://ex/c17>
+4	"l13"	<http://ex/c31>	<http://ex/c17>
+4	"l20"	<http://ex/c15>	<http://ex/c26>
+==> 31 <==
+?l16	?t0	?t1	?t5
+"X"@en	<http://ex/c29>	<http://ex/c20>	<http://ex/c1>
+"X"@en	<http://ex/c29>	<http://ex/c5>	<http://ex/c1>
+==> 32 <==
+?l5	?t0
+"x"	<http://ex/c29>
+"x"	<http://ex/c29>
+"x"	<http://ex/c29>
+"x"	<http://ex/c29>
+"x"	<http://ex/c29>
+"x"	<http://ex/c29>
+"x"	<http://ex/c29>
+"x"	<http://ex/c9>
+"x"	<http://ex/c9>
+"x"	<http://ex/c9>
+"x"	<http://ex/c9>
+"x"	<http://ex/c9>
+"x"	<http://ex/c9>
+"x"	<http://ex/c9>
+"z"	<http://ex/c9>
+"z"	<http://ex/c9>
+"z"	<http://ex/c9>
+"z"	<http://ex/c9>
+==> 33 <==
+?l5	?t0
+"X"@en	<http://ex/c29>
+"X"@en	<http://ex/c29>
+"X"@en	<http://ex/c29>
+==> 34 <==
+?t0	?t1	?t5
+<http://ex/c26>	<http://ex/c15>	<http://ex/c2>
+<http://ex/c5>	<http://ex/c19>	<http://ex/c8>
+<http://ex/c7>	<http://ex/c15>	<http://ex/c6>
+==> 35 <==
+?l10	?l16	?l6	?p8	?t0	?t1
+2	"x"	"x"	<http://ex/n>	<http://ex/c17>	<http://ex/c32>
+2	2	"x"	<http://ex/n>	<http://ex/c17>	<http://ex/c32>
+2	3	2	<http://ex/k>	<http://ex/c17>	<http://ex/c32>
+2	4	2	<http://ex/k>	<http://ex/c17>	<http://ex/c32>
+==> 36 <==
+?t0	?t1
+<http://ex/c20>	<http://ex/c29>
+<http://ex/c5>	<http://ex/c29>
+==> 37 <==
+?t0	?t1	?t5
+<http://ex/c13>	<http://ex/c22>	<http://ex/c13>
+<http://ex/c20>	<http://ex/c29>	<http://ex/c20>
+<http://ex/c20>	<http://ex/c29>	<http://ex/c5>
+<http://ex/c5>	<http://ex/c29>	<http://ex/c20>
+<http://ex/c5>	<http://ex/c29>	<http://ex/c5>
+==> 38 <==
+?l2	?t0
+"1"	<http://ex/c20>
+"X"@en	<http://ex/c29>
+"x"	<http://ex/c14>
+"x"	<http://ex/c17>
+"x"	<http://ex/c30>
+"x"	<http://ex/c32>
+"x"	<http://ex/c5>
+"y"	<http://ex/c0>
+"y"	<http://ex/c3>
+"z"	<http://ex/c13>
+"z"	<http://ex/c21>
+"z"	<http://ex/c5>
+1	<http://ex/c20>
+1	<http://ex/c2>
+2	<http://ex/c17>
+2	<http://ex/c19>
+2	<http://ex/c30>
+2	<http://ex/c8>
+3	<http://ex/c11>
+3	<http://ex/c15>
+3	<http://ex/c2>
+3	<http://ex/c6>
+4	<http://ex/c21>
+4	<http://ex/c24>
+4	<http://ex/c25>
+4	<http://ex/c32>
+==> 39 <==
+?l5	?t0	?t1
+"1"	<http://ex/c29>	<http://ex/c20>
+"X"@en	<http://ex/c1>	<http://ex/c29>
+"X"@en	<http://ex/c1>	<http://ex/c29>
+"x"	<http://ex/c18>	<http://ex/c14>
+"x"	<http://ex/c18>	<http://ex/c14>
+"x"	<http://ex/c29>	<http://ex/c5>
+"x"	<http://ex/c32>	<http://ex/c17>
+"x"	<http://ex/c32>	<http://ex/c17>
+"x"	<http://ex/c32>	<http://ex/c17>
+"x"	<http://ex/c8>	<http://ex/c5>
+"z"	<http://ex/c20>	<http://ex/c21>
+"z"	<http://ex/c20>	<http://ex/c21>
+"z"	<http://ex/c22>	<http://ex/c13>
+"z"	<http://ex/c22>	<http://ex/c13>
+"z"	<http://ex/c28>	<http://ex/c21>
+"z"	<http://ex/c28>	<http://ex/c21>
+"z"	<http://ex/c29>	<http://ex/c5>
+"z"	<http://ex/c4>	<http://ex/c13>
+"z"	<http://ex/c4>	<http://ex/c13>
+"z"	<http://ex/c8>	<http://ex/c5>
+1	<http://ex/c29>	<http://ex/c20>
+2	<http://ex/c32>	<http://ex/c17>
+2	<http://ex/c32>	<http://ex/c17>
+2	<http://ex/c32>	<http://ex/c17>
+2	<http://ex/c5>	<http://ex/c19>
+3	<http://ex/c26>	<http://ex/c15>
+3	<http://ex/c26>	<http://ex/c15>
+3	<http://ex/c28>	<http://ex/c11>
+3	<http://ex/c7>	<http://ex/c15>
+3	<http://ex/c7>	<http://ex/c15>
+4	<http://ex/c20>	<http://ex/c21>
+4	<http://ex/c20>	<http://ex/c21>
+4	<http://ex/c20>	<http://ex/c24>
+4	<http://ex/c20>	<http://ex/c24>
+4	<http://ex/c28>	<http://ex/c21>
+4	<http://ex/c28>	<http://ex/c21>
+==> 40 <==
+?t0	?t1
+<http://ex/c11>	<http://ex/c28>
+<http://ex/c12>	<http://ex/c30>
+<http://ex/c15>	<http://ex/c26>
+<http://ex/c17>	<http://ex/c32>
+<http://ex/c19>	<http://ex/c5>
+<http://ex/c20>	<http://ex/c29>
+<http://ex/c21>	<http://ex/c20>
+<http://ex/c21>	<http://ex/c28>
+<http://ex/c22>	<http://ex/c1>
+<http://ex/c23>	<http://ex/c15>
+<http://ex/c24>	<http://ex/c20>
+<http://ex/c26>	<http://ex/c2>
+<http://ex/c27>	<http://ex/c0>
+<http://ex/c29>	<http://ex/c1>
+<http://ex/c31>	<http://ex/c17>
+<http://ex/c31>	<http://ex/c1>
+<http://ex/c33>	<http://ex/c24>
+<http://ex/c34>	<http://ex/c21>
+<http://ex/c34>	<http://ex/c2>
+<http://ex/c35>	<http://ex/c1>
+<http://ex/c5>	<http://ex/c29>
+<http://ex/c5>	<http://ex/c8>
+<http://ex/c7>	<http://ex/c6>
+<http://ex/c9>	<http://ex/c1>
+<http://ex/c9>	<http://ex/c2>
+==> 41 <==
+?t0
+<http://ex/c29>
+<http://ex/c9>
+==> 42 <==
+?l6	?t0	?t1
+1	<http://ex/c24>	<http://ex/c20>
+1	<http://ex/c24>	<http://ex/c20>
+4	<http://ex/c17>	<http://ex/c32>
+4	<http://ex/c17>	<http://ex/c32>
+4	<http://ex/c17>	<http://ex/c32>
+==> 43 <==
+?l13	?t0	?t1
+"x"	<http://ex/c29>	<http://ex/c5>
+"x"	<http://ex/c8>	<http://ex/c5>
+"z"	<http://ex/c29>	<http://ex/c5>
+"z"	<http://ex/c8>	<http://ex/c5>
+==> 44 <==
+?t0	?t1
+<http://ex/c2>	<http://ex/c26>
+<http://ex/c2>	<http://ex/c34>
+<http://ex/c2>	<http://ex/c9>
+<http://ex/c4>	<http://ex/c13>
+<http://ex/c5>	<http://ex/c19>
+<http://ex/c7>	<http://ex/c15>
+==> 45 <==
+?l2	?t0	?t5
+3	<http://ex/c6>	<http://ex/c17>
+3	<http://ex/c6>	<http://ex/c19>
+==> 46 <==
+?l5	?p7	?t0
+"l11"	<http://www.w3.org/2000/01/rdf-schema#label>	<http://ex/c4>
+<http://www.w3.org/2002/07/owl#Class>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex/c4>
+==> 47 <==
+?l6	?t0
+"y"	<http://ex/c0>
+1	<http://ex/c2>
+3	<http://ex/c2>
+==> 48 <==
+?t0
+<http://ex/c0>
+<http://ex/c1>
+<http://ex/c3>
+<http://ex/c5>
+==> 49 <==
+?l6	?l9	?p8	?t0	?t1
+"l21"	"l21"	<http://www.w3.org/2000/01/rdf-schema#label>	<http://ex/c7>	<http://ex/c6>
+3	3	<http://ex/n>	<http://ex/c7>	<http://ex/c6>
+<http://www.w3.org/2002/07/owl#Class>	<http://www.w3.org/2002/07/owl#Class>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex/c7>	<http://ex/c6>
+==> 50 <==
+?l2	?p14	?t0	?t11
+"X"@en	<http://ex/n>	<http://ex/c12>	<http://ex/c29>
+"X"@en	<http://ex/n>	<http://ex/c26>	<http://ex/c29>
+"X"@en	<http://ex/n>	<http://ex/c3>	<http://ex/c29>
+"x"	<http://ex/k>	<http://ex/c11>	<http://ex/c29>
+"x"	<http://ex/k>	<http://ex/c11>	<http://ex/c9>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c29>
+"x"	<http://ex/k>	<http://ex/c29>	<http://ex/c9>
+"x"	<http://ex/k>	<http://ex/c9>	<http://ex/c29>
+"x"	<http://ex/k>	<http://ex/c9>	<http://ex/c9>
+"z"	<http://ex/k>	<http://ex/c16>	<http://ex/c9>
+"z"	<http://ex/k>	<http://ex/c1>	<http://ex/c9>
+"z"	<http://ex/k>	<http://ex/c21>	<http://ex/c9>
+"z"	<http://ex/k>	<http://ex/c9>	<http://ex/c9>
+==> 51 <==
+?l2	?p4	?t0	?t5
+"X"@en	<http://ex/k>	<http://ex/c12>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c12>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c12>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c26>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c26>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c26>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"X"@en	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c1>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c1>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c1>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+"y"	<http://ex/k>	<http://ex/c3>	<http://ex/c3>
+==> 52 <==
+?l2	?p4	?t0
+"l11"	<http://www.w3.org/2000/01/rdf-schema#label>	<http://ex/c4>
+"l6"	<http://www.w3.org/2000/01/rdf-schema#label>	<http://ex/c5>
+"l8"	<http://www.w3.org/2000/01/rdf-schema#label>	<http://ex/c5>
+"z"	<http://ex/n>	<http://ex/c5>
+<http://ex/c29>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://ex/c5>
+<http://ex/c8>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://ex/c5>
+<http://www.w3.org/2002/07/owl#Class>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex/c4>
+<http://www.w3.org/2002/07/owl#Class>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex/c5>
+==> 53 <==
+?t0
+<http://ex/c3>
+<http://ex/c7>
+==> 54 <==
+?t0	?t1
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c29>	<http://ex/c5>
+<http://ex/c8>	<http://ex/c5>
+==> 55 <==
+?l2	?t0
+"l17"	<http://ex/c1>
+"l8"	<http://ex/c1>
+==> 56 <==
+?t0	?t1	?t5
+<http://ex/c19>	<http://ex/c5>	<http://ex/c29>
+<http://ex/c19>	<http://ex/c5>	<http://ex/c8>

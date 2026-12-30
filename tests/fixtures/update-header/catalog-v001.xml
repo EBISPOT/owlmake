@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+<uri name="http://ex/imp" uri="imp.ttl"/>
+<uri name="http://ex/imp2" uri="imp2.ttl"/>
+<uri name="http://ex/imp2/7" uri="imp2.ttl"/>
+</catalog>
