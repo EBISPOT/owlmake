@@ -9,12 +9,23 @@ says what is missing. The second part is the full measurement of 25 December.
 
 Work in progress; the results are added as they are measured.
 
-## Unnamed nodes in `efo-edit.owl` after `remove-defs-no-genus`
+## Results so far
 
-The difference the first run of the day left without a verdict is **ROBOT's own
-variation**. ROBOT 1.9.7 ran the recipe's command four times on the same two files
-(once under make, three times by hand). The four outputs number the 14 unnamed
-nodes in four different orders. The statements are the same every time.
+- **Unnamed nodes** in `efo-edit.owl` after `remove-defs-no-genus`: ROBOT's own
+  variation. ROBOT 1.9.7 ran the recipe's command four times on the same two files
+  (once under make, three times by hand), and numbered the 14 unnamed nodes in four
+  different orders. The statements are the same every time.
+- **`make all` in a clean checkout**: both sides build the MONDO import, then stop
+  with the same message for want of `mirror/hancestro.owl`. The 4 files written are
+  identical.
+- **`hermit_check`**: passes with make, fails with owlmake. See `issue-drafts/`.
+- **Components, trait reports, `edit_diff`**: 16 files identical, 2 differ, and in
+  both ROBOT varies from run to run.
+- **`feature_diff`, `feature_diff_md`**: all 8 files identical.
+- **Other values**, `RELEASE_REASONER=HermiT` and `PREVIOUS_VERSION=3.95.0` without a
+  `RELEASE_DATE`: 10 files identical; `build/bubastis_diff.txt` differs in the time on
+  its line 2. `release_notes` fails on both sides with the same message of EFO's script.
+- `make -n` and `om make -n` agree on all 109 targets: 90 and 19.
 
 # 30 December 2026
 
