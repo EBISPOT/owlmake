@@ -63,6 +63,18 @@ python3 beside_make.py show needs CASE --om <repo>/target/fast/om --plan        
 
 The sets whose name ends in `-1.7` are held to GNU Make 4.4.1, which `--make-4.4.1` names.
 
+On 2699d231:
+
+| Set | Makefiles | Builds | As make's | What it is |
+|---|---|---|---|---|
+| `needs` | 1,080 | 25,920 | 25,882 | What a target needs that a switch takes the only rule of (#1218) |
+| `phony-names` | 520 | 10,400 | 10,400 | A name that a line calls phony under a switch, by where the line and the rule stand |
+| `put-in-place` | 96 | 4,800 | 4,800 | A target without a recipe that what it needs puts in place (#1219) |
+| `left-copies` | 56 | 6,912 | 6,912 | An old copy of a file on the way (#1165, #1166) |
+| `left-copies-1.7` | 56 | 6,912 | 6,912 | The same under ODK 1.7 |
+
+`both` and `int` came out whole on it (4,752 and 3,640), as did `way` (3,132); `asks` 12,264 and `nor` 1,852.
+
 ## A mirror's rule and `MIR`
 
 A run with `MIR=false` has one of two mirrors, and the plan says which:
