@@ -26,7 +26,6 @@ Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#log
 Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasScope>))
 Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType>))
 Declaration(Class(:X_10))
-AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> :X_10 "v hasOBOFormatVersion")
 AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#saved-by> :X_10 "v saved-by")
 AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#SubsetProperty> :X_10 "v SubsetProperty")
 AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#idspace> :X_10 "v idspace")

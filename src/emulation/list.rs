@@ -84,6 +84,9 @@ behaviours! {
     OboContextOf1_6_1("The built-in prefix map of ROBOT 1.9.9 and 1.9.10"): Convention, Robot, &[V1_6_1];
         "Shortens and expands CURIEs by the map ROBOT 1.9.9 and 1.9.10 have, where `CHEMINF`, `FMA`, `MAMO` and `SWO` are OBO namespaces.";
         "Uses the map of ROBOT 1.9.11.";
+    CopiedSetsHaveRoom("The order of what a set holds, such as the qualifiers of an OBO clause"): Convention, Robot, UP_TO_1_6_1;
+        "Runs on Java 11, which makes the copy of a hash set with room for one more, so 12, 24 or 48 members come in another order.";
+        "Has the order of Java 21, on which ODK 1.7 runs.";
 
     // The plugins of ROBOT.
     MintOverlooksImports("IDs `kgcl:mint` takes for free"): Fault(Changes), RobotPlugins, UP_TO_1_6_1;
@@ -147,8 +150,14 @@ behaviours! {
     SssomJavaOf1_6_1("The options, rules and formats SSSOM-Java has up to ODK 1.6.1"): Convention, SssomJava, UP_TO_1_6_1;
         "Knows the options, functions, slots and formats of its version: `edit()`, the long `%{hash}`, a quoted `sssom_version`, and no compressed file, `confidence()` filter or `review_date`. It knows the inverse of fewer predicates.";
         "Knows those of SSSOM-Java 1.13.5.";
+    KeyStatedTwiceIsLost("A key that the header of a mapping set states twice"): Fault(Loses), SssomJava, EVERY;
+        "Takes the last of its values, the address of a prefix among them, and says nothing of the others.";
+        "Refuses the set and names the key.";
 
     // sssom.
+    KeyStatedTwiceIsLostInParse("A key that the header of a mapping set states twice, in the `sssom` commands"): Fault(Loses), Sssom, EVERY;
+        "Takes the last of its values, the address of a prefix among them, and says nothing of the others.";
+        "Refuses the set and names the key.";
     TurtleSaysNaN("A mapping with no confidence, in Turtle"): Fault(Changes), Sssom, &[V1_6_1];
         "Says that its confidence is `NaN` where another mapping of the set has one.";
         "Says nothing of it.";

@@ -1,0 +1,26 @@
+format-version: 1.2
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Typedef]
+id: X:1
+name: first
+transitive_over: X:4 ! opaque
+equivalent_to_chain: attaches_to part_of ! part of
+equivalent_to_chain: attaches_to X:5
+equivalent_to_chain: X:4 part_of {source="PMID:1"} ! opaque part of
+equivalent_to_chain: X:4 X:5 ! opaque
+
+[Typedef]
+id: X:4
+name: opaque
+
+[Typedef]
+id: attaches_to
+name: attached to
+holds_over_chain: X:4 part_of
+
+[Typedef]
+id: part_of
+name: part of
+

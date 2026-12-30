@@ -9,6 +9,8 @@
 #
 # It writes <input>.robot.obo in tests/fixtures/obo-frame-clauses, over each document there,
 # twice, and the two have to be the same. Needs docker, for the ROBOT 1.9.11 of the ODK image.
+# annotations-of-an-axiom.odk-1.6.1.obo is of ODK 1.6.1, whose Java sizes the copy of a set
+# otherwise.
 #
 # tests/cli.rs holds owlmake to them.
 set -euo pipefail
@@ -26,3 +28,6 @@ for input in *.ofn; do
 done
 chown "$(stat -c %u:%g .)" ./*.robot.obo
 IN_IMAGE
+docker run --rm -v "$here/tests/fixtures/obo-frame-clauses:/files" -w /files -e ROBOT_JAVA_ARGS=-Xmx1G \
+  obolibrary/odkfull:v1.6.1 bash -c 'out=annotations-of-an-axiom.odk-1.6.1.obo
+    robot convert --check false -i annotations-of-an-axiom.ofn -o $out && chown "$(stat -c %u:%g .)" $out'
