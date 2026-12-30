@@ -418,7 +418,9 @@ impl<'a> Repo<'a> {
         self.is_always_made(need)
             || (self.target(need).is_some_and(|t| !t.missing_rule && !self.is_intermediate(t))
                 && self.target_file(need).is_none())
-            || mirror_import_for(self, need).is_some_and(|imp| mirror_made_of_nothing(self, imp) && !mirror_goes(self, imp))
+            || mirror_import_for(self, need).is_some_and(|imp| {
+                (mirror_made_of_nothing(self, imp) && !mirror_goes(self, imp)) || mirror_steps_left_none(self, imp)
+            })
     }
 
     /// Whether `target` is phony, and so made again on every run. One the run takes
@@ -964,6 +966,17 @@ fn is_import_target(repo: &Repo, target: &str) -> bool {
 /// and is no file, so what needs it is made again and fails for want of it.
 fn mirror_made_of_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     mirror_rule_makes_nothing(repo, imp) && !repo.there(&repo.dir.join(mirror_file(repo.plan, imp)))
+}
+
+/// Whether this run made the mirror of `imp` by its steps, and they left no file: a test in
+/// them turned the rest away. A missing mirror that is an intermediate was made because
+/// something had it made in every run ([`mirror_always_made`]), or because what it is made
+/// from is newer than what needs it, which is then made again for that.
+fn mirror_steps_left_none(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    !imp.mirror_steps.is_empty()
+        && !repo.there(&repo.dir.join(mirror_file(repo.plan, imp)))
+        && memo_has(repo, &mirror_claim(&imp.id))
+        && (!mirror_goes(repo, imp) || mirror_always_made(repo, imp))
 }
 
 /// Whether the mirror of `imp` has its rule in this run and the rule makes nothing: its
@@ -2826,12 +2839,11 @@ fn run_target_recipe_planned(repo: &Repo, target: &str) -> Result<()> {
 }
 
 /// Whether the per-run memo already holds `target`, allowing for the two SPELLINGS
-/// the same file has: the plan names paths relative to the plan file
-/// (`src/ontology/hp.owl`) while a recipe names them relative to the build
-/// directory (`hp.owl`). Matching the strings verbatim would make the QC phase's
-/// `hp.owl` and the artefact phase's `src/ontology/hp.owl` different keys, so the
-/// recipe would run twice — putting `hp.owl` NEWER than the `hp.obo` that
-/// `test_obo` wrote, so the release rule replaces the file the release ships.
+/// the same file has: from the repository's root (`src/ontology/hp.owl`), and from the
+/// build directory, as the plan has it (`hp.owl`). Matching the strings verbatim would
+/// make the two different keys, so the recipe would run twice — putting `hp.owl` NEWER
+/// than the `hp.obo` that `test_obo` wrote, so the release rule replaces the file the
+/// release ships.
 ///
 /// Suffix equality rather than file-name equality, so `subsets/hp.obo` and `hp.obo`
 /// stay distinct.
@@ -4486,6 +4498,11 @@ fn cut_import_module(
     // come from anywhere else: a step that names none is judged as the command
     // is, which refuses an `extract` without terms.
     let steps: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
+    let steps: &[Step] = &past_the_leading_tests(repo, steps)?;
+    if steps.is_empty() {
+        status!("import: the recipe of `{}` tests what this run turns off, and does nothing", imp.output);
+        return Ok(());
+    }
 
     // A pipeline whose first command opens the mirror by a catalog of its own says so: the
     // mirror is opened once, by that.
@@ -4509,8 +4526,9 @@ fn cut_import_module(
 
     // The module is written in the format its pipeline converts to; one that
     // names none is RDF/XML. A module a command of the pipeline worked on, or put
-    // there, is the file it left.
-    if made.is_left_to_the_end() {
+    // there, is the file it left, and one that no command came to make in this run,
+    // as where a test turned them all away, is left as it was.
+    if made == Made::InModel {
         let format = steps_format(repo, &imp.output, steps).unwrap_or(crate::io::Format::RdfXml);
         crate::io::save_as(&mut model, out, format)?;
     }
@@ -4534,6 +4552,23 @@ fn cut_import_module(
     Ok(())
 }
 
+
+/// `steps` with the tests they open with answered: the steps of the half a test selects
+/// stand in its place, and none where that half is empty. A recipe that begins by asking
+/// whether to do anything (`if [ $(IMP_LARGE) = true ]; then …; fi`) is asked before the
+/// ontology it works on is opened, which need not be there where the answer is no.
+fn past_the_leading_tests<'s>(repo: &Repo, steps: &'s [Step]) -> Result<std::borrow::Cow<'s, [Step]>> {
+    let mut left = std::borrow::Cow::Borrowed(steps);
+    while let Some(Step::Branch { condition, then_steps, else_steps }) = left.first() {
+        let half = if eval_condition(repo, condition)? { then_steps } else { else_steps };
+        let mut next: Vec<Step> = half.iter().chain(&left[1..]).cloned().collect();
+        if half.is_empty() && matches!(next.first(), Some(Step::NextLine)) {
+            next.remove(0);
+        }
+        left = std::borrow::Cow::Owned(next);
+    }
+    Ok(left)
+}
 
 /// Do two paths name the same file, one written from the repository root and one
 /// from the build directory?
@@ -4660,7 +4695,7 @@ fn is_shell_step(s: &crate::plan::step::Step) -> bool {
 /// Point a command's plan-named paths at where the build actually published them.
 ///
 /// A release artefact is written to the OUTPUT directory, so the location the
-/// plan names for it — `src/ontology/oba-base.owl` — no longer holds the file by
+/// plan names for it — `oba-base.owl` — no longer holds the file by
 /// the time a later target reads it. That is what `Repo::target_file` is for, and
 /// a model-threading step already gets it; a recorded command line did not, so
 /// `check_rdfxml_%: %` — a check whose whole recipe is `check-rdfxml <the
@@ -4934,6 +4969,7 @@ impl Running<'_> {
         let (name, capture) = &self.captures[nth];
         if let Some(message) = &capture.message {
             let text = self.bound(message.text(), nth, printed)?;
+            let text = crate::plan::text::read(&text);
             match message {
                 crate::plan::step::Message::Info(_) => println!("{text}"),
                 crate::plan::step::Message::Warning(_) => status!("warning: {text}"),
@@ -4948,7 +4984,7 @@ impl Running<'_> {
             }
             None => {
                 let command = self.bound(&capture.command, nth, printed)?;
-                (self.run)(name, capture, &command)?
+                (self.run)(name, capture, &crate::plan::text::read(&command))?
             }
         };
         let text = capture.given(text)?;
@@ -5130,7 +5166,7 @@ impl Repo<'_> {
             let value = crate::plan::step::bind_captures(&versioned(exported.value()), &|n| {
                 printed.iter().chain(named.iter()).find(|(k, _)| k == n).map(|(_, v)| v.clone())
             });
-            out.push((name.clone(), Some(value)));
+            out.push((name.clone(), Some(crate::plan::text::read(&value).into_owned())));
         }
         Ok(out)
     }
@@ -5272,7 +5308,8 @@ fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>
 }
 
 /// The steps of a recipe as they run, once each file whose contents they refer to
-/// ([`crate::plan::file_ref`]) is read: `None` when they refer to none.
+/// ([`crate::plan::file_ref`]) is read and each text that only reads as a reference
+/// ([`crate::plan::text`]) is as the recipe writes it: `None` when they have neither.
 ///
 /// The files are read here, as the recipe is about to run and what its target
 /// needs is made. A step that refers to one that is not there, or that holds no
@@ -5280,13 +5317,17 @@ fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>
 /// the file, and with it a command the recipe lets fail or a target nothing else
 /// waits for.
 fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
-    let mut refers = false;
+    let (mut refers, mut is_stated) = (false, false);
     crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
         refers |= !crate::plan::file_refs(text).is_empty();
+        is_stated |= matches!(crate::plan::text::read(text), std::borrow::Cow::Owned(_));
         Ok(None)
     })?;
+    let as_text = |steps: &[Step]| {
+        crate::spec::rewrite_step_strings(steps, &mut |_, _, text| Ok(Some(crate::plan::text::read(text).into_owned())))
+    };
     if !refers {
-        return Ok(None);
+        return is_stated.then(|| as_text(steps)).transpose();
     }
     fn read(repo: &Repo, steps: &[Step]) -> Vec<Step> {
         steps.iter().map(|step| read_one(repo, step)).collect()
@@ -5337,7 +5378,8 @@ fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
             Ok(None) => step.clone(),
         }
     }
-    Ok(Some(read(repo, steps)))
+    let with_files = read(repo, steps);
+    Ok(Some(if is_stated { as_text(&with_files)? } else { with_files }))
 }
 
 /// Why `text`, which stands in the word `word`, is no single word that is taken as
@@ -6486,7 +6528,8 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
         }
     }
     let Some(mut held) = held else {
-        if repo.there(&dest) {
+        // Steps may have been run and left none ([`make_mirror`]).
+        if repo.there(&dest) || !imp.mirror_steps.is_empty() {
             return Ok(dest);
         }
         bail!("mirror `{}` was built by an earlier step of this run, and {} is not there", imp.id, dest.display());
@@ -6510,12 +6553,12 @@ fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path, custom: 
         if staged || as_the_recipe_of(None, || run_mirror_pipeline(repo, imp, dest))? {
             install_staged_mirror(repo, &imp.id, dest)?;
         }
+        // The recipe of a mirror promises no more than that of another target
+        // ([`surface_produced`]): it may ask a switch of the run first, and leave no file
+        // where that is off. What reads the mirror then fails for want of it.
         if !repo.there(dest) {
-            bail!(
-                "import `{}`: the plan's mirror steps produced no {}",
-                imp.id,
-                dest.display()
-            );
+            status!("mirror: the steps of `{}` were run and left no {}", imp.id, mirror_file(repo.plan, imp));
+            return Ok(());
         }
         // A mirror the run keeps by default is dated against the files it is
         // made from, so one just made from them is no older than they are. A
@@ -6678,7 +6721,8 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     let writes = mirror_writes(steps);
     let stages = || written(&staged) != staged_before || writes.iter().any(|w| repo.dir.join(w) == staged);
 
-    let mut rest = steps;
+    let opened = past_the_leading_tests(repo, steps)?;
+    let mut rest: &[Step] = &opened;
     let mut fetched: Option<PathBuf> = None;
     let on_its_own = |s: &&Step| {
         matches!(s, Step::File(_) | Step::MayFail(_) | Step::OrElse { .. } | Step::Refused { .. }) && !works_on_model(s)

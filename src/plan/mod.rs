@@ -16,6 +16,7 @@ pub mod shell;
 pub mod stem_values;
 pub mod stems;
 pub mod step;
+pub mod text;
 
 use std::fmt;
 
@@ -317,6 +318,9 @@ pub struct Compared {
     /// It is told from no text at all where a line adds to it (`FLAGS += -v`), since a blank
     /// follows what there is and nothing else. That changes what is said and no rule.
     pub added_to: bool,
+    /// A conditional compares it together with another value (`ifeq ($(A)$(B),11)`), each with
+    /// the part of the text that is left to it.
+    pub beside_others: bool,
 }
 
 impl Compared {
@@ -333,6 +337,7 @@ impl Compared {
         self.stripped.extend(other.stripped.iter().cloned());
         self.exact.extend(other.exact.iter().cloned());
         self.added_to |= other.added_to;
+        self.beside_others |= other.beside_others;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1006,6 +1011,13 @@ impl OwnRule {
 }
 
 impl ArtefactPlan {
+    /// Whether a recipe of the target gives a variable a value for the recipes run after it
+    /// ([`RecipeVariables::gives`]).
+    pub fn gives_variables(&self) -> bool {
+        let of_a_rule = |step: &Step| matches!(step, Step::Rule { gives, .. } if !gives.is_empty());
+        !self.recipe_variables.gives.is_empty() || self.steps.iter().any(of_a_rule)
+    }
+
     /// Whether the target has a recipe to run, one that only gives variables a value
     /// among them.
     pub fn has_a_recipe(&self) -> bool {
@@ -1054,14 +1066,23 @@ impl ArtefactPlan {
         let mut rules: Vec<ArtefactPlan> = Vec::new();
         for step in &self.steps {
             match (step, rules.last_mut()) {
-                (Step::Rule { needs, order_only, input, side_effect_only, stdout_file }, _) => {
+                (
+                    Step::Rule { needs, order_only, input, side_effect_only, stdout_file, gives, overrides, by_pattern },
+                    _,
+                ) => {
                     rules.push(ArtefactPlan {
+                        recipe_variables: RecipeVariables {
+                            gives: gives.clone(),
+                            overrides: overrides.clone(),
+                            ..self.recipe_variables.clone()
+                        },
                         needs: needs.clone(),
                         order_only: order_only.clone(),
                         input: input.clone(),
                         side_effect_only: *side_effect_only,
                         stdout_file: stdout_file.clone(),
                         always: needs.is_empty(),
+                        by_pattern: by_pattern.then_some(true),
                         steps: Vec::new(),
                         gaps: Vec::new(),
                         branches: Vec::new(),
@@ -1076,6 +1097,56 @@ impl ArtefactPlan {
             }
         }
         Some(rules)
+    }
+
+    /// This target with no rule yet, for [`ArtefactPlan::and_by`] to give it several.
+    pub fn with_no_rules(&self) -> ArtefactPlan {
+        let RecipeVariables { takes, holds, .. } = self.recipe_variables.clone();
+        ArtefactPlan {
+            input: None,
+            needs: Vec::new(),
+            order_only: Vec::new(),
+            steps: Vec::new(),
+            gaps: Vec::new(),
+            side_effect_only: false,
+            stdout_file: None,
+            always: false,
+            by_pattern: None,
+            recipe_variables: RecipeVariables { takes, holds, ..Default::default() },
+            ..self.clone()
+        }
+    }
+
+    /// Add `one`, this target as one more of its several rules makes it, after those there
+    /// are ([`Step::Rule`]).
+    pub fn and_by(&mut self, one: ArtefactPlan) {
+        for need in &one.needs {
+            let is_it = |name: &String| listing::same_prerequisite(name, need);
+            let dates = !one.order_only.contains(need);
+            match self.needs.iter().any(is_it) {
+                true if dates => self.order_only.retain(|name| !is_it(name)),
+                true => {}
+                false => {
+                    self.order_only.extend((!dates).then(|| need.clone()));
+                    self.needs.push(need.clone());
+                }
+            }
+        }
+        self.steps.push(Step::Rule {
+            needs: one.needs,
+            order_only: one.order_only,
+            input: one.input,
+            side_effect_only: one.side_effect_only,
+            stdout_file: one.stdout_file,
+            gives: one.recipe_variables.gives,
+            overrides: one.recipe_variables.overrides,
+            by_pattern: one.by_pattern == Some(true),
+        });
+        self.steps.extend(one.steps);
+        self.gaps.extend(one.gaps);
+        self.own_variables.extend(one.own_variables);
+        self.recipe_variables.takes.extend(one.recipe_variables.takes);
+        self.recipe_variables.holds.extend(one.recipe_variables.holds);
     }
 
     /// The name a line of the build configuration calls this by: the one name an entry
@@ -1745,7 +1816,7 @@ impl Parameter {
         let told = self.cases.iter().filter(of_the_release).find(is_exact);
         let told = told.or_else(|| self.stripped_cases.iter().filter(of_the_release).find(is_stripped));
         let value = told.map_or(value, String::as_str);
-        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), added_to: false };
+        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), ..Default::default() };
         match compared.case(value) {
             _ if self.computed && named.is_none() => Case::Unnamed,
             Case::Is(text) if replaced => Case::Replaced(Some(text)),
@@ -1821,13 +1892,37 @@ pub const PARAM_REF_OPEN: &str = "{param:";
 
 /// The parameters `text` refers to, in the order it names them.
 pub fn param_refs(text: &str) -> Vec<&str> {
-    refs_opened_by(PARAM_REF_OPEN, text)
+    refs_opened_by(PARAM_REF_OPEN, text).into_iter().map(|reference| read_words_ref(reference).unwrap_or(reference)).collect()
 }
 
 /// `text` with every reference to a parameter replaced by what `value` gives
-/// for its name.
+/// for its name, or with the words of that ([`param_words_ref`]).
 pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
-    bind_refs_opened_by(PARAM_REF_OPEN, text, value)
+    bind_refs_opened_by(PARAM_REF_OPEN, text, &|reference| {
+        let Some(name) = read_words_ref(reference) else { return value(reference) };
+        let value = value(name)?;
+        // One left as a reference is left as this one.
+        Ok(if value == param_ref(name) { param_words_ref(name) } else { words_of(&value) })
+    })
+}
+
+/// How a step refers to the words of the value of the parameter `name`, one blank between
+/// each two and none around them (`$(strip $(NAME))`).
+pub fn param_words_ref(name: &str) -> String {
+    param_ref(&format!("{WORDS_OF}{name}"))
+}
+
+/// What a reference to the words of a value opens with ([`param_words_ref`]).
+const WORDS_OF: &str = "strip ";
+
+/// The parameter `reference` names where it is one to the words of its value.
+fn read_words_ref(reference: &str) -> Option<&str> {
+    reference.strip_prefix(WORDS_OF).filter(|name| !name.trim().is_empty())
+}
+
+/// The words of `text`, one blank between each two and none around them.
+pub(crate) fn words_of(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// How a text of a plan holds `blank`, the blank the value of each of the variables
@@ -2126,7 +2221,7 @@ impl SwitchWords {
     }
 
     pub fn compared(&self) -> Compared {
-        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone(), added_to: false }
+        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone(), ..Default::default() }
     }
 
     /// The texts the switch is compared with, either way.
@@ -2203,9 +2298,8 @@ pub struct Plan {
     /// names no version when that file gives none: a target that refers to the
     /// version then fails.
     pub version: String,
-    /// The repo file the release version is read from, relative to the repo root
-    /// (EFO's `src/ontology/version.txt`), when the build configuration takes it
-    /// from one rather than pinning it.
+    /// The file the release version is read from (EFO's `version.txt`), when the build
+    /// configuration takes it from one rather than pinning it.
     ///
     /// The plan names the file and holds nothing it said: bumping it is ordinary
     /// curation, so a run that names no version reads the file when it starts. A
@@ -2512,13 +2606,13 @@ impl Plan {
             .iter()
             .chain(&self.prerequisites)
             .chain(&self.pattern_targets)
-            .any(|a| !a.recipe_variables.gives.is_empty());
+            .any(ArtefactPlan::gives_variables);
         let made = |target: &str| targets.get(target).map(|a| (*a).clone()).or_else(|| made_by_a_pattern(target));
         one_gives
             && reaches(
                 goals,
                 &|target| made(target).map(|a| a.needs).unwrap_or_default(),
-                &|target| made(target).is_some_and(|a| !a.recipe_variables.gives.is_empty()),
+                &|target| made(target).is_some_and(|a| a.gives_variables()),
             )
     }
 
@@ -3205,7 +3299,7 @@ mod tests {
     fn a_value_is_of_the_case_its_conditionals_tell() {
         let compared = |exact: &[&str], stripped: &[&str]| {
             let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
-            Compared { exact: of(exact), stripped: of(stripped), added_to: false }
+            Compared { exact: of(exact), stripped: of(stripped), ..Default::default() }
         };
         let is = |text: &str| Case::Is(text.to_string());
         let exact = compared(&["fast", ""], &[]);

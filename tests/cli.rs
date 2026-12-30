@@ -3018,13 +3018,13 @@ fn a_recipe_that_names_its_own_input_does_not_also_read_the_first_prerequisite()
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     let entry = plan
         .split("- target: ")
-        .find(|s| s.starts_with("src/ontology/components/merged.ofn\n"))
+        .find(|s| s.starts_with("components/merged.ofn\n"))
         .expect("the plan should carry the component");
     let input = entry
         .lines()
         .find_map(|l| l.trim().strip_prefix("input: "))
         .expect("the component should record an input");
-    assert_eq!(input, "src/ontology/components/a.ofn", "plan entry:\n{entry}");
+    assert_eq!(input, "components/a.ofn", "plan entry:\n{entry}");
 }
 
 /// An `.ofn` document a command writes is that one file: it holds its own content

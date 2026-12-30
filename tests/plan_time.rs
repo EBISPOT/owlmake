@@ -773,35 +773,17 @@ fn what_they_do(lines: &[String]) -> Result<Vec<String>, String> {
     }
     std::fs::write(dir.join("Makefile"), &makefile).unwrap();
     let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
-    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap_or_default();
+    let plan = owlmake::spec::load(&dir.join("owlmake.yaml"));
     let _ = std::fs::remove_dir_all(&dir);
     if !ok {
         return Err(format!("{stderr}\n{makefile}"));
     }
+    let plan = serde_yaml::to_value(plan.map_err(|e| format!("{e:#}\n{makefile}"))?).map_err(|e| e.to_string())?;
 
-    fn for_name(value: &Value, name: &str) -> Value {
-        match value {
-            Value::String(text) => Value::String(text.replace("{each:name}", name)),
-            Value::Sequence(items) => Value::Sequence(items.iter().map(|v| for_name(v, name)).collect()),
-            Value::Mapping(fields) => {
-                Value::Mapping(fields.iter().map(|(k, v)| (k.clone(), for_name(v, name))).collect())
-            }
-            other => other.clone(),
-        }
-    }
     let op = |step: &Value| step.get("op").and_then(Value::as_str).unwrap_or_default().to_string();
     let list = |value: Option<&Value>| value.and_then(Value::as_sequence).cloned().unwrap_or_default();
-    let plan: Value = serde_yaml::from_str(&plan).map_err(|e| e.to_string())?;
-    let mut targets: BTreeMap<String, Value> = BTreeMap::new();
-    for entry in list(plan.get("targets")) {
-        let each: Vec<Value> = match (entry.get("each"), entry.get("as")) {
-            (Some(names), Some(made)) => {
-                list(Some(names)).iter().map(|name| for_name(made, name.as_str().unwrap())).collect()
-            }
-            _ => vec![entry],
-        };
-        targets.extend(each.into_iter().map(|t| (t["target"].as_str().unwrap().to_string(), t)));
-    }
+    let targets: BTreeMap<String, Value> =
+        list(plan.get("targets")).into_iter().map(|t| (t["target"].as_str().unwrap().to_string(), t)).collect();
     let commands = |steps: Vec<Value>| -> Vec<Value> {
         let held = |step: Value| if op(&step) == "may-fail" { list(step.get("steps")) } else { vec![step] };
         steps.into_iter().flat_map(held).collect()
@@ -843,7 +825,8 @@ fn what_they_do(lines: &[String]) -> Result<Vec<String>, String> {
 /// `om make -n`, from the plan alone and after the world has changed, says what GNU Make
 /// says given the same (`dry-run`), and leaves the tree as `make -n` leaves it: it exits
 /// as that does, and its lines are the same recipes, in the same order. A fixture with a
-/// `dry-run-says` prints that instead, for the reason the file gives.
+/// `dry-run-says` prints that instead, for the reason the file gives, with `{tree}` where it
+/// names the directory it runs in.
 ///
 /// The lines are not the same text. A plan holds what a line does and not how it was
 /// written, so `robot merge -i a.owl` is said with `--input`, and each command of
@@ -880,6 +863,7 @@ fn a_dry_run_says_what_make_says() {
         let own = lines(fixture, "dry-run-says");
         if !own.is_empty() {
             let own: Vec<String> = own.into_iter().filter(|l| !l.starts_with('#')).collect();
+            let said = said.replace(place.to_str().unwrap(), "{tree}").replace(dir.to_str().unwrap(), "{tree}");
             return if said.lines().eq(own.iter().map(String::as_str)) { Ok(()) } else { differs("not what `dry-run-says` holds") };
         }
         let make_says = make_says.replace("{tree}", "/tree");

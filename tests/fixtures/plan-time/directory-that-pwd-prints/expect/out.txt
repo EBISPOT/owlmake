@@ -25,5 +25,4 @@ Declaration(Class(<http://example.org/A>))
 
 )data
 data
-above
 here

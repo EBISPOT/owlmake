@@ -158,10 +158,11 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
         names
     };
     // A line is parked by the readers the model offers, and by the reading
-    // that fixes a parameter standing as a word.
+    // that fixes a parameter standing as a word. One reader takes the address in
+    // a line and no more of it, and one asks which parameters its tests read.
     assert_eq!(
         calling(" park("),
-        ["park_as", "line_words", "fixed_line_words", "engine_words", "engine_steps"],
+        ["park_as", "line_words", "fixed_line_words", "fixed_address_after", "engine_words", "read_in_tests", "engine_steps"],
         "the functions that park a recipe line"
     );
     assert_eq!(

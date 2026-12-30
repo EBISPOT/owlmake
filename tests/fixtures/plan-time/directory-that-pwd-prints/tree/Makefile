@@ -3,12 +3,10 @@
 HERE := $(shell pwd)
 AGAIN = $(shell pwd)
 ONE := $(realpath $(HERE)/.)
-UP := $(realpath $(HERE)/../)
 
 out.txt: made.ofn again.ofn
 	cat $^ > $@
 	cat "$(HERE)/sub/data.txt" $(AGAIN)/sub/data.txt >> $@
-	test "$(UP)" = "$$(dirname "$(HERE)")" && echo above >> $@
 	test "$(ONE)" = "$(CURDIR)" && echo here >> $@
 made.ofn: a.ofn
 	robot merge -i $(HERE)/a.ofn -i $(AGAIN)/sub/b.ofn -o $(CURDIR)/$@

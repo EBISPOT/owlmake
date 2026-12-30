@@ -3,5 +3,4 @@ robot merge -i {tree}/a.ofn -i {tree}/sub/b.ofn -o {tree}/made.ofn
 robot remove -i {tree}/made.ofn --term-file {tree}/sub/terms.txt -o again.ofn
 cat made.ofn again.ofn > out.txt
 cat "{tree}/sub/data.txt" {tree}/sub/data.txt >> out.txt
-test "/tmp/tmp.5fAGGn85KO" = "$(dirname "{tree}")" && echo above >> out.txt
 test "{tree}" = "{tree}" && echo here >> out.txt

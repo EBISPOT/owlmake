@@ -318,7 +318,7 @@ impl Rule {
     /// target's own rule, gives it to need after what the pattern rule does. A
     /// name both give stands first where the pattern rule gives it, and is order-only
     /// only where each says so.
-    fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
+    pub(super) fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
         let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
         let (needed_too, order_only): (Vec<String>, Vec<String>) =
             self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
@@ -993,6 +993,9 @@ pub struct MakeModel {
     /// them on: one that ends a value standing [`as_words`](Self::as_words) there is none of
     /// what the function makes.
     in_a_list: std::cell::Cell<bool>,
+    /// Whether what is read is what a rule needs, whose files a run may name
+    /// ([`MakeModel::expand_needs_for`]).
+    in_needs: std::cell::Cell<bool>,
     /// Whether the build makes something with an engine of owlmake's own
     /// ([`Under::engines`]).
     engines: bool,
@@ -1120,7 +1123,7 @@ impl ReadingARecipe<'_> {
         let mut gives = std::collections::BTreeMap::new();
         let mut overrides = std::collections::BTreeSet::new();
         for (name, AssignedInARecipe { variable, overrides: over }) in autos.assigned() {
-            if !make.handed.get(&name).is_some_and(|handed| others_than(&handed.to, self.target)) {
+            if !make.handed.get(&name).is_some_and(|handed| make.others_than(&handed.to, self.target)) {
                 continue;
             }
             // A value each recipe that reads it expands for itself, or made of what a
@@ -1195,12 +1198,6 @@ pub(super) struct Handed {
     pub to: std::collections::BTreeSet<String>,
 }
 
-/// Whether a recipe of one of `targets` is run besides that of `target`: that of
-/// another, or of another name where `target` stands for several.
-fn others_than(targets: &std::collections::BTreeSet<String>, target: &str) -> bool {
-    let stands_for_several = |t: &str| t.contains(crate::plan::stems::MARK) || crate::plan::listing::holds_stand_in(t);
-    targets.iter().any(|t| t != target || stands_for_several(t))
-}
 
 /// What one resolution of a configuration is made under, besides the
 /// configuration itself.
@@ -1851,7 +1848,7 @@ impl MakeModel {
         self.texts_read += 1;
         self.reading_at = vec![self.texts_read];
         self.reads_its_lines.set(true);
-        let closed = self.reading_text(text, |make| make.ingest_within(text, None));
+        let closed = self.reading_text(text, |make| make.ingest_within(&as_a_plan_states_it(text), None));
         self.reads_its_lines.set(false);
         if !closed? {
             self.refuse("a conditional that no `endif` closes".to_string());
@@ -1884,7 +1881,7 @@ impl MakeModel {
         let text = self.stopped.borrow().clone()?;
         let stated = pieces(&text).into_iter().map(|piece| match piece {
             Piece::Text(text) => text.to_string(),
-            Piece::Held(held) if held.kind == HeldKind::Param => self.carried_parameter(&held.key, Quoting::Quoted),
+            Piece::Held(held) if held.kind == HeldKind::Param => self.carried_as_read(&held, Quoting::Quoted),
             Piece::Held(held) => shown(&hold(held.kind, &held.key, &held.command)),
         });
         Some(stated.collect())
@@ -2109,7 +2106,7 @@ impl MakeModel {
                 let targets: Vec<String> = match installs_one {
                     true => Vec::new(),
                     false => self
-                        .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
+                        .saying(&line, || self.expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s)))
                         .split_whitespace()
                         .map(name_written)
                         .collect(),
@@ -2145,7 +2142,8 @@ impl MakeModel {
                 };
                 let mut needs = left_to_a_run.unwrap_or_else(|| {
                     let names_files = !targets.iter().any(|target| declares_about_targets(target));
-                    self.expand_needs_for(&rest, names_files, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
+                    let why = || super::gate::Structural::prerequisites(&targets.join(" "));
+                    self.saying(&line, || self.expand_needs_for(&rest, names_files, &why))
                 });
                 // A variable among the prerequisites may bring the `;` and the
                 // recipe line after it.
@@ -2904,8 +2902,8 @@ impl MakeModel {
     /// Whether the two operands of a conditional are the same text, the blanks around
     /// each included.
     ///
-    /// Where one is a parameter and nothing but blanks besides, and the other holds none,
-    /// the answer is the run's to give: the other operand is a text the
+    /// Where one is a parameter and text beside it (`x$(X)`), and the other holds none,
+    /// the answer is the run's to give: the other operand, without that text, is one the
     /// parameter's values are told apart by ([`MakeModel::tested_parameters`]),
     /// and this resolution answers as the case it takes the parameter to be of
     /// — the one named for it, else the one of its default. A parameter read
@@ -2914,26 +2912,84 @@ impl MakeModel {
     fn compared(&self, a: &Operand, b: &Operand) -> bool {
         let expanded = |operand: &Operand| self.expand_inner(&operand.text, &Autos::default(), 0);
         let (ea, eb) = (expanded(a), expanded(b));
-        let (name, all, of, with) = match (sole_parameter(&ea), sole_parameter(&eb)) {
-            (Some(name), None) if !holds_parameter(&eb) => (name, &ea, a, b),
-            (None, Some(name)) if !holds_parameter(&ea) => (name, &eb, b, a),
+        let otherwise = || match self.by_the_release(a, b) {
+            Some(ByTheRelease::Always(answer)) => answer,
+            Some(ByTheRelease::OnlyFor(input, text)) => self.value_of_input(input) == text,
+            None => self.tested(a) == self.tested(b),
+        };
+        let (beside, of, with) = match (beside_a_parameter(&ea), beside_a_parameter(&eb)) {
+            (Some(beside), None) if !holds_parameter(&eb) => (beside, a, b),
+            (None, Some(beside)) if !holds_parameter(&ea) => (beside, b, a),
             _ => {
-                return match self.by_the_release(a, b) {
-                    Some(ByTheRelease::Always(answer)) => answer,
-                    Some(ByTheRelease::OnlyFor(input, text)) => self.value_of_input(input) == text,
-                    None => self.tested(a) == self.tested(b),
-                }
+                let answer = match (holds_parameter(&ea), holds_parameter(&eb)) {
+                    (true, false) => self.compared_together(&ea, a.stripped, b),
+                    (false, true) => self.compared_together(&eb, b.stripped, a),
+                    _ => None,
+                };
+                return answer.unwrap_or_else(otherwise);
             }
         };
-        let text = self.text_of_the_release(with).unwrap_or_else(|| self.tested(with));
+        let BesideAParameter { name, before, after } = beside;
         if of.stripped {
+            if !before.trim().is_empty() || !after.trim().is_empty() {
+                return otherwise();
+            }
+            let text = self.text_of_the_release(with).unwrap_or_else(|| self.tested(with));
             return self.is_of_the_text(&name, &text, true);
         }
-        // `$(X) ` is the text where the parameter is what comes before the blank.
-        let parameter = all.trim();
-        let (before, after) = all.split_once(parameter).unwrap_or_default();
-        let text = text.strip_prefix(before).and_then(|text| text.strip_suffix(after));
+        let text = match self.text_of_the_release(with) {
+            Some(text) if !shows_beside(&before, &text, &after) => return otherwise(),
+            Some(text) => text,
+            None => self.tested(with),
+        };
+        // `x$(X)` is the text where the parameter is what comes after the `x`.
+        let text = text.strip_prefix(before.as_str()).and_then(|text| text.strip_suffix(after.as_str()));
         text.is_some_and(|text| self.is_of_the_text(&name, text, false))
+    }
+
+    /// Whether `all`, what the operand of a conditional that reads several parameters comes to,
+    /// is the text of the other, `with`: `$(A)$(B)` is `11` where both are `1`, and where one
+    /// is `11` and the other empty. Each parameter is told by the part of the text it is in
+    /// one of these. `None` where a plan cannot tell them so: where the text is made of the
+    /// release version or the day, or may be parted in more ways than a plan is written for,
+    /// and where `stripped`, without the blanks around it, unless it is then empty.
+    fn compared_together(&self, all: &str, stripped: bool, with: &Operand) -> Option<bool> {
+        let parts = parameters_and_text(all)?;
+        if self.text_of_the_release(with).is_some() || refers_to_the_release(all) {
+            return None;
+        }
+        let with = self.expand_inner(&with.text, &Autos::default(), 0);
+        if holds_command(&with) || crate::plan::listing::holds_stand_in(&with) || (stripped && !with.trim().is_empty()) {
+            return None;
+        }
+        if with.len() > super::planner::MOST_CASE_COMBINATIONS {
+            return None;
+        }
+        let ways = match stripped {
+            true => {
+                let is_blank = parts.iter().all(|part| part.as_ref().map_or(true, |text| text.trim().is_empty()));
+                let empty = parts.iter().filter_map(|part| Some((part.as_ref().err()?.clone(), String::new())));
+                Vec::from_iter(is_blank.then(|| empty.collect()))
+            }
+            false => ways_to_be(&with, &parts),
+        };
+        let mut told: std::collections::BTreeMap<&String, std::collections::BTreeSet<&String>> = Default::default();
+        for (name, text) in ways.iter().flatten() {
+            told.entry(name).or_default().insert(text);
+        }
+        if told.values().map(|texts| texts.len() + 1).product::<usize>() > super::planner::MOST_CASE_COMBINATIONS {
+            return None;
+        }
+        // Every part is asked of, so that each is a case of its parameter.
+        let is_so = |way: &std::collections::BTreeMap<String, String>| {
+            let asked: Vec<bool> = way.iter().map(|(name, text)| self.is_of_the_text(name, text, stripped)).collect();
+            asked.into_iter().all(|is_so| is_so)
+        };
+        let answers: Vec<bool> = ways.iter().map(is_so).collect();
+        for name in told.keys() {
+            self.tests.borrow_mut().entry(name.to_string()).or_default().beside_others = true;
+        }
+        Some(answers.into_iter().any(|is_so| is_so))
     }
 
     /// How the release version and the day answer whether `a` and `b`, the operands of a
@@ -3006,8 +3062,13 @@ impl MakeModel {
     fn tells_a_parameter_by_the_release(&self, k: &CondKind) -> bool {
         let (CondKind::Eq(a, b) | CondKind::Ne(a, b)) = k else { return false };
         let is_one = |of: &Operand, with: &Operand| {
-            let of = self.expand_inner(&of.text, &Autos::default(), 0);
-            sole_parameter(&of).is_some_and(|name| !Self::is_run_input(&name)) && self.text_of_the_release(with).is_some()
+            let read = beside_a_parameter(&self.expand_inner(&of.text, &Autos::default(), 0));
+            let Some(beside) = read.filter(|beside| !Self::is_run_input(&beside.name)) else { return false };
+            let text = self.text_of_the_release(with);
+            text.is_some_and(|text| match of.stripped {
+                true => beside.before.trim().is_empty() && beside.after.trim().is_empty(),
+                false => shows_beside(&beside.before, &text, &beside.after),
+            })
         };
         is_one(a, b) || is_one(b, a)
     }
@@ -3965,13 +4026,15 @@ impl MakeModel {
     /// pattern rule its name fits, whose recipe then has those prerequisites after
     /// the pattern rule's own. A phony name is no file and no pattern rule is for
     /// it, a rule whose recipe is empty (`target: ;`) has one, and a target a plan
-    /// file states whole is made as the file says.
+    /// file states whole is made as the file says. Of several rules each is one that a
+    /// pattern rule may give a recipe.
     ///
     /// Asked once, when every rule has been read.
     pub(super) fn join_pattern_rules(&mut self) {
         let mut joined = HashMap::new();
         for (target, own) in &self.rules {
             if !own.recipe.is_empty()
+                || !own.several.is_empty()
                 || self.phony.contains(target)
                 || self.stated.contains(target)
                 || self.made_by.contains_key(target)
@@ -4432,6 +4495,29 @@ impl MakeModel {
         self.by_recipes.borrow_mut().read.entry(name.to_string()).or_default().insert(target.to_string());
     }
 
+    /// Whether a recipe of one of `targets` is run besides that of `target`: that of
+    /// another, of another name where `target` stands for several, or of another of the
+    /// rules `target` has.
+    fn others_than(&self, targets: &std::collections::BTreeSet<String>, target: &str) -> bool {
+        let stands_for_several = |t: &str| t.contains(crate::plan::stems::MARK) || crate::plan::listing::holds_stand_in(t);
+        targets.iter().any(|t| t != target || stands_for_several(t) || self.is_run_rule_by_rule(t))
+    }
+
+    /// Whether `target` has several rules of which each is run for reasons of its own. Rules
+    /// that need nothing are all run each time.
+    pub(super) fn is_run_rule_by_rule(&self, target: &str) -> bool {
+        self.rules.get(target).filter(|rule| !rule.several.is_empty()).is_some_and(|rule| {
+            !rule.prereqs.is_empty()
+                || !rule.order_only.is_empty()
+                || (rule.several.iter().any(|one| one.recipe.is_empty()) && self.a_pattern_gives_a_recipe(target))
+        })
+    }
+
+    /// Whether a pattern rule may give a recipe to a rule for `target` that has none.
+    pub(super) fn a_pattern_gives_a_recipe(&self, target: &str) -> bool {
+        self.pattern_rules_for(target).iter().any(|(rule, _)| !rule.recipe.is_empty() || self.states(rule))
+    }
+
     /// The variables one recipe of the configuration assigns (`$(eval NAME := …)`)
     /// and another reads, as far as its recipes have been read. A recipe that reads
     /// one is read with it as what the run has ([`HeldKind::Given`]), which every
@@ -4451,7 +4537,7 @@ impl MakeModel {
             if by_recipes.read_by_a_process.iter().any(holds) {
                 to.extend(by_recipes.start_a_process.iter().cloned());
             }
-            if to.iter().any(|target| others_than(by, target)) {
+            if to.iter().any(|target| self.others_than(by, target)) {
                 let passing = handed.entry(name.clone()).or_default();
                 passing.by.extend(by.iter().cloned());
                 passing.to.extend(to.iter().cloned());
@@ -4579,7 +4665,7 @@ impl MakeModel {
     /// where no other recipe assigns it.
     fn taken(&self, name: &str, and_a_blank: bool, autos: &Autos, depth: usize) -> Option<String> {
         let target = autos.recipe_of()?;
-        self.handed.get(name).filter(|handed| others_than(&handed.by, target))?;
+        self.handed.get(name).filter(|handed| self.others_than(&handed.by, target))?;
         self.read.borrow_mut().insert(name.to_string());
         let key = format!("{name}{}", if and_a_blank { " " } else { "" });
         let default = match self.left_to_the_run(name) && crate::plan::is_parameter_name(name) {
@@ -5176,7 +5262,12 @@ impl MakeModel {
         self.tests.borrow_mut().entry(name.to_string()).or_default();
         match self.assumed.get(name) {
             Some(Case::Is(_) | Case::Other | Case::Replaced(_)) => hold(HeldKind::Param, name, ""),
-            Some(Case::Unnamed) | None => value,
+            Some(Case::Unnamed) | None => {
+                if self.in_needs.get() {
+                    self.name_a_file_by(name);
+                }
+                value
+            }
         }
     }
 
@@ -5834,8 +5925,8 @@ impl MakeModel {
         // hold — a parameter, a command — is answered where the listing is
         // read off the repository, and left to the build where the build
         // lists the files.
-        // `strip` changes nothing but the blanks of what a command prints, so
-        // the build does it where it runs the command.
+        // `strip` changes nothing but the blanks of what a command prints, or of what a run
+        // gives a parameter, so the build does it where it has that.
         if let Some(held) = (name == "strip").then(|| stripped_command(&expanded[0])).flatten() {
             return held;
         }
@@ -6849,13 +6940,26 @@ fn variable_line(line: &str) -> Option<(Vec<&str>, Says<'_>)> {
     }
 }
 
+/// `text`, lines of the build configuration, with what reads as a reference of a plan's and
+/// is text stated as a plan states it ([`crate::plan::text`]). `${NAME}` is a variable of the
+/// configuration, and so is `$${NAME}` in the name of a prerequisite that is expanded twice.
+fn as_a_plan_states_it(text: &str) -> std::borrow::Cow<'_, str> {
+    let expands_twice = text.contains(".SECONDEXPANSION");
+    crate::plan::text::stated_where(text, &|at| {
+        let before = &text[..at];
+        let dollars = before.len() - before.trim_end_matches('$').len();
+        let of_a_recipe = || before.rsplit('\n').next().is_some_and(|line| line.starts_with('\t'));
+        dollars % 2 == 0 && (dollars == 0 || !expands_twice || of_a_recipe())
+    })
+}
+
 /// The variables of its environment the recipe line `line` reads as its shell
 /// does: `$$NAME` and `$${NAME}`, the names after a `$` the configuration
 /// leaves to the shell.
 fn environment_references(line: &str) -> Vec<String> {
     line.split("$$")
         .skip(1)
-        .map(|after| after.strip_prefix('{').unwrap_or(after))
+        .map(|after| after.strip_prefix("{!").or(after.strip_prefix('{')).unwrap_or(after))
         .map(|after| after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>())
         .filter(|name| crate::plan::is_shell_name(name))
         .collect()
@@ -7362,8 +7466,22 @@ struct Held {
     /// What tells one held command from another: a number for a command met
     /// in the text, the name for a named one.
     key: String,
-    /// The command; it may hold others, whose output is part of it.
+    /// The command; it may hold others, whose output is part of it. Of the value of a
+    /// parameter it is [`WORDS`] where only its words are read, and nothing otherwise.
     command: String,
+}
+
+/// What is held of a parameter whose words alone are read (`$(strip $(NAME))`).
+const WORDS: &str = "strip";
+
+impl Held {
+    /// `value`, that of the parameter held, as it is read here.
+    fn as_read(&self, value: String) -> String {
+        match self.command == WORDS {
+            true => crate::plan::words_of(&value),
+            false => value,
+        }
+    }
 }
 
 fn hold(kind: HeldKind, key: &str, command: &str) -> String {
@@ -7530,13 +7648,70 @@ fn held_length(text: &str) -> usize {
     text.len()
 }
 
-/// The parameter `text` is, where it is one read of a parameter and nothing
+/// The parameter `text` is, where it is one read of the whole of a parameter and nothing
 /// besides. The directory a build runs in is no parameter a run names.
 fn sole_parameter(text: &str) -> Option<String> {
     match &pieces(text.trim())[..] {
-        [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR => Some(h.key.clone()),
+        [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR && h.command.is_empty() => Some(h.key.clone()),
         _ => None,
     }
+}
+
+/// A parameter whose whole value `text` reads once, and the text on each side of it.
+struct BesideAParameter {
+    name: String,
+    before: String,
+    after: String,
+}
+
+/// The parameter `text` reads, where it is one read of the whole of a parameter and text a
+/// line writes out.
+fn beside_a_parameter(text: &str) -> Option<BesideAParameter> {
+    let parts = parameters_and_text(text)?;
+    let at = parts.iter().position(|part| part.is_err())?;
+    let written = |parts: &[Result<String, String>]| parts.iter().cloned().collect::<Result<String, String>>().ok();
+    let name = parts[at].clone().err()?;
+    Some(BesideAParameter { name, before: written(&parts[..at])?, after: written(&parts[at + 1..])? })
+}
+
+/// The parts of `text`, where each is text a line writes out or, as an error, the name of a
+/// parameter whose whole value stands there.
+fn parameters_and_text(text: &str) -> Option<Vec<Result<String, String>>> {
+    let part = |piece| match piece {
+        Piece::Text(text) => Some(Ok(text.to_string())),
+        Piece::Held(h) => (h.kind == HeldKind::Param && h.key != CURDIR && h.command.is_empty()).then_some(Err(h.key)),
+    };
+    pieces(text).into_iter().map(part).collect()
+}
+
+/// Every way `text` is what `parts` ([`parameters_and_text`]) come to: the value of each
+/// parameter in it.
+fn ways_to_be(text: &str, parts: &[Result<String, String>]) -> Vec<std::collections::BTreeMap<String, String>> {
+    type Values = std::collections::BTreeMap<String, String>;
+    fn go(text: &str, parts: &[Result<String, String>], values: &Values, out: &mut Vec<Values>) {
+        match parts.split_first() {
+            None if text.is_empty() => out.push(values.clone()),
+            None => {}
+            Some((Ok(written), rest)) => {
+                if let Some(text) = text.strip_prefix(written.as_str()) {
+                    go(text, rest, values, out);
+                }
+            }
+            Some((Err(name), rest)) => {
+                if let Some(value) = values.get(name) {
+                    return text.strip_prefix(value.as_str()).into_iter().for_each(|text| go(text, rest, values, out));
+                }
+                for end in (0..=text.len()).filter(|end| text.is_char_boundary(*end)) {
+                    let mut values = values.clone();
+                    values.insert(name.clone(), text[..end].to_string());
+                    go(&text[end..], rest, &values, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    go(text, parts, &Values::new(), &mut out);
+    out
 }
 
 /// Whether `value` is one word where it stands unquoted in the command line of an ontology
@@ -7565,7 +7740,8 @@ fn made_of_parameters(text: &str) -> bool {
 }
 
 /// `text`, the argument of a `$(strip …)`, as the command it is with its
-/// output stripped, where it is one command and nothing besides. A listing is
+/// output stripped, or as the words of the parameter it is, where it is one of either and
+/// nothing besides. A listing is
 /// none: its names are the plan's to state ([`crate::plan::listing`]).
 fn stripped_command(text: &str) -> Option<String> {
     match &pieces(text.trim())[..] {
@@ -7574,6 +7750,9 @@ fn stripped_command(text: &str) -> Option<String> {
                 && h.command.split_whitespace().next() != Some("ls") =>
         {
             Some(hold(HeldKind::Stripped, &h.key, &h.command))
+        }
+        [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR && !MakeModel::is_run_input(&h.key) => {
+            Some(hold(HeldKind::Param, &h.key, WORDS))
         }
         _ => None,
     }
@@ -7934,6 +8113,36 @@ fn park(expanded: &str, target: &str, listed: Listed) -> Parked {
     Parked { line, held, alone, brings_more: none.clone(), names, reads: none.clone(), by_file: none }
 }
 
+/// Whether each command of `line` that holds `text` is the test of a shell (`[ … ]`).
+pub(super) fn stands_in_tests(line: &str, text: &str) -> bool {
+    // What says how the line is run (`@`) is ahead of its first command.
+    let line = line.trim_start_matches(['@', '-', '+', ' ', '\t']);
+    let mut holds_it = line.split(['|', ';', '&']).filter(|command| command.contains(text)).peekable();
+    let is_a_test = |command: &str| {
+        let before = |word: &&str| !matches!(*word, "if" | "elif" | "then" | "else" | "!" | "while" | "until");
+        command.split_whitespace().find(before).is_some_and(|first| matches!(first, "[" | "[[" | "test"))
+    };
+    holds_it.peek().is_some() && holds_it.all(is_a_test)
+}
+
+/// Add to `tests` the test of each `if` of `steps`, as a step that does nothing else, and to
+/// `lines` each line left whole to its shell.
+fn tests_in<'s>(steps: &'s [Step], tests: &mut Vec<Step>, lines: &mut Vec<&'s str>) {
+    for step in steps {
+        match step {
+            Step::Shell { command, .. } => lines.push(command),
+            Step::Branch { condition, then_steps, else_steps } => {
+                tests.push(Step::Branch { condition: condition.clone(), then_steps: Vec::new(), else_steps: Vec::new() });
+                tests_in(then_steps, tests, lines);
+                tests_in(else_steps, tests, lines);
+            }
+            Step::MayFail(steps) => tests_in(steps, tests, lines),
+            Step::OrElse { steps, .. } => tests_in(steps, tests, lines),
+            _ => {}
+        }
+    }
+}
+
 /// The texts of `steps` that hold the names of a listing, no part of the name
 /// of `target`, where no element of a list can be repeated for each of them:
 /// each with the field it stands in.
@@ -8091,7 +8300,7 @@ impl MakeModel {
                 Piece::Held(held) => held,
             };
             if held.kind == HeldKind::Param {
-                out.push_str(&self.fixed_parameter(&held.key, &why()));
+                out.push_str(&held.as_read(self.fixed_parameter(&held.key, &why())));
                 continue;
             }
             if held.kind == HeldKind::Given {
@@ -8395,6 +8604,19 @@ impl MakeModel {
         }
     }
 
+    /// What `read` gives, which reads part of the line `line` of a rule. What that prints
+    /// (`$(info …)`) a build says as it starts.
+    fn saying<T>(&self, line: &str, read: impl FnOnce() -> T) -> T {
+        let refused = self.uncarried.borrow().clone();
+        let before = self.messages.replace(Some(Vec::new()));
+        let given = read();
+        let messages = self.messages.replace(before).unwrap_or_default();
+        if !messages.is_empty() {
+            self.say(messages, line, &refused);
+        }
+        given
+    }
+
     /// Have a build say `messages`, those the line `line` of the configuration prints, each
     /// with its text expanded, as it starts.
     ///
@@ -8557,7 +8779,7 @@ impl MakeModel {
     /// which joins the target's captures the first time it is met.
     fn capture(&self, h: &Held, quoting: Quoting, captures: &mut Captures, target: &str) -> String {
         if h.kind == HeldKind::Param {
-            return self.carried_parameter(&h.key, quoting);
+            return self.carried_as_read(h, quoting);
         }
         if h.kind == HeldKind::Given {
             return self.carried_variable(h, quoting, captures, target);
@@ -8935,6 +9157,28 @@ impl MakeModel {
         park(&expanded, target, Listed::Text).line
     }
 
+    /// The first word after one of `options` that is an address of the web, of a recipe line of
+    /// `what`, which the plan states and a run gives no value: each parameter in it stands at
+    /// its default ([`MakeModel::fixed_line_words`]).
+    pub(super) fn fixed_address_after(&self, options: &[&str], line: &str, autos: &Autos, target: &str, what: &str) -> Option<String> {
+        let is_address = |word: &str| word.starts_with("http://") || word.starts_with("https://");
+        let within = |text: &str| {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            words.windows(2).find(|two| options.contains(&two[0]) && is_address(two[1])).map(|two| two[1].to_string())
+        };
+        within(&self.line_words(line, autos, target))?;
+        let expanded = self.expand_with(line, autos);
+        let words: Vec<&str> = folders::words_with_blanks(&expanded).into_iter().map(|(word, _)| word).collect();
+        match words.windows(2).find(|two| options.contains(&two[0]) && is_address(&self.at_defaults(two[1]))) {
+            Some(two) => {
+                let word = self.settle_parameters(two[1], &|| super::gate::Structural::engine_recipe(what));
+                let parked = park(&word, target, Listed::Text);
+                Some(parked.line)
+            }
+            None => within(&self.fixed_line_words(line, autos, target, what)),
+        }
+    }
+
     /// [`MakeModel::fixed_line_words`], for a recipe line of something
     /// owlmake builds with an engine of its own (`what`): the pattern
     /// products. A command the line holds has no step of a target to run it,
@@ -8975,6 +9219,35 @@ impl MakeModel {
         any
     }
 
+    /// Which of the parameters that `expanded`, a recipe line, holds stand in the tests its
+    /// shell runs and nowhere else, of the steps `read` makes of the line: one for
+    /// each, in the order the line has them.
+    fn read_in_tests(&self, expanded: &str, target: &str, read: &dyn Fn(&str) -> Vec<Step>) -> Vec<bool> {
+        let parked = park(expanded, target, Listed::Text);
+        let is_a_parameter = |held: &Held| held.kind == HeldKind::Param && held.key != CURDIR;
+        if !parked.held.iter().any(|(held, _)| is_a_parameter(held)) {
+            return Vec::new();
+        }
+        let steps = read(&parked.line);
+        // How many texts of `steps` each parameter stands in.
+        let stands = |steps: &[Step]| {
+            let mut places = vec![0; parked.held.len()];
+            let _ = crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+                (0..places.len()).filter(|n| text.contains(&parked_word(*n))).for_each(|n| places[n] += 1);
+                Ok(None)
+            });
+            places
+        };
+        let (mut tests, mut lines) = (Vec::new(), Vec::new());
+        tests_in(&steps, &mut tests, &mut lines);
+        let (anywhere, mut in_tests) = (stands(&steps), stands(&tests));
+        for (n, places) in in_tests.iter_mut().enumerate() {
+            *places += lines.iter().filter(|line| stands_in_tests(line, &parked_word(n))).count();
+        }
+        let of_parameters = (0..parked.held.len()).filter(|n| parked.held[*n].0.kind == HeldKind::Param);
+        of_parameters.map(|n| is_a_parameter(&parked.held[n].0) && in_tests[n] > 0 && in_tests[n] == anywhere[n]).collect()
+    }
+
     /// The steps `read` makes of a recipe line of something owlmake builds with
     /// an engine of its own (`what`): a mirror, the pattern products. `earlier`
     /// are those of the lines before it. A command the line holds has no step of a
@@ -8990,10 +9263,12 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> Vec<Step> {
         // An engine is given no value by a run but the folder of a file it makes something
-        // from: any other parameter stands at its default.
+        // from, and what the test of an `if` reads: any other parameter stands at its default.
         let target = autos.target().unwrap_or("");
         let expanded = self.marked_as_ignored(self.expand_with(line, autos), target);
-        let expanded = self.settled_but_for_folders(&expanded, &|| super::gate::Structural::engine_recipe(what));
+        let expanded = self.settled_but_for_folders(&expanded, &self.read_in_tests(&expanded, target, read), &|| {
+            super::gate::Structural::engine_recipe(what)
+        });
         let mut parked = park(&expanded, target, Listed::Text);
         if parked.is_blank() {
             return Vec::new();
@@ -10501,6 +10776,16 @@ fn parts_of_the_release(text: &str) -> Vec<Result<char, &'static str>> {
     parts
 }
 
+/// Whether `text` is known to begin with `before` and end with `after`, or not to: the release
+/// version or the day, which only a run knows, stands in neither part of it.
+fn shows_beside(before: &str, text: &str, after: &str) -> bool {
+    let parts = parts_of_the_release(text);
+    let known = |beside: &mut dyn Iterator<Item = char>, parts: &mut dyn Iterator<Item = &Result<char, &'static str>>| {
+        beside.zip(parts).find(|(c, part)| **part != Ok(*c)).is_none_or(|(_, part)| part.is_ok())
+    };
+    known(&mut before.chars(), &mut parts.iter()) && known(&mut after.chars().rev(), &mut parts.iter().rev())
+}
+
 /// Whether `text` refers to the release version or the day.
 fn refers_to_the_release(text: &str) -> bool {
     REFERENCES_TO_THE_RELEASE.iter().any(|(_, reference)| text.contains(reference))
@@ -11052,6 +11337,15 @@ impl MakeModel {
         value
     }
 
+    /// The reference a step writes for `h`, a parameter: to its value, or to the words of it.
+    fn carried_as_read(&self, h: &Held, quoting: Quoting) -> String {
+        let reference = self.carried_parameter(&h.key, quoting);
+        match h.command == WORDS {
+            true => crate::plan::param_words_ref(&h.key),
+            false => reference,
+        }
+    }
+
     /// The reference a step writes for the parameter `name`.
     fn carried_parameter(&self, name: &str, quoting: Quoting) -> String {
         if name == CURDIR {
@@ -11108,7 +11402,7 @@ impl MakeModel {
             .into_iter()
             .map(|p| match p {
                 Piece::Text(t) => t.to_string(),
-                Piece::Held(h) if h.kind == HeldKind::Param => self.fixed_parameter(&h.key, &why()),
+                Piece::Held(h) if h.kind == HeldKind::Param => h.as_read(self.fixed_parameter(&h.key, &why())),
                 Piece::Held(h) if h.kind == HeldKind::Given => self.settle_parameters(&self.as_none_has_given_it(&h), why),
                 Piece::Held(h) => hold(h.kind, &h.key, &h.command),
             })
@@ -11125,9 +11419,9 @@ impl MakeModel {
             .into_iter()
             .map(|p| match p {
                 Piece::Text(t) => t.to_string(),
-                Piece::Held(h) if h.kind == HeldKind::Param => self.parameter_default(&h.key, &|| {
+                Piece::Held(h) if h.kind == HeldKind::Param => h.as_read(self.parameter_default(&h.key, &|| {
                     super::gate::Structural::plan_value(&format!("$({})", h.key))
-                }),
+                })),
                 Piece::Held(h) if h.kind == HeldKind::Given => self.at_defaults(&h.with_its_blank()),
                 Piece::Held(h) => hold(h.kind, &h.key, &h.command),
             })
@@ -12152,11 +12446,14 @@ impl MakeModel {
             }
             let read = || self.value_of(var, &autos, 0);
             let is_left_with_a_blank = self.left_with_a_blank.borrow().contains(&name);
+            // What the value prints is printed by the lines that read it.
+            let prints = self.messages.replace(Some(Vec::new()));
             let (value, met) = self.met_by(|| match is_left_with_a_blank {
                 true => self.stated_with_its_blank(&read()),
                 false => self.stated_value(&self.read_bare(read)),
             });
-            let value = value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none());
+            let prints = !self.messages.replace(prints).unwrap_or_default().is_empty();
+            let value = value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none() && !prints);
             out.insert(name, value);
         }
         out.extend(self.defined_by_their_text.iter().filter(|name| wanted(name)).map(|name| (name.clone(), None)));
@@ -12273,16 +12570,7 @@ impl MakeModel {
             None => {
                 // A test is its shell's to run, whatever the commands beside it are:
                 // `if [ $(MIR) = true ]; then curl … && robot …; fi`.
-                // What says how the line is run (`@`) is ahead of its first command.
-                let line = parked.line.trim_start_matches(['@', '-', '+', ' ', '\t']);
-                let in_a_test = |n: usize| {
-                    let words = parked_word(n);
-                    let of_the_word = line.split(['|', ';', '&']).find(|command| command.contains(&words));
-                    of_the_word.is_some_and(|command| {
-                        let before = |word: &&str| !matches!(*word, "if" | "elif" | "then" | "else" | "!" | "while" | "until");
-                        command.split_whitespace().find(before).is_some_and(|first| matches!(first, "[" | "[[" | "test"))
-                    })
-                };
+                let in_a_test = |n: usize| stands_in_tests(&parked.line, &parked_word(n));
                 (0..fixed.len()).for_each(|n| fixed[n] = word(n) && !in_a_test(n));
             }
             Some(steps) => {
