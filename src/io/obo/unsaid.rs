@@ -24,6 +24,7 @@ impl<'a> Unsaid<'a> {
     pub(super) fn of(ctx: &Ctx, model: &'a Model) -> Unsaid<'a> {
         let mut unsaid = Unsaid::default();
         unsaid.definitions(ctx, model);
+        unsaid.relations(model);
         unsaid.unnamed(ctx, model);
         unsaid
     }
@@ -105,6 +106,25 @@ impl<'a> Unsaid<'a> {
                 CE::ObjectIntersectionOf(parts) => is_intersection_of(ctx, parts) && has_intersection.insert(class),
                 CE::ObjectUnionOf(parts) => is_union_of(parts) && has_union.insert(class),
                 _ => false,
+            };
+            if !said {
+                self.only_in_axioms(axiom);
+            }
+        }
+    }
+
+    /// The axioms about relations, and those that relate a class through the inverse of one,
+    /// which has no id.
+    fn relations(&mut self, model: &'a Model) {
+        let inverse_is_refused = Behaviour::OboRefusesInverses.is_reproduced();
+        let relations_are_lost = Behaviour::OboLosesRelationAxioms.is_reproduced();
+        for axiom in model.ont.iter() {
+            let said = match &axiom.component {
+                Component::SubClassOf(_) => inverse_is_refused || !relates_through_an_inverse(&axiom.component),
+                Component::EquivalentObjectProperties(of) => relations_are_lost || of.0.len() == 2,
+                Component::DisjointObjectProperties(of) => relations_are_lost || of.0.len() == 2,
+                Component::ObjectPropertyDomain(domain) => relations_are_lost || matches!(domain.ce, CE::Class(_)),
+                _ => true,
             };
             if !said {
                 self.only_in_axioms(axiom);

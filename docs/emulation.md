@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 59 entries, 32 faults and 27 conventions.
+The list has 61 entries, 34 faults and 27 conventions.
 
 ## ROBOT
 
@@ -41,6 +41,20 @@ The list has 59 entries, 32 faults and 27 conventions.
 
 - The tool: Writes the parts of all of them as those of one, and leaves out a part OBO has no line for, or what of it the line does not hold.
 - owlmake: Writes one definition that OBO can state as the lines of the class, and every other in `owl-axioms`.
+
+### The inverse of a relation, in an OBO file
+
+*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Refuses an ontology that says a class is below `inverse R some X`, or what the range of an inverse is.
+- owlmake: Writes the statement in `owl-axioms`.
+
+### Three or more equal or disjoint relations, and the domain of a relation, in an OBO file
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Names the first and the last of the relations, and leaves out a domain that is not a class with a name.
+- owlmake: Writes such a statement in `owl-axioms`.
 
 ### Definitions under a `logical-definition-view-relation`, in an OBO file
 

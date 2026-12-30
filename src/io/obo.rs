@@ -4744,14 +4744,15 @@ fn check_frame_structure<'a>(frames: impl Iterator<Item = (&'a str, &'a SubjData
 
 pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     FEWER_ESCAPES.set(model.owlapi_456);
-    if let Some(ac) = model.ont.iter().find(|ac| relates_through_an_inverse(&ac.component)) {
+    let refuses_inverses = Behaviour::OboRefusesInverses.is_reproduced();
+    if let Some(ac) = model.ont.iter().find(|ac| refuses_inverses && relates_through_an_inverse(&ac.component)) {
         anyhow::bail!(
             "the ontology cannot be saved in OBO format: {} relates its class through an inverse \
              property, which a `relationship:` clause has no relation id for",
             crate::io::owlfunc::render_component_line(ac)
         );
     }
-    if let Some(ac) = model.ont.iter().find(|ac| {
+    if let Some(ac) = model.ont.iter().filter(|_| refuses_inverses).find(|ac| {
         matches!(&ac.component, Component::ObjectPropertyRange(r) if matches!(r.ope, OPE::InverseObjectProperty(_)))
     }) {
         anyhow::bail!(

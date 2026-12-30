@@ -63,6 +63,12 @@ behaviours! {
     OboMergesDefinitions("Several definitions of one class, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes the parts of all of them as those of one, and leaves out a part OBO has no line for, or what of it the line does not hold.";
         "Writes one definition that OBO can state as the lines of the class, and every other in `owl-axioms`.";
+    OboRefusesInverses("The inverse of a relation, in an OBO file"): Fault(Refuses), Robot, EVERY;
+        "Refuses an ontology that says a class is below `inverse R some X`, or what the range of an inverse is.";
+        "Writes the statement in `owl-axioms`.";
+    OboLosesRelationAxioms("Three or more equal or disjoint relations, and the domain of a relation, in an OBO file"): Fault(Loses), Robot, EVERY;
+        "Names the first and the last of the relations, and leaves out a domain that is not a class with a name.";
+        "Writes such a statement in `owl-axioms`.";
     OboViewTakesEveryDefinition("Definitions under a `logical-definition-view-relation`, in an OBO file"): Fault(Changes), Robot, EVERY;
         "Writes a definition by another relation as one by that relation, and leaves out one of another form.";
         "Writes such a definition in `owl-axioms`, as the two subclass statements it consists of: a reader takes any definition for one by that relation.";

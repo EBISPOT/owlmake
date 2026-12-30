@@ -21,7 +21,12 @@
 1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv
 1.6 1.6.1 1.7|obo-two-definitions.obo|robot convert -i obo-two-definitions.ofn -o obo-two-definitions.obo
 1.6 1.6.1 1.7|obo-definition-obo-cannot-state.obo|robot convert -i obo-definition-obo-cannot-state.ofn -o obo-definition-obo-cannot-state.obo
+1.6 1.6.1 1.7|obo-inverse.obo|robot convert -i obo-inverse.ofn -o obo-inverse.obo
+1.6 1.6.1 1.7|obo-inverse-range.obo|robot convert -i obo-inverse-range.ofn -o obo-inverse-range.obo
 1.6 1.6.1 1.7|obo-inverse-definition.obo|robot convert -i obo-inverse-definition.ofn -o obo-inverse-definition.obo
+1.6 1.6.1 1.7|obo-equal-relations.obo|robot convert -i obo-equal-relations.ofn -o obo-equal-relations.obo
+1.6 1.6.1 1.7|obo-disjoint-relations.obo|robot convert -i obo-disjoint-relations.ofn -o obo-disjoint-relations.obo
+1.6 1.6.1 1.7|obo-domain.obo|robot convert -i obo-domain.ofn -o obo-domain.obo
 1.6 1.6.1 1.7|obo-view-other-form.obo|robot convert -i obo-view-other-form.ofn -o obo-view-other-form.obo
 1.6 1.6.1 1.7|obo-view-other-relation.obo|robot convert -i obo-view-other-relation.ofn -o obo-view-other-relation.obo
 1.6 1.6.1 1.7|obo-one-name-two-classes.obo|robot convert -i obo-one-name-two-classes.ofn -o obo-one-name-two-classes.obo
