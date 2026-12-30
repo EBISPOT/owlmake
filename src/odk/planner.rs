@@ -45,7 +45,7 @@ fn planned_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
 /// `plan` with each path and each command line spelled one way, whatever the rules
 /// spelled, and its targets listed by the names that gives them.
 fn spelled(plan: Plan, repo: &OdkRepo) -> Result<Plan> {
-    let mut plan = crate::spec::spell_one_way(&plan, &repo.dir)?;
+    let mut plan = crate::spec::spell_one_way(&plan, &repo.dir, &super::makefile::with_percents)?;
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
     Ok(plan)
@@ -235,9 +235,9 @@ const MOST_READINGS: usize = 128;
 /// value a command line gives, which stands there too.
 ///
 /// A parameter stays held to its default where the plan cannot say what
-/// another case of it builds: where something other than a target differs —
-/// the default goal, an import, a listing — where the switch branches of a
-/// target differ, where the configuration cannot be planned under the case,
+/// another case of it builds: where something other than a target or the default
+/// goal differs — an import, a listing, what a switch makes of a variable or of
+/// what is exported — where the configuration cannot be planned under the case,
 /// and where there are more combinations than [`MOST_CASE_COMBINATIONS`], or, of the
 /// ones with a default the configuration makes, than [`MOST_READINGS`].
 fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
@@ -618,7 +618,21 @@ fn refuse_what_is_not_stopped(repo: &OdkRepo, plan: &Plan) -> Result<()> {
     if let Some((name, _)) = repo.assumed.iter().find(|(name, _)| !is_stated(name)) {
         anyhow::bail!("{}", stops::by_a_value_that_decides_more(name));
     }
-    Ok(())
+    // Where a target is named by what every run gives, each run that names no value has to stop.
+    let stops_without = |name: &str| {
+        let is_it = |cases: &[(String, crate::plan::Case)]| match cases {
+            [(of, crate::plan::Case::Unnamed)] => of == name,
+            [(of, crate::plan::Case::Is(text))] => of == name && *text == repo.make.default_of(name),
+            _ => false,
+        };
+        plan.stops.iter().any(|stop| stop.under.is_empty() && stop.of.cases().is_some_and(is_it))
+    };
+    let targets = plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets);
+    let mut names = targets.flat_map(|a| crate::plan::param_refs(&a.target)).filter(|name| repo.make.named_by_every_run.contains(*name));
+    match names.find(|name| !stops_without(name)) {
+        Some(name) => anyhow::bail!("{}", stops::by_a_value_that_decides_more(name)),
+        None => Ok(()),
+    }
 }
 
 /// Every choice of cases of the parameters `which`, each other at its default: for each
@@ -1651,7 +1665,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                     let answer = Step::OrElse { steps: vec![], command: command.clone(), requires: requires.clone() };
                     strings(&answer, &|_, field| !ontology && field != "requires", landed);
                 }
-                Step::Shell { .. } | Step::Inert(_) if !ontology => {
+                Step::Shell { .. } if !ontology => {
                     strings(step, &|_, field| field != "requires", landed);
                 }
                 Step::File(op) if !ontology && as_its_shell_runs_it(op) => {
@@ -1955,7 +1969,7 @@ fn runs_ontology_tools(cmd: &str, robot_prefix: &str) -> bool {
 /// read it: two resolutions of one configuration that build a target alike
 /// state it alike, and are compared as stated.
 fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
-    crate::spec::spell_one_way(&rules_as_resolved(repo, only)?, &repo.dir)
+    crate::spec::spell_one_way(&rules_as_resolved(repo, only)?, &repo.dir, &super::makefile::with_percents)
 }
 
 /// [`build_as_resolved`], as the rules give it.
@@ -2132,6 +2146,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     made_with: Vec::new(),
                     only_for: None,
                     own_variables: Default::default(),
+                    not_written_as: Default::default(),
                     stem_values: Vec::new(),
                     recipe_variables: Default::default(),
                     intermediate: false,
@@ -3281,7 +3296,7 @@ fn otherwise_made(
         let spec = crate::spec::ArtefactSpec::from_plan(a);
         let mut said = serde_json::json!([
             spec.input, spec.needs, spec.order_only, spec.steps, spec.side_effect_only, spec.stdout_file,
-            spec.made_by, spec.always, spec.own_variables, spec.recipe_variables
+            spec.made_by, spec.always, spec.own_variables, spec.not_written_as, spec.recipe_variables
         ]);
         crate::plan::listing::canonical(&mut said);
         said
@@ -3606,6 +3621,7 @@ fn plan_rule_alone(
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
@@ -3855,7 +3871,7 @@ fn plan_rule_alone(
         if !line_steps.is_empty() {
             command_lines += 1;
         }
-        if can_fail && !line_steps.iter().all(|s| matches!(s, Step::Inert(_))) {
+        if can_fail && !line_steps.is_empty() {
             steps.push(Step::NextLine);
             can_fail = false;
         }
@@ -3870,7 +3886,8 @@ fn plan_rule_alone(
     }
     let (named, process) = (names_read_in_the_shell(&steps), steps.iter().any(has_an_environment));
     let environment = make.environment_recipes_assign(target, named, process, &autos, &mut captures);
-    let (recipe_variables, assigned_here) = reading.done(&autos, &mut captures);
+    let of_the_recipe = reading.done(&autos, &mut captures);
+    let recipe_variables = of_the_recipe.variables;
     let mut input = recipe_input.or(prereq_input);
     // A recipe whose ontology input is the target itself writes that file in an
     // earlier step of the same recipe — `git show master:… > $@` ahead of
@@ -3945,7 +3962,8 @@ fn plan_rule_alone(
         },
         made_with: if together.is_empty() { made_with(rule, target) } else { together },
         only_for: None,
-        own_variables: assigned_here.into_iter().chain(make.own_variables_read()).collect(),
+        own_variables: of_the_recipe.its_own.into_iter().chain(make.own_variables_read()).collect(),
+        not_written_as: of_the_recipe.not_written_as,
         recipe_variables,
         stem_values: Vec::new(),
     })
@@ -6034,7 +6052,7 @@ fn as_written(a: &ArtefactPlan) -> serde_json::Value {
     let spec = crate::spec::ArtefactSpec::from_plan(a);
     let from = [&a.needs, &a.order_only];
     let writes = (a.side_effect_only, &a.stdout_file);
-    let variables = (&a.own_variables, &a.recipe_variables, &a.stem_values);
+    let variables = (&a.own_variables, &a.not_written_as, &a.recipe_variables, &a.stem_values);
     let mut said = serde_json::json!([from, a.input, spec.steps, a.always, writes, variables]);
     crate::plan::listing::canonical(&mut said);
     said
@@ -6594,7 +6612,7 @@ fn dosdp_merge_steps(
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
             let line_steps = m.engine_steps(line, &autos, "the pattern products", &steps, &|line| {
-                on_the_engines_ontology(where_tables_are_listed(recorded_steps(line, &robot_prefix)))
+                on_the_engines_ontology(where_tables_are_listed(as_an_engine_takes_them(recorded_steps(line, &robot_prefix))))
             });
             steps.extend(line_steps);
         }
@@ -7298,6 +7316,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
+        not_written_as: Default::default(),
         stem_values: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
@@ -7337,6 +7356,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
+        not_written_as: Default::default(),
         stem_values: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
@@ -7370,6 +7390,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -7749,7 +7770,7 @@ fn mirror_steps_without(repo: &OdkRepo, id: &str, off: &[&str]) -> Vec<Step> {
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
             let line_steps = repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &steps, &|line| {
-                opening_its_own_files(steps_of_line(line, &robot_prefix, as_lines, stops), line, &robot_prefix)
+                opening_its_own_files(as_an_engine_takes_them(steps_of_line(line, &robot_prefix, as_lines, stops)), line, &robot_prefix)
             });
             steps.extend(line_steps);
         }
@@ -8225,19 +8246,24 @@ pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String>
     None
 }
 
-/// The steps a recipe line contributes to the plan.
+/// The steps a recipe line contributes to the plan: each command it holds, one that
+/// changes no file among them. `cat $<` and `cd $(DIR)` leave nothing behind, and the
+/// recipe stops at them where what they name is not there; `true` and `pwd` run, and a dry
+/// run prints them.
 ///
-/// A plan describes what a build DOES, so a step that never runs has no business
-/// being in one. `Step::Inert` is exactly that: a line whose comment was all it
-/// held, and a command that prints whatever the tree holds (`pwd`, a bare `ls`),
-/// which the executor skips.
-///
-/// Nothing that changes a file is dropped here, and nothing that can fail for
-/// want of one: `cat $<` and `cd $(DIR)` leave nothing behind, and the recipe
-/// still stops at them when what they name is not there.
+/// A plan describes what a build DOES, so a command that never runs has no business
+/// being in one: the half of an `if` that is decided as the plan is written, and what
+/// answers for a list with nothing in it to fail.
 fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     let mut steps = fold_static_branches(robot::parse_recipe_line(cmd, robot_prefix));
-    drop_inert(&mut steps);
+    drop_steps(&mut steps, &|_| false);
+    steps
+}
+
+/// `steps`, of a line of something owlmake builds with an engine of its own, without the
+/// commands that only print ([`robot::prints_alone`]): the engine says what it does itself.
+fn as_an_engine_takes_them(mut steps: Vec<Step>) -> Vec<Step> {
+    drop_steps(&mut steps, &robot::prints_alone);
     steps
 }
 
@@ -8403,20 +8429,20 @@ fn runs_as_lines(
     printed_lines > 0 && ontology_lines > 1
 }
 
-/// Remove the steps the executor would skip, inside conditional branches too.
-fn drop_inert(steps: &mut Vec<Step>) {
-    steps.retain(|s| !matches!(s, Step::Inert(_)));
+/// Remove the steps `is_left_out` names, inside conditional branches too, and what answers
+/// for a list with nothing in it to fail, which never runs.
+fn drop_steps(steps: &mut Vec<Step>, is_left_out: &dyn Fn(&Step) -> bool) {
+    steps.retain(|s| !is_left_out(s));
     for s in steps.iter_mut() {
         match s {
             Step::Branch { then_steps, else_steps, .. } => {
-                drop_inert(then_steps);
-                drop_inert(else_steps);
+                drop_steps(then_steps, is_left_out);
+                drop_steps(else_steps, is_left_out);
             }
-            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => drop_inert(steps),
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => drop_steps(steps, is_left_out),
             _ => {}
         }
     }
-    // What answers for a list with nothing in it to fail never runs.
     steps.retain(|s| !matches!(s, Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } if steps.is_empty()));
 }
 
@@ -8659,7 +8685,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 line,
                 &autos,
                 &target,
-                &|line| opening(line, steps_of_line(line, &robot_prefix, as_lines, stops), &steps),
+                &|line| opening(line, as_an_engine_takes_them(steps_of_line(line, &robot_prefix, as_lines, stops)), &steps),
                 &|_| true,
             );
             if parked.is_blank() {
@@ -9616,18 +9642,19 @@ fn changes_model(step: &Step) -> bool {
 fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) -> bool {
     use crate::build::recipe::FileOp;
     let mut closes = false;
-    // Where a line ends says nothing of what its steps do. Each end is taken out as the
-    // place of the step after it, and put back there while there is one.
-    let mut ends: Vec<usize> = Vec::new();
+    // Where a line ends says nothing of what its steps do, and neither does a command that
+    // only prints. Each is taken out with the place of the step after it, and put back there
+    // while there is one.
+    let mut between: Vec<(usize, Step)> = Vec::new();
     let mut at = 0;
     steps.retain(|s| {
-        let is_end = matches!(s, Step::NextLine);
-        if is_end {
-            ends.push(at);
+        let is_between = matches!(s, Step::NextLine) || robot::prints_alone(s);
+        if is_between {
+            between.push((at, s.clone()));
         } else {
             at += 1;
         }
-        !is_end
+        !is_between
     });
     let same_file = |a: &str, b: &str| {
         std::path::Path::new(a).file_name() == std::path::Path::new(b).file_name()
@@ -9716,8 +9743,8 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
             continue;
         }
         let Step::Op(robot::Op::Annotate(b)) = steps.remove(i + 1) else { unreachable!() };
-        ends.retain(|end| *end != i + 1);
-        ends.iter_mut().filter(|end| **end > i + 1).for_each(|end| *end -= 1);
+        between.retain(|(at, step)| *at != i + 1 || !matches!(step, Step::NextLine));
+        between.iter_mut().filter(|(at, _)| *at > i + 1).for_each(|(at, _)| *at -= 1);
         let Step::Op(robot::Op::Annotate(a)) = &mut steps[i] else { unreachable!() };
         a.ontology_iri = a.ontology_iri.take().or(b.ontology_iri);
         a.version_iri = a.version_iri.take().or(b.version_iri);
@@ -9727,8 +9754,12 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
         a.typed_annotations.extend(b.typed_annotations);
     }
     let held = steps.len();
-    for end in ends.into_iter().rev().filter(|end| (1..held).contains(end)) {
-        steps.insert(end, Step::NextLine);
+    for (at, step) in between.into_iter().rev() {
+        let at = at.min(held);
+        let parts_two = || at > 0 && steps.get(at).is_some_and(|next| !matches!(next, Step::NextLine));
+        if !matches!(step, Step::NextLine) || parts_two() {
+            steps.insert(at, step);
+        }
     }
     closes
 }
@@ -9908,8 +9939,15 @@ mod recipe_only_tests {
         assert_eq!(report("robot report -i $(ON) -o $@"), named(&[]));
         assert_eq!(report("robot report -i $< --profile $(ON) -o $@"), named(&[]));
         assert_eq!(report("robot validate-profile -i $< --profile $(ON) -o $@"), named(&["ON"]));
-        // owlmake reads an ontology command's options itself.
-        assert_eq!(told("ROBOT = robot\nFMT = ofn\nout.owl: in.owl\n\t$(ROBOT) convert -i $< --format $(FMT) -o $@\n"), named(&[]));
+        // So does one of a command that is a step of a chain.
+        let step = |line: &str| told(&format!("ON = ofn\nout.owl: in.owl\n\trobot {line} -o $@\n"));
+        assert_eq!(step("convert -i $< --format $(ON)"), named(&["ON"]));
+        assert_eq!(step("reason -i $< -r $(ON) annotate --ontology-iri http://x.org/out.owl"), named(&["ON"]));
+        assert_eq!(step("reason -i $< --axiom-generators $(ON)"), named(&[]));
+        assert_eq!(step("extract -i $< --method $(ON) --term http://x.org/A"), named(&[]));
+        assert_eq!(step("query -i $< --format $(ON) --query q.rq q.txt"), named(&["ON"]));
+        assert_eq!(step("query -i $< --format $(ON) --queries q.rq"), named(&[]));
+        assert_eq!(step("convert -i $<.$(ON) --format $(ON)"), named(&[]));
         assert_eq!(
             told("ROBOT = robot\nWHO = alice\nout.owl: in.owl\n\techo $(WHO) > who.txt && $(ROBOT) convert -i $< -o $@\n"),
             named(&[])

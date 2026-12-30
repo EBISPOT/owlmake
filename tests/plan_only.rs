@@ -6252,6 +6252,103 @@ fn each_of_a_targets_rules_is_run_for_what_it_needs_itself() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Of several jobs that wait for one target, each is told that its recipe failed, whichever of
+/// them comes to it first and however soon after: under `-k` none is made from the file that
+/// the recipe left half written, and the recipe runs once. It is so for targets of the release
+/// as for others.
+#[test]
+fn each_job_that_waits_for_a_target_is_told_that_it_failed() {
+    let root = scratch("told_of_a_failure");
+    let needing: Vec<String> = (0..12).map(|n| format!("n{n}")).collect();
+    let needing = needing.join(" ");
+    for (at, (released, goal)) in [("", "together"), (&needing, "all")].into_iter().enumerate() {
+        let dir = root.join(at.to_string());
+        let makefile = format!("MAIN_FILES = {released}\nall together: {needing}\n{needing}: p\n\tcp p $@\np: a\n\techo half >> $@; false\n");
+        write(&dir.join("Makefile"), &makefile);
+        write(&dir.join("a"), "a");
+        let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&dir).output().unwrap();
+        let out = om(&["--plan-only", "--regenerate"]);
+        assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        // Which job is let go when differs from run to run.
+        for run in 0..25 {
+            let out = om(&["-k", "-j12", goal]);
+            let told = format!("run {run} with a release of `{released}`:\n{}", String::from_utf8_lossy(&out.stderr));
+            assert!(!out.status.success(), "{told}");
+            let made: Vec<&str> = needing.split(' ').filter(|name| dir.join(name).exists()).collect();
+            assert!(made.is_empty(), "made from what a recipe that failed left: {made:?}, {told}");
+            assert_eq!(std::fs::read_to_string(dir.join("p")).unwrap(), "half\n", "{told}");
+            std::fs::remove_file(dir.join("p")).unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Under `-k` a target whose first double-colon rule went well and a later one failed fails
+/// the first target that comes to it alone: every other is made from it as its rules left it,
+/// and the run has failed. One whose first rule failed fails all that need it. It is so
+/// however many jobs there are, for targets of the release as for others, and for the steps
+/// of `prepare_release`. The files there are after each run are those GNU Make 4.3 and
+/// 4.4.1 leave.
+#[test]
+fn a_target_left_half_made_fails_the_first_that_needs_it() {
+    let root = scratch("half_made");
+    let makefile = "all: x y\n\
+                    y: x\n\tcp x y\nz: x\n\tcp x z\nw: v\n\tcp v w\nv: x\n\tcp x v\n\
+                    prepare_release: x y\n\techo done > released\n\
+                    x:: b\n\techo two >> $@\nx:: a\n\tfalse\n\
+                    p:: a\n\tfalse\np:: b\n\techo two >> $@\nq: p\n\tcp p q\nr: p\n\tcp p r\n\
+                    m:: b\n\techo two >> $@\nm:: a none\n\techo one >> $@\nn o: m\n\tcp m $@\n";
+    let runs: [(&[&str], &str); 15] = [
+        (&["-k", "all"], "x y"),
+        (&["-k", "y"], "x"),
+        (&["-k", "y", "z"], "x z"),
+        (&["-k", "z", "y"], "x y"),
+        (&["-k", "-j4", "y", "z"], "x z"),
+        (&["-k", "-j4", "all", "z"], "x y z"),
+        (&["-k", "x", "y"], "x y"),
+        (&["-k", "w", "y", "z"], "x y z"),
+        (&["-k", "-j4", "w", "y", "z"], "x y z"),
+        (&["-k", "prepare_release", "z"], "x y z"),
+        (&["-k", "y", "prepare_release"], "x"),
+        (&["-k", "p", "q", "r"], "p"),
+        (&["-k", "n", "o"], "m o"),
+        (&["-k", "-j4", "o", "n"], "m n"),
+        (&["y", "z"], "x"),
+    ];
+    // Which of the targets are the release's: none, all of them, and those on either side of one.
+    let releases = ["", "x y z w v p q r m n o", "y z q n", "x v p m"];
+    let made_with = |at: usize, released: &str| {
+        let dir = root.join(at.to_string());
+        write(&dir.join("Makefile"), &format!("MAIN_FILES = {released}\n{makefile}"));
+        ["a", "b"].iter().for_each(|name| write(&dir.join(name), name));
+        let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&dir).output().unwrap();
+        let out = om(&["--plan-only", "--regenerate"]);
+        assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        for (args, left) in runs {
+            let out = om(args);
+            let told = format!("{args:?} with a release of `{released}`:\n{}", String::from_utf8_lossy(&out.stderr));
+            assert!(!out.status.success(), "{told}");
+            let mut there: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .filter(|name| !["a", "b", "owlmake.yaml"].contains(&name.as_str()))
+                .collect();
+            there.sort();
+            assert_eq!(there.join(" "), left, "{told}");
+            there.iter().for_each(|name| std::fs::remove_file(dir.join(name)).unwrap());
+        }
+    };
+    std::thread::scope(|threads| {
+        for (at, released) in releases.into_iter().enumerate() {
+            let made_with = &made_with;
+            threads.spawn(move || made_with(at, released));
+        }
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A variable that the recipe of one of a target's rules assigns is there for the rules after
 /// it in a run that runs that one, and a rule with no recipe is run by that of the pattern rule
 /// that fits, for what it needs and what the pattern rule needs. What is assigned is text, and

@@ -1,0 +1,6 @@
+exit 0
+echo "out.txt out.txt out.txt $(cat a.txt)" > "out.txt"
+echo "%.log of % P.log $(cat a.txt)" > "%.log"
+cp b.txt "x%y.csv"
+cat %.log b.txt "x%y.csv" > both.txt
+echo "by the pattern" > "z.csv"

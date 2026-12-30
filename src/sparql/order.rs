@@ -23,11 +23,12 @@
 //! own order.
 
 use std::collections::{hash_map::Entry, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use anyhow::{anyhow, Result};
 use oxigraph::model::{Literal, NamedNode, Term, Variable};
 use oxigraph::sparql::{QueryResults, QuerySolution};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use spargebra::algebra::{
     AggregateExpression, Expression, Function, GraphPattern, OrderExpression, PropertyPathExpression,
 };
@@ -35,8 +36,8 @@ use spargebra::term::{GroundTerm, NamedNodePattern, TermPattern, TriplePattern};
 
 use super::jena_order as jo;
 use super::{
-    any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, term_to_string,
-    term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
+    any_part, groups, modifiers_of, own_group, scope, selects_all, sorted::Repeats, subqueries_select_all, tables,
+    term_to_string, term_to_tsv, Bound, OrderObject, PreparedQuery, QueryTable, Queryable, SolutionModifiers, BLANK,
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -59,7 +60,7 @@ pub(super) struct Asked<'a> {
 impl<'a> Asked<'a> {
     /// The query `sparql`. `None` for one that is no `SELECT`.
     pub fn of(q: &'a Queryable, sparql: &'a str) -> Result<Option<Asked<'a>>> {
-        let pattern = PreparedQuery::select_pattern(sparql)?;
+        let pattern = PreparedQuery::select_pattern(q, sparql)?;
         Ok(pattern.map(|pattern| Asked { q, sparql, pattern, shown: Vec::new(), whole: selects_all(sparql) }))
     }
 
@@ -287,12 +288,13 @@ fn no_text(e: &mut Expression, blank: &Vars, whole: bool) -> bool {
 fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
     let Some((select, every_variable)) = Select::read(asked, pattern) else { return Ok(None) };
     let q = asked.q;
-    let query = PreparedQuery::parse_as(asked.sparql, |_| every_variable)?;
+    let query = PreparedQuery::parse_as(q, asked.sparql, |_| every_variable)?;
     let mut places = Places::new(q, None);
     let mut found: Vec<(Vec<u32>, Vec<Option<Term>>)> = Vec::new();
     // Of the solutions a `DISTINCT` shows alike the first one stays, and it alone is held,
     // with its place and how many came before it.
-    let distinct = select.repeats == Repeats::Dropped && select.told_by.is_empty();
+    let by_columns = matches!(select.reduced, Some(LeftOut::ByColumns(_)));
+    let distinct = select.repeats == Repeats::Dropped && select.told_by.is_empty() && !by_columns;
     let mut first: FxHashMap<Vec<Option<Term>>, (Vec<u32>, usize)> = FxHashMap::default();
     let store = q.store_for(&query)?;
     query.evaluate(store, |results| {
@@ -300,9 +302,13 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
         for (at, solution) in solutions.enumerate() {
             let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
             let mut place = Vec::new();
+            places.start = None;
             places.of(&select.plan, &solution, &mut place);
+            if select.reduced.as_ref().is_some_and(|left_out| left_out.is_at(&place, places.start)) {
+                continue;
+            }
             let columns = select.columns.iter().chain(&select.others);
-            let row = columns.map(|c| solution.get(c.as_str()).cloned()).collect();
+            let row = columns.map(|c| solution.get(c.as_str()).cloned().map(|term| q.as_held(term))).collect();
             if !distinct {
                 found.push((place, row));
                 continue;
@@ -332,6 +338,9 @@ fn ordered(asked: &Asked, pattern: GraphPattern) -> Result<Option<Ordered>> {
         let mut seen: std::collections::HashSet<Vec<Option<Term>>> = Default::default();
         found.retain(|(_, row)| seen.insert(told_by.iter().map(|&at| row[at].clone()).collect()));
     }
+    if let Some(LeftOut::ByColumns(told_by)) = &select.reduced {
+        found.dedup_by(|(_, row), (_, before)| told_by.iter().all(|&at| row[at] == before[at]));
+    }
     let own = select.columns.len();
     found.iter_mut().for_each(|(_, row)| row.truncate(own));
     match select.repeats {
@@ -359,16 +368,42 @@ struct Select {
     /// after the query's own, that tell it for each `DISTINCT` subquery.
     others: Vec<String>,
     told_by: Vec<Vec<usize>>,
+    /// The solutions a `REDUCED` subquery leaves out.
+    reduced: Option<LeftOut>,
     repeats: Repeats,
     offset: usize,
     limit: Option<usize>,
     plan: Plan,
 }
 
+/// The solutions that a `REDUCED` subquery leaves out: each that is as the one before it.
+enum LeftOut {
+    /// Nothing is asked after the subquery, and these columns tell a solution from the one
+    /// before it.
+    ByColumns(Vec<usize>),
+    /// The place of a solution has one of these from [`Plan::Start`] on.
+    ByPlace(FxHashSet<Vec<u32>>),
+}
+
+impl LeftOut {
+    /// Whether it leaves out the solution at `place`, whose own place starts at `start`.
+    fn is_at(&self, place: &[u32], start: Option<usize>) -> bool {
+        let (LeftOut::ByPlace(places), Some(start)) = (self, start) else { return false };
+        let place = &place[start..];
+        (1..=place.len()).any(|to| places.contains(&place[..to]))
+    }
+}
+
 impl Select {
     /// The query of a pattern, and the pattern that shows every variable of every
     /// solution, one row for each.
     fn read(asked: &Asked, pattern: GraphPattern) -> Option<(Select, GraphPattern)> {
+        let reduced = any_part(&pattern, &|p| matches!(p, GraphPattern::Reduced { .. }));
+        let again = reduced.then(|| pattern.clone());
+        Select::read_as(asked, pattern, false).or_else(|| Select::read_as(asked, again?, true))
+    }
+
+    fn read_as(asked: &Asked, pattern: GraphPattern, reduced_apart: bool) -> Option<(Select, GraphPattern)> {
         let (mut offset, mut limit, mut repeats) = (0, None, Repeats::Kept);
         let mut pattern = pattern;
         if let GraphPattern::Slice { inner, start, length } = pattern {
@@ -391,17 +426,33 @@ impl Select {
             shown: asked.shown.clone(),
             subqueries: 0,
             distinct: Vec::new(),
+            reduced: None,
+            reduced_apart,
             told: HashMap::new(),
         };
         let (inner, op) = reader.read(*inner)?;
-        let op = merge_blocks(place_equalities(place_filters(join_strategy(split_disjunctions(op)?), asked.q.on_disk())));
-        let plan = plan(&op, &mut Bindings { told: std::rc::Rc::new(reader.told), ..Default::default() })?;
+        let placed = place_filters(join_strategy(split_disjunctions(op)?), asked.q.on_disk());
+        let op = merge_blocks(place_equalities(placed));
+        let told = Rc::new(reader.told);
+        let nothing = Before::Parts(Vec::new());
+        let mut bound = Bindings { fixed: Vars::new(), maybe: Vars::new(), told, asked, before: nothing };
+        let plan = plan(&op, &mut bound)?;
         let every: Vec<String> = reader.variables.iter().map(|v| v.as_str().to_string()).collect();
-        let others = if reader.distinct.is_empty() { Vec::new() } else { every[columns.len()..].to_vec() };
         let tells = |hides: &Vars| (0..every.len()).filter(|&at| !hides.contains(&every[at])).collect();
         let told_by = reader.distinct.iter().map(tells).collect();
+        let reduced = match &reader.reduced {
+            Some(hides) => Some(match up_to_reduced(&op)? {
+                UpToReduced { last: true, .. } => {
+                    LeftOut::ByColumns((0..every.len()).filter(|&at| tells_repeats(&every[at], hides)).collect())
+                }
+                UpToReduced { parts, .. } => LeftOut::ByPlace(repeated(parts, hides, &bound)?),
+            }),
+            None => None,
+        };
+        let by_columns = !reader.distinct.is_empty() || matches!(reduced, Some(LeftOut::ByColumns(_)));
+        let others = if by_columns { every[columns.len()..].to_vec() } else { Vec::new() };
         let every_variable = GraphPattern::Project { inner: Box::new(inner), variables: reader.variables };
-        Some((Select { columns, others, told_by, repeats, offset, limit, plan }, every_variable))
+        Some((Select { columns, others, told_by, reduced, repeats, offset, limit, plan }, every_variable))
     }
 }
 
@@ -415,20 +466,27 @@ enum Node {
     Type(Option<OrderObject>),
 }
 
+/// A pattern of a block: its nodes, and what the query has.
+#[derive(Clone, Debug)]
+struct Triple {
+    nodes: [Node; 3],
+    pattern: TriplePattern,
+}
+
 /// The parts of a query's pattern that decide the order of its solutions.
 #[derive(Clone, Debug)]
 enum Op {
     /// One solution that binds nothing.
     Unit,
-    Block(Vec<[Node; 3]>),
-    Path(Node, PropertyPathExpression, Node),
-    /// The rows of a `VALUES`, the row numbered by a variable.
-    Table(Vars, String),
+    Block(Vec<Triple>),
+    Path(Node, PropertyPathExpression, Node, Box<[TermPattern; 2]>),
+    /// The rows of a `VALUES`, the row numbered by a variable, and the table itself.
+    Table(Vars, String, Rc<GraphPattern>),
     /// The rows of a subquery that is answered on its own, in its order.
     Subquery(Subquery),
     /// A subquery that is asked for each solution before it, by the variables it
-    /// shows. Two solutions that differ in others alone are one where the last is set.
-    Shown(Vars, Box<Op>, bool),
+    /// shows, and what it does with solutions that differ in others alone.
+    Shown(Vars, Box<Op>, Repeats),
     /// Each part asked once for every solution of those before it.
     Sequence(Vec<Op>),
     /// Both sides asked on their own and joined.
@@ -443,12 +501,13 @@ enum Op {
     /// A filter for one of several nodes: the pattern asked once with each.
     OneOf(String, Vec<(OrderObject, Op)>),
     Filter(Vec<Test>, Box<Op>),
-    /// A variable given a value, and the variables that decide it.
-    Extend(Box<Op>, String, Vars),
-    /// The solutions of the first side that the second has no match for.
-    Minus(Box<Op>, Box<Op>),
-    /// A pattern that has one node where it had the variable.
-    Assign(String, Box<Op>),
+    /// A variable given a value, the variables that decide it, and the expression that gives it.
+    Extend(Box<Op>, String, Vars, Box<Expression>),
+    /// The solutions of the first side that the second has no match for, and the pattern the
+    /// second is.
+    Minus(Box<Op>, Box<Op>, Rc<GraphPattern>),
+    /// A pattern that has one node where it had the variable, and the filter that says so.
+    Assign(String, Box<Op>, Option<Box<Expression>>),
     /// A `GRAPH`: each graph with the name asked in turn, in the order the dataset
     /// holds them.
     Graph(Name, Box<Op>),
@@ -472,6 +531,8 @@ struct Subquery {
     sorted: bool,
     /// Whether it has a `MINUS`.
     minus: bool,
+    /// The table.
+    rows: Rc<GraphPattern>,
 }
 
 /// What names the graph of a `GRAPH`.
@@ -487,6 +548,7 @@ enum Name {
 struct Test {
     vars: Vars,
     says: Says,
+    expression: Expression,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -529,6 +591,9 @@ fn ground(term: Term) -> Option<GroundTerm> {
     }
 }
 
+/// What the name of a variable that a [`Reader`] adds to a pattern begins with.
+const MARK: &str = "_mark";
+
 /// Reads a pattern into an [`Op`], and rewrites it to show what the order needs:
 /// a blank node as a variable, and the side of a union or the row of a table a
 /// solution is from.
@@ -548,8 +613,14 @@ struct Reader<'a> {
     subqueries: usize,
     /// The variables each `DISTINCT` one of them hides, the inner ones first.
     distinct: Vec<Vars>,
+    /// The variables a `REDUCED` one of them hides.
+    reduced: Option<Vars>,
+    /// Whether a `REDUCED` one is answered on its own.
+    reduced_apart: bool,
     /// For a variable that a part binds in some of its solutions, the mark that says of
-    /// each whether it does, where a part after it reads the variable too.
+    /// each whether it does, where a part after it reads the variable too. One that the second
+    /// side of a join binds in some, and the first side reads, has a mark of its own
+    /// ([`of_the_second`]).
     told: HashMap<String, String>,
 }
 
@@ -568,7 +639,7 @@ impl Reader<'_> {
     }
 
     fn mark(&mut self) -> String {
-        let name = format!("_mark{}", self.marks);
+        let name = format!("{MARK}{}", self.marks);
         self.marks += 1;
         self.show(&name);
         name
@@ -584,11 +655,7 @@ impl Reader<'_> {
             }
             let mark = self.mark();
             self.told.insert(v.clone(), mark.clone());
-            GraphPattern::Extend {
-                inner: Box::new(left),
-                variable: Variable::new_unchecked(mark),
-                expression: Expression::Bound(Variable::new_unchecked(v)),
-            }
+            tells_bound(Box::new(left), mark, v)
         })
     }
 
@@ -614,19 +681,38 @@ impl Reader<'_> {
                             }
                             NamedNodePattern::Variable(v) => Node::Var(v.as_str().to_string()),
                         };
-                        Some([self.node(&t.subject)?, predicate, self.node(&t.object)?])
+                        let nodes = [self.node(&t.subject)?, predicate, self.node(&t.object)?];
+                        Some(Triple { nodes, pattern: t.clone() })
                     })
                     .collect::<Option<Vec<_>>>()?;
                 (GraphPattern::Bgp { patterns }, Op::Block(block))
             }
             GraphPattern::Path { subject, path, object } => {
                 let (subject, object) = (self.term(subject), self.term(object));
-                let op = Op::Path(self.node(&subject)?, path.clone(), self.node(&object)?);
+                let ends = Box::new([subject.clone(), object.clone()]);
+                let op = Op::Path(self.node(&subject)?, path.clone(), self.node(&object)?, ends);
                 (GraphPattern::Path { subject, path, object }, op)
             }
             GraphPattern::Join { left, right } => {
-                let ((left, l), (right, r)) = (self.read(*left)?, self.read(*right)?);
-                let left = self.telling(left, &l, &r);
+                let (left, l) = self.read(*left)?;
+                let (mut right, r) = self.read(*right)?;
+                let mut left = self.telling(left, &l, &r);
+                let before = std::slice::from_ref(&l);
+                for v in Usage::of(&l).optional.intersection(&Usage::of(&r).visible()) {
+                    if times_bound(before, v) < 2 {
+                        continue;
+                    }
+                    let Some(name) = at_the_join(v, &r) else { continue };
+                    let mark = self.mark();
+                    self.told.insert(name, mark.clone());
+                    left = tells_bound(Box::new(left), mark, v);
+                }
+                let given = Usage::of(&l).visible();
+                for v in Usage::of(&r).optional.intersection(&given) {
+                    let mark = self.mark();
+                    self.told.insert(of_the_second(v), mark.clone());
+                    right = tells_bound(Box::new(right), mark, v);
+                }
                 let op = match (l, r) {
                     (Op::Block(mut l), Op::Block(r)) => {
                         l.extend(r);
@@ -654,11 +740,14 @@ impl Reader<'_> {
                     marks: 0,
                     shown: self.shown.clone(),
                     distinct: Vec::new(),
+                    reduced: None,
+                    reduced_apart: true,
                     told: HashMap::new(),
                     ..*self
                 };
                 let ((left, l), (_, r)) = (self.read(*left)?, own.read((*right).clone())?);
-                (GraphPattern::Minus { left: Box::new(left), right }, Op::Minus(Box::new(l), Box::new(r)))
+                let op = Op::Minus(Box::new(l), Box::new(r), Rc::new((*right).clone()));
+                (GraphPattern::Minus { left: Box::new(left), right }, op)
             }
             GraphPattern::Union { left, right } => {
                 let mark = self.mark();
@@ -679,7 +768,8 @@ impl Reader<'_> {
                 names.iter().for_each(|v| self.show(v));
                 let mark = self.mark();
                 number_rows(&mut variables, &mut bindings, &mark);
-                (GraphPattern::Values { variables, bindings }, Op::Table(names, mark))
+                let table = GraphPattern::Values { variables, bindings };
+                (table.clone(), Op::Table(names, mark, Rc::new(table)))
             }
             GraphPattern::Graph { name, inner } => {
                 let outside = std::mem::replace(&mut self.in_graph, true);
@@ -697,7 +787,8 @@ impl Reader<'_> {
             GraphPattern::Extend { inner, variable, expression } => {
                 let (inner, op) = self.read(*inner)?;
                 self.show(variable.as_str());
-                let op = Op::Extend(Box::new(op), variable.as_str().to_string(), mentioned(&expression));
+                let from = mentioned(&expression);
+                let op = Op::Extend(Box::new(op), variable.as_str().to_string(), from, Box::new(expression.clone()));
                 (GraphPattern::Extend { inner: Box::new(inner), variable, expression }, op)
             }
             GraphPattern::Filter { expr, inner } => {
@@ -707,6 +798,12 @@ impl Reader<'_> {
                     return None;
                 }
                 (GraphPattern::Filter { expr, inner: Box::new(inner) }, Op::Filter(tests, Box::new(op)))
+            }
+            GraphPattern::Reduced { inner }
+                if !self.reduced_apart && matches!(*inner, GraphPattern::Project { .. }) =>
+            {
+                let GraphPattern::Project { inner, variables } = *inner else { return None };
+                self.shown(*inner, variables, Repeats::Reduced)?
             }
             subquery if is_subquery(&subquery) => self.subquery(subquery)?,
             _ => return None,
@@ -720,18 +817,18 @@ impl Reader<'_> {
         let sliced = modifiers.offset > 0 || modifiers.limit.is_some();
         let mut read = pattern;
         if !modifiers.groups && !modifiers.sorts && !modifiers.reduced && !sliced {
-            let distinct = matches!(read, GraphPattern::Distinct { .. });
+            let mut repeats = Repeats::Kept;
             if let GraphPattern::Distinct { inner } = read {
-                read = *inner;
+                (repeats, read) = (Repeats::Dropped, *inner);
             }
             let GraphPattern::Project { inner, variables } = read else { return None };
-            return self.shown(*inner, variables, distinct);
+            return self.shown(*inner, variables, repeats);
         }
         self.answered(read, &modifiers)
     }
 
     /// The subquery that shows `variables` of `inner`, read as a part of the pattern.
-    fn shown(&mut self, inner: GraphPattern, variables: Vec<Variable>, distinct: bool) -> Option<(GraphPattern, Op)> {
+    fn shown(&mut self, inner: GraphPattern, variables: Vec<Variable>, repeats: Repeats) -> Option<(GraphPattern, Op)> {
         let vars: Vars = variables.iter().map(|v| v.as_str().to_string()).collect();
         let first = self.variables.len();
         let mut hides_none = true;
@@ -754,11 +851,17 @@ impl Reader<'_> {
         };
         let (inner, op) = read?;
         vars.iter().for_each(|v| self.show(v));
-        if distinct {
-            let own = self.variables[first..].iter().map(|v| v.as_str().to_string());
-            self.distinct.push(own.filter(|v| !vars.contains(v)).collect());
+        let own = self.variables[first..].iter().map(|v| v.as_str().to_string());
+        let hides = own.filter(|v| !vars.contains(v)).collect();
+        match repeats {
+            Repeats::Kept if whole => return Some((inner, op)),
+            Repeats::Kept => {}
+            Repeats::Dropped => self.distinct.push(hides),
+            // The places of the solutions tell the repeats of one alone.
+            Repeats::Reduced if self.reduced.is_some() => return None,
+            Repeats::Reduced => self.reduced = Some(hides),
         }
-        Some((inner, if whole && !distinct { op } else { Op::Shown(vars, Box::new(op), distinct) }))
+        Some((inner, Op::Shown(vars, Box::new(op), repeats)))
     }
 
     /// A subquery answered on its own. `None` where it has no order, where one of
@@ -821,7 +924,8 @@ impl Reader<'_> {
             table = GraphPattern::Project { inner: Box::new(table), variables };
             table = GraphPattern::Slice { inner: Box::new(table), start: 0, length };
         }
-        Some((table, Op::Subquery(Subquery { vars, mark, keys, alone, sorted, minus })))
+        let rows = Rc::new(table.clone());
+        Some((table, Op::Subquery(Subquery { vars, mark, keys, alone, sorted, minus, rows })))
     }
 
     /// A blank node of a pattern stands for any node, as a variable does.
@@ -858,13 +962,14 @@ impl Reader<'_> {
             tests.extend(self.tests(b));
             return tests;
         }
-        vec![Test { vars: mentioned(expression), says: self.says(expression) }]
+        vec![Test { vars: mentioned(expression), says: self.says(expression), expression: expression.clone() }]
     }
 
     fn says(&self, expression: &Expression) -> Says {
         match expression {
             Expression::Equal(a, b) | Expression::SameTerm(a, b) => match (&**a, &**b) {
-                (Expression::Variable(_), Expression::Variable(_)) => Says::SameAs,
+                (Expression::Variable(a), Expression::Variable(b)) if a != b => Says::SameAs,
+                (Expression::Variable(_), Expression::Variable(_)) => Says::Other,
                 (Expression::Variable(v), term) | (term, Expression::Variable(v)) => match self.constant(term) {
                     Some(node) => Says::Equals(v.as_str().to_string(), node),
                     None => Says::Other,
@@ -943,7 +1048,8 @@ pub(super) fn in_order_written(patterns: Vec<TriplePattern>) -> Vec<TriplePatter
         }
         if let [i] = inside[..] {
             let to_a_node = !matches!(patterns[i].object, TermPattern::Variable(_) | TermPattern::BlankNode(_));
-            let from_a_variable = matches!(patterns[outer].subject, TermPattern::Variable(_) | TermPattern::BlankNode(_));
+            let from_a_variable =
+                matches!(patterns[outer].subject, TermPattern::Variable(_) | TermPattern::BlankNode(_));
             if i == outer + 1 && to_a_node && from_a_variable {
                 // `?s a/b <o>`: the step into <o> comes first.
                 nested.entry(i).or_default().push(outer);
@@ -1072,9 +1178,9 @@ impl Usage {
         let mut u = Usage::default();
         match op {
             Op::Unit => {}
-            Op::Block(patterns) => u.fixed.extend(patterns.iter().flatten().filter_map(var)),
-            Op::Path(s, _, o) => u.fixed.extend([s, o].into_iter().filter_map(var)),
-            Op::Table(vars, _) | Op::Subquery(Subquery { vars, .. }) => u.fixed.extend(vars.iter().cloned()),
+            Op::Block(patterns) => u.fixed.extend(vars_of(patterns)),
+            Op::Path(s, _, o, _) => u.fixed.extend([s, o].into_iter().filter_map(var)),
+            Op::Table(vars, ..) | Op::Subquery(Subquery { vars, .. }) => u.fixed.extend(vars.iter().cloned()),
             Op::Sequence(parts) => parts.iter().for_each(|p| u.add(Usage::of(p))),
             Op::Join(a, b) => {
                 u.add(Usage::of(a));
@@ -1104,7 +1210,7 @@ impl Usage {
                 }
             }
             Op::OneOf(_, parts) => parts.iter().for_each(|(_, p)| u.add(Usage::of(p))),
-            Op::Assign(v, inner) | Op::Graph(Name::Var(v), inner) => {
+            Op::Assign(v, inner, _) | Op::Graph(Name::Var(v), inner) => {
                 u = Usage::of(inner);
                 u.fixed.insert(v.clone());
             }
@@ -1113,7 +1219,7 @@ impl Usage {
                 u = Usage::of(inner);
                 u.tests(tests, &Vars::new());
             }
-            Op::Extend(inner, v, from) => {
+            Op::Extend(inner, v, from, _) => {
                 u = Usage::of(inner);
                 u.fixed.insert(v.clone());
                 u.assign.extend(from.iter().cloned());
@@ -1124,7 +1230,7 @@ impl Usage {
                     set.retain(|v| vars.contains(v));
                 }
             }
-            Op::Minus(a, b) => {
+            Op::Minus(a, b, _) => {
                 u = Usage::of(a);
                 let right = Usage::of(b);
                 for v in right.filter_only {
@@ -1162,17 +1268,17 @@ fn map(op: Op, f: &mut impl FnMut(Op) -> Op) -> Op {
             Op::OneOf(v, parts.into_iter().map(|(node, p)| (node, *each(Box::new(p)))).collect())
         }
         Op::Filter(tests, inner) => Op::Filter(tests, each(inner)),
-        Op::Extend(inner, v, from) => Op::Extend(each(inner), v, from),
-        Op::Minus(a, b) => Op::Minus(each(a), each(b)),
-        Op::Assign(v, inner) => Op::Assign(v, each(inner)),
+        Op::Extend(inner, v, from, expression) => Op::Extend(each(inner), v, from, expression),
+        Op::Minus(a, b, pattern) => Op::Minus(each(a), each(b), pattern),
+        Op::Assign(v, inner, said) => Op::Assign(v, each(inner), said),
         Op::Graph(name, inner) => Op::Graph(name, each(inner)),
-        Op::Shown(vars, inner, distinct) => Op::Shown(vars, each(inner), distinct),
+        Op::Shown(vars, inner, repeats) => Op::Shown(vars, each(inner), repeats),
         leaf @ (Op::Unit | Op::Block(_) | Op::Path(..) | Op::Table(..) | Op::Subquery(_)) => leaf,
     }
 }
 
 /// `op` asked with `node` where it has the variable `v`.
-fn assign(op: Op, v: &str, node: OrderObject) -> Op {
+fn assign(op: Op, v: &str, node: OrderObject, said: Option<Expression>) -> Op {
     fn hold(op: Op, v: &str, node: OrderObject) -> Op {
         let put = |n: Node| if n == Node::Var(v.to_string()) { Node::Named(Some(node)) } else { n };
         let without = |tests: Vec<Test>| {
@@ -1185,14 +1291,17 @@ fn assign(op: Op, v: &str, node: OrderObject) -> Op {
                 .collect()
         };
         match map(op, &mut |part| hold(part, v, node)) {
-            Op::Block(patterns) => Op::Block(patterns.into_iter().map(|p| p.map(put)).collect()),
-            Op::Path(s, path, o) => Op::Path(put(s), path, put(o)),
+            Op::Block(patterns) => {
+                let put = |p: Triple| Triple { nodes: p.nodes.map(put), pattern: p.pattern };
+                Op::Block(patterns.into_iter().map(put).collect())
+            }
+            Op::Path(s, path, o, ends) => Op::Path(put(s), path, put(o), ends),
             Op::Filter(tests, inner) => Op::Filter(without(tests), inner),
             Op::LeftJoin(a, b, tests) => Op::LeftJoin(a, b, without(tests)),
             op => op,
         }
     }
-    Op::Assign(v.to_string(), Box::new(hold(op, v, node)))
+    Op::Assign(v.to_string(), Box::new(hold(op, v, node)), said.map(Box::new))
 }
 
 /// Whether a variable of every solution of `op` can stand for one node in it.
@@ -1226,7 +1335,7 @@ fn split_disjunctions(op: Op) -> Option<Op> {
             match &test.says {
                 Says::OneOf(v, nodes) if takes_a_node(&inner, v) => {
                     if nodes.iter().all(|n| n.is_some()) && !nodes.is_empty() {
-                        let parts = nodes.iter().flatten().map(|&node| (node, assign((*inner).clone(), v, node)));
+                        let parts = nodes.iter().flatten().map(|&node| (node, assign((*inner).clone(), v, node, None)));
                         inner = Box::new(Op::OneOf(v.clone(), parts.collect()));
                         continue;
                     }
@@ -1254,25 +1363,31 @@ fn then(a: Op, b: Op) -> Op {
     }
 }
 
+/// Whether `is` says so of `op` or of a part of it.
+fn some_part(op: &Op, is: &impl Fn(&Op) -> bool) -> bool {
+    is(op)
+        || match op {
+            Op::Unit | Op::Block(_) | Op::Path(..) | Op::Table(..) | Op::Subquery(_) => false,
+            Op::Sequence(parts) => parts.iter().any(|part| some_part(part, is)),
+            Op::Join(a, b)
+            | Op::Conditional(a, b)
+            | Op::LeftJoin(a, b, _)
+            | Op::Union(a, b, _)
+            | Op::Minus(a, b, _) => some_part(a, is) || some_part(b, is),
+            Op::OneOf(_, parts) => parts.iter().any(|(_, part)| some_part(part, is)),
+            Op::Filter(_, inner)
+            | Op::Extend(inner, ..)
+            | Op::Assign(_, inner, _)
+            | Op::Graph(_, inner)
+            | Op::Shown(_, inner, _) => some_part(inner, is),
+        }
+}
+
 /// A join and an `OPTIONAL` ask their second side for each solution of the first,
 /// where the first's variables cannot change what the second means.
 fn join_strategy(op: Op) -> Op {
     fn has_minus(op: &Op) -> bool {
-        match op {
-            Op::Minus(..) => true,
-            Op::Subquery(subquery) => subquery.minus,
-            Op::Unit | Op::Block(_) | Op::Path(..) | Op::Table(..) => false,
-            Op::Sequence(parts) => parts.iter().any(has_minus),
-            Op::Join(a, b) | Op::Conditional(a, b) | Op::LeftJoin(a, b, _) | Op::Union(a, b, _) => {
-                has_minus(a) || has_minus(b)
-            }
-            Op::OneOf(_, parts) => parts.iter().any(|(_, p)| has_minus(p)),
-            Op::Filter(_, inner)
-            | Op::Extend(inner, ..)
-            | Op::Assign(_, inner)
-            | Op::Graph(_, inner)
-            | Op::Shown(_, inner, _) => has_minus(inner),
-        }
+        some_part(op, &|op| matches!(op, Op::Minus(..) | Op::Subquery(Subquery { minus: true, .. })))
     }
     /// The pattern of a subquery, which is what is asked for each solution.
     fn within(op: &Op) -> &Op {
@@ -1354,7 +1469,7 @@ fn wrap(tests: &mut Vec<Test>, scope: &Vars, op: Option<Op>) -> Option<Op> {
 fn place(mut tests: Vec<Test>, op: Op, whole: bool) -> (Op, Vec<Test>) {
     match op {
         Op::Block(patterns) if whole => {
-            let scope = patterns.iter().flatten().filter_map(var).collect();
+            let scope = vars_of(&patterns).collect();
             let op = wrap(&mut tests, &scope, Some(Op::Block(patterns))).unwrap_or(Op::Unit);
             (op, tests)
         }
@@ -1362,7 +1477,7 @@ fn place(mut tests: Vec<Test>, op: Op, whole: bool) -> (Op, Vec<Test>) {
             let mut scope = Vars::new();
             let mut placed = wrap(&mut tests, &scope, None);
             for pattern in patterns {
-                scope.extend(pattern.iter().filter_map(var));
+                scope.extend(pattern.nodes.iter().filter_map(var));
                 let open = match &mut placed {
                     Some(Op::Block(block)) => Some(block),
                     Some(Op::Sequence(parts)) => match parts.last_mut() {
@@ -1437,29 +1552,29 @@ fn place(mut tests: Vec<Test>, op: Op, whole: bool) -> (Op, Vec<Test>) {
             });
             (Op::OneOf(v, parts.collect()), tests)
         }
-        Op::Assign(v, inner) => {
+        Op::Assign(v, inner, said) => {
             let (inner, mut left) = place(tests, *inner, whole);
             let mut scope = Usage::of(&inner).fixed;
             scope.insert(v.clone());
-            let op = wrap(&mut left, &scope, Some(Op::Assign(v, Box::new(inner)))).unwrap_or(Op::Unit);
+            let op = wrap(&mut left, &scope, Some(Op::Assign(v, Box::new(inner), said))).unwrap_or(Op::Unit);
             (op, left)
         }
-        Op::Extend(inner, v, from) => {
+        Op::Extend(inner, v, from, expression) => {
             let (inner, mut left) = place(tests, *inner, whole);
             let mut scope = Usage::of(&inner).fixed;
             scope.insert(v.clone());
-            let op = Op::Extend(Box::new(inner), v, from);
+            let op = Op::Extend(Box::new(inner), v, from, expression);
             let op = wrap(&mut left, &scope, Some(op)).unwrap_or(Op::Unit);
             (op, left)
         }
-        Op::Table(vars, mark) => {
-            let op = wrap(&mut tests, &vars.clone(), Some(Op::Table(vars, mark))).unwrap_or(Op::Unit);
+        Op::Table(vars, mark, rows) => {
+            let op = wrap(&mut tests, &vars.clone(), Some(Op::Table(vars, mark, rows))).unwrap_or(Op::Unit);
             (op, tests)
         }
-        Op::Shown(vars, inner, distinct) => {
+        Op::Shown(vars, inner, repeats) => {
             let (inside, outside) = tests.into_iter().partition(|t| t.vars.is_subset(&vars));
             let (inner, left) = place(inside, *inner, whole);
-            (Op::Shown(vars, Box::new(filtered(left, inner)), distinct), outside)
+            (Op::Shown(vars, Box::new(filtered(left, inner)), repeats), outside)
         }
         Op::Subquery(subquery) => {
             let vars = subquery.vars.clone();
@@ -1474,19 +1589,19 @@ fn place(mut tests: Vec<Test>, op: Op, whole: bool) -> (Op, Vec<Test>) {
 fn place_equalities(op: Op) -> Op {
     match map(op, &mut place_equalities) {
         Op::Filter(tests, inner) => {
-            let equal: Vec<(String, OrderObject)> = tests
+            let equal: Vec<(String, OrderObject, Expression)> = tests
                 .iter()
                 .filter_map(|t| match &t.says {
-                    Says::Equals(v, node) => Some((v.clone(), *node)),
+                    Says::Equals(v, node) => Some((v.clone(), *node, t.expression.clone())),
                     _ => None,
                 })
                 .collect();
-            let vars: Vars = equal.iter().map(|(v, _)| v.clone()).collect();
+            let vars: Vars = equal.iter().map(|(v, ..)| v.clone()).collect();
             if vars.len() < equal.len() || !vars.iter().all(|v| takes_a_node(&inner, v)) {
                 return Op::Filter(tests, inner);
             }
             let others = tests.into_iter().filter(|t| !matches!(t.says, Says::Equals(..))).collect();
-            filtered(others, equal.into_iter().fold(*inner, |op, (v, node)| assign(op, &v, node)))
+            filtered(others, equal.into_iter().fold(*inner, |op, (v, node, said)| assign(op, &v, node, Some(said))))
         }
         op => op,
     }
@@ -1533,25 +1648,38 @@ enum Plan {
     Each(Vec<Plan>),
     /// The side a variable numbers, then the place that side gives.
     Side(String, Vec<Plan>),
-    /// The place the first gives where the mark says a variable is bound, and the one the
-    /// second does where it is not.
-    Told(String, Box<[Plan; 2]>),
+    /// The place one of the plans gives, by which variables the marks say are bound: the plan
+    /// for a solution that binds the first of them alone is the second, for one that binds the
+    /// second alone the third, and so on, each mark a bit of the plan's number.
+    Told(Vec<String>, Vec<Plan>),
     /// The first of these nodes the variable has, then the place its part gives.
     OneOf(String, Vec<(OrderObject, Plan)>),
     /// The place of the graph, then the place in it.
     Graph(Name, Box<Plan>),
+    /// The place among the solutions of one side of a join of the ones the other side's is
+    /// matched with.
+    Matched(Key),
+    /// No place: the places after it are those of the parts up to a `REDUCED` subquery.
+    Start,
 }
 
-impl Plan {
-    /// The patterns of a block, in the order they are asked.
-    fn asked(&self) -> impl Iterator<Item = &[Node; 3]> {
-        let mut plan = self;
-        while let Plan::Told(_, plans) = plan {
-            plan = &plans[0];
-        }
-        let lookups = if let Plan::Statements(lookups) = plan { lookups.as_slice() } else { &[] };
-        lookups.iter().map(|(pattern, _)| pattern)
-    }
+/// The variable that the solutions of the two sides of a join are matched by. One of the
+/// second side is matched with those of the first that have its value, then with those that
+/// have none.
+#[derive(Debug, Default)]
+struct Key {
+    variable: String,
+    /// The mark that says whether a solution of the first side has a value, where some have
+    /// none, and the same for the second.
+    told: Option<String>,
+    told_of_the_second: Option<String>,
+    /// The places of the values, for a solution of the second side that has none.
+    order: FxHashMap<Term, u32>,
+    /// In a graph of tables, the marks of each variable the sides share. A solution of the
+    /// second side is matched by all it has of them: with those of the first side that have
+    /// them too, then with those that have none, then with those that have some, and of each
+    /// kind in the order of [`Key::order`].
+    each: Option<Vec<(Option<String>, Option<String>)>>,
 }
 
 #[derive(Debug)]
@@ -1563,15 +1691,54 @@ struct PathPlan {
 }
 
 /// The variables bound before a part is asked: in every solution, and in some.
-#[derive(Clone, Default)]
-struct Bindings {
+#[derive(Clone)]
+struct Bindings<'a> {
     fixed: Vars,
     maybe: Vars,
     /// [`Reader::told`].
-    told: std::rc::Rc<HashMap<String, String>>,
+    told: Rc<HashMap<String, String>>,
+    asked: &'a Asked<'a>,
+    before: Before,
 }
 
-impl Bindings {
+/// What a part is asked for the solutions of.
+#[derive(Clone)]
+enum Before {
+    /// Parts that stand one after another, with nothing before them.
+    Parts(Vec<Op>),
+    /// One solution: the part is asked anew for each.
+    One,
+    /// Those of parts that are asked anew for each solution of what stands before them.
+    Several,
+}
+
+impl<'a> Bindings<'a> {
+    /// Where nothing stands before a part.
+    fn none(&self) -> Bindings<'a> {
+        Bindings {
+            fixed: Vars::new(),
+            maybe: Vars::new(),
+            told: self.told.clone(),
+            asked: self.asked,
+            before: Before::Parts(Vec::new()),
+        }
+    }
+
+    /// The same for a part that is asked anew for each solution so far.
+    fn for_each(&self) -> Bindings<'a> {
+        let nothing = matches!(&self.before, Before::Parts(parts) if parts.is_empty());
+        Bindings { before: if nothing { Before::Parts(Vec::new()) } else { Before::One }, ..self.clone() }
+    }
+
+    /// Stand after `parts`, which stand after `before`.
+    fn stand_after(&mut self, before: &Before, parts: &[Op]) {
+        self.before = match before {
+            Before::Parts(others) => Before::Parts(others.iter().chain(parts).cloned().collect()),
+            Before::One if parts.is_empty() => Before::One,
+            _ => Before::Several,
+        };
+    }
+
     /// Whether a node is bound. `None` for a variable only some solutions bind,
     /// since the first of them would decide the order of the patterns.
     fn hold(&self, node: &Node) -> Option<bool> {
@@ -1583,84 +1750,565 @@ impl Bindings {
         }
     }
 
-    /// What is bound after parts that were each asked on their own.
-    fn after(sides: Vec<Bindings>) -> Bindings {
+    /// Take what is bound after `sides`, parts that were each asked on their own.
+    fn bind_after(&mut self, sides: &[Bindings]) {
         let every: Vars = sides.iter().flat_map(|b| b.fixed.iter().chain(&b.maybe)).cloned().collect();
-        let (fixed, maybe) = every.into_iter().partition(|v| sides.iter().all(|b| b.fixed.contains(v)));
-        Bindings { fixed, maybe, told: sides.first().map(|b| b.told.clone()).unwrap_or_default() }
+        (self.fixed, self.maybe) = every.into_iter().partition(|v| sides.iter().all(|b| b.fixed.contains(v)));
+    }
+
+    /// Each choice of which of the variables `of` that only some solutions bind are bound, by
+    /// the marks that tell it ([`Plan::Told`]): what is bound under each. `None` where nothing
+    /// tells it.
+    fn told(&self, of: impl Iterator<Item = String>) -> Option<(Vec<String>, Vec<Bindings<'a>>)> {
+        let some: Vars = of.filter(|v| self.maybe.contains(v) && !self.fixed.contains(v)).collect();
+        let marks = some.iter().map(|v| self.told.get(v).cloned()).collect::<Option<Vec<_>>>()?;
+        if marks.len() > MOST_TOLD {
+            return None;
+        }
+        let choices = (0..1usize << marks.len()).map(|choice| {
+            let mut bound = self.clone();
+            for (at, v) in some.iter().enumerate() {
+                bound.maybe.remove(v);
+                if choice & 1 << at != 0 {
+                    bound.fixed.insert(v.clone());
+                }
+            }
+            bound
+        });
+        Some((marks, choices.collect()))
+    }
+}
+
+/// The most variables of a part that only some of the solutions before it may bind.
+const MOST_TOLD: usize = 8;
+
+/// The variables of a block.
+fn vars_of(patterns: &[Triple]) -> impl Iterator<Item = String> + '_ {
+    patterns.iter().flat_map(|p| &p.nodes).filter_map(var)
+}
+
+/// The places of the patterns of a block in the order they are asked for a solution that has
+/// the variables `bound`: the most selective next, and the first of equals.
+fn in_order_asked(patterns: &[Triple], bound: &Bindings) -> Option<Vec<usize>> {
+    let mut bound = bound.clone();
+    let mut left: Vec<usize> = (0..patterns.len()).collect();
+    let mut order = Vec::with_capacity(patterns.len());
+    while !left.is_empty() {
+        let mut best = (f64::MAX, 0);
+        for (at, pattern) in left.iter().enumerate() {
+            let [s, p, o] = &patterns[*pattern].nodes;
+            let weight = match (bound.hold(s)?, p, bound.hold(p)?, bound.hold(o)?) {
+                (true, _, true, true) => 1.0,
+                (_, Node::Type(_), _, true) => 5.0,
+                (_, Node::Type(_), _, false) => 50.0,
+                (true, _, true, false) => 2.0,
+                (false, _, true, true) => 3.0,
+                (false, _, true, false) => 30.0,
+                (true, _, false, true) => 2.0,
+                (true, _, false, false) => 10.0,
+                (false, _, false, true) => 20.0,
+                (false, _, false, false) => 100.0,
+            };
+            if weight < best.0 {
+                best = (weight, at);
+            }
+        }
+        let next = left.remove(best.1);
+        bound.fixed.extend(patterns[next].nodes.iter().filter_map(var));
+        order.push(next);
+    }
+    Some(order)
+}
+
+/// How the patterns of a block are looked up in the order `order` for a solution that has
+/// the variables `bound`.
+fn lookups(patterns: &[Triple], order: &[usize], bound: &Bindings) -> Option<Plan> {
+    let mut bound = bound.clone();
+    let mut lookups = Vec::with_capacity(order.len());
+    for at in order {
+        let nodes = &patterns[*at].nodes;
+        let [s, p, o] = nodes;
+        let by = if bound.hold(s)? {
+            Some(Bound::Subject)
+        } else if bound.hold(o)? {
+            Some(Bound::Object)
+        } else if bound.hold(p)? {
+            Some(Bound::Predicate)
+        } else {
+            None
+        };
+        lookups.push((nodes.clone(), by));
+        bound.fixed.extend(nodes.iter().filter_map(var));
+    }
+    Some(Plan::Statements(lookups))
+}
+
+/// The pattern `op` was read from, its filters where they are placed, with a mark for each
+/// variable of `told` that some of its solutions bind. `None` for one with a part that is
+/// not kept in full.
+fn pattern_of(op: &Op, told: &HashMap<String, String>) -> Option<GraphPattern> {
+    let all = |tests: &[Test]| {
+        let mut each = tests.iter().map(|t| t.expression.clone());
+        let first = each.next()?;
+        Some(each.fold(first, |a, b| Expression::And(Box::new(a), Box::new(b))))
+    };
+    let filtered = |expr: Option<Expression>, inner: GraphPattern| match expr {
+        Some(expr) => GraphPattern::Filter { expr, inner: Box::new(inner) },
+        None => inner,
+    };
+    let optional = |a: &Op, b: &Op, expression: Option<Expression>| {
+        let (left, right) = (Box::new(pattern_of(a, told)?), Box::new(pattern_of(b, told)?));
+        Some(GraphPattern::LeftJoin { left: marked(left, a, told), right, expression })
+    };
+    Some(match op {
+        Op::Unit => GraphPattern::Bgp { patterns: Vec::new() },
+        Op::Block(patterns) => GraphPattern::Bgp { patterns: patterns.iter().map(|p| p.pattern.clone()).collect() },
+        Op::Path(_, path, _, ends) => {
+            let [subject, object] = (**ends).clone();
+            GraphPattern::Path { subject, path: path.clone(), object }
+        }
+        Op::Sequence(parts) => {
+            let mut left: Option<(GraphPattern, Vec<Op>)> = None;
+            for part in parts {
+                let right = pattern_of(part, told)?;
+                left = Some(match left {
+                    None => (right, vec![part.clone()]),
+                    Some((before, mut read)) => {
+                        let so_far = Op::Sequence(read.clone());
+                        let before = marked_for(marked(Box::new(before), &so_far, told), &so_far, part, told);
+                        read.push(part.clone());
+                        (GraphPattern::Join { left: before, right: Box::new(right) }, read)
+                    }
+                });
+            }
+            left?.0
+        }
+        Op::Conditional(a, b) => match &**b {
+            Op::Filter(tests, inner) => optional(a, inner, all(tests))?,
+            b => optional(a, b, None)?,
+        },
+        Op::LeftJoin(a, b, tests) => optional(a, b, all(tests))?,
+        Op::Filter(tests, inner) => filtered(all(tests), pattern_of(inner, told)?),
+        Op::Extend(inner, v, _, expression) => GraphPattern::Extend {
+            inner: Box::new(pattern_of(inner, told)?),
+            variable: Variable::new_unchecked(v),
+            expression: (**expression).clone(),
+        },
+        Op::Assign(_, inner, said) => filtered(Some((**said.as_ref()?).clone()), pattern_of(inner, told)?),
+        Op::Union(a, b, mark) => {
+            let side = |op: &Op, number: i64| {
+                Some(Box::new(GraphPattern::Extend {
+                    inner: Box::new(pattern_of(op, told)?),
+                    variable: Variable::new_unchecked(mark),
+                    expression: Expression::Literal(Literal::from(number)),
+                }))
+            };
+            GraphPattern::Union { left: side(a, 0)?, right: side(b, 1)? }
+        }
+        Op::Table(_, _, rows) | Op::Subquery(Subquery { rows, .. }) => (**rows).clone(),
+        Op::Shown(_, inner, Repeats::Kept | Repeats::Reduced) => pattern_of(inner, told)?,
+        Op::Join(a, b) => {
+            let (left, right) = (Box::new(pattern_of(a, told)?), Box::new(pattern_of(b, told)?));
+            let right = marked_as(right, b, told, of_the_second);
+            GraphPattern::Join { left: marked_for(marked(left, a, told), a, b, told), right }
+        }
+        Op::Minus(a, _, right) => {
+            GraphPattern::Minus { left: Box::new(pattern_of(a, told)?), right: Box::new((**right).clone()) }
+        }
+        Op::Shown(..) | Op::OneOf(..) | Op::Graph(..) => return None,
+    })
+}
+
+/// `pattern`, which is what `op` was read from, with a mark for each variable of `told` that
+/// only some of its solutions bind and that it has no mark for.
+fn marked(pattern: Box<GraphPattern>, op: &Op, told: &HashMap<String, String>) -> Box<GraphPattern> {
+    marked_as(pattern, op, told, str::to_string)
+}
+
+/// `pattern` with `mark` saying of each solution whether it binds `v`.
+fn tells_bound(pattern: Box<GraphPattern>, mark: impl Into<String>, v: &str) -> GraphPattern {
+    GraphPattern::Extend {
+        inner: pattern,
+        variable: Variable::new_unchecked(mark),
+        expression: Expression::Bound(Variable::new_unchecked(v)),
+    }
+}
+
+/// `pattern`, which is what `op` was read from, with a mark for each variable that `told` has
+/// one of for its join with `second`.
+fn marked_for(
+    pattern: Box<GraphPattern>,
+    op: &Op,
+    second: &Op,
+    told: &HashMap<String, String>,
+) -> Box<GraphPattern> {
+    marked_as(pattern, op, told, |v| at_the_join(v, second).unwrap_or_default())
+}
+
+/// The same as [`marked`], each variable under the name `told` has it by.
+fn marked_as(
+    pattern: Box<GraphPattern>,
+    op: &Op,
+    told: &HashMap<String, String>,
+    name: impl Fn(&str) -> String,
+) -> Box<GraphPattern> {
+    let mut has: Vars = Vars::new();
+    pattern.on_in_scope_variable(|v| {
+        has.insert(v.as_str().to_string());
+    });
+    let some = Usage::of(op).optional;
+    let marks = some.iter().filter_map(|v| Some((v, told.get(&name(v))?)));
+    marks
+        .filter(|(_, mark)| !has.contains(*mark))
+        .fold(pattern, |inner, (v, mark)| Box::new(tells_bound(inner, mark, v)))
+}
+
+/// Hand `take` each solution of `parts`, which stand one after another with nothing before
+/// them, with its place. Returns their variables, or `None` where their order is not known.
+fn each_solution(
+    parts: Vec<Op>,
+    bound: &Bindings,
+    mut take: impl FnMut(Vec<u32>, &QuerySolution, &Plan),
+) -> Option<Vars> {
+    let op = Op::Sequence(parts);
+    let plan = plan(&op, &mut bound.none())?;
+    let pattern = *marked(Box::new(pattern_of(&op, &bound.told)?), &op, &bound.told);
+    let mut variables: Vec<Variable> = Vec::new();
+    pattern.on_in_scope_variable(|v| {
+        if !variables.contains(v) {
+            variables.push(v.clone());
+        }
+    });
+    let every: Vars = variables.iter().map(|v| v.as_str().to_string()).collect();
+    let pattern = GraphPattern::Project { inner: Box::new(pattern), variables };
+    let q = bound.asked.q;
+    let query = PreparedQuery::parse_as(q, bound.asked.sparql, |_| pattern).ok()?;
+    let mut places = Places::new(q, None);
+    let store = q.store_for(&query).ok()?;
+    let evaluated = query.evaluate(store, |results| {
+        let QueryResults::Solutions(solutions) = results else { return Ok(()) };
+        for solution in solutions {
+            let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
+            let mut place = Vec::new();
+            places.of(&plan, &solution, &mut place);
+            take(place, &solution, &plan);
+        }
+        Ok(())
+    });
+    evaluated.ok()?;
+    Some(every)
+}
+
+/// How many of `parts`, which stand one after another, may give `v` a value where it has none.
+fn times_bound(parts: &[Op], v: &str) -> usize {
+    fn of(op: &Op, v: &str, bound: &mut bool) -> usize {
+        match op {
+            Op::Unit => 0,
+            Op::Block(_) | Op::Path(..) | Op::Table(..) | Op::Subquery(_) => {
+                let binds = !*bound && Usage::of(op).fixed.contains(v);
+                *bound |= binds;
+                binds as usize
+            }
+            Op::Sequence(parts) => parts.iter().map(|part| of(part, v, bound)).sum(),
+            Op::Join(a, b) => of(a, v, bound) + of(b, v, bound),
+            Op::Conditional(a, b) | Op::LeftJoin(a, b, _) => {
+                let first = of(a, v, bound);
+                first + of(b, v, &mut bound.clone())
+            }
+            Op::Union(a, b, _) => {
+                let (mut one, mut other) = (*bound, *bound);
+                let times = of(a, v, &mut one).max(of(b, v, &mut other));
+                *bound = one && other;
+                times
+            }
+            Op::OneOf(_, parts) => {
+                let mut every = true;
+                let times = parts.iter().map(|(_, part)| {
+                    let mut own = *bound;
+                    let times = of(part, v, &mut own);
+                    every &= own;
+                    times
+                });
+                let times = times.max().unwrap_or(0);
+                *bound = every;
+                times
+            }
+            Op::Extend(inner, bind, ..) | Op::Assign(bind, inner, _) => {
+                let times = of(inner, v, bound);
+                let binds = !*bound && bind == v;
+                *bound |= binds;
+                times + binds as usize
+            }
+            Op::Minus(inner, ..) | Op::Filter(_, inner) | Op::Graph(_, inner) | Op::Shown(_, inner, _) => {
+                of(inner, v, bound)
+            }
+        }
+    }
+    let mut bound = false;
+    parts.iter().map(|part| of(part, v, &mut bound)).sum()
+}
+
+/// The parts of a pattern up to the `REDUCED` subquery in it.
+struct UpToReduced {
+    parts: Vec<Op>,
+    /// Whether they are asked on their own, and not for each solution of what stands before
+    /// them.
+    alone: bool,
+    /// Whether nothing is asked after them.
+    last: bool,
+}
+
+/// The parts of `op` up to the `REDUCED` subquery in it. `None` where it is asked anew for each
+/// solution of some other part.
+fn up_to_reduced(op: &Op) -> Option<UpToReduced> {
+    let reduces = |op: &Op| some_part(op, &|op| matches!(op, Op::Shown(_, _, Repeats::Reduced)));
+    let within = |op: &Op| Some(UpToReduced { last: false, ..up_to_reduced(op)? });
+    match op {
+        Op::Shown(_, _, Repeats::Reduced) => {
+            Some(UpToReduced { parts: vec![op.clone()], alone: false, last: true })
+        }
+        Op::Sequence(parts) => {
+            let at = parts.iter().position(reduces)?;
+            let mut up_to = up_to_reduced(&parts[at])?;
+            if !up_to.alone {
+                up_to.parts.splice(0..0, parts[..at].iter().cloned());
+            }
+            up_to.last &= at + 1 == parts.len();
+            Some(up_to)
+        }
+        Op::Join(_, b) | Op::LeftJoin(_, b, _) if reduces(b) => Some(UpToReduced { alone: true, ..within(b)? }),
+        Op::Join(a, _) | Op::LeftJoin(a, ..) | Op::Conditional(a, _) if reduces(a) => within(a),
+        Op::Filter(_, inner) | Op::Extend(inner, ..) | Op::Assign(_, inner, _) | Op::Minus(inner, ..) => within(inner),
+        _ => None,
+    }
+}
+
+/// Whether the variable `v` is one that tells a solution of a `REDUCED` subquery from the one
+/// before it: one that no subquery hides, this one's `hides` among them.
+fn tells_repeats(v: &str, hides: &Vars) -> bool {
+    !hides.contains(v) && !v.starts_with(MARK) && scope::as_written(v) == v
+}
+
+/// The places of the solutions of `parts` that are as the one before them but for what a
+/// subquery `hides`.
+fn repeated(parts: Vec<Op>, hides: &Vars, bound: &Bindings) -> Option<FxHashSet<Vec<u32>>> {
+    let mut found: Vec<(Vec<u32>, Vec<Option<Term>>)> = Vec::new();
+    each_solution(parts, bound, |place, solution, _| {
+        let shows = |v: &str| tells_repeats(v, hides);
+        let shown = solution.variables().iter().zip(solution.values()).filter(|(v, _)| shows(v.as_str()));
+        found.push((place, shown.map(|(_, value)| value.clone()).collect()));
+    })?;
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let again = found.windows(2).filter(|pair| pair[0].1 == pair[1].1);
+    Some(again.map(|pair| pair[1].0.clone()).collect())
+}
+
+/// The variables the first solution of `parts` binds ([`each_solution`]), in the order they
+/// are bound where that is known. They are all of its variables where it has no solution,
+/// since nothing is then asked of what follows.
+fn first_solution(parts: Vec<Op>, bound: &Bindings) -> Option<(Vars, Option<Vec<String>>)> {
+    let mut first: Option<(Vec<u32>, Vars, Option<Vec<String>>)> = None;
+    let every = each_solution(parts, bound, |place, solution, plan| {
+        if first.as_ref().is_none_or(|(least, ..)| place < *least) {
+            let mut order = Vec::new();
+            let known = bind_in_order(plan, solution, &mut order);
+            order.retain(|v| solution.get(v.as_str()).is_some());
+            let binds = solution.iter().map(|(v, _)| v.as_str().to_string()).collect();
+            first = Some((place, binds, known.then_some(order)));
+        }
+    })?;
+    Some(first.map_or((every, None), |(_, binds, order)| (binds, order)))
+}
+
+/// Add to `order` the variables that finding `solution` by `plan` binds, as each pattern
+/// binds its own. Whether they are all known.
+fn bind_in_order(plan: &Plan, solution: &QuerySolution, order: &mut Vec<String>) -> bool {
+    /// The size of the map a pattern puts what it binds in.
+    const SLOTS: usize = 16;
+    let mut bind = |nodes: &[&Node]| {
+        let mut new: Vec<String> = Vec::new();
+        for v in nodes.iter().filter_map(|node| var(node)) {
+            if !order.contains(&v) && !new.contains(&v) {
+                new.push(v);
+            }
+        }
+        new.sort_by_key(|v| jo::group_slot(jo::node_hash(scope::as_written(v)), SLOTS));
+        order.extend(new);
+    };
+    match plan {
+        Plan::Statements(lookups) => lookups.iter().for_each(|(nodes, _)| bind(&nodes.each_ref())),
+        Plan::Path(path) => bind(&[&path.from.0, &path.to.0]),
+        Plan::Each(plans) => return plans.iter().all(|plan| bind_in_order(plan, solution, order)),
+        Plan::Told(marks, plans) => return bind_in_order(&plans[told_choice(solution, marks)], solution, order),
+        Plan::Side(mark, sides) => {
+            let side = number(solution, mark).and_then(|side| sides.get(side as usize));
+            return side.is_some_and(|side| bind_in_order(side, solution, order));
+        }
+        Plan::Start => {}
+        Plan::Number(_) | Plan::OneOf(..) | Plan::Graph(..) | Plan::Matched(_) => return false,
+    }
+    true
+}
+
+/// How the solutions of `a`, which follow those of `before`, are found for each solution of
+/// `b`, which is asked on its own: by the first variable the first of them binds that the
+/// first of `b` binds too. `None` where there is none, and where that is not known.
+fn join_key(a: &Op, b: &Op, bound: &Bindings, before: &Before) -> Option<Key> {
+    let Before::Parts(before) = before else { return None };
+    let left: Vec<Op> = before.iter().chain([a]).cloned().collect();
+    let (binds, _) = first_solution(vec![b.clone()], bound)?;
+    let firm = Usage::of(b).fixed;
+    let shared = |v: &String| binds.contains(v) && !bound.told.values().any(|mark| mark == v);
+    let tables = bound.asked.q.tables.is_some();
+    let first = first_solution(left.clone(), bound)?;
+    let each = tables.then(|| {
+        let first: Vars = bound.fixed.union(&bound.maybe).cloned().collect();
+        let sides = Usage::of(b).visible();
+        let of_the_first = |v: &String| {
+            let mark = || at_the_join(v, b).and_then(|name| bound.told.get(&name)).or_else(|| bound.told.get(v));
+            if bound.fixed.contains(v) { None } else { mark().cloned() }
+        };
+        let marks = |v: &String| (of_the_first(v), bound.told.get(&of_the_second(v)).cloned());
+        sides.intersection(&first).map(marks).collect::<Vec<_>>()
+    });
+    if tables {
+        // The first solutions of the two sides tell what the first side is put in order by.
+        let by: Vec<&String> = first.0.iter().filter(|v| shared(v)).collect();
+        match by.len() {
+            0 => return Some(Key { each, ..Key::default() }),
+            1 => {}
+            _ => return None,
+        }
+    }
+    let v = match first {
+        (_, Some(order)) => order.into_iter().find(shared)?,
+        (first, None) => {
+            let mut shared = first.into_iter().filter(shared);
+            shared.next().filter(|_| shared.next().is_none())?
+        }
+    };
+    let certain = bound.fixed.contains(&v);
+    let own = at_the_join(&v, b).and_then(|name| bound.told.get(&name));
+    // The mark of the variable says whether the first part that may bind it does.
+    if !certain && own.is_none() && times_bound(&left, &v) > 1 {
+        return None;
+    }
+    let of_the_first = if certain { None } else { own.or_else(|| bound.told.get(&v)).cloned() };
+    let either = (of_the_first, bound.told.get(&of_the_second(&v)).cloned());
+    let mut order = FxHashMap::default();
+    if !firm.contains(&v) || each.as_ref().is_some_and(|each| each.len() > 1) {
+        if !firm.contains(&v) {
+            either.1.as_ref()?;
+        }
+        // One that has no such value is matched with every solution of `a`: by the slots of
+        // the values, then as they came.
+        let mut held: FxHashMap<Term, Vec<u32>> = FxHashMap::default();
+        each_solution(left, bound, |place, solution, _| {
+            let Some(value) = solution.get(v.as_str()) else { return };
+            match held.entry(value.clone()) {
+                Entry::Vacant(new) => {
+                    new.insert(place);
+                }
+                Entry::Occupied(mut held) if place < *held.get() => {
+                    held.insert(place);
+                }
+                Entry::Occupied(_) => {}
+            }
+        })?;
+        let mut values: Vec<(Vec<u32>, Term)> = held.into_iter().map(|(value, place)| (place, value)).collect();
+        values.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let slots = crate::owlapi_hash::java_hashset_capacity(values.len()).max(if tables { 16 } else { 32 });
+        let of_the_name = bound.asked.q.hash_of_name(scope::as_written(&v));
+        let mut slotted: Vec<(usize, Term)> = Vec::with_capacity(values.len());
+        for (_, value) in values {
+            let hash = 31 ^ 17 ^ of_the_name ^ bound.asked.q.hash_of(&value)?;
+            slotted.push((jo::group_slot(if hash < 0 { !hash } else { hash }, slots), value));
+        }
+        slotted.sort_by_key(|(slot, _)| *slot);
+        order.extend(slotted.into_iter().zip(0..).map(|((_, value), at)| (value, at)));
+    }
+    Some(Key { variable: v, told: either.0, told_of_the_second: either.1, order, each })
+}
+
+/// The name [`Reader::told`] has a variable of the second side of a join under.
+fn of_the_second(v: &str) -> String {
+    format!("{v} ")
+}
+
+/// The name [`Reader::told`] has a variable under as it stands before it is joined with the
+/// table `second`, where more than one part may bind it.
+fn at_the_join(v: &str, second: &Op) -> Option<String> {
+    match second {
+        Op::Table(_, mark, _) | Op::Subquery(Subquery { mark, .. }) => Some(format!("{v} {mark}")),
+        _ => None,
+    }
+}
+
+/// The object `term` is in the graph.
+fn object_of(q: &Queryable, term: &Term) -> Option<OrderObject> {
+    match term {
+        Term::NamedNode(n) => q.order.id(n.as_str()).map(OrderObject::Node),
+        Term::BlankNode(b) => q.order.id(&format!("_:{}", b.as_str())).map(OrderObject::Node),
+        Term::Literal(l) => Some(OrderObject::literal(l)),
+        #[allow(unreachable_patterns)]
+        _ => None,
     }
 }
 
 /// Plan `op` for the variables `bound` before it, adding those it binds.
 fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
-    Some(match op {
-        Op::Unit => Plan::Each(Vec::new()),
+    Some(placed(op, bound)?.whole())
+}
+
+/// The plans of `op`, by which side of what stands before it each one's place goes.
+fn placed(op: &Op, bound: &mut Bindings) -> Option<Placed> {
+    let plan_of_one = match op {
+        Op::Unit => return Some(Placed::default()),
         Op::Block(patterns) => {
             // A pattern is looked up by a variable where a solution so far binds it, and
-            // without it where it does not. The first solution decides the order of the
-            // patterns, which is known where it is the same either way.
-            let vars = || patterns.iter().flatten().filter_map(var);
-            let some = vars().find(|v| bound.maybe.contains(v) && !bound.fixed.contains(v));
-            if let Some((v, mark)) = some.and_then(|v| bound.told.get(&v).cloned().map(|mark| (v, mark))) {
-                let (mut with, mut without) = (bound.clone(), bound.clone());
-                with.fixed.insert(v.clone());
-                without.maybe.remove(&v);
-                let plans = [plan(op, &mut with)?, plan(op, &mut without)?];
-                if !plans[0].asked().eq(plans[1].asked()) {
-                    return None;
-                }
-                bound.fixed.extend(vars());
-                return Some(Plan::Told(mark, Box::new(plans)));
-            }
-            let mut left: Vec<&[Node; 3]> = patterns.iter().collect();
-            let mut lookups = Vec::new();
-            while !left.is_empty() {
-                // The most selective pattern next, the first of equals.
-                let mut best = (f64::MAX, 0);
-                for (at, [s, p, o]) in left.iter().enumerate() {
-                    let weight = match (bound.hold(s)?, p, bound.hold(p)?, bound.hold(o)?) {
-                        (true, _, true, true) => 1.0,
-                        (_, Node::Type(_), _, true) => 5.0,
-                        (_, Node::Type(_), _, false) => 50.0,
-                        (true, _, true, false) => 2.0,
-                        (false, _, true, true) => 3.0,
-                        (false, _, true, false) => 30.0,
-                        (true, _, false, true) => 2.0,
-                        (true, _, false, false) => 10.0,
-                        (false, _, false, true) => 20.0,
-                        (false, _, false, false) => 100.0,
-                    };
-                    if weight < best.0 {
-                        best = (weight, at);
+            // without it where it does not. The first of those solutions decides the order of
+            // the patterns for all of them.
+            let (marks, choices) = bound.told(vars_of(patterns))?;
+            let mut orders =
+                choices.iter().map(|bound| in_order_asked(patterns, bound)).collect::<Option<Vec<_>>>()?;
+            if orders.iter().any(|order| *order != orders[0]) {
+                let some: Vec<&String> = choices[choices.len() - 1].fixed.difference(&choices[0].fixed).collect();
+                match bound.before.clone() {
+                    // Asked for one solution at a time, each is the first.
+                    Before::One => {}
+                    Before::Several => return None,
+                    Before::Parts(before) => {
+                        let (binds, _) = first_solution(before, bound)?;
+                        let bound = some.iter().enumerate().filter(|(_, v)| binds.contains(**v));
+                        let first = bound.map(|(at, _)| 1 << at).sum::<usize>();
+                        let order = orders[first].clone();
+                        orders.fill(order);
                     }
                 }
-                let pattern = left.remove(best.1);
-                let [s, p, o] = pattern;
-                let by = if bound.hold(s)? {
-                    Some(Bound::Subject)
-                } else if bound.hold(o)? {
-                    Some(Bound::Object)
-                } else if bound.hold(p)? {
-                    Some(Bound::Predicate)
-                } else {
-                    None
-                };
-                lookups.push((pattern.clone(), by));
-                bound.fixed.extend(pattern.iter().filter_map(var));
             }
-            Plan::Statements(lookups)
+            let plans = choices.iter().zip(&orders).map(|(bound, order)| lookups(patterns, order, bound));
+            let mut plans = plans.collect::<Option<Vec<_>>>()?;
+            bound.fixed.extend(vars_of(patterns));
+            if marks.is_empty() { plans.remove(0) } else { Plan::Told(marks, plans) }
         }
-        Op::Path(s, path, o) => {
-            let (from, to) = (bound.hold(s)?, bound.hold(o)?);
+        Op::Path(s, path, o, _) => {
+            let (marks, choices) = bound.told([s, o].into_iter().filter_map(var))?;
+            let plans = choices.iter().map(|bound| {
+                let (from, to) = (bound.hold(s)?, bound.hold(o)?);
+                Some(Plan::Path(PathPlan { path: path.clone(), from: (s.clone(), from), to: (o.clone(), to) }))
+            });
+            let mut plans = plans.collect::<Option<Vec<_>>>()?;
             bound.fixed.extend([s, o].into_iter().filter_map(var));
-            Plan::Path(PathPlan { path: path.clone(), from: (s.clone(), from), to: (o.clone(), to) })
+            if marks.is_empty() { plans.remove(0) } else { Plan::Told(marks, plans) }
         }
-        Op::Table(vars, mark) => {
-            if vars.iter().any(|v| bound.maybe.contains(v)) {
-                return None;
-            }
+        Op::Table(vars, mark, _) => {
+            let number = Plan::Number(mark.clone());
+            let some = vars.iter().any(|v| bound.maybe.contains(v));
+            let key = if some { Some(join_key(&Op::Unit, op, bound, &bound.before.clone())?) } else { None };
             bound.fixed.extend(vars.iter().cloned());
-            Plan::Number(mark.clone())
+            // The solutions so far are looked up for each row of a table.
+            let ahead = [number].into_iter().chain(key.map(Plan::Matched)).collect();
+            return Some(Placed { ahead, after: Vec::new() });
         }
         Op::Subquery(Subquery { vars, mark, keys, sorted, .. }) => {
             // Asked for each solution so far, it gives the rows that agree with one.
@@ -1673,33 +2321,43 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
                 return None;
             }
             bound.fixed.extend(vars.iter().cloned());
-            Plan::Each(vec![Plan::Number(mark.clone())])
+            Plan::Number(mark.clone())
         }
         Op::Sequence(parts) => {
-            let mut plans = Vec::new();
-            for part in parts {
-                let planned = plan(part, bound)?;
-                // The solutions so far are looked up for each row of a table.
-                if matches!(planned, Plan::Number(_)) {
-                    plans.insert(0, planned);
-                } else {
-                    plans.push(planned);
-                }
+            let mut all = Placed::default();
+            let before = bound.before.clone();
+            for (at, part) in parts.iter().enumerate() {
+                bound.stand_after(&before, &parts[..at]);
+                let part = placed(part, bound)?;
+                all.ahead.splice(0..0, part.ahead);
+                all.after.extend(part.after);
             }
-            Plan::Each(plans)
+            bound.before = before;
+            return Some(all);
         }
         Op::Join(a, b) => {
-            // The first side is looked up for each solution of the second.
-            let mut own = Bindings::default();
-            let (a, b) = (plan(a, bound)?, plan(b, &mut own)?);
+            // The first side, and what stands before it, is looked up for each solution of the
+            // second.
+            let before = bound.before.clone();
+            let some = Usage::of(a).optional;
+            let mut own = bound.none();
+            let (first, second) = (placed(a, bound)?, plan(b, &mut own)?);
+            let usage = Usage::of(b);
+            let by_key = usage.visible().intersection(&some).next().is_some()
+                || usage.optional.intersection(&Usage::of(a).fixed).next().is_some();
+            let key = if by_key { join_key(a, b, bound, &before) } else { None };
             bound.maybe.extend(own.maybe);
             bound.fixed.extend(own.fixed);
-            Plan::Each(vec![b, a])
+            let ahead = [second].into_iter().chain(key.map(Plan::Matched)).chain(first.ahead).collect();
+            return Some(Placed { ahead, after: first.after });
         }
         Op::Conditional(a, b) | Op::LeftJoin(a, b, _) => {
-            let a = plan(a, bound)?;
-            let mut own = if matches!(op, Op::Conditional(..)) { bound.clone() } else { Bindings::default() };
-            let first = matches!(a, Plan::Each(ref parts) if parts.is_empty());
+            let mut all = placed(a, bound)?;
+            let mut own = if matches!(op, Op::Conditional(..)) { bound.for_each() } else { bound.none() };
+            let first = all.ahead.is_empty() && all.after.is_empty();
+            if !first && matches!(op, Op::Conditional(..)) {
+                own.before = Before::One;
+            }
             let b = plan(b, &mut own)?;
             if first {
                 // A query that opens with an `OPTIONAL`: what follows is asked for each of
@@ -1707,35 +2365,50 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
                 bound.fixed.extend(own.fixed);
                 own.fixed = Vars::new();
             }
+            // A solution that it has no match for may be given a value of its by a later part.
+            let matched = own.fixed.difference(&bound.fixed).filter(|v| !bound.maybe.contains(*v));
+            let mark = matched.filter_map(|v| bound.told.get(v)).next().cloned();
+            let b = match mark {
+                Some(mark) => Plan::Told(vec![mark], vec![Plan::Each(Vec::new()), b]),
+                None => b,
+            };
             bound.maybe.extend(own.fixed.into_iter().chain(own.maybe).filter(|v| !bound.fixed.contains(v)));
-            Plan::Each(vec![a, b])
+            all.after.push(b);
+            return Some(all);
         }
         Op::Union(a, b, mark) => {
-            let (mut left, mut right) = (bound.clone(), bound.clone());
+            let (mut left, mut right) = (bound.for_each(), bound.for_each());
             let sides = vec![plan(a, &mut left)?, plan(b, &mut right)?];
-            *bound = Bindings::after(vec![left, right]);
+            bound.bind_after(&[left, right]);
             Plan::Side(mark.clone(), sides)
         }
         Op::OneOf(v, parts) => {
             let mut after = Vec::new();
             let mut plans = Vec::new();
             for (node, part) in parts {
-                let mut own = bound.clone();
+                let mut own = bound.for_each();
                 plans.push((*node, plan(part, &mut own)?));
                 after.push(own);
             }
-            *bound = Bindings::after(after);
+            bound.bind_after(&after);
             Plan::OneOf(v.clone(), plans)
         }
-        Op::Filter(_, inner) => plan(inner, bound)?,
-        Op::Extend(inner, v, _) | Op::Assign(v, inner) => {
-            let inner = plan(inner, bound)?;
+        Op::Filter(_, inner) => return placed(inner, bound),
+        Op::Extend(inner, v, ..) | Op::Assign(v, inner, _) => {
+            let inner = placed(inner, bound)?;
             bound.fixed.insert(v.clone());
-            inner
+            return Some(inner);
         }
         // What is asked for a solution comes after it, a table's rows too.
-        Op::Shown(_, inner, _) => Plan::Each(vec![plan(inner, bound)?]),
-        Op::Minus(a, _) => plan(a, bound)?,
+        Op::Shown(_, inner, repeats) => {
+            let each = bound.for_each().before;
+            let before = std::mem::replace(&mut bound.before, each);
+            let inner = plan(inner, bound)?;
+            bound.before = before;
+            let ahead = if *repeats == Repeats::Reduced { vec![Plan::Start] } else { Vec::new() };
+            return Some(Placed { ahead, after: vec![inner] });
+        }
+        Op::Minus(a, ..) => return placed(a, bound),
         Op::Graph(name, inner) => {
             if let Name::Var(v) = name {
                 if bound.maybe.contains(v) {
@@ -1743,9 +2416,42 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
                 }
                 bound.fixed.insert(v.clone());
             }
-            Plan::Graph(name.clone(), Box::new(plan(inner, bound)?))
+            let each = bound.for_each().before;
+            let before = std::mem::replace(&mut bound.before, each);
+            let inner = plan(inner, bound)?;
+            bound.before = before;
+            Plan::Graph(name.clone(), Box::new(inner))
         }
-    })
+    };
+    Some(Placed { ahead: Vec::new(), after: vec![plan_of_one] })
+}
+
+/// The plans of a part of a pattern.
+#[derive(Default)]
+struct Placed {
+    /// Those whose places go ahead of the places of the parts before it: the rows of a table
+    /// and the second side of a join, which those parts are looked up for.
+    ahead: Vec<Plan>,
+    /// Those whose places go after them.
+    after: Vec<Plan>,
+}
+
+impl Placed {
+    fn whole(self) -> Plan {
+        let mut plans = self.ahead;
+        plans.extend(self.after);
+        if plans.len() == 1 { plans.remove(0) } else { Plan::Each(plans) }
+    }
+}
+
+/// Whether the mark says that a solution binds the variable it is of ([`Reader::told`]).
+fn tells(solution: &QuerySolution, mark: &str) -> bool {
+    matches!(solution.get(mark), Some(Term::Literal(l)) if l.value() == "true")
+}
+
+/// Which of the plans of a [`Plan::Told`] is that of a solution.
+fn told_choice(solution: &QuerySolution, marks: &[String]) -> usize {
+    marks.iter().enumerate().filter(|(_, mark)| tells(solution, mark)).map(|(at, _)| 1 << at).sum()
 }
 
 /// The place of something whose own place in the graph's order is not known.
@@ -1764,6 +2470,8 @@ struct Places<'a> {
     /// path is walked forwards.
     paths: FxHashMap<(*const PropertyPathExpression, OrderObject, bool), FxHashMap<OrderObject, u32>>,
     nodes: Option<FxHashMap<OrderObject, u32>>,
+    /// Where [`Plan::Start`] stands in the place found last.
+    start: Option<usize>,
 }
 
 /// The statements of a bunch in order, with their places where there are many.
@@ -1811,6 +2519,7 @@ impl<'a> Places<'a> {
             bunches: Default::default(),
             paths: Default::default(),
             nodes: None,
+            start: None,
         }
     }
 
@@ -1820,6 +2529,17 @@ impl<'a> Places<'a> {
         match plan {
             Plan::Statements(lookups) => {
                 for (nodes, by) in lookups {
+                    // Where a statement stands in a table is told by its nodes.
+                    if self.q.tables.is_some() && self.graph.is_none() {
+                        let place_of = |node: &Node| match node {
+                            Node::Var(v) => solution.get(v.as_str()).map(tables::table_place),
+                            Node::Named(_) | Node::Type(_) => Some(0),
+                        };
+                        if let [Some(s), Some(p), Some(o)] = nodes.each_ref().map(place_of) {
+                            place.extend(tables::statement_place(*by, [s, p, o]));
+                        }
+                        continue;
+                    }
                     let [Some(s), Some(p), Some(o)] = [0, 1, 2].map(|i| self.value(&nodes[i], solution)) else {
                         continue;
                     };
@@ -1841,6 +2561,7 @@ impl<'a> Places<'a> {
             }
             Plan::Path(path) => self.path(path, solution, place),
             Plan::Number(mark) => place.extend(number(solution, mark)),
+            Plan::Start => self.start = Some(place.len()),
             Plan::Each(plans) => plans.iter().for_each(|p| self.of(p, solution, place)),
             Plan::Side(mark, sides) => {
                 if let Some(side) = number(solution, mark) {
@@ -1848,9 +2569,28 @@ impl<'a> Places<'a> {
                     self.of(&sides[side as usize], solution, place);
                 }
             }
-            Plan::Told(mark, plans) => {
-                let bound = matches!(solution.get(mark.as_str()), Some(Term::Literal(l)) if l.value() == "true");
-                self.of(&plans[usize::from(!bound)], solution, place);
+            Plan::Told(marks, plans) => {
+                self.of(&plans[told_choice(solution, marks)], solution, place);
+            }
+            Plan::Matched(key) => {
+                let has = |mark: &Option<String>| mark.as_ref().is_none_or(|mark| tells(solution, mark));
+                if let Some(each) = &key.each {
+                    let by = each.iter().filter(|(_, second)| has(second));
+                    let by: Vec<bool> = by.map(|(first, _)| has(first)).collect();
+                    let (with, without) = (by.contains(&true), by.contains(&false));
+                    let value = solution.get(key.variable.as_str()).filter(|_| has(&key.told));
+                    place.push(if !without { 0 } else if !with { 1 } else { 2 });
+                    place.push(value.and_then(|value| key.order.get(value).copied()).unwrap_or(NO_PLACE));
+                    return;
+                }
+                place.push(match (has(&key.told), has(&key.told_of_the_second)) {
+                    (false, _) => NO_PLACE,
+                    (true, true) => 0,
+                    (true, false) => {
+                        let value = solution.get(key.variable.as_str());
+                        value.and_then(|value| key.order.get(value).copied()).unwrap_or(NO_PLACE)
+                    }
+                });
             }
             Plan::OneOf(v, parts) => {
                 let node = self.value(&Node::Var(v.clone()), solution);
@@ -1878,13 +2618,7 @@ impl<'a> Places<'a> {
     fn value(&self, node: &Node, solution: &QuerySolution) -> Option<OrderObject> {
         match node {
             Node::Named(node) | Node::Type(node) => *node,
-            Node::Var(v) => match solution.get(v.as_str())? {
-                Term::NamedNode(n) => self.q.order.id(n.as_str()).map(OrderObject::Node),
-                Term::BlankNode(b) => self.q.order.id(&format!("_:{}", b.as_str())).map(OrderObject::Node),
-                Term::Literal(l) => Some(OrderObject::literal(l)),
-                #[allow(unreachable_patterns)]
-                _ => None,
-            },
+            Node::Var(v) => object_of(self.q, solution.get(v.as_str())?),
         }
     }
 
@@ -1935,6 +2669,20 @@ impl<'a> Places<'a> {
             _ => None,
         };
         let (q, graph) = (self.q, self.graph);
+        if q.tables.is_some() {
+            let starts = self.paths.entry((path, OrderObject::Node(NO_PLACE), true)).or_insert_with(|| {
+                let starts = starting_set(q, path, true).unwrap_or_else(|| {
+                    q.every_statement(None).into_iter().flat_map(|(s, _, o)| [OrderObject::Node(s), o]).collect()
+                });
+                let mut places = FxHashMap::default();
+                for node in starts {
+                    let next = places.len() as u32;
+                    places.entry(node).or_insert(next);
+                }
+                places
+            });
+            return starts.get(&node).copied().unwrap_or(NO_PLACE);
+        }
         if let Some((p, backwards)) = step {
             let starts = self.paths.entry((path, OrderObject::Node(NO_PLACE), true)).or_insert_with(|| {
                 let mut places = FxHashMap::default();
@@ -1958,6 +2706,31 @@ impl<'a> Places<'a> {
             by_hash(q, all, 1024)
         });
         nodes.get(&node).copied().unwrap_or(NO_PLACE)
+    }
+}
+
+/// The nodes that a path with neither end bound is walked from in a graph of tables: those
+/// its first step has at its beginning, `forwards` or not. `None` for every node, which one
+/// that may have no step is walked from.
+fn starting_set(q: &Queryable, path: &PropertyPathExpression, forwards: bool) -> Option<Vec<OrderObject>> {
+    use PropertyPathExpression as P;
+    match path {
+        P::NamedNode(p) => {
+            let p = q.order.id(p.as_str()).map(OrderObject::Node);
+            let bunch = p.map(|p| q.bunch(None, Bound::Predicate, p)).unwrap_or_default();
+            Some(bunch.into_iter().map(|(s, _, o)| if forwards { OrderObject::Node(s) } else { o }).collect())
+        }
+        P::Reverse(path) => starting_set(q, path, !forwards),
+        P::Sequence(first, _) => starting_set(q, first, forwards),
+        P::Alternative(one, other) => {
+            Some([starting_set(q, one, forwards)?, starting_set(q, other, forwards)?].concat())
+        }
+        P::OneOrMore(step) => match &**step {
+            P::NamedNode(_) => starting_set(q, step, forwards),
+            P::Reverse(step) => starting_set(q, step, !forwards),
+            _ => None,
+        },
+        P::ZeroOrMore(_) | P::ZeroOrOne(_) | P::NegatedPropertySet(_) => None,
     }
 }
 

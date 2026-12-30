@@ -1,0 +1,4 @@
+FMT=owl
+REASONER=HermiT
+env KIND=json
+THRESHOLD=4

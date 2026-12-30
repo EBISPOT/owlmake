@@ -1,0 +1,198 @@
+Prefix(:=<http://example.org/t#>)
+Prefix(t:=<http://example.org/t#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/t>
+
+Declaration(Class(t:C01))
+Declaration(Class(t:C02))
+Declaration(Class(t:C03))
+Declaration(Class(t:C04))
+Declaration(Class(t:C05))
+Declaration(Class(t:C06))
+Declaration(Class(t:C07))
+Declaration(Class(t:C08))
+Declaration(Class(t:C09))
+Declaration(Class(t:C10))
+Declaration(Class(t:C11))
+Declaration(Class(t:C12))
+Declaration(Class(t:C13))
+Declaration(Class(t:C14))
+Declaration(Class(t:C15))
+Declaration(Class(t:C16))
+Declaration(Class(t:C17))
+Declaration(Class(t:C18))
+Declaration(Class(t:C19))
+Declaration(Class(t:C20))
+Declaration(Class(t:C21))
+Declaration(Class(t:C22))
+Declaration(Class(t:C23))
+Declaration(Class(t:C24))
+Declaration(Class(t:C25))
+Declaration(Class(t:C26))
+Declaration(Class(t:C27))
+Declaration(ObjectProperty(t:p1))
+Declaration(ObjectProperty(t:p2))
+Declaration(ObjectProperty(t:p3))
+Declaration(ObjectProperty(t:p4))
+Declaration(ObjectProperty(t:p5))
+Declaration(ObjectProperty(t:p6))
+Declaration(ObjectProperty(t:p7))
+Declaration(ObjectProperty(t:p8))
+Declaration(DataProperty(t:d1))
+Declaration(DataProperty(t:d2))
+Declaration(DataProperty(t:d3))
+Declaration(DataProperty(t:d4))
+Declaration(DataProperty(t:d5))
+Declaration(DataProperty(t:d6))
+Declaration(NamedIndividual(t:i1))
+Declaration(NamedIndividual(t:i10))
+Declaration(NamedIndividual(t:i11))
+Declaration(NamedIndividual(t:i12))
+Declaration(NamedIndividual(t:i2))
+Declaration(NamedIndividual(t:i3))
+Declaration(NamedIndividual(t:i4))
+Declaration(NamedIndividual(t:i5))
+Declaration(NamedIndividual(t:i6))
+Declaration(NamedIndividual(t:i7))
+Declaration(NamedIndividual(t:i8))
+Declaration(NamedIndividual(t:i9))
+Declaration(Datatype(t:D1))
+Declaration(Datatype(t:D2))
+Declaration(Datatype(t:D3))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: t:p1 (t:p1)
+
+DisjointObjectProperties(Annotation(rdfs:comment "two disjoint object properties") t:p1 t:p2)
+
+# Object Property: t:p4 (t:p4)
+
+DisjointObjectProperties(t:p4 t:p5)
+DisjointObjectProperties(Annotation(rdfs:comment "a node with an annotation") t:p4 t:p5)
+
+# Object Property: t:p7 (t:p7)
+
+ObjectPropertyDomain(Annotation(rdfs:comment "a domain") t:p7 DataHasValue(t:d3 "1"))
+ObjectPropertyRange(Annotation(rdfs:comment "a range") t:p7 DataHasValue(t:d3 "1"))
+
+# Object Property: t:p8 (t:p8)
+
+SubObjectPropertyOf(Annotation(rdfs:comment "the inverse of a property") t:p8 ObjectInverseOf(t:p3))
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: t:d1 (t:d1)
+
+DisjointDataProperties(Annotation(rdfs:comment "two disjoint data properties") t:d1 t:d2)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: t:D1 (t:D1)
+
+DatatypeDefinition(Annotation(rdfs:comment "a datatype, of values") t:D1 DataOneOf("a" "b"))
+
+# Datatype: t:D2 (t:D2)
+
+DatatypeDefinition(Annotation(rdfs:comment "a datatype, of facets") t:D2 DatatypeRestriction(xsd:int xsd:minInclusive "3"^^xsd:integer xsd:maxInclusive "9"^^xsd:integer))
+
+# Datatype: t:D3 (t:D3)
+
+DatatypeDefinition(Annotation(rdfs:comment "a datatype, with its values in another order") t:D3 DataOneOf("a" "b"))
+
+
+############################
+#   Classes
+############################
+
+# Class: t:C01 (t:C01)
+
+DisjointClasses(Annotation(rdfs:comment "two disjoint classes") t:C01 t:C02)
+
+# Class: t:C03 (t:C03)
+
+DisjointClasses(Annotation(rdfs:comment "a class and an expression that are disjoint") t:C03 ObjectSomeValuesFrom(t:p3 t:C04))
+
+# Class: t:C05 (t:C05)
+
+DisjointClasses(t:C05 t:C06)
+DisjointClasses(Annotation(rdfs:comment "a node with an annotation") t:C05 t:C06)
+
+# Class: t:C07 (t:C07)
+
+
+# Class: t:C08 (t:C08)
+
+
+# Class: t:C09 (t:C09)
+
+
+# Class: t:C10 (t:C10)
+
+SubClassOf(Annotation(rdfs:comment "a superclass that holds a value") t:C10 DataHasValue(t:d3 "1"))
+
+# Class: t:C11 (t:C11)
+
+EquivalentClasses(Annotation(rdfs:comment "an equivalence stated from either side") t:C11 DataHasValue(t:d3 "1"))
+
+# Class: t:C12 (t:C12)
+
+DisjointClasses(Annotation(rdfs:comment "a disjointness over a range") t:C12 DataSomeValuesFrom(t:d3 DataOneOf("a")))
+
+# Class: t:C14 (t:C14)
+
+DisjointUnion(Annotation(rdfs:comment "a union") t:C14 t:C15 ObjectSomeValuesFrom(t:p3 t:C04))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: t:i1 (t:i1)
+
+
+# Individual: t:i2 (t:i2)
+
+
+# Individual: t:i3 (t:i3)
+
+
+# Individual: t:i4 (t:i4)
+
+
+# Individual: t:i5 (t:i5)
+
+
+# Individual: t:i6 (t:i6)
+
+NegativeObjectPropertyAssertion(t:p6 t:i6 t:i7)
+NegativeObjectPropertyAssertion(Annotation(rdfs:comment "a node with an annotation") t:p6 t:i6 t:i7)
+
+# Individual: t:i8 (t:i8)
+
+ClassAssertion(Annotation(rdfs:comment "a type") DataHasValue(t:d3 "1") t:i8)
+
+
+SubClassOf(Annotation(rdfs:comment "a general axiom") DataHasValue(t:d3 "1") t:C13)
+DisjointClasses(t:C07 t:C08 t:C09)
+DisjointClasses(Annotation(rdfs:comment "a node with an annotation") t:C07 t:C08 t:C09)
+DifferentIndividuals(Annotation(rdfs:comment "two different individuals") t:i1 t:i2)
+DifferentIndividuals(t:i3 t:i4 t:i5)
+DifferentIndividuals(Annotation(rdfs:comment "a node with an annotation") t:i3 t:i4 t:i5)
+HasKey(Annotation(rdfs:comment "a key") t:C16 (t:p3 t:p8) ())
+)

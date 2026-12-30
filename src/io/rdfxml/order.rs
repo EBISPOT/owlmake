@@ -903,6 +903,8 @@ pub(crate) struct Order {
     annotation_order: Vec<Term>,
     /// The node each annotates, the first whose annotations are read.
     annotation_seen: HashMap<Term, Term>,
+    /// The nodes whose annotations are being translated, each annotating the one before it.
+    annotating: Vec<Term>,
     /// [`Names::annotating_again`].
     annotating_again: HashSet<(Term, Term)>,
     remapped: HashMap<Term, Term>,
@@ -1038,6 +1040,7 @@ impl Order {
             annotated: HashMap::default(),
             annotation_order: Vec::new(),
             annotation_seen: HashMap::default(),
+            annotating: Vec::new(),
             annotating_again: HashSet::default(),
             remapped: HashMap::default(),
             translated_classes: HashSet::default(),
@@ -2558,6 +2561,7 @@ impl Order {
                         self.equivalent_as_datatypes.insert((s, o));
                     }
                     self.translate_data_range(o);
+                    self.about_expressions(s, p, o);
                     self.consume(s, p, o);
                 }
             }
@@ -2566,6 +2570,7 @@ impl Order {
                 if self.object_properties.contains(&s) && self.object_properties.contains(&o) {
                     self.translate_property(s);
                     self.translate_property(o);
+                    self.about_expressions(s, p, o);
                     self.consume(s, p, o);
                 }
                 if self.data_properties.contains(&s) && self.data_properties.contains(&o) {
@@ -2646,6 +2651,7 @@ impl Order {
             PredKind::PropertyChainAxiom => {
                 self.translate_property(s);
                 self.translate_list(o, Item::ObjectProperty);
+                self.about_expressions(s, p, o);
                 self.of_a_property(s, p, o);
             }
             PredKind::PropertyDisjointWith => {
@@ -2656,6 +2662,7 @@ impl Order {
                 if self.object_properties.contains(&s) && self.object_properties.contains(&o) {
                     self.translate_property(s);
                     self.translate_property(o);
+                    self.about_expressions(s, p, o);
                     self.consume(s, p, o);
                 }
             }
@@ -2715,8 +2722,8 @@ impl Order {
         data
     }
 
-    /// Take down that the statement `s p o` was read as an axiom about class expressions, if
-    /// one of them is a blank node ([`Names::of_expressions`]).
+    /// Take down that the statement `s p o` was read as an axiom about expressions, if one of
+    /// them is a blank node ([`Names::of_expressions`]).
     fn about_expressions(&mut self, s: Term, p: Term, o: Term) {
         if self.blank(s) || self.blank(o) {
             self.of_expressions.push(OfExpressions { statement: (s, p, o), annotations: self.pending.clone() });
@@ -2750,7 +2757,10 @@ impl Order {
                 self.translate_class(o);
                 self.about_expressions(s, p, o);
             }
-            Kind::DataProperty => self.translate_data_range(o),
+            Kind::DataProperty => {
+                self.translate_data_range(o);
+                self.about_expressions(s, p, o);
+            }
             _ => {}
         }
         self.sides.push(Side { property: s, range: true, object: o, kind });
@@ -2820,6 +2830,7 @@ impl Order {
             if !self.blank(s) && !self.blank(o) {
                 self.sub_properties.push(SubProperty { sub: s, sup: o, kind });
             }
+            self.about_expressions(s, p, o);
             self.of_a_property(s, p, o);
         }
     }
@@ -3221,7 +3232,12 @@ impl Order {
         let (property, target) = (self.v.owl_annotatedproperty, self.v.owl_annotatedtarget);
         let annotating = self.annotated.get(&node).map_or(Keys::One(None), |set| set.order(&self.terms.hashes));
         let mut nested = Vec::with_capacity(annotating.size_hint().0);
+        self.annotating.push(node);
         for a in annotating {
+            if let Some(from) = self.annotating.iter().position(|walked| *walked == a) {
+                self.refuse_annotation_of_itself(from);
+                continue;
+            }
             match self.annotation_seen.get(&a) {
                 None => {
                     self.annotation_seen.insert(a, node);
@@ -3237,6 +3253,7 @@ impl Order {
             }
             nested.push((a, self.translate_annotations(a)));
         }
+        self.annotating.pop();
         let mut own = Vec::new();
         for p in self.predicates_of(node) {
             let is_ap = self.is_annotation_property(p)
@@ -3273,6 +3290,20 @@ impl Order {
             }
         }
         own
+    }
+
+    /// Refuse the document for the annotations being translated from place `from` on, each of
+    /// which annotates the one before it, and the first the last.
+    fn refuse_annotation_of_itself(&mut self, from: usize) {
+        let mut names: Vec<String> = self.annotating[from..].iter().map(|node| self.called(*node)).collect();
+        let first = names[0].clone();
+        names.push(first.clone());
+        let mut message = format!("The annotation {first} annotates itself");
+        if names.len() > 2 {
+            let pairs: Vec<String> = names.windows(2).map(|two| format!("{} annotates {}", two[1], two[0])).collect();
+            message.push_str(&format!(": {}", pairs.join(", ")));
+        }
+        self.refused.get_or_insert(message);
     }
 
     fn translate_property(&mut self, t: Term) {

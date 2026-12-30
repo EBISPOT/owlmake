@@ -297,6 +297,7 @@ fn parse_configuration_under(
     }
     // The release version is a run input too, so the configuration resolves it to
     // a reference and records what it defaults to.
+    make.name_targets_with_a_percent();
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
     make.state_plugins();
@@ -304,6 +305,7 @@ fn parse_configuration_under(
     make.bind_release_version();
     make.hold_what_defaults_say();
     make.hold_what_is_assigned_after_a_rule_needs_it();
+    make.hold_what_decides_the_rule_of_a_target();
     Ok(make)
 }
 
@@ -532,6 +534,7 @@ fn configuration_under(
     if under.flags.is_empty() {
         make.take_switches_of_another_half();
     }
+    make.name_targets_with_a_percent();
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
     make.state_plugins();
@@ -539,6 +542,7 @@ fn configuration_under(
     make.bind_release_version();
     make.hold_what_defaults_say();
     make.hold_what_is_assigned_after_a_rule_needs_it();
+    make.hold_what_decides_the_rule_of_a_target();
     Ok(make)
 }
 
