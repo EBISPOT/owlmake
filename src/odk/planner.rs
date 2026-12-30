@@ -6886,12 +6886,22 @@ pub(crate) fn native_mirror_targets(
             continue;
         }
         let staged = i.mirror_steps.iter().any(|s| puts_file(s, &is_copy) || writes_file(s, &is_copy));
-        if staged || make.phony.contains(&name) || make.rule_for(&name).is_some() {
+        // A rule that has no recipe, and does not need the name, has no part of it.
+        let is_apart = i.mirror_has_no_recipe() && !fetches_by_its_name(make, &file, &name);
+        if !is_apart && (staged || make.phony.contains(&name) || make.rule_for(&name).is_some()) {
             out.insert(name);
         }
         out.insert(file);
     }
     out
+}
+
+/// Whether the rule of the mirror `file` needs `name`, the one that fetches it.
+fn fetches_by_its_name(make: &super::makefile::MakeModel, file: &str, name: &str) -> bool {
+    make.rule_for(file).is_some_and(|(rule, stem)| {
+        let named = |need: &String| stem.as_ref().map_or_else(|| need.clone(), |stem| stem.names(need, "%")) == name;
+        rule.prereqs.iter().chain(&rule.order_only).any(named)
+    })
 }
 
 /// The pattern products owlmake builds NATIVELY, so they are not plan content.
@@ -7579,13 +7589,7 @@ fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
     let Some(id) = name.strip_prefix("mirror-") else { return false };
     let its_mirror = make.rule_for(&format!("{}/{id}.owl", mirror_dir(make)));
     let has_steps = its_mirror.as_ref().is_some_and(|(rule, _)| !rule.recipe.is_empty() && !installs_staged_mirror(rule));
-    let its_mirror_needs_it = || {
-        let needs = |(rule, stem): &(&super::makefile::Rule, Option<Stem>)| {
-            let named = |need: &String| stem.as_ref().map_or_else(|| need.clone(), |stem| stem.names(need, "%")) == name;
-            rule.prereqs.iter().chain(&rule.order_only).any(named)
-        };
-        its_mirror.as_ref().is_some_and(needs)
-    };
+    let its_mirror_needs_it = || fetches_by_its_name(make, &format!("{}/{id}.owl", mirror_dir(make)), name);
     let is_a_part = || make.parts_of_mirrors.contains(name) && its_mirror_needs_it();
     // One with no rule fetches nothing. The mirror is made by its own rule where the name is
     // phony, and is not made otherwise. A plan file says of the import which it is.
