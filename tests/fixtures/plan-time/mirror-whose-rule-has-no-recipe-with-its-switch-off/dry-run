@@ -1,0 +1,32 @@
+exit 0
+make MIR=false imports/a_import.owl
+echo "fetch" >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo "made imports/a_import.owl" >> runs.txt
+make MIR=false mirror/b.owl
+echo "fetch" >> runs.txt
+make MIR=false imports/b_import.owl || echo "no mirror of b" >> runs.txt
+echo "fetch" >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo "made imports/b_import.owl" >> runs.txt
+make MIR=false mirror/c.owl
+echo "noted" >> runs.txt
+touch noted.txt
+ls imports mirror > out.txt
+make imports/a_import.owl imports/b_import.owl imports/c_import.owl
+echo "fetch" >> runs.txt
+cat up.ofn > mirror/a.owl
+echo "made mirror/a.owl" >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo "made imports/a_import.owl" >> runs.txt
+cat up.ofn > mirror/b.owl
+echo "made mirror/b.owl" >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo "made imports/b_import.owl" >> runs.txt
+echo "noted" >> runs.txt
+touch noted.txt
+cat up.ofn > mirror/c.owl
+echo "made mirror/c.owl" >> runs.txt
+cat mirror/c.owl > imports/c_import.owl
+echo "made imports/c_import.owl" >> runs.txt
+cat imports/a_import.owl imports/b_import.owl imports/c_import.owl runs.txt >> out.txt
