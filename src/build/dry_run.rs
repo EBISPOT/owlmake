@@ -51,7 +51,7 @@ fn newest() -> SystemTime {
 
 /// `path` without the steps that lead nowhere: `src/ontology/../patterns/x` and
 /// `./x` are two ways to write a path.
-fn plain(path: &Path) -> PathBuf {
+pub(super) fn plain(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
@@ -77,7 +77,7 @@ impl Repo<'_> {
 
     /// Whether the run takes the file at `path` as new (`--assume-new`): it is then
     /// there, whatever is on disk, and newer than any other.
-    fn is_assumed_new(&self, path: &Path) -> bool {
+    pub(super) fn is_assumed_new(&self, path: &Path) -> bool {
         !self.assume_new.is_empty() && {
             let path = plain(path);
             self.assume_new.iter().any(|file| [&self.dir, &self.root].iter().any(|from| plain(&from.join(file)) == path))
@@ -166,6 +166,24 @@ fn say_all(recipe: &Recipe) {
     }
 }
 
+/// Print `lines`, those of the `steps` that make `target`, each make among them followed by
+/// what it says that it would do.
+fn say_with_its_makes(repo: &Repo, target: &str, steps: &[Step], lines: &[command::CommandLine]) -> Result<()> {
+    // What the plan exports is made for the programs a recipe starts, and the
+    // makes are the only ones started here.
+    let _exports = match steps.iter().any(starts_a_make) {
+        true => repo.exports_made(target, &super::exported_by(steps))?,
+        false => None,
+    };
+    for line in lines {
+        say(&line.text);
+        if let Some(step) = line.step {
+            start_its_makes(repo, step).with_context(|| format!("running target `{target}`"))?;
+        }
+    }
+    Ok(())
+}
+
 /// Print the recipe of `a`, whose file goes to `out`, and take its target for made.
 pub(super) fn say_recipe(repo: &Repo, a: &ArtefactPlan, out: &Path) -> Result<()> {
     repo.own_variables_hold(a)?;
@@ -176,18 +194,7 @@ pub(super) fn say_recipe(repo: &Repo, a: &ArtefactPlan, out: &Path) -> Result<()
     let bound = steps_with_files(repo, captured.as_deref().unwrap_or(&a.steps))?.or(captured);
     let steps = bound.as_deref().unwrap_or(&a.steps);
     let lines = lines_of(repo, a, steps);
-    // What the plan exports is made for the programs a recipe starts, and the
-    // makes are the only ones started here.
-    let _exports = match steps.iter().any(starts_a_make) {
-        true => repo.exports_made(&a.target, &super::exported_by(steps))?,
-        false => None,
-    };
-    for line in &lines {
-        say(&line.text);
-        if let Some(step) = line.step {
-            start_its_makes(repo, step).with_context(|| format!("running target `{}`", a.target))?;
-        }
-    }
+    say_with_its_makes(repo, &a.target, steps, &lines)?;
     // A recipe that is nothing but makes started here makes what they do, and each has said
     // that it makes nothing.
     let only_makes = lines.iter().all(|line| line.step.is_some_and(is_a_make_started_here));
@@ -339,14 +346,16 @@ pub(super) fn say_mirror_steps(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Re
     let writes = mirror_writes(steps);
     let written = |file: &Path| writes.iter().any(|w| plain(&repo.dir.join(w)) == plain(file));
     let writes_at_the_end = threads_a_model(steps) && !written(&staged) && !written(dest);
-    say_all(&Recipe {
+    let launcher = repo.ontology_command();
+    let lines = command::lines(&Recipe {
         target: &stage,
         input: input.filter(|_| !opens_its_own),
         steps,
         writes_at_the_end,
         printed_to: None,
-        launcher: &repo.ontology_command(),
+        launcher: &launcher,
     });
+    say_with_its_makes(repo, &mirror_file(repo.plan, imp), steps, &lines)?;
     let stages = writes_at_the_end || (written(&staged) && !written(dest));
     if stages {
         repo.pretend(&stage, &staged);
@@ -384,16 +393,18 @@ pub(super) fn say_import_module(repo: &Repo, imp: &ImportPlan, mirror: &Path) ->
     let captured = steps_with_captures(repo, &imp.output, &imp.steps, &mut Default::default())?;
     let bound = steps_with_files(repo, captured.as_deref().unwrap_or(&imp.steps))?.or(captured);
     let steps: Vec<Step> = bound.unwrap_or_else(|| imp.steps.clone());
-    say_all(&Recipe {
+    let (launcher, mirror) = (repo.ontology_command(), repo.named(mirror));
+    let lines = command::lines(&Recipe {
         target: &imp.output,
-        input: Some(&repo.named(mirror)),
+        input: Some(&mirror),
         steps: &steps,
         writes_at_the_end: crate::plan::made::closing_write_follows(&steps, &|path| {
             names_one_file(repo, path, &imp.output)
         }),
         printed_to: None,
-        launcher: &repo.ontology_command(),
+        launcher: &launcher,
     });
+    say_with_its_makes(repo, &imp.output, &steps, &lines)?;
     // A stage file that a step of the module's own removes has been said to go.
     let removed_by = |step: &Step, file: &str| match step {
         Step::File(recipe::FileOp::Remove { paths, .. }) => paths.iter().any(|path| same_path(path, file)),
@@ -550,7 +561,8 @@ fn folder(file: &str) -> String {
 
 /// Print how the definitions are merged from `modules`.
 pub(super) fn say_definitions(repo: &Repo, dosdp: &DosdpSpec, modules: &[String]) -> Result<()> {
-    let steps: Vec<Step> = std::iter::once(Step::Op(Op::plain_merge(modules.to_vec())))
+    let merged = modules.iter().chain(&dosdp.merged_with).cloned().collect();
+    let steps: Vec<Step> = std::iter::once(Step::Op(Op::plain_merge(merged)))
         .chain(dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step))
         .collect();
     let bound = steps_with_files(repo, &steps)?;

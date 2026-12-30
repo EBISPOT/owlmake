@@ -1,0 +1,10 @@
+Ontology(<http://example.org/other>)
+Ontology(<http://example.org/z>)
+Ontology(<http://example.org/other>)
+fetched another z
+placed mirror/z.owl
+made imports/z_import.owl
+fetched z
+made imports/z_import.owl
+fetched another z
+placed mirror/z.owl

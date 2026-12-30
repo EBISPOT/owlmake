@@ -266,12 +266,11 @@ pub enum BranchOf {
     /// its own. A run whose assignments to those variables are exactly these
     /// builds the target this way.
     Assigned(std::collections::BTreeMap<String, String>),
-    /// Such values (`assigned`), and values of rebuild switches beside them: how a run
-    /// that gives the first builds a target which differs by those switches as well.
-    AssignedWith {
-        assigned: std::collections::BTreeMap<String, String>,
-        switches: std::collections::BTreeMap<String, String>,
-    },
+    /// Values of switches in the runs that `run` selects, which is [`BranchOf::Parameters`]
+    /// or [`BranchOf::Assigned`]. A target or a goal that states one for a run is built under
+    /// the switches of that run as these say, and not as what it states of the switches for
+    /// every run does ([`select`]).
+    Together { run: Box<BranchOf>, switches: std::collections::BTreeMap<String, String> },
 }
 
 /// One of the cases the conditionals of a configuration tell a parameter's
@@ -486,6 +485,30 @@ impl Exported {
             _ => &[],
         }
     }
+
+    /// The texts that may refer to what a run gives and to what captures printed: the value,
+    /// and those of the commands it is made of.
+    pub fn texts(&self) -> impl Iterator<Item = &String> {
+        let value = match self {
+            Exported::Text(value) | Exported::Made { value, .. } => Some(value),
+            Exported::Withheld(_) | Exported::Given { .. } => None,
+        };
+        value.into_iter().chain(self.commands().iter().flat_map(step::Capture::texts))
+    }
+
+    /// The same with each of its [`Exported::texts`] as `write` gives it.
+    pub fn rewritten(&self, write: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<Exported> {
+        Ok(match self {
+            Exported::Text(value) => Exported::Text(write(value)?),
+            Exported::Withheld(_) | Exported::Given { .. } => self.clone(),
+            Exported::Made { value, commands, overrides, replaces } => Exported::Made {
+                value: write(value)?,
+                commands: commands.iter().map(|command| command.rewritten(write)).collect::<anyhow::Result<_>>()?,
+                overrides: *overrides,
+                replaces: *replaces,
+            },
+        })
+    }
 }
 
 /// What the build configuration exports for a run other than the default one
@@ -696,6 +719,11 @@ impl Plan {
             true
         };
         self.exported.retain(|name, exported| stands(name, exported, false));
+        for (name, value) in self.captures.iter_mut().flat_map(|(_, capture)| &mut capture.environment) {
+            if value.as_mut().is_some_and(|value| !stands(name, value, false)) {
+                *value = None;
+            }
+        }
         for a in self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets) {
             for step in &mut a.steps {
                 if let step::Step::Export { exported } = step {
@@ -860,17 +888,70 @@ pub fn answering<'a, T>(
     answer.iter().copied().filter(|case| !answer.iter().any(|other| within(of(case), of(other)))).collect()
 }
 
+/// Settle, among the `ways` a thing is built in, what is `of_its_kind` ([`BranchOf::run`]) by
+/// the one that `selects` the run, and give that one. What stays says something of the switches
+/// alone: as it is stated for the run where any of `ways` says so ([`BranchOf::Together`]), and
+/// else as it is for every run.
+pub fn select<T>(
+    ways: &mut Vec<T>,
+    of: impl Fn(&mut T) -> &mut BranchOf,
+    of_its_kind: impl Fn(&BranchOf) -> bool,
+    selects: impl Fn(&BranchOf) -> bool,
+) -> Option<T> {
+    let (mut chosen, mut under, mut others) = (None, Vec::new(), Vec::new());
+    for mut way in std::mem::take(ways) {
+        let what = of(&mut way);
+        match what {
+            BranchOf::Together { run, switches } if of_its_kind(run) => {
+                if selects(run) {
+                    *what = BranchOf::Switches(std::mem::take(switches));
+                    under.push(way);
+                }
+            }
+            _ if of_its_kind(what) => {
+                if chosen.is_none() && selects(what) {
+                    chosen = Some(way);
+                }
+            }
+            _ => others.push(way),
+        }
+    }
+    if !under.is_empty() {
+        others.retain_mut(|way| of(way).switches().is_none());
+    }
+    others.extend(under);
+    *ways = others;
+    chosen
+}
+
 impl BranchOf {
     /// One value of one switch.
     pub fn switch(flag: &str, value: &str) -> BranchOf {
         BranchOf::Switches([(flag.to_string(), value.to_string())].into())
     }
 
-    /// The values of switches this is.
+    /// The values of switches this is, and nothing else.
     pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
         match self {
             BranchOf::Switches(values) => Some(values),
             _ => None,
+        }
+    }
+
+    /// The values of switches this names, beside what else it asks of a run.
+    pub fn switches_named(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        match self {
+            BranchOf::Switches(values) | BranchOf::Together { switches: values, .. } => Some(values),
+            _ => None,
+        }
+    }
+
+    /// What this asks of a run beside the values of its switches.
+    pub fn run(&self) -> Option<&BranchOf> {
+        match self {
+            BranchOf::Switches(_) => None,
+            BranchOf::Together { run, .. } => Some(run),
+            _ => Some(self),
         }
     }
 
@@ -888,27 +969,11 @@ impl BranchOf {
         }
     }
 
-    /// These values a recipe gives, beside the values of switches that `other` is. `None`
-    /// where either is something else.
-    pub fn with_switches_of(&self, other: &BranchOf) -> Option<BranchOf> {
-        let (Some(assigned), Some(switches)) = (self.assigned(), other.switches()) else { return None };
-        Some(BranchOf::AssignedWith { assigned: assigned.clone(), switches: switches.clone() })
-    }
-
-    /// Under the values of a recipe that this answers to, which switches it is for: `None`
-    /// where it is what is built under them whatever the switches.
-    pub fn within_the_values(self) -> Option<BranchOf> {
-        match self {
-            BranchOf::AssignedWith { switches, .. } => Some(BranchOf::Switches(switches)),
-            _ => None,
-        }
-    }
-
     /// The values a recipe gives variables the configuration assigns, that
     /// this answers to.
     pub fn assigned(&self) -> Option<&std::collections::BTreeMap<String, String>> {
         match self {
-            BranchOf::Assigned(values) | BranchOf::AssignedWith { assigned: values, .. } => Some(values),
+            BranchOf::Assigned(values) => Some(values),
             _ => None,
         }
     }
@@ -1601,6 +1666,12 @@ pub fn clock_refs(text: &str) -> Vec<(String, String)> {
 /// [`Plan::version_file`] are written [`VERSION_REF`].
 pub fn file_ref(path: &str) -> String {
     format!("{FILE_REF_OPEN}{path}}}")
+}
+
+/// Whether `text` is made of what a file holds as the step it stands in runs: a reference to
+/// the file ([`file_ref`]), or its words ([`Each::of_words`]).
+pub fn reads_a_file(text: &str) -> bool {
+    !file_refs(text).is_empty() || listing::holds_words(text)
 }
 
 /// How a `{file:PATH}` reference opens.
@@ -2686,6 +2757,9 @@ pub struct Plan {
     /// fails in a build that says [`delete_on_error`](Self::delete_on_error), or the run
     /// is interrupted. A name with [`stems::STEM`] in it is that of a pattern target,
     /// and says it of every target made from that one.
+    /// The name of one file says besides that a line of the build names it, so that it is on
+    /// the way to others while it is there too, if it is on the way at all
+    /// ([`ArtefactPlan::intermediate`]).
     pub precious: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
     /// writes them from its own engines: the DOSDP pattern products and seed
@@ -2736,7 +2810,7 @@ impl Plan {
             .chain(self.exported_cases.iter().map(|case| &case.of))
             .chain(self.transient_target_cases.iter().map(|case| &case.of))
             .chain(self.switch_variables.iter().map(|case| &case.of))
-            .filter_map(BranchOf::switches)
+            .filter_map(BranchOf::switches_named)
             .flatten()
     }
 
@@ -2831,7 +2905,7 @@ impl Plan {
             .chain(self.transient_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
         for case in cases {
-            let BranchOf::Switches(values) = case else { continue };
+            let (BranchOf::Switches(values) | BranchOf::Together { switches: values, .. }) = case else { continue };
             *values = std::mem::take(values)
                 .into_iter()
                 .map(|(flag, value)| (switch_named(&known, &switch_group_name(&flag)), value))
@@ -2898,6 +2972,48 @@ impl Plan {
     /// `tmp/`, is none.
     pub fn is_phony(&self, target: &str) -> bool {
         self.phony.iter().any(|p| p == target)
+    }
+
+    /// The steps of every recipe the plan states: of each target, of each import's module and
+    /// mirror, and of each case of one of these.
+    pub fn recipes(&self) -> impl Iterator<Item = &Vec<step::Step>> {
+        let targets = self.prerequisites.iter().chain(&self.artefacts).chain(&self.pattern_targets);
+        let of_targets = targets.flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)));
+        let of_imports = self.imports.iter().flat_map(|i| {
+            [&i.steps, &i.mirror_steps].into_iter().chain(i.mirror_branches.iter().map(|b| &b.mirror_steps))
+        });
+        of_targets.chain(of_imports)
+    }
+
+    /// [`Plan::recipes`], to be written.
+    pub fn recipes_mut(&mut self) -> impl Iterator<Item = &mut Vec<step::Step>> {
+        let targets = self.prerequisites.iter_mut().chain(&mut self.artefacts).chain(&mut self.pattern_targets);
+        let of_targets =
+            targets.flat_map(|a| std::iter::once(&mut a.steps).chain(a.branches.iter_mut().map(|b| &mut b.steps)));
+        let of_imports = self.imports.iter_mut().flat_map(|i| {
+            let of_cases = i.mirror_branches.iter_mut().map(|b| &mut b.mirror_steps);
+            [&mut i.steps, &mut i.mirror_steps].into_iter().chain(of_cases)
+        });
+        of_targets.chain(of_imports)
+    }
+
+    /// Whether a run of this plan reads each folder once, and goes to its end by the files
+    /// it found there ([`crate::build::Folders`]): in a build that follows no ODK release,
+    /// or one before 1.7.
+    pub fn folders_read_once(&self) -> bool {
+        !self.follows_odk_1_7()
+    }
+
+    /// Whether a command a build runs for what it prints has the environment of a recipe, what
+    /// the build exports and the assignments of the run in it: in a build that follows ODK 1.7.
+    /// In any other it has the environment the run was started with.
+    pub fn exports_to_captures(&self) -> bool {
+        self.follows_odk_1_7()
+    }
+
+    /// Whether this build runs as the image of ODK 1.7 runs one.
+    pub fn follows_odk_1_7(&self) -> bool {
+        self.emulate_odk_version.is_some_and(|release| release >= (1, 7, 0))
     }
 
     /// All gaps that block the requested release: the components' and those of the
@@ -3347,6 +3463,32 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// A run is built by the ways stated for its case under its switches, where any are, and
+    /// by those stated for the switches alone where none is.
+    #[test]
+    fn what_a_case_makes_under_a_switch_is_taken_over_what_the_switch_makes() {
+        let case = |value: &str| BranchOf::Parameters(vec![("MODE".into(), Case::Is(value.into()))]);
+        let off = || BranchOf::switch("IMP", "false");
+        let together =
+            |value: &str| BranchOf::Together { run: Box::new(case(value)), switches: off().switches().unwrap().clone() };
+        let left = |value: &str| {
+            let mut ways = vec![
+                (off(), "kept"),
+                (case("fast"), "fast"),
+                (together("fast"), "fast and kept"),
+                (case("slow"), "slow"),
+                (BranchOf::Assigned([("TSV".to_string(), "a.tsv".to_string())].into()), "given"),
+            ];
+            let of_its_kind = |of: &BranchOf| matches!(of, BranchOf::Parameters(_));
+            let chosen = select(&mut ways, |way| &mut way.0, of_its_kind, |of| *of == case(value));
+            (chosen.map(|way| way.1), ways)
+        };
+        let given = (BranchOf::Assigned([("TSV".to_string(), "a.tsv".to_string())].into()), "given");
+        assert_eq!(left("fast"), (Some("fast"), vec![given.clone(), (off(), "fast and kept")]));
+        assert_eq!(left("slow"), (Some("slow"), vec![(off(), "kept"), given.clone()]));
+        assert_eq!(left("none"), (None, vec![(off(), "kept"), given]));
+    }
+
     /// A value turns a switch on by the text it is, among those the build compares the
     /// switch with, and the other half is stated under a value that selects it.
     #[test]

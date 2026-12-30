@@ -19316,6 +19316,33 @@ fn arq_writes_an_empty_cell_for_an_unbound_variable() {
     }
 }
 
+/// `arq` sorts literals by what they are first, then by value and then as they are
+/// written, and settles what is left by every variable of the solution: in the `ORDER BY`
+/// of the query and of a subquery, and in `MIN` and `MAX`. The `.jena.tsv` files are Jena
+/// `arq` 6.2.0's.
+#[test]
+fn arq_sorts_values_of_several_kinds() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/arq-order");
+    let mut compared = 0;
+    for entry in std::fs::read_dir(&fixtures).unwrap() {
+        let query = entry.unwrap().path();
+        if query.extension().is_none_or(|e| e != "sparql") {
+            continue;
+        }
+        let run = bin().args(["arq", "--results=tsv", "--data"]).arg(fixtures.join("data.ttl")).arg("--query").arg(&query).output().unwrap();
+        assert!(run.status.success(), "{}: {}", query.display(), String::from_utf8_lossy(&run.stderr));
+        let jena = std::fs::read_to_string(query.with_extension("jena.tsv")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&run.stdout), jena, "{}", query.display());
+        compared += 1;
+    }
+    assert_eq!(compared, 12);
+    // What a `CONSTRUCT` sorts for its `LIMIT` is sorted so too: the first four values are
+    // an IRI and the texts `10`, `1x` and `é`.
+    let construct = "PREFIX : <http://ex/> CONSTRUCT { ?s :v ?v } { ?s :v ?v } ORDER BY ?v LIMIT 1 OFFSET 3";
+    let run = bin().args(["arq", "--data"]).arg(fixtures.join("data.ttl")).args(["-e", construct]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "<http://ex/c> <http://ex/v> \"é\" .\n");
+}
+
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
 /// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
 /// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.
@@ -19545,18 +19572,26 @@ fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
 /// writes. Each class of the ontology is below itself there, one that only a declaration
 /// or a disjointness names and one with no instances as well (`each`). What a property
 /// leads to is of the class that is its range, or of both that are; of a range that is one
-/// class or another nothing follows (`ranges`). Recorded by scripts/gen_semsql_fixture.sh.
+/// class or another nothing follows (`ranges`). A class with an `only` or an at-most
+/// restriction is all else its axiom says (`limits`). In a build that follows ODK 1.6
+/// nothing follows from a range, nor from an axiom with such a restriction. Recorded by
+/// scripts/gen_semsql_fixture.sh.
 #[test]
 fn semsql_make_writes_the_rows_semsql_writes() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/semsql");
     let blank = regex::Regex::new("_:[A-Za-z0-9]+").unwrap();
-    for name in ["each", "ranges"] {
+    let of_1_6 = &["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"][..];
+    let of_1_6_1 = &["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"][..];
+    let of_1_7 = &["__emulate-robot-version=1.9.11", "__emulate-odk-version=1.7.0"][..];
+    let releases = [(of_1_6, ".odk-1.6"), (of_1_6_1, ""), (of_1_7, ""), (&[], "")];
+    for (name, (release, of_release)) in ["each", "ranges", "limits"].into_iter().flat_map(|name| releases.map(|r| (name, r))) {
         let folder = scratch::dir();
         std::fs::copy(fixtures.join(format!("{name}.owl")), folder.join(format!("{name}.owl"))).unwrap();
-        let out = bin().args(["semsql", "make", &format!("{name}.db")]).current_dir(&folder).output().unwrap();
+        let args = release.iter().map(|arg| arg.to_string()).chain(["semsql".into(), "make".into(), format!("{name}.db")]);
+        let out = bin().args(args).current_dir(&folder).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let database = rusqlite::Connection::open(folder.join(format!("{name}.db"))).unwrap();
-        for table in ["entailed_edge", "statements"] {
+        for (table, suffix) in [("entailed_edge", of_release), ("statements", "")] {
             let mut query = database.prepare(&format!("select * from {table}")).unwrap();
             let columns = query.column_count();
             let row = |row: &rusqlite::Row| -> rusqlite::Result<String> {
@@ -19566,8 +19601,8 @@ fn semsql_make_writes_the_rows_semsql_writes() {
             let rows = query.query_map([], row).unwrap().map(|row| blank.replace_all(&row.unwrap(), "_:").into_owned());
             let mut rows: Vec<String> = rows.collect();
             rows.sort();
-            let recorded = std::fs::read_to_string(fixtures.join(format!("{name}.{table}.tsv"))).unwrap();
-            assert_eq!(rows, recorded.lines().collect::<Vec<_>>(), "{name}: {table}");
+            let recorded = std::fs::read_to_string(fixtures.join(format!("{name}.{table}{suffix}.tsv"))).unwrap();
+            assert_eq!(rows, recorded.lines().collect::<Vec<_>>(), "{name}: {table}, {release:?}");
         }
     }
 }

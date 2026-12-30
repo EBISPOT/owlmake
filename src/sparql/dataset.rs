@@ -199,7 +199,7 @@ fn read_rdfxml(bytes: &[u8], state: &mut dyn FnMut(Name, String, Object)) -> Res
         }
     }
     let mut stated = Stated { state, made: 0, blanks: FxHashMap::default(), prefixes: Vec::new() };
-    rdfxml::Parser::new(&mut stated, None).parse(bytes)?;
+    rdfxml::parse(bytes, &mut stated, None)?;
     Ok(stated.prefixes)
 }
 

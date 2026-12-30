@@ -144,6 +144,8 @@ pub struct OdkRepo {
     /// for the first rather than racing it or taking a half-written file for a
     /// finished one. See [`crate::build::Claims`].
     pub claims: crate::build::Claims,
+    /// The folders the run has read. See [`crate::build::Folders`].
+    pub folders: crate::build::Folders,
     /// What a run that only says what it would do has taken for made.
     pub pretended: crate::build::Pretended,
     /// The `src/ontology` directory.
@@ -151,6 +153,9 @@ pub struct OdkRepo {
     /// The repository root — where `owlmake.json` lives (the nearest `.git`
     /// ancestor, or the parent of `src/ontology`, or `dir` as a last resort).
     pub root: PathBuf,
+    /// The file by which a make names this build, from `dir`, where it is another than the
+    /// one a make in `dir` reads when it names none ([`OwlmakeSpec::build_file`]).
+    pub build_file: Option<PathBuf>,
     pub yaml: OdkYaml,
     pub make: makefile::MakeModel,
     /// When the repo has no Makefile (or ODK config) but does ship an edit
@@ -279,7 +284,7 @@ fn parse_configuration_under(
     seeded: &[(String, String)],
     under: makefile::Under,
 ) -> Result<makefile::MakeModel> {
-    let mut make = makefile::MakeModel::parse_file_with_flags(main_mk, seeded, under)?;
+    let mut make = makefile::MakeModel::parse_file_with_flags(main_mk, dir, seeded, under)?;
     // A recipe's shell — including the `$(shell …)`/backtick substitutions
     // evaluated for it — runs with the configuration's own directory as its
     // working directory; record it so relative paths resolve there rather than
@@ -600,10 +605,12 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             failed: Default::default(),
             dir,
             root,
+            build_file: None,
             yaml,
             make,
             edit_file: None,
@@ -644,9 +651,7 @@ impl OdkRepo {
             }
         }
         let dir = resolved?;
-
-        let main_mk = dir.join("Makefile");
-        if !main_mk.exists() {
+        if !dir.join("Makefile").exists() {
             // No Makefile: fall back to a stock release over the edit file, if
             // one is present (many repos commit only `<id>-edit.<fmt>`). The id is
             // taken from the edit filename; the release plan is synthesized in
@@ -679,10 +684,12 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
                     failed: Default::default(),
                     dir,
                     root,
+                    build_file: None,
                     yaml,
                     make: makefile::MakeModel::default(),
                     edit_file: Some(edit),
@@ -721,10 +728,12 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
                     failed: Default::default(),
                     dir,
                     root,
+                    build_file: None,
                     yaml,
                     make: makefile::MakeModel::default(),
                     edit_file: Some(seed),
@@ -743,13 +752,23 @@ impl OdkRepo {
                 dir.display()
             );
         }
+        let root = project_root(&dir);
+        Self::from_configuration(dir, root, None)
+    }
+
+    /// The repository whose rules are in `build_file`, where a make that runs in `dir` names
+    /// one, else in the file it reads by itself. `root` is where its plan file stands. The
+    /// configuration of the ODK is that of the second.
+    fn from_configuration(dir: PathBuf, root: PathBuf, build_file: Option<PathBuf>) -> Result<OdkRepo> {
+        let main_mk = main_file(&dir, build_file.as_deref());
+        let odk_yaml = || find_odk_yaml(&dir).ok().filter(|_| build_file.is_none());
         let read = |under: makefile::Under| -> Result<makefile::MakeModel> {
             let mut make = parse_configuration(&main_mk, &dir, &[], under)?;
             // Without an ODK configuration, `ONT` is the ontology's id only where the
             // configuration reads it. An `ONT` nothing reads changes nothing make
             // does, so it changes nothing the plan does: the build has no id, names
             // no product after one, and a bare build is its default goal.
-            if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &[], &make) {
+            if odk_yaml().is_none() && !configuration_reads_ont(&main_mk, &dir, &[], &make) {
                 make.vars.remove("ONT");
             }
             Ok(make)
@@ -765,8 +784,8 @@ impl OdkRepo {
         // everything owlmake needs for a cached run — `$(ONT)`, `$(IMPORTS)`,
         // `$(COMPONENTS)`, `$(MAIN_PRODUCTS)`, `$(REASONER)` — so synthesize the
         // config from it when no yaml is present.
-        let mut yaml: OdkYaml = match find_odk_yaml(&dir) {
-            Ok(yaml_path) => match odk_options(&std::fs::read_to_string(&yaml_path)?, standard) {
+        let mut yaml: OdkYaml = match odk_yaml() {
+            Some(yaml_path) => match odk_options(&std::fs::read_to_string(&yaml_path)?, standard) {
                 Ok(y) => y,
                 // An `<id>-odk.yaml` that cannot be read doesn't block the build: the
                 // generated Makefile encodes the same information, so the config is
@@ -779,7 +798,7 @@ impl OdkRepo {
                     synthesize_yaml_from_make(&make)
                 }
             },
-            Err(_) => synthesize_yaml_from_make(&make),
+            None => synthesize_yaml_from_make(&make),
         };
         // An omitted `release_artefacts` key means `[base, full]`, and the plan
         // has to carry that default: the primary `<id>.owl` is built *from*
@@ -790,15 +809,16 @@ impl OdkRepo {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
         }
 
-        let root = project_root(&dir);
         let mut repo = OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             failed: Default::default(),
             dir: dir.clone(),
             root,
+            build_file: build_file.clone(),
             yaml,
             make,
             edit_file: None,
@@ -909,6 +929,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             failed: Default::default(),
             dir,
@@ -921,6 +942,7 @@ impl OdkRepo {
             assumed: Vec::new(),
             switched: Default::default(),
             one_half: false,
+            build_file: spec.build_file.as_ref().map(PathBuf::from),
             spec: Some(spec),
             builtin: config,
             changed_in_generated: Default::default(),
@@ -946,15 +968,18 @@ impl OdkRepo {
         // both would make a plan-only build of an ODK repo look for `imports/…`,
         // `components/…` and the edit file at the root, find none of them, and
         // report the release uncovered.
-        let root = spec_path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-            .to_path_buf();
-        let dir = {
-            let nested = root.join(ONTOLOGY_DIR);
-            if nested.is_dir() { nested } else { root.clone() }
-        };
+        let (root, dir) = crate::spec::exec_dir(spec_path);
+        let named = crate::spec::PlanFormat::of_path(spec_path).file_name_for(parsed.build_file.as_deref().map(Path::new));
+        if spec_path.file_name() != Some(named.as_ref()) {
+            bail!(
+                "{} says that it is of the build {}, and the plan file of that one is called {named}",
+                spec_path.display(),
+                match &parsed.build_file {
+                    Some(file) => format!("a make names by `-f {file}` (`build_file`)"),
+                    None => "a make runs that names no file (it states no `build_file`)".to_string(),
+                }
+            );
+        }
         Self::from_file(parsed, root, dir)
     }
 
@@ -1027,6 +1052,7 @@ impl OdkRepo {
             }
         };
         let mut spec = OwlmakeSpec::for_options(options, standard.is_some())?;
+        spec.build_file = self.build_file.as_ref().map(|file| file.to_string_lossy().into_owned());
         // The one a file has that names none goes without saying.
         spec.standard_build = standard
             .as_ref()
@@ -1269,9 +1295,11 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            folders: Default::default(),
             pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
+            build_file: self.build_file.clone(),
             yaml: self.yaml.clone(),
             make,
             edit_file: self.edit_file.clone(),
@@ -1516,7 +1544,7 @@ impl OdkRepo {
             let own = OwnRules::File(&self.changed_in_generated);
             return configuration(Some(config), &self.dir, seeded, under, own).ok();
         }
-        let main_mk = self.dir.join("Makefile");
+        let main_mk = main_file(&self.dir, self.build_file.as_deref());
         if !main_mk.exists() {
             return None;
         }
@@ -1534,6 +1562,7 @@ impl OdkRepo {
     pub(crate) fn config_file_name(&self) -> Option<String> {
         find_odk_yaml(&self.dir)
             .ok()
+            .filter(|_| self.build_file.is_none())
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
     }
 
@@ -1679,6 +1708,7 @@ fn resolve(
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
     let mut plan = spec.into_plan(dir);
     keep_what_a_pattern_names(symbolic, &mut plan, &name_every_path)?;
+    take_as_named_what_a_line_lists(symbolic, &mut plan, &name_every_path)?;
     for targets in [&mut plan.artefacts, &mut plan.prerequisites] {
         one_of_each(targets);
         planner::by_name(targets);
@@ -1744,6 +1774,33 @@ fn keep_what_a_pattern_names(
     Ok(())
 }
 
+/// Have each target of `plan` that a line says by a pattern is on the way to others
+/// (`.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard *.x))`) be one that a line names, and not
+/// one of patterns alone ([`crate::plan::ArtefactPlan::intermediate`]): it is on the way
+/// while its file is there too. `symbolic` states the line among the files it does not keep,
+/// where no target has that name.
+fn take_as_named_what_a_line_lists(
+    symbolic: &crate::plan::Plan,
+    plan: &mut crate::plan::Plan,
+    name_every_path: &dyn Fn(&mut serde_json::Value) -> Result<()>,
+) -> Result<()> {
+    use crate::plan::listing::{holds_stand_in, of_any_reading};
+    let targets: std::collections::HashSet<String> =
+        symbolic.artefacts.iter().chain(&symbolic.prerequisites).map(|a| of_any_reading(&a.target)).collect();
+    let is_a_line = |name: &&String| holds_stand_in(name) && !targets.contains(&of_any_reading(name));
+    let mut names: serde_json::Value = symbolic.transient_targets.iter().filter(is_a_line).cloned().collect();
+    name_every_path(&mut names)?;
+    let names: std::collections::HashSet<&str> = names.as_array().into_iter().flatten().filter_map(|name| name.as_str()).collect();
+    // The plan may have one by its own name as well.
+    let mut there = std::collections::HashSet::new();
+    plan.transient_targets.retain(|name| there.insert(name.clone()));
+    for target in plan.artefacts.iter_mut().chain(&mut plan.prerequisites).filter(|a| names.contains(a.target.as_str())) {
+        target.intermediate = false;
+        target.branches.iter_mut().for_each(|branch| branch.intermediate = false);
+    }
+    Ok(())
+}
+
 /// Refuse a pattern that reads outside the repository: the plan would be made
 /// from the files of the machine it is resolved on.
 fn refuse_patterns_outside(document: &serde_json::Value, dir: &Path, root: &Path) -> Result<()> {
@@ -1771,7 +1828,7 @@ fn refuse_patterns_outside(document: &serde_json::Value, dir: &Path, root: &Path
     let mut outside: Vec<String> = stated
         .iter()
         .filter(|each| each.parameter().is_none())
-        .filter(|each| !crate::spec::normalize(&here.join(&each.pattern)).starts_with(&root))
+        .filter(|each| !crate::spec::normalize(&here.join(each.words_of().unwrap_or(&each.pattern))).starts_with(&root))
         .map(|each| each.shown())
         .collect();
     outside.sort();
@@ -1860,7 +1917,7 @@ fn configuration_reads_ont(
     const PROBE: &str = "omontprobe7f3c1e";
     let mut vars: Vec<(String, String)> = seeded.iter().filter(|(k, _)| k != "ONT").cloned().collect();
     vars.push(("ONT".to_string(), PROBE.to_string()));
-    let Ok(probe) = makefile::MakeModel::parse_file_with(main_mk, &vars) else {
+    let Ok(probe) = makefile::MakeModel::parse_file_with(main_mk, dir, &vars) else {
         return true;
     };
     let reads = |s: &String| s.contains(PROBE) || makefile::refers_to(s, "ONT");
@@ -1956,6 +2013,12 @@ pub(crate) fn checkout_root(root: &Path) -> &Path {
 
 /// Where a build runs in a project laid out as the ODK lays one out.
 const ONTOLOGY_DIR: &str = "src/ontology";
+
+/// The file that holds the rules of the build in `dir` that a make names by `build_file`, or
+/// of the one it runs when it names none.
+fn main_file(dir: &Path, build_file: Option<&Path>) -> PathBuf {
+    dir.join(build_file.unwrap_or(Path::new("Makefile")))
+}
 
 /// Whether `file` is the build configuration of a build that runs in the directory it
 /// is named from. A command line may name it (`make -f FILE`), which says nothing: it is
@@ -2400,6 +2463,18 @@ pub(crate) fn generated_by(dir: &Path) -> Option<workflows::Version> {
     text.lines()
         .find_map(assigned)
         .or_else(|| heading().find_map(|line| version(line.strip_prefix("# ODK Version:")?)))
+}
+
+/// Whether the build in `dir` may follow release 1.7 of the ODK or a later one: the release
+/// that generated its configuration, or that of the repository it is in, or the image either
+/// names says so.
+fn may_follow_odk_1_7(dir: &Path) -> bool {
+    let root = project_root(dir);
+    let top = checkout_root(&root);
+    let of_the_repository = || generated_by(&crate::spec::build_dir_of(top));
+    let release = generated_by(dir).or_else(of_the_repository).or_else(|| workflows::odk_image_version(top, dir));
+    let stated = || crate::spec::load(&crate::spec::find_in(top).ok()??).ok()?.emulated_releases().0;
+    release.or_else(stated).is_some_and(|release| release >= (1, 7, 0))
 }
 
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {

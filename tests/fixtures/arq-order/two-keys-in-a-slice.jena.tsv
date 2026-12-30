@@ -1,0 +1,8 @@
+?s	?v
+<http://ex/d>	1.0
+<http://ex/c>	2.5
+<http://ex/c>	2.50
+<http://ex/d>	"2019"^^<http://www.w3.org/2001/XMLSchema#gYear>
+<http://ex/c>	"P1D"^^<http://www.w3.org/2001/XMLSchema#duration>
+<http://ex/d>	"a"^^<http://ex/dt>
+<http://ex/a>	<http://ex/z>

@@ -99,6 +99,49 @@ pub(crate) fn handed_over<T: Send, A: Send, B>(
     (take(&mut items.into_iter()), given)
 }
 
+/// What `take` makes of the items `give` hands on, and what `give` returns: the
+/// [`handed_over`] of a `give` that is the one to run on a thread of its own. `give` is
+/// told, as it hands on an item, whether `take` is still there to read it.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn read_ahead<T: Send, A, B: Send>(
+    give: impl FnOnce(&mut dyn FnMut(T) -> bool) -> B + Send,
+    take: impl FnOnce(&mut dyn Iterator<Item = T>) -> A,
+) -> (A, B) {
+    const AT_ONCE: usize = 4096;
+    const AHEAD: usize = 8;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<T>>(AHEAD);
+    std::thread::scope(|scope| {
+        let giving = scope.spawn(move || {
+            let mut items = Vec::with_capacity(AT_ONCE);
+            let given = give(&mut |item| {
+                items.push(item);
+                items.len() < AT_ONCE || tx.send(std::mem::replace(&mut items, Vec::with_capacity(AT_ONCE))).is_ok()
+            });
+            let _ = tx.send(items);
+            given
+        });
+        let mut items = rx.into_iter().flatten();
+        let taken = take(&mut items);
+        // A `give` that waits to hand on what nothing reads any more goes on.
+        drop(items);
+        (taken, giving.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    })
+}
+
+/// The same on a platform without threads: `take` runs once `give` is done.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn read_ahead<T: Send, A, B: Send>(
+    give: impl FnOnce(&mut dyn FnMut(T) -> bool) -> B + Send,
+    take: impl FnOnce(&mut dyn Iterator<Item = T>) -> A,
+) -> (A, B) {
+    let mut items = Vec::new();
+    let given = give(&mut |item| {
+        items.push(item);
+        true
+    });
+    (take(&mut items.into_iter()), given)
+}
+
 /// A value of very many parts. It is taken apart on a thread of its own once nothing needs
 /// it, so that no work, and no process that has done its own, waits for that.
 pub(crate) struct Behind<T: Send + 'static>(Option<T>);

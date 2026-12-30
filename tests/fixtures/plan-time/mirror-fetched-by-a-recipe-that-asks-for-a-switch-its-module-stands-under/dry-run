@@ -1,0 +1,12 @@
+exit 0
+make IMP=true all_imports
+cp mirror/a.owl imports/a_import.owl
+echo "module imports/a_import.owl" >> runs.txt
+cat imports/a_import.owl > out.txt
+make IMP=true MIR=true all_imports
+if [ true = true ] && [ true = true ]; then cp up.ofn tmp/mirror-a.owl; fi
+echo "stage" >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+cp mirror/a.owl imports/a_import.owl
+echo "module imports/a_import.owl" >> runs.txt
+cat imports/a_import.owl mirror/a.owl runs.txt >> out.txt

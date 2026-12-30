@@ -15,7 +15,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use oxigraph::model::{vocab::xsd, Term, Variable};
-use spareval::{cmp_as_written, cmp_terms, cmp_text, stable_sort_by, SortedTerm};
+use spareval::{cmp_as_written, cmp_terms, cmp_text, stable_sort_by, LiteralOrder, SortedTerm};
 use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
 use spargebra::term::{NamedNodePattern, TermPattern, TriplePattern};
 
@@ -50,6 +50,8 @@ pub(super) struct Sorting {
     apart: bool,
     offset: usize,
     limit: Option<usize>,
+    /// How literals of several kinds are told apart.
+    literals: LiteralOrder,
 }
 
 /// The most rows a `LIMIT` picks out as they are found ([`least`]). More are cut off the
@@ -60,7 +62,11 @@ impl Sorting {
     /// The sorting of a query that has an `ORDER BY` of its own, and the pattern
     /// that gives the solutions it sorts; or the pattern as it was. `sparql` is the
     /// query's text, whose variables are told by it from the ones the parser makes.
-    pub(super) fn read(pattern: GraphPattern, sparql: &str) -> Result<(Sorting, GraphPattern), GraphPattern> {
+    pub(super) fn read(
+        pattern: GraphPattern,
+        sparql: &str,
+        literals: LiteralOrder,
+    ) -> Result<(Sorting, GraphPattern), GraphPattern> {
         let mut own = &pattern;
         if let GraphPattern::Slice { inner, .. } = own {
             own = inner;
@@ -137,6 +143,7 @@ impl Sorting {
             apart,
             offset,
             limit,
+            literals,
         };
         Ok((sorting, GraphPattern::Project { inner: Box::new(inner), variables: read }))
     }
@@ -163,7 +170,7 @@ impl Sorting {
             .collect();
         let tie = |a: &usize, b: &usize| -> Ordering {
             ties.iter()
-                .map(|&c| as_written(rows[*a][c].as_ref(), rows[*b][c].as_ref()))
+                .map(|&c| as_written(rows[*a][c].as_ref(), rows[*b][c].as_ref(), self.literals))
                 .find(|o| *o != Ordering::Equal)
                 .unwrap_or(Ordering::Equal)
         };
@@ -171,7 +178,7 @@ impl Sorting {
             keys.iter()
                 .enumerate()
                 .map(|(k, (_, descending))| {
-                    let order = cmp_terms(values[*a][k].as_ref(), values[*b][k].as_ref());
+                    let order = cmp_terms(values[*a][k].as_ref(), values[*b][k].as_ref(), self.literals);
                     if *descending { order.reverse() } else { order }
                 })
                 .find(|o| *o != Ordering::Equal)
@@ -398,14 +405,14 @@ fn of_one_kind<'a>(values: impl Iterator<Item = &'a Term>) -> bool {
 }
 
 /// Two terms, of a solution each, by what they are and how they are written.
-fn as_written(a: Option<&Term>, b: Option<&Term>) -> Ordering {
+fn as_written(a: Option<&Term>, b: Option<&Term>, literals: LiteralOrder) -> Ordering {
     let kind = |t: &Term| match t {
         Term::BlankNode(_) => 0,
         Term::NamedNode(_) => 1,
         _ => 2,
     };
     match (a, b) {
-        (Some(Term::Literal(a)), Some(Term::Literal(b))) => cmp_as_written(a, b),
+        (Some(Term::Literal(a)), Some(Term::Literal(b))) => cmp_as_written(a, b, literals),
         (Some(Term::BlankNode(a)), Some(Term::BlankNode(b))) => cmp_text(a.as_str(), b.as_str()),
         (Some(Term::NamedNode(a)), Some(Term::NamedNode(b))) => cmp_text(a.as_str(), b.as_str()),
         (a, b) => a.map(kind).cmp(&b.map(kind)),

@@ -18,7 +18,7 @@ pub use crate::dataset::ExpressionTriple;
 pub use crate::dataset::{ExpressionTerm, InternalQuad, QueryableDataset};
 pub use crate::error::QueryEvaluationError;
 pub use crate::eval::CancellationToken;
-pub use crate::eval::{SortedTerm, cmp_as_written, cmp_terms, cmp_text, stable_sort_by};
+pub use crate::eval::{LiteralOrder, SortedTerm, cmp_as_written, cmp_terms, cmp_text, stable_sort_by};
 use crate::eval::{EvalNodeWithStats, SimpleEvaluator, Timer};
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluatorContext, build_expression_evaluator,
@@ -75,6 +75,7 @@ pub struct QueryEvaluator {
     custom_aggregate_functions: CustomAggregateFunctionRegistry,
     without_optimizations: bool,
     run_stats: bool,
+    literal_order: LiteralOrder,
     cancellation_token: Option<CancellationToken>,
 }
 
@@ -330,6 +331,14 @@ impl QueryEvaluator {
     #[must_use]
     pub fn without_optimizations(mut self) -> Self {
         self.without_optimizations = true;
+        self
+    }
+
+    /// How `ORDER BY`, `MIN` and `MAX` tell literals of several kinds apart.
+    #[inline]
+    #[must_use]
+    pub fn with_literal_order(mut self, order: LiteralOrder) -> Self {
+        self.literal_order = order;
         self
     }
 
@@ -591,6 +600,7 @@ impl QueryEvaluator {
             self.cancellation_token.clone().unwrap_or_default(),
             dataset_spec,
             self.run_stats,
+            self.literal_order,
         )
     }
 }

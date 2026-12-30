@@ -1,0 +1,18 @@
+Ontology(<http://example.org/a-old>)
+Ontology(<http://example.org/b-old>)
+Ontology(<http://example.org/a-old>)
+Ontology(<http://example.org/b-old>)
+Ontology(<http://example.org/a-new>)
+Ontology(<http://example.org/b-new>)
+module imports/a_import.owl
+module imports/b_import.owl
+stage a
+MIR=true alone fetches nothing
+stage b
+nor for b
+module imports/a_import.owl
+module imports/b_import.owl
+stage a
+module imports/a_import.owl
+stage b
+module imports/b_import.owl

@@ -1,0 +1,2 @@
+PREFIX : <http://ex/>
+SELECT ?v { ?s :v ?v } ORDER BY datatype(?v)

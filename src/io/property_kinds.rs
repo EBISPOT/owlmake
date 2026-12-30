@@ -289,18 +289,19 @@ impl Several {
         }
     }
 
-    /// Whether the translation is to be given `statement`. That a property is a data
-    /// property is not told of one that is an object property too: the translation
-    /// reads a property as one kind, and [`Several::restate`] says the rest.
-    pub(crate) fn states(&self, statement: &oxigraph::model::Triple) -> bool {
-        use oxigraph::model::{NamedOrBlankNode as Node, Term};
-        self.object_and_data.is_empty()
-            || !matches!((&statement.subject, &statement.object), (Node::NamedNode(s), Term::NamedNode(o))
-                if o.as_str() == DATATYPE_PROPERTY && self.object_and_data.contains(s.as_str()))
+    /// Leave the translation the statements of `read` that it is to be given. That a
+    /// property is a data property is not told of one that is an object property too: the
+    /// translation reads a property as one kind, and [`Several::restate`] says the rest.
+    pub(crate) fn state(&self, read: &mut rdfxml::Read) {
+        if self.both.is_empty() {
+            return;
+        }
+        let data = read.statements.term(DATATYPE_PROPERTY).map(rdfxml::Object::Node);
+        read.keep(|_, (s, _, o)| Some(*o) != data || !self.both.contains(s));
     }
 
     /// Whether the translation is to be told that a property the document does not
-    /// declare so is of a kind, for the reason of [`Several::states`].
+    /// declare so is of a kind, for the reason of [`Several::state`].
     pub(crate) fn lends(&self, (kind, property): (Kind, rdfxml::order::Term)) -> bool {
         kind != Kind::DataProperty || !self.both.contains(&property)
     }

@@ -303,6 +303,7 @@ impl MakeModel {
             message: None,
             under: Default::default(),
             given: Vec::new(),
+            environment: Default::default(),
         }
     }
 

@@ -1,0 +1,6 @@
+env ENVD=env
+env GONE=gone
+env GIVEN=envgiven
+env SELF=me
+GIVEN=cmd
+SIMPLE=cmdsimple

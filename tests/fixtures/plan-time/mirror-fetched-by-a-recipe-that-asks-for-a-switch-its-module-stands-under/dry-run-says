@@ -1,0 +1,13 @@
+# What the recipe of a mirror or of a module asks of a switch is answered in the plan: a run
+# says the commands the answer selects, and not the test.
+make IMP=true all_imports
+cp mirror/a.owl imports/a_import.owl
+echo "module imports/a_import.owl" >> runs.txt
+cat imports/a_import.owl > out.txt
+make IMP=true MIR=true all_imports
+cp up.ofn tmp/mirror-a.owl
+echo stage >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+cp mirror/a.owl imports/a_import.owl
+echo "module imports/a_import.owl" >> runs.txt
+cat imports/a_import.owl mirror/a.owl runs.txt >> out.txt
