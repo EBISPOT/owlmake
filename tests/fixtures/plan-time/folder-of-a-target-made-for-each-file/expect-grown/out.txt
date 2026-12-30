@@ -1,0 +1,6 @@
+a.txt in made from a.tsv in in and in/
+one
+b.c.txt in made from b.c.tsv in in and in/
+two
+c.txt in made from c.tsv in in and in/
+three

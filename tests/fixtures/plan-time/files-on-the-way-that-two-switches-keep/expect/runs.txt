@@ -1,0 +1,26 @@
+#
+f.t
+f.y
+other.y
+x.in
+x.txt
+# IMP=false
+f.t
+f.y
+other.y
+x.in
+# MIR=false
+f.t
+f.y
+other.y
+x.in
+x.txt
+# IMP=false MIR=false
+f.t
+other.y
+x.in
+# IMP=false MIR=false DEEP=false
+f.t
+g.t
+g.y
+other.y

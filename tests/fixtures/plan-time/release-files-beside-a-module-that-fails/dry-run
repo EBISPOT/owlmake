@@ -1,0 +1,13 @@
+exit 0
+sh two-jobs.sh needs-a.owl needs-none.owl
+echo "# without -k" > out.txt
+ls *.owl *.txt imports >> out.txt
+rm -f needs-none.owl beside.txt
+sh two-jobs.sh -k needs-one-that-needs-a.owl needs-a.owl needs-none.owl
+echo "# under -k" >> out.txt
+ls *.owl *.txt imports >> out.txt
+make needs-c.owl
+cat mirror/b.owl > imports/b_import.owl
+cat mirror/c.owl > imports/c_import.owl
+cat src.txt imports/c_import.owl > needs-c.owl
+cat needs-c.owl imports/b_import.owl >> out.txt

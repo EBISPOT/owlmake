@@ -1774,6 +1774,7 @@ dependencies = [
  "serde_path_to_error",
  "serde_yaml",
  "sha1",
+ "siphasher",
  "spareval",
  "spargebra",
  "thiserror 1.0.69",

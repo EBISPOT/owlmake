@@ -1,0 +1,28 @@
+exit 0
+make MIR=false imports/a_import.owl imports/b_import.owl
+echo fetched >> runs.txt
+cat upstream.ofn > mirror/a.owl
+echo upstream to mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat other.ofn > mirror/b.owl
+echo other to mirror/b.owl >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+make IMP=false imports/c_import.owl
+if [ false = true ]; then cat own.ofn > mirror/c.owl; else cat other.ofn > mirror/c.owl; fi
+echo false to mirror/c.owl >> runs.txt
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+make BIG=false imports/d_import.owl
+echo fetched >> runs.txt
+cat upstream.ofn > mirror/d.owl
+echo upstream to mirror/d.owl >> runs.txt
+cat mirror/d.owl > imports/d_import.owl
+echo made imports/d_import.owl >> runs.txt
+make MIR=false BIG=false imports/e_import.owl
+cat small.ofn > mirror/e.owl
+echo small to mirror/e.owl >> runs.txt
+cat mirror/e.owl > imports/e_import.owl
+echo made imports/e_import.owl >> runs.txt
+cat imports/*_import.owl runs.txt > out.txt

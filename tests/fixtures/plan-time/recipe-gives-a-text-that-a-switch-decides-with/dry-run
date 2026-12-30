@@ -1,0 +1,13 @@
+exit 0
+make made.txt
+cat b.in > made.txt
+mv made.txt first.txt
+make MIR=true made.txt
+cat a.in > made.txt
+mv made.txt second.txt
+make HOW=marked made.txt
+cat b.in > made.txt
+mv made.txt third.txt
+make MIR=true HOW=marked made.txt
+sed 's/^/marked /' a.in b.in > made.txt
+cat first.txt second.txt third.txt made.txt > out.txt

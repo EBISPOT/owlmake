@@ -1,0 +1,2 @@
+PREFIX : <http://ex/>
+SELECT ?s ?l ?v { ?s :g ?g . ?s :l ?l { SELECT ?v { ?x :v ?v } ORDER BY ?v LIMIT 1 OFFSET 8 } } ORDER BY ?s

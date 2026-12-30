@@ -1,0 +1,43 @@
+exit 0
+echo s3 >> runs.txt
+echo s3 > s3
+echo x4 >> runs.txt
+echo x4 > x4
+echo s1 >> runs.txt
+echo s1 > s1
+echo x1 >> runs.txt
+echo x1 > x1
+echo s2 >> runs.txt
+echo s2 > s2
+echo x2 >> runs.txt
+echo x2 > x2
+echo s4 >> runs.txt
+echo s4 > s4
+echo x3 >> runs.txt
+echo x3 > x3
+echo "one.txt from s3 x4 s1 s2 x2 s4, after x1 x3" > one.txt
+echo a.in >> runs.txt
+echo a.in > a.in
+echo x5 >> runs.txt
+echo x5 > x5
+echo s5 >> runs.txt
+echo s5 > s5
+echo x6 >> runs.txt
+echo x6 > x6
+echo s6 >> runs.txt
+echo s6 > s6
+echo "a.made from a.in x5 s5 s6, after x6, the first a.in" > a.made
+echo s8 >> runs.txt
+echo s8 > s8
+echo x8 >> runs.txt
+echo x8 > x8
+echo s7 >> runs.txt
+echo s7 > s7
+echo x7 >> runs.txt
+echo x7 > x7
+echo s9 >> runs.txt
+echo s9 > s9
+echo x9 >> runs.txt
+echo x9 > x9
+echo "b.txt from s8 s7, after x8 x7" | tee b.txt > c.txt
+cat one.txt a.made b.txt runs.txt > out.txt

@@ -1,0 +1,5 @@
+exit 0
+touch -d '1 minute ago' imports/a_import.owl
+make imports/a_import.owl
+echo the committed imports/a_import.owl is used
+cat imports/a_import.owl > out.txt

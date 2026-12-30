@@ -310,6 +310,14 @@ impl SparqlEvaluator {
         self
     }
 
+    /// How `ORDER BY`, `MIN` and `MAX` tell literals of several kinds apart.
+    #[inline]
+    #[must_use]
+    pub fn with_literal_order(mut self, order: spareval::LiteralOrder) -> Self {
+        self.inner = self.inner.with_literal_order(order);
+        self
+    }
+
     /// Inject a cancellation token to the SPARQL evaluation.
     ///
     /// Might be used to abort a query cleanly.

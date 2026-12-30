@@ -132,11 +132,14 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// `-k` goes on past one that fails, `-S` does not, and `-i` goes on past a line that
 /// does.
 ///
-/// What says how make reports and schedules is dropped, alone or among letters
-/// written together (`-sB`): silence, directory chatter, the rules make brings of its
-/// own, and the number of jobs, which is the run's to say. So is the build
-/// configuration the line names (`-f`), which is what the plan stands in for; another
-/// file is a build of its own, and stays.
+/// So does what says how make reports, which the recipes of that make find in `MAKEFLAGS`:
+/// each option of it once, ahead of the others, as [`make_options::plain`] reads them.
+///
+/// The number of jobs is dropped, alone or among letters written together (`-kj8`): it is
+/// the run's to say. So is the build configuration the line names (`-f`), which is what the
+/// plan stands in for; another file is a build of its own, and stays.
+///
+/// [`make_options::plain`]: crate::cmd::make_options::plain
 fn make_args(words: &[String]) -> Vec<String> {
     // Named beside a directory, a file is that directory's.
     let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
@@ -147,7 +150,11 @@ fn make_args(words: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut words = crate::cmd::make_options::plain(words).into_iter();
     'words: while let Some(word) = words.next() {
-        if word.starts_with(crate::cmd::make_options::REPORTING) || word.starts_with("--jobs=") {
+        if let Some(said) = word.strip_prefix(crate::cmd::make_options::REPORTING) {
+            out.push(said.trim_start_matches('=').to_string());
+            continue;
+        }
+        if word.starts_with("--jobs=") {
             continue;
         }
         if word == "--jobs" {
@@ -1500,6 +1507,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Whether the command is the chain's first, which has an ontology only
     // when it names an input.
     let mut first_command = true;
+    // Whether the command before it made the folder of a dataset, and so handed nothing on.
+    let mut after_a_dataset = false;
     // Whether a command so far has handed on an ontology, which is then the one
     // every later command works on.
     let mut handed_on = false;
@@ -1515,6 +1524,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         // ROBOT command reads its own as ROBOT reads them, and runs only when
         // what follows names the next command.
         let mut opts: Vec<(String, Vec<String>)> = Vec::new();
+        let mut makes_a_dataset = false;
         if let Some(options) = super::robot_cli::command(&name) {
             let given: Vec<String> = by_short_name.iter().chain(&toks[i..]).cloned().collect();
             let parsed = match super::robot_cli::parse(&options, &given) {
@@ -1547,6 +1557,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
                 steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
             }
+            // A `query` that makes a dataset's folder and nothing else hands nothing on: the
+            // command after it opens a document of its own, as a chain's first does.
+            let creates = |(k, v): &(String, Vec<String>)| {
+                k == "--create-tdb" && v.first().is_some_and(|v| crate::cmd::read_bool("create-tdb", v).is_ok_and(|on| on))
+            };
+            makes_a_dataset = name == "query" && !handed_on && !given("--update") && opts.iter().any(creates);
             // A command that is handed an ontology takes no `--input`, and does not
             // read an `--input-iri`; `merge` and `unmerge` read each as one more.
             if handed_on && !matches!(name.as_str(), "merge" | "unmerge") {
@@ -1561,7 +1577,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                     opts.retain(|(option, _)| !matches!(option.as_str(), "--left" | "--left-iri" | "--left-catalog"));
                 }
             }
-            handed_on |= options.long("input").is_some();
+            handed_on |= options.long("input").is_some() && !makes_a_dataset;
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
@@ -1609,9 +1625,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         let own_document = opened_by(own.clone());
         if first_command {
             chain_catalog = own_document.clone();
-            if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
-                steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
+            // The document that is opened ahead of all others is the rule's input, which a step
+            // names where it has a catalog of its own.
+            if let Some(input) = opens.as_ref().filter(|_| chain_catalog.is_some() || after_a_dataset) {
+                steps.push(Step::Boundary { input: Some(input.clone()), catalog: chain_catalog.clone() });
             }
+            input_named &= !after_a_dataset;
         }
         // A later one that opens documents says by which catalog itself, where that is
         // another than the chain's.
@@ -1700,7 +1719,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                 Some(_) => subtractions.extend(pattern.map(|pattern| of(None, Some(pattern)))),
             }
         }
-        first_command = false;
+        (first_command, after_a_dataset) = (makes_a_dataset, makes_a_dataset);
         // A command reads its CURIEs with the chain's prefix options and its own,
         // and the command after it with the chain's alone. One run from its own
         // command line has its own there, and is given the chain's ahead of them. An
@@ -2058,10 +2077,11 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             switch("--include-annotations", true, false);
             let collapse_import_closure = switch("--collapse-import-closure", true, false).unwrap_or(false) && merge;
             let ancestors = has("--ancestors");
+            let errors = val("--errors");
             if before && after {
                 Step::Refused { message: "MERGE ERROR merge-before and merge-after cannot be combined".into() }
             } else {
-                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force })
+                Step::Op(Op::Template { templates, external_template, merge, collapse_import_closure, ancestors, force, errors })
             }
         }
         "rename" => Step::Op(Op::Rename {
@@ -3629,18 +3649,18 @@ mod tests {
     use super::*;
 
     /// What a recipe gives a make it starts reaches `om make` where it says which
-    /// recipes run, wherever on the line it stands, and what says how make reports
-    /// or schedules does not.
+    /// recipes run or how to report, wherever on the line it stands, and the number of
+    /// jobs does not.
     #[test]
     fn a_recursive_make_keeps_the_options_that_say_which_recipes_run() {
         let args = |line: &str| make_args(&tokenize(line)).join(" ");
         assert_eq!(args("a.txt -B"), "a.txt -B");
         assert_eq!(args("-B IMP=false a.txt"), "-B IMP=false a.txt");
         assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
-        assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
-        assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
-        assert_eq!(args("--trace -l 4 a.txt -Oline --debug=b -d -kS"), "a.txt -k -S");
-        assert_eq!(args("-i a.txt -si --ignore-errors"), "-i a.txt -i --ignore-errors");
+        assert_eq!(args("-sB a.txt -ks"), "-s -B a.txt -k");
+        assert_eq!(args("a.txt -s -r -R -w --no-print-directory"), "-s -r -R --no-print-directory a.txt");
+        assert_eq!(args("--trace -l 4 a.txt -Oline --debug=b -kS"), "--trace -l4 -Oline --debug=b a.txt -k -S");
+        assert_eq!(args("-i a.txt -si --ignore-errors"), "-s -i a.txt -i --ignore-errors");
         assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
         assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
         // The number of `-j` is told from a target by being one.
@@ -3649,7 +3669,7 @@ mod tests {
         assert_eq!(args("-C sub -W in.txt"), "-C sub -W in.txt");
         // The configuration the plan is written from is what a make reads anyway, and
         // another file is another build, as is one of another directory.
-        for named in ["-f Makefile", "-fMakefile", "-sf ./Makefile", "--file=Makefile", "--makefile Makefile", "--file Makefile"] {
+        for named in ["-f Makefile", "-fMakefile", "-f ./Makefile", "--file=Makefile", "--makefile Makefile", "--file Makefile"] {
             assert_eq!(args(&format!("a.txt {named} b.txt")), "a.txt b.txt", "{named}");
         }
         assert_eq!(args("-Bf Makefile a.txt"), "-B a.txt");

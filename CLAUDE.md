@@ -293,14 +293,28 @@ A file a rule makes only on the way to others is removed once the build is done,
 line keeps it: `.PRECIOUS`, `.SECONDARY`, or its name among a rule's targets or
 prerequisites. The plan states the ones removed (`transient_targets`). Where such a line
 stands inside a conditional on a switch, it states too what a run under the other value
-keeps or removes (`transient_target_cases`). A missing one is made after everything else its
-target needs, and only where the target is made.
+keeps or removes (`transient_target_cases`), and which targets are `precious` to it. Two lines
+that keep one file, each under a switch of its own, have it go where a run turns both off, and
+that is a case of the two. A missing one is made after everything else its
+target needs, and only where the target is made. Where `.INTERMEDIATE` names what is made from
+the files of a pattern, the plan states it as the pattern, unless the line stands inside a
+conditional or another line keeps one of those files: a file a rule names stays then.
 
 One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
 pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first
 kind by what any of them needs. The recipe runs for the first that is, and the others are then
-made, whether or not it wrote them: it runs once however many jobs there are, under `-B` too.
+made, whether or not it wrote them: it runs once however many jobs there are, under `-B` too,
+and for the one that a single job comes to first.
 The plan states the steps once (`made_by`), or for each where they name it (`made_with`).
+
+What a target needs is made in the order its lines name it, an order-only prerequisite among
+the others: with `a: b | c` and `a: d`, `c` is made before `d`. The plan lists it so in `needs`,
+and says in `order_only` which of it is.
+
+With several jobs, a release starts what needs no import module beside the modules, so a module
+that fails ends the run after what was started with it. No rule says which modules a file has
+that an ontology command makes from the edit file, which imports them: it is made of those there
+are when its turn comes in the sequence, however many jobs there are.
 
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
@@ -341,7 +355,11 @@ the configuration under the other value of each switch, and under those of two o
 more together where they have a part in one thing: two variables of one
 prerequisite list, a conditional inside another. A branch, a goal and a case of
 what is exported name the switches they are for (`group`, or `groups` for several),
-and a run is built by the one that names the most of its own. What the variables of
+and a run is built by the one that names the most of its own. A switch may make another
+thing of a target for one case of a parameter, or for the values a recipe gives: VBO's rule
+for a module stands under `IMP`, and `ifeq ($(WIKIDATA_REFRESH),true)` gives it a second. A
+branch or a goal then names both (`given` or `assigned`, with `under: {IMP: 'false'}`), and
+under its switches a run of that case is built by those branches alone. What the variables of
 the configuration are under those values is stated as well (`switch_variables`), so
 a run is held to the value a variable has in the half it builds: with `X = false`
 and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
@@ -359,6 +377,14 @@ recipe run. `--keep imports` names the group, and keeps every module. `MIR=false
 `--keep mirrors` go by the same rule for a mirror: its import says that the rule stands
 outside the switch (`mirror_outside_its_switch`), as those of OBA's `swisslipids` and
 `lipidmaps` do.
+
+Another rule may make a mirror where a switch has its other value: a pattern rule outside
+`ifeq ($(MIR),true)` beside a rule of the mirror's own inside it, the rule in the half of an
+`else`, or the rest of a recipe that tests the switch. The import states each such case whole
+(`mirror_branches`), and a run is held to the one that names the most of its switches, as it
+is for a target. A recipe that then only prints a line (`@echo "Not refreshing $@"`) makes no
+mirror: the run prints it, and makes what is made without one. The plan states it as a case where
+the rule is the mirror's own, and as the pattern target it is where it is for any mirror.
 
 A mirror is made as any file is. One that is there is left where only pattern rules make it
 and what they make it from cannot be had (`mirror_by_pattern`), and where a rule of its own
@@ -474,7 +500,7 @@ shell works out (`NAME=$1`) states none. The file states the sets, and it is wha
 goes by: the scripts are read when the plan is written, and at no other time.
 
 A target may differ under such a set by a switch as well, as uPheno's do by `PAT`. The set
-then has a branch of the target for each value of the switch (`assigned` with `switches`).
+then has a branch of the target for each value of the switch (`assigned` with `under`).
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
@@ -516,6 +542,17 @@ and the file is as it was written. The configuration file's digest is the one
 thing ingest reads off the tree. A listing a recipe line holds is read when the
 recipe runs, in either spelling, and so are the names a function made of one
 where they stand as text in a command.
+
+The words one file holds are such a list too, `$(shell cat names.txt)` or
+`$(file <names.txt)`: ZP keeps the names of its patterns in one. Where something is made of
+each word, the file states it (`each: '{words:names.txt}'`) and the words are read when the
+plan is resolved, so a curator who adds one has it in the next build. Of a step's own words,
+such as an option repeated for each (`--link-annotation dc:source $(url)`), the file is read as
+the recipe is about to run, since a target may need it. A name that is one word of a file is a
+reference to it (`{file:version.txt}`), and is refused by name where the file holds several.
+The words in another order (`$(sort …)`), the folder one of them names, and the files of a
+pattern that a file holds (`$(wildcard $(shell cat F))`) are refused by name too.
+`$(file <NAME)` as text of a recipe is the text of the file as the recipe starts.
 
 What a file cannot state that way refuses the plan by name (P5): a conditional
 on a listing, since which rules exist would depend on the files; a count of the

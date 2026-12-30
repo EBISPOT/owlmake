@@ -170,6 +170,10 @@ pub struct Rule {
     /// for `all_robot_plugins`. Splitting them off here also keeps the separator
     /// itself, which is punctuation and never a filename, out of `prereqs`.
     pub order_only: Vec<String>,
+    /// How many of `prereqs` stand before each of `order_only`, where a line names more for
+    /// the target after it: what `a: b | c` and `a: d` name is made in the order `b`, `c`,
+    /// `d`. One this holds no number for stands after them all.
+    pub order_only_after: Vec<usize>,
     /// Raw (unexpanded) recipe lines, the one the rule's own line holds after a
     /// `;` first. A rule that gives none has no recipe; one that gives an empty
     /// line (`target: ;`) has a recipe that does nothing.
@@ -250,6 +254,56 @@ pub struct Stated {
 }
 
 impl Rule {
+    /// What the rule needs, in the order it is made: each name, and whether it is order-only.
+    pub fn in_order(&self) -> Vec<(&String, bool)> {
+        let mut out: Vec<(&String, bool)> = Vec::new();
+        let mut order_only = self.order_only.iter().enumerate().peekable();
+        for (at, name) in self.prereqs.iter().enumerate() {
+            while let Some((_, name)) = order_only.next_if(|(n, _)| self.stands_after(*n) <= at) {
+                out.push((name, true));
+            }
+            out.push((name, false));
+        }
+        out.extend(order_only.map(|(_, name)| (name, true)));
+        out
+    }
+
+    /// How many of `prereqs` stand before the order-only prerequisite at `at`.
+    fn stands_after(&self, at: usize) -> usize {
+        self.order_only_after.get(at).map_or(self.prereqs.len(), |n| *n)
+    }
+
+    /// Need what `needs` names, in that order, of which `order_only` is order-only.
+    pub fn need_in_order(&mut self, needs: &[String], order_only: &[String]) {
+        self.prereqs = needs.iter().filter(|need| !order_only.contains(need)).cloned().collect();
+        self.order_only = order_only.to_vec();
+        let before = |name: &String| {
+            let at = needs.iter().position(|need| need == name).unwrap_or(needs.len());
+            needs[..at].iter().filter(|need| !order_only.contains(need)).count()
+        };
+        self.order_only_after = order_only.iter().map(before).collect();
+        self.say_only_what_stands_before();
+    }
+
+    /// Need what `lead` does and then what `rest` does.
+    fn need_both(&mut self, lead: &Rule, rest: &Rule) {
+        let after = |rule: &Rule, by: usize| -> Vec<usize> {
+            (0..rule.order_only.len()).map(|at| rule.stands_after(at) + by).collect()
+        };
+        self.order_only_after = [after(lead, 0), after(rest, lead.prereqs.len())].concat();
+        self.prereqs = [lead.prereqs.as_slice(), &rest.prereqs].concat();
+        self.order_only = [lead.order_only.as_slice(), &rest.order_only].concat();
+        self.say_only_what_stands_before();
+    }
+
+    /// Hold no number where every order-only prerequisite stands after the others, as in a
+    /// rule of one line.
+    fn say_only_what_stands_before(&mut self) {
+        if self.order_only_after.iter().all(|after| *after == self.prereqs.len()) {
+            self.order_only_after.clear();
+        }
+    }
+
     /// Take `next`, another double-colon rule of the same target, after what this
     /// holds.
     fn and_then(&mut self, next: &Rule) {
@@ -314,23 +368,11 @@ impl Rule {
         self.double_colon && self.prereqs.is_empty() && self.order_only.is_empty() && !self.recipe.is_empty()
     }
 
-    /// This pattern rule for the target `stem` stands for, with what `own`, the
-    /// target's own rule, gives it to need after what the pattern rule does. A
-    /// name both give stands first where the pattern rule gives it, and is order-only
-    /// only where each says so.
-    pub(super) fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
-        let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
-        let (needed_too, order_only): (Vec<String>, Vec<String>) =
-            self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
-        let mut rule = Rule { order_only, ..self.clone() };
-        let of_own: Vec<String> = own.prereqs.iter().filter(|name| !gives(&needed_too, name)).cloned().collect();
-        rule.prereqs.extend(needed_too);
-        rule.prereqs.extend(of_own);
-        for name in &own.order_only {
-            if !gives(&rule.prereqs, name) && !gives(&rule.order_only, name) {
-                rule.order_only.push(name.clone());
-            }
-        }
+    /// This pattern rule for a target with a rule `own` of its own, which gives it more to
+    /// need after what the pattern rule does.
+    pub(super) fn with_own(&self, own: &Rule) -> Rule {
+        let mut rule = self.clone();
+        rule.need_both(self, own);
         rule
     }
 }
@@ -873,7 +915,10 @@ pub struct MakeModel {
     /// assigns further on is left to the run where it was read first, and has the
     /// assigned value after.
     read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// The names `mirror-<id>` whose mirror a plan file states as made from them.
+    /// How many lines `.SECONDARY:` there are that name nothing.
+    pub(super) keeps_every_file: i64,
+    /// The names `mirror-<id>` whose mirror a plan file states as made from them, and, in a
+    /// reading under other values of the switches, those that are targets of the plan.
     pub mirrors_made_of: std::collections::HashSet<String>,
     /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
     /// found when they are first asked for.
@@ -985,6 +1030,9 @@ pub struct MakeModel {
     /// Whether what is being expanded comes to stand where words are read apart, outside
     /// quotes and with a blank after it: one more blank shows nowhere there.
     as_words: std::cell::Cell<bool>,
+    /// Whether what is being expanded names the targets of a rule or what it needs, each word
+    /// of which is one.
+    names_of_a_rule: std::cell::Cell<bool>,
     /// Whether it is a list that a function takes word by word, which gives no blank between
     /// them on: one that ends a value standing [`as_words`](Self::as_words) there is none of
     /// what the function makes.
@@ -1426,10 +1474,16 @@ impl MakeModel {
     /// recipe reads is a switch of the build
     /// ([`MakeModel::engine_switches`]).
     pub(super) fn with_switches_on(&self, switches: &[&str], autos: &mut Autos) {
-        let of_the_run = |switch: &str| self.left_to_the_run(switch) || self.run_switches.contains_key(switch);
-        for switch in switches.iter().filter(|switch| of_the_run(switch)) {
+        for switch in switches.iter().filter(|switch| self.read_as_on(switch)) {
             autos.set(switch, "true");
         }
+    }
+
+    /// Whether a recipe of an engine's is read with the workflow switch `switch` on whatever
+    /// value this resolution of the configuration has for it
+    /// ([`MakeModel::with_switches_on`]).
+    pub(super) fn read_as_on(&self, switch: &str) -> bool {
+        self.left_to_the_run(switch) || self.run_switches.contains_key(switch)
     }
 
     /// The workflow switches only the recipes of owlmake's own engines are read
@@ -2357,6 +2411,7 @@ impl MakeModel {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
         self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
+        self.keeps_every_file += i64::from(rule.prereqs.is_empty() && rule.targets.iter().any(|t| t == ".SECONDARY"));
         if rule.targets.iter().any(|t| t == ".SUFFIXES") {
             self.suffixes.take(&rule.prereqs);
         }
@@ -2447,14 +2502,11 @@ impl MakeModel {
                         }
                         // A name both give is a prerequisite twice, which
                         // `$+` says and nothing else does ([`Needed`]).
-                        let join = |mut lead: Vec<String>, rest: Vec<String>| {
-                            lead.extend(rest);
-                            lead
-                        };
-                        let (a, b) = (rule.prereqs.clone(), old.prereqs.split_off(0));
-                        old.prereqs = if overrides { join(a, b) } else { join(b, a) };
-                        let (a, b) = (rule.order_only.clone(), old.order_only.split_off(0));
-                        old.order_only = if overrides { join(a, b) } else { join(b, a) };
+                        let before = old.clone();
+                        match overrides {
+                            true => old.need_both(&rule, &before),
+                            false => old.need_both(&before, &rule),
+                        }
                         // The guards follow the RECIPE. When a later rule
                         // overrides the recipe from inside a guarded
                         // block, the recipe the plan will run exists only
@@ -2480,11 +2532,20 @@ impl MakeModel {
                         if rule.stem.is_some() {
                             old.stem = rule.stem.clone();
                         }
-                        for tg in &rule.targets {
-                            if !old.targets.contains(tg) {
-                                old.targets.push(tg.clone());
+                        // The targets of a grouped rule stand in the order it lists
+                        // them, which is the order they are made in.
+                        let named = std::mem::take(&mut old.targets);
+                        let (first, then) = match rule.grouped {
+                            true => (rule.targets.clone(), named),
+                            false => (named, rule.targets.clone()),
+                        };
+                        old.targets = first;
+                        for tg in then {
+                            if !old.targets.contains(&tg) {
+                                old.targets.push(tg);
                             }
                         }
+                        old.grouped |= rule.grouped;
                     }
                 }
             }
@@ -4046,7 +4107,7 @@ impl MakeModel {
                 if (rule.recipe.is_empty() && !self.states(rule)) || self.never_used(by, pattern) {
                     continue;
                 }
-                ways.push(Joined { rule: rule.with_own(own, &stem), stem, by });
+                ways.push(Joined { rule: rule.with_own(own), stem, by });
             }
             if !ways.is_empty() {
                 joined.insert(target.clone(), ways);
@@ -4311,7 +4372,15 @@ impl MakeModel {
 
     /// As [`expand_for`](Self::expand_for), where what `s` gives is read word by word.
     pub(super) fn expand_words_for(&self, s: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        self.settle(&self.read_as(true, || self.expand_inner(s, &Autos::default(), 0)), why)
+        self.settle(&self.expand_names(s, why), why)
+    }
+
+    /// What `s` expands to where it is read word by word and decides what `why` names.
+    fn expand_names(&self, s: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        let before = self.names_of_a_rule.replace(why().is_a_list());
+        let expanded = self.read_as(true, || self.expand_inner(s, &Autos::default(), 0));
+        self.names_of_a_rule.set(before);
+        expanded
     }
 
     /// What a recipe line expands to. No command it names runs: each is held
@@ -5311,12 +5380,15 @@ impl MakeModel {
     /// the configuration assigns, a value: one that has another value for some target
     /// ([`MakeModel::yields_to_a_command_line`]), and one read above the line that assigns
     /// it. That is the run's there, and a command line gives it one value in both places,
-    /// where the environment gives it one there alone.
+    /// where the environment gives it one there alone. One taken for a switch is told by what
+    /// the plan says of its two halves, and a run gives it one value whoever names it.
     fn replaced_by_a_command_line(&self, name: &str) -> bool {
         !self.command_line_vars.contains(name)
             && !self.overriding.contains(name)
             && name != crate::plan::LAUNCHER
             && !self.cond_vars.contains_key(name)
+            && !self.run_switches.contains_key(name)
+            && !self.switches_of_the_run.contains(name)
             && !self.untold.borrow().contains(name)
             && (self.replaced_by_command_line(name) || self.read_unassigned.borrow().contains(name))
     }
@@ -5965,9 +6037,14 @@ impl MakeModel {
         let given = expanded;
         let expanded: Vec<String> = match name {
             "shell" | "wildcard" => expanded.to_vec(),
+            "firstword" | "lastword" => expanded
+                .iter()
+                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}")).of_one_name()))
+                .map(|a| crate::plan::listing::words_as_one_name(&a))
+                .collect(),
             _ => expanded
                 .iter()
-                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}"))))
+                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}")).in_a_rule(self.names_of_a_rule.get())))
                 .collect(),
         };
         let made = match name {
@@ -6056,6 +6133,9 @@ impl MakeModel {
                 let mut words: Vec<&str> = eargs.split_whitespace().collect();
                 words.sort_unstable();
                 words.dedup();
+                if listing::holds_words(eargs) {
+                    self.refuse_of_listing(&call, "a file gives its words in an order of its own");
+                }
                 // The names a stand-in will give sort among the other words
                 // where it does only if no other word could fall between them.
                 let head = |w: &str| listing::literal_ends(w).0.to_string();
@@ -6145,28 +6225,20 @@ impl MakeModel {
                             }
                             continue;
                         }
-                        // A name left out as it is written is left out of the
-                        // names the stand-in gives; any other pattern that may
-                        // or may not match a name has no one answer.
+                        // A name left out is left out of the names the stand-in gives; one
+                        // that is kept only where it matches has no one answer.
                         let mut word = w.to_string();
                         for (p, f) in pats.iter().zip(&fits) {
                             if !matches!(f, Fit::Undecided) {
                                 continue;
                             }
-                            // The one name whose word is `p`: the word is
-                            // made of the same text around every name, so
-                            // what `p` holds between that text is what the
-                            // name holds where the pattern is wild.
-                            let named = listing::around(&word).filter(|(_, mark, _)| !mark.first).and_then(
-                                |(opens, mark, closes)| {
-                                    let between = p.strip_prefix(opens)?.strip_suffix(closes)?;
-                                    Some(mark.each.name_holding(between))
-                                },
-                            );
-                            match named {
-                                Some(name) if !keep_if_match && !is_pattern(p) && !listing::holds_stand_in(p) => {
-                                    word = listing::leaving_out(&word, &name);
-                                }
+                            // The names whose word `p` fits: the word is made of the same
+                            // text around every name, so what `p` holds between that text is
+                            // what such a name holds where the pattern is wild.
+                            let (pre, suf) = around_the_percent(p).map_or((*p, None), |(pre, suf)| (pre, Some(suf)));
+                            let others = listing::made_of_others(&word, pre, suf).filter(|_| !listing::holds_stand_in(p));
+                            match others {
+                                Some(others) if !keep_if_match => word = others,
                                 _ => self.refuse_of_listing(&call, "whether a name is kept depends on the name"),
                             }
                         }
@@ -6190,11 +6262,23 @@ impl MakeModel {
                         (None, _) => w,
                     })
                     .collect();
+                // Of the one name its target has, the folder is the same whatever name that is.
+                let target = autos.target().unwrap_or("");
+                let is_of_the_target = |w: &str| !names_a_listing_for(w, target) && !listing::holds_words(w);
                 let lost = |each: bool| {
                     eargs.split_whitespace().zip(&parts).any(|(w, part)| {
-                        listing::holds_stand_in(w) && listing::stands_for_each(w) == each && !listing::holds_stand_in(part)
+                        listing::holds_stand_in(w)
+                            && listing::stands_for_each(w) == each
+                            && !listing::holds_stand_in(part)
+                            && !(name == "dir" && each && is_of_the_target(w))
                     })
                 };
+                if name == "dir" && listing::holds_words(eargs) && lost(true) {
+                    self.refuse_of_listing(&call, "a word of a file may name a folder too");
+                }
+                if name == "notdir" && listing::holds_words(&parts.join(" ")) {
+                    self.refuse_of_listing(&call, "a word of a file may name a folder too");
+                }
                 if lost(true) {
                     self.refuse_of_listing(&call, "it gives the same text for every name");
                 }
@@ -6306,6 +6390,14 @@ impl MakeModel {
                 last.to_string()
             }
             "shell" => self.substitution(HeldKind::Expanded, eargs.trim()),
+            // One that writes a file writes it as the line that holds it is expanded.
+            "file" => match eargs.trim().strip_prefix('<').map(str::trim) {
+                Some(file) if !file.is_empty() => self.substitution(HeldKind::Expanded, &format!("{TEXT_OF}{file}")),
+                _ => {
+                    self.unknown_functions.borrow_mut().insert(name.to_string());
+                    String::new()
+                }
+            },
             _ => String::new(),
         }
     }
@@ -6315,7 +6407,7 @@ impl MakeModel {
 /// itself, which is made from no file of its own name.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Needed {
-    /// Each name once, at the place its rule gives it first.
+    /// Each name once, at the place its rule gives it first, as an order-only one or not.
     pub once: Vec<String>,
     /// The names as the rule gives them, one given twice twice.
     pub every: Vec<String>,
@@ -6324,10 +6416,18 @@ pub(super) struct Needed {
 impl Needed {
     /// The prerequisites `names` of `target`.
     pub fn of(names: &[String], target: &str) -> Needed {
+        Needed::among(names, names, target)
+    }
+
+    /// The prerequisites `names` of `target`, which stand among `all`, the order-only ones
+    /// with them. One that is given as both is a normal one, where it is given first.
+    pub fn among(all: &[String], names: &[String], target: &str) -> Needed {
+        use crate::plan::listing::{prerequisites, same_prerequisite};
         let without_itself = |names: Vec<String>| names.into_iter().filter(|name| name != target).collect();
         // Which of two places names a file first is refused where the
         // prerequisites are the plan's ([`super::planner::expanded_prereqs`]).
-        let once = crate::plan::listing::prerequisites(names, target).unwrap_or_else(|_| names.to_vec());
+        let mut once = prerequisites(all, target).unwrap_or_else(|_| names.to_vec());
+        once.retain(|name| names.iter().any(|normal| same_prerequisite(normal, name)));
         Needed { once: without_itself(once), every: without_itself(names.to_vec()) }
     }
 }
@@ -6430,11 +6530,11 @@ impl Autos {
         autos
     }
     /// Bind what the target needs, those of its prerequisites that are not
-    /// order-only: `$^` has each name once, `$+` every name its rule gives, and `$?` is
-    /// the build's to say ([`HeldKind::Newer`]).
+    /// order-only: `$^` has each name once, `$+` every name its rule gives, `$<` the first of
+    /// those, and `$?` is the build's to say ([`HeldKind::Newer`]).
     fn set_needs(&mut self, needs: &Needed) {
         let once = folders::as_a_recipe_reads(&needs.once.join(" "));
-        self.set("<", &folders::as_a_recipe_reads(needs.once.first().map_or("", String::as_str)));
+        self.set("<", &folders::as_a_recipe_reads(needs.every.first().map_or("", String::as_str)));
         self.set("^", &once);
         self.set("+", &folders::as_a_recipe_reads(&needs.every.join(" ")));
         let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &once) };
@@ -6510,14 +6610,13 @@ fn is_make_function(name: &str) -> bool {
             | "dir" | "notdir" | "basename" | "strip" | "filter" | "filter-out"
             | "word" | "wordlist" | "words" | "firstword" | "lastword" | "sort" | "eval"
             | "call" | "if" | "or" | "and" | "join" | "findstring" | "suffix"
-            | "error" | "realpath" | "abspath"
+            | "error" | "realpath" | "abspath" | "file"
     )
 }
 
 /// The functions of a build configuration that owlmake does not implement: what a
-/// variable is rather than what it holds, a message, and a file read or written while
-/// the configuration is.
-const NOT_IMPLEMENTED: [&str; 6] = ["origin", "flavor", "value", "info", "warning", "file"];
+/// variable is rather than what it holds, and a message.
+const NOT_IMPLEMENTED: [&str; 5] = ["origin", "flavor", "value", "info", "warning"];
 
 /// Whether a `$(…)` body looks like a call to a function this parser does not
 /// implement — a leading bare word followed by a space. Anything holding a `$` in
@@ -7391,6 +7490,10 @@ const NO_TARGET: char = '\u{f8ff}';
 /// the variable having a default ([`MakeModel::default_added_to`]).
 const ADDED_TO: char = '\u{5}';
 
+/// What opens the held command that is no command but `$(file <FILE)`: the text of the file
+/// after it, as it is but for the newline it ends with, and nothing where it is not there.
+const TEXT_OF: char = '\u{6}';
+
 /// What kind of command an expansion holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum HeldKind {
@@ -8183,7 +8286,7 @@ impl MakeModel {
             | HeldKind::Newer
             | HeldKind::Chosen => return None,
         };
-        let file = read_file_command(&command)?;
+        let file = file_read(&command)?;
         (!self.makes(file) && !crate::plan::stem_values::holds_mark(file)).then(|| file.to_string())
     }
 
@@ -8267,7 +8370,8 @@ impl MakeModel {
             return text.to_string();
         }
         let mut out = String::with_capacity(text.len());
-        for piece in pieces(text) {
+        let mut all = pieces(text).into_iter().peekable();
+        while let Some(piece) = all.next() {
             let held = match piece {
                 Piece::Text(t) => {
                     out.push_str(t);
@@ -8285,8 +8389,18 @@ impl MakeModel {
             }
             if held.kind == HeldKind::Wildcard {
                 // The patterns are part of the plan here: a parameter they
-                // hold stands at its default, and the plan says so.
+                // hold stands at its default, and the plan says so. One that a file holds is
+                // in no plan.
                 let patterns = self.settle(&held.command, why);
+                if crate::plan::reads_a_file(&patterns) {
+                    self.refuse(format!(
+                        "`$(wildcard {})`, where {}: which files those are is what a file holds, and a plan states \
+                         the pattern",
+                        crate::plan::listing::shown(&patterns),
+                        why().decides()
+                    ));
+                    continue;
+                }
                 if why().tests() {
                     self.refuse_tested(&format!("$(wildcard {patterns})"), &why());
                     continue;
@@ -8323,8 +8437,14 @@ impl MakeModel {
                 continue;
             }
             // A name that is what a file of the repository holds is stated as that,
-            // and a run reads the file as it starts.
-            if let Some(file) = self.read_by(&held).filter(|_| why().is_a_name()) {
+            // and a run reads the file as it starts. In a list each word the file holds is one.
+            let ends = match all.peek() {
+                Some(Piece::Text(after)) => after.starts_with(char::is_whitespace),
+                Some(Piece::Held(_)) => false,
+                None => true,
+            };
+            let is_a_list = why().is_a_list() && ends && !out.ends_with(|c: char| !c.is_whitespace());
+            if let Some(file) = self.read_by(&held).filter(|_| why().is_a_name() && !is_a_list) {
                 out.push_str(&crate::plan::file_ref(&file));
                 continue;
             }
@@ -8332,8 +8452,8 @@ impl MakeModel {
                 HeldKind::Named => self.named_command(&held.key),
                 _ => held.command.clone(),
             };
-            // What a command holds is part of it, answered first.
-            let command = self.settle(&command, why);
+            // What a command holds is part of it, answered first, and no list.
+            let command = self.settle(&command, &|| why().of_one_name());
             if held.kind == HeldKind::Backticks {
                 // Outside a recipe line no shell reads the backticks.
                 out.push('`');
@@ -8403,7 +8523,8 @@ impl MakeModel {
 
     /// What the listing `command` gives, as the one line a command
     /// substitution gives: the stand-in of each pattern it reads, in the
-    /// order the names of the patterns sort in.
+    /// order the names of the patterns sort in. A command that prints one file gives the
+    /// words that file holds.
     ///
     /// A listing prints the names of all its patterns in byte order, so the
     /// order of two patterns is theirs only where no name of one could fall
@@ -8412,6 +8533,9 @@ impl MakeModel {
     /// ([`crate::plan::Each::names_under`]).
     fn list(&self, command: &str, why: &super::gate::Structural) -> Result<String, String> {
         use crate::plan::{listing, Each};
+        if let Some(file) = file_read(command).filter(|_| why.is_a_list()) {
+            return Ok(self.names_of(Each::of_words(file), why));
+        }
         let (patterns, excluding) = super::gate::listing(command, why)?;
         let mut each: Vec<Each> = patterns.iter().map(|p| Each::of(p, &excluding)).collect();
         let opens = |e: &Each| listing::literal_ends(&e.stand_in(0)).0.to_string();
@@ -8668,6 +8792,10 @@ impl MakeModel {
                     let h = Held { kind: HeldKind::Chosen, key: name.clone(), command: command.clone() };
                     self.chosen_capture(&h, &mut Captures::default(), None)
                 }
+                false if command.starts_with(TEXT_OF) => crate::plan::step::Capture {
+                    strip: *strip,
+                    ..crate::plan::step::Capture::of_words(vec![self.text_of(command, &mut Captures::default(), None)])
+                },
                 false => {
                     let command = self.written(command, &mut Captures::default(), None);
                     let requires = super::robot::unvouched_tools_nested(&command);
@@ -8783,6 +8911,10 @@ impl MakeModel {
                         capture.words = vec![crate::plan::step::CaptureWord::Newer { newer: capture.words }];
                         capture
                     }
+                    _ if h.command.starts_with(TEXT_OF) => crate::plan::step::Capture {
+                        strip: h.kind == HeldKind::Stripped,
+                        ..crate::plan::step::Capture::of_words(vec![self.text_of(&h.command, captures, Some(target))])
+                    },
                     _ => {
                         let command = match h.kind {
                             HeldKind::Wildcard => {
@@ -8820,6 +8952,12 @@ impl MakeModel {
         crate::plan::step::capture_ref(&n.to_string())
     }
 
+    /// What the held `command` that [`TEXT_OF`] opens gives, as a capture states it.
+    fn text_of(&self, command: &str, captures: &mut Captures, target: Option<&str>) -> crate::plan::step::CaptureWord {
+        let file = self.written(command.trim_start_matches(TEXT_OF), captures, target);
+        crate::plan::step::CaptureWord::Text { text_of: file }
+    }
+
     /// The capture of what was made of a listing, `h`, in a recipe of
     /// `target`: its words as a plan states them, each pattern's files to be
     /// listed when the recipe runs.
@@ -8851,21 +8989,7 @@ impl MakeModel {
                 Vec::new()
             }
         };
-        crate::plan::step::Capture {
-            command: String::new(),
-            words,
-            on_demand: false,
-            requires: Vec::new(),
-            as_assignment: None,
-            expanded: false,
-            strip: false,
-            word: false,
-            single_quoted: false,
-            prints_nothing: false,
-            message: None,
-            under: Default::default(),
-            given: Vec::new(),
-        }
+        crate::plan::step::Capture::of_words(words)
     }
 
     /// The steps read from a parked recipe line of `target`, each command the
@@ -9304,6 +9428,13 @@ pub(crate) fn read_file_command(cmd: &str) -> Option<&str> {
     let path = words.next()?.trim_matches(['\'', '"']);
     // `cat a b` concatenates two files; that is not a reference to either.
     (words.next().is_none() && !path.is_empty() && !path.contains(['{', '}'])).then_some(path)
+}
+
+/// The file whose text is all that the held command `cmd` gives: `$(file <FILE)`, or a
+/// command that prints it ([`read_file_command`]).
+fn file_read(cmd: &str) -> Option<&str> {
+    let named = cmd.strip_prefix(TEXT_OF).filter(|file| !file.contains(char::is_whitespace) && !file.contains(['{', '}']));
+    named.or_else(|| read_file_command(cmd))
 }
 
 /// The format `cmd` prints the time in, if printing it is all `cmd` does:
@@ -12031,19 +12162,6 @@ impl MakeModel {
     /// Whether a recipe that fails takes the file it was making with it.
     pub(super) fn deletes_on_error(&self) -> bool {
         self.rules.contains_key(".DELETE_ON_ERROR")
-    }
-
-    /// The names and the patterns the configuration calls precious. One known only when
-    /// the build runs is left out.
-    pub(super) fn precious(&self) -> Vec<String> {
-        let named = self.rules.get(".PRECIOUS").into_iter().flat_map(|rule| &rule.prereqs);
-        let mut out: Vec<String> = Vec::new();
-        for text in named.map(|text| self.expand(text)) {
-            // Whichever reading of a pattern it is of, a name made from it is the same one.
-            let name = |name: &str| crate::plan::listing::of_any_reading(&crate::plan::plain_name(name));
-            out.extend(text.split_whitespace().filter(|name| !holds_command(name)).map(name));
-        }
-        out
     }
 
     /// The values of `SHELL` and `.SHELLFLAGS` as the configuration stands.
