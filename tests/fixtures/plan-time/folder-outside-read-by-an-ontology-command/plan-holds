@@ -1,1 +1,1 @@
-input: '{param:SHARED}/{version}/a.ofn'
+target: one.owl, needs: ["{param:SHARED}/{version}/a.ofn"]

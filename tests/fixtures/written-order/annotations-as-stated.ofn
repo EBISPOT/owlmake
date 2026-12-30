@@ -1,0 +1,15 @@
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+
+Ontology(<http://example.org/as-stated>
+Declaration(Annotation(Annotation(ex:r "n") ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Annotation(ex:s "a") Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:s))
+SubClassOf(Annotation(Annotation(ex:r "o") ex:s "b") Annotation(Annotation(ex:r "n") ex:s "b") Annotation(ex:s "a") ex:A ex:B)
+SubClassOf(Annotation(Annotation(Annotation(ex:r "n") ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") ex:s "c") ObjectSomeValuesFrom(ex:p ex:B) ex:B)
+SubObjectPropertyOf(Annotation(Annotation(ex:r "n") ex:s "d") Annotation(ex:s "d") Annotation(Annotation(ex:r "m") ex:s "d") ex:p ex:q)
+AnnotationAssertion(Annotation(Annotation(ex:r "n") ex:s ex:B) Annotation(Annotation(ex:r "m") ex:s ex:B) ex:s ex:A "a (b), \"c\" # d")
+)

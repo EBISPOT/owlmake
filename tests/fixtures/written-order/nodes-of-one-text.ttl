@@ -1,0 +1,82 @@
+@prefix : <http://example.org/t#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/t> a owl:Ontology .
+
+:p a owl:ObjectProperty .
+:q a owl:ObjectProperty .
+:r a owl:ObjectProperty .
+:A a owl:Class .
+:B a owl:Class .
+
+# Each class C is below one restriction and disjoint with another of the same text, which D
+# is equivalent to. Each number has other axioms annotated.
+
+:C1 a owl:Class ; rdfs:subClassOf _:below1 .
+:D1 a owl:Class .
+_:below1 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other1 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D1 ; owl:disjointWith :C1 .
+
+:C2 a owl:Class ; rdfs:subClassOf _:below2 .
+:D2 a owl:Class .
+_:below2 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other2 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D2 ; owl:disjointWith :C2 .
+[ a owl:Axiom ; owl:annotatedSource :C2 ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:below2 ; rdfs:comment "a superclass" ] .
+
+:C3 a owl:Class ; rdfs:subClassOf _:below3 .
+:D3 a owl:Class .
+_:below3 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other3 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D3 ; owl:disjointWith :C3 .
+[ a owl:Axiom ; owl:annotatedSource _:other3 ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget :D3 ; rdfs:comment "an equivalence" ] .
+
+:C4 a owl:Class ; rdfs:subClassOf _:below4 .
+:D4 a owl:Class .
+_:below4 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other4 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D4 ; owl:disjointWith :C4 .
+[ a owl:Axiom ; owl:annotatedSource _:other4 ; owl:annotatedProperty owl:disjointWith ; owl:annotatedTarget :C4 ; rdfs:comment "a disjointness" ] .
+
+:C5 a owl:Class ; rdfs:subClassOf _:below5 .
+:D5 a owl:Class .
+_:below5 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other5 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D5 ; owl:disjointWith :C5 .
+[ a owl:Axiom ; owl:annotatedSource :C5 ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:below5 ; rdfs:comment "a superclass" ] .
+[ a owl:Axiom ; owl:annotatedSource _:other5 ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget :D5 ; rdfs:comment "an equivalence" ] .
+
+:C6 a owl:Class ; rdfs:subClassOf _:below6 .
+:D6 a owl:Class .
+_:below6 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other6 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D6 ; owl:disjointWith :C6 .
+[ a owl:Axiom ; owl:annotatedSource :C6 ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:below6 ; rdfs:comment "a superclass" ] .
+[ a owl:Axiom ; owl:annotatedSource _:other6 ; owl:annotatedProperty owl:disjointWith ; owl:annotatedTarget :C6 ; rdfs:comment "a disjointness" ] .
+
+:C7 a owl:Class ; rdfs:subClassOf _:below7 .
+:D7 a owl:Class .
+_:below7 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other7 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D7 ; owl:disjointWith :C7 .
+[ a owl:Axiom ; owl:annotatedSource _:other7 ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget :D7 ; rdfs:comment "an equivalence" ] .
+[ a owl:Axiom ; owl:annotatedSource _:other7 ; owl:annotatedProperty owl:disjointWith ; owl:annotatedTarget :C7 ; rdfs:comment "a disjointness" ] .
+
+:C8 a owl:Class ; rdfs:subClassOf _:below8 .
+:D8 a owl:Class .
+_:below8 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A .
+_:other8 a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :A ; owl:equivalentClass :D8 ; owl:disjointWith :C8 .
+[ a owl:Axiom ; owl:annotatedSource :C8 ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:below8 ; rdfs:comment "a superclass" ] .
+[ a owl:Axiom ; owl:annotatedSource _:other8 ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget :D8 ; rdfs:comment "an equivalence" ] .
+[ a owl:Axiom ; owl:annotatedSource _:other8 ; owl:annotatedProperty owl:disjointWith ; owl:annotatedTarget :C8 ; rdfs:comment "a disjointness" ] .
+
+# One is inside another expression.
+:E a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom _:inside ] , _:beside .
+:F a owl:Class ; owl:equivalentClass _:inside .
+_:inside a owl:Class ; owl:intersectionOf ( :A :B ) .
+_:beside a owl:Class ; owl:intersectionOf ( :A :B ) .
+[ a owl:Axiom ; owl:annotatedSource :E ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:beside ; rdfs:comment "beside it" ] .
+[ a owl:Axiom ; owl:annotatedSource :F ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget _:inside ; rdfs:comment "the one inside" ] .
+
+# A property has one for its domain and another for its range.
+:q rdfs:domain _:domain ; rdfs:range _:range .
+:r rdfs:domain _:range .
+_:domain a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom :A .
+_:range a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom :A .
+[ a owl:Axiom ; owl:annotatedSource :q ; owl:annotatedProperty rdfs:range ; owl:annotatedTarget _:range ; rdfs:comment "a range" ] .
+[ a owl:Axiom ; owl:annotatedSource :r ; owl:annotatedProperty rdfs:domain ; owl:annotatedTarget _:range ; rdfs:comment "a domain" ] .

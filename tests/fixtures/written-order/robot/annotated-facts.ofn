@@ -1,0 +1,40 @@
+Prefix(:=<http://example.org/facts#>)
+Prefix(ex:=<http://example.org/t#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/facts>
+
+Declaration(Annotation(Annotation(ex:r "n") ex:s "a") Annotation(Annotation(ex:r "m") ex:s "a") Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(ObjectProperty(ex:p))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(AnnotationProperty(ex:r))
+Declaration(AnnotationProperty(ex:s))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(Annotation(Annotation(Annotation(ex:r "n") ex:s "a") Annotation(Annotation(ex:r ex:A) ex:s "a") ex:s "c") ex:A ex:B)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+ObjectPropertyAssertion(Annotation(Annotation(ex:r "n") ex:s "a, b") Annotation(Annotation(ex:r "m") ex:s "a, b") ex:p ex:i ex:j)
+
+
+)

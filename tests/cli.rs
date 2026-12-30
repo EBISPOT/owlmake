@@ -3018,13 +3018,13 @@ fn a_recipe_that_names_its_own_input_does_not_also_read_the_first_prerequisite()
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     let entry = plan
         .split("- target: ")
-        .find(|s| s.starts_with("src/ontology/components/merged.ofn\n"))
+        .find(|s| s.starts_with("components/merged.ofn\n"))
         .expect("the plan should carry the component");
     let input = entry
         .lines()
         .find_map(|l| l.trim().strip_prefix("input: "))
         .expect("the component should record an input");
-    assert_eq!(input, "src/ontology/components/a.ofn", "plan entry:\n{entry}");
+    assert_eq!(input, "components/a.ofn", "plan entry:\n{entry}");
 }
 
 /// An `.ofn` document a command writes is that one file: it holds its own content
@@ -7641,6 +7641,13 @@ fn a_node_of_either_side_of_an_axiom_keeps_its_number() {
     assert_written_in_order("robot", "nodes-of-either-side.ttl", &["owl", "ttl"]);
 }
 
+/// An entity that is stated of two nodes of one text has a number for each, whichever of
+/// its axioms name them.
+#[test]
+fn an_entity_has_a_number_for_each_of_two_nodes_of_one_text() {
+    assert_written_in_order("robot", "nodes-of-one-text.ttl", &["owl", "ttl"]);
+}
+
 /// Two axioms that differ only in what their annotations are annotated with are two axioms,
 /// in every syntax and of every kind, written as the document states them; a rename leaves
 /// them so. ROBOT 1.9.11 does that in functional syntax and OWL/XML while an ontology has no
@@ -7679,6 +7686,18 @@ fn axioms_that_differ_in_what_their_annotations_are_annotated_with_are_all_writt
     assert_eq!(written_in(&dir, &rename, "twins-renamed.ofn").unwrap(), read("robot/twins-named.renamed.ofn"));
 }
 
+/// A merge has the axioms of one document that differ from those of another in what their
+/// annotations are annotated with after them, each document's as it states them.
+#[test]
+fn a_merge_has_axioms_that_differ_in_their_annotations_in_the_order_of_its_inputs() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    for kind in ["superclasses", "assertions", "equivalences"] {
+        let [first, second] = ["first", "second"].map(|n| format!("merged-{kind}-{n}.ofn"));
+        let merged = written_in(&dir, &["merge", "-i", &first, "-i", &second], &format!("merged-{kind}.ofn")).unwrap();
+        assert_eq!(merged, std::fs::read_to_string(dir.join(format!("robot/merged-{kind}.ofn"))).unwrap(), "{kind}");
+    }
+}
+
 /// An axiom keeps each of two annotations that differ only in what they are annotated with,
 /// and states what they say of it once in RDF. The annotations of an entity's declarations
 /// are one set in Manchester syntax.
@@ -7686,6 +7705,30 @@ fn axioms_that_differ_in_what_their_annotations_are_annotated_with_are_all_writt
 fn an_axiom_keeps_annotations_that_differ_in_what_they_are_annotated_with() {
     assert_written_in_order("robot", "annotations-of-one-text.ofn", &["ofn", "owx", "owl", "ttl"]);
     assert_written_in_order("robot", "annotated-declarations.ofn", &["omn"]);
+}
+
+/// Annotations of one axiom, or of one annotation, that differ only in what they are
+/// annotated with are written as the document states them, in every syntax. So they are
+/// where the document is in OWL/XML or Manchester syntax, and after a rename of what they
+/// name.
+#[test]
+fn annotations_that_differ_in_what_they_are_annotated_with_are_written_as_stated() {
+    assert_written_in_order("robot", "annotations-as-stated.ofn", &["ofn", "owx", "owl", "ttl"]);
+    assert_written_in_order("robot", "annotated-facts.ofn", &["ofn", "owx", "owl", "ttl", "omn"]);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    let [a, z, s, t] = ["A", "Z", "s", "a"].map(|name| format!("http://example.org/t#{name}"));
+    let made: [(&str, &[&str]); 3] = [
+        ("annotations-as-stated.read-owx.ofn", &["convert", "-i", "robot/annotations-as-stated.owx"]),
+        ("annotated-facts.read-omn.ofn", &["convert", "-i", "robot/annotated-facts.omn"]),
+        (
+            "annotations-as-stated.renamed.ofn",
+            &["rename", "-i", "annotations-as-stated.ofn", "--mapping", &a, &z, "--mapping", &s, &t],
+        ),
+    ];
+    for (name, command) in made {
+        let expected = std::fs::read_to_string(dir.join("robot").join(name)).unwrap();
+        assert_eq!(written_in(&dir, command, name).unwrap(), expected, "{name}");
+    }
 }
 
 /// An individual's edges to those it is the same as are in the order in which its graph
@@ -14892,6 +14935,71 @@ fn owltools_takes_the_annotations_of_a_member_only_an_import_annotates() {
         let expected = std::fs::read_to_string(fixtures.join(format!("imports-{name}.owltools.owl"))).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
         std::fs::remove_file(&out).unwrap();
+    }
+}
+
+/// `owltools --bpvo` makes of an ontology its view over an object property: for each class
+/// `C` one that stands for `P some C`, with the classes a reasoner finds it equivalent to
+/// and directly below. `--remove-subset` takes out what the ontology says of the classes of
+/// a subset, and then, but for `-d`, every axiom that names an entity the ontology itself
+/// says nothing of, as `--remove-dangling` does; what only an import annotates is such an
+/// entity. Each line of `tests/fixtures/owltools-view/cases.txt` is held to what OWLTools
+/// writes (`scripts/gen_owltools_view_fixture.sh`).
+#[test]
+fn owltools_makes_the_view_of_an_ontology_over_a_property() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-view");
+    let cases = std::fs::read_to_string(fixtures.join("cases.txt")).unwrap();
+    for (name, line) in cases.lines().map(|case| case.split_once(' ').unwrap()) {
+        // Words in double quotes are one argument.
+        let args = line.split('"').enumerate().flat_map(|(i, part)| match i % 2 {
+            0 => part.split_whitespace().map(str::to_string).collect::<Vec<_>>(),
+            _ => vec![part.to_string()],
+        });
+        let out = tmp(&format!("owltools-view-{name}"));
+        let ran = bin().arg("owltools").args(args).arg(&out).current_dir(&fixtures).output().unwrap();
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        let expected = std::fs::read_to_string(fixtures.join("owltools").join(name)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+    }
+    // An ontology named by an address no catalog maps is fetched.
+    let genes = std::fs::read_to_string(fixtures.join("genes.ofn")).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://127.0.0.1:{}/genes.ofn", listener.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        use std::io::{BufRead as _, Write as _};
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && !line.trim().is_empty() {
+                line.clear();
+            }
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", genes.len());
+            let _ = write!(stream, "{head}{genes}");
+        }
+    });
+    let out = tmp("owltools-view-fetched.ofn");
+    let mut command = bin();
+    command.args(["owltools", "anatomy.ofn", &address, "--bpvo", "-p", "BFO:0000050", "-r", "elk", "--prefix", "a"]);
+    command.args(["--suffix", "b", "--replace", "--log-info", "-o", "-f", "ofn"]).arg(&out).current_dir(&fixtures);
+    let ran = command.output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let expected = std::fs::read_to_string(fixtures.join("owltools/supported.ofn")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), expected);
+    // What cannot be made is refused by name, and nothing is written.
+    let out = tmp("owltools-view-refused.ttl");
+    let view = ["--prefix", "", "--suffix", "", "--replace", "--log-info", "-o", "-f", "ttl"];
+    for (options, said) in [
+        (vec!["-p", "BFO:9999999", "-r", "elk"], "no object property is called `BFO:9999999`"),
+        (vec!["-r", "elk"], "no property is named (`-p PROPERTY`)"),
+        (vec!["-p", "BFO:0000050", "-r", "mexr"], "`mexr` is no reasoner a view is worked out with (elk, hermit)"),
+        (vec!["-p", "BFO:0000050", "-r", "elk", "-o", "-f", "ttl"], "`-f` is no name of a file"),
+    ] {
+        let mut command = bin();
+        command.args(["owltools", "anatomy.ofn", "--bpvo"]).args(&options).args(view).arg(&out).current_dir(&fixtures);
+        let ran = command.output().unwrap();
+        let err = String::from_utf8_lossy(&ran.stderr);
+        assert!(!ran.status.success() && err.contains(said), "{options:?}: {err}");
+        assert!(!out.exists(), "{options:?}");
     }
 }
 
