@@ -1,0 +1,3 @@
+# QUERY: X:8 'without a genus'
+A:Thing Thing
+E: X:8 'without a genus'

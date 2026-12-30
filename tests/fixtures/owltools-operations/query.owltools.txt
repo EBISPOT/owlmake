@@ -1,0 +1,10 @@
+# PARSING: 'part of' some 'lower'
+# PARSING: X_4
+# QUERY: ObjectSomeValuesFrom(R:1 'part of' X:4 'lower')
+# QUERY: X:4 'lower'
+A:Thing Thing
+D: Nothing Nothing
+D: X:5 'lower part'
+D: X:7 X:7
+D: X:8 'without a genus'
+E: Q Q

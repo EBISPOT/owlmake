@@ -1,0 +1,80 @@
+format-version: 1.2
+idspace: o http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+saved-by: saved-by
+import: import
+treat-xrefs-as-is_a: treat-xrefs-as-is_a
+treat-xrefs-as-has-subclass: treat-xrefs-as-has-subclass
+format-version: hasOBOFormatVersion
+has_synonym_type: hasSynonymType
+auto-generated-by: auto-generated-by
+remark: remark
+logical-definition-view-relation: logical-definition-view-relation
+synonymtypedef: SynonymTypeProperty
+treat-xrefs-as-reverse-genus-differentia: treat-xrefs-as-reverse-genus-differentia
+subsetdef: SubsetProperty
+treat-xrefs-as-relationship: treat-xrefs-as-relationship
+idspace: idspace
+default-namespace: default-namespace
+treat-xrefs-as-genus-differentia: treat-xrefs-as-genus-differentia
+namespace-id-rule: NamespaceIdRule
+scope: hasScope
+treat-xrefs-as-equivalent: treat-xrefs-as-equivalent
+owl-axioms: owl-axioms
+data-version: data-version
+ontology: ontology
+
+[Term]
+id: X:2
+saved-by: saved-by
+import: import
+treat-xrefs-as-is_a: treat-xrefs-as-is_a
+treat-xrefs-as-has-subclass: treat-xrefs-as-has-subclass
+has_synonym_type: hasSynonymType
+format-version: hasOBOFormatVersion
+auto-generated-by: auto-generated-by
+remark: remark
+logical-definition-view-relation: logical-definition-view-relation
+synonymtypedef: SynonymTypeProperty
+treat-xrefs-as-reverse-genus-differentia: treat-xrefs-as-reverse-genus-differentia
+subsetdef: SubsetProperty
+treat-xrefs-as-relationship: treat-xrefs-as-relationship
+idspace: idspace
+default-namespace: default-namespace
+treat-xrefs-as-genus-differentia: treat-xrefs-as-genus-differentia
+namespace-id-rule: NamespaceIdRule
+treat-xrefs-as-equivalent: treat-xrefs-as-equivalent
+scope: hasScope
+owl-axioms: owl-axioms
+data-version: data-version
+ontology: ontology
+
+[Typedef]
+id: X:3
+saved-by: saved-by
+import: import
+treat-xrefs-as-is_a: treat-xrefs-as-is_a
+treat-xrefs-as-has-subclass: treat-xrefs-as-has-subclass
+has_synonym_type: hasSynonymType
+format-version: hasOBOFormatVersion
+auto-generated-by: auto-generated-by
+remark: remark
+logical-definition-view-relation: logical-definition-view-relation
+synonymtypedef: SynonymTypeProperty
+treat-xrefs-as-reverse-genus-differentia: treat-xrefs-as-reverse-genus-differentia
+subsetdef: SubsetProperty
+treat-xrefs-as-relationship: treat-xrefs-as-relationship
+idspace: idspace
+default-namespace: default-namespace
+treat-xrefs-as-genus-differentia: treat-xrefs-as-genus-differentia
+namespace-id-rule: NamespaceIdRule
+scope: hasScope
+treat-xrefs-as-equivalent: treat-xrefs-as-equivalent
+owl-axioms: owl-axioms
+is_asymmetric: true
+ontology: ontology
+data-version: data-version
+
