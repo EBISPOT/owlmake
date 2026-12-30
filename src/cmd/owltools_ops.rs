@@ -2710,7 +2710,10 @@ fn run_reasoner(mut model: Model, asked: &Reasoning) -> Result<Option<Model>> {
     if asked.assert_implied {
         crate::cmd::owltools_subset::on_its_own(&mut model, |model| {
             for axiom in implied {
-                model.ont.insert(axiom);
+                match crate::io::lone_members::twice(&axiom) {
+                    Some(_) => crate::io::lone_members::make(model, axiom),
+                    None => _ = model.ont.insert(axiom),
+                }
             }
         });
     }

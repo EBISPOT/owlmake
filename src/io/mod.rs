@@ -106,6 +106,7 @@ pub mod obograph;
 pub mod ofncache;
 pub mod frame_twins;
 pub mod frame_literals;
+pub(crate) mod lone_members;
 pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
@@ -2025,6 +2026,9 @@ fn states_no_axiom_of(ont: &Onto) -> impl FnMut(&rdfxml::Unread) -> bool {
             let of_a = names[at + 1..].iter().filter(|b| *b != a).map(|b| pair(relation, a, b));
             stated.extend(of_a.filter(|pair| left.contains(pair)));
         }
+        if let (true, Some(a)) = (lone_members::is_of_one(&names), names.first()) {
+            stated.insert(pair(relation, a, a));
+        }
     }
     move |u| !asked(u).is_some_and(|pair| stated.contains(&pair))
 }
@@ -2279,6 +2283,7 @@ fn load_functional(text: String) -> Result<Model> {
     let mut closure = Vec::new();
     let mut counts = None;
     let mut opened = Default::default();
+    let mut made_of_one = Vec::new();
     if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
         banner_labels = mk.labels;
         imports_unread = mk.imports_unread;
@@ -2286,6 +2291,7 @@ fn load_functional(text: String) -> Result<Model> {
         closure = mk.closure;
         counts = mk.counts;
         opened = mk.opened;
+        made_of_one = mk.made_of_one;
         syntax = mk.syntax;
         prefixes_cleared = mk.prefixes_cleared;
         rdf_prefixes = mk.rdf_prefixes;
@@ -2359,6 +2365,7 @@ fn load_functional(text: String) -> Result<Model> {
         crate::strings::taken_over(&mut ont);
     }
     let mut model = Model::from_parts(ont, prefixes);
+    model.made_of_one = lone_members::made_among(&model.ont, &made_of_one);
     model.stated_order = stated_order;
     model.banner_labels = banner_labels;
     model.plain_literals_typed = strings_typed;
@@ -2923,8 +2930,12 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
 /// would be as large as the ontology, at the moment the most else is in memory.
 pub fn statements(model: &mut Model, to: &mut dyn FnMut(Vec<rdf_graph::Statement>)) {
     let normalized = Normalized::normalize(model);
+    let held = lone_members::of_statements(model).map(|ont| std::mem::replace(&mut model.ont, ont));
     owlrdf::key_untyped_literals_as(model);
     genid::statements(model, to);
+    if let Some(ont) = held {
+        model.ont = ont;
+    }
     normalized.undo(model);
 }
 
@@ -2955,6 +2966,7 @@ pub fn write_to_ref<W: Write>(model: &Model, writer: W, fmt: Format) -> Result<(
     tmp.obo_structure_check = model.obo_structure_check;
     tmp.obo_axioms_labelled = model.obo_axioms_labelled;
     tmp.obo_drop_untranslatable = model.obo_drop_untranslatable;
+    tmp.made_of_one = model.made_of_one.clone();
     tmp.plain_literals_typed = model.plain_literals_typed;
     write_to_with(&mut tmp, writer, fmt, RdfXmlWriter::Horned)
 }
@@ -3036,6 +3048,19 @@ fn write_to_with<W: Write>(
             model.ont.insert(import);
         }
         model.closure_lent = true;
+        return written;
+    }
+    // An axiom about a set of one is stated with its member twice, where the syntax has no
+    // set of one.
+    let stated = match fmt {
+        Format::RdfXml | Format::Turtle => lone_members::of_statements(model),
+        Format::Functional | Format::Manchester | Format::Obo => lone_members::of_axioms(model),
+        Format::OwlXml | Format::OboGraph | Format::NTriples => None,
+    };
+    if let Some(ont) = stated {
+        let held = std::mem::replace(&mut model.ont, ont);
+        let written = write_to_with(model, writer, fmt, rdfxml);
+        model.ont = held;
         return written;
     }
     match fmt {
@@ -3139,6 +3164,7 @@ fn write_to_with<W: Write>(
                 };
                 mk.anonshare = shared_anon.into_iter().collect();
                 mk.sharedowner = model.owl_shared_owners.clone().into_iter().collect();
+                mk.made_of_one = lone_members::made(model);
                 if let Some(closure) = model.imports_closure.as_ref().filter(|closure| closure.outlives_imports) {
                     mk.closure = closure.documents.clone();
                 }
@@ -3166,7 +3192,7 @@ fn write_to_with<W: Write>(
             let bare = headings::bare(&model.ont, &undeclared, &prefixes);
             let handed_on = if ofn_cache() {
                 let typed = crate::strings::handed_on(&model.ont);
-                lone_members_twice(typed.as_ref().unwrap_or(&model.ont)).or(typed)
+                lone_members::handed_on(typed.as_ref().unwrap_or(&model.ont)).or(typed)
             } else {
                 None
             };
@@ -3210,82 +3236,6 @@ fn write_to_with<W: Write>(
         Format::NTriples => turtle::save_ntriples(model, &mut writer)?,
     }
     Ok(())
-}
-
-/// `ont` with the member of each set of one stated twice, whether an axiom is about the
-/// set or an expression holds it; `None` where it has no such set. A document leaves such
-/// an axiom out, such as the equivalence of classes that have all become one, and has the
-/// member for such an expression, such as a union of one class. The ontology has both: a
-/// file one command of a build hands another states them so, and it is read as what it was.
-fn lone_members_twice(ont: &crate::model::Onto) -> Option<crate::model::Onto> {
-    use horned_owl::model::{self as m, ClassExpression as CE, Component as C, DataRange as DR, MutableOntology, RcStr};
-    use horned_owl::visitor::{immutable, mutable};
-
-    fn twice<T: Clone, A>(members: &[T], axiom: impl FnOnce(Vec<T>) -> A) -> Option<A> {
-        let [lone] = members else { return None };
-        Some(axiom(vec![lone.clone(), lone.clone()]))
-    }
-    fn lone_class(e: &CE<RcStr>) -> bool {
-        matches!(e, CE::ObjectIntersectionOf(members) | CE::ObjectUnionOf(members) if members.len() == 1)
-    }
-    fn lone_range(e: &DR<RcStr>) -> bool {
-        matches!(e, DR::DataIntersectionOf(members) | DR::DataUnionOf(members) if members.len() == 1)
-    }
-
-    /// Whether a walk came to an expression with a set of one.
-    struct Holds(bool);
-    impl immutable::Visit<RcStr> for Holds {
-        fn visit_class_expression(&mut self, e: &CE<RcStr>) {
-            self.0 |= lone_class(e);
-        }
-        fn visit_data_range(&mut self, e: &DR<RcStr>) {
-            self.0 |= lone_range(e);
-        }
-    }
-    struct Twice;
-    impl mutable::VisitMut<RcStr> for Twice {
-        fn visit_class_expression(&mut self, e: &mut CE<RcStr>) {
-            if lone_class(e) {
-                if let CE::ObjectIntersectionOf(members) | CE::ObjectUnionOf(members) = e {
-                    members.push(members[0].clone());
-                }
-            }
-        }
-        fn visit_data_range(&mut self, e: &mut DR<RcStr>) {
-            if lone_range(e) {
-                if let DR::DataIntersectionOf(members) | DR::DataUnionOf(members) = e {
-                    members.push(members[0].clone());
-                }
-            }
-        }
-    }
-
-    let mut out = None;
-    for ac in ont.iter() {
-        let mut component = match &ac.component {
-            C::EquivalentClasses(ax) => twice(&ax.0, m::EquivalentClasses).map(C::from),
-            C::DisjointClasses(ax) => twice(&ax.0, m::DisjointClasses).map(C::from),
-            C::DisjointUnion(ax) => twice(&ax.1, |members| m::DisjointUnion(ax.0.clone(), members)).map(C::from),
-            C::EquivalentObjectProperties(ax) => twice(&ax.0, m::EquivalentObjectProperties).map(C::from),
-            C::DisjointObjectProperties(ax) => twice(&ax.0, m::DisjointObjectProperties).map(C::from),
-            C::EquivalentDataProperties(ax) => twice(&ax.0, m::EquivalentDataProperties).map(C::from),
-            C::DisjointDataProperties(ax) => twice(&ax.0, m::DisjointDataProperties).map(C::from),
-            C::SameIndividual(ax) => twice(&ax.0, m::SameIndividual).map(C::from),
-            C::DifferentIndividuals(ax) => twice(&ax.0, m::DifferentIndividuals).map(C::from),
-            _ => None,
-        };
-        let mut walk = immutable::Walk::new(Holds(false));
-        walk.component(&ac.component);
-        if walk.into_visit().0 {
-            mutable::WalkMut::new(Twice).component(component.get_or_insert_with(|| ac.component.clone()));
-        }
-        if let Some(component) = component {
-            let out = out.get_or_insert_with(|| ont.clone());
-            out.remove(ac);
-            out.insert(m::AnnotatedComponent { component, ann: ac.ann.clone() });
-        }
-    }
-    out
 }
 
 /// The `Prefix(p:=<ns>)` declarations a Functional document makes for itself, in

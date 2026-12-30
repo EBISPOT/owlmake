@@ -533,9 +533,6 @@ impl<'m> Entries<'m> {
             None => self.0.push((item, vec![ax])),
         }
     }
-    fn remove(&mut self, item: &Item<'m>) {
-        self.0.retain(|(i, _)| i != item);
-    }
 }
 
 // === Objects =============================================================
@@ -1578,9 +1575,9 @@ impl<'m> Renderer<'m> {
         let axs = self.ix.class.get(iri).cloned();
 
         let mut entries = Entries::new(self.order);
-        for ax in self.select(axs.as_ref(), |c| matches!(c, C::EquivalentClasses(e) if distinct_ces(&e.0) == 2)) {
+        for ax in self.select(axs.as_ref(), |c| matches!(c, C::EquivalentClasses(e) if in_a_frame(&e.0, distinct_ces))) {
             let C::EquivalentClasses(e) = &ax.component else { continue };
-            for other in sorted_set(e.0.iter().filter(|c| !is_cls(c)), |a, b| order.ce(a, b)) {
+            if let Some(other) = other_than(&e.0, is_cls) {
                 entries.put(Item::Ce(other), ax);
             }
         }
@@ -1593,7 +1590,8 @@ impl<'m> Renderer<'m> {
         }
         self.section("SubClassOf", entries, ",", true);
 
-        for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointUnion(d) if d.0 .0.as_ref() == iri)) {
+        // A union of no classes leaves the section without a word to write.
+        for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointUnion(d) if d.0 .0.as_ref() == iri && !d.1.is_empty())) {
             let C::DisjointUnion(d) = &ax.component else { continue };
             self.mark(ax, false);
             let items: Vec<Item> = sorted_set(&d.1, |a, b| order.ce(a, b)).into_iter().map(Item::Ce).collect();
@@ -1602,9 +1600,9 @@ impl<'m> Renderer<'m> {
 
         let mut entries = Entries::new(self.order);
         // Disjointness of more than two classes is written among the n-ary axioms.
-        for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointClasses(d) if distinct_ces(&d.0) == 2)) {
+        for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointClasses(d) if in_a_frame(&d.0, distinct_ces))) {
             let C::DisjointClasses(d) = &ax.component else { continue };
-            if let Some(other) = sorted_set(d.0.iter().filter(|c| !is_cls(c)), |a, b| order.ce(a, b)).first() {
+            if let Some(other) = other_than(&d.0, is_cls) {
                 entries.put(Item::Ce(other), ax);
             }
         }
@@ -1662,18 +1660,18 @@ impl<'m> Renderer<'m> {
         self.section("SubPropertyOf", entries, ",", true);
 
         let mut entries = Entries::new(self.order);
-        for ax in self.select(axs.as_ref(), |c| matches!(c, C::EquivalentObjectProperties(e) if distinct_opes(&e.0) == 2)) {
+        for ax in self.select(axs.as_ref(), |c| matches!(c, C::EquivalentObjectProperties(e) if in_a_frame(&e.0, distinct_opes))) {
             let C::EquivalentObjectProperties(e) = &ax.component else { continue };
-            if let Some(other) = sorted_set(e.0.iter().filter(|o| !is_p(o)), |a, b| order.ope(a, b)).first() {
+            if let Some(other) = other_than(&e.0, is_p) {
                 entries.put(Item::Ope(other), ax);
             }
         }
         self.section("EquivalentTo", entries, ",", true);
 
         let mut entries = Entries::new(self.order);
-        for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointObjectProperties(e) if distinct_opes(&e.0) == 2)) {
+        for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointObjectProperties(e) if in_a_frame(&e.0, distinct_opes))) {
             let C::DisjointObjectProperties(e) = &ax.component else { continue };
-            if let Some(other) = sorted_set(e.0.iter().filter(|o| !is_p(o)), |a, b| order.ope(a, b)).first() {
+            if let Some(other) = other_than(&e.0, is_p) {
                 entries.put(Item::Ope(other), ax);
             }
         }
@@ -1767,8 +1765,8 @@ impl<'m> Renderer<'m> {
         for (kw, equivalent) in [("EquivalentTo", true), ("DisjointWith", false)] {
             let mut entries = Entries::new(self.order);
             for ax in self.select(axs.as_ref(), |c| match c {
-                C::EquivalentDataProperties(e) if equivalent => distinct_dps(&e.0) == 2,
-                C::DisjointDataProperties(e) if !equivalent => distinct_dps(&e.0) == 2,
+                C::EquivalentDataProperties(e) if equivalent => in_a_frame(&e.0, distinct_dps),
+                C::DisjointDataProperties(e) if !equivalent => in_a_frame(&e.0, distinct_dps),
                 _ => false,
             }) {
                 let members = match &ax.component {
@@ -1776,11 +1774,10 @@ impl<'m> Renderer<'m> {
                     C::DisjointDataProperties(e) => &e.0,
                     _ => continue,
                 };
-                if let Some(other) = members.iter().find(|d| !is_p(d)) {
+                if let Some(other) = other_than(members, is_p) {
                     entries.put(Item::Dp(other.0.as_ref()), ax);
                 }
             }
-            entries.remove(&Item::Dp(iri));
             self.section(kw, entries, ",", true);
         }
         self.frame_end();
@@ -1882,6 +1879,7 @@ impl<'m> Renderer<'m> {
 
         for (kw, same) in [("SameAs", true), ("DifferentFrom", false)] {
             let mut inds: Vec<&'m Individual<RcStr>> = Vec::new();
+            let mut itself = false;
             for ax in self.select(axs.as_ref(), |c| match c {
                 C::SameIndividual(s) if same => true,
                 C::DifferentIndividuals(s) if !same => true,
@@ -1892,15 +1890,16 @@ impl<'m> Renderer<'m> {
                     C::DifferentIndividuals(s) => &s.0,
                     _ => continue,
                 };
-                let two = distinct_inds(members) == 2;
-                let held = if self.model.owlapi_456 { same || two } else { two && ax.ann.is_empty() };
+                let few = in_a_frame(members, distinct_inds);
+                let held = if self.model.owlapi_456 { same || few } else { few && ax.ann.is_empty() };
                 if held {
                     self.mark(ax, false);
+                    itself |= holds_twice(members);
                     inds.extend(members.iter());
                 }
             }
             let inds: Vec<&Individual<RcStr>> =
-                sorted_set(inds, |a, b| order.individual(a, b)).into_iter().filter(|i| *i != ind).collect();
+                sorted_set(inds, |a, b| order.individual(a, b)).into_iter().filter(|i| itself || *i != ind).collect();
             self.list(kw, inds.into_iter().map(Item::Ind).collect(), ",", true);
         }
         self.frame_end();
@@ -2022,7 +2021,8 @@ impl<'m> Renderer<'m> {
         self.list("Annotations", anns.into_iter().map(Item::Ann).collect(), ",", true);
     }
 
-    /// The n-ary axioms no frame holds.
+    /// The n-ary axioms no frame holds: those of more than two members, one of two
+    /// individuals that has annotations, and one of a set of one that is no entity.
     fn nary(&mut self) {
         use Component as C;
         let order = self.order;
@@ -2036,9 +2036,15 @@ impl<'m> Renderer<'m> {
                 _ => true,
             });
         }
+        fn classes(v: &[CE<RcStr>]) -> bool {
+            distinct_ces(v) > 2 || holds_twice(v) && !matches!(v[0], CE::Class(_))
+        }
+        fn individuals(v: &[Individual<RcStr>], annotated: bool) -> bool {
+            distinct_inds(v) > 2 || in_a_frame(v, distinct_inds) && annotated
+        }
         let sections: [Accept<AC>; 8] = [
-            ("DisjointClasses", |ac| matches!(&ac.component, C::DisjointClasses(d) if distinct_ces(&d.0) > 2)),
-            ("EquivalentClasses", |ac| matches!(&ac.component, C::EquivalentClasses(d) if distinct_ces(&d.0) > 2)),
+            ("DisjointClasses", |ac| matches!(&ac.component, C::DisjointClasses(d) if classes(&d.0))),
+            ("EquivalentClasses", |ac| matches!(&ac.component, C::EquivalentClasses(d) if classes(&d.0))),
             ("DisjointProperties", |ac| {
                 matches!(&ac.component, C::DisjointObjectProperties(d) if distinct_opes(&d.0) > 2)
             }),
@@ -2050,25 +2056,27 @@ impl<'m> Renderer<'m> {
                 matches!(&ac.component, C::EquivalentDataProperties(d) if distinct_dps(&d.0) > 2)
             }),
             ("DifferentIndividuals", |ac| {
-                matches!(&ac.component, C::DifferentIndividuals(d)
-                    if distinct_inds(&d.0) > 2 || (distinct_inds(&d.0) == 2 && !ac.ann.is_empty()))
+                matches!(&ac.component, C::DifferentIndividuals(d) if individuals(&d.0, !ac.ann.is_empty()))
             }),
             ("SameIndividual", |ac| {
-                matches!(&ac.component, C::SameIndividual(d)
-                    if distinct_inds(&d.0) > 2 || (distinct_inds(&d.0) == 2 && !ac.ann.is_empty()))
+                matches!(&ac.component, C::SameIndividual(d) if individuals(&d.0, !ac.ann.is_empty()))
             }),
         ];
         for (kw, accept) in sections {
             for ax in nary.iter().copied().filter(|ac| accept(ac)) {
                 let item = match &ax.component {
-                    C::DisjointClasses(d) => Item::Ces(sorted_set(&d.0, |a, b| order.ce(a, b))),
-                    C::EquivalentClasses(d) => Item::Ces(sorted_set(&d.0, |a, b| order.ce(a, b))),
+                    C::DisjointClasses(d) => Item::Ces(two_or_more(sorted_set(&d.0, |a, b| order.ce(a, b)))),
+                    C::EquivalentClasses(d) => Item::Ces(two_or_more(sorted_set(&d.0, |a, b| order.ce(a, b)))),
                     C::DisjointObjectProperties(d) => Item::Opes(sorted_set(&d.0, |a, b| order.ope(a, b))),
                     C::EquivalentObjectProperties(d) => Item::Opes(sorted_set(&d.0, |a, b| order.ope(a, b))),
                     C::DisjointDataProperties(d) => Item::Dps(sorted_dps(&d.0)),
                     C::EquivalentDataProperties(d) => Item::Dps(sorted_dps(&d.0)),
-                    C::DifferentIndividuals(d) => Item::Inds(sorted_set(&d.0, |a, b| order.individual(a, b))),
-                    C::SameIndividual(d) => Item::Inds(sorted_set(&d.0, |a, b| order.individual(a, b))),
+                    C::DifferentIndividuals(d) => {
+                        Item::Inds(two_or_more(sorted_set(&d.0, |a, b| order.individual(a, b))))
+                    }
+                    C::SameIndividual(d) => {
+                        Item::Inds(two_or_more(sorted_set(&d.0, |a, b| order.individual(a, b))))
+                    }
                     _ => continue,
                 };
                 let mut entries = Entries::new(self.order);
@@ -2224,6 +2232,30 @@ impl<'m> Renderer<'m> {
             );
         }
     }
+}
+
+/// Whether an axiom about a set, of which `distinct` counts the members, is written in their
+/// frames, each of which names the other member of two, and the one of a set of one itself.
+fn in_a_frame<T: PartialEq>(members: &[T], distinct: fn(&[T]) -> usize) -> bool {
+    distinct(members) == 2 || holds_twice(members)
+}
+
+/// Whether `members` are the one of a set of one, twice.
+fn holds_twice<T: PartialEq>(members: &[T]) -> bool {
+    members.len() > 1 && crate::io::lone_members::is_of_one(members)
+}
+
+/// What the frame of the member `is_it` knows names of such a set.
+fn other_than<T>(members: &[T], is_it: impl Fn(&T) -> bool) -> Option<&T> {
+    members.iter().find(|m| !is_it(m)).or(members.first())
+}
+
+/// `members` as a list of them, which has two or more, states them.
+fn two_or_more<T>(mut members: Vec<&T>) -> Vec<&T> {
+    if let [lone] = members[..] {
+        members.push(lone);
+    }
+    members
 }
 
 fn distinct_ces(v: &[CE<RcStr>]) -> usize {

@@ -23,7 +23,9 @@
 
     <!-- http://example.org/set-axioms-of-one#p -->
 
-    <owl:ObjectProperty rdf:about="http://example.org/set-axioms-of-one#p"/>
+    <owl:ObjectProperty rdf:about="http://example.org/set-axioms-of-one#p">
+        <owl:equivalentProperty rdf:resource="http://example.org/set-axioms-of-one#p"/>
+    </owl:ObjectProperty>
     <rdf:Description>
         <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointProperties"/>
         <owl:members rdf:parseType="Collection">

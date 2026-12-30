@@ -109,7 +109,8 @@ fn replace(model: &Model, kind: u8, obsolete: &str, replacement: &str) -> Vec<Ch
             changes.push(Change::Remove(ac.clone()));
         } else if typed_signature(&ac.component).iter().any(|(of, iri)| *of == kind && iri == obsolete) {
             changes.push(Change::Remove(ac.clone()));
-            rewritten.push(Change::Add(changes::in_place_of(ac, kind, obsolete, replacement, build)));
+            let is = changes::in_place_of(ac, kind, obsolete, replacement, build);
+            rewritten.push(Change::Become { was: ac.clone(), is });
         }
     }
     changes.extend(rewritten);

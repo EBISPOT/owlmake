@@ -4189,7 +4189,7 @@ fn slot_members(inds: &[horned_owl::model::Individual<RcStr>]) -> Vec<Option<Str
         })
         .collect();
     v.sort_by(|a, b| identity_key(a).cmp(&identity_key(b)));
-    v.dedup();
+    crate::io::lone_members::each_once(&mut v);
     v
 }
 
@@ -5552,8 +5552,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }
             }
             Component::EquivalentObjectProperties(e) => {
-                // Three or more members are a chain, placed after the rest; one
-                // member states nothing.
+                // Three or more members are a chain, placed after the rest.
                 if crate::io::genid::ordered_opes(&e.0).len() > 2 {
                     chains.push(ac);
                 } else if let [x, y] = e.0.as_slice() {
@@ -5569,7 +5568,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             Component::EquivalentDataProperties(e) => {
                 let mut members: Vec<String> = e.0.iter().map(|d| d.0.as_ref().to_string()).collect();
                 members.sort_by(|a, b| iri_key(a).cmp(&iri_key(b)));
-                members.dedup();
+                crate::io::lone_members::each_once(&mut members);
                 if members.len() > 2 {
                     // A chain, placed after the rest.
                     chains.push(ac);

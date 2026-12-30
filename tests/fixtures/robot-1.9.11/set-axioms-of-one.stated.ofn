@@ -21,8 +21,8 @@ Declaration(DataProperty(:d))
 
 # Object Property: :p (:p)
 
-
-
+EquivalentObjectProperties(:p :p)
+DisjointObjectProperties(:p :p)
 
 
 ############################
@@ -31,7 +31,7 @@ Declaration(DataProperty(:d))
 
 # Data Property: :d (:d)
 
-
+DisjointDataProperties(:d :d)
 
 
 
@@ -49,8 +49,8 @@ SubClassOf(Annotation(rdfs:comment "y") :B ObjectSomeValuesFrom(:q :A))
 
 # Class: :V (:V)
 
-DisjointUnion(:V :B)
+DisjointUnion(:V :B :B)
 
 
-
+DisjointObjectProperties(Annotation(rdfs:comment "inverse") ObjectInverseOf(:q) ObjectInverseOf(:q))
 )
