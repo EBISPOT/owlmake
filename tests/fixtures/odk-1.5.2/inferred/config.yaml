@@ -1,0 +1,6 @@
+id: inferred
+release_artefacts:
+  - base
+  - full
+  - simple
+  - basic

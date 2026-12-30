@@ -1,0 +1,6 @@
+exit 0
+make IMP=true MIR=true all_imports
+if [ true = true ]; then cp up.ofn tmp/mirror-a.owl; fi
+cp tmp/mirror-a.owl mirror/a.owl
+cp mirror/a.owl imports/a_import.owl
+ls mirror imports > out.txt

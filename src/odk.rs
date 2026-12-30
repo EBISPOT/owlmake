@@ -272,13 +272,50 @@ fn telling_recipe_only_variables(
         return resolve(under);
     }
     let mut first = resolve(makefile::Under { recipe_only: Some(&[]), lists: makefile::Lists::Every, ..under })?;
+    let of_the_other_halves = match under.flags.is_empty() {
+        true => switches_the_other_halves_ask_for(&first, held, &|flags| {
+            resolve(makefile::Under { flags, recipe_only: Some(&[]), lists: makefile::Lists::Every, ..under })
+        })?,
+        false => Vec::new(),
+    };
     let names = match planner::recipe_only(&mut first) {
         Some(names) => names,
-        None if first.lists_left().is_empty() => return Ok(first),
+        None if first.lists_left().is_empty() && of_the_other_halves.is_empty() => return Ok(first),
         None => Default::default(),
     };
-    let names: Vec<String> = names.into_iter().filter(|name| !held.contains(&name.as_str())).collect();
+    let names = names.into_iter().filter(|name| !held.contains(&name.as_str()));
+    let mut names: Vec<String> = names.collect();
+    names.extend(of_the_other_halves.into_iter().filter(|name| !names.contains(name)).collect::<Vec<_>>());
     resolve(makefile::Under { recipe_only: Some(&names), ..under })
+}
+
+/// The switches of the imports and the mirrors that `first`, a configuration as it is read for
+/// its plan, assigns and reads nowhere, and that recipes alone read where another switch has its
+/// other value: the rule of a mirror stands inside `ifeq ($(MIR),true)`, with `MIR = false`, and
+/// its recipe asks for `IMP`. A run may give such a one any value, whichever value it gives the
+/// other. `there` reads the configuration under the value of a switch; it is read again only
+/// where a conditional holds the name of one that nothing reads.
+fn switches_the_other_halves_ask_for(
+    first: &makefile::MakeModel,
+    held: &[&str],
+    there: &dyn Fn(&[(&str, &str)]) -> Result<makefile::MakeModel>,
+) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for name in planner::IMPORT_SWITCHES.into_iter().filter(|name| !held.contains(name) && first.assigns_and_never_reads(name)) {
+        let mut asked = false;
+        let mut elsewhere = false;
+        for tested in first.switches_around(name) {
+            let other = first.other_value(tested);
+            let mut half = there(&[(tested, &other)])?;
+            let is_the_recipes = planner::recipe_only(&mut half).is_some_and(|names| names.contains(name));
+            asked |= is_the_recipes;
+            elsewhere |= !is_the_recipes && !half.assigns_and_never_reads(name);
+        }
+        if asked && !elsewhere {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
 }
 
 fn parse_configuration_under(
@@ -412,8 +449,16 @@ fn configuration_under(
             // The repository's own switches take the values it gives them, as its
             // own assignments did; what the run bound still wins.
             for (name, value) in &spec.gating_flags {
+                let tested_by_recipes = make.tested_by_recipes_alone(name) && !spec.has_a_rule_under(name);
                 if !make.command_line_vars.contains(name) {
                     make.vars.insert(name.clone(), makefile::Variable::recursive(value.as_str()));
+                }
+                // The recipes of the standard build test it, and no conditional: it is the
+                // switch of what those recipes make, and no rule stands under it. One that a
+                // rule of the repository's own stands under is a switch as any other is.
+                if tested_by_recipes {
+                    make.switch_of_the_engines(name);
+                    continue;
                 }
                 // Read as a conditional reads it: what the file states a switch to be puts
                 // its value in no step.
@@ -436,10 +481,10 @@ fn configuration_under(
                     make.add_rule(makefile::Rule { targets: vec![special.to_string()], prereqs, ..Default::default() });
                 }
             }
-            if !spec.transient_targets.is_empty() {
+            if !(spec.transient_targets.is_empty() && spec.listed_on_the_way.is_empty()) {
                 make.add_rule(makefile::Rule {
-                    targets: vec![".INTERMEDIATE".to_string()],
-                    prereqs: spec.transient_targets.clone(),
+                    targets: vec![makefile::NOT_KEPT.to_string()],
+                    prereqs: spec.transient_targets.iter().chain(&spec.listed_on_the_way).cloned().collect(),
                     order_only: Vec::new(),
                     recipe: Vec::new(),
                     guards: Vec::new(),
@@ -470,7 +515,11 @@ fn configuration_under(
                 // did.
                 let guards: Vec<String> =
                     t.when.iter().map(|g| crate::plan::switch_named(spec.gating_flags.keys(), g)).collect();
-                make.switch_vars.extend(guards.iter().cloned());
+                // A module whose recipe tests the switch is no rule under a conditional.
+                let is_of_a_conditional =
+                    |name: &&String| spec.has_a_rule_under(name) || !make.tested_by_recipes_alone(name);
+                let of_conditionals: Vec<String> = guards.iter().filter(is_of_a_conditional).cloned().collect();
+                make.switch_vars.extend(of_conditionals);
                 if crate::plan::stems::holds_stem(&t.target) {
                     let target = pattern(&t.target);
                     if !t.steps.is_empty() {
@@ -591,15 +640,13 @@ impl OdkRepo {
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
         let release = generated_by(&dir);
-        let standard = builtin::StandardBuild::of_release(release);
-        let config = builtin::Config::parse_odk(&text, standard)
-            .with_context(|| format!("reading {}", yaml_path.display()))?
-            .emulating(release);
+        let config = builtin::Config::parse_odk(&text, release)
+            .with_context(|| format!("reading {}", yaml_path.display()))?;
         let (make, assumed) = past_what_stops_it(&[], &|cases| {
             let under = makefile::Under { cases, ..Default::default() };
             configuration(Some(&config), &dir, &[], under, OwnRules::File(&changed))
         })?;
-        let mut yaml = parse_odk_yaml(&text, &yaml_path, standard)?;
+        let mut yaml = parse_odk_yaml(&text, &yaml_path, release)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
         }
@@ -786,7 +833,6 @@ impl OdkRepo {
             Ok(make)
         };
         let (make, assumed) = past_what_stops_it(&[], &|cases| read(makefile::Under { cases, ..Default::default() }))?;
-        let standard = builtin::StandardBuild::of_release(generated_by(&dir));
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
         // MONDO, …) commit only the generated Makefile. The ODK Makefile encodes
@@ -794,7 +840,7 @@ impl OdkRepo {
         // `$(COMPONENTS)`, `$(MAIN_PRODUCTS)`, `$(REASONER)` — so synthesize the
         // config from it when no yaml is present.
         let mut yaml: OdkYaml = match odk_yaml() {
-            Some(yaml_path) => match odk_options(&std::fs::read_to_string(&yaml_path)?, standard) {
+            Some(yaml_path) => match odk_options(&std::fs::read_to_string(&yaml_path)?, generated_by(&dir)) {
                 Ok(y) => y,
                 // An `<id>-odk.yaml` that cannot be read doesn't block the build: the
                 // generated Makefile encodes the same information, so the config is
@@ -1104,9 +1150,9 @@ impl OdkRepo {
                 defined_again.extend(own.make.defined_again.iter().map(spelled));
                 // The reasoner is an option every rule reads as `REASONER`, so
                 // rules of its own that give the variable another value state
-                // the option.
+                // the option. The recipes of the `odk-1.5` build name the reasoner.
                 let reasoner = own.to_plan().make.expand("$(REASONER)").trim().to_string();
-                if own.builtin.as_ref().is_some_and(|config| config.reasoner != reasoner) {
+                if own.builtin.as_ref().is_some_and(|config| !config.is_1_5() && config.reasoner != reasoner) {
                     spec.options.insert("reasoner".into(), reasoner.into());
                 }
                 rules.plan
@@ -1239,7 +1285,7 @@ impl OdkRepo {
         };
         // The options under owlmake's names: what configures a tool owlmake does
         // not run is left out here, with a note.
-        let stated = builtin::from_odk_options(raw, builtin::StandardBuild::of_release(generated_by(&self.dir)), true);
+        let stated = builtin::from_odk_options(raw, generated_by(&self.dir), true);
         let mut options = serde_json::Map::new();
         for (key, value) in stated.as_object().into_iter().flatten() {
             // A key that is not an option never had any effect.
@@ -1746,7 +1792,6 @@ fn resolve(
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
     let mut plan = spec.into_plan(dir);
     keep_what_a_pattern_names(symbolic, &mut plan, &name_every_path)?;
-    take_as_named_what_a_line_lists(symbolic, &mut plan, &name_every_path)?;
     for targets in [&mut plan.artefacts, &mut plan.prerequisites] {
         one_of_each(targets);
         planner::by_name(targets);
@@ -1808,33 +1853,6 @@ fn keep_what_a_pattern_names(
             let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites);
             targets.filter(|a| a.target == name).for_each(|a| a.intermediate = by_pattern.intermediate);
         }
-    }
-    Ok(())
-}
-
-/// Have each target of `plan` that a line says by a pattern is on the way to others
-/// (`.INTERMEDIATE: $(patsubst %.x,%.y,$(wildcard *.x))`) be one that a line names, and not
-/// one of patterns alone ([`crate::plan::ArtefactPlan::intermediate`]): it is on the way
-/// while its file is there too. `symbolic` states the line among the files it does not keep,
-/// where no target has that name.
-fn take_as_named_what_a_line_lists(
-    symbolic: &crate::plan::Plan,
-    plan: &mut crate::plan::Plan,
-    name_every_path: &dyn Fn(&mut serde_json::Value) -> Result<()>,
-) -> Result<()> {
-    use crate::plan::listing::{holds_stand_in, of_any_reading};
-    let targets: std::collections::HashSet<String> =
-        symbolic.artefacts.iter().chain(&symbolic.prerequisites).map(|a| of_any_reading(&a.target)).collect();
-    let is_a_line = |name: &&String| holds_stand_in(name) && !targets.contains(&of_any_reading(name));
-    let mut names: serde_json::Value = symbolic.transient_targets.iter().filter(is_a_line).cloned().collect();
-    name_every_path(&mut names)?;
-    let names: std::collections::HashSet<&str> = names.as_array().into_iter().flatten().filter_map(|name| name.as_str()).collect();
-    // The plan may have one by its own name as well.
-    let mut there = std::collections::HashSet::new();
-    plan.transient_targets.retain(|name| there.insert(name.clone()));
-    for target in plan.artefacts.iter_mut().chain(&mut plan.prerequisites).filter(|a| names.contains(a.target.as_str())) {
-        target.intermediate = false;
-        target.branches.iter_mut().for_each(|branch| branch.intermediate = false);
     }
     Ok(())
 }
@@ -2442,8 +2460,7 @@ fn edit_id(edit: &str) -> String {
 /// build is named after the id, so there is no build to plan without one.
 fn read_odk_yaml(path: &Path) -> Result<OdkYaml> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let standard = builtin::StandardBuild::of_release(path.parent().and_then(generated_by));
-    parse_odk_yaml(&text, path, standard)
+    parse_odk_yaml(&text, path, path.parent().and_then(generated_by))
 }
 
 /// The one YAML document of an `<id>-odk.yaml`, as ODK reads it: a key given
@@ -2455,13 +2472,14 @@ pub(crate) fn odk_document(text: &str) -> Result<serde_yaml::Value> {
 }
 
 /// The options this module reads from the text of an `<id>-odk.yaml`, as the ODK
-/// release of `standard` reads it.
-fn odk_options(text: &str, standard: builtin::StandardBuild) -> Result<OdkYaml> {
+/// `release` that generated the repository's build reads it.
+fn odk_options(text: &str, release: Option<workflows::Version>) -> Result<OdkYaml> {
     let document = odk_document(text)?;
-    if standard == builtin::StandardBuild::Odk1_6 {
+    let standard = builtin::StandardBuild::of_release(release);
+    if standard < builtin::StandardBuild::Odk1_7 {
         return crate::dosdp::decode(document);
     }
-    let options = builtin::from_odk_options(serde_json::to_value(document)?, standard, false);
+    let options = builtin::from_odk_options(serde_json::to_value(document)?, release, false);
     OdkYaml::of_options(options, standard)
 }
 
@@ -2474,8 +2492,8 @@ impl OdkYaml {
 }
 
 /// [`read_odk_yaml`] over the text already read from `path`.
-fn parse_odk_yaml(text: &str, path: &Path, standard: builtin::StandardBuild) -> Result<OdkYaml> {
-    let yaml = odk_options(text, standard)
+fn parse_odk_yaml(text: &str, path: &Path, release: Option<workflows::Version>) -> Result<OdkYaml> {
+    let yaml = odk_options(text, release)
         .with_context(|| format!("{} is not a readable ODK configuration", path.display()))?;
     if yaml.id.trim().is_empty() {
         bail!("{} names no `id`", path.display());

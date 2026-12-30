@@ -1,0 +1,13 @@
+looks at late.txt
+soon.txt
+behind.b
+behind.c
+behind.d
+fresh.c
+fresh.d
+direct.b
+direct.c
+direct.d
+left.b
+left.c
+left.d

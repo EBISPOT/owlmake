@@ -1,0 +1,36 @@
+exit 0
+touch -d '20 minutes ago' old.a named.a
+cp old.a old.b
+cp named.a named.b
+touch -d '1 hour ago' old.b named.b
+echo there > old.d
+echo there > named.d
+touch -d '10 minutes ago' old.d named.d
+make all
+echo "old.b" >> runs.txt
+cat old.a > old.b
+echo "old.c" >> runs.txt
+cat old.b > old.c
+echo "old.d" >> runs.txt
+cat old.c > old.d
+echo "named.b" >> runs.txt
+cat named.a > named.b
+echo "named.c" >> runs.txt
+cat named.b > named.c
+echo "named.d" >> runs.txt
+cat named.c > named.d
+make all
+echo "old.b" >> runs.txt
+cat old.a > old.b
+echo "old.c" >> runs.txt
+cat old.b > old.c
+echo "old.d" >> runs.txt
+cat old.c > old.d
+echo "named.b" >> runs.txt
+cat named.a > named.b
+echo "named.c" >> runs.txt
+cat named.b > named.c
+echo "named.d" >> runs.txt
+cat named.c > named.d
+ls *.b *.c *.d > out.txt
+cat runs.txt *.d >> out.txt

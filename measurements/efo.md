@@ -1,5 +1,432 @@
 # EFO measured against make
 
+**A person who switched EFO to owlmake today would get the same files from EFO's three
+GitHub workflows, from `make all` and from the release, as far as ROBOT repeats its own
+output, and in less than half the time.** That holds for `make hermit_check` too, a check that
+editors run by hand: it failed with owlmake in the runs below and passes since #1262. EFO
+must keep its `get_mirrors.sh`, which no make target ever ran, Java for its own bubastis
+jar, and Python for its own scripts.
+
+EBISPOT/efo was built by `make` in ODK and by `om make` from `owlmake.yaml` alone,
+with every output file compared byte for byte. The first part covers the 109 targets
+owlmake lists, as of 30 December 2026. The two parts after it are the first run of
+that day, on an earlier commit, and the full measurement of 25 December.
+
+# 30 December 2026, second run (dev 6d541234)
+
+## Result
+
+| of the 109 targets | |
+|---|---:|
+| files that are identical | 72 |
+| targets that name an action and end alike, with files that are identical or counted in this table | 22 |
+| different only as ROBOT, or a clock, differs from one run to the next | 7 |
+| cannot be built on either side, for the same reason | 6 |
+| **owlmake's fault: `hermit_check` and its file `build/efo-hermit.owl`** | **2** |
+
+106 of the 109 were run on both sides: 97 on dev `6d541234`, and 9 on `5caa938a`, earlier
+the same day. The other 3 need a file that is gone from the web. The table at the end
+says it for each.
+
+## What was measured
+
+| | |
+|---|---|
+| owlmake | dev `6d541234dbacad42725c5a589bd910aaa93fc17b`, built with `cargo build --profile fast` from a clean checkout of `38b2ee7e`, which adds only this file to it. om 0.5.0, sha256 `c43c6e92a45cbf60…` |
+| EFO | `00dd3dc2d2e73fccb205f42ed70319fb950cd2ca`, still the head of master |
+| ODK | `obolibrary/odkfull:v1.5.1` (`sha256:1c5394d0b19d…`), GNU Make 4.3. EFO's Makefile runs its own ROBOT 1.9.7; `feature_diff` runs the image's, 1.9.6 |
+| mirrors | the 16 files `get_mirrors.sh` names, downloaded once on 30 December and the same for both sides. ChEBI has 896 MB and PR 1.28 GB |
+
+The binary was seen to do what `6d541234` added: with `export WHO ?= $@` in a Makefile,
+a recipe has `WHO`.
+
+The method is that of the parts below. On the om side the Makefile and the other build
+files, 24 in all, were out of the tree. Its only Java processes were the three runs of
+EFO's bubastis jar. The jobs ran beside each other, so their times say little, but for
+`make all` below.
+
+## The jobs
+
+Each job has a tree of its own on each side. C and D start from the tree job H left.
+
+| job | lines, in order |
+|---|---|
+| A | `imports/mondo_import.owl`; `remove-defs-no-genus` |
+| B | `hermit_check` |
+| C | `all_components`; `all_gwas`; `trait_reports`; `build/efo-edit-functional.owl`; `components/efo_terms.txt components/efo_foreign_preserve_terms.txt`; `qc/diff_efo-uberon.txt`; `edit_diff`; `build/fbbt-self-xref.txt` |
+| D | `feature_diff`; `feature_diff_md` (with a `tmp` folder there, which they need) |
+| E | with the mirrors: `all`; then `reports/report-uniprot-efo-map.tsv -B`; `components/gwas_template.owl` |
+| F | with the mirrors: `imports/mondo_import.owl`; `imports/obi_import.owl -B`; `components/d2p_mondo-owl.ttl`; `components/disease_to_phenotype.owl`; `foreign_axioms`; `foreign_axiom_diff`; `qc/uberon_diff.txt`; `nuclear_strike` |
+| G | `mirror/mondo.owl`; `build/efo.owl RELEASE_REASONER=HermiT`; `release_notes PREVIOUS_VERSION=3.95.0`; `release_notes PREVIOUS_VERSION=3.96.0`, both without a `RELEASE_DATE` |
+| H | in a clean checkout: `all`; then `make` alone |
+
+Files written by both sides. The mirrors that were laid in the trees are not counted.
+*Carried* are committed files that neither side wrote, which is no agreement.
+
+| job | written by both | identical | different | carried |
+|---|---:|---:|---:|---:|
+| A | 5 | 4 | 1 | 259 |
+| B | 10 | 7 | 3 | 260 |
+| C | 16 | 14 | 2 | not counted |
+| D | 8 | 8 | 0 | not counted |
+| E, `all` | 54 | 51 | 3 | 221 |
+| E, the two lines after it | 2 | 2 | 0 | |
+| F | 24 | 22 | 2 | 250 |
+| G | 12 | 11 | 1 | not counted |
+| H | 4 | 4 | 0 | 260 |
+
+Every line ended with the same status on both sides, but for `hermit_check`.
+The only file om alone wrote is the plan, `owlmake.yaml` (47,284 bytes).
+
+## `make all`
+
+- **In a clean checkout** both sides build the MONDO import, then stop with the same
+  message: no rule makes `mirror/hancestro.owl`. EFO needs `get_mirrors.sh` to be run
+  first. `make` alone does the same.
+- **With fresh mirrors** both run to the end. All 14 import modules, their 14 term lists,
+  the components, the release and the QC reports are identical, except `efo.obo` (and its
+  copy) and `build/label-synonym-data.tsv`. `sparql_test` passes its 11 checks on both
+  sides. Three modules differ from the committed ones, since ChEBI, FBbi and OBA have
+  moved on: the same on both sides.
+- owlmake took 9:50 and at most 7.0 GB, with one make build running beside it. Make took
+  23:52 and 9.8 GB, alone on the machine (`ROBOT_JAVA_ARGS=-Xmx10G`). Downloading the
+  mirrors is in neither.
+
+## `hermit_check`
+
+**Since #1262 it passes with owlmake as well**, with all six files of `build/` identical to
+make's: "D7" in the third part has that run. What follows is what this run found, before it.
+
+It passes with make and fails with owlmake, as on 25 December. ROBOT 1.9.7's HermiT misses
+15 subclass relations that EFO entails, and EFO takes the same 15 out of its ELK release
+so that both agree. owlmake finds them, also in a build that emulates ROBOT 1.9.7.
+Their rows are exactly those of `src/templates/elk_pruned.csv`.
+
+| file in `src/ontology/build` | make | om |
+|---|---:|---:|
+| `efo.owl` | 376,337,090 | 376,337,090, identical |
+| `efo-hermit.owl` | 376,337,090 | 376,338,275 |
+| `hermit-check/only_in_efo-hermit.tsv` | 52 | 1,017 |
+| `hermit-check/only_in_efo.tsv` | 52 | 52, identical |
+| `hermit-vs-elk.txt` | 13,897 | 15,397 |
+
+Six axioms show the fault: ROBOT 1.9.7 misses the relation in three runs of three, 1.9.6 and
+1.9.8 miss it too, and all three find it once a property has another IRI. #284 was closed on
+25 December with the decision to keep owlmake's complete answer. The rule in `CLAUDE.md`
+that a build gets the faults of the release it emulates is newer. An issue is drafted in
+commit `8eaad5ec`.
+
+`build/efo.owl` with `RELEASE_REASONER=HermiT` is identical on both sides (job G): that rule
+takes the 15 out again.
+
+## The files that differ
+
+ROBOT was run again on the same input for all of them but the last and `nuclear_strike`, on
+make's own tree. It differs from itself in the same ways. None is a defect of owlmake.
+
+| file | what differs | ROBOT against itself |
+|---|---|---|
+| `efo-edit.owl` after `remove-defs-no-genus` (A) | the numbers of the 14 unnamed nodes, and the label of `RO:0002160` in one comment | 4 runs: 4 orders of the numbers, both labels |
+| `build/efo-edit-functional.owl` (C) and `efo-edit.owl` after `nuclear_strike` (F) | 1 line each: the same comment | 2 runs of the first gave one label; the 4 runs above gave both |
+| `reports/report-measurement-is-about.tsv` (C) | the order of its rows; the query has no `ORDER BY` | 3 runs: 3 orders |
+| `build/label-synonym-data.tsv` (E) | the order of its rows; no `ORDER BY` | 3 runs: 3 orders |
+| `efo.obo` and `build/efo.obo` (E) | 6,573 of 1,527,637 lines: 6,545 in the comment after `!`, nearly all in which label of `RO:0002314` it gives, and 28 `synonym:` lines in another order. Without the comments the lines are the same | 3 runs: 26 to 6,579 lines differ, in the same ways |
+| `components/d2p_mondo-owl.ttl` (F) | the order of its statements; the same 2,419 triples and 1,116 annotated axioms | 3 runs: 3 orders |
+| `build/bubastis_diff.txt` (G) | line 2, the time the jar ran | not run again |
+
+The first of them is the difference that the first run of the day left without a verdict.
+
+## Other values of the variables
+
+- `RELEASE_REASONER=HermiT build/efo.owl`: identical.
+- `release_notes` without a `RELEASE_DATE`: the notes are identical, and carry today's date
+  where the committed ones have 17 December.
+- `release_notes PREVIOUS_VERSION=3.95.0`: EFO's script stops on both sides with the same
+  message, that `MONDO_0004573` is gone and not obsolete upstream.
+- `feature_diff` starts a make with `IMP=false PAT=false -B`: all 8 files identical. Master
+  is the commit measured, so the diffs compare EFO with itself.
+
+## What fails on both sides
+
+- `build/fbbt-self-xref.txt` and `remove-fbbt-self-xref`: EFO has not the query they name.
+- `components/disease_to_phenotype.owl`, `…_merged.owl`, `…_merged_signature.tsv` and
+  `components/legal_diseases.txt`: they need Monarch's `hpoa.ttl`, whose address answers 404.
+  The first was run and fails on both sides, on the error page. The others need the same file
+  and were not run.
+
+## A run that stopped itself
+
+The first `om make hermit_check` ended after a minute with status 137: owlmake stops when the
+machine has less than 2 GB of free memory, and the make jobs beside it had taken the rest. The
+run was repeated and is not counted. It left a folder `.owlmake-work-…` in `src/ontology`.
+
+## Not measured
+
+- **A changed input file**: an edit to `efo-edit.owl`, a template or a term list after the plan
+  was written, compared with make. The first run of the day built such a tree with owlmake alone.
+- **`allocate-definitive-ids` with temporary IDs to allocate**: EFO has none at this commit.
+- **The workflow lines on `6d541234` as they stand.** They were measured on `5caa938a`. Their
+  files are among those of jobs E and G, but for the `efo-edit.owl` that
+  `allocate-definitive-ids` writes.
+- **The 20 pattern names**, beyond the names above.
+
+## The 109 targets
+
+† marks the 19 that both `make -n` and `om make -n` refuse in a clean checkout, for want of a
+mirror; the two agree on the other 90 as well. *First run* is the one of the next part.
+
+| target | result | job | dev |
+|---|---|---|---|
+| `all` † | every file of `all` as below | E | `6d541234` |
+| `all_components` | its files, below | C, E | `6d541234` |
+| `all_diffs` | its files, below | first run | `5caa938a` |
+| `all_gwas` | its file, below | C, E | `6d541234` |
+| `all_imports` † | its 28 files, below | E | `6d541234` |
+| `all_reports` | its 7 files identical | E | `6d541234` |
+| `allocate-definitive-ids` | its file identical | first run | `5caa938a` |
+| `build/bubastis_diff.txt` | line 2 only, the time EFO's jar ran | G | `6d541234` |
+| `build/class-labels.tsv` | identical | G | `6d541234` |
+| `build/efo-base.owl` | identical | E | `6d541234` |
+| `build/efo-edit-functional.owl` | different in 1 line; ROBOT varies in it | C | `6d541234` |
+| `build/efo-hermit.owl` | **different**, 15 relations more | B | `6d541234` |
+| `build/efo-previous.owl` | identical | G | `6d541234` |
+| `build/efo.json` | identical | E | `6d541234` |
+| `build/efo.obo` | same statements, other order and labels; ROBOT varies | E | `6d541234` |
+| `build/efo.owl` | identical | B, E, F, G | `6d541234` |
+| `build/elk_pruned.owl` | identical | B, E, F, G | `6d541234` |
+| `build/fbbt-self-xref.txt` | fails on both sides: EFO has no such query | C | `6d541234` |
+| `build/label-synonym-data.tsv` | same rows in another order; ROBOT varies | E | `6d541234` |
+| `build/mondo-mirror-obsoletes.tsv` | identical | G | `6d541234` |
+| `build/previous-obsoletes.tsv` | identical | G | `6d541234` |
+| `check_mondo_obsoletes` | its report identical | E | `6d541234` |
+| `components/disease_to_phenotype.owl` † | fails on both sides: `hpoa.ttl` is gone from its address (404) | F | `6d541234` |
+| `components/disease_to_phenotype_merged.owl` † | not run: needs `hpoa.ttl`, which is gone from its address (404) | | `6d541234` |
+| `components/disease_to_phenotype_merged_signature.tsv` † | not run: needs `hpoa.ttl`, which is gone from its address (404) | | `6d541234` |
+| `components/dl_entailments.owl` | identical | C, E | `6d541234` |
+| `components/efo_foreign_preserve_terms.txt` | identical | C, F | `6d541234` |
+| `components/efo_hancestro.owl` † | identical | F | `6d541234` |
+| `components/efo_terms.txt` | identical | C, F | `6d541234` |
+| `components/efo_uberon.owl` | identical | C, F | `6d541234` |
+| `components/gwas_import.owl` | identical | C, E | `6d541234` |
+| `components/gwas_template.owl` | identical | E | `6d541234` |
+| `components/import_replaced_by.owl` | identical | C, E | `6d541234` |
+| `components/legal_diseases.txt` † | not run: needs `hpoa.ttl`, which is gone from its address (404) | | `6d541234` |
+| `components/subclasses.owl` | identical | C, E | `6d541234` |
+| `edit_diff` | its files, below | C | `6d541234` |
+| `efo_edit_git_diff.txt` | identical | C | `6d541234` |
+| `efo_edit_robot_diff.txt` | identical | C | `6d541234` |
+| `feature_diff` | its files, below | D | `6d541234` |
+| `feature_diff_md` | its files, below | D | `6d541234` |
+| `foreign_axiom_diff` † | its files, below | F | `6d541234` |
+| `foreign_axioms` † | its files, below | F | `6d541234` |
+| `gh_actions` | its files as `qc` and `build/efo.owl` | first run | `5caa938a` |
+| `hermit_check` | **passes with make, fails with owlmake** | B | `6d541234` |
+| `imports/chebi_import.owl` | identical | E | `6d541234` |
+| `imports/chebi_terms.txt` | identical | E | `6d541234` |
+| `imports/cl_import.owl` | identical | E | `6d541234` |
+| `imports/cl_terms.txt` | identical | E | `6d541234` |
+| `imports/ecto_import.owl` | identical | E | `6d541234` |
+| `imports/ecto_terms.txt` | identical | E | `6d541234` |
+| `imports/fbbi_import.owl` | identical | E | `6d541234` |
+| `imports/fbbi_terms.txt` | identical | E | `6d541234` |
+| `imports/fbbt_import.owl` | identical | E | `6d541234` |
+| `imports/fbbt_terms.txt` | identical | E | `6d541234` |
+| `imports/go_import.owl` | identical | E | `6d541234` |
+| `imports/go_terms.txt` | identical | E | `6d541234` |
+| `imports/gsso_import.owl` | identical | E | `6d541234` |
+| `imports/gsso_terms.txt` | identical | E | `6d541234` |
+| `imports/hancestro_import.owl` † | identical | E | `6d541234` |
+| `imports/hancestro_terms.txt` | identical | E | `6d541234` |
+| `imports/hp_import.owl` | identical | E | `6d541234` |
+| `imports/hp_terms.txt` | identical | E | `6d541234` |
+| `imports/mondo_import.owl` | identical | A, B, C, D, E, F, G | `6d541234` |
+| `imports/mondo_terms.txt` | identical | A, B, E, F, G | `6d541234` |
+| `imports/oba_import.owl` † | identical | E | `6d541234` |
+| `imports/oba_terms.txt` | identical | E | `6d541234` |
+| `imports/obi_import.owl` | identical | E, F | `6d541234` |
+| `imports/obi_terms.txt` | identical | E, F | `6d541234` |
+| `imports/pr_import.owl` † | identical | E | `6d541234` |
+| `imports/pr_terms.txt` | identical | E | `6d541234` |
+| `imports/uberon_import.owl` † | identical | E | `6d541234` |
+| `imports/uberon_terms.txt` | identical | E, F | `6d541234` |
+| `label_synonym_dup_check` | its report identical | E | `6d541234` |
+| `master-efo-edit.owl` | identical | C | `6d541234` |
+| `mirror/mondo.owl` | identical | A, B, C, D, E, F, G | `6d541234` |
+| `normalize_src` | its file identical | first run | `5caa938a` |
+| `nuclear_strike` † | rewrites `efo-edit.owl`: different in 1 line; ROBOT varies in it | F | `6d541234` |
+| `qc` | its files, below | E | `6d541234` |
+| `qc/current_efo.owl_entities.txt` | identical | first run | `5caa938a` |
+| `qc/diff_efo-hancestro.txt` † | identical | F | `6d541234` |
+| `qc/diff_efo-uberon.txt` | identical | C, F | `6d541234` |
+| `qc/diff_efo.owl_entities.txt` | identical | first run | `5caa938a` |
+| `qc/diff_efo.owl_latest_release.txt` | identical | first run | `5caa938a` |
+| `qc/efo_no_hancestro.owl` † | identical | F | `6d541234` |
+| `qc/efo_no_uberon.owl` | identical | C, F | `6d541234` |
+| `qc/hancestro_terms.txt` † | identical | F | `6d541234` |
+| `qc/latest_efo.owl_entities.txt` | identical | first run | `5caa938a` |
+| `qc/uberon_consider_terms.txt` † | identical | F | `6d541234` |
+| `qc/uberon_current_terms.txt` | identical | F | `6d541234` |
+| `qc/uberon_diff.txt` † | writes no file; the 4,641 IRIs it prints are identical | F | `6d541234` |
+| `qc/uberon_terms.txt` | identical | F | `6d541234` |
+| `release` | its 4 files, below | E | `6d541234` |
+| `release_notes` | the notes and the 7 files they are made from: 1 line differs, a time | G | `6d541234` |
+| `remove-defs-no-genus` | **different**: numbers and a label ROBOT varies in | A | `6d541234` |
+| `remove-fbbt-self-xref` | fails on both sides: EFO has no such query | first run | `5caa938a` |
+| `reports/report-defs-without-genus-no-isabout.tsv` | identical | C | `6d541234` |
+| `reports/report-defs-without-genus.tsv` | identical | C | `6d541234` |
+| `reports/report-measurement-is-about.tsv` | same rows in another order; ROBOT varies | C | `6d541234` |
+| `reports/report-uniprot-efo-map.tsv` | identical | E | `6d541234` |
+| `reports/robot_diff.md` | identical | D | `6d541234` |
+| `reports/robot_diff.txt` | identical | D | `6d541234` |
+| `reports/robot_reasoned_diff.md` | identical | D | `6d541234` |
+| `reports/robot_reasoned_diff.txt` | identical | D | `6d541234` |
+| `sparql_test` | passes its 11 checks on both sides | E | `6d541234` |
+| `tmp/efo-branch-reasoned.owl` | identical | D | `6d541234` |
+| `tmp/efo-branch.owl` | identical | D | `6d541234` |
+| `tmp/efo-master-reasoned.owl` | identical | D | `6d541234` |
+| `tmp/efo-master.owl` | identical | D | `6d541234` |
+| `trait_reports` | its files, below | C | `6d541234` |
+
+# 30 December 2026, first run (dev 5caa938a)
+
+This run was stopped early. The second run, above, did what it left.
+
+## Result
+
+**As far as it was measured, EFO builds from the plan file alone.** Every `make`
+line of EFO's three GitHub workflows runs to its end with `om make`, with the
+Makefile and every other build file out of the tree. So does the release path,
+`make release` and `make all_diffs`. The files are the same as make's, but for:
+
+- three files that ROBOT or a clock writes differently on every run
+  (`build/label-synonym-data.tsv`, `build/bubastis_diff.txt`, `efo.obo`);
+- `efo-edit.owl` as `remove-defs-no-genus` rewrites it, where 11 unnamed nodes
+  carry each other's numbers. The second run shows that ROBOT does not repeat its own
+  numbers there.
+
+A person who switched would notice that the QC job takes under 4 minutes where
+make takes over 10. No new owlmake defect was found, and no issue was drafted.
+58 of the 109 targets were not compared in this run, `hermit_check` among them.
+
+## What was measured
+
+| | |
+|---|---|
+| owlmake | dev `5caa938aa19a6d9a19781f1b2d88fe26256ce765` (om 0.5.0, `cargo build --profile fast`, sha256 `12ca25fada909b86…`) |
+| EFO | `00dd3dc2d2e73fccb205f42ed70319fb950cd2ca`, the head of master, and the commit measured on 25 December |
+| ODK | the same images as on 25 December: `obolibrary/odkfull:v1.5.1` (`sha256:1c5394d0b19d…`), and `v1.6` (`sha256:b8fc72dcd7e0…`) for `allocate-definitive-ids.yml` |
+| MONDO | the 2026-12-01 release, which is still the latest |
+
+The binary was built from a clean checkout of that commit. It was also seen to do
+what the last two commits on dev added: `om kgx transform -i … -f …` (#1232), and
+refusing `om make all` in a build without that target (#1231).
+
+The method is that of 25 December, below, with these differences:
+
+- More was taken out of the om tree: `Makefile`, `neoplasm.Makefile`,
+  `get_mirrors.sh`, `odk.sh`, `bubastis.sh`, `oboconverter.sh`,
+  `ontology-config.json`, `Dockerfile`, `deployment.yml`, `.travis.yml`,
+  `.gitlab-ci.yml` and `.github`: 24 files. A comparison shows them as deleted on
+  the om side.
+- The lines outside the workflows ran with `ROBOT_JAVA_ARGS=-Xmx7G`, one make
+  build beside one om build. The workflow lines ran one at a time.
+- The Java on the om side is the one of the v1.5.1 image, 11.0.22. It ran once in
+  all, for EFO's bubastis jar. No step reached a ROBOT.
+- `scripts/compare_trees.py` compared the trees.
+
+## The targets
+
+`om make --list-targets` prints 129 names, 109 of them concrete, and the same with
+and without the Makefile. `make -n NAME` and `om make -n NAME` agree on all 109:
+90 can be built in a clean checkout, and 19 are refused by both for the same
+reason, a mirror that no rule makes. The 40 names of 25 December that make does not
+know or cannot make from a pattern are gone from the list.
+
+Of the 109:
+
+| | |
+|---|---:|
+| run on both sides, and their files compared | 32 |
+| refused by both, as `make -n` and `om make -n` say | 19 |
+| not compared | 58 |
+
+## The counts
+
+*Carried* counts the committed files that neither side wrote and both still hold.
+That is no agreement.
+
+| lines | written by both | identical | different | carried |
+|---|---:|---:|---:|---:|
+| A: `qc.yml` | 16 | 15 | 1 | 251 |
+| B: `release-notes-check.yml` | 21 | 19 | 2 | 251 |
+| C: `allocate-definitive-ids.yml` | 5 | 5 | 0 | 259 |
+| **the workflow lines** | **42** | **39** | **3** | |
+| D1: `release`, `qc/current_efo.owl_entities.txt`, `qc/uberon_current_terms.txt`, `all_diffs` | 18 | 16 | 2 | 257 |
+| `imports/mondo_import.owl`, then `normalize_src` | 5 | 5 | 0 | 259 |
+| `imports/mondo_import.owl`, then `remove-fbbt-self-xref` | 4 | 4 | 0 | 260 |
+| `imports/mondo_import.owl`, then `remove-defs-no-genus` | 5 | 4 | 1 | 259 |
+
+- The only file om alone wrote is the plan, `owlmake.yaml`. No working folder is
+  left in the tree.
+- `sparql_test` passes its 11 checks on both sides, and the drift check of
+  `release-notes-check.yml` passes on both trees.
+- `normalize_src`, `remove-fbbt-self-xref` and `remove-defs-no-genus` in a clean
+  checkout fail on both sides: `efo-edit.owl` imports `imports/mondo_import.owl`,
+  which is not there. Neither side writes a file.
+- After the MONDO import, `remove-fbbt-self-xref` fails on both sides, since EFO
+  has no `../sparql/remove-fbbt-xrefs.ru`.
+- A name of the list that is a file in neither tree of a job is a target that names
+  an action, or one that no line of that job asks for.
+
+## The files that differ
+
+- **`build/label-synonym-data.tsv`** (A and B, 38,791,417 bytes on both sides). The
+  query has no `ORDER BY`. All four files hold the same 273,939 lines. ROBOT's two
+  files, of A and of B, are in different orders. owlmake's two are identical.
+- **`build/bubastis_diff.txt`** (B, 66,865 bytes on both sides). Line 2 alone, the
+  time EFO's jar ran.
+- **`efo.obo`** and its copy `build/efo.obo` (D1, 93,169,905 bytes from make and
+  93,124,069 from om). 6,572 of 1,527,645 lines differ. 6,548 differ only in the
+  comment after `!`, nearly all in which of the two labels of `RO:0002314` it
+  gives. The other 24 are `synonym:` lines in another order. Without the comments
+  the two files hold the same lines. On 25 December four runs of ROBOT over one
+  file differed among themselves in the same two ways; that was not repeated.
+- **`efo-edit.owl` after `remove-defs-no-genus`** (40,607,464 bytes on both sides).
+  22 lines differ, and only in the number of an unnamed node (`_:genid…`): 11 of
+  the 14 nodes are numbered in another order. Each node has the same statements on
+  both sides. ROBOT was run once here; see the second run.
+
+EFO's plan states `emulate_robot_version: 1.9.7` and no ODK release. No difference
+above is one where ROBOT loses something.
+
+## Then and now
+
+| | 25 December | 30 December |
+|---|---|---|
+| dev | `3de70e6b` | `5caa938a` |
+| workflow lines: written by both / identical | 42 / 39 | 42 / 39 |
+| release path (D1): written by both / identical | 18 / 16 | 18 / 16 |
+| concrete names listed that make cannot build | 59 of 149 | 19 of 109, all refused by `om make -n` too |
+| `owlmake.yaml` | 60,476 bytes | 42,671 bytes |
+| `[Instance]` stanzas in `efo.obo` that ROBOT does not write | 19 | 0 |
+| banner comments in `efo-edit.owl` that name an entity by another label | 69 | 0 |
+| a target that loads `efo-edit.owl` without the MONDO import | om built the import, make failed | both fail |
+| `make all` in a clean checkout | om downloaded mirrors, make stopped | both stop, by `make -n` and `om make -n` |
+| working folders left in the tree | `.owlmake-odk-tmp/`, `.omcache/` | none |
+
+Time and peak memory:
+
+| line | make | om | om on 25 December |
+|---|---|---|---|
+| A1 / A2 | 0:02 / 10:23, 6.8 GB | 0:06 / 3:52, 3.6 GB | 0:05 / 7:26, 4.7 GB |
+| B1…B5 | 0:02, 2:10, 2:14, 4:17, 6:03 (peak 7.2 GB) | 0:03, 0:35, 0:52, 1:51, 2:29 (peak 6.8 GB, in the line that runs bubastis's Java) | 0:06, 0:46, 1:34, 2:41, 4:04 (peak 7.4 GB) |
+| C1 / C2 | 2:37 / 1:01 | 0:33 / 0:43 | 0:48 / 2:12 |
+
+# 25 December 2026
+
+What this part calls a difference for the owner, or not fixed, is as it was on that
+day. #193, #283, #285, #287, #288 and #289 have been closed since.
+
 Part 1 of #172: EBISPOT/efo built by `make` in ODK and by `om make` from
 `owlmake.yaml` alone, with every output file compared byte for byte.
 

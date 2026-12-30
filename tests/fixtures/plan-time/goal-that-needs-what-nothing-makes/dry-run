@@ -1,0 +1,12 @@
+exit 0
+make all || echo "nothing makes none.txt" >> runs.txt
+make other || echo "nothing makes kept.b" >> runs.txt
+cp kept.c kept.d
+echo kept.d >> runs.txt
+make first.d
+cp first.b first.c
+echo first.c >> runs.txt
+cp first.c first.d
+echo first.d >> runs.txt
+rm first.c
+ls first.* kept.* > out.txt

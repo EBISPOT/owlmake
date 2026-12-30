@@ -1,0 +1,37 @@
+exit 0
+make mirror/a.owl || echo "nothing makes mirror-a" >> runs.txt
+make mirror/b.owl
+echo "mirror b" >> runs.txt
+cp up.ofn mirror/b.owl
+make imports/c_import.owl || echo "nothing makes terms" >> runs.txt
+cp up.ofn mirror/c.owl
+make file.txt || echo "nothing makes stamp" >> runs.txt
+make kept.txt || echo "nothing makes stamp for an order-only need" >> runs.txt
+make far.end || echo "nothing makes stamp for one on the way" >> runs.txt
+make noted.txt
+echo "noted.txt" >> runs.txt
+echo "a note" > noted.txt
+ls mirror imports > out.txt
+make MIR=true FULL=true mirror/a.owl mirror/b.owl imports/c_import.owl file.txt kept.txt far.end noted.txt
+echo "fetched a" >> runs.txt
+cp up.ofn tmp/mirror-a.owl
+echo "mirror a" >> runs.txt
+cp up.ofn mirror/a.owl
+echo "fetched b" >> runs.txt
+echo "mirror b" >> runs.txt
+cp up.ofn mirror/b.owl
+cp up.ofn mirror/c.owl
+echo "terms" >> runs.txt
+echo "module" >> runs.txt
+cp mirror/c.owl imports/c_import.owl
+echo "stamp" >> runs.txt
+echo "file" >> runs.txt
+echo "a file" > file.txt
+echo "kept" >> runs.txt
+cp up.ofn kept.txt
+cp far.src far.mid
+cp far.mid far.end
+echo "noted" >> runs.txt
+echo "noted.txt" >> runs.txt
+echo "a note" > noted.txt
+cat mirror/a.owl mirror/b.owl imports/c_import.owl file.txt kept.txt far.end noted.txt runs.txt >> out.txt

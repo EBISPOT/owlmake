@@ -343,15 +343,25 @@ keeps or removes (`transient_target_cases`), and which targets are `precious` to
 that keep one file, each under a switch of its own, have it go where a run turns both off, and
 that is a case of the two. A missing one is made after everything else its
 target needs, and only where the target is made. Where `.INTERMEDIATE` names what is made from
-the files of a pattern, the plan states it as the pattern, and as what a run has under its own
+the files of a pattern, the plan states it as the pattern, under a key of its own
+(`listed_on_the_way`), and says which of these a run has under its own
 values of the switches where the line stands inside a conditional. A file of those that a rule
 names stays in a run without the line, and one that is precious stays in every run.
 
-A file on the way that is there already is made again where it is older than what it is made
-from, if patterns alone name it. One that a line names (`.SECONDARY`, `.INTERMEDIATE`) is on the
-way all the same, and is made again only with what needs it. The plan tells them apart by the
+A file on the way that is there already is a file like any other where patterns alone name it: it
+is made again where it is older than what it is made from, and stays. So is one that a line names
+(`.SECONDARY`, `.INTERMEDIATE`) where it is there as the run comes to it for a target that needs
+it. Where the run comes to it behind another file on the way that is not there, it is on the way
+all the same: it is made again only with what needs it, once all else that is needed is made, and
+goes when the build is done, though it was there before the run. In a build that follows ODK 1.7
+one of those that the run did not make stays. The plan tells the two apart by the
 name or the pattern it states among the files it removes and the `precious` ones: with
-`.SECONDARY: f.b` and `.PRECIOUS: %.b` it lists both `f.b` and the pattern.
+`.SECONDARY: f.b` and `.PRECIOUS: %.b` it lists both `f.b` and the pattern. A line that names no
+file (`.SECONDARY:`) has no pattern among those it removes, and says nothing of a file that
+patterns alone name but that it stays.
+
+A target with no recipe that what it needs writes (`all.txt: write`) is as old to the rest of the
+run as it was when its turn came, so what is made from it is made again by the next run.
 
 One run of a recipe may make several targets: those of `a.txt b.txt &: c.txt`, and those of a
 pattern rule with two (`%.g %.h: %.a`). Each is out of date by its own file, and in the first
@@ -449,6 +459,13 @@ recipe run. `--keep imports` names the group, and keeps every module. `MIR=false
 `--keep mirrors` go by the same rule for a mirror: its import says that the rule stands
 outside the switch (`mirror_outside_its_switch`), as those of OBA's `swisslipids` and
 `lipidmaps` do.
+
+What needs a name that a switch took the only rule of fails, as it does where nothing ever made
+the name, whether the name is of a file or of none (`mirror-a:` and `.PHONY: mirror-a` inside
+`ifeq ($(MIR),true)`, and `mirror/a.owl: mirror-a` outside it). A name is phony in the runs that
+have a line which says so, and where that line stands under a switch and the rule of the name does
+not, the target says it (`phony: true`). One that is phony and has no rule is a target with nothing
+to do, and the plan states it as that; one that is not, it states as a target with no rule.
 
 Another rule may make a mirror where a switch has its other value: a pattern rule outside
 `ifeq ($(MIR),true)` beside a rule of the mirror's own inside it, the rule in the half of an
@@ -753,10 +770,10 @@ every path, it records which steps exist, nothing in it is inert.
 function:
 
 - The standard build is owlmake's own: one set of rules (`odk::builtin`), as ODK
-  1.6 and 1.6.1 generate them or as ODK 1.7 does. The file says which it is
-  written against, `standard_build: odk-1.7`, and a file that names none has
-  `odk-1.6`. The key decides the options there are and the rules they resolve
-  to, and nothing else does: `emulate_odk_version` and `emulate_robot_version`
+  1.5 to 1.5.4 generate them, as ODK 1.6 and 1.6.1 do, or as ODK 1.7 does. The file
+  says which it is written against, `standard_build: odk-1.5` or `odk-1.7`, and a
+  file that names none has `odk-1.6`. The key decides the options there are and the
+  rules they resolve to, and nothing else does: `emulate_odk_version` and `emulate_robot_version`
   are the output conventions — the bytes the artefacts carry, `[Instance]` frames
   and the prefix map among them — and are plain options of any file, defaulting
   to owlmake's own conventions; they select no rules. Same file, same owlmake,
@@ -775,12 +792,13 @@ loops over imports, components or subsets in its template, that function loops i
 Rust. Everything downstream is the one existing path: the same recipe parser, the
 same planner, the same executor.
 
-It is one function for both standard builds. Where ODK 1.7 generates another rule
-than 1.6.1, the function asks which build it is adding the rule for
-(`Config::is_1_7`) and states both there; a rule that asks nothing is the same in
-both. An option only one of the builds has is named in `OPTIONS_OF_ONE_BUILD`: ingest
-leaves it out, as the ODK release without it ignores it, and a file of the other
-build that states it is refused by name.
+It is one function for the three standard builds. Where one of them has another rule
+than the others, the function asks which build it is adding the rule for
+(`Config::is_1_5`, `Config::is_1_7`) and states each there; a rule that asks nothing is
+the same in all. What only the `odk-1.5` build has, the function calls from
+`builtin/odk_1_5.rs`. An option only some of the builds have is named in
+`OPTIONS_OF_SOME_BUILDS`: ingest leaves it out, as the ODK release without it ignores it,
+and a file of another build that states it is refused by name.
 
 The variables those rules define are the vocabulary a repository's
 `<id>.Makefile` was written against, and they stay LAZY — a list defined in terms
@@ -829,7 +847,8 @@ resolve to the same plan as ingesting the Makefile ODK generated for it
 
 `tests/builtin_rules.rs` holds both halves up. Its fixtures are generated by
 ODK's OWN generator (`scripts/gen_odk_fixture.sh <name> <config.yaml>`, with
-`ODK_FIXTURE_VERSION=1.7` for the `odk-1.7` build), so the
+`ODK_FIXTURE_VERSION=1.7` for the `odk-1.7` build and `ODK_FIXTURE_VERSION=1.5.4` for
+the `odk-1.5` build), so the
 expected side is never written by hand; add one for any option you touch, for each
 build that has it. It
 then writes each fixture's `owlmake.yaml`, takes the Makefile, the repository's
@@ -843,7 +862,9 @@ turned off leaves its variable UNDEFINED, so recipes naming it name nothing;
 ODK's `robot_report` (owlmake's `report`) is a plain dictionary, so a configuration that states any of it
 gets none of the config class's defaults, though ODK 1.7 gives it each default it
 does not state; of two pattern rules that fit a name alike the first is used, so
-the order the function adds them in is part of the build, and 1.7's is another; and
+the order the function adds them in is part of the build, and 1.7's is another; the
+switches of the `odk-1.5` build end in a blank (`IMP = true # …`), which `ifeq ($(IMP),true)`
+tells from `true` and `ifeq ($(strip $(IMP)),true)` does not; and
 ODK ignores a key it does not know, where a committed `owlmake.yaml` refuses one.
 
 ## What a tool gets wrong

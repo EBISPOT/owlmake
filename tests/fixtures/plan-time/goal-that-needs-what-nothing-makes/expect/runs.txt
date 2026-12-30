@@ -1,0 +1,4 @@
+nothing makes none.txt
+kept.d
+first.c
+first.d
