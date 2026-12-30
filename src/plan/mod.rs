@@ -261,12 +261,6 @@ pub enum BranchOf {
     /// those at the case of their default included, so that exactly one
     /// branch, or none, answers to a run.
     Parameters(Vec<(String, Case)>),
-    /// Such cases, and values of rebuild switches beside them: how a run of the cases builds
-    /// under those values what is built otherwise under them in a run of other cases.
-    ParametersWith {
-        cases: Vec<(String, Case)>,
-        switches: std::collections::BTreeMap<String, String>,
-    },
     /// One of [`Plan::recipe_assignments`]: values a recipe of the build
     /// gives variables the configuration assigns, when it starts a make of
     /// its own. A run whose assignments to those variables are exactly these
@@ -886,21 +880,10 @@ impl BranchOf {
         self.switches().is_some_and(|values| values.iter().all(|(flag, value)| on(flag) == is_on(value)))
     }
 
-    /// The values of switches this names, those beside a recipe's values or the cases of
-    /// parameters among them.
-    pub fn names_switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
-        match self {
-            BranchOf::Switches(values)
-            | BranchOf::ParametersWith { switches: values, .. }
-            | BranchOf::AssignedWith { switches: values, .. } => Some(values),
-            BranchOf::Parameters(_) | BranchOf::Assigned(_) => None,
-        }
-    }
-
     /// The parameter cases this answers to.
     pub fn cases(&self) -> Option<&[(String, Case)]> {
         match self {
-            BranchOf::Parameters(cases) | BranchOf::ParametersWith { cases, .. } => Some(cases),
+            BranchOf::Parameters(cases) => Some(cases),
             _ => None,
         }
     }
@@ -912,13 +895,11 @@ impl BranchOf {
         Some(BranchOf::AssignedWith { assigned: assigned.clone(), switches: switches.clone() })
     }
 
-    /// Under the values of a recipe, or the cases of parameters, that this answers to, which
-    /// switches it is for: `None` where it is what is built under them whatever the switches.
-    pub fn beside(self) -> Option<BranchOf> {
+    /// Under the values of a recipe that this answers to, which switches it is for: `None`
+    /// where it is what is built under them whatever the switches.
+    pub fn within_the_values(self) -> Option<BranchOf> {
         match self {
-            BranchOf::AssignedWith { switches, .. } | BranchOf::ParametersWith { switches, .. } => {
-                Some(BranchOf::Switches(switches))
-            }
+            BranchOf::AssignedWith { switches, .. } => Some(BranchOf::Switches(switches)),
             _ => None,
         }
     }
@@ -1421,7 +1402,7 @@ pub enum Freshness {
 }
 
 /// One rebuild switch the plan exposes.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RefreshGroup {
     /// How `--rebuild <name>` / `--keep <name>` spells it.
@@ -2755,7 +2736,7 @@ impl Plan {
             .chain(self.exported_cases.iter().map(|case| &case.of))
             .chain(self.transient_target_cases.iter().map(|case| &case.of))
             .chain(self.switch_variables.iter().map(|case| &case.of))
-            .filter_map(BranchOf::names_switches)
+            .filter_map(BranchOf::switches)
             .flatten()
     }
 

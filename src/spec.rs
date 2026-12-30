@@ -1234,8 +1234,8 @@ pub(crate) fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTree
 
 /// The fields a file states what selects a branch or a goal with: the group and
 /// value of a switch, or those of several (`groups`), the values a recipe gives
-/// (`assigned`) or the cases of parameters (`given`), either with values of switches
-/// beside them (`switches`) or without.
+/// (`assigned`), with values of switches beside them (`switches`) or without, or the
+/// cases of parameters (`given`).
 #[derive(Default)]
 struct Selects {
     group: Option<String>,
@@ -1265,11 +1265,6 @@ impl Selects {
                 ..Selects::default()
             },
             BranchOf::Parameters(cases) => Selects { given: GivenSpec::of(cases), ..Selects::default() },
-            BranchOf::ParametersWith { cases, switches } => Selects {
-                given: GivenSpec::of(cases),
-                switches: switches.iter().map(|(flag, v)| (group(flag), v.clone())).collect(),
-                ..Selects::default()
-            },
         }
     }
 
@@ -1281,16 +1276,12 @@ impl Selects {
             .chain(self.groups)
             .map(|(group, value)| (crate::plan::switch_flag(&group), value))
             .collect();
-        let beside: std::collections::BTreeMap<String, String> =
-            self.switches.into_iter().map(|(group, v)| (crate::plan::switch_flag(&group), v)).collect();
         match switches.is_empty() {
             false => BranchOf::Switches(switches),
-            true if !beside.is_empty() && !self.given.is_empty() => {
-                BranchOf::ParametersWith { cases: GivenSpec::cases(self.given), switches: beside }
-            }
-            true if !beside.is_empty() => {
-                BranchOf::AssignedWith { assigned: recipe_values(self.assigned), switches: beside }
-            }
+            true if !self.switches.is_empty() => BranchOf::AssignedWith {
+                assigned: recipe_values(self.assigned),
+                switches: self.switches.into_iter().map(|(group, v)| (crate::plan::switch_flag(&group), v)).collect(),
+            },
             true if !self.assigned.is_empty() => BranchOf::Assigned(recipe_values(self.assigned)),
             true => BranchOf::Parameters(GivenSpec::cases(self.given)),
         }
@@ -1377,8 +1368,8 @@ pub struct BranchSpec {
     /// exactly these values builds the target this way.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
-    /// With `assigned` or `given`: the values of switches that select it besides, each with
-    /// its group's name, where such a run builds the target in more than one way.
+    /// With `assigned`: the values of switches that select it besides, each with its
+    /// group's name, where such a run builds the target in more than one way.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub switches: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the target depends on which selects it: a
@@ -1450,7 +1441,7 @@ pub struct GoalCaseSpec {
     /// The entry of `recipe_assignments` which selects them.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
-    /// With `assigned` or `given`: the values of switches that select them besides.
+    /// With `assigned`: the values of switches that select them besides.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub switches: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the answer depends on.
@@ -4095,42 +4086,40 @@ pub fn bind_cases(
         .iter()
         .filter_map(|(name, value)| Some((name.as_str(), plan.parameters.get(name)?.case(value, named.get(name).copied(), bound))))
         .collect();
-    let is_the_runs = |of: &crate::plan::BranchOf| {
-        of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
-    };
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
-        let (of_cases, others): (Vec<_>, Vec<_>) = std::mem::take(&mut a.branches).into_iter().partition(|b| b.cases().is_some());
-        a.branches = others;
-        for b in of_cases.into_iter().filter(|b| is_the_runs(&b.of)) {
-            match b.of.clone().beside() {
-                // What is built there under a value of a switch, in place of what is otherwise.
-                Some(of) => {
-                    a.branches.retain(|other| other.of != of);
-                    a.branches.push(crate::plan::Branch { of, ..b });
-                }
-                None => a.take(b),
-            }
+        let chosen = a
+            .branches
+            .iter()
+            .find(|b| {
+                b.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+            })
+            .cloned();
+        a.branches.retain(|b| b.cases().is_none());
+        if let Some(b) = chosen {
+            a.take(b);
         }
     }
-    plan.take_exports(|of| of.cases().is_some(), is_the_runs);
+    plan.take_exports(
+        |of| of.cases().is_some(),
+        |of| of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case))),
+    );
     let (of_cases, of_switches): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
     plan.default_target_cases = of_switches;
-    plan.stops.retain(|stop| is_the_runs(&stop.of));
+    plan.stops.retain(|stop| {
+        stop.of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+    });
     plan.captures.retain(|(_, capture)| {
-        let answers = |given: &Vec<crate::plan::Given>| {
+        let is_the_runs = |given: &Vec<crate::plan::Given>| {
             crate::plan::Given::cases(given.clone()).iter().all(|(name, case)| run.get(name.as_str()) == Some(case))
         };
-        capture.given.is_empty() || capture.given.iter().any(answers)
+        capture.given.is_empty() || capture.given.iter().any(is_the_runs)
     });
-    for goal in of_cases.into_iter().filter(|goal| is_the_runs(&goal.of)) {
-        match goal.of.clone().beside() {
-            Some(of) => {
-                plan.default_target_cases.retain(|other| other.of != of);
-                plan.default_target_cases.push(crate::plan::GoalCase { of, targets: goal.targets });
-            }
-            None => plan.default_targets = goal.targets,
-        }
+    let goal = of_cases.into_iter().find(|g| {
+        g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+    });
+    if let Some(goal) = goal {
+        plan.default_targets = goal.targets;
     }
     // A target there is no rule for under these cases is stated for the others, and here is
     // a name like any other the plan does not state: a pattern target may make it.
@@ -4159,7 +4148,7 @@ pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<
         // Under such values the target is as they say, with its own branch for each
         // value of a switch it differs by.
         for b in of_the_run {
-            match b.of.clone().beside() {
+            match b.of.clone().within_the_values() {
                 Some(of) => a.branches.push(crate::plan::Branch { of, ..b }),
                 None => a.take(b),
             }
@@ -4173,7 +4162,7 @@ pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<
         plan.default_target_cases = others;
     }
     for goal in of_the_run {
-        match goal.of.beside() {
+        match goal.of.within_the_values() {
             Some(of) => plan.default_target_cases.push(crate::plan::GoalCase { of, targets: goal.targets }),
             None => plan.default_targets = goal.targets,
         }
@@ -9252,16 +9241,6 @@ mod round_trip_tests {
                             &ArtefactSpec::named("tiny.owl").into_plan(),
                         )
                     },
-                    crate::plan::Branch {
-                        needs: vec!["quick.owl".into(), "bridge.owl".into()],
-                        ..crate::plan::Branch::of(
-                            crate::plan::BranchOf::ParametersWith {
-                                cases: vec![("QUICK".into(), crate::plan::Case::Is("true".into()))],
-                                switches: [("BRI".to_string(), "false".to_string())].into_iter().collect(),
-                            },
-                            &ArtefactSpec::named("tiny.owl").into_plan(),
-                        )
-                    },
                 ],
             }],
             pattern_targets: vec![ArtefactPlan {
@@ -9311,13 +9290,6 @@ mod round_trip_tests {
                         switches: [("BRI".to_string(), "false".to_string())].into_iter().collect(),
                     },
                     targets: vec!["tmp/no-bridge.txt".into()],
-                },
-                crate::plan::GoalCase {
-                    of: crate::plan::BranchOf::ParametersWith {
-                        cases: vec![("QUICK".into(), crate::plan::Case::Other)],
-                        switches: [("BRI".to_string(), "false".to_string())].into_iter().collect(),
-                    },
-                    targets: vec!["tmp/quick.txt".into()],
                 },
             ],
             phony: vec!["qc".into()],
@@ -9567,7 +9539,7 @@ mod round_trip_tests {
         assert_eq!(back.xml_entities, plan.xml_entities, "xml_entities was dropped");
         assert_eq!(
             back.artefacts[0].branches.len(),
-            5,
+            4,
             "branches was dropped — flipping a switch would then leave the target with no \
              recipe at all, which is the fault the field exists to prevent"
         );

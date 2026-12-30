@@ -403,14 +403,6 @@ well. A switch nothing depends on, `IMP` in a repository
 that imports nothing, is no switch of the plan, and a run may name it with any
 value.
 
-A parameter and a switch may have a part in one thing: `ifeq ($(X),a)` inside
-`ifeq ($(FAST),true)`, with `X ?= z`. What a target is built by, and which targets a
-build with none named makes, is then stated for the cases of the parameter and the values
-of the switches together (`given` with `switches`), wherever a run of those cases builds
-something else under those values than the plan says of the switches alone. Where the two
-together decide anything else — the value of a variable, what is exported, whether a file
-made on the way to others is kept — the parameter is held to its default.
-
 A switch turned off takes away the rules that stand under it and no others. With
 `IMP=false` a module or a file cut from a mirror whose rule stands outside the switch
 is made by that rule, and one whose recipe tests it (`if [ $(IMP) = true ]`) has that
