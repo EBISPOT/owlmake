@@ -22,6 +22,7 @@
 use super::fetch::{is_assignment, FetchLine, Tool};
 use crate::io::spool::Spool;
 use anyhow::Result;
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -133,7 +134,9 @@ impl Named {
 /// a `$(…)`, and the commands of that, are each one of them. Beside the commands, those are:
 ///
 /// - what the value of an assignment opens with (`ROBOT=bin/robot sh x.sh`), and where
-///   something of the line runs text it is given ([`runs_text`]), every command of the value;
+///   something of the line runs text it is given ([`runs_text`]), every command of the value.
+///   A value the line uses as anything but a program is none: `r=d/robot; mkdir -p $r` names a
+///   folder;
 /// - the commands of what `echo` or `printf` writes into a shell (`echo "a; b" | sh`);
 /// - in a word given to a program that is not known to take it for text, a path that opens
 ///   the word or stands behind a `;`, a `|`, a `&`, a `(` or a quote (`python3 x.py "a; b/c d"`);
@@ -256,8 +259,14 @@ struct Scan<'a> {
     fetches: bool,
     /// The programs read so far ([`programs`]), by where their characters stand.
     programs: Vec<Program>,
-    /// Those that the values of assignments name, and whether the value opens with it.
-    values: Vec<(Program, bool)>,
+    /// Those that the values of assignments name, each with the variable and whether the value
+    /// opens with it.
+    values: Vec<(Program, String, bool)>,
+    /// Where a shell puts in the value of a variable, but for the places where that names a
+    /// program or is given to one that may run it.
+    puts_in: BTreeSet<usize>,
+    /// The variables that a line read as part of this one puts in at such a place.
+    as_text: BTreeSet<String>,
     /// What `echo` and `printf` write, for the shell that may read it.
     written: Vec<(String, Vec<usize>)>,
     /// Whether something runs text it is given ([`runs_text`]).
@@ -279,6 +288,8 @@ impl<'a> Scan<'a> {
             fetches: false,
             programs: Vec::new(),
             values: Vec::new(),
+            puts_in: BTreeSet::new(),
+            as_text: BTreeSet::new(),
             written: Vec::new(),
             runs_text: false,
             folder: PathBuf::new(),
@@ -289,8 +300,11 @@ impl<'a> Scan<'a> {
             scan.copy(1);
             scan.list();
         }
+        let as_text: BTreeSet<String> = scan.puts_in.iter().map(|&at| scan.variable(at + 1)).collect();
+        scan.as_text.extend(as_text);
         let values = std::mem::take(&mut scan.values).into_iter();
-        scan.programs.extend(values.filter(|(_, opens)| *opens || scan.runs_text).map(|(program, _)| program));
+        let values = values.filter(|(_, name, opens)| (*opens || scan.runs_text) && !scan.as_text.contains(name));
+        scan.programs.extend(values.map(|(program, ..)| program));
         scan.programs.sort_by_key(|program| program.at.start);
         scan
     }
@@ -356,15 +370,40 @@ impl<'a> Scan<'a> {
             self.quoted[place] = quoted;
         }
         self.programs.extend(read.programs);
+        self.puts_in_as(read.as_text, places);
         self.runs_text |= read.runs_text;
     }
 
+    /// What stands at `places` is a line of its own, which puts in `as_text` as anything but a
+    /// program.
+    fn puts_in_as(&mut self, as_text: BTreeSet<String>, places: &[usize]) {
+        self.puts_in.retain(|at| places.binary_search(at).is_err());
+        self.as_text.extend(as_text);
+    }
+
+    /// The name of the variable that a `$` puts in whose name stands at `at`, or behind a `{`
+    /// there.
+    fn variable(&self, at: usize) -> String {
+        let name = self.chars[at.min(self.chars.len())..].iter().skip_while(|&&c| c == '{');
+        name.take_while(|c| c.is_alphanumeric() || **c == '_').collect()
+    }
+
+    /// `word` names a program, or is given to one that may run it. Where it is the value of
+    /// one variable and nothing else, that value is put in as a program.
+    fn may_run(&mut self, word: &Word) {
+        let text = self.text(&word.places);
+        let name = text.strip_prefix("${").and_then(|name| name.strip_suffix('}')).or(text.strip_prefix('$'));
+        if name.is_some_and(|name| name.chars().all(|c| c.is_alphanumeric() || c == '_')) {
+            self.puts_in.retain(|at| !word.expansions.contains(at));
+        }
+    }
+
     /// Read `line`, whose characters stand at `places`, as a command line that something may
-    /// run.
-    fn read_as_text(&self, line: &str, places: &[usize]) -> Vec<Program> {
-        let programs = self.read(line, places).programs.into_iter();
-        let programs = programs.filter(|p| !matches!(p.named, Named::File | Named::Script));
-        programs.map(|p| Program { named: Named::Text, ..p }).collect()
+    /// run: its programs, and the variables it puts in as anything else.
+    fn read_as_text(&self, line: &str, places: &[usize]) -> (Vec<Program>, BTreeSet<String>) {
+        let read = self.read(line, places);
+        let programs = read.programs.into_iter().filter(|p| !matches!(p.named, Named::File | Named::Script));
+        (programs.map(|p| Program { named: Named::Text, ..p }).collect(), read.as_text)
     }
 
     /// Write out everything up to and including the next `close`, taking a
@@ -507,6 +546,7 @@ impl<'a> Scan<'a> {
     /// says.
     fn command(&mut self, stage: &mut Stage, word: &Word, from: usize, named: Named) {
         let name = self.text(&word.places);
+        self.may_run(word);
         stage.lines = Lines::given_to(&name);
         stage.changes_folder = name == "cd";
         stage.runs_a_script = names_a_script(&name) || name.contains('/') && !name.starts_with('/');
@@ -553,6 +593,7 @@ impl<'a> Scan<'a> {
             }
             Lines::Awk | Lines::Unknown | Lines::Shell { .. } => {
                 self.runs_text = true;
+                self.may_run(&word);
                 let whole = match stage.lines {
                     Lines::Shell { .. } => Some(Named::Script),
                     Lines::Unknown if stage.runs_a_script => Some(Named::File),
@@ -569,12 +610,13 @@ impl<'a> Scan<'a> {
     /// Read the value of the assignment `word`.
     fn value(&mut self, word: &Word) {
         let Some(equals) = word.places.iter().position(|&place| self.chars[place] == '=') else { return };
+        let name = self.text(&word.places[..equals]);
         let places = &word.places[equals + 1..];
         let first = places.iter().find(|&&place| !self.chars[place].is_whitespace());
-        let programs = self.read_as_text(&self.text(places), places);
+        let (programs, _) = self.read_as_text(&self.text(places), places);
         self.values.extend(programs.into_iter().map(|p| {
             let opens = first.is_some_and(|first| p.at.contains(first));
-            (p, opens)
+            (p, name.clone(), opens)
         }));
     }
 
@@ -641,8 +683,9 @@ impl<'a> Scan<'a> {
             Lines::Shell { .. } | Lines::Input => {
                 self.runs_text = true;
                 for (line, places) in self.written.split_off(level.written.min(self.written.len())) {
-                    let programs = self.read_as_text(&line, &places);
+                    let (programs, as_text) = self.read_as_text(&line, &places);
                     self.programs.extend(programs);
+                    self.puts_in_as(as_text, &places);
                 }
             }
             _ => {}
@@ -763,6 +806,9 @@ impl<'a> Scan<'a> {
             }
             if c == '`' || c == '$' && self.names_a_value(from + 1) {
                 expansions.push(from);
+            }
+            if c == '$' && self.names_a_value(from + 1) {
+                self.puts_in.insert(from);
             }
             places.extend(from..self.at);
         }

@@ -1037,6 +1037,52 @@ fn a_steps_shell_is_started_in_one_place() {
     );
 }
 
+/// **Owlmake is told of every program a step starts.** A program called `robot` or `owltools` is
+/// owlmake's however a step reaches it, and a script reaches one by ways its text does not
+/// show. A step's shell therefore runs where the system says what is started
+/// (`build::started::StepShell`), and that is the one place a process is started in, but for
+/// two that no recipe has a word in: an owlmake command, which is started by the path of this
+/// binary, and the clock that dates an output.
+#[test]
+fn a_process_is_started_where_owlmake_is_told_what_it_starts() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut places = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let mut in_tests = false;
+        for (n, line) in lines.iter().enumerate() {
+            in_tests = *line == "#[cfg(test)]" || in_tests && *line != "}";
+            let code = line.split("//").next().filter(|_| !in_tests).unwrap_or("");
+            // A process is started by one of these of a `Command`. What a `Response` or a
+            // shell of a step has under the name is no process.
+            let starts = [".spawn()", ".status()", ".output()"].iter().any(|starts| code.contains(starts));
+            let is_a_process = !["resp.", "answer.", "shell.status()", "shell.output()", "?.status()"].iter().any(|other| code.contains(other));
+            if starts && is_a_process {
+                let within = lines[..n].iter().rev().find_map(|line| line.trim_start().split_once("fn ")).map_or("", |(_, name)| name);
+                places.push(format!("{} in {}", file.strip_prefix(&src).unwrap().display(), within.split(['(', '<']).next().unwrap()));
+            }
+        }
+    }
+    places.sort();
+    let expected = [
+        "build/started.rs in run",
+        "build/unfinished.rs in status",
+        "build/watch.rs in tells",
+        "cmd/reason.rs in log_stamp",
+    ];
+    assert_eq!(places, expected, "a process is started where owlmake may not be told of what it starts");
+    // Every process and thread of a step is one more to be told of.
+    let watch = std::fs::read_to_string(src.join("build/watch.rs")).unwrap();
+    for made in ["TRACEFORK", "TRACEVFORK", "TRACECLONE", "TRACEEXEC"] {
+        assert!(watch.contains(&format!("libc::PTRACE_O_{made}")), "{made}");
+    }
+    let of_a_step = std::fs::read_to_string(src.join("build/recipe.rs")).unwrap();
+    assert_eq!(of_a_step.matches("unfinished::status(").count(), 1, "`run_tool` alone starts an owlmake command");
+}
+
 /// The program each `Command::new(…)` of a line starts, as the source names it.
 fn programs_started(line: &str) -> Vec<&str> {
     line.match_indices("Command::new(").filter_map(|(at, call)| line[at + call.len()..].split(')').next()).collect()
@@ -1069,8 +1115,13 @@ fn no_process_is_started_by_copying_this_one() {
         let place = |n: usize| format!("{}:{}: {}", file.strip_prefix(&src).unwrap().display(), n + 1, lines[n].trim());
         for (n, line) in lines.iter().enumerate() {
             let code = line.split("//").next().unwrap_or("");
-            if ["CommandExt", ".pre_exec(", "libc::fork"].iter().any(|copies| code.contains(copies)) {
+            // This process may become a program (`exec`), which starts none.
+            let extended = code.contains("CommandExt") && !text.contains(").exec();");
+            if extended || [".pre_exec(", "libc::fork"].iter().any(|copies| code.contains(copies)) {
                 copied.push(place(n));
+            }
+            if code.contains(").exec();") {
+                continue;
             }
             for program in programs_started(code) {
                 started += 1;

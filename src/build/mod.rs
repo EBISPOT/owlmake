@@ -25,8 +25,14 @@ mod patterns;
 pub mod recipe;
 mod run_dirs;
 pub mod schedule;
+mod started;
 mod terminal;
 pub mod unfinished;
+#[cfg_attr(
+    not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))),
+    path = "unwatched.rs"
+)]
+pub mod watch;
 
 pub use claims::Claims;
 pub use dry_run::{say_published, Pretended};
@@ -674,10 +680,11 @@ pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
 
 /// `ran`, what came of the recipe of `target`, for a run that may go on past what fails
 /// in one (`-i`): it says what failed, and the target counts as made. A target that
-/// nothing makes is no failure of a recipe, and ends every run.
+/// nothing makes is no failure of a recipe, and neither is a step that is refused. Both end
+/// every run.
 fn passed_over(repo: &Repo, target: &str, ran: Result<()>) -> Result<()> {
     match ran {
-        Err(e) if repo.ignore_errors && e.downcast_ref::<NoRule>().is_none() => {
+        Err(e) if repo.ignore_errors && e.downcast_ref::<NoRule>().is_none() && !started::is_refused(&e) => {
             status!("make: [{target}] ignored: {e:#}");
             Ok(())
         }
@@ -6702,6 +6709,7 @@ fn run_steps(
                     made,
                 ) {
                     Ok(m) => m,
+                    Err(e) if started::is_refused(&e) => return Err(e),
                     Err(e) => {
                         let what: Vec<String> = cmd.iter().map(Step::label).collect();
                         status!("(tolerated) {}: {e:#}", what.join(", "));
@@ -6735,6 +6743,7 @@ fn run_steps(
                     made,
                 ) {
                     Ok(m) => m,
+                    Err(e) if started::is_refused(&e) => return Err(e),
                     Err(failed) => {
                         if list.iter().any(works_on_model) {
                             let what: Vec<String> = list.iter().map(Step::label).collect();
