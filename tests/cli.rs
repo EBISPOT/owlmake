@@ -983,6 +983,29 @@ fn convert_format_inference_and_help() {
     assert!(!bad.status.success());
 }
 
+/// `om make --version` says what `om --version` does, whatever else is on the line, and
+/// builds nothing: a workflow has such a line to record what it ran with.
+#[test]
+fn make_prints_the_version_and_builds_nothing() {
+    let dir = tmp("make-version");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Makefile"), "out.txt:\n\techo made > $@\n").unwrap();
+    let said = |args: &[&str]| {
+        let out = bin().args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let version = said(&["--version"]);
+    assert_eq!(version, format!("om {}\n", env!("CARGO_PKG_VERSION")));
+    for args in [&["make", "--version"][..], &["make", "--version", "out.txt"], &["make", "-k", "out.txt", "A=1", "--version"]] {
+        assert_eq!(said(args), version, "{args:?}");
+    }
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(left, ["Makefile"], "a run that prints the version writes nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A repo that ships only an edit ontology, with no build config at all, falls back
 /// to the canonical stock release: `<id>.owl` = merge→reason→relax→reduce→annotate,
 /// plus `<id>-base.owl` and the obo/json exports — built end to end.

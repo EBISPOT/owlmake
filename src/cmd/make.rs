@@ -22,6 +22,7 @@ use crate::spec;
 use super::make_options::Reporting;
 
 #[derive(ClapArgs)]
+#[command(version, display_name = "om", disable_version_flag = true)]
 pub struct Args {
     /// Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as
     /// release artefacts (matched by filename `oba.owl`, artefact name `base`, or
@@ -31,6 +32,10 @@ pub struct Args {
     /// repo is built.
     #[arg(value_name = "TARGET")]
     pub targets: Vec<String>,
+    /// Print owlmake's version, as `om --version` does, and build nothing.
+    #[arg(long = "version", action = clap::ArgAction::Version)]
+    pub version: Option<bool>,
+
     /// `-B`/`--always-make`: run every target's recipe even when its output is
     /// newer than its prerequisites. Execution applies the up-to-date test to
     /// recipe targets, so without this there is no way to force a rebuild
@@ -1358,6 +1363,7 @@ fn make_target(
         );
     }
     let mut args = Args {
+        version: None,
         targets: std::iter::once(target.to_string()).chain(assignments.iter().cloned()).collect(),
         always_make: false,
         build_files: Vec::new(),
