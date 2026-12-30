@@ -19,7 +19,7 @@ the version of a vocabulary. The releases are those of the ODK whose tool does i
 release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
 release before 1.5 has what 1.5 has.
 
-The list has 93 entries, 63 faults and 30 conventions.
+The list has 94 entries, 64 faults and 30 conventions.
 
 ## ROBOT
 
@@ -369,6 +369,13 @@ The list has 93 entries, 63 faults and 30 conventions.
 
 - The tool: Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.
 - owlmake: Writes `relationship: R X {all_only="true"}`.
+
+### An `owl:`, `rdf:`, `rdfs:` or `xsd:` id in an OBO file that `owltools` or `ontology-release-runner` reads
+
+*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Reads `rdfs:seeAlso` as `http://purl.obolibrary.org/obo/rdfs_seeAlso`, a property of its own, and `owl:Thing` as a class.
+- owlmake: Reads the property and the class these are.
 
 ### How the classes of a subset are related, in `ontology-release-runner`
 

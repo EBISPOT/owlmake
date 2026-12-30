@@ -201,8 +201,9 @@ thread_local! {
 ///
 ///  * `replaced_by:` and `consider:` give the id they hold, a string, and not
 ///    the IRI of what it names;
-///  * `idspace:` lines bind nothing, and an `owl:`, `rdf:`, `rdfs:` or `xsd:` id
-///    names what any other prefix does;
+///  * `idspace:` lines bind nothing;
+///  * an `owl:`, `rdf:`, `rdfs:` or `xsd:` id names what any other prefix does,
+///    in a build that reproduces it ([`Behaviour::VocabularyIdsLoseTheAddress`]);
 ///  * an id whose local part holds a `_` is `PREFIX#_LOCAL` under the OBO base;
 ///  * a tag or a qualifier outside the OBO vocabulary is in the oboInOwl
 ///    namespace, whatever a `[Typedef]` of its name says;
@@ -216,6 +217,11 @@ pub(crate) fn reading_456<T>(read: impl FnOnce() -> T) -> T {
 
 fn reads_456() -> bool {
     READS_456.with(|r| r.get())
+}
+
+/// Whether an `owl:`, `rdf:`, `rdfs:` or `xsd:` id is read as the term of that vocabulary.
+fn reads_vocabulary_ids() -> bool {
+    !(reads_456() && Behaviour::VocabularyIdsLoseTheAddress.is_reproduced())
 }
 
 /// `prop`, recorded as introduced by a tag of the document being parsed.
@@ -240,7 +246,7 @@ fn expand_curie(id: &str) -> String {
     if ["http:", "https:", "ftp:", "urn:"].iter().any(|scheme| id.starts_with(scheme)) {
         return id.to_string();
     }
-    if let Some(iri) = vocabulary_iri(id).filter(|_| !reads_456()) {
+    if let Some(iri) = vocabulary_iri(id).filter(|_| reads_vocabulary_ids()) {
         return iri;
     }
     match id.split_once(':') {
@@ -411,7 +417,8 @@ fn tag_iri(tag: &str) -> String {
         return iri.to_string();
     }
     if reads_456() {
-        return format!("{OIO}{tag}");
+        let vocabulary = vocabulary_iri(tag).filter(|_| reads_vocabulary_ids());
+        return vocabulary.unwrap_or_else(|| format!("{OIO}{tag}"));
     }
     if tag.contains(' ') {
         refuse_document(|| format!("spaces not allowed: '{tag}'"));
@@ -7332,7 +7339,8 @@ fn ann_pieces(
                 let key = if let Some(tag) = qualifier_key_tag(p) {
                     tag.to_string()
                 } else if ctx.owlapi_456 && !p.starts_with(OIO) {
-                    p.to_string()
+                    let vocabulary = vocabulary_id(p).filter(|_| reads_vocabulary_ids());
+                    vocabulary.unwrap_or_else(|| p.to_string())
                 } else if p == RDFS_SEEALSO {
                     "seeAlso".to_string()
                 } else if let Some(local) = p.strip_prefix(OIO) {

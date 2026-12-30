@@ -59,3 +59,4 @@
 1.6 1.6.1 1.7|read-metadata.ofn|robot convert -i read-metadata.obo -o read-metadata.ofn
 1.6 1.6.1 1.7|read-date.ofn|robot convert -i read-date.obo -o read-date.ofn
 1.6 1.6.1 1.7|read-no-description.ofn|robot convert -i read-no-description.obo -o read-no-description.ofn
+1.6 1.6.1 1.7|read-vocabulary.ofn|owltools read-vocabulary.obo -o -f ofn read-vocabulary.ofn

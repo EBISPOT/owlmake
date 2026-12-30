@@ -210,6 +210,9 @@ behaviours! {
     OnlyIsWrittenAsSome("`only` in an OBO file of `owltools` or `ontology-release-runner`"): Fault(Changes), Owltools, EVERY;
         "Writes a class below `R only X` as `relationship: R X`, which reads as `R some X`.";
         "Writes `relationship: R X {all_only=\"true\"}`.";
+    VocabularyIdsLoseTheAddress("An `owl:`, `rdf:`, `rdfs:` or `xsd:` id in an OBO file that `owltools` or `ontology-release-runner` reads"): Fault(Changes), Owltools, EVERY;
+        "Reads `rdfs:seeAlso` as `http://purl.obolibrary.org/obo/rdfs_seeAlso`, a property of its own, and `owl:Thing` as a class.";
+        "Reads the property and the class these are.";
     SubsetsStateOtherRelations("How the classes of a subset are related, in `ontology-release-runner`"): Fault(Changes), Owltools, EVERY;
         "Leaves a class below nothing where the classes it is below are below each other, and writes `R some X` for `R only X` and for `R max 1 X`.";
         "Writes the class below each of them, `R only X` as it is, and nothing for `R max 1 X`, as `--extract-ontology-subset` does.";
