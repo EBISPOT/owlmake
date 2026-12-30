@@ -19,3 +19,5 @@
 1.6 1.6.1 1.7|twice.tsv|sssom-cli twice.sssom.tsv -o twice.tsv
 1.6 1.6.1 1.7|twice-own.tsv|sssom-cli --accept-extra-metadata undefined twice-own.sssom.tsv -o twice-own.tsv
 1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv
+1.6 1.6.1 1.7|chain-numbered-reasoned.ofn|robot reason -i chain-numbered.ofn -r hermit -o chain-numbered-reasoned.ofn
+1.6 1.6.1 1.7|chain-individuals-reasoned.ofn|robot reason -i chain-individuals.ofn -r hermit --axiom-generators "SubClass ClassAssertion PropertyAssertion" -o chain-individuals-reasoned.ofn

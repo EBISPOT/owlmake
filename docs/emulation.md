@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 65 entries, 38 faults and 27 conventions.
+The list has 66 entries, 39 faults and 27 conventions.
 
 ## ROBOT
 
@@ -62,6 +62,13 @@ The list has 65 entries, 38 faults and 27 conventions.
 
 - The tool: Writes a control character of a text as it is, and no XML reader takes the file.
 - owlmake: Fails and names the character and where it stands, since no XML document can hold it.
+
+### Property chains and transitive properties, with HermiT
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Leaves out relations that follow from a chain or a transitive property, where another property is above it, equivalent to it or its inverse. Which ones depends on the whole IRIs of the properties: of one ontology, `reason -r hermit` finds that an eyelid disease is a disease of the head when the property that says where a disease is located is `http://x/disease_location`, and not when it is `http://www.ebi.ac.uk/efo/EFO_0000784`.
+- owlmake: Finds every relation that follows.
 
 ### `IRI()` of a text that is no IRI, in a query
 

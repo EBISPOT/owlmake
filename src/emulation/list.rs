@@ -72,6 +72,9 @@ behaviours! {
     XmlHoldsAnyCharacter("Characters XML does not have, in RDF/XML and OWL/XML"): Fault(Invalid), Robot, EVERY;
         "Writes a control character of a text as it is, and no XML reader takes the file.";
         "Fails and names the character and where it stands, since no XML document can hold it.";
+    HermitLosesChains("Property chains and transitive properties, with HermiT"): Fault(Loses), Robot, EVERY;
+        "Leaves out relations that follow from a chain or a transitive property, where another property is above it, equivalent to it or its inverse. Which ones depends on the whole IRIs of the properties: of one ontology, `reason -r hermit` finds that an eyelid disease is a disease of the head when the property that says where a disease is located is `http://x/disease_location`, and not when it is `http://www.ebi.ac.uk/efo/EFO_0000784`.";
+        "Finds every relation that follows.";
     QueryMakesAnyIri("`IRI()` of a text that is no IRI, in a query"): Fault(Invalid), Robot, EVERY;
         "Makes an IRI of any text, such as `http://ex/a b`, which no reader of the answer takes.";
         "Makes none, so the variable stays unbound, as SPARQL has it.";

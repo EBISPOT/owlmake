@@ -5,6 +5,9 @@
 //! `RELEASES|FILE|COMMAND`, where `-` is no release. What the tools of a release made of it
 //! is in `odk-RELEASE`, as `scripts/gen_emulation_fixture.sh` records it, and `owlmake`
 //! holds the correct result. A file that is not there is one the command fails to write.
+//!
+//! `tests/fixtures/hermit-chains` has what ROBOT's HermiT finds of more ontologies with
+//! property chains, as `scripts/gen_hermit_chains.sh` records it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -109,4 +112,42 @@ fn nothing_emulated_has_none_of_the_faults() {
         wrong.extend(case.releases.iter().filter(faulty).map(|of| format!("{}, which is what ODK {of} writes", case.file)));
     }
     assert!(wrong.is_empty(), "not the correct result:\n{}", wrong.join("\n"));
+}
+
+/// HermiT finds what ROBOT's does of each ontology under the emulation of a release, and more
+/// without: ROBOT's loses a relation of every one but the one whose property has the name it
+/// loses nothing by.
+#[test]
+fn hermit_loses_what_robots_does_of_property_chains() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hermit-chains");
+    let dir = scratch::dir().join("hermit-chains");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut wrong = Vec::new();
+    let mut names: Vec<_> =
+        std::fs::read_dir(fixture.join("ontologies")).unwrap().map(|file| file.unwrap().file_name()).collect();
+    names.sort();
+    assert!(names.len() > 1);
+    for name in names {
+        let robots = std::fs::read_to_string(fixture.join("robot").join(&name)).unwrap();
+        let found = |emulated: &str| {
+            let made = dir.join(&name);
+            let ran = Command::new(env!("CARGO_BIN_EXE_om"))
+                .args(emulated.split_whitespace())
+                .args(["reason", "-r", "hermit", "--axiom-generators"])
+                .args(["SubClass EquivalentClass ClassAssertion PropertyAssertion", "-i"])
+                .arg(fixture.join("ontologies").join(&name))
+                .arg("-o")
+                .arg(&made)
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{name:?}: {}", String::from_utf8_lossy(&ran.stderr));
+            std::fs::read_to_string(made).unwrap()
+        };
+        let others = RELEASES.iter().filter(|(_, emulated)| found(emulated) != robots);
+        wrong.extend(others.map(|(of, _)| format!("{name:?} of ODK {of}")));
+        if (found("") == robots) != (name == "disease-location.ofn") {
+            wrong.push(format!("{name:?} without emulation"));
+        }
+    }
+    assert!(wrong.is_empty(), "not what HermiT finds:\n{}", wrong.join("\n"));
 }
