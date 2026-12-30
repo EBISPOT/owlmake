@@ -591,25 +591,34 @@ pub fn take_transient_cases(transient: &mut Vec<String>, cases: &[TransientCase]
 /// Have `precious` be the names and patterns that are precious to a run that turns the
 /// switches on that `on` says, as [`take_transient_cases`] does of the files it does not keep.
 pub fn take_precious_cases(precious: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
-    let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
-    of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
-    for case in of_the_run {
-        precious.retain(|name| !case.not_precious.contains(name));
-        let more = case.precious.iter().filter(|name| !precious.contains(name)).cloned().collect::<Vec<_>>();
-        precious.extend(more);
-    }
+    take_lines(precious, cases, on, |case| (&case.not_precious, &case.precious));
 }
 
 /// Have `listed` be the listings that a line of a run gives which turns the switches on that
 /// `on` says ([`Plan::listed_on_the_way`]), as [`take_transient_cases`] does of the files it
 /// does not keep.
 pub fn take_listed_cases(listed: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
+    take_lines(listed, cases, on, |case| (&case.not_listed, &case.listed));
+}
+
+/// Have `names` be what the lines of the run that `on` tells give: without the first of the two
+/// lists that `says` has of a case, and with the second. Two lines may give one name, by a
+/// listing each, and it is there as often: where the run has not the one, the other gives it.
+fn take_lines(
+    names: &mut Vec<String>,
+    cases: &[TransientCase],
+    on: &dyn Fn(&str) -> bool,
+    says: fn(&TransientCase) -> (&Vec<String>, &Vec<String>),
+) {
     let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
     of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
-    for case in of_the_run {
-        listed.retain(|name| !case.not_listed.contains(name));
-        let more = case.listed.iter().filter(|name| !listed.contains(name)).cloned().collect::<Vec<_>>();
-        listed.extend(more);
+    for (gone, more) in of_the_run.into_iter().map(says) {
+        for name in gone {
+            if let Some(at) = names.iter().position(|there| there == name) {
+                names.remove(at);
+            }
+        }
+        names.extend(more.iter().cloned());
     }
 }
 
