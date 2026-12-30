@@ -4329,7 +4329,7 @@ fn default_targets(
     // One that owlmake makes by an engine of its own, a mirror say, is no target of the plan,
     // and what it needs is made for it.
     let is_stated = artefacts.iter().chain(prerequisites).any(|a| a.target == goal);
-    if !is_stated && !rule.recipe.is_empty() && !make.is_left_out(&goal) {
+    if !is_stated && !make.is_left_out(&goal) {
         return vec![goal];
     }
 
@@ -5325,7 +5325,7 @@ impl Reach {
         // Every rule a reading has for each target, the one of `make` first. What the
         // lines for a special target name, they name one by one, each its own.
         let special = |target: &&String| {
-            [".PHONY", ".PRECIOUS", ".INTERMEDIATE", ".SECONDARY", super::makefile::KEPT].contains(&target.as_str())
+            [".PHONY", ".PRECIOUS", ".INTERMEDIATE", ".SECONDARY", super::makefile::KEPT, super::makefile::NOT_KEPT].contains(&target.as_str())
         };
         let rules: Vec<(&String, Vec<Option<&Rule>>)> = targets
             .into_iter()
@@ -6338,7 +6338,7 @@ fn mirrors_without_a_name(make: &MakeModel, half: &OtherHalf, imports: &[ImportP
 
 /// The switches that say whether owlmake's import engine runs: for the modules,
 /// and for the mirrors they are cut from.
-const IMPORT_SWITCHES: [&str; 2] = ["IMP", "MIR"];
+pub(super) const IMPORT_SWITCHES: [&str; 2] = ["IMP", "MIR"];
 
 /// The switch that says whether owlmake's pattern engine runs.
 const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
@@ -7678,11 +7678,14 @@ fn has_a_recipe(repo: &OdkRepo, name: &str) -> bool {
 }
 
 /// The rules whose recipes make the mirror of `id`: the mirror's own, and that of the name
-/// which fetches it where the mirror's rule needs that.
+/// which fetches it where the mirror's rule needs that and the name is no target of its own
+/// ([`is_a_target_of_its_own`]). The recipe of one that is says for itself what it does.
 fn rules_of_the_mirror<'a>(repo: &'a OdkRepo, id: &str) -> [Option<&'a super::makefile::Rule>; 2] {
     let mirror = repo.make.rule_for(&format!("{}/{id}.owl", mirror_dir(&repo.make))).map(|(rule, _)| rule);
     let needs_its_name = mirror.is_none() || fetched_by_name(repo, id);
-    let name = needs_its_name.then(|| repo.make.rule_for(&format!("mirror-{id}"))).flatten();
+    let name = format!("mirror-{id}");
+    let is_a_part = needs_its_name && !is_a_target_of_its_own(&repo.make, &name);
+    let name = is_a_part.then(|| repo.make.rule_for(&name)).flatten();
     [mirror, name.map(|(rule, _)| rule)]
 }
 
@@ -7846,10 +7849,16 @@ fn fetched_source(repo: &OdkRepo, id: &str, steps: &[Step]) -> String {
 ///
 /// [`MakeModel::engine_switches`]: super::makefile::MakeModel::engine_switches
 fn note_the_switches_of_mirrors(make: &super::makefile::MakeModel, halves: &[&OtherHalf], imports: &[ImportPlan]) {
-    let rules = halves.iter().flat_map(|half| imports.iter().flat_map(|import| rules_of_the_mirror(&half.repo, &import.id)));
-    let lines: Vec<&String> = rules.flatten().flat_map(|rule| &rule.recipe).collect();
-    for flag in IMPORT_SWITCHES.into_iter().filter(|flag| make.left_to_the_run(flag)) {
-        if lines.iter().any(|line| line.contains(&format!("$({flag})"))) {
+    let tests = |half: &OtherHalf, flag: &str| {
+        let rules = imports.iter().flat_map(|import| rules_of_the_mirror(&half.repo, &import.id)).flatten();
+        rules.flat_map(|rule| &rule.recipe).any(|line| line.contains(&format!("$({flag})")))
+    };
+    // Whether a run gives it a value is told where something reads it.
+    let is_the_runs = |half: &OtherHalf, flag: &str| {
+        half.repo.make.left_to_the_run(flag) && (make.left_to_the_run(flag) || !make.reads_variable(flag))
+    };
+    for flag in IMPORT_SWITCHES {
+        if halves.iter().any(|half| is_the_runs(half, flag) && tests(half, flag)) {
             make.note_a_switch_of_an_engine(flag);
         }
     }
@@ -8846,11 +8855,12 @@ enum SaidOf {
 struct Statements(std::collections::HashMap<(SaidOf, String), i64>);
 
 /// The lines that say something of the names they give, and what.
-const SAYING: [(&str, SaidOf); 4] = [
+const SAYING: [(&str, SaidOf); 5] = [
     (".PRECIOUS", SaidOf::Precious),
     (super::makefile::KEPT, SaidOf::Kept),
     (".SECONDARY", SaidOf::Secondary),
     (".INTERMEDIATE", SaidOf::Intermediate),
+    (super::makefile::NOT_KEPT, SaidOf::Intermediate),
 ];
 
 impl Statements {
@@ -9138,7 +9148,7 @@ fn paths_made<'a>(
 /// What the configuration says of its targets by the lines that say whether a file made on
 /// the way to another stays.
 fn said_of_files(make: &MakeModel) -> Vec<Option<&Vec<String>>> {
-    let said = [".PRECIOUS", ".SECONDARY", ".INTERMEDIATE", super::makefile::KEPT];
+    let said = [".PRECIOUS", ".SECONDARY", ".INTERMEDIATE", super::makefile::KEPT, super::makefile::NOT_KEPT];
     said.iter().map(|special| make.rules.get(*special).map(|rule| &rule.prereqs)).collect()
 }
 

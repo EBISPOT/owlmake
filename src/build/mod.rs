@@ -1290,7 +1290,8 @@ struct Looked<'r> {
 /// Each is looked at when its turn comes, which is once what was handed out before it is made:
 /// a recipe may leave a file that another is on the way through.
 ///
-/// Nothing is looked at behind an intermediate the run has no rule for: one its
+/// Nothing is looked at behind an intermediate that is there and newer than the target, nor
+/// behind one the run has no rule for: one its
 /// caller pinned, or one made from a mirror this run cannot make. A mirror carries no
 /// rule of the plan, and stands for what it is made from: whoever brings it up to date
 /// leaves it unmade where the target does not need it ([`ensure_mirror_for`]).
@@ -1341,6 +1342,11 @@ impl<'r> LookedAtBefore<'r> {
                 self.first.push(need);
                 return Some(looked);
             };
+            // One that is there and newer than the target says by itself that the target is made
+            // again, and what it is made from is looked at when it is made itself.
+            if repo.made_at(need).is_some_and(|made| repo.made_at(self.target).is_none_or(|than| made > than)) {
+                continue;
+            }
             let no_rule = pinned_by(repo, need).is_some_and(|pin| pin.explicit)
                 || made_from.iter().any(|n| mirror_import_for(repo, n).is_some_and(|imp| mirror_pinned(repo, imp)))
                 || mirror_nothing_makes(repo, made_from).is_some();
@@ -1401,8 +1407,13 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
 /// asked when the mirror's turn comes: a recipe before it may have written the file.
 fn has_no_mirror_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let is_a_mirror = |input: &str| repo.plan.imports.iter().any(|i| names_one_file(repo, &mirror_file(repo.plan, i), input));
+    // A name the run turned the rule of off is there or cannot be had.
+    let is_kept = |input: &str| {
+        !repo.plan.is_phony(input) && !repo.there(&repo.dir.join(input)) && pinned_by(repo, input).is_some_and(|pin| pin.explicit)
+    };
     let mut named = imp.mirror_inputs.iter().chain(&imp.mirror_order_only);
-    imp.has_no_mirror_rule() || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(input) && !can_be_had(repo, input)))
+    imp.has_no_mirror_rule()
+        || (imp.mirror_by_pattern && named.any(|input| !is_a_mirror(input) && (!can_be_had(repo, input) || is_kept(input))))
 }
 
 /// Whether `target` is the one module every import is in, the plan states a rule for it,
@@ -1732,7 +1743,9 @@ pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpt
         status!("make: `{}` {}", imp.output, pin.kept());
         return Ok(());
     }
-    r.refresh_imports = true;
+    // A run that turns the imports off makes a module whose rule stands all the same, and has no
+    // rule for what the switch takes that of.
+    r.refresh_imports |= !r.imports_pinned;
     build_named_module(&r, imp, &imp.output, &mut Default::default())
 }
 

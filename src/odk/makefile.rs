@@ -429,6 +429,11 @@ impl Variable {
 /// one whose recipe does not finish.
 pub const KEPT: &str = ".KEPT";
 
+/// The special target that names what a build made from a plan file does not keep of those, as
+/// `.INTERMEDIATE` does. The file states a target for each the build comes to, so these are no
+/// names to plan one for ([`MakeModel::names_said_of`]).
+pub const NOT_KEPT: &str = ".NOTKEPT";
+
 /// A variable a line of the configuration gives a value for one target, or for
 /// each whose name fits a pattern: `x: V = 1`, `%.txt: V += 1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11999,6 +12004,19 @@ impl MakeModel {
             .map(|(name, value)| (name.as_str(), value.value.as_str()))
             .chain(never_assigned.map(|name| (name.as_str(), "")))
             .collect()
+    }
+
+    /// Whether the configuration assigns the variable `name` plain text and nothing in it reads
+    /// it, a recipe line or any other.
+    pub(super) fn assigns_and_never_reads(&self, name: &str) -> bool {
+        self.recipe_only_candidates().contains_key(name) && !self.named_by_recipes_alone().contains_key(name)
+    }
+
+    /// The switches whose conditionals have a line around them that names the variable `name`,
+    /// in either half.
+    pub(super) fn switches_around<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        let around = self.inside_conditionals.iter().filter(move |(tested, names)| *tested != name && names.contains(name));
+        around.map(|(tested, _)| tested.as_str()).filter(|tested| self.switch_vars.contains(*tested))
     }
 
     /// Whether nothing but a recipe has read the variable `name`, which the configuration

@@ -269,13 +269,50 @@ fn telling_recipe_only_variables(
         return resolve(under);
     }
     let mut first = resolve(makefile::Under { recipe_only: Some(&[]), lists: makefile::Lists::Every, ..under })?;
+    let of_the_other_halves = match under.flags.is_empty() {
+        true => switches_the_other_halves_ask_for(&first, held, &|flags| {
+            resolve(makefile::Under { flags, recipe_only: Some(&[]), lists: makefile::Lists::Every, ..under })
+        })?,
+        false => Vec::new(),
+    };
     let names = match planner::recipe_only(&mut first) {
         Some(names) => names,
-        None if first.lists_left().is_empty() => return Ok(first),
+        None if first.lists_left().is_empty() && of_the_other_halves.is_empty() => return Ok(first),
         None => Default::default(),
     };
-    let names: Vec<String> = names.into_iter().filter(|name| !held.contains(&name.as_str())).collect();
+    let names = names.into_iter().filter(|name| !held.contains(&name.as_str()));
+    let mut names: Vec<String> = names.collect();
+    names.extend(of_the_other_halves.into_iter().filter(|name| !names.contains(name)).collect::<Vec<_>>());
     resolve(makefile::Under { recipe_only: Some(&names), ..under })
+}
+
+/// The switches of the imports and the mirrors that `first`, a configuration as it is read for
+/// its plan, assigns and reads nowhere, and that recipes alone read where another switch has its
+/// other value: the rule of a mirror stands inside `ifeq ($(MIR),true)`, with `MIR = false`, and
+/// its recipe asks for `IMP`. A run may give such a one any value, whichever value it gives the
+/// other. `there` reads the configuration under the value of a switch; it is read again only
+/// where a conditional holds the name of one that nothing reads.
+fn switches_the_other_halves_ask_for(
+    first: &makefile::MakeModel,
+    held: &[&str],
+    there: &dyn Fn(&[(&str, &str)]) -> Result<makefile::MakeModel>,
+) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for name in planner::IMPORT_SWITCHES.into_iter().filter(|name| !held.contains(name) && first.assigns_and_never_reads(name)) {
+        let mut asked = false;
+        let mut elsewhere = false;
+        for tested in first.switches_around(name) {
+            let other = first.other_value(tested);
+            let mut half = there(&[(tested, &other)])?;
+            let is_the_recipes = planner::recipe_only(&mut half).is_some_and(|names| names.contains(name));
+            asked |= is_the_recipes;
+            elsewhere |= !is_the_recipes && !half.assigns_and_never_reads(name);
+        }
+        if asked && !elsewhere {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
 }
 
 fn parse_configuration_under(
@@ -435,7 +472,7 @@ fn configuration_under(
             }
             if !(spec.transient_targets.is_empty() && spec.listed_on_the_way.is_empty()) {
                 make.add_rule(makefile::Rule {
-                    targets: vec![".INTERMEDIATE".to_string()],
+                    targets: vec![makefile::NOT_KEPT.to_string()],
                     prereqs: spec.transient_targets.iter().chain(&spec.listed_on_the_way).cloned().collect(),
                     order_only: Vec::new(),
                     recipe: Vec::new(),

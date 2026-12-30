@@ -12,11 +12,13 @@ out.txt:
 	echo there > old.d
 	echo there > named.d
 	touch -d '10 minutes ago' old.d named.d
-	$(MAKE) old.d named.d
+	$(MAKE) all
+	$(MAKE) all
 	ls *.b *.c *.d > $@
 	cat runs.txt *.d >> $@
 
-.PHONY: uses
+.PHONY: all uses
+all: old.d named.d
 uses: named.b
 %.d: %.c
 	echo "$@" >> runs.txt
