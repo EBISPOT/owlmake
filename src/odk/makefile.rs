@@ -5518,7 +5518,9 @@ impl MakeModel {
                 if self.in_needs.get() {
                     self.name_a_file_by(name);
                 }
-                self.taken_in_these_runs.borrow_mut().insert(name.to_string());
+                if !self.comparing.borrow().iter().any(|(compared, _)| compared == name) {
+                    self.taken_in_these_runs.borrow_mut().insert(name.to_string());
+                }
                 value
             }
         }
