@@ -8653,7 +8653,7 @@ mod format_floor_tests {
         // the first for the name of a file that is not there and the second for one name, makes
         // nothing or too much, and does not say so. As for `netrc`, the floor stays, and the
         // release that ships them is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "22768483f409d136";
+        const PLAN_SCHEMA_DIGEST: &str = "0a191f1ef03eb801";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
