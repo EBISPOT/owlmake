@@ -1719,7 +1719,7 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
     let status = "s=$1; shift\n[ $# -gt 0 ] || exit 0\n";
     let by_path = named_in(dir, BY_PATH);
     let own = named_in(dir, "");
-    let shims: [(&str, String); 41] = [
+    let shims: [(&str, String); 46] = [
         // The words themselves, run.
         (
             BY_PATH,
@@ -1756,7 +1756,11 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
         // builds the target from this repository's plan: there is no Makefile for
         // any other `make` to read.
         ("make", format!("#!/bin/sh\nexec {exe} make \"$@\"\n")),
+        ("gmake", format!("#!/bin/sh\nexec {exe} make \"$@\"\n")),
         ("kgx", format!("#!/bin/sh\nexec {exe} kgx \"$@\"\n")),
+        // The tables of a translated ontology.
+        ("babelon", format!("#!/bin/sh\nexec {exe} babelon \"$@\"\n")),
+        ("update_repo", format!("#!/bin/sh\nexec {exe} update_repo \"$@\"\n")),
         ("dosdp-tools", format!("#!/bin/sh\nexec {exe} dosdp \"$@\"\n")),
         ("sssom-cli", format!("#!/bin/sh\nexec {exe} sssom transform \"$@\"\n")),
         ("owltools", format!("#!/bin/sh\nexec {exe} owltools \"$@\"\n")),
@@ -1785,7 +1789,9 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
             format!("#!/bin/sh\nexec {exe} simple_pattern_tester.py \"$@\"\n"),
         ),
         ("odk-info", format!("#!/bin/sh\nexec {exe} odk-info \"$@\"\n")),
+        ("simple-pattern-tester", format!("#!/bin/sh\nexec {exe} simple_pattern_tester.py \"$@\"\n")),
         ("obo-grep.pl", format!("#!/bin/sh\nexec {exe} obo-grep \"$@\"\n")),
+        ("obo-grep", format!("#!/bin/sh\nexec {exe} obo-grep \"$@\"\n")),
         ("sha256sum", format!("#!/bin/sh\nexec {exe} sha256sum \"$@\"\n")),
         // The ontology SQL database (`semsql make <name>.db`), a release asset
         // for repos that publish one.

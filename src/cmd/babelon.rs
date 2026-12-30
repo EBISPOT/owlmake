@@ -46,11 +46,12 @@ const LANG_COL: &str = "translation_language";
 
 #[derive(ClapArgs)]
 pub struct Args {
-    /// Subcommand: `convert` (the default), `merge` or `prepare-translation`.
+    /// Subcommand: `convert` (the default), `merge`, `parse`, `prepare-translation`,
+    /// `statistics` or `translate`.
     /// Accepted positionally so an existing recipe line replays verbatim.
     #[arg(value_name = "SUBCOMMAND")]
     pub subcommand: Option<String>,
-    /// Positional inputs (`merge` takes several; `prepare-translation` one).
+    /// Positional inputs (`merge` takes several, every other command one).
     #[arg(value_name = "INPUTS")]
     pub inputs: Vec<PathBuf>,
     /// `prepare-translation`: adapter handle for the ontology (`pronto:hp.obo`).
@@ -72,20 +73,26 @@ pub struct Args {
     #[arg(long = "output-not-translated")]
     pub output_not_translated: Option<PathBuf>,
     /// `prepare-translation`: keep untranslated rows in the profile.
-    #[arg(long = "include-not-translated", num_args = 1, default_missing_value = "true")]
+    #[arg(long = "include-not-translated", num_args = 1, default_missing_value = "true", value_parser = boolean)]
     pub include_not_translated: Option<bool>,
     /// `prepare-translation`: flip a changed row's status to CANDIDATE.
-    #[arg(long = "update-translation-status", num_args = 1, default_missing_value = "true")]
+    #[arg(long = "update-translation-status", num_args = 1, default_missing_value = "true", value_parser = boolean)]
     pub update_translation_status: Option<bool>,
     /// Sort output tables (babelon default: true).
-    #[arg(long = "sort-tables", num_args = 1, default_missing_value = "true")]
+    #[arg(long = "sort-tables", num_args = 1, default_missing_value = "true", value_parser = boolean)]
     pub sort_tables: Option<bool>,
     /// Drop columns outside the babelon schema (babelon default: false).
-    #[arg(long = "drop-unknown-columns", num_args = 1, default_missing_value = "true")]
+    #[arg(long = "drop-unknown-columns", num_args = 1, default_missing_value = "true", value_parser = boolean)]
     pub drop_unknown_columns: Option<bool>,
     /// Merge duplicate translations, later files winning (babelon default: false).
-    #[arg(long = "update-translations", num_args = 1, default_missing_value = "true")]
+    #[arg(long = "update-translations", num_args = 1, default_missing_value = "true", value_parser = boolean)]
     pub update_translations: Option<bool>,
+    /// `translate`: translate again what has a translation (babelon default: false).
+    #[arg(long = "update-existing", num_args = 1, default_missing_value = "true", value_parser = boolean)]
+    pub update_existing: Option<bool>,
+    /// `translate`: the model of the service to ask.
+    #[arg(long, default_value = "gpt-4")]
+    pub model: String,
     /// The Babelon translation TSV to convert.
     #[arg(short, long)]
     pub input: Option<PathBuf>,
@@ -93,11 +100,27 @@ pub struct Args {
     #[arg(short, long)]
     pub output: Option<PathBuf>,
     /// Output format (accepted for babelon-CLI compatibility; only `owl` is emitted).
-    #[arg(long = "output-format")]
+    #[arg(short = 't', long = "output-format")]
     pub output_format: Option<String>,
 
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
+}
+
+/// Whether `word` is an option of `babelon` itself, ahead of its command: `-q`, `-vvv`.
+pub(crate) fn says_how_much_it_logs(word: &str) -> bool {
+    let counted = word.strip_prefix('-').is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| matches!(c, 'v' | 'q')));
+    counted || matches!(word, "--verbose" | "--quiet")
+}
+
+/// The value of an option that is on or off, in every spelling `babelon` takes. The standard
+/// build writes `True` and `False`.
+pub(crate) fn boolean(value: &str) -> std::result::Result<bool, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "t" | "yes" | "y" | "on" => Ok(true),
+        "0" | "false" | "f" | "no" | "n" | "off" => Ok(false),
+        _ => Err("neither true nor false".to_string()),
+    }
 }
 
 pub fn run(args: Args) -> Result<()> {
@@ -110,6 +133,11 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // Defaults when a recipe leaves the table-shaping flags unset.
     let sort_tables = args.sort_tables.unwrap_or(true);
     let drop_unknown = args.drop_unknown_columns.unwrap_or(false);
+
+    let one_input = |command: &str| {
+        let input = args.inputs.first().or(args.input.as_ref()).map(PathBuf::as_path);
+        input.with_context(|| format!("babelon {command}: no input file"))
+    };
 
     match args.subcommand.as_deref() {
         Some("merge") => {
@@ -182,6 +210,25 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
                     t.drop_unknown_columns();
                 }
                 t.write(path)?;
+            }
+            return Ok(None);
+        }
+        Some("statistics") => {
+            print!("{}", tsv::statistics(&tsv::Table::read(one_input("statistics")?)?)?);
+            return Ok(None);
+        }
+        Some("parse") => {
+            crate::cmd::babelon_xliff::parse_file(one_input("parse")?, args.output.as_deref())?;
+            return Ok(None);
+        }
+        Some("translate") => {
+            let input = one_input("translate")?;
+            let table = tsv::Table::read(input)?;
+            tsv::translate(&table, args.update_existing.unwrap_or(false), &args.model)
+                .with_context(|| format!("babelon translate {}", input.display()))?;
+            match args.output.as_deref() {
+                Some(o) => table.write(o)?,
+                None => print!("{}", table.to_tsv()),
             }
             return Ok(None);
         }

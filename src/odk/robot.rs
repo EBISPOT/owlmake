@@ -253,15 +253,15 @@ pub(crate) const BUNDLED: &[&str] = &[
     // spell a command line.
     "om",
     // A recipe's own `make`, which builds from this repository's plan.
-    "make",
-    "robot", "jq", "arq", "sssom", "sssom-cli", "kgx", "dosdp-tools", "dosdp",
+    "make", "gmake",
+    "robot", "babelon", "update_repo", "jq", "arq", "sssom", "sssom-cli", "kgx", "dosdp-tools", "dosdp",
     "owltools", "ontology-release-runner", "sed", "grep", "egrep", "fgrep", "comm", "gzip", "gunzip", "zcat",
     // A recipe's fetches, in every shape it gives them.
     "curl", "wget",
     // Helper command words a recipe can spell inline. Nothing else on the machine
     // provides them, so owlmake serves each one from its own implementation.
     "dicer-cli", "check-rdfxml", "odk-info", "sha256sum", "fastobo-validator",
-    "simple_pattern_tester.py", "runoak",
+    "simple_pattern_tester.py", "simple-pattern-tester", "runoak",
     // The OBO stanza filter, under the name of the script repositories call.
     "obo-grep.pl", "obo-grep",
     // The ontology SQL database (`semsql make <name>.db`).
@@ -1109,7 +1109,7 @@ fn bool_arg(it: &mut std::iter::Peekable<std::vec::IntoIter<String>>, default: b
     match it.peek() {
         Some(v) if !v.starts_with('-') => {
             let v = it.next().unwrap();
-            matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes")
+            crate::cmd::babelon::boolean(&v).unwrap_or(false)
         }
         _ => default,
     }

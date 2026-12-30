@@ -1779,6 +1779,7 @@ dependencies = [
  "spargebra",
  "thiserror 1.0.69",
  "tiktoken-rs",
+ "unicode-width 0.2.2",
  "ureq 2.12.1",
  "uu_comm",
  "uucore",

@@ -1,0 +1,8 @@
+source_language	translation_language	subject_id	predicate_id	source_value	translational_value	translation_status
+en	nl	HP:0000001	rdfs:label	All	Alle	CANDIDATE
+en	nl	HP:0000002	rdfs:label	Abnormality of body height	Afwijking van de lichaamslengte	OFFICIAL
+en	nl	HP:0000002	IAO:0000115	Deviation from the norm of height	Afwijking van de norm  van hoogte	CANDIDATE
+en	nl	HP:0000003	rdfs:label	"Not ""translated"""	"Not ""translated"" & <i> a<b é日"	NOT_TRANSLATED
+en	nl	HP:0000003	IAO:0000115	In review	Wordt nagekeken	needs-review-translation
+en	nl	HP:0000004	rdfs:label	No state	Zonder staat	
+en	nl	HP:0000004	comment	A comment	Een opmerking	signed-off

@@ -1272,8 +1272,11 @@ fn segment(
             segments.push(seg);
             break;
         }
-        // What `babelon` does is the word right after it, and `merge` and `convert`
-        // name a command of their own anywhere else.
+        // What `babelon` does is the word right after it and its options on how much it
+        // logs, and `merge` and `convert` name a command of their own anywhere else.
+        if name == "babelon" {
+            i += argv[i..].iter().take_while(|word| cmd::babelon::says_how_much_it_logs(word)).count();
+        }
         if name == "babelon" && argv.get(i).is_some_and(|word| matches!(word.as_str(), "convert" | "merge")) {
             seg.push(argv[i].clone());
             i += 1;

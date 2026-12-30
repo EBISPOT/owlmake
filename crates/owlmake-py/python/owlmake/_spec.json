@@ -5884,7 +5884,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Subcommand: `convert` (the default), `merge` or `prepare-translation`. Accepted positionally so an existing recipe line replays verbatim"
+          "help": "Subcommand: `convert` (the default), `merge`, `parse`, `prepare-translation`, `statistics` or `translate`. Accepted positionally so an existing recipe line replays verbatim"
         },
         {
           "id": "inputs",
@@ -5901,7 +5901,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Positional inputs (`merge` takes several; `prepare-translation` one)"
+          "help": "Positional inputs (`merge` takes several, every other command one)"
         },
         {
           "id": "oak_adapter",
@@ -6031,10 +6031,7 @@
           "max_values": 1,
           "variadic": false,
           "required": false,
-          "possible_values": [
-            "true",
-            "false"
-          ],
+          "possible_values": [],
           "defaults": [],
           "hidden": false,
           "help": "`prepare-translation`: keep untranslated rows in the profile"
@@ -6053,10 +6050,7 @@
           "max_values": 1,
           "variadic": false,
           "required": false,
-          "possible_values": [
-            "true",
-            "false"
-          ],
+          "possible_values": [],
           "defaults": [],
           "hidden": false,
           "help": "`prepare-translation`: flip a changed row's status to CANDIDATE"
@@ -6075,10 +6069,7 @@
           "max_values": 1,
           "variadic": false,
           "required": false,
-          "possible_values": [
-            "true",
-            "false"
-          ],
+          "possible_values": [],
           "defaults": [],
           "hidden": false,
           "help": "Sort output tables (babelon default: true)"
@@ -6097,10 +6088,7 @@
           "max_values": 1,
           "variadic": false,
           "required": false,
-          "possible_values": [
-            "true",
-            "false"
-          ],
+          "possible_values": [],
           "defaults": [],
           "hidden": false,
           "help": "Drop columns outside the babelon schema (babelon default: false)"
@@ -6119,13 +6107,50 @@
           "max_values": 1,
           "variadic": false,
           "required": false,
-          "possible_values": [
-            "true",
-            "false"
-          ],
+          "possible_values": [],
           "defaults": [],
           "hidden": false,
           "help": "Merge duplicate translations, later files winning (babelon default: false)"
+        },
+        {
+          "id": "update_existing",
+          "longs": [
+            "update-existing"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "UPDATE_EXISTING"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "`translate`: translate again what has a translation (babelon default: false)"
+        },
+        {
+          "id": "model",
+          "longs": [
+            "model"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "MODEL"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [
+            "gpt-4"
+          ],
+          "hidden": false,
+          "help": "`translate`: the model of the service to ask"
         },
         {
           "id": "input",
@@ -6174,7 +6199,9 @@
           "longs": [
             "output-format"
           ],
-          "shorts": [],
+          "shorts": [
+            "t"
+          ],
           "action": "set",
           "value_names": [
             "OUTPUT_FORMAT"
