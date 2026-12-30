@@ -11,8 +11,10 @@
 //!    is empty for every row of that input. Column ORDER is first-seen: the first
 //!    file's header, then any new column in the order a later file introduces it.
 //!  * The babelon sort is by `subject_id`, `predicate_id`, `source_value` and is
-//!    STABLE, so rows that tie on all three keep their concatenation order.
-//!  * Duplicate elimination keeps the FIRST of a set of identical rows.
+//!    STABLE, so rows that tie on all three keep their concatenation order. A row
+//!    with none of one of them is after those that have it.
+//!  * A merged table has each row once: the FIRST of a set of identical rows, over
+//!    the columns that are written. A build that follows ODK 1.6 has them all.
 //!  * `--sort-tables` defaults to TRUE, `--drop-unknown-columns` to FALSE. HPO's
 //!    `merge` passes neither, so its output IS sorted.
 
@@ -20,6 +22,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+
+use crate::sssom::release::Release;
 
 /// The columns a babelon translation defines, in declaration order.
 /// `--drop-unknown-columns` is a membership test against this list, not a
@@ -105,16 +109,34 @@ impl Table {
         self.rows.extend(other.rows.iter().cloned());
     }
 
-    /// The babelon sort order: stable, by subject_id, predicate_id, source_value.
+    /// The babelon sort order: stable, by subject_id, predicate_id, source_value,
+    /// a missing value after every other.
     pub fn sort(&mut self) {
         let key = |r: &BTreeMap<String, String>| {
-            (
-                r.get("subject_id").cloned().unwrap_or_default(),
-                r.get("predicate_id").cloned().unwrap_or_default(),
-                r.get("source_value").cloned().unwrap_or_default(),
-            )
+            ["subject_id", "predicate_id", "source_value"].map(|c| {
+                let value = r.get(c).cloned();
+                (value.is_none(), value)
+            })
         };
-        self.rows.sort_by_key(key);
+        self.rows.sort_by_cached_key(key);
+    }
+
+    /// Keep the first of each set of identical rows. Two rows are identical where they
+    /// are written alike: a missing cell is an empty one, and `1` is `1.0` in a column
+    /// of floats. A column stays one of floats though the row that made it one goes.
+    pub fn drop_duplicates(&mut self) {
+        let floats = self.float_columns();
+        let mut written = std::collections::HashSet::new();
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.retain_mut(|row| {
+            for (column, _) in self.columns.iter().zip(&floats).filter(|(_, float)| **float) {
+                if let Some(cell) = row.get_mut(column) {
+                    *cell = float_cell(cell);
+                }
+            }
+            written.insert(self.line(row, &floats))
+        });
+        self.rows = rows;
     }
 
     /// Keep only babelon's own fields, in this table's own column order.
@@ -125,34 +147,36 @@ impl Table {
     /// Serialise: a header line, then a line per row, missing values written as
     /// the empty string, and a trailing newline.
     pub fn to_tsv(&self) -> String {
-        // A column is typed by its contents and written back in that type's
-        // spelling. The case that shows is a numeric column holding a blank: the
-        // blank makes it a float column, so a cell that arrived as `1` leaves as
-        // `1.0` — HPO's Japanese `translation_confidence` is 17k rows of exactly
-        // that, and any other spelling rewrites every line of the table.
-        let floats: Vec<bool> = self.columns.iter().map(|c| self.is_float_column(c)).collect();
+        let floats = self.float_columns();
         let mut out = String::new();
         out.push_str(&self.columns.iter().map(|c| quote_field(c)).collect::<Vec<_>>().join("\t"));
         out.push('\n');
         for r in &self.rows {
-            let cells: Vec<String> = self
-                .columns
-                .iter()
-                .enumerate()
-                .map(|(i, c)| {
-                    let v = r.get(c).map(String::as_str).unwrap_or("");
-                    if floats[i] {
-                        if let Ok(f) = v.trim().parse::<f64>() {
-                            return format_float(f);
-                        }
-                    }
-                    quote_field(v)
-                })
-                .collect();
-            out.push_str(&cells.join("\t"));
+            out.push_str(&self.line(r, &floats));
             out.push('\n');
         }
         out
+    }
+
+    /// A row as it is written, where `floats` says of each column whether it is one of
+    /// floats.
+    fn line(&self, row: &BTreeMap<String, String>, floats: &[bool]) -> String {
+        let cell = |(c, float): (&String, &bool)| {
+            let v = row.get(c).map(String::as_str).unwrap_or("");
+            if *float { float_cell(v) } else { quote_field(v) }
+        };
+        self.columns.iter().zip(floats).map(cell).collect::<Vec<_>>().join("\t")
+    }
+
+    /// Which columns are float columns.
+    ///
+    /// A column is typed by its contents and written back in that type's
+    /// spelling. The case that shows is a numeric column holding a blank: the
+    /// blank makes it a float column, so a cell that arrived as `1` leaves as
+    /// `1.0` — HPO's Japanese `translation_confidence` is 17k rows of exactly
+    /// that, and any other spelling rewrites every line of the table.
+    fn float_columns(&self) -> Vec<bool> {
+        self.columns.iter().map(|c| self.is_float_column(c)).collect()
     }
 
     /// Whether this column is a float column: every present value is numeric, and
@@ -198,6 +222,11 @@ const NA_VALUES: [&str; 19] = [
     "#NA", "NULL", "null", "NaN", "-NaN", "nan", "-nan", "", "None",
 ];
 
+/// A cell of a float column as it is written, a blank one among them.
+fn float_cell(cell: &str) -> String {
+    cell.trim().parse().map_or_else(|_| quote_field(cell), format_float)
+}
+
 /// The float spelling these tables carry: an integral value keeps a single
 /// trailing zero (`1` → `1.0`), anything else takes the shortest round-tripping
 /// form.
@@ -221,11 +250,12 @@ pub(crate) fn quote_field(s: &str) -> String {
     }
 }
 
-/// Merge babelon tables: concatenate the inputs and (by default) sort.
+/// Merge babelon tables: concatenate the inputs, (by default) sort, and keep the
+/// first of each set of identical rows, where the release this process writes as does
+/// ([`Release::merges_identical_rows`]).
 ///
-/// Identical rows are KEPT. A translation table may legitimately carry the same
-/// row twice — HPO's French table has 230 such rows across the thirteen inputs —
-/// and the merged table is a concatenation, not a set.
+/// Rows are compared last, so two that differ only in a column `--drop-unknown-columns`
+/// leaves out are one.
 ///
 /// `--update-translations` replaces the older row for a
 /// (source_language, translation_language, subject_id, predicate_id) key with the
@@ -261,6 +291,9 @@ pub fn merge(
     }
     if drop_unknown {
         df.drop_unknown_columns();
+    }
+    if Release::current().merges_identical_rows() {
+        df.drop_duplicates();
     }
     Ok(df)
 }
@@ -637,5 +670,70 @@ fn default_table() -> Table {
             "translation_status".into(),
         ],
         rows: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEADER: &str = "source_value\tsubject_id\tpredicate_id\ttranslation_value\ttranslation_confidence";
+
+    /// The table `merge` makes of `tables`, each with [`HEADER`] and the columns of
+    /// `more` after it.
+    fn merged(more: &str, tables: &[&str], sort: bool, drop_unknown: bool) -> String {
+        static MERGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let nth = MERGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = crate::scratch::dir().join(format!("merge-{nth}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |(i, rows): (usize, &&str)| {
+            let path = dir.join(format!("{i}.tsv"));
+            std::fs::write(&path, format!("{HEADER}{more}\n{rows}")).unwrap();
+            path
+        };
+        let inputs: Vec<PathBuf> = tables.iter().enumerate().map(write).collect();
+        let table = merge(&inputs, sort, drop_unknown, false).unwrap();
+        let text = table.to_tsv();
+        text.split_once('\n').unwrap().1.to_string()
+    }
+
+    #[test]
+    fn a_row_that_stands_twice_is_merged_once() {
+        let a = "Fever\tX:2\trdfs:label\tfièvre\t1\nCold\tX:1\trdfs:label\trhume\t1\nFever\tX:2\trdfs:label\tfièvre\t1\n";
+        let b = "Fever\tX:2\trdfs:label\tpyrexie\t1\nCold\tX:1\trdfs:label\trhume\t1\n";
+        assert_eq!(
+            merged("", &[a, b], true, false),
+            "Cold\tX:1\trdfs:label\trhume\t1\nFever\tX:2\trdfs:label\tfièvre\t1\nFever\tX:2\trdfs:label\tpyrexie\t1\n"
+        );
+        // The first of them is the one that is kept.
+        assert_eq!(
+            merged("", &[a, b], false, false),
+            "Fever\tX:2\trdfs:label\tfièvre\t1\nCold\tX:1\trdfs:label\trhume\t1\nFever\tX:2\trdfs:label\tpyrexie\t1\n"
+        );
+    }
+
+    #[test]
+    fn rows_are_told_apart_by_the_columns_that_are_written() {
+        let rows = "Cold\tX:1\trdfs:label\trhume\t1\tone\nCold\tX:1\trdfs:label\trhume\t1\ttwo\n";
+        assert_eq!(merged("\tnote", &[rows], true, false), rows);
+        assert_eq!(merged("\tnote", &[rows], true, true), "Cold\tX:1\trdfs:label\trhume\t1\n");
+    }
+
+    #[test]
+    fn a_number_is_the_same_in_either_spelling() {
+        // `1.0` makes the column one of floats, and goes as the repeat it is.
+        let tables = ["Cold\tX:1\trdfs:label\trhume\t1\n", "Cold\tX:1\trdfs:label\trhume\t1.0\n"];
+        assert_eq!(merged("", &tables, true, false), "Cold\tX:1\trdfs:label\trhume\t1.0\n");
+        let blank = ["Cold\tX:1\trdfs:label\trhume\t\n", "Cold\tX:1\trdfs:label\trhume\tNA\n"];
+        assert_eq!(merged("", &blank, true, false), "Cold\tX:1\trdfs:label\trhume\t\n");
+    }
+
+    #[test]
+    fn a_row_with_no_source_value_is_sorted_after_the_others_of_its_term() {
+        let rows = "\tX:1\trdfs:label\trhume\t1\nCold\tX:1\trdfs:label\trhume\t1\n\tX:0\trdfs:label\trhume\t1\n";
+        assert_eq!(
+            merged("", &[rows], true, false),
+            "\tX:0\trdfs:label\trhume\t1\nCold\tX:1\trdfs:label\trhume\t1\n\tX:1\trdfs:label\trhume\t1\n"
+        );
     }
 }

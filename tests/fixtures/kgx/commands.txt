@@ -1,0 +1,6 @@
+terms terms.json
+axioms axioms.json
+both terms.json axioms.json
+nodes nodes.json
+edges edges.json
+empty empty.json

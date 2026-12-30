@@ -1,0 +1,324 @@
+{
+ "graphs": [
+  {
+   "id": "http://purl.obolibrary.org/obo/mondo.owl",
+   "nodes": [
+    {
+     "id": "http://purl.obolibrary.org/obo/MONDO_0000001",
+     "lbl": "disease",
+     "type": "CLASS",
+     "meta": {
+      "definition": {
+       "val": "A disease\tof\nthe \\\"body\\\".",
+       "xrefs": [
+        "PMID:1"
+       ]
+      },
+      "subsets": [
+       "http://purl.obolibrary.org/obo/mondo#rare",
+       "http://purl.obolibrary.org/obo/mondo#clingen",
+       "http://purl.obolibrary.org/obo/mondo#rare"
+      ],
+      "synonyms": [
+       {
+        "pred": "hasRelatedSynonym",
+        "val": "sickness"
+       },
+       {
+        "pred": "hasExactSynonym",
+        "val": "ill|ness"
+       },
+       {
+        "pred": "hasExactSynonym",
+        "val": "condition"
+       },
+       {
+        "pred": "hasExactSynonym",
+        "val": "condition"
+       },
+       {
+        "pred": "hasBroadSynonym",
+        "val": "state"
+       },
+       {
+        "pred": "hasNarrowSynonym",
+        "val": "flu"
+       }
+      ],
+      "xrefs": [
+       {
+        "val": "UMLS:C1"
+       },
+       {
+        "val": "DOID:4"
+       },
+       {
+        "val": "UMLS:C1"
+       }
+      ],
+      "basicPropertyValues": [
+       {
+        "pred": "http://www.w3.org/2004/02/skos/core#exactMatch",
+        "val": "http://www.orpha.net/ORDO/Orphanet_1"
+       },
+       {
+        "pred": "http://www.w3.org/2004/02/skos/core#exactMatch",
+        "val": "http://identifiers.org/mesh/D004194"
+       },
+       {
+        "pred": "http://www.w3.org/2004/02/skos/core#exactMatch",
+        "val": "http://identifiers.org/snomedct/64572001"
+       },
+       {
+        "pred": "http://www.w3.org/2004/02/skos/core#exactMatch",
+        "val": "http://purl.obolibrary.org/obo/DOID_4"
+       },
+       {
+        "pred": "http://www.w3.org/2004/02/skos/core#exactMatch",
+        "val": "http://purl.obolibrary.org/obo/DOID_4"
+       }
+      ]
+     }
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "lbl": "heart disease",
+     "type": "CLASS",
+     "meta": {
+      "subsets": [
+       "http://purl.obolibrary.org/obo/mondo#rare",
+       "http://purl.obolibrary.org/obo/mondo#clingen",
+       "http://purl.obolibrary.org/obo/mondo#rare"
+      ],
+      "synonyms": [
+       {
+        "pred": "hasExactSynonym",
+        "val": "z"
+       },
+       {
+        "pred": "hasExactSynonym",
+        "val": "a"
+       },
+       {
+        "pred": "hasExactSynonym",
+        "val": "z"
+       }
+      ],
+      "xrefs": [
+       {
+        "val": "UMLS:C2"
+       },
+       {
+        "val": "DOID:114"
+       },
+       {
+        "val": "UMLS:C2"
+       }
+      ],
+      "deprecated": true
+     }
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/MONDO_0000003",
+     "lbl": "a|b",
+     "type": "CLASS",
+     "meta": {
+      "definition": {
+       "val": "one|two||three"
+      },
+      "deprecated": false,
+      "synonyms": []
+     }
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/MONDO_0000004",
+     "type": "CLASS"
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/HP_0000118",
+     "lbl": "Phenotypic abnormality",
+     "meta": {
+      "xrefs": []
+     }
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/UBERON_0000948",
+     "lbl": "heart"
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/CL_0000000",
+     "lbl": "cell"
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/CHEBI_24431",
+     "lbl": ""
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/NCBITaxon_9606",
+     "lbl": " "
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/PR_000000001",
+     "lbl": "protein"
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/SO_0000704",
+     "lbl": "gene"
+    },
+    {
+     "id": "http://identifiers.org/hgnc/10001",
+     "lbl": "RGS5"
+    },
+    {
+     "id": "http://identifiers.org/ncbigene/8490",
+     "lbl": "RGS5"
+    },
+    {
+     "id": "https://identifiers.org/omim/613086",
+     "lbl": "b"
+    },
+    {
+     "id": "http://www.ebi.ac.uk/efo/EFO_0000001",
+     "lbl": "factor"
+    },
+    {
+     "id": "https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/5",
+     "lbl": "A1BG"
+    },
+    {
+     "id": "http://example.org/x_1",
+     "lbl": "nowhere"
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/BFO_0000050",
+     "lbl": "part of",
+     "type": "PROPERTY",
+     "propertyType": "OBJECT"
+    },
+    {
+     "id": "http://purl.obolibrary.org/obo/MONDO_0000004",
+     "lbl": "twice",
+     "type": "CLASS",
+     "meta": {
+      "subsets": [
+       "http://purl.obolibrary.org/obo/mondo#b",
+       "http://purl.obolibrary.org/obo/mondo#a"
+      ]
+     }
+    }
+   ],
+   "edges": [
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "is_a",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000001"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000003",
+     "pred": "is_a",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000001"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://purl.obolibrary.org/obo/BFO_0000050",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000003"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://purl.obolibrary.org/obo/BFO_0000051",
+     "obj": "http://purl.obolibrary.org/obo/UBERON_0000948"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://purl.obolibrary.org/obo/RO_0002162",
+     "obj": "http://purl.obolibrary.org/obo/NCBITaxon_9606"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://purl.obolibrary.org/obo/RO_0002202",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000001"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000003",
+     "pred": "http://purl.obolibrary.org/obo/RO_0002211",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000001"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000003",
+     "pred": "http://purl.obolibrary.org/obo/RO_0002213",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000001"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://purl.obolibrary.org/obo/RO_0004020",
+     "obj": "http://identifiers.org/hgnc/10001"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://example.org/relation",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000001"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://purl.obolibrary.org/obo/mondo#disease_has_location",
+     "obj": "http://purl.obolibrary.org/obo/UBERON_0000948"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "https://w3id.org/biolink/vocab/related_to",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000003"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "https://w3id.org/biolink/vocab/nothing",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000003"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/BFO_0000050",
+     "pred": "subPropertyOf",
+     "obj": "http://purl.obolibrary.org/obo/RO_0002131"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/BFO_0000050",
+     "pred": "inverseOf",
+     "obj": "http://purl.obolibrary.org/obo/BFO_0000051"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000001",
+     "pred": "part_of",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000002"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000001",
+     "pred": "has_part",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000002"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000001",
+     "pred": "some thing",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000002"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://www.w3.org/2004/02/skos/core#exactMatch",
+     "obj": "http://purl.obolibrary.org/obo/DOID_114"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "http://www.w3.org/2002/07/owl#equivalentClass",
+     "obj": "http://purl.obolibrary.org/obo/DOID_114"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/GO_0000001",
+     "pred": "http://purl.obolibrary.org/obo/BFO_0000066",
+     "obj": "http://purl.obolibrary.org/obo/GO_0005634"
+    },
+    {
+     "sub": "http://purl.obolibrary.org/obo/MONDO_0000002",
+     "pred": "is_a",
+     "obj": "http://purl.obolibrary.org/obo/MONDO_0000001"
+    }
+   ]
+  }
+ ]
+}
