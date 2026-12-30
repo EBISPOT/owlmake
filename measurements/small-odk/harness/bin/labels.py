@@ -7,7 +7,7 @@ def bans(p):
     return dict(m.groups() for m in map(BAN.match, open(p, encoding="utf-8", errors="replace").read().split("\n")) if m)
 for l in open(W + "survey.tsv"):  # RO, at its end, is no repository of the forty
     r = l.split("\t")[0].split("/")[1]; D = f"{W}results/{r}/"
-    if not os.path.isdir(D) or r == "obo-relations": continue
+    if not os.path.isdir(D) or r in ("obo-relations", "cell-ontology", "bio-attribute-ontology"): continue
     for t in sorted(os.listdir(D)):
         if not t.endswith(".tsv"): continue
         c = t[:-4]
