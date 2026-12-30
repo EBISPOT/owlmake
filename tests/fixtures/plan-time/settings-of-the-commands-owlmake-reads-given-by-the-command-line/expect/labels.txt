@@ -1,0 +1,2 @@
+?s	?l
+<http://example.org/A>	"a"

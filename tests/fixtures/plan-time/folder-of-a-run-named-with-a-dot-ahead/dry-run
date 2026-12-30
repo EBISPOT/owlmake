@@ -1,0 +1,7 @@
+exit 0
+echo from the folder other/a.txt > a.out
+echo from the folder other/b.txt > b.log
+echo from the folder other/b.txt > b.sum
+echo other/a.txt other/a.txt other/b.txt other/ ./other/a.txt > out.txt
+wc -c other/a.txt >> out.txt
+cat other/a.txt other/b.txt >> out.txt

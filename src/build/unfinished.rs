@@ -107,17 +107,11 @@ pub fn status(cmd: &mut std::process::Command) -> std::io::Result<std::process::
     child.wait().inspect(|status| ended_with_the_run(*status))
 }
 
-/// Run `cmd` to its end and take what it prints, as [`status`] runs it.
-pub fn output(cmd: &mut std::process::Command) -> std::io::Result<std::process::Output> {
-    let child = cmd.stdout(std::process::Stdio::piped()).spawn()?;
-    let _known = Child::of(child.id());
-    child.wait_with_output().inspect(|output| ended_with_the_run(output.status))
-}
-
-struct Child(u32);
+/// A process a recipe has started that has not ended, for as long as this lives.
+pub(super) struct Child(u32);
 
 impl Child {
-    fn of(id: u32) -> Child {
+    pub(super) fn of(id: u32) -> Child {
         state().children.push(id);
         Child(id)
     }
@@ -135,7 +129,9 @@ impl Drop for Child {
 #[cfg(all(unix, not(target_arch = "wasm32")))]
 pub use interrupts::{is_this_process, watch};
 #[cfg(all(unix, not(target_arch = "wasm32")))]
-use interrupts::{ended_with_the_run, wait_for_the_end};
+pub(super) use interrupts::{ended_with_the_run, is_its_own};
+#[cfg(all(unix, not(target_arch = "wasm32")))]
+use interrupts::wait_for_the_end;
 
 #[cfg(not(all(unix, not(target_arch = "wasm32"))))]
 pub fn is_this_process() {}
@@ -144,7 +140,11 @@ pub fn watch() {}
 #[cfg(not(all(unix, not(target_arch = "wasm32"))))]
 fn wait_for_the_end() {}
 #[cfg(not(all(unix, not(target_arch = "wasm32"))))]
-fn ended_with_the_run(_: std::process::ExitStatus) {}
+pub(super) fn ended_with_the_run(_: std::process::ExitStatus) {}
+#[cfg(not(all(unix, not(target_arch = "wasm32"))))]
+pub(super) fn is_its_own() -> bool {
+    false
+}
 
 /// A run that is interrupted. The signal is taken by a handler that does nothing but
 /// hand it to a thread of its own ([`watch`]), which removes what the running recipes
@@ -179,7 +179,7 @@ mod interrupts {
     /// sent to every process of a run may end a command before this process has taken it:
     /// one that was ended by such a signal is given a while for that, and one that failed
     /// otherwise, as a program may that catches it, a moment.
-    pub(super) fn ended_with_the_run(status: std::process::ExitStatus) {
+    pub fn ended_with_the_run(status: std::process::ExitStatus) {
         use std::os::unix::process::ExitStatusExt;
         if status.success() || TAKEN.load(Ordering::Relaxed) == -1 {
             return;
@@ -194,6 +194,11 @@ mod interrupts {
 
     pub fn is_this_process() {
         OWN.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether this process is an `om` of its own.
+    pub fn is_its_own() -> bool {
+        OWN.load(Ordering::Relaxed)
     }
 
     extern "C" fn take(signal: libc::c_int) {

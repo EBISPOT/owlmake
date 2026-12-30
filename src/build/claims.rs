@@ -19,7 +19,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
-use super::{failed_has, memo_has, same_path, same_target, Repo};
+use anyhow::Result;
+
+use super::{failed_has, memo_has, noting_a_failure, same_path, same_target, Repo};
+use crate::plan::step::Step;
 
 /// A thread that builds targets.
 #[derive(Clone)]
@@ -78,6 +81,9 @@ pub struct Claims {
     /// run for one of them.
     at_once: Mutex<HashMap<String, AtOnce>>,
     ran: Condvar,
+    /// Each target left half made, with the one target that fails with it
+    /// ([`leave_half_made`]), or `None` where that is the goal itself.
+    half_made: Mutex<HashMap<String, Option<String>>>,
 }
 
 /// What became of a target that one run of a recipe makes with others.
@@ -175,6 +181,20 @@ impl Claims {
         made.or_else(|| self.not_there.lock().unwrap().contains(target).then_some(None))
     }
 
+    /// The one target that fails with `target`, which is left half made
+    /// ([`leave_half_made`]); `Some(None)` where `target` fails as a goal of the run and
+    /// nothing with it. `None` for a target that is not left so.
+    pub(crate) fn fails_with(&self, target: &str) -> Option<Option<String>> {
+        self.half_made.lock().unwrap().get(target).cloned()
+    }
+
+    /// The targets left half made ([`leave_half_made`]), by name.
+    pub(crate) fn half_made(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.half_made.lock().unwrap().keys().cloned().collect();
+        names.sort();
+        names
+    }
+
     /// Record that the run looked at `target` and left it as it was.
     pub(crate) fn leave(&self, target: &str) {
         self.state.lock().unwrap().left.insert(target.to_string());
@@ -254,12 +274,18 @@ impl State {
         false
     }
 
+    /// The target `me` builds, or the nearest builder that started it builds: the
+    /// innermost of those `counts` is true of.
+    fn building(&self, me: &Builder, counts: impl Fn(&str) -> bool) -> Option<String> {
+        std::iter::once(me.id)
+            .chain(me.started_by.iter().rev().copied())
+            .find_map(|id| self.held.iter().rev().find(|(k, b)| b.id == id && counts(k)).map(|(k, _)| k.clone()))
+    }
+
     /// `key` as it is circular for `me`: asked for on behalf of the target
     /// `me` builds, or the nearest builder that started it builds.
     fn circular(&self, me: &Builder, key: &str, dir_rel: &str) -> Circular {
-        let dependent = std::iter::once(me.id)
-            .chain(me.started_by.iter().rev().copied())
-            .find_map(|id| self.held.iter().rev().find(|(_, b)| b.id == id).map(|(k, _)| k.clone()));
+        let dependent = self.building(me, |_| true);
         let own = dependent.as_deref().is_some_and(|d| same_target(d, key, dir_rel));
         Circular { dependent, target: key.to_string(), own }
     }
@@ -314,6 +340,13 @@ impl Claim<'_> {
     /// Record the target as built, so no later visit builds it again.
     pub(crate) fn succeed(&mut self) {
         self.succeeded = true;
+    }
+
+    /// Give the claim up with `made`, what came of making the target. A failure is recorded
+    /// first, so that a builder which waits for the target is told of it, and neither takes the
+    /// file there is for a built one nor makes it again.
+    pub(crate) fn settle<T>(self, made: Result<T>) -> Result<T> {
+        noting_a_failure(self.repo, &self.key, made)
     }
 }
 
@@ -440,6 +473,55 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
         state = repo.claims.settled.wait(state).unwrap();
         state.waiting.retain(|(w, _)| w.id != me.id);
     }
+}
+
+/// The target this builder is making, or the nearest that started it, besides `target`:
+/// the one that asked for `target`. `None` where the run itself did.
+pub(crate) fn asking_for(repo: &Repo, target: &str) -> Option<String> {
+    let dir_rel = dir_rel(repo);
+    let state = repo.claims.state.lock().unwrap();
+    state.building(&Builder::current(), |k| !same_target(k, target, &dir_rel))
+}
+
+/// Record that `target` is left half made: it has several rules, a run that goes on past
+/// what fails (`-k`) ran them all, and the first went well where a later one failed.
+///
+/// One target fails with it, the first that comes to it, or the goal it is itself. Any
+/// that comes to it later finds it as its rules left it, and is made. With one job the
+/// first is the one asking. Several jobs come to it in any order, so there it is the
+/// first in the order one job goes through the goals and what each needs, and what is
+/// built is the same however many there are.
+pub(crate) fn leave_half_made(repo: &Repo, target: &str) {
+    let asking = asking_for(repo, target);
+    let first = match repo.jobs {
+        1 if asking.is_some() => asking,
+        _ => first_to_need(repo, target).unwrap_or(asking),
+    };
+    repo.claims.half_made.lock().unwrap().insert(target.to_string(), first);
+}
+
+/// The first target that needs `target` on the way through the goals of the run, each with
+/// what it needs in the order it lists it: `Some(None)` where `target` is a goal that comes
+/// before any that needs it, and `None` where no goal leads to it.
+fn first_to_need(repo: &Repo, target: &str) -> Option<Option<String>> {
+    fn walk<'r>(repo: &Repo<'r>, by: &'r str, target: &str, seen: &mut HashSet<&'r str>) -> Option<String> {
+        let rule = repo.target(by).filter(|_| seen.insert(by))?;
+        let of_its_rules = rule.steps.iter().filter_map(|step| match step {
+            Step::Rule { needs, .. } => Some(needs),
+            _ => None,
+        });
+        std::iter::once(&rule.needs).chain(of_its_rules).flatten().find_map(|need| match need == target {
+            true => Some(by.to_string()),
+            false => walk(repo, need, target, seen),
+        })
+    }
+    let goals = if repo.asked_for.is_empty() { &repo.plan.default_targets } else { &repo.asked_for };
+    let mut seen = HashSet::new();
+    goals.iter().find_map(|goal| match repo.target(goal) {
+        _ if goal == target => Some(None),
+        Some(goal) => walk(repo, &goal.target, target, &mut seen).map(Some),
+        None => None,
+    })
 }
 
 /// Those the build does not keep of `target` and the targets one run of its recipe makes

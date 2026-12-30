@@ -1,0 +1,12 @@
+exit 0
+robot convert -i in.ofn --format ttl -o one.owl
+robot convert -i in.ofn --format=ttl -o side.owl convert -f "ttl" -o staged.owl
+robot reason -i in.ofn --reasoner structural --equivalent-classes-allowed none -o reasoned.owl
+robot materialize -i in.ofn --reasoner structural annotate --ontology-iri http://example.org/m.owl -o materialized.owl
+if [ -f in.ofn ]; then robot reduce -i in.ofn -r structural -o reduced.owl; fi
+robot query -i in.ofn --format tsv --query q.rq labels.txt
+robot convert -i in.ofn --clean-obo strict --format obo --check false -o one.obo
+robot extract -i in.ofn --method BOT --term http://example.org/B --intermediates none -o module.owl
+robot collapse -i in.ofn --threshold 3 -o collapsed.owl
+robot convert -i in.ofn --format omn -o printed.owl
+cat one.owl staged.owl reasoned.owl materialized.owl reduced.owl labels.txt one.obo module.owl collapsed.owl printed.owl > out.txt

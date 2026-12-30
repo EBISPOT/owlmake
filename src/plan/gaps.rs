@@ -379,6 +379,7 @@ mod tests {
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
+            not_written_as: Default::default(),
             recipe_variables: Default::default(),
             by_pattern: None,
             stem_values: Vec::new(),
@@ -433,13 +434,18 @@ mod tests {
             mirror_by_its_age: false,
             mirror_by_pattern: false,
             mirror_tests_imports: false,
+            mirror_tests_its_switch: false,
             mirror_branches: vec![],
             by_its_rule: false,
         };
         let (cached, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(!cached);
         assert!(absent.is_none(), "{absent:?}");
+        // One whose rule says what it needs and has no recipe may be made by what that does.
         imp.mirror_steps.clear();
+        let (_, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
+        assert!(absent.is_none(), "{absent:?}");
+        imp.mirror_inputs.clear();
         let (_, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(absent.is_some());
         assert!(absent.as_deref().unwrap_or_default().contains("`mirror/mondo.owl` is absent and has no rule to build"), "{absent:?}");

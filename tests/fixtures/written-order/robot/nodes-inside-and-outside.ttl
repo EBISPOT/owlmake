@@ -1,0 +1,204 @@
+@prefix : <http://example.org/t#> .
+@prefix t: <http://example.org/t#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/t> .
+
+<http://example.org/t> rdf:type owl:Ontology .
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/t#p
+t:p rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/t#q
+t:q rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/t#A
+t:A rdf:type owl:Class .
+
+
+###  http://example.org/t#B
+t:B rdf:type owl:Class ;
+    owl:equivalentClass [ owl:intersectionOf ( t:A
+                                               _:genid3
+                                             ) ;
+                          rdf:type owl:Class
+                        ] ;
+    rdfs:subClassOf [ rdf:type owl:Restriction ;
+                      owl:onProperty t:p ;
+                      owl:someValuesFrom t:A
+                    ] ;
+    owl:disjointWith _:genid3 .
+
+_:genid3 rdf:type owl:Restriction ;
+          owl:onProperty t:p ;
+          owl:someValuesFrom t:A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:B ;
+   owl:annotatedProperty owl:disjointWith ;
+   owl:annotatedTarget _:genid3 ;
+   rdfs:comment "a node of an annotated axiom, inside another expression"
+ ] .
+
+
+###  http://example.org/t#C
+t:C rdf:type owl:Class ;
+    owl:equivalentClass _:genid7 ,
+                        _:genid9 ;
+    rdfs:subClassOf [ owl:intersectionOf ( t:A
+                                           [ rdf:type owl:Restriction ;
+                                             owl:onProperty t:q ;
+                                             owl:someValuesFrom t:A
+                                           ]
+                                         ) ;
+                      rdf:type owl:Class
+                    ] ,
+                    [ owl:intersectionOf ( t:C
+                                           [ rdf:type owl:Restriction ;
+                                             owl:onProperty t:q ;
+                                             owl:someValuesFrom t:A
+                                           ]
+                                         ) ;
+                      rdf:type owl:Class
+                    ] .
+
+_:genid7 owl:intersectionOf ( t:A
+                               _:genid9
+                             ) ;
+          rdf:type owl:Class .
+
+_:genid9 rdf:type owl:Restriction ;
+          owl:onProperty t:q ;
+          owl:someValuesFrom t:A .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:C ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid7 ;
+   rdfs:comment "the first of them"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:C ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid9 ;
+   rdfs:comment "one text inside two expressions of one text"
+ ] .
+
+
+###  http://example.org/t#D
+t:D rdf:type owl:Class ;
+    owl:equivalentClass _:genid20 ;
+    rdfs:subClassOf _:genid20 .
+
+_:genid20 rdf:type owl:Restriction ;
+           owl:onProperty t:p ;
+           owl:someValuesFrom t:B .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:D ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid20 ;
+   rdfs:comment "stated by its annotation alone"
+ ] .
+
+
+###  http://example.org/t#E
+t:E rdf:type owl:Class ;
+    rdfs:subClassOf _:genid22 ,
+                    _:genid27 .
+
+_:genid22 owl:intersectionOf ( t:A
+                                [ rdf:type owl:Restriction ;
+                                  owl:onProperty t:q ;
+                                  owl:someValuesFrom t:B
+                                ]
+                              ) ;
+           rdf:type owl:Class .
+
+_:genid27 owl:intersectionOf ( [ owl:intersectionOf ( t:A
+                                                       [ rdf:type owl:Restriction ;
+                                                         owl:onProperty t:q ;
+                                                         owl:someValuesFrom t:B
+                                                       ]
+                                                     ) ;
+                                  rdf:type owl:Class
+                                ]
+                                [ rdf:type owl:Restriction ;
+                                  owl:onProperty t:q ;
+                                  owl:someValuesFrom t:B
+                                ]
+                              ) ;
+           rdf:type owl:Class .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:E ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid22 ;
+   rdfs:comment "inside an axiom that has another node twice"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:E ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid27 ;
+   rdfs:comment "the axiom that has one node twice"
+ ] .
+
+
+###  http://example.org/t#F
+t:F rdf:type owl:Class ;
+    owl:equivalentClass [ rdf:type owl:Class ;
+                          owl:complementOf [ rdf:type owl:Restriction ;
+                                             owl:onProperty t:p ;
+                                             owl:someValuesFrom t:C
+                                           ]
+                        ] .
+
+
+###  http://example.org/t#G
+t:G rdf:type owl:Class ;
+    owl:equivalentClass _:genid37 ;
+    rdfs:subClassOf _:genid36 ;
+    owl:disjointWith [ rdf:type owl:Restriction ;
+                       owl:onProperty t:p ;
+                       owl:someValuesFrom t:C
+                     ] .
+
+_:genid37 rdf:type owl:Restriction ;
+           owl:onProperty t:p ;
+           owl:someValuesFrom t:C .
+
+_:genid36 rdf:type owl:Class ;
+           owl:complementOf _:genid37 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:G ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid37 ;
+   rdfs:comment "a node of two classes, inside another they share"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource t:G ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid36 ;
+   rdfs:comment "the other they share"
+ ] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

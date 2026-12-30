@@ -68,7 +68,9 @@ Each looked like a small exception. Each broke the purpose.
   its result — `variables`, `default_targets`, `native_qc`, `requires` are all
   this shape.
 - **Nothing in a plan should be inert.** A step that never runs makes the plan
-  claim work it does not do; drop it at ingest instead.
+  claim work it does not do; drop it at ingest instead. A recipe line that does
+  nothing, or only prints (`true`, `pwd`), is no such step: it runs, and a dry
+  run says it.
 - **If a target cannot be named from the plan, it cannot be run.** Record every
   rule, including the grouping ones that have prerequisites and no recipe.
 
@@ -151,6 +153,26 @@ need the file, and is nothing to the others. A variable the configuration goes o
 below the rule is held to its default. The default may be made of another variable
 (`DIR ?= $(BASE)`), which a run may name as well.
 
+A target may be a run's to name where every run names it: `$(X).out` with
+`X ?= $(error set X)`, or with `X` unset under a line that stops the build of a run that leaves
+it so. The plan then states the target by the reference (`{param:X}.out`), and a run puts its
+value in place wherever the plan names the target, before it looks for what it is to build. A
+run that gives a value that is no part of one name is refused by name, and so is one that gives
+the target the name of another. No such plan is written where the name decides more: a pattern
+(`$(X)/%.out`), a folder a recipe takes off it (`$(@D)` of `$(X).out`), a line for a pattern
+that gives a variable. A variable with any other default is held to that, as above.
+
+A file goes by its name without the `./` it opens with, whoever writes it: for `DIR=./other`
+the target needs `other/a.txt`, and for `DIR=.` it needs `a.txt`. A recipe that has the name
+from the build (`$<`, `$^`, `$(dir $<)`) has it so, which the plan says by a reference of its
+own, `{param:path DIR}/a.txt`; one that writes `$(DIR)/a.txt` itself has the value as it was
+given. Two rules for one pattern may then need the same files, `%.out: $(DIR)/%.txt` and
+`%.out: %.txt` for `DIR=.`. They are one rule in such a run, the later, unless the recipe of
+the first makes other files with it. A function that looks for the value in such a name,
+`$(patsubst $(DIR)/%,%,$<)`, finds it for `DIR=other` and not for `DIR=./other`. The target
+then says how a run may not write the value (`not_written_as: {DIR: ["./"]}`), and one that
+does is refused by its name.
+
 A folder outside the repository is no part of that shape. Where a path opens with a
 variable that a run may name, and the default of the variable is an absolute path or
 nothing (`$(ODK_RESOURCES_DIR)/obo.epm.json`), no rule of the build makes the file, so the
@@ -217,8 +239,9 @@ but a recipe reads it, and either its value would decide the test of a recipe's
 `if` while the plan is written — MONDO's `if [ $(GITHUB_ACTION) = false ]` — or
 every reading of it is text a shell runs, a step a shell runs as owlmake's
 own step would (`rm -f $(CLEANFILES)`, `wget $(URL) -O $@`), or the one word of an option that says how
-an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`): a level, a
-format, a limit, and no file. Ingest then writes no value into a
+an ontology command does its work (`report --fail-on $(REPORT_FAIL_ON)`, `convert --format $(FMT)`): a
+level, a format, a reasoner, a limit, and no file, nor a word that is part of a file's name as well
+(`query --queries q.rq --format $(FMT)`). Ingest then writes no value into a
 step: the branch stays in the plan, and the variable is a parameter whose
 default is the assigned value and that only a command line gives another
 (`command_line_only`), since make lets no environment replace an assignment.
@@ -241,6 +264,12 @@ then refers to those of them a run gives a value (`default: 'v{version}'`,
 `default: '{param:KEPT} b.txt'`), so a run that names one of them changes it, and holds
 the text of the others. One whose value holds what a command prints, the names of files,
 the target or a switch stays a variable the plan is written under.
+
+A recipe may add to a variable that is the run's to give, or that has a default in plain
+text: `$(eval NAME += more)`. That adds to what the environment gives it, and to the default
+where that gives none, and a value from the command line stands as it is, so each target that
+reads it says how it is built then (`replaced_by_command_line`). With `$(eval override NAME +=
+more)` it is added to as well.
 
 A line may give a target a default (`x.txt: V ?= own`). It counts only where the variable
 has no value where the line stands, from the run's environment or a line above. Where what
@@ -272,7 +301,10 @@ in it.
 
 A value made of the target being built (`export AT = $@`), and one a line gives a
 single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
-its recipe (`op: export`). A variable the configuration marks `unexport` is stated
+its recipe (`op: export`). The make of ODK 1.7 takes a target's lines about its exports
+another way, and a build that follows it does: what one line says of the environment
+stands until another says otherwise (`x.txt: export V = 1`, then `x.txt: V = 2`), and one
+may say `unexport`. A variable the configuration marks `unexport` is stated
 as `false`: no step's process has it, whatever a run gives it. One that it assigns
 and does not export has its value in a step's environment only where the run's
 environment has the variable, as make has it; the plan states that (`replaces`) for
@@ -302,8 +334,9 @@ keeps or removes (`transient_target_cases`), and which targets are `precious` to
 that keep one file, each under a switch of its own, have it go where a run turns both off, and
 that is a case of the two. A missing one is made after everything else its
 target needs, and only where the target is made. Where `.INTERMEDIATE` names what is made from
-the files of a pattern, the plan states it as the pattern, unless the line stands inside a
-conditional or another line keeps one of those files: a file a rule names stays then.
+the files of a pattern, the plan states it as the pattern, and as what a run has under its own
+values of the switches where the line stands inside a conditional. A file of those that a rule
+names stays in a run without the line, and one that is precious stays in every run.
 
 A file on the way that is there already is made again where it is older than what it is made
 from, if patterns alone name it. One that a line names (`.SECONDARY`, `.INTERMEDIATE`) is on the
@@ -355,11 +388,19 @@ of the pattern target that makes the name for the files there are (`by_pattern`)
 by name where that recipe names all the rule needs (`$^`), or a line gives the target a variable
 of its own.
 
+Under `-k` the rules of a target after one that fails are run all the same. Where the first of
+them went well, one target fails with it, the first that comes to it in the order one job goes,
+and every other is made from it as its rules left it. The run has failed.
+
 A rule for any name at all (`%: %.sh`) makes a name that is asked for, or that a rule of its own
 names, and none that a pattern rule needs, and no pattern rule is used twice on the way to a
 name. Nor does it make one whose name says what kind of file it is: one that fits another
 pattern, or ends in a suffix make knows. The plan states the ones it knows by neither a rule nor
 a file (`not_for`).
+
+A name with a `%` that no pattern has is that of a file: `%.log` of `out.txt %.log: a.txt`,
+where the first name has none, and `a\%.log`, which is `a%.log`. The plan states the target by
+that name.
 
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
@@ -370,7 +411,9 @@ and a run is built by the one that names the most of its own. A switch may make 
 thing of a target for one case of a parameter, or for the values a recipe gives: VBO's rule
 for a module stands under `IMP`, and `ifeq ($(WIKIDATA_REFRESH),true)` gives it a second. A
 branch or a goal then names both (`given` or `assigned`, with `under: {IMP: 'false'}`), and
-under its switches a run of that case is built by those branches alone. What the variables of
+under its switches a run of that case is built by those branches alone. Where a switch and a
+parameter decide anything else together — the value of a variable, what is exported, whether a
+file made on the way to others is kept — the parameter is held to its default. What the variables of
 the configuration are under those values is stated as well (`switch_variables`), so
 a run is held to the value a variable has in the half it builds: with `X = false`
 and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
@@ -483,9 +526,11 @@ So is a make that names its file a build of its own (`$(MAKE) -f sub.mk part.txt
 plan file stands in the directory it runs in and has the name of that file before its own,
 `sub.mk.owlmake.yaml`, and says which file that is (`build_file: sub.mk`, or
 `../shared.mk` as the make names it). A Makefile at the root of a repository besides the
-one in `src/ontology` is such a build too: `Makefile.owlmake.yaml`. What no plan file
-states is refused by name: a make given several files with `-f`, and the second of two
-files in one directory's builds that have the same name (`a/x.mk` and `b/x.mk`).
+one in `src/ontology` is such a build too: `Makefile.owlmake.yaml`. A make that is given
+several files reads one after the other, and they are one build
+(`build_file: [a.mk, b.mk]`, in `a.mk,b.mk.owlmake.yaml`). The name of the plan file says
+the folder of a file that is in another one, so `a/x.mk` and `b/x.mk` have one each:
+`a+x.mk.owlmake.yaml`, and `up+shared.mk.owlmake.yaml` for `../shared.mk`.
 
 Under `-i` make goes on past a line of a recipe that fails with the next line, and
 not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
@@ -516,6 +561,11 @@ commands into three recipes. A value written there is read as one in a recipe is
 plan lists the set, and a run that gives it is built under it. A line whose value the
 shell works out (`NAME=$1`) states none. The file states the sets, and it is what a build
 goes by: the scripts are read when the plan is written, and at no other time.
+
+So it is, too, with what the recipes of one build give a make they start for another
+(`$(MAKE) -f sub.mk out.txt X=b`, `$(MAKE) -C deep X=b`), which hands on what it was given
+itself. Ingest reads them off the configuration of the repository's other builds, whichever
+of them it is writing the plan of, and that build's plan lists the sets.
 
 A target may differ under such a set by a switch as well, as uPheno's do by `PAT`. The set
 then has a branch of the target for each value of the switch (`assigned` with `under`).
@@ -807,6 +857,19 @@ is this binary. Every shell a step starts is made in one place
 (`build::recipe::step_shell`), which is what gives it owlmake's commands under
 those names. A route that reached the machine's ROBOT or OWLTools would be a
 build that needs them again and does not say so.
+
+What a script starts is not in the text of a step. On Linux the system says it: a step's
+shell runs under a thread of owlmake's that is told of each program a process of the step
+starts, before the program does anything (`build::watch`), and one that is called `robot`
+or `owltools` is owlmake's from there on, however the script came to it. The step is
+refused by name where owlmake cannot take its place: what `sudo` is to run for someone who
+is not root, and a file with no `#!` line that `bash` would read by itself. Nothing a recipe
+says of a command that fails (`|| true`, `-i`) makes such a step go on. A path that is only
+read or printed stays the path it is. Where the system says nothing (macOS, Windows, a
+container that forbids it), a step that hands over to a script is refused if the repository
+holds such a program that is not ROBOT's or OWLTools' launcher. So is a step that runs a
+program that traces what it starts itself (`strace`, `gdb`), as a process is traced by one
+other alone; where there is no such program it runs as anywhere.
 
 A recipe may read a file of the ODK's image where the image has it, and no machine that
 builds with owlmake has that folder (`build::image`). The extended prefix map and the

@@ -526,6 +526,10 @@ fn add(plan: &mut Plan, mut target: ArtefactPlan, from: usize, intermediate: boo
 /// with a rule of its own beside it ([`ArtefactPlan::own_rule`]) needs what that
 /// gives whichever makes it, and is that rule alone where none can be used.
 ///
+/// Two that the run has make a name from the same files are one rule given twice
+/// ([`given_again`]): the later makes what either would, in its own place, and the
+/// plan is left with that one alone.
+///
 /// A name a target needs and the plan has no target for is made where a pattern
 /// target makes it, as a goal is.
 pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<String>, goals: &[String]) -> Result<()> {
@@ -554,7 +558,8 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
         for (target, from) in made {
             if target.target != name {
                 if target_of(plan, &target.target).is_none() {
-                    add(plan, target, from, true);
+                    let on_the_way = !known.named.contains(&target.target);
+                    add(plan, target, from, on_the_way);
                 }
                 continue;
             }
@@ -570,6 +575,8 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
         let target = crate::spec::ArtefactSpec::named(&name).into_plan().joined_to(&own);
         replace(plan, ArtefactPlan { own_rule: None, ..target }, &own, dir);
     }
+    let mut place = 0..;
+    plan.pattern_targets.retain(|_| place.next().is_none_or(|i| !known.given_again.contains(&i)));
     add_files_needed(plan, &settled, goals, dir)?;
     // What a target with a rule of its own needs is looked for afresh.
     let mut unstated: Vec<String> = known
@@ -774,6 +781,20 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
     fits
 }
 
+/// Which of `patterns` are given again further down: a later one makes the same name from the
+/// same files, and is the one there is. One whose recipe makes others with it
+/// ([`ArtefactPlan::made_with`]) stands beside a later one, and so does one for a target of
+/// its own ([`ArtefactPlan::only_for`]).
+fn given_again(patterns: &[ArtefactPlan]) -> HashSet<usize> {
+    let is_a_rule = |a: &ArtefactPlan| a.only_for.is_none() && !a.missing_rule;
+    let is_the_same = |a: &ArtefactPlan, later: &ArtefactPlan| is_a_rule(later) && a.target == later.target && a.needs == later.needs;
+    let given = |i: &usize| {
+        let a = &patterns[*i];
+        is_a_rule(a) && a.made_with.is_empty() && patterns[i + 1..].iter().any(|later| is_the_same(a, later))
+    };
+    (0..patterns.len()).filter(given).collect()
+}
+
 /// Whether `pattern` is the text alone, and so fits every name.
 ///
 /// Such a pattern target makes what a run asks for, what a rule of its own names
@@ -813,6 +834,25 @@ pub(crate) fn made_as_stated(patterns: &[ArtefactPlan], target: &ArtefactPlan) -
     Ok(None)
 }
 
+/// Whether `target`, one that `plan` states, has a rule of its own in no run: whatever the
+/// run, a pattern target makes it or there is no rule for it.
+pub(crate) fn has_no_rule_of_its_own(plan: &Plan, target: &ArtefactPlan) -> Result<bool> {
+    let is_a_patterns = |way: &ArtefactPlan| -> Result<bool> {
+        Ok(way.own_rule.is_none()
+            && match way.by_pattern {
+                Some(by_pattern) => by_pattern,
+                None => way.missing_rule || made_as_stated(&plan.pattern_targets, way)?.is_some(),
+            })
+    };
+    let mut is_so = is_a_patterns(target)?;
+    for branch in &target.branches {
+        let mut way = target.clone();
+        way.take(branch.clone());
+        is_so = is_so && is_a_patterns(&way)?;
+    }
+    Ok(is_so)
+}
+
 /// How a target one of the plan's pattern targets makes is made of the files there
 /// are ([`Search::choice_for`]).
 enum Choice {
@@ -838,6 +878,7 @@ impl Search<'_> {
     /// The pattern targets `name` fits that the run has a rule for ([`fits`]).
     fn fits(&self, name: &str) -> Vec<(usize, Stem)> {
         let mut fits = fits(&self.plan.pattern_targets, name);
+        fits.retain(|(i, _)| !self.known.given_again.contains(i));
         fits.retain(|(i, _)| !self.known.ruleless.contains(&self.plan.pattern_targets[*i].target));
         fits
     }
@@ -1024,6 +1065,8 @@ pub struct PatternMade {
     ruleless: HashSet<String>,
     /// Which of the plan's pattern targets are [`ArtefactPlan::terminal`].
     terminal: HashSet<usize>,
+    /// Which of them a later one stands in the place of ([`given_again`]).
+    given_again: HashSet<usize>,
 }
 
 impl PatternMade {
@@ -1050,6 +1093,7 @@ impl PatternMade {
             for_any_name: HashSet::new(),
             ruleless,
             terminal: (0..plan.pattern_targets.len()).filter(|i| plan.pattern_targets[*i].terminal).collect(),
+            given_again: given_again(&plan.pattern_targets),
         };
         let has_a_rule = |a: &&ArtefactPlan| !a.missing_rule && !found.ruleless.contains(&a.target);
         for a in plan.artefacts.iter().chain(&plan.prerequisites).filter(has_a_rule).collect::<Vec<_>>() {

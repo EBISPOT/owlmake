@@ -23,7 +23,7 @@ use super::order::{in_order_written, mentioned, Ordered};
 use crate::tree_sort::run_merge_sort;
 
 /// What a query says of the rows that are equal in every column.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Repeats {
     Kept,
     /// `DISTINCT`: the first of them stays.

@@ -22,6 +22,7 @@ use crate::spec;
 use super::make_options::Reporting;
 
 #[derive(ClapArgs)]
+#[command(version, display_name = "om", disable_version_flag = true)]
 pub struct Args {
     /// Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as
     /// release artefacts (matched by filename `oba.owl`, artefact name `base`, or
@@ -31,6 +32,10 @@ pub struct Args {
     /// repo is built.
     #[arg(value_name = "TARGET")]
     pub targets: Vec<String>,
+    /// Print owlmake's version, as `om --version` does, and build nothing.
+    #[arg(long = "version", action = clap::ArgAction::Version)]
+    pub version: Option<bool>,
+
     /// `-B`/`--always-make`: run every target's recipe even when its output is
     /// newer than its prerequisites. Execution applies the up-to-date test to
     /// recipe targets, so without this there is no way to force a rebuild
@@ -294,8 +299,8 @@ fn is_a_name_alone(plan: &Plan, name: &str) -> bool {
 /// off the `mirrors` refresh group, which is where the plan writes down what the
 /// mirror switch covers. A mirror that pattern rules alone make, from a file that is not
 /// there and that nothing makes, is none until that file is, as a target of
-/// [`stated_targets`] is not.
-fn mirror_targets(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
+/// [`stated_targets`] is not. `pinned` says that the run has the mirrors off.
+fn mirror_targets(repo: &OdkRepo, plan: &Plan, pinned: bool) -> Vec<String> {
     let Some(g) = plan.refresh_groups.iter().find(|g| g.name == "mirrors") else {
         return Vec::new();
     };
@@ -314,10 +319,17 @@ fn mirror_targets(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
         };
         plan.imports.iter().filter(|i| i.id == id).all(made)
     };
+    // A plan written with the mirrors off has no rule for a mirror whose rule goes with their
+    // switch, though it may have one for the name that fetches it.
+    let pinned = pinned && plan.written_on("MIR") == Some(false);
+    let goes = |id: &str| {
+        let goes = |i: &crate::plan::ImportPlan| !i.mirror_outside_its_switch && !i.mirror_tests_its_switch;
+        pinned && plan.imports.iter().any(|i| i.id == id && goes(i))
+    };
     let mut out = Vec::new();
     for t in &g.targets {
         if let Some(id) = mirror_target_id(plan, t).filter(|id| exists(t) || has_a_rule(id)) {
-            out.push(t.clone());
+            out.extend((exists(t) || !goes(&id)).then(|| t.clone()));
             out.extend(Some(format!("mirror-{id}")).filter(|name| mirror_target_id(plan, name).is_some()));
         }
     }
@@ -902,7 +914,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             .map(|a| a.target.clone())
             .chain(pattern_product_targets(&full_plan))
             .chain(full_plan.merged_import.clone())
-            .chain(mirror_targets(&repo, &full_plan))
+            .chain(mirror_targets(&repo, &full_plan, mirrors_pinned))
             // A pattern target is a target for every name of its shape, and so
             // is no one file.
             .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))
@@ -1231,12 +1243,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let (t, kind) = &kinds[i];
         if !matches!(kind, Kind::Artefact) {
             i += 1;
-            // Steps whose prerequisites were not all made do not run.
+            // Steps whose prerequisites were not all made do not run. One left half made
+            // keeps those of one target alone from it.
             if let Kind::Steps { after } = kind {
                 let failed = repo.failed.lock().unwrap().clone();
-                if let Some(bad) =
-                    after.iter().find(|n| failures.contains(*n) || unmade.contains(*n) || failed.contains(*n))
-                {
+                if let Some(bad) = after.iter().find(|n| match repo.claims.fails_with(n) {
+                    Some(with_it) => with_it.as_deref() == Some(t.as_str()),
+                    None => failures.contains(*n) || unmade.contains(*n) || failed.contains(*n),
+                }) {
                     status!("make: *** [{t}] not remade because of errors: `{bad}` failed in this run");
                     continue;
                 }
@@ -1295,13 +1309,17 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Err(e) if keep_going => {
                 status!("make: [FAIL] {e:#}");
                 let failed = repo.failed.lock().unwrap();
-                if !batch.iter().any(|a| failed.contains(a)) {
+                if !batch.iter().any(|a| failed.contains(a) || repo.claims.fails_with(a).is_some()) {
                     unmade.extend(batch.iter().cloned());
                 }
                 artefact_err = Some(e);
             }
             Err(e) => return Err(e),
         }
+    }
+    // A target left half made fails the run, whether or not another fails with it.
+    if failures.is_empty() && artefact_err.is_none() {
+        failures = repo.claims.half_made();
     }
     // A release made one target at a time is published once the last is made.
     if one_by_one && publish && failures.is_empty() && output_dir == repo.dir && repo.root != repo.dir {
@@ -1350,6 +1368,7 @@ fn make_target(
         );
     }
     let mut args = Args {
+        version: None,
         targets: std::iter::once(target.to_string()).chain(assignments.iter().cloned()).collect(),
         always_make: false,
         build_files: Vec::new(),
@@ -1487,6 +1506,7 @@ fn obtain_plan(
             }
         }
     };
+    plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     pattern_targets_of_the_run(&mut plan, run);
     add_pattern_goals(&repo, &mut plan, goals)?;
     let plan = bind_run_inputs(&repo, plan, run)?;
@@ -1561,6 +1581,7 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
+    let plan = spec::name_targets(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
     pattern_targets_of_the_run(&mut plan, run);
@@ -1811,7 +1832,7 @@ fn regen_plan_of(
     write: PlanWrite,
     written: &mut BTreeSet<crate::odk::elsewhere::Build>,
 ) -> Result<Kept> {
-    let plan_path = repo.root.join(format.file_name_for(repo.build_file.as_deref()));
+    let plan_path = repo.root.join(format.file_name_for(&repo.build_files));
     let rules = repo.worked_out()?;
     rules.left_out.iter().for_each(|line| status!("{line}"));
     let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
@@ -1822,7 +1843,7 @@ fn regen_plan_of(
         // configuration is gone ([`spec::find_in`]).
         let mut kept = None;
         for format in [spec::PlanFormat::Yaml, spec::PlanFormat::Json] {
-            let path = repo.root.join(format.file_name_for(repo.build_file.as_deref()));
+            let path = repo.root.join(format.file_name_for(&repo.build_files));
             if path.is_file() {
                 check_plan_file(&path, &spec)?;
                 kept.get_or_insert(path);
@@ -1842,7 +1863,7 @@ fn regen_plan_of(
         spec::PlanFormat::Yaml => spec::PlanFormat::Json,
         spec::PlanFormat::Json => spec::PlanFormat::Yaml,
     };
-    let other = repo.root.join(other.file_name_for(repo.build_file.as_deref()));
+    let other = repo.root.join(other.file_name_for(&repo.build_files));
     if other.is_file() {
         spec::save(&spec, &other)?;
         status!("make: regenerated {} alongside it", other.display());

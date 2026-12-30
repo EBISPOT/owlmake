@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record the rows ROBOT gives the queries of three folders of tests/fixtures: for each line
+# Record the rows ROBOT gives the queries of four folders of tests/fixtures: for each line
 # of queries.txt, after a line `==> N <==` in answers.out, the table as it is written.
 #
 #   scripts/gen_query_answers_fixture.sh
@@ -7,6 +7,9 @@
 # - query-parts, over classes.ttl: queries with a part after an OPTIONAL that reads a
 #   variable the OPTIONAL leaves unbound in some rows, with a REDUCED, with a subquery on
 #   numbers, and with aggregates of nothing.
+# - query-optionals, over classes.ttl: queries with several patterns that read what one or
+#   more OPTIONAL parts leave unbound in some rows, beside those parts, in a UNION and in
+#   another OPTIONAL, and a REDUCED subquery that does.
 # - query-sorts, over labels.ttl: an ORDER BY, a MIN and a MAX over values that compare in a
 #   circle: texts with no language and in several, and numbers beside texts.
 # - query-dataset, over document.owl, with `--tdb true`: the order a dataset on disk reads
@@ -46,6 +49,7 @@ record() {
 }
 mkdir -p "$made"
 record query-parts classes.ttl
+record query-optionals classes.ttl
 record query-sorts labels.ttl
 record query-dataset document.owl on-disk
 cd query-dataset
