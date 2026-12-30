@@ -292,12 +292,12 @@ fn regex_and_replace_read_lookaround_and_back_references() {
     );
 }
 
-/// The flags are `i`, `m`, `s` and `q`, in any order and number: `i` folds
-/// case as Unicode does where an inline `(?i)` folds ASCII letters alone, and
-/// `q` makes the pattern plain text. Each result is what ROBOT 1.9.8 (Jena ARQ
-/// 3.17.0) gives.
+/// The flags are `i`, `m`, `s`, `q` and `x`, in any order and number: `i` folds
+/// case as Unicode does where an inline `(?i)` folds ASCII letters alone, `q`
+/// makes the pattern plain text, and `x` leaves its blanks out. Each result
+/// without an `x` is what ROBOT 1.9.8 (Jena ARQ 3.17.0) gives, which has no `x`.
 #[test]
-fn regex_and_replace_take_the_flags_i_m_s_and_q() {
+fn regex_and_replace_take_the_flags_i_m_s_q_and_x() {
     let q = Queryable::from_model(&texts()).unwrap();
     assert_eq!(passing(&q, "", r#"REGEX(?l, "^A", "i")"#), "ACDFGJ");
     assert_eq!(passing(&q, "", r#"REGEX(?l, "^a", "ii")"#), "ACDFGJ");
@@ -322,10 +322,11 @@ fn regex_and_replace_take_the_flags_i_m_s_and_q() {
     assert_eq!(bound(&q, "G", r#"REPLACE(?l, ".", "-", "q")"#), r#""a-c""#);
     assert_eq!(bound(&q, "D", r#"REPLACE(?l, "a", "$0$0", "q")"#), r#""aa""#);
     assert_eq!(bound(&q, "B", r#"REPLACE(?l, "A", "-", "i"@en)"#), r#""X -mount""#);
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^ A mount", "ix")"#), "AF");
+    assert_eq!(bound(&q, "B", r#"REPLACE(?l, "X [ ] a", "-", "x")"#), r#""-mount""#);
 }
 
-/// A pattern that is not one, or a flag that is not one (`x` among them),
-/// fails the query when the query itself gives it, as a literal or computed
+/// A pattern that is not one, or a flag that is not one, fails the query when the query itself gives it, as a literal or computed
 /// from literals, even with no row to evaluate it for. `REGEX` takes a
 /// language-tagged flags argument the same way. As ROBOT 1.9.8 (Jena ARQ
 /// 3.17.0) fails them.
@@ -340,10 +341,8 @@ fn a_pattern_or_flag_the_query_gives_and_is_refused_fails_the_query() {
         }
     };
     for (body, names) in [
-        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a m o", "x"))"#, "`x`"),
-        (r#"?c rdfs:label ?l BIND(REPLACE(?l, "a m o", "-", "x") AS ?r)"#, "`x`"),
-        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a m o", "x") || true)"#, "`x`"),
-        (r#"?c rdfs:label ?l OPTIONAL { ?c rdfs:comment ?p FILTER(REGEX(?l, "a", "x")) }"#, "`x`"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a", "y") || true)"#, "`y`"),
+        (r#"?c rdfs:label ?l OPTIONAL { ?c rdfs:comment ?p FILTER(REGEX(?l, "a", "y")) }"#, "`y`"),
         (r#"?c rdfs:label ?l FILTER(REGEX(?l, "^a", "z"))"#, "`z`"),
         (r#"?c rdfs:label ?l FILTER(REGEX(?l, "^a", "I"))"#, "`I`"),
         (r#"?c rdfs:label ?l BIND(REPLACE(?l, "a", "-", "z") AS ?r)"#, "`z`"),
@@ -353,9 +352,9 @@ fn a_pattern_or_flag_the_query_gives_and_is_refused_fails_the_query() {
         (r#"?c rdfs:label ?l BIND(REPLACE(?l, "(", "-") AS ?r)"#, "`(`"),
         (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a{2,1}"))"#, "`a{2,1}`"),
         (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "("))"#, "`(`"),
-        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "a", "x"))"#, "`x`"),
-        (r#"?c rdfs:comment ?l BIND(REPLACE(?l, "a", "-", "x") AS ?r)"#, "`x`"),
-        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "a", CONCAT("x", "")))"#, "`x`"),
+        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "a", "y"))"#, "`y`"),
+        (r#"?c rdfs:comment ?l BIND(REPLACE(?l, "a", "-", "y") AS ?r)"#, "`y`"),
+        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "a", CONCAT("y", "")))"#, "`y`"),
         (r#"?c rdfs:comment ?l FILTER(REGEX(?l, CONCAT("(", "")))"#, "`(`"),
         (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a", UCASE("i")))"#, "`I`"),
     ] {
@@ -372,7 +371,7 @@ fn a_pattern_or_flag_the_query_gives_and_is_refused_fails_the_query() {
 #[test]
 fn a_pattern_or_flag_from_the_data_and_refused_is_that_rows_error() {
     let q = Queryable::from_model(&texts()).unwrap();
-    let flags = r#"VALUES ?f { "i" "x" "iz" "i"@en 5 }"#;
+    let flags = r#"VALUES ?f { "i" "y" "iz" "i"@en 5 }"#;
     let patterns = r#"VALUES ?p { "^a$" "(" "^A$"@en 5 }"#;
     assert_eq!(passing(&q, flags, r#"REGEX(?l, "^A$", ?f)"#), "D");
     assert_eq!(passing(&q, patterns, "REGEX(?l, ?p)"), "D");
@@ -381,7 +380,7 @@ fn a_pattern_or_flag_from_the_data_and_refused_is_that_rows_error() {
     assert_eq!(passing(&q, "", r#"REGEX(?l, "^a"@en)"#), "");
     assert_eq!(passing(&q, "", r#"REGEX(?l, ?unbound)"#), "");
     assert_eq!(passing(&q, "", r#"REGEX(?l, "(", ?unbound)"#), "");
-    assert_eq!(passing(&q, "", r#"REGEX(?l, "a", IF(true, "x", "i"))"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "a", IF(true, "y", "i"))"#), "");
     let select = |given: &str, expr: &str| {
         q.query_table(&format!(
             "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -389,8 +388,8 @@ fn a_pattern_or_flag_from_the_data_and_refused_is_that_rows_error() {
         ))
     };
     for (given, expr) in [
-        (r#"VALUES ?f { "x" }"#, r#"REGEX(?l, "a", ?f)"#),
-        (r#"VALUES ?f { "x" }"#, r#"REPLACE(?l, "a", "-", ?f)"#),
+        (r#"VALUES ?f { "y" }"#, r#"REGEX(?l, "a", ?f)"#),
+        (r#"VALUES ?f { "y" }"#, r#"REPLACE(?l, "a", "-", ?f)"#),
         (r#"VALUES ?p { "(" }"#, "REGEX(?l, ?p)"),
         (r#"VALUES ?p { "(" }"#, r#"REPLACE(?l, ?p, "-")"#),
         (r#"VALUES ?p { 5 }"#, r#"REPLACE(?l, ?p, "-")"#),
@@ -472,5 +471,34 @@ AnnotationAssertion(:n :D "123456789012345678901234567890.5"^^xsd:decimal)
         ("SELECT ?s WHERE { ?s :n \"9223372036854775808\"^^xsd:long }", ""),
     ] {
         assert_eq!(cells(query), rows, "{query}");
+    }
+}
+
+/// The rows of a query nothing sorts come in the same order each time it is run, a join by
+/// two variables among them, one of which a branch of a `UNION` leaves unbound.
+#[test]
+fn a_query_gives_its_rows_in_the_same_order_each_time() {
+    let mut document = "@prefix : <http://ex/> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n".to_string();
+    for i in 0..8 {
+        document += &format!(":c{i} a owl:Class ; :n {}, {} .\n", i % 3, i % 2);
+    }
+    for i in 0..24 {
+        document += &format!(
+            "[ a owl:Axiom ; owl:annotatedSource :c{} ; owl:annotatedProperty :p ; owl:annotatedTarget \"{i}\" ; \
+             :s :{} ] .\n",
+            i * i % 8,
+            if i % 3 == 0 { "a" } else { "b" }
+        );
+    }
+    let model = owlmake::io::load_from(std::io::Cursor::new(document), owlmake::io::Format::Turtle).unwrap();
+    let rows = || {
+        let query = "PREFIX : <http://ex/> PREFIX owl: <http://www.w3.org/2002/07/owl#>
+                     SELECT ?a ?c { ?a owl:annotatedSource ?c . { ?c :n ?n } UNION { ?a :s :b } }";
+        Queryable::from_model(&model).unwrap().query_table(query).unwrap().tsv_rows
+    };
+    let first = rows();
+    assert_eq!(first.len(), 46);
+    for _ in 0..20 {
+        assert_eq!(rows(), first);
     }
 }

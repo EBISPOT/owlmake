@@ -6,7 +6,7 @@ use crate::type_inference::{
 };
 use oxrdf::Variable;
 use spargebra::algebra::PropertyPathExpression;
-use spargebra::term::{GroundTermPattern, NamedNodePattern};
+use spargebra::term::{GroundTerm, GroundTermPattern, NamedNodePattern};
 use std::cmp::{max, min};
 
 /// `rdf:type` — used by the cardinality heuristic that treats `?x a <T>` lookups
@@ -1213,10 +1213,17 @@ fn seed_cost(pattern: &GraphPattern, input_types: &VariableTypes) -> usize {
     // a literal instead of through VALUES and the query drops from >4 minutes
     // (unfinished) to the 28s it takes just to load the graph.
     //
-    // Same shape as the `?x rdf:type <T>` penalty below: push it back so it never
-    // seeds when a sibling can, without inflating the join-COST estimate.
-    if matches!(pattern, GraphPattern::Values { .. }) {
-        return usize::MAX;
+    // So it comes after every sibling that can start, without a higher join-COST
+    // estimate. One of IRIs comes before a sibling that has no term and reads all there
+    // is: a predicate `VALUES` names finds its triples alone. A literal finds others of
+    // its value, and is compared with what the siblings have found.
+    if let GraphPattern::Values { bindings, .. } = pattern {
+        let is_iri = |term: &Option<GroundTerm>| matches!(term, Some(GroundTerm::NamedNode(_)));
+        return if bindings.iter().flatten().all(is_iri) {
+            estimate_triple_pattern_size(false, false, false) - 1
+        } else {
+            usize::MAX
+        };
     }
     if let GraphPattern::QuadPattern { subject, predicate, object, .. } = pattern {
         if matches!(predicate, NamedNodePattern::NamedNode(p) if p.as_str() == RDF_TYPE)

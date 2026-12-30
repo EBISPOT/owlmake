@@ -13,7 +13,8 @@
 #################################################################
 
 ###  http://example.org/set-axioms-of-one#p
-:p rdf:type owl:ObjectProperty .
+:p rdf:type owl:ObjectProperty ;
+   owl:equivalentProperty :p .
 
 [ rdf:type owl:AllDisjointProperties ;
    owl:members ( :p

@@ -646,6 +646,10 @@ pub struct Model {
     /// The components an import states and the root asserts as well. They are the
     /// root's, and once the root drops one the closure still holds it.
     pub also_imported: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+    /// The axioms that say of one thing that it is the same as itself and that no document
+    /// stated: a command made each, by giving the members of a set one name or for the entry
+    /// what it names then has. Each holds its member once (see `io::lone_members`).
+    pub made_of_one: std::collections::HashSet<AnnotatedComponent<RcStr>>,
     /// The content of the imports closure while it is held apart from the root:
     /// a command that works on the root alone, and a save, leave it here for the
     /// next command that works on the closure.
@@ -1039,6 +1043,7 @@ impl Model {
             import_sources: Vec::new(),
             imported_components: Default::default(),
             also_imported: Default::default(),
+            made_of_one: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
             labels_since: Default::default(),
@@ -1084,6 +1089,7 @@ impl Model {
         let mut model = Model::from_parts(ont, clone_prefixes(&source.prefixes));
         model.plain_literals_typed = source.plain_literals_typed;
         model.stated_order = source.stated_order.clone();
+        model.made_of_one = source.made_of_one.clone();
         model
     }
 
@@ -1109,6 +1115,7 @@ impl Model {
             import_sources: Vec::new(),
             imported_components: Default::default(),
             also_imported: Default::default(),
+            made_of_one: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
             labels_since: Default::default(),
@@ -1164,6 +1171,7 @@ impl Model {
         self.import_sources = other.import_sources.clone();
         self.imported_components = other.imported_components.clone();
         self.also_imported = other.also_imported.clone();
+        self.made_of_one = other.made_of_one.clone();
         self.imports_apart = other.imports_apart.clone();
         self.imports_changed = other.imports_changed.clone();
         self.labels_since = other.labels_since.clone();

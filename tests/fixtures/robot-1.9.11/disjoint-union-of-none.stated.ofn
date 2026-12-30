@@ -21,7 +21,7 @@ DisjointUnion(:U )
 
 # Class: :V (:V)
 
-DisjointUnion(:V :B)
+DisjointUnion(:V :B :B)
 
 
 )
