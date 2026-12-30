@@ -1,0 +1,9 @@
+.github/workflows/build.yml
+Makefile
+a.in
+a.txt
+b.in
+b.txt
+c.in
+c.txt
+out.txt

@@ -1,0 +1,43 @@
+@prefix X: <http://example.org/x_> .
+@prefix Y: <http://example.org/y_> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix pav: <http://purl.org/pav/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix semapv: <https://w3id.org/semapv/vocab/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sssom: <https://w3id.org/sssom/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+sssom:mapping_justification a owl:AnnotationProperty .
+
+X:1 skos:exactMatch Y:1 .
+
+X:2 skos:exactMatch Y:2 .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:1 ;
+    owl:annotatedTarget Y:1 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Axiom ;
+    owl:annotatedProperty skos:exactMatch ;
+    owl:annotatedSource X:2 ;
+    owl:annotatedTarget Y:2 ;
+    sssom:mapping_justification semapv:LexicalMatching .
+
+[] a owl:Ontology ;
+    dcterms:description "A long description of a mapping set that goes on and on, beyond eighty columns, so that a writer that folds its lines folds this one: here and there." ;
+    dcterms:license "https://example.org/lic"^^xsd:anyURI ;
+    dcterms:title "Café — the set" ;
+    pav:authoredOn "2020-01-02"^^xsd:date ;
+    rdfs:comment "yes" ;
+    rdfs:seeAlso "https://example.org/see" ;
+    owl:versionInfo 1.1e+00 ;
+    sssom:creator_label "Jane",
+        "Joe" ;
+    sssom:mapping_set_id "https://example.org/v"^^xsd:anyURI ;
+    sssom:other "a: b # c" .
+
+

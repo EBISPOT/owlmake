@@ -1,0 +1,14 @@
+Counter({True: 168, False: 12})
+1 all IMP=true MIR=true PAT=false 0 0 odk only ['hp-odk.yaml'] om only []
+16 all IMP=true MIR=false PAT=true 2 2 odk only ['hp-odk.yaml'] om only []
+31 all IMP=true MIR=false PAT=false 2 2 odk only ['hp-odk.yaml'] om only []
+46 all IMP=false MIR=true PAT=true 0 0 odk only ['hp-odk.yaml'] om only []
+61 all IMP=false MIR=true PAT=false 0 0 odk only ['hp-odk.yaml'] om only []
+76 all IMP=false MIR=false PAT=true 0 0 odk only ['hp-odk.yaml'] om only []
+91 all IMP=false MIR=false PAT=false 0 0 odk only ['hp-odk.yaml'] om only []
+106 all COMP=false 0 0 odk only ['hp-odk.yaml'] om only []
+121 all IMP_LARGE=false 0 0 odk only ['hp-odk.yaml'] om only []
+136 all IMP=FALSE PAT=FALSE MIR=FALSE 0 0 odk only ['hp-odk.yaml'] om only []
+151 all IMP=false COMP=false 0 0 odk only ['hp-odk.yaml'] om only []
+166 all PAT=no MIR=1 2 2 odk only ['hp-odk.yaml'] om only []
+finished

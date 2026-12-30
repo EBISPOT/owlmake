@@ -1,0 +1,13 @@
+Counter({True: 274, False: 12})
+75 all 0 0 odk only ['hp-odk.yaml'] om only []
+80 all_odk 0 0 odk only ['hp-odk.yaml'] om only []
+113 fungal 0 0 odk only ['_updates.tsv'] om only []
+114 gram 0 0 odk only ['_updates.tsv'] om only []
+139 hpo_phenotype_pipeline 0 0 odk only [] om only ['../patterns/definitions.owl', '../sparql/simple-seed.sparql', 'hp-simple-non-classified.owl', 'hp.owl', 'tmp/hp-preprocess.owl', 'tmp/merged-hp-edit.ofn']
+140 hpoa 2 0 odk only [] om only ['tmp/hpo-annotation-data/rare-diseases/current/genes_to_disease.txt', 'tmp/hpo-annotation-data/rare-diseases/current/genes_to_phenotype.txt', 'tmp/hpo-annotation-data/rare-diseases/current/phenotype_to_genes.txt']
+150 mappings 0 2 odk only [] om only []
+181 mycobacteria 0 0 odk only ['_updates.tsv'] om only []
+191 prepare_release 0 0 odk only ['hp-odk.yaml'] om only []
+192 prepare_release_fast 0 0 odk only ['hp-odk.yaml'] om only []
+232 template_behaviour_pipeline 0 2 odk only ['reports/hp-edit.owl-obo-report.tsv'] om only []
+235 test_fast 0 0 odk only [] om only ['../patterns/definitions.owl', '../sparql/deprecated-consider-violation.sparql', '../sparql/deprecated_class_reference-violation.sparql', '../sparql/double-space-violation.sparql', '../sparql/equivalent-classes-violation.sparql', '../sparql/hp_terms.sparql']
