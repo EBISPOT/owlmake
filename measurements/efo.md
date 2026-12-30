@@ -5,6 +5,17 @@ with every output file compared byte for byte. The first part is the measurement
 of 30 December 2026. It was stopped before it was complete, and "Not measured"
 says what is missing. The second part is the full measurement of 25 December.
 
+# 30 December 2026, second run (dev 6d541234)
+
+Work in progress; the results are added as they are measured.
+
+## Unnamed nodes in `efo-edit.owl` after `remove-defs-no-genus`
+
+The difference the first run of the day left without a verdict is **ROBOT's own
+variation**. ROBOT 1.9.7 ran the recipe's command four times on the same two files
+(once under make, three times by hand). The four outputs number the 14 unnamed
+nodes in four different orders. The statements are the same every time.
+
 # 30 December 2026
 
 ## Result
