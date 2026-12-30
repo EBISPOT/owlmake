@@ -1,0 +1,6 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/o>
+Declaration(Class(<http://example.org/n/Z>))
+Declaration(AnnotationProperty(<http://example.org/n/noted>))
+AnnotationAssertion(<http://example.org/n/noted> <http://example.org/n/Z> "by hand")
+)

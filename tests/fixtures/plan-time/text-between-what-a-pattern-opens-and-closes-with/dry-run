@@ -1,0 +1,13 @@
+exit 0
+mkdir -p made
+echo "made of tables/hp-de.babelon.tsv" > made/de.txt
+mkdir -p made
+echo "made of tables/hp-fr.babelon.tsv" > made/fr.txt
+mkdir -p made
+echo "made of tables/hp-nl.babelon.tsv" > made/nl.txt
+mkdir -p made
+echo "made of tables/hp-zh.old.babelon.tsv" > made/zh.old.txt
+echo  de  fr  nl  zh.old > out.txt
+echo "[de fr nl zh.old], 4 of them" >> out.txt
+echo "<de> <fr> <nl> <zh.old>" >> out.txt
+cat made/de.txt made/fr.txt made/nl.txt made/zh.old.txt >> out.txt

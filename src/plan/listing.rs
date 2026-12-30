@@ -21,7 +21,8 @@
 //! every path, and a file added under a pattern is in the next invocation's
 //! plan with no change to the plan file. [`state`] writes the elements that
 //! hold a stand-in as the plan file states them (`each: PATTERN`, `as:` the
-//! element with `{each:path}`, `{each:file}`, `{each:stem}` for the name),
+//! element with `{each:path}`, `{each:file}`, `{each:stem}` for the name, or
+//! `{each:match}` for what the pattern's `*` stands for in it),
 //! and [`read`] is its inverse.
 //!
 //! A list may also be the words a file holds ([`Each::of_words`]). What is made of those in
@@ -124,11 +125,17 @@ const FIELD: char = '\u{E002}';
 const ENTRY: char = '\u{E003}';
 const WRITTEN_FROM: u32 = 0xE100;
 
-/// The name a plan file writes for a listed name, its last part, and its last
+/// The word a plan file writes for a listed name, for its last part, and for its last
 /// part without the extension the pattern ends in.
 pub const PATH: &str = "{each:path}";
 pub const FILE: &str = "{each:file}";
 pub const STEM: &str = "{each:stem}";
+/// The word for what the pattern's wildcards stand for in the name: `fr`, where the pattern
+/// is `tables/hp-*.babelon.tsv` and the name `tables/hp-fr.babelon.tsv`.
+pub const MATCH: &str = "{each:match}";
+
+/// The words of [`PATH`] and the others, each of which a text may hold for a name.
+const WORDS: [&str; 4] = [PATH, FILE, STEM, MATCH];
 
 /// What a file name may stand straight after in a text, besides whitespace.
 const OPENS_A_WORD: [char; 10] = ['\'', '"', '(', ')', ';', ',', '<', '>', '|', '`'];
@@ -731,6 +738,15 @@ pub fn stands_for_each(word: &str) -> bool {
     marks(word).iter().any(|m| !m.first)
 }
 
+/// Whether the words `word` stands for are in the order of the names each is made of: the text
+/// behind what the pattern's wildcards stand for is the text the pattern closes with. Behind
+/// another, `a-x` and `a` are made of `a-x.tsv` and `a.tsv`, in the order of those.
+pub fn is_in_the_order_of_its_names(word: &str) -> bool {
+    let marks = marks(word);
+    let behind = literal_ends(word).1;
+    marks.iter().all(|mark| mark.first || (marks.len() == 1 && mark.each.literal_parts().2 == behind))
+}
+
 /// `text` as it reads where every pattern it holds a stand-in of names a
 /// file: each stand-in as the pattern, which is one word that is not empty.
 pub fn where_named(text: &str) -> String {
@@ -868,14 +884,14 @@ fn names_nothing(text: &str, dir: Option<&Path>, among: &Prerequisites) -> Resul
 
 /// `text` with the stand-ins of the reading `of` written as the plan file
 /// writes a listed name: its path, its last part, or its last part without
-/// the extension the pattern ends in — whichever the text around it spells.
-/// An error where the text spells none of them, or holds one of those three
-/// words already.
+/// the extension the pattern ends in — whichever the text around it spells —
+/// and what the pattern's wildcards stand for in it where that text spells none
+/// of them. An error where the text holds one of those words already.
 fn placeheld(text: &str, of: &Mark) -> Result<String> {
     if !marks(text).iter().any(|m| m.same_reading(of)) {
         return Ok(text.to_string());
     }
-    if [PATH, FILE, STEM].iter().any(|word| text.contains(word)) {
+    if WORDS.iter().any(|word| text.contains(word)) {
         bail!("`{}` holds a word a plan file writes for a listed name", shown(text));
     }
     let each = &of.each;
@@ -909,12 +925,7 @@ fn placeheld(text: &str, of: &Mark) -> Result<String> {
         } else if let Some(stem) = each.closing_stem().filter(|stem| before.ends_with(opens) && after.starts_with(stem)) {
             (opens.len(), STEM, stem.len())
         } else {
-            bail!(
-                "`{}` is made from a name of {} in a way a plan file has no word for: it writes the whole \
-                 name, its last part, or its last part without the extension",
-                shown(text),
-                each.shown()
-            );
+            (0, MATCH, 0)
         };
         out.push_str(&before[..before.len() - cut]);
         out.push_str(word);
@@ -925,7 +936,7 @@ fn placeheld(text: &str, of: &Mark) -> Result<String> {
 }
 
 /// `text` as a plan file wrote it under `of`, with the stand-in for each of
-/// the three words.
+/// the words for a name.
 fn stood_in(text: &str, of: &Mark) -> String {
     let (within, opens, closes) = of.each.literal_parts();
     let mark = of.text();
@@ -933,6 +944,7 @@ fn stood_in(text: &str, of: &Mark) -> String {
     text.replace(PATH, &format!("{within}{opens}{mark}{closes}"))
         .replace(FILE, &format!("{opens}{mark}{closes}"))
         .replace(STEM, &format!("{opens}{mark}{stem}"))
+        .replace(MATCH, &mark)
 }
 
 /// `text`, a word a plan file writes for each name of `each`, with a stand-in
@@ -957,7 +969,7 @@ pub fn unmarked(text: &str) -> String {
 }
 
 /// One of a pattern's names as a text of a plan file writes it: `text` with
-/// the three words given `name`.
+/// the words for one given `name`.
 pub fn written_for(text: &str, each: &Each, name: &str) -> String {
     let of = Mark { each: each.clone(), reading: 0, first: false, before: 0, after: 0, with: Vec::new() };
     named(&stood_in(text, &of), &of, name)
@@ -966,7 +978,7 @@ pub fn written_for(text: &str, each: &Each, name: &str) -> String {
 /// The words `words` as a plan file states them where they are what a build
 /// lists when a recipe runs: a word that holds no stand-in as it is, and the
 /// words made for each name of a pattern as that pattern and those words,
-/// with the three words for the name.
+/// with the words for the name.
 ///
 /// A stand-in of one of the readings `own` is no listing of the recipe's: it
 /// is part of the name of the target the recipe makes, and stays in the word.
@@ -1461,7 +1473,7 @@ fn stated_each(mark: &Mark) -> serde_json::Map<String, Value> {
 }
 
 /// A text made from the first of a pattern's names, as a plan file states
-/// it: the pattern, and the text with the three words for that name.
+/// it: the pattern, and the text with the words for that name.
 fn state_first(text: &str) -> Result<Option<Value>> {
     let Some(mark) = marks(text).into_iter().find(|m| m.first) else { return Ok(None) };
     if marks(text).iter().any(|m| !m.same_reading(&mark)) {
@@ -1474,7 +1486,7 @@ fn state_first(text: &str) -> Result<Option<Value>> {
 
 /// Write every element of `plan` that holds a stand-in as a plan file states
 /// it: `each:` the pattern, what it leaves out, and `as:` the element with
-/// the three words for the name — a sequence of words where several are made
+/// the words for the name — a sequence of words where several are made
 /// for one name.
 pub fn state(plan: &mut Value) -> Result<()> {
     match plan {
@@ -1591,7 +1603,7 @@ fn read_from(plan: &mut Value, readings: &mut usize) {
                     mark.with = words
                         .iter()
                         .map(|word| match word {
-                            Value::String(text) if ![PATH, FILE, STEM].iter().any(|held| text.contains(held)) => {
+                            Value::String(text) if !WORDS.iter().any(|held| text.contains(held)) => {
                                 text.clone()
                             }
                             _ => HELD_WORD.to_string(),
@@ -1931,19 +1943,19 @@ mod tests {
         assert_eq!(placeheld(&format!("-s {file}"), &of).unwrap(), "-s {each:file}");
         let stem = file.strip_suffix(".sparql").unwrap();
         assert_eq!(placeheld(&format!("reports/x-{stem}.tsv"), &of).unwrap(), "reports/x-{each:stem}.tsv");
-        // What the wildcard matched, without the text the pattern opens with,
-        // is none of the three.
+        // What the wildcard matched, without the text the pattern opens with.
         let matched = stem.strip_prefix("qc-").unwrap();
-        assert!(placeheld(matched, &of).is_err());
+        assert_eq!(placeheld(&format!("check-{matched}"), &of).unwrap(), "check-{each:match}");
         assert!(placeheld(&format!("{name} {{each:file}}"), &of).is_err());
         // Another reading of the same pattern is left as it stands.
         let other = each.stand_in(2);
         assert_eq!(placeheld(&format!("{name} {other}"), &of).unwrap(), format!("{{each:path}} {other}"));
         // And each word reads back as the same text.
-        for text in [name.clone(), format!("-s {file}"), format!("reports/x-{stem}.tsv {name}")] {
+        for text in [name.clone(), format!("-s {file}"), format!("reports/x-{stem}.tsv {name}"), format!("check-{matched} {file}")] {
             assert_eq!(stood_in(&placeheld(&text, &of).unwrap(), &of), text);
         }
         assert_eq!(written_for("-d ../m/{each:file} {each:stem}", &each, "../sparql/qc/qc-a.b.sparql"), "-d ../m/qc-a.b.sparql qc-a.b");
+        assert_eq!(written_for("check-{each:match}", &each, "../sparql/qc/qc-a.b.sparql"), "check-a.b");
         assert_eq!(shown(&name), "../sparql/qc/qc-<each of ../sparql/qc/qc-*.sparql>.sparql");
     }
 

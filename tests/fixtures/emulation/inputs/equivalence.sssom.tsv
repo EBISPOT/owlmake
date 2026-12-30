@@ -1,0 +1,8 @@
+#curie_map:
+#  EX: http://purl.obolibrary.org/obo/EX_
+#  owl: http://www.w3.org/2002/07/owl#
+#mapping_set_id: http://example.org/set
+#mapping_set_title: A set
+#license: http://example.org/licence
+subject_id	subject_label	subject_type	predicate_id	object_id	object_label	object_type	mapping_justification	confidence	comment	author_label	mapping_date
+EX:1	one	owl class	owl:equivalentClass	EX:2	two	owl class	semapv:ManualMappingCuration	0.9		Ann	2024-01-02

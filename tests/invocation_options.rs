@@ -19,9 +19,8 @@
 
 mod scratch;
 
-use owlmake::build::Emulation;
+use owlmake::emulation::{self, Behaviour, Emulation};
 use owlmake::io::{self, RunOptions};
-use owlmake::sssom::release::Release;
 
 /// The tests here read and write process state, so they take turns.
 static PROCESS_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -86,18 +85,18 @@ fn an_invocation_runs_under_the_emulation_it_is_started_with() {
         let out = dir.join(out).display().to_string();
         ["convert", "-i", &inp.display().to_string(), "-o", &out].map(String::from).to_vec()
     };
-    let emulation = Emulation { robot: Some((1, 9, 10)), odk: Some((1, 6, 1)) };
-    owlmake::build::set_emulation(Some(emulation));
-    let mut argv = owlmake::build::emulation_args();
-    owlmake::build::set_emulation(None);
+    let emulated_release = Emulation::of(Some((1, 6, 1)), Some((1, 9, 10)));
+    emulation::set(Some(emulated_release));
+    let mut argv = emulation::arguments();
+    emulation::set(None);
     argv.extend(convert("emulated.obo"));
     assert_eq!(owlmake::cli::run_argv(argv), 0, "the emulated invocation should succeed");
-    assert_eq!(owlmake::build::emulation(), Some(emulation));
+    assert_eq!(Emulation::current(), emulated_release);
     let emulated = std::fs::read_to_string(dir.join("emulated.obo")).unwrap();
     assert!(!emulated.contains("[Instance]"), "not written as ODK 1.6.1 writes:\n{emulated}");
 
     assert_eq!(owlmake::cli::run_argv(convert("plain.obo")), 0);
-    assert_eq!(owlmake::build::emulation(), None, "a later invocation inherited the emulation");
+    assert_eq!(Emulation::current(), Emulation::default(), "a later invocation inherited the emulation");
     let plain = std::fs::read_to_string(dir.join("plain.obo")).unwrap();
     assert!(plain.contains("[Instance]"), "the individual was not written:\n{plain}");
 
@@ -106,9 +105,9 @@ fn an_invocation_runs_under_the_emulation_it_is_started_with() {
     let mut argv = vec!["__emulate-robot-version=1.9.8".to_string()];
     argv.extend(convert("robot-1.9.8.obo"));
     assert_eq!(owlmake::cli::run_argv(argv), 0);
-    assert_eq!(Release::current(), Release::V1_6_0);
+    assert!(Behaviour::SssomJavaOf1_6.is_reproduced());
     assert_eq!(owlmake::cli::run_argv(convert("after.obo")), 0);
-    assert_eq!(Release::current(), Release::V1_7, "a later invocation inherited the release");
+    assert!(!Behaviour::SssomJavaOf1_6.is_reproduced(), "a later invocation inherited the release");
 
     for bad in ["__emulate-robot-version=1.9", "__emulate-odk-version=1.6.1"] {
         let mut argv = vec![bad.to_string()];

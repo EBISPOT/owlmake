@@ -1752,7 +1752,7 @@ impl OdkRepo {
 /// ([`crate::plan::listing::expand`]).
 ///
 /// A plan is also refused here for what a plan file could not state of it —
-/// a name used in a way the file has no word for, a value that is no element
+/// a text that holds a word of the file's for a name, a value that is no element
 /// of a list, a pattern outside the repository — so that a build with its
 /// build files in the tree and one from the plan file alone accept the same
 /// configurations.
@@ -2524,7 +2524,8 @@ fn may_follow_odk_1_7(dir: &Path) -> bool {
     let of_the_repository = || generated_by(&crate::spec::build_dir_of(top));
     let release = generated_by(dir).or_else(of_the_repository).or_else(|| workflows::odk_image_version(top, dir));
     let stated = || crate::spec::load(&crate::spec::find_in(top).ok()??).ok()?.emulated_releases().0;
-    release.or_else(stated).is_some_and(|release| release >= (1, 7, 0))
+    let emulation = crate::emulation::Emulation::of(release.or_else(stated), None);
+    emulation.reproduces(crate::emulation::Behaviour::CapturesHaveTheRecipesEnvironment)
 }
 
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {

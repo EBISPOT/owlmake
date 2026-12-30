@@ -462,13 +462,13 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
 /// The hash of an extracted mapping as a record of all the fields a mapping may have, of
 /// which an extracted one sets six: a null field counts 43, a set one its string hash,
 /// folded in field order with 59. Which fields a mapping may have, and which of them come
-/// first, is the release's ([`Release`](super::release::Release)).
+/// first, is the release's.
 fn mapping_record_hash(m: &Mapping) -> i32 {
-    use super::release::Release;
-    let (fields, places) = match Release::current() {
-        Release::V1_6_0 => (46, [2, 3, 5, 8, 11, 20]),
-        Release::V1_6_1 => (49, [3, 4, 6, 9, 12, 21]),
-        Release::V1_7 => (52, [1, 2, 4, 7, 10, 19]),
+    use crate::emulation::Behaviour::{ExtractedOrderOf1_6, ExtractedOrderOf1_6_1};
+    let (fields, places) = match () {
+        () if ExtractedOrderOf1_6.is_reproduced() => (46, [2, 3, 5, 8, 11, 20]),
+        () if ExtractedOrderOf1_6_1.is_reproduced() => (49, [3, 4, 6, 9, 12, 21]),
+        () => (52, [1, 2, 4, 7, 10, 19]),
     };
     let slots = ["subject_id", "subject_label", "predicate_id", "object_id", "mapping_justification", "subject_source"];
     let mut hashes = vec![43i32; fields];

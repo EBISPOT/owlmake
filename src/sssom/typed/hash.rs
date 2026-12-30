@@ -3,7 +3,7 @@
 
 use super::{Mapping, Of, Value};
 use crate::cmd::config_check::sha256_hex;
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// The mapping as one text, in which each slot stands behind its name and every text behind its
 /// length.
@@ -35,7 +35,7 @@ fn spelled(mapping: &Mapping) -> String {
 
 /// The hash `%{hash}` is: 64 bits in ODK 1.7, and the longer one in the releases before it.
 pub fn hash(mapping: &Mapping) -> String {
-    if Release::current() < Release::V1_7 {
+    if Behaviour::SssomJavaOf1_6_1.is_reproduced() {
         return long_hash(mapping);
     }
     let hash = spelled(mapping).bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
