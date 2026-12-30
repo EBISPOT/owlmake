@@ -7665,6 +7665,26 @@ fn annotations_that_differ_in_what_they_are_annotated_with_are_written_as_stated
     }
 }
 
+/// A frame of Manchester syntax may have annotations ahead of its name, which are those of
+/// the entity's declaration, whatever kind of entity it is of; a frame of the same entity
+/// without them states a declaration of its own. What is written of such a document is read
+/// again, also where a frame uses a name that an annotated one after it declares.
+#[test]
+fn a_frame_of_any_kind_may_annotate_the_declaration_of_its_entity() {
+    assert_written_in_order("robot", "annotated-frames.omn", &["ofn", "omn"]);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/written-order");
+    let expected = std::fs::read_to_string(dir.join("robot/annotated-frames.read-omn.ofn")).unwrap();
+    let written = |command: &[&str], name: &str| written_in(&dir, command, name).unwrap();
+    assert_eq!(written(&["convert", "-i", "robot/annotated-frames.omn"], "annotated-frames.read-omn.ofn"), expected);
+    let input = tmp("annotated-later.omn");
+    let head = "Prefix: : <http://example.org/t#>\nOntology: <http://example.org/t>\nAnnotationProperty: s\n";
+    let frames = "Class: A SubClassOf: p some A\nObjectProperty: Annotations: s \"a\" p\n";
+    std::fs::write(&input, format!("{head}{frames}")).unwrap();
+    let written = written(&["convert", "-i", input.to_str().unwrap()], "annotated-later.ofn");
+    assert!(written.contains("\nDeclaration(Annotation(:s \"a\") ObjectProperty(:p))\n"), "{written}");
+    assert!(!written.contains("\nDeclaration(ObjectProperty(:p))\n"), "{written}");
+}
+
 /// Two axioms may have the same annotations in two orders, and so may an ontology and an
 /// axiom of it: each is written with them in its own, whichever syntax it is read from, once
 /// it is renamed and beside the axioms of another ontology.

@@ -1,0 +1,80 @@
+Prefix: : <http://example.org/t#>
+Prefix: ex: <http://example.org/t#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+
+Ontology: <http://example.org/t>
+
+AnnotationProperty: ex:s
+AnnotationProperty: ex:r
+AnnotationProperty: rdfs:label
+Class: ex:B
+ObjectProperty: ex:u
+ObjectProperty: ex:v
+Class: ex:C
+
+AnnotationProperty: 
+    Annotations: ex:s "of its AnnotationProperty",
+        Annotations: ex:r "nested" ex:s ex:B
+  ex:a
+    SubPropertyOf: ex:s
+
+Class: ex:C
+    Annotations: ex:a "z"
+
+Class: 
+    Annotations: ex:s "of its Class",
+        Annotations: ex:r "nested" ex:s ex:B
+  ex:A
+    SubClassOf: ex:B
+
+Class: ex:C
+    SubClassOf: ex:A
+
+Datatype: 
+    Annotations: ex:s "of its Datatype",
+        Annotations: ex:r "nested" ex:s ex:B
+  ex:t
+    EquivalentTo: xsd:integer[>= 1]
+
+DataProperty: ex:e
+    Range: ex:t
+
+DataProperty: 
+    Annotations: ex:s "of its DataProperty",
+        Annotations: ex:r "nested" ex:s ex:B
+  ex:d
+    Domain: ex:B
+
+Class: ex:C
+    SubClassOf: ex:d some xsd:string
+
+ObjectProperty: 
+    Annotations: ex:s "of its ObjectProperty",
+        Annotations: ex:r "nested" ex:s ex:B
+  ex:p
+    Domain: ex:B
+    SubPropertyOf: ex:u
+
+Class: ex:C
+    SubClassOf: ex:p some ex:B
+
+Individual: 
+    Annotations: ex:s "of its Individual",
+        Annotations: ex:r "nested" ex:s ex:B
+  ex:i
+    Annotations: rdfs:label "i"
+    Types: ex:B
+
+Individual: ex:j
+    Facts: ex:u ex:i
+
+ObjectProperty: Annotations: ex:s "beside a bare one" ex:v
+
+Individual: Annotations: ex:s "of the default prefix" k
+
+Individual: Annotations: ex:s ex:i <http://example.org/t#l>
+
+Individual: Annotations: ex:s "nothing" _:x
+    Types: ex:B

@@ -68,6 +68,7 @@ by_robot annotations-of-one-text.ofn ofn owx owl ttl
 by_robot annotations-as-stated.ofn ofn owx owl ttl
 by_robot annotated-facts.ofn ofn owx owl ttl omn
 by_robot annotations-in-two-orders.ofn ofn owx owl ttl
+by_robot annotated-frames.omn ofn omn
 # What a command makes of a document, and of one in another syntax, twice.
 made() {
   local out="$1"
@@ -78,6 +79,7 @@ made() {
 }
 made annotations-as-stated.read-owx.ofn convert -i robot/annotations-as-stated.owx
 made annotated-facts.read-omn.ofn convert -i robot/annotated-facts.omn
+made annotated-frames.read-omn.ofn convert -i robot/annotated-frames.omn
 made annotations-as-stated.renamed.ofn rename -i annotations-as-stated.ofn \
   --mapping http://example.org/t#A http://example.org/t#Z --mapping http://example.org/t#s http://example.org/t#a
 made annotations-in-two-orders.read-owx.ofn convert -i robot/annotations-in-two-orders.owx
