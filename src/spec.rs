@@ -532,8 +532,9 @@ pub struct ImportSpec {
     /// however new the module is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_intermediate: bool,
-    /// The rule that makes the mirror stands whatever `MIR` is, so a run that turns that off
-    /// makes the mirror all the same.
+    /// The rule that makes the mirror stands whatever `MIR` is, or this plan is written with
+    /// `MIR` off and has the rule, so a run that turns that off makes the mirror all the
+    /// same.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_outside_its_switch: bool,
     /// A rule of the mirror's own makes it (`mirror/obi.owl:`), by steps that do not name it
@@ -551,6 +552,82 @@ pub struct ImportSpec {
     /// the mirror as it is, there or not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_tests_imports: bool,
+    /// How the mirror is made where a run under other values of the switches makes it by
+    /// another rule than this entry's own, or has none. An entry whole for each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_branches: Vec<MirrorBranchSpec>,
+}
+
+/// The mirror of an import as a run under other values of the switches makes it. Everything
+/// but what selects it is as [`ImportSpec`] has it: a run it is for takes nothing of the
+/// entry's own mirror. One without `mirror_steps` and with no address to fetch from is a
+/// mirror nothing makes there. See [`crate::plan::MirrorBranch`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MirrorBranchSpec {
+    /// The rebuild group whose switch this belongs to (`mirrors`, …), as `when` spells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value of that group's switch which selects it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// Where the values of several switches select it together, each with its group's
+    /// name, in place of `group` and `value`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_steps: Vec<StepSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_inputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_order_only: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_intermediate: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_outside_its_switch: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_by_its_age: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_by_pattern: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_tests_imports: bool,
+}
+
+impl MirrorBranchSpec {
+    fn from_branch(b: &crate::plan::MirrorBranch) -> MirrorBranchSpec {
+        let Selects { group, value, groups, .. } = Selects::of(&b.of);
+        MirrorBranchSpec {
+            group,
+            value,
+            groups,
+            source: b.source.clone(),
+            mirror_steps: b.mirror_steps.iter().map(StepSpec::from_step).collect(),
+            mirror_inputs: b.mirror_inputs.clone(),
+            mirror_order_only: b.mirror_order_only.clone(),
+            mirror_intermediate: b.mirror_intermediate,
+            mirror_outside_its_switch: b.mirror_outside_its_switch,
+            mirror_by_its_age: b.mirror_by_its_age,
+            mirror_by_pattern: b.mirror_by_pattern,
+            mirror_tests_imports: b.mirror_tests_imports,
+        }
+    }
+
+    fn into_branch(self) -> crate::plan::MirrorBranch {
+        let Self { group, value, groups, .. } = self;
+        crate::plan::MirrorBranch {
+            of: Selects { group, value, groups, ..Selects::default() }.into_branch_of(),
+            source: self.source,
+            mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
+            mirror_inputs: self.mirror_inputs,
+            mirror_order_only: self.mirror_order_only,
+            mirror_intermediate: self.mirror_intermediate,
+            mirror_outside_its_switch: self.mirror_outside_its_switch,
+            mirror_by_its_age: self.mirror_by_its_age,
+            mirror_by_pattern: self.mirror_by_pattern,
+            mirror_tests_imports: self.mirror_tests_imports,
+        }
+    }
 }
 
 /// One SPARQL `--query`/`--select`/`--construct` invocation: the query file and
@@ -893,7 +970,8 @@ impl ImportSpec {
     /// The name `mirror-<id>`, where the mirror is stated as made from what it leaves.
     pub(crate) fn mirror_made_of(&self) -> Option<String> {
         let name = format!("mirror-{}", self.id);
-        self.mirror_inputs.contains(&name).then_some(name)
+        let of_branches = self.mirror_branches.iter().flat_map(|branch| &branch.mirror_inputs);
+        self.mirror_inputs.iter().chain(of_branches).any(|input| *input == name).then_some(name)
     }
 
     pub fn from_plan(i: &ImportPlan) -> Self {
@@ -912,6 +990,7 @@ impl ImportSpec {
             mirror_by_its_age: i.mirror_by_its_age,
             mirror_by_pattern: i.mirror_by_pattern,
             mirror_tests_imports: i.mirror_tests_imports,
+            mirror_branches: i.mirror_branches.iter().map(MirrorBranchSpec::from_branch).collect(),
         }
     }
 
@@ -942,6 +1021,7 @@ impl ImportSpec {
             mirror_by_its_age: self.mirror_by_its_age,
             mirror_by_pattern: self.mirror_by_pattern,
             mirror_tests_imports: self.mirror_tests_imports,
+            mirror_branches: self.mirror_branches.into_iter().map(MirrorBranchSpec::into_branch).collect(),
             by_its_rule: false,
         };
         let (cached, absent) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
@@ -1391,18 +1471,32 @@ pub struct TransientCaseSpec {
     /// The paths of `transient_targets` that it keeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
+    /// The names and patterns precious to such a run beside those of `precious`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub precious: Vec<String>,
+    /// Those of `precious` that are not precious to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_precious: Vec<String>,
 }
 
 impl TransientCaseSpec {
     fn from_case(case: &crate::plan::TransientCase) -> TransientCaseSpec {
         let Selects { group, value, groups, .. } = Selects::of(&case.of);
-        TransientCaseSpec { group, value, groups, targets: case.targets.clone(), kept: case.kept.clone() }
+        TransientCaseSpec {
+            group,
+            value,
+            groups,
+            targets: case.targets.clone(),
+            kept: case.kept.clone(),
+            precious: case.precious.clone(),
+            not_precious: case.not_precious.clone(),
+        }
     }
 
     fn into_case(self) -> crate::plan::TransientCase {
-        let Self { group, value, groups, targets, kept } = self;
+        let Self { group, value, groups, targets, kept, precious, not_precious } = self;
         let of = Selects { group, value, groups, ..Selects::default() }.into_branch_of();
-        crate::plan::TransientCase { of, targets, kept }
+        crate::plan::TransientCase { of, targets, kept, precious, not_precious }
     }
 }
 
@@ -3478,7 +3572,10 @@ pub fn hold_folders_it_cannot_leave(plan: &mut Plan, dir: &Path) -> Result<()> {
             a.needs.iter().chain(of_branches).cloned().collect()
         };
         let targets = plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets).flat_map(needs);
-        let of_mirrors = plan.imports.iter().flat_map(|i| i.mirror_inputs.iter().chain(&i.mirror_order_only)).cloned();
+        let of_mirrors = plan.imports.iter().flat_map(|i| {
+            let of_branches = i.mirror_branches.iter().flat_map(|b| b.mirror_inputs.iter().chain(&b.mirror_order_only));
+            i.mirror_inputs.iter().chain(&i.mirror_order_only).chain(of_branches).cloned()
+        });
         targets.chain(of_mirrors).filter_map(|need| Some(crate::plan::in_a_folder(&need)?.0.to_string())).collect()
     };
     if folders.is_empty() {
@@ -3631,10 +3728,17 @@ fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Pat
     for i in bound.imports.iter_mut() {
         i.steps = run.steps(&i.output, &i.steps, &|_| false)?;
         let mirror = format!("the mirror of `{}`", i.id);
-        let named: Vec<String> = i.mirror_inputs.iter().chain(&i.mirror_order_only).cloned().collect();
-        i.mirror_steps = run.steps(&mirror, &i.mirror_steps, &|text| named.iter().any(|name| name == text))?;
-        for path in i.mirror_inputs.iter_mut().chain(&mut i.mirror_order_only) {
-            *path = run.path(&mirror, path)?;
+        let build = |steps: &mut Vec<Step>, inputs: &mut Vec<String>, order_only: &mut Vec<String>| -> Result<()> {
+            let named: Vec<String> = inputs.iter().chain(&*order_only).cloned().collect();
+            *steps = run.steps(&mirror, steps, &|text| named.iter().any(|name| name == text))?;
+            for path in inputs.iter_mut().chain(order_only) {
+                *path = run.path(&mirror, path)?;
+            }
+            Ok(())
+        };
+        build(&mut i.mirror_steps, &mut i.mirror_inputs, &mut i.mirror_order_only)?;
+        for branch in &mut i.mirror_branches {
+            build(&mut branch.mirror_steps, &mut branch.mirror_inputs, &mut branch.mirror_order_only)?;
         }
     }
     for (_, capture) in bound.captures.iter_mut() {
@@ -3806,6 +3910,10 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         let resolved = switches.iter().find(|(f, _)| f == flag).map(|(_, on)| on);
         resolved.or_else(|| written.get(flag)).is_some_and(|on| *on)
     };
+    // Which files it makes on its way to something else and does not keep.
+    let cases = std::mem::take(&mut plan.transient_target_cases);
+    crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
+    crate::plan::take_precious_cases(&mut plan.precious, &cases, &on);
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = chosen_by_switches(&a.branches, |b| &b.of, &on).cloned();
@@ -3817,9 +3925,34 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         let module = plan.imports.iter_mut().find(|i| crate::plan::plain_name(&i.output) == crate::plan::plain_name(&a.target));
         module.into_iter().for_each(|module| module.by_its_rule = true);
     }
+    // And the rule that makes each mirror. The group of the mirrors holds every one, and the
+    // import says whether `MIR` decides its rule.
+    let mirrors = mirror_dir(&plan.variables).to_string();
+    for i in plan.imports.iter_mut() {
+        let branches = std::mem::take(&mut i.mirror_branches);
+        // Where the plan states no rule for the mirror of one, the run may have a rule for any
+        // mirror that makes no file and says so (`@echo "Not refreshing $@"`).
+        let said = || {
+            let is_out = !on("MIR") && !i.mirror_outside_its_switch;
+            is_out.then(|| said_of_a_mirror(&plan.pattern_targets, &format!("{mirrors}/{}.owl", i.id), &plan.transient_targets, i.mirror_intermediate))?
+        };
+        let Some(branch) = chosen_by_switches(&branches, |b| &b.of, &on).cloned().or_else(said) else { continue };
+        let of_others = branch.of.switches().into_iter().flatten().map(|(flag, _)| flag).filter(|flag| *flag != "MIR");
+        taken.extend(of_others.map(|flag| (flag.clone(), format!("{mirrors}/{}.owl", i.id))));
+        i.take_mirror(branch);
+    }
     for (flag, target) in taken {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {
-            g.targets.retain(|t| t != &target);
+            g.targets.retain(|t| crate::plan::plain_name(t) != crate::plan::plain_name(&target));
+        }
+    }
+    // One whose recipe asks for a switch as it runs has its rule with the switch off, and does
+    // then what the recipe says.
+    for a in plan.artefacts.iter().chain(&plan.prerequisites) {
+        for g in plan.refresh_groups.iter_mut().filter(|g| !g.flag.is_empty() && !on(&g.flag)) {
+            if g.targets.contains(&a.target) && refers_to(&a.steps, &g.flag) {
+                g.targets.retain(|t| *t != a.target);
+            }
         }
     }
     // A plan written under a switch turned off states the rules there are with
@@ -3841,10 +3974,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     }
     // What is exported under the value this run gives a switch.
     plan.take_exports_of_switches(&on);
-    // Which files it makes on its way to something else and does not keep.
-    let cases = std::mem::take(&mut plan.transient_target_cases);
-    crate::plan::take_transient_cases(&mut plan.transient_targets, &cases, &on);
-    // And what runs as the build starts.
+    // What runs as the build starts.
     plan.captures.retain(|(_, capture)| capture.under.iter().all(|(flag, value)| on(flag) == crate::plan::is_on(value)));
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
@@ -3854,6 +3984,43 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         plan.default_targets = goal.targets.clone();
     }
     plan
+}
+
+/// Whether one of `steps` refers to the value a run gives the parameter `name`.
+fn refers_to(steps: &[Step], name: &str) -> bool {
+    let mut refers = false;
+    let _ = rewrite_step_strings(steps, &mut |_, _, text| {
+        refers |= crate::plan::param_refs(text).contains(&name);
+        Ok(None)
+    });
+    refers
+}
+
+/// The way the first of `patterns` that `mirror` fits makes it, where that only says something.
+/// The mirror is an intermediate where the plan is written with it as one (`intermediate`), and
+/// where it is among the files the run does not keep (`transient`).
+fn said_of_a_mirror(
+    patterns: &[ArtefactPlan],
+    mirror: &str,
+    transient: &[String],
+    intermediate: bool,
+) -> Option<crate::plan::MirrorBranch> {
+    let mirror = crate::plan::plain_name(mirror);
+    let (at, stem) = crate::plan::stems::fits(patterns, mirror).into_iter().next()?;
+    let made = crate::plan::stems::made_for(&patterns[at], &stem).ok().filter(|made| Step::say_alone(&made.steps))?;
+    let (mirror_order_only, mirror_inputs) = made.needs.into_iter().partition(|need| made.order_only.contains(need));
+    Some(crate::plan::MirrorBranch {
+        of: crate::plan::BranchOf::switch("MIR", "false"),
+        source: "<custom mirror script>".to_string(),
+        mirror_steps: made.steps,
+        mirror_inputs,
+        mirror_order_only,
+        mirror_intermediate: intermediate || transient.iter().any(|name| crate::plan::plain_name(name) == mirror),
+        mirror_outside_its_switch: true,
+        mirror_by_its_age: true,
+        mirror_by_pattern: true,
+        mirror_tests_imports: false,
+    })
 }
 
 /// Select, for each target, the recipe the cases of this run's parameters call
@@ -8764,6 +8931,12 @@ mod format_floor_tests {
         // each of the keys. A target `made_by` another lists what it needs, and
         // not that one, which an older build refuses by name. So the floor stays.
         //
+        // And how its mirror is made under other values of the switches (`mirror_branches`),
+        // where another rule makes it there. An older build refuses the key too.
+        //
+        // A case of the files a run does not keep says which targets are precious to it and
+        // which are not (`precious`, `not_precious`). An older build refuses either key.
+        //
         // The pattern target for any name at all says which it makes none of (`not_for`), and
         // a case that stops the build may name no parameter (`stops` without `given`). An
         // older build knows no key of the first name, needs the second, and refuses either
@@ -8793,7 +8966,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "52dc073be02dde33";
+        const PLAN_SCHEMA_DIGEST: &str = "36c13919efc006c2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8846,6 +9019,20 @@ mod round_trip_tests {
                 mirror_by_its_age: true,
                 mirror_by_pattern: true,
                 mirror_tests_imports: true,
+                mirror_branches: vec![crate::plan::MirrorBranch {
+                    of: crate::plan::BranchOf::Switches(
+                        [("BRI".to_string(), "false".to_string()), ("MIR".to_string(), "false".to_string())].into(),
+                    ),
+                    source: "https://example.org/hp.owl".into(),
+                    mirror_steps: vec![Step::File(crate::build::recipe::FileOp::Touch { paths: vec!["mirror/hp.owl".into()] })],
+                    mirror_inputs: vec!["other_version.txt".into()],
+                    mirror_order_only: vec!["cache".into()],
+                    mirror_intermediate: true,
+                    mirror_outside_its_switch: true,
+                    mirror_by_its_age: true,
+                    mirror_by_pattern: true,
+                    mirror_tests_imports: true,
+                }],
                 by_its_rule: false,
             }],
             merged_import: Some("imports/merged_import.owl".into()),
@@ -9048,6 +9235,8 @@ mod round_trip_tests {
                 of: crate::plan::BranchOf::switch("MIR", "false"),
                 targets: vec!["a.mid".into()],
                 kept: vec!["{stem}.mid".into()],
+                precious: vec!["src/ontology/mirror/hp.owl".into()],
+                not_precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             }],
             delete_on_error: true,
             precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
@@ -9262,6 +9451,11 @@ mod round_trip_tests {
         assert!(back.imports[0].mirror_by_its_age, "a mirror that is there would be made again in every run");
         assert!(back.imports[0].mirror_by_pattern, "a mirror that is there would be made of a file that is not");
         assert!(back.imports[0].mirror_tests_imports, "`IMP=false` would fetch the mirror");
+        assert_eq!(
+            format!("{:?}", back.imports[0].mirror_branches),
+            format!("{:?}", plan.imports[0].mirror_branches),
+            "a run that turns a switch off would make the mirror by the rule there is with it on"
+        );
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);
         assert_eq!(back.use_base_merging, plan.use_base_merging);
