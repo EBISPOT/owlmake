@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 42 entries, 17 faults and 25 conventions.
+The list has 44 entries, 19 faults and 25 conventions.
 
 ## ROBOT
 
@@ -94,6 +94,20 @@ The list has 42 entries, 17 faults and 25 conventions.
 
 - The tool: States the object equivalent to itself, which says nothing: only the declaration of the object is left.
 - owlmake: States the subject and the object equivalent.
+
+### A variable a rule of `sssom-cli` sets
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Does not know the variable without a `set_var()` ahead of the rules: `%{V}` stands for nothing, also for the mappings the rule gives it a value for.
+- owlmake: Fills in the value the rule gives it.
+
+### A value a slot cannot have, filled in from a mapping
+
+*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
+
+- The tool: Empties the slot: `assign("mapping_date", "%{subject_label}")` takes the date away where the label is none.
+- owlmake: Leaves the value that was there.
 
 ### An item with a `|` in a list of a mapping set
 

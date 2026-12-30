@@ -1,3 +1,5 @@
 1.6 1.6.1 1.7|direct.ofn|robot sssom:inject -i mapped.ofn --sssom equivalence.sssom.tsv --direct -o direct.ofn
 1.6 1.6.1 1.7|direct.owl|robot sssom:inject -i mapped.ofn --sssom equivalence.sssom.tsv --direct -o direct.owl
 1.6 1.6.1 1.7|direct.obo|robot sssom:inject -i mapped.ofn --sssom equivalence.sssom.tsv --direct -o direct.obo
+1.6 1.6.1 1.7|set-var.tsv|sssom-cli mappings.sssom.tsv -a -p -R 'subject==EX:1 -> set_var("V", "hello")' -R 'subject==* -> assign("comment", "v=%{V}")' -o set-var.tsv
+1.6 1.6.1 1.7|unfit.tsv|sssom-cli mappings.sssom.tsv -a -p -R 'object==* -> assign("mapping_date", "%{subject_label}")' -o unfit.tsv

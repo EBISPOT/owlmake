@@ -863,9 +863,9 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
             }
             ("set_var", _) => {
                 let [name, value] = call.arguments()?;
-                // In the rules of `sssom transform` a variable is one from the `set_var` ahead of
-                // them on, and in those of `sssom:inject` also from the first rule that sets it.
-                if self.names.ontology.is_some() {
+                // A variable is one from the first rule that sets it, as it is from a `set_var`
+                // ahead of the rules.
+                if self.names.ontology.is_some() || !Behaviour::VariableOfARuleIsUnknown.is_reproduced() {
                     self.names.variable(&name);
                 }
                 Action::SetVariable(name, self.names.value(&value)?)
@@ -986,7 +986,15 @@ impl<'a, M: Making<'a>> Rules<'a, M> {
             let slot = Of::Mapping.at(*at);
             let value = match edit {
                 Edit::To(value) => value.clone(),
-                Edit::Filled(format) => given(slot, &format.of(mapping), &self.names.prefixes, &mut BTreeSet::new()),
+                Edit::Filled(format) => {
+                    let text = format.of(mapping);
+                    let value = given(slot, &text, &self.names.prefixes, &mut BTreeSet::new());
+                    // A text the slot cannot have leaves the mapping with the value it has.
+                    if value.is_none() && !text.is_empty() && !Behaviour::UnfitValueEmptiesTheSlot.is_reproduced() {
+                        continue;
+                    }
+                    value
+                }
                 Edit::Replaced(pattern, with) => {
                     let replaced = |text: &str| pattern.replace_all(text, with).map_err(|e| anyhow!(e));
                     match mapping.slots.get(*at) {

@@ -87,6 +87,12 @@ behaviours! {
     DirectEquivalenceIsLost("`sssom:inject --direct` with a mapping of `owl:equivalentClass`"): Fault(Loses), SssomJava, EVERY;
         "States the object equivalent to itself, which says nothing: only the declaration of the object is left.";
         "States the subject and the object equivalent.";
+    VariableOfARuleIsUnknown("A variable a rule of `sssom-cli` sets"): Fault(Loses), SssomJava, EVERY;
+        "Does not know the variable without a `set_var()` ahead of the rules: `%{V}` stands for nothing, also for the mappings the rule gives it a value for.";
+        "Fills in the value the rule gives it.";
+    UnfitValueEmptiesTheSlot("A value a slot cannot have, filled in from a mapping"): Fault(Loses), SssomJava, EVERY;
+        "Empties the slot: `assign(\"mapping_date\", \"%{subject_label}\")` takes the date away where the label is none.";
+        "Leaves the value that was there.";
     ListSplitsAtEveryBar("An item with a `|` in a list of a mapping set"): Fault(Changes), SssomJava, UP_TO_1_6_1;
         "Writes the `|` as it is, so that the item reads back as two.";
         "Writes it as `\\|`, and reads that as part of the item.";
