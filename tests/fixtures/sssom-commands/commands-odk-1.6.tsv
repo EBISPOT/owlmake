@@ -37,3 +37,4 @@ owl-predicates	convert predicates.sssom.tsv -O owl
 owl-records	convert records.sssom.tsv -O owl
 ttl-constant	convert constant.sssom.tsv -O ttl
 owl-confidences	convert confidences.sssom.tsv -O owl
+parse-stated-twice	parse stated-twice.sssom.tsv

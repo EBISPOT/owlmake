@@ -1,0 +1,16 @@
+#curie_map:
+#  ORCID: https://orcid.org/
+#  A: http://example.org/a/
+#  B: http://example.org/b/
+#  A: http://example.org/other/
+#creator_id:
+#  - "ORCID:0000-0002-6601-2165"
+#license: https://w3id.org/sssom/license/unspecified
+#mapping_set_id: http://example.org/set
+#mapping_set_version: "1"
+#license: "https://creativecommons.org/licenses/by/4.0/"
+#creator_id:
+#  - "ORCID:0000-0002-0000-0001"
+#mapping_set_version: "2"
+subject_id	predicate_id	object_id	mapping_justification
+A:1	skos:exactMatch	B:1	semapv:ManualMappingCuration

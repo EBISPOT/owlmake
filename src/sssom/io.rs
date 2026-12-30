@@ -41,6 +41,67 @@ fn dates_in(yaml: &str) -> impl Iterator<Item = String> + '_ {
     DATE.captures_iter(yaml).map(|c| c[1].to_string())
 }
 
+/// The value `text` states in YAML. Of the values a map gives one key, it is the last.
+pub(crate) fn yaml_value(text: &str) -> serde_yaml::Result<serde_yaml::Value> {
+    serde_yaml::from_str::<LastOfEachKey>(text).map(|read| read.0)
+}
+
+/// A YAML value in whose maps a key may stand more than once.
+struct LastOfEachKey(serde_yaml::Value);
+
+impl<'de> serde::Deserialize<'de> for LastOfEachKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Read;
+        impl<'de> serde::de::Visitor<'de> for Read {
+            type Value = serde_yaml::Value;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any YAML value")
+            }
+            fn visit_bool<E>(self, value: bool) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_i64<E>(self, value: i64) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_u64<E>(self, value: u64) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_f64<E>(self, value: f64) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E> {
+                Ok(value.into())
+            }
+            fn visit_unit<E>(self) -> std::result::Result<Self::Value, E> {
+                Ok(serde_yaml::Value::Null)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut items: A) -> std::result::Result<Self::Value, A::Error> {
+                let mut read = Vec::new();
+                while let Some(LastOfEachKey(item)) = items.next_element()? {
+                    read.push(item);
+                }
+                Ok(serde_yaml::Value::Sequence(read))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut entries: A) -> std::result::Result<Self::Value, A::Error> {
+                let mut read = serde_yaml::Mapping::new();
+                while let Some((LastOfEachKey(key), LastOfEachKey(value))) = entries.next_entry()? {
+                    read.insert(key, value);
+                }
+                Ok(serde_yaml::Value::Mapping(read))
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> std::result::Result<Self::Value, A::Error> {
+                use serde::de::VariantAccess;
+                let (tag, value) = tagged.variant::<String>()?;
+                let LastOfEachKey(value) = value.newtype_variant()?;
+                let tag = serde_yaml::value::Tag::new(tag);
+                Ok(serde_yaml::Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag, value })))
+            }
+        }
+        deserializer.deserialize_any(Read).map(LastOfEachKey)
+    }
+}
+
 /// Parse a SSSOM table (TSV or CSV) from `text`. An external metadata YAML may be
 /// supplied (used when the table has no embedded `# ` header, or to override it).
 pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<MappingSet> {
@@ -58,7 +119,7 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
     // some have not, the space belongs to the YAML; and where that makes none, to neither.
     let unspaced: String = header_yaml.lines().map(|line| line.strip_prefix(' ').unwrap_or(line).to_string() + "\n").collect();
     let all_spaced = header_yaml.lines().all(|line| line.is_empty() || line.starts_with(' '));
-    if all_spaced || serde_yaml::from_str::<serde_yaml::Value>(&header_yaml).is_err() {
+    if all_spaced || yaml_value(&header_yaml).is_err() {
         header_yaml = unspaced;
     }
 
@@ -68,16 +129,14 @@ pub fn read_table(text: &str, sep: char, external_meta: Option<&str>) -> Result<
     // slot, and so does the namespace it gives a prefix.
     let mut meta_map: serde_yaml::Mapping = serde_yaml::Mapping::new();
     if !header_yaml.trim().is_empty() {
-        let v: serde_yaml::Value = serde_yaml::from_str(&header_yaml)
-            .context("parsing embedded SSSOM metadata header")?;
+        let v = yaml_value(&header_yaml).context("parsing embedded SSSOM metadata header")?;
         if let serde_yaml::Value::Mapping(m) = v {
             meta_map = m;
         }
     }
     let stated: Vec<String> = meta_map.keys().map(super::value_to_cell).collect();
     if let Some(ext) = external_meta {
-        let v: serde_yaml::Value =
-            serde_yaml::from_str(ext).context("parsing external SSSOM metadata file")?;
+        let v = yaml_value(ext).context("parsing external SSSOM metadata file")?;
         if let serde_yaml::Value::Mapping(m) = v {
             for (k, val) in m {
                 match (meta_map.get_mut(&k), val) {
@@ -458,8 +517,7 @@ pub fn parse_obographs_json(text: &str, external_meta: Option<&str>) -> Result<M
     let v: serde_json::Value = serde_json::from_str(text).context("parsing OBO Graphs JSON")?;
     let mut ms = MappingSet::new();
     if let Some(ext) = external_meta {
-        let y: serde_yaml::Value =
-            serde_yaml::from_str(ext).context("parsing external SSSOM metadata file")?;
+        let y = yaml_value(ext).context("parsing external SSSOM metadata file")?;
         if let serde_yaml::Value::Mapping(m) = y {
             apply_metadata(&mut ms, m);
         }

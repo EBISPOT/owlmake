@@ -51,3 +51,4 @@ owl-every-slot	convert every-slot.sssom.tsv -O owl
 owl-header	convert header.sssom.tsv -O owl
 owl-predicates	convert predicates.sssom.tsv -O owl
 owl-records	convert records.sssom.tsv -O owl
+parse-stated-twice	parse stated-twice.sssom.tsv
