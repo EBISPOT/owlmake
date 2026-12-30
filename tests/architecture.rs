@@ -903,11 +903,13 @@ fn ingest_starts_no_process() {
     }
     // A directory read under ingest finds files by a convention of the
     // standard build — the configuration file, the edit file, the workflow
-    // files and the scripts that run its make — and is none of a
-    // configuration's listings.
+    // files and the scripts that run its make — or the directories a pattern rule
+    // starts a build in, each of which has a configuration of its own to write the
+    // plan of, and is none of a configuration's listings.
     // Each file has as many as it has: one more is a new way for a plan to take
     // what a directory holds, and a plan takes that by stating the pattern.
-    const DIRECTORY_READS: [(&str, usize); 3] = [("odk.rs", 4), ("odk/lines.rs", 1), ("odk/workflows.rs", 2)];
+    const DIRECTORY_READS: [(&str, usize); 4] =
+        [("odk.rs", 4), ("odk/elsewhere.rs", 1), ("odk/lines.rs", 1), ("odk/workflows.rs", 2)];
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let reads =

@@ -823,7 +823,11 @@ fn what_they_do(lines: &[String]) -> Result<Vec<String>, String> {
                 out.extend(make(list(step.get("args"))));
             } else {
                 if let Some(file) = opens.take_if(|_| ontology) {
-                    out.push(format!("opens {}", file.as_str().unwrap()));
+                    // The file, or the file and the catalog it is read by.
+                    out.push(match file.as_str() {
+                        Some(file) => format!("opens {file}"),
+                        None => format!("opens {}", serde_yaml::to_string(&file).unwrap().trim_end().replace('\n', " ")),
+                    });
                 }
                 out.push(serde_yaml::to_string(&step).unwrap().trim_start_matches("---\n").replace('\n', " "));
             }
@@ -835,7 +839,8 @@ fn what_they_do(lines: &[String]) -> Result<Vec<String>, String> {
 /// `om make -n`, from the plan alone and after the world has changed, says what GNU Make
 /// says given the same (`dry-run`), and leaves the tree as `make -n` leaves it: it exits
 /// as that does, and its lines are the same recipes, in the same order. A fixture with a
-/// `dry-run-says` prints that instead, for the reason the file gives.
+/// `dry-run-says` prints that instead, for the reason the file gives, with `{tree}` where it
+/// names the directory it runs in.
 ///
 /// The lines are not the same text. A plan holds what a line does and not how it was
 /// written, so `robot merge -i a.owl` is said with `--input`, and each command of
@@ -872,6 +877,7 @@ fn a_dry_run_says_what_make_says() {
         let own = lines(fixture, "dry-run-says");
         if !own.is_empty() {
             let own: Vec<String> = own.into_iter().filter(|l| !l.starts_with('#')).collect();
+            let said = said.replace(place.to_str().unwrap(), "{tree}").replace(dir.to_str().unwrap(), "{tree}");
             return if said.lines().eq(own.iter().map(String::as_str)) { Ok(()) } else { differs("not what `dry-run-says` holds") };
         }
         let make_says = make_says.replace("{tree}", "/tree");

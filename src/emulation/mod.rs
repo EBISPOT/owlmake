@@ -81,6 +81,8 @@ pub enum Tool {
     Kgx,
     Babelon,
     SemanticSql,
+    /// The `arq` of Jena.
+    Arq,
     Tsvalid,
     Make,
 }
@@ -97,6 +99,7 @@ impl Tool {
             Tool::Kgx => "KGX",
             Tool::Babelon => "babelon",
             Tool::SemanticSql => "Semantic SQL",
+            Tool::Arq => "Jena's `arq`",
             Tool::Tsvalid => "tsvalid",
             Tool::Make => "GNU Make",
         }

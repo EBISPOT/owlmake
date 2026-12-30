@@ -17,7 +17,7 @@ is not valid for its format, or refuses a valid input. A **convention** is where
 the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
 1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
 
-The list has 52 entries, 27 faults and 25 conventions.
+The list has 53 entries, 27 faults and 26 conventions.
 
 ## ROBOT
 
@@ -372,6 +372,15 @@ The list has 52 entries, 27 faults and 25 conventions.
 
 - The tool: Passes over the range of a property, and over an axiom with an `only` or an at-most restriction in it, so the relations that follow from them are missing.
 - owlmake: Reads them.
+
+## Jena's `arq`
+
+### The answers of `arq`
+
+*convention; ODK 1.6, 1.6.1*
+
+- The tool: Orders rows that nothing sorts, and the subjects of a graph, by the hashes of Jena 4.9.0, and a token or a name as a string. A graph opens with `@prefix`, a count is `Count = 4` and an `ASK` answers `Ask => Yes`.
+- owlmake: Orders them by those of Jena 6.2.0, which ODK 1.7 has. A graph opens with `PREFIX`, a count is `4` and an `ASK` answers `yes`.
 
 ## tsvalid
 

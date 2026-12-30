@@ -1,0 +1,3 @@
+make mirror/ro.owl mirror/hgnc.owl imports/ro_terms.txt IMP=false MIR=true PAT=false COMP=true
+! make mondo-base.obo mondo-simple.owl IMP=true MIR=false PAT=true COMP=false
+! make pattern_docs all_release_reports IMP=false MIR=true PAT=true COMP=false

@@ -24,6 +24,25 @@ use std::fmt;
 pub use listing::Each;
 pub use shell::RecipeShell;
 pub use step::{Op, Step};
+
+/// The catalog an ontology command reads beside a document it opens, where it is told of
+/// none.
+pub const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+
+/// What a step states for its catalog where the command is told of none and opens a file of
+/// another folder than the ontology's: each file finds its imports by the catalog in its
+/// own folder, and by none where that folder has none.
+pub const CATALOG_BESIDE_EACH: &str = "{folder}/catalog-v001.xml";
+
+/// The catalog in the folder of `file`, where that is another folder than the ontology's.
+/// An IRI has none.
+pub fn catalog_beside(file: &str) -> Option<String> {
+    if file.contains("://") {
+        return None;
+    }
+    let folder = std::path::Path::new(file.trim_start_matches("./")).parent()?.to_str()?;
+    (!folder.is_empty()).then(|| CATALOG_BESIDE_EACH.replace("{folder}", folder))
+}
 use step as robot;
 
 /// Whether a recipe's steps leave nothing at `target`: there is at least one
@@ -763,6 +782,25 @@ impl Plan {
                 }
             }
             a.steps.retain(|step| !matches!(step, step::Step::Export { exported } if exported.is_empty()));
+        }
+    }
+
+    /// Take out of the mirrors, in a run that turns their switch off (`off`), each file the
+    /// plan has a rule for whose recipe tests the switch itself (`if [ $(MIR) = true ];
+    /// then curl …`). The rule stands under either value, and its recipe says what is done:
+    /// it is no file the run has nothing to make by. A run that has the group made again
+    /// reaches every member.
+    ///
+    /// Asked of the plan before a run's values are given to its steps.
+    pub fn leave_to_their_recipes(&mut self, off: &dyn Fn(&str) -> bool) {
+        let (artefacts, prerequisites) = (&self.artefacts, &self.prerequisites);
+        for group in self.refresh_groups.iter_mut().filter(|g| g.name == "mirrors" && off(&g.flag)) {
+            let tests_it = |target: &String| {
+                let rule = artefacts.iter().chain(prerequisites).find(|a| a.target == *target && !a.missing_rule);
+                let refers = |text: &str| param_refs(text).into_iter().any(|name| name.trim_end() == group.flag);
+                rule.is_some_and(|a| crate::spec::step_texts(&a.steps).iter().any(|(_, _, text)| refers(text)))
+            };
+            group.targets.retain(|target| !tests_it(target));
         }
     }
 
@@ -1895,6 +1933,10 @@ pub struct Parameter {
     /// read a `%` or a `\` of the value itself: a run that gives one with either is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_pattern: bool,
+    /// The value is the name of a file that a target needs beside others, or that a step names
+    /// by itself (`template --template $(TABLE)`): a run gives it one name and no more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub one_file: bool,
     /// The build configuration assigns the variable itself, and only its
     /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the

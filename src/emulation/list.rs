@@ -208,6 +208,9 @@ behaviours! {
     RelationGraphPassesOverLimits("Relations in an ontology database"): Fault(Loses), SemanticSql, &[V1_6];
         "Passes over the range of a property, and over an axiom with an `only` or an at-most restriction in it, so the relations that follow from them are missing.";
         "Reads them.";
+    ArqOfJena4_9("The answers of `arq`"): Convention, Arq, UP_TO_1_6_1;
+        "Orders rows that nothing sorts, and the subjects of a graph, by the hashes of Jena 4.9.0, and a token or a name as a string. A graph opens with `@prefix`, a count is `Count = 4` and an `ASK` answers `Ask => Yes`.";
+        "Orders them by those of Jena 6.2.0, which ODK 1.7 has. A graph opens with `PREFIX`, a count is `4` and an `ASK` answers `yes`.";
     TsvalidWritesToStdout("Where `tsvalid` writes what it finds"): Convention, Tsvalid, &[Before1_6];
         "Writes it to standard output.";
         "Writes it to standard error.";
