@@ -215,7 +215,8 @@ pub fn step(
     let mut errors: Vec<TemplateError> = Vec::new();
 
     // The names cells may use: the entities of the input and of what it imports,
-    // then every table's own rows, so a cell in any table can name an entity another table defines.
+    // then every table's own rows, so a cell in any table can name an entity another table defines,
+    // then what each table before this one made.
     let names = Names::new(&model);
     let external = args.external_template.first().map(|path| read_template(path)).transpose()?;
     if let [_, unread @ ..] = args.external_template.as_slice() {
@@ -255,10 +256,20 @@ pub fn step(
     // prefixes and reads its cells with the command line's context.
     let mut out = Model::from_parts(SetOntology::new(), crate::model::clone_prefixes(&model.prefixes));
     out.context = model.context.clone();
-    for table in &tables {
-        for (row, cells) in &table.rows {
-            process_row(&b, &mut out, &names, table, *row, cells, &mut errors);
+    for (at, table) in tables.iter().enumerate() {
+        // A name that two tables give is the one's this table gives it.
+        for (_, cells) in &table.rows {
+            names.add_row(table, cells);
         }
+        let mut made = Model::from_parts(SetOntology::new(), crate::model::clone_prefixes(&model.prefixes));
+        made.context = model.context.clone();
+        for (row, cells) in &table.rows {
+            process_row(&b, &mut made, &names, table, *row, cells, &mut errors);
+        }
+        if at + 1 < tables.len() {
+            names.add_entities(&made.ont.iter().collect::<Vec<_>>());
+        }
+        made.ont.into_iter().for_each(|ac| drop(out.ont.insert(ac)));
     }
     declare_annotation_properties(&b, &mut out);
 
@@ -456,7 +467,8 @@ const DATATYPE: usize = 4;
 const INDIVIDUAL: usize = 5;
 
 /// The names a template's cells may use, per entity kind: for each entity of
-/// the input, the short form of its IRI and each of its `rdfs:label`s; for each
+/// the input, and of what the tables before this one made, the short form of its
+/// IRI and each of its `rdfs:label`s; for each
 /// template row, its `ID` and its `LABEL`, under the kind its `TYPE` gives. A
 /// name two entities of a kind have is the one's that comes last in the order a
 /// hash set holds the entities of the input and its imports. A
@@ -478,9 +490,15 @@ impl Names {
             iris: Default::default(),
         };
         let imported = model.imports_apart.iter().flat_map(|apart| &apart.components);
-        let components: Vec<_> = model.ont.iter().chain(imported).collect();
+        names.add_entities(&model.ont.iter().chain(imported).collect::<Vec<_>>());
+        names
+    }
+
+    /// Add each entity `components` name, under the short form of its IRI and each of the
+    /// labels they give it.
+    fn add_entities(&self, components: &[&horned_owl::model::AnnotatedComponent<crate::model::Str>]) {
         let mut labels: HashMap<String, Vec<String>> = HashMap::new();
-        for ac in &components {
+        for ac in components {
             if let Component::AnnotationAssertion(aa) = &ac.component {
                 if aa.ann.ap.0.as_ref() == RDFS_LABEL {
                     if let (AnnotationSubject::IRI(s), AnnotationValue::Literal(lit)) =
@@ -513,12 +531,11 @@ impl Names {
                 kind::NAMED_INDIVIDUAL => INDIVIDUAL,
                 _ => continue,
             };
-            names.add(k, &iri_short_form(iri), iri);
+            self.add(k, &iri_short_form(iri), iri);
             for label in labels.get(iri).into_iter().flatten() {
-                names.add(k, label, iri);
+                self.add(k, label, iri);
             }
         }
-        names
     }
 
     /// Add a template row's subject under its `ID` and its `LABEL`, with the
