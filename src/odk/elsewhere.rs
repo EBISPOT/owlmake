@@ -178,10 +178,7 @@ impl OdkRepo {
     /// each has a configuration, and so a plan file, of its own.
     pub fn builds_started(&self, plan: &Plan) -> Vec<Build> {
         let mut makes = BTreeSet::new();
-        for target in plan.prerequisites.iter().chain(&plan.artefacts).chain(&plan.pattern_targets) {
-            started_by(&target.steps, &mut makes);
-            target.branches.iter().for_each(|branch| started_by(&branch.steps, &mut makes));
-        }
+        plan.recipes().for_each(|steps| started_by(steps, &mut makes));
         // One that names neither a directory nor a file is for the build a make runs here.
         if self.build_file.is_none() {
             makes.remove(&MakeStarted::default());

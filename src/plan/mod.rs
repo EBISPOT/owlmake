@@ -2851,6 +2851,29 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
+    /// The steps of every recipe the plan states: of each target, of each import's module and
+    /// mirror, and of each case of one of these.
+    pub fn recipes(&self) -> impl Iterator<Item = &Vec<step::Step>> {
+        let targets = self.prerequisites.iter().chain(&self.artefacts).chain(&self.pattern_targets);
+        let of_targets = targets.flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)));
+        let of_imports = self.imports.iter().flat_map(|i| {
+            [&i.steps, &i.mirror_steps].into_iter().chain(i.mirror_branches.iter().map(|b| &b.mirror_steps))
+        });
+        of_targets.chain(of_imports)
+    }
+
+    /// [`Plan::recipes`], to be written.
+    pub fn recipes_mut(&mut self) -> impl Iterator<Item = &mut Vec<step::Step>> {
+        let targets = self.prerequisites.iter_mut().chain(&mut self.artefacts).chain(&mut self.pattern_targets);
+        let of_targets =
+            targets.flat_map(|a| std::iter::once(&mut a.steps).chain(a.branches.iter_mut().map(|b| &mut b.steps)));
+        let of_imports = self.imports.iter_mut().flat_map(|i| {
+            let of_cases = i.mirror_branches.iter_mut().map(|b| &mut b.mirror_steps);
+            [&mut i.steps, &mut i.mirror_steps].into_iter().chain(of_cases)
+        });
+        of_targets.chain(of_imports)
+    }
+
     /// Whether a run of this plan reads each folder once, and goes to its end by the files
     /// it found there ([`crate::build::Folders`]): in a build that follows no ODK release,
     /// or one before 1.7.
