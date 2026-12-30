@@ -3580,8 +3580,9 @@ struct SubjData {
     alt_ids: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     replaced_by: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     consider: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    created_by: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    creation_date: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    /// Each with the hash of its axiom.
+    created_by: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
+    creation_date: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     disjoint_over: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     /// The values of annotations whose property's tag relates the subject to
     /// another entity (`domain`, `inverse_of`, `is_a`, … — see [`RELATION_TAGS`]),
@@ -4510,8 +4511,8 @@ fn check_frame_structure<'a>(
             ("is_transitive", characteristic("is_transitive")),
             ("is_functional", characteristic("is_functional")),
             ("is_inverse_functional", characteristic("is_inverse_functional")),
-            ("created_by", distinct(sd.created_by.iter())),
-            ("creation_date", distinct(sd.creation_date.iter())),
+            ("created_by", distinct(sd.created_by.iter().map(|(v, a, _)| (v, a)))),
+            ("creation_date", distinct(sd.creation_date.iter().map(|(v, a, _)| (v, a)))),
         ];
         if let Some((tag, _)) = counts.iter().find(|(_, n)| *n > 1) {
             anyhow::bail!(
@@ -6174,8 +6175,8 @@ fn record_annotation(
             }
             Some("hasAlternativeId") => e.alt_ids.push((val, axanns.clone())),
             Some("consider") => e.consider.push((val, axanns.clone())),
-            Some("created_by") => e.created_by.push((val, axanns.clone())),
-            Some("creation_date") => e.creation_date.push((val, axanns.clone())),
+            Some("created_by") => e.created_by.push((val, axanns.clone(), hash())),
+            Some("creation_date") => e.creation_date.push((val, axanns.clone(), hash())),
             Some("disjoint_over") => e.disjoint_over.push((val, axanns.clone())),
             Some("shorthand") => e.shorthand = Some(val),
             Some("is_metadata_tag") => {
@@ -7276,10 +7277,9 @@ fn label_comment(labels: &HashMap<String, String>, toks: &[&str]) -> String {
 /// case-insensitively on the clause *value*, before the `{qualifier}` block and
 /// the `! label` comment are appended. The sort is stable, so equal keys keep the
 /// (deterministic) axiom order they were collected in.
-/// Like [`write_sorted`], but collapses clauses that render to the SAME line — two
-/// synonym axioms differing only by a language tag (`"X"` and `"X"@en`) are one
-/// OBO clause. Safe only where distinct clauses always render
-/// distinctly (synonyms); a general dedup would swallow other tags' rendering.
+/// Like [`write_sorted`], but collapses clauses that render to the SAME line: a frame
+/// holds a clause once, and two axioms that differ only by a language tag or a datatype
+/// (`"X"` and `"X"@en`) make one. A `property_value:` is the exception, one for each.
 fn write_sorted_dedup<W: Write>(writer: &mut W, tag: &str, mut lines: Vec<(String, String)>) -> Result<()> {
     lines.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let mut seen = std::collections::HashSet::new();
@@ -7428,7 +7428,7 @@ fn write_stanza<W: Write>(
     for (ns, anns) in nss {
         writeln!(writer, "namespace: {}{}", escape_name(ns), clause_quals(ctx, anns))?;
     }
-    write_sorted(writer, "alt_id", sd.alt_ids.iter().map(|(a, anns)| (fold(a), format!("{}{}", escape_name(a), clause_quals(ctx, anns)))).collect())?;
+    write_sorted_dedup(writer, "alt_id", sd.alt_ids.iter().map(|(a, anns)| (fold(a), format!("{}{}", escape_name(a), clause_quals(ctx, anns)))).collect())?;
     // One `def:` clause per distinct IAO:0000115 definition. A term
     // with several (e.g. EFO_0004253's two MeSH-sourced defs, or AfPO defs that share
     // text but differ in `def=` source) yields one line each, ordered by
@@ -7480,7 +7480,7 @@ fn write_stanza<W: Write>(
     let mut written = std::collections::HashSet::new();
     comments.retain(|(_, line)| written.insert(line.clone()));
     write_sorted(writer, "comment", comments)?;
-    write_sorted(writer, "subset", sd.subsets.iter().map(|(s, raw, is_iri, anns)| {
+    write_sorted_dedup(writer, "subset", sd.subsets.iter().map(|(s, raw, is_iri, anns)| {
         let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         // Two `subset:` clauses naming the same subset tie on (tag, value), so
         // their order is the order the assertions were consumed — the
@@ -7883,7 +7883,7 @@ fn write_stanza<W: Write>(
         writeln!(writer, "is_obsolete: true{}", render_quals(&quals))?;
     }
     for (tag, values) in [("replaced_by", &sd.replaced_by), ("consider", &sd.consider)] {
-        write_sorted(writer, tag, values.iter().map(|(v, anns)| {
+        write_sorted_dedup(writer, tag, values.iter().map(|(v, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             // The `{source=…}` qualifiers of the two route through the annotation hash
             // set like xref/def/synonym (not the ascending property/value sort), so
@@ -7893,16 +7893,15 @@ fn write_stanza<W: Write>(
         }).collect())?;
     }
     // The clauses of a repeated tag sort by value, case-insensitively and then
-    // case-sensitively, and clauses of one value stay in the order they were
-    // added: a term with several `created_by:` annotations (EFO_0000001 has
+    // case-sensitively, and clauses of one value are in the order of the subject's
+    // assertions: a term with several `created_by:` annotations (EFO_0000001 has
     // three editors; EFO_0004017 two) emits them in string order, and ENVO's
     // ENVO:01001538 its two `creation_date:`s in time order.
     for (tag, values) in [("created_by", &sd.created_by), ("creation_date", &sd.creation_date)] {
-        let mut values: Vec<&(String, BTreeSet<Annotation<RcStr>>)> = values.iter().collect();
-        values.sort_by(|(a, _), (b, _)| clause_value_cmp(a, b));
-        for (value, anns) in values {
-            writeln!(writer, "{tag}: {}{}", escape_name(value), clause_quals(ctx, anns))?;
-        }
+        write_sorted_dedup(writer, tag, values.iter().map(|(value, anns, hash)| (
+            format!("{}\u{0}{value}\u{1}{:020}", fold(value), aa_set_key(*hash, aa_cap)),
+            format!("{}{}", escape_name(value), clause_quals(ctx, anns)),
+        )).collect())?;
     }
     if let Some(sh) = &sd.shorthand {
         let _ = sh; // shorthand is reconstructed from the id+xref; not re-emitted
@@ -7956,7 +7955,7 @@ fn write_stanza<W: Write>(
     let order = crate::owlapi_hash::hashset_order_of(&hashes, frame_tag_count(writer) + last.len());
     for i in order {
         let clauses = std::mem::take(&mut last[i].1);
-        write_sorted(writer, last[i].0, clauses)?;
+        write_sorted_dedup(writer, last[i].0, clauses)?;
     }
     out.write_all(&frame)?;
     Ok(())
