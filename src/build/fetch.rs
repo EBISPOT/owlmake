@@ -857,7 +857,7 @@ impl FetchLine {
 fn password_of(user: &str) -> String {
     use std::io::{BufRead, Write as _};
     let terminal = std::fs::File::open("/dev/tty").ok();
-    let hidden = terminal.as_ref().and_then(crate::util::terminal::Unechoed::of);
+    let hidden = terminal.as_ref().and_then(super::terminal::Unechoed::of);
     eprint!("Enter host password for user '{user}':");
     let _ = std::io::stderr().flush();
     let mut line = Vec::new();

@@ -24,6 +24,7 @@ mod patterns;
 pub mod recipe;
 mod run_dirs;
 pub mod schedule;
+mod terminal;
 pub mod unfinished;
 
 pub use claims::Claims;
