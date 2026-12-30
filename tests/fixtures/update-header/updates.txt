@@ -1,0 +1,19 @@
+add-annotation INSERT { ?o dc:title "t"@en ; dc:source <http://ex/y> } WHERE { ?o a owl:Ontology }
+add-first INSERT DATA { <http://ex/o> a owl:Ontology ; owl:versionIRI <http://ex/o/9> }
+add-import INSERT { ?o owl:imports <http://ex/imp2> } WHERE { ?o a owl:Ontology }
+add-undeclared INSERT { ?o :undeclared "u" } WHERE { ?o a owl:Ontology }
+add-version INSERT { ?o owl:versionIRI <http://ex/o/2> } WHERE { ?o a owl:Ontology }
+del-all-but-type DELETE { ?o ?p ?v } WHERE { ?o a owl:Ontology ; ?p ?v FILTER(?p != rdf:type) }
+del-all DELETE { ?o ?p ?v } WHERE { ?o a owl:Ontology ; ?p ?v }
+del-axiom-annotation DELETE { ?x ?p ?v } WHERE { ?x a owl:Axiom ; ?p ?v }
+del-import DELETE WHERE { ?o owl:imports ?i }
+del-type DELETE WHERE { ?o a owl:Ontology }
+del-version DELETE { ?o owl:versionIRI ?v } WHERE { ?o owl:versionIRI ?v }
+other-axiom INSERT DATA { :C a owl:Class ; rdfs:subClassOf :A }
+post DELETE { ?o ?p ?v } WHERE { ?o a owl:Ontology ; ?p ?v FILTER(?p != dc:source && ?p != rdf:type) }
+rename DELETE { ?s ?p ?o } INSERT { <http://ex/new> ?p ?o } WHERE { ?s a owl:Ontology ; ?p ?o }
+set-annotation DELETE { ?o rdfs:comment ?c } INSERT { ?o rdfs:comment "new" } WHERE { ?o a owl:Ontology OPTIONAL { ?o rdfs:comment ?c } }
+set-version DELETE { ?o owl:versionIRI ?v } INSERT { ?o owl:versionIRI <http://ex/o/2> } WHERE { ?o a owl:Ontology OPTIONAL { ?o owl:versionIRI ?v } }
+swap-import DELETE { ?o owl:imports ?i } INSERT { ?o owl:imports <http://ex/imp2> } WHERE { ?o owl:imports ?i }
+two-versions INSERT { ?o owl:versionIRI <http://ex/o/2> , <http://ex/o/3> } WHERE { ?o a owl:Ontology }
+version-text INSERT { ?o owl:versionIRI "2" } WHERE { ?o a owl:Ontology }

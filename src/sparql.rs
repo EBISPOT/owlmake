@@ -423,7 +423,9 @@ impl Updated {
                 (Some(s), Some(p), Some(o)) => at.get(&(s, p, o)).copied(),
                 _ => None,
             };
-            quads.push((place.unwrap_or(u32::MAX), quad));
+            // The store gives the ones added last first.
+            let added = u32::MAX - quads.len() as u32;
+            quads.push((place.unwrap_or(added), quad));
         }
         drop((store, order, at));
         quads.sort_by_key(|(place, _)| *place);

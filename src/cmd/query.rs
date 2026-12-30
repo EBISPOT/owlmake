@@ -637,52 +637,6 @@ pub fn step(
         if !update_keeps_prefixes() {
             out.new_document_format();
         }
-        // Restore the ontology's identity. A round-trip through triples loses the
-        // distinction between the ontology's `owl:versionIRI` and an ordinary
-        // annotation on the ontology node, so the reparse hands back the version IRI
-        // as an `OntologyAnnotation`. Drop that stray annotation: left in place it
-        // writes a second, stale `<owl:versionIRI>` into `mondo-simple.owl` and a
-        // wrong `data-version:` into its OBO.
-        {
-            use horned_owl::model::{Component, MutableOntology};
-            const VERSION_IRI: &str = "http://www.w3.org/2002/07/owl#versionIRI";
-            let stray: Vec<_> = out
-                .ont
-                .iter()
-                .filter(|ac| match &ac.component {
-                    Component::OntologyAnnotation(oa) => oa.0.ap.0.as_ref() == VERSION_IRI,
-                    _ => false,
-                })
-                .cloned()
-                .collect();
-            for ac in stray {
-                out.ont.remove(&ac);
-            }
-            // An update does not change the ontology's identity, so the ID before
-            // it is the ID after it. Take the input's WHOLE `OntologyID` rather
-            // than only filling in a missing one: the round trip rebuilds an ID
-            // from the `<ont> a owl:Ontology` triple alone, which carries the
-            // ontology IRI but no VERSION IRI, and a present-but-incomplete ID
-            // would leave uPheno's `mirror/merged.owl` without the
-            // `…/bfo/2019-08-26/bfo.owl` version IRI its first input declares.
-            let input_id = model
-                .ont
-                .iter()
-                .find(|ac| matches!(ac.component, Component::OntologyID(_)))
-                .cloned();
-            if let Some(id) = input_id {
-                let stale: Vec<_> = out
-                    .ont
-                    .iter()
-                    .filter(|ac| matches!(ac.component, Component::OntologyID(_)))
-                    .cloned()
-                    .collect();
-                for ac in stale {
-                    out.ont.remove(&ac);
-                }
-                out.ont.insert(id);
-            }
-        }
         // Read back with no imports, it has no closure from before, nor the
         // names that one gave.
         if out.outlives_imports() {

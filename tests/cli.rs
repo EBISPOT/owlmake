@@ -19558,6 +19558,33 @@ fn iris_in_a_query_are_resolved_and_an_unknown_function_is_named() {
     assert!(!answered && said.contains("parse error"), "{said}");
 }
 
+/// An update changes the ontology's own header as it changes any other statement: its IRI, its
+/// version IRI, what it imports and its annotations are those of the graph after it. As ROBOT
+/// writes them (scripts/gen_update_header_fixture.sh).
+#[test]
+fn an_update_changes_every_part_of_the_ontology_s_header() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/update-header");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let (prefixes, updates, answers) = (read("prefixes.sparql"), read("updates.txt"), read("answers.out"));
+    let mut wrong = Vec::new();
+    for answer in answers.split("==> ").skip(1) {
+        let (title, recorded) = answer.split_once(" <==\n").unwrap();
+        let (document, name) = title.split_once(' ').unwrap();
+        let update = updates.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')).unwrap();
+        let (asked, out) = (tmp(&format!("header-{document}-{name}.ru")), tmp(&format!("header-{document}-{name}.ofn")));
+        std::fs::write(&asked, format!("{prefixes}{update}\n")).unwrap();
+        let mut om = bin();
+        let run = om.args(["query", "-i"]).arg(fixtures.join(format!("{document}.ttl")));
+        let run = run.arg("--update").arg(&asked).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{title}: {}", String::from_utf8_lossy(&run.stderr));
+        let given = std::fs::read_to_string(&out).unwrap();
+        if given != recorded {
+            wrong.push(format!("{title}\n--- recorded\n{recorded}--- given\n{given}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
 /// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
 /// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.
