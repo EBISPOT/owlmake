@@ -93,6 +93,26 @@ const QUERIES: &[(&str, &str)] = &[
     ("multiple_labels", include_str!("report_queries/multiple_labels.rq")),
 ];
 
+/// The rules an older release has another query for, by the behaviour that is.
+const OLDER_QUERIES: &[(Behaviour, &str, &str)] = &[
+    (
+        Behaviour::ReportRulesOf1_5,
+        "duplicate_exact_synonym",
+        include_str!("report_queries/duplicate_exact_synonym-1.9.5.rq"),
+    ),
+    (Behaviour::ReportRulesOf1_5, "invalid_xref", include_str!("report_queries/invalid_xref-1.9.5.rq")),
+    (
+        Behaviour::ReportNamesDeprecatedLowercase,
+        "lowercase_definition",
+        include_str!("report_queries/lowercase_definition-1.9.7.rq"),
+    ),
+    (
+        Behaviour::ReportLosesASynonym,
+        "duplicate_exact_synonym",
+        include_str!("report_queries/duplicate_exact_synonym-1.9.6.rq"),
+    ),
+];
+
 /// The default `report_profile.txt`, embedded at compile time.
 pub(crate) const PROFILE: &str = include_str!("report_queries/report_profile.txt");
 
@@ -161,7 +181,8 @@ impl ReportRule {
 
 /// The SPARQL of a bundled rule, by name.
 pub fn builtin_query(name: &str) -> Option<&'static str> {
-    QUERIES.iter().find(|(n, _)| *n == name).map(|(_, q)| *q)
+    let older = OLDER_QUERIES.iter().find(|(of, rule, _)| *rule == name && of.is_reproduced());
+    older.map(|(_, _, query)| *query).or_else(|| QUERIES.iter().find(|(n, _)| *n == name).map(|(_, q)| *q))
 }
 
 /// Parse a profile (lines of `LEVEL<TAB>rule`) into the ordered rule set it

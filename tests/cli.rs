@@ -22153,3 +22153,27 @@ fn babelon_is_told_what_to_do_by_the_word_after_it() {
     let text = std::fs::read_to_string(&owl).unwrap();
     assert!(text.contains("Ontology(<http://example.org/fr.owl>") && text.contains("\"rhume\"@fr"), "{text}");
 }
+
+/// `report` has the rules of the ROBOT a build emulates. That of ODK 1.5 to 1.5.2 and 1.5.4
+/// has another `lowercase_definition`, that of ODK 1.5 other rules for exact synonyms and
+/// cross-references, and those of ODK 1.5.1 to 1.5.4 do not say which synonym two terms share.
+/// The files are what each release wrote for the ontology.
+#[test]
+fn a_report_has_the_rules_of_the_release_it_emulates() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-by-release");
+    let recorded = |release: &str| std::fs::read_to_string(folder.join(format!("robot-{release}.tsv"))).unwrap();
+    let releases = [("1.9.5", "1.9.5"), ("1.9.6", "1.9.6"), ("1.9.7", "1.9.6"), ("1.9.8", "1.9.8"), ("1.9.10", "1.9.8"), ("1.9.11", "1.9.8"), ("", "1.9.8")];
+    for (release, as_of) in releases {
+        let out = tmp(&format!("report_of_release_{release}.tsv"));
+        let run = bin()
+            .args((!release.is_empty()).then(|| format!("__emulate-robot-version={release}")))
+            .args(["report", "--labels", "true", "--fail-on", "none", "-i"])
+            .arg(folder.join("terms.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{release}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), recorded(as_of), "ROBOT {release}");
+    }
+}

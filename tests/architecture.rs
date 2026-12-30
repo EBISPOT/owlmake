@@ -1223,7 +1223,7 @@ fn a_file_is_dated_now_in_one_place() {
 /// decides what is built does not belong among them.
 #[test]
 fn the_walk_of_a_build_asks_after_files_in_one_way() {
-    const CARRIES_OUT_A_RECIPE: [&str; 21] = [
+    const CARRIES_OUT_A_RECIPE: [&str; 20] = [
         "build_seed",
         "cached_module",
         "edit_file",

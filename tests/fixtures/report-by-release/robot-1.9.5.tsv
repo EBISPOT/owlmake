@@ -1,0 +1,32 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	missing_label	obo:T_5	rdfs:label	
+ERROR	missing_label	obo:T_6	rdfs:label	
+ERROR	missing_ontology_description	http://purl.obolibrary.org/obo/t.owl	dc:description	
+ERROR	missing_ontology_license	http://purl.obolibrary.org/obo/t.owl	dc:license	
+ERROR	missing_ontology_title	http://purl.obolibrary.org/obo/t.owl	dc:title	
+WARN	duplicate_exact_synonym	obo:T_5	oboInOwl:hasExactSynonym	x@en
+WARN	duplicate_exact_synonym	obo:T_6	oboInOwl:hasExactSynonym	x@en
+WARN	duplicate_exact_synonym	one	oboInOwl:hasExactSynonym	um
+WARN	duplicate_exact_synonym	two	oboInOwl:hasExactSynonym	um
+WARN	duplicate_exact_synonym	four	oboInOwl:hasExactSynonym	mol per litre
+WARN	duplicate_exact_synonym	obo:T_5	oboInOwl:hasExactSynonym	mol per litre
+WARN	duplicate_exact_synonym	one	oboInOwl:hasExactSynonym	ABB
+WARN	duplicate_exact_synonym	two	oboInOwl:hasExactSynonym	ABB
+WARN	invalid_xref	one	oboInOwl:hasDbXref	AB:
+WARN	invalid_xref	one	oboInOwl:hasDbXref	AB:1 2
+WARN	invalid_xref	one	oboInOwl:hasDbXref	a.b:1
+WARN	invalid_xref	one	oboInOwl:hasDbXref	none
+WARN	missing_definition	two	IAO:0000115	
+WARN	missing_definition	four	IAO:0000115	
+WARN	missing_definition	obo:T_5	IAO:0000115	
+WARN	missing_definition	obo:T_6	IAO:0000115	
+WARN	missing_subset_declaration	oboInOwl:sub	rdfs:subPropertyOf	
+WARN	missing_synonymtype_declaration	OMO:0003000	rdfs:subPropertyOf	
+INFO	lowercase_definition	one	IAO:0000115	lower case
+INFO	lowercase_definition	obsolete seven	IAO:0000115	lower case of a deprecated one
+INFO	missing_superclass	one	rdfs:subClassOf	
+INFO	missing_superclass	two	rdfs:subClassOf	
+INFO	missing_superclass	three	rdfs:subClassOf	
+INFO	missing_superclass	four	rdfs:subClassOf	
+INFO	missing_superclass	obo:T_5	rdfs:subClassOf	
+INFO	missing_superclass	obo:T_6	rdfs:subClassOf	

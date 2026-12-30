@@ -8840,6 +8840,45 @@ fn an_import_the_catalog_maps_to_an_address_is_read_from_there() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A command reads an import where the catalog says it is, by whichever of its entries. One
+/// that writes as a ROBOT goes by `<uri>` entries alone, and reads any other import from its
+/// own IRI, whatever is there.
+#[test]
+fn a_command_that_emulates_a_release_goes_by_the_uri_entries_of_a_catalog() {
+    let dir = scratch("catalog_by_release");
+    let served = Served::default();
+    let port = served.start();
+    let iri = format!("http://127.0.0.1:{port}/imp.ofn");
+    let import = |class: &str| format!("Ontology(<{iri}>\nDeclaration(Class(<http://x/{class}>))\n)\n");
+    served.put("/imp.ofn", &import("OfTheWeb"));
+    write(&dir.join("sub/imp.ofn"), &import("OfTheCatalog"));
+    write(&dir.join("x.ofn"), &format!("Ontology(<http://x/x.owl>\nImport(<{iri}>)\n)\n"));
+    let entries = |entries: &str| format!("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">{entries}</catalog>\n");
+    let uri = |place: &str| format!("<uri name=\"{iri}\" uri=\"{place}\"/>");
+    write(&dir.join("next.xml"), &entries(&uri("sub/imp.ofn")));
+    for (says, of_a_release) in [
+        (uri("sub/imp.ofn"), "OfTheCatalog"),
+        ("<nextCatalog catalog=\"next.xml\"/>".to_string(), "OfTheWeb"),
+        (format!("<rewriteURI uriStartString=\"http://127.0.0.1:{port}/\" rewritePrefix=\"sub/\"/>"), "OfTheWeb"),
+        ("<uriSuffix uriSuffix=\"/imp.ofn\" uri=\"sub/imp.ofn\"/>".to_string(), "OfTheWeb"),
+        ("<delegateURI uriStartString=\"http://127\" catalog=\"next.xml\"/>".to_string(), "OfTheWeb"),
+    ] {
+        write(&dir.join("catalog.xml"), &entries(&says));
+        for (release, class) in [(None, "OfTheCatalog"), (Some("1.9.5"), of_a_release), (Some("1.9.11"), of_a_release)] {
+            let out = bin()
+                .current_dir(&dir)
+                .args(release.map(|release| format!("__emulate-robot-version={release}")))
+                .args(["merge", "--catalog", "catalog.xml", "-i", "x.ofn", "-o", "out.ofn"])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{says} {release:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let merged = std::fs::read_to_string(dir.join("out.ofn")).unwrap();
+            assert!(merged.contains(&format!("<http://x/{class}>")), "{says} {release:?}:\n{merged}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A configuration may keep its mirrors by default and say so of each in the half of `else`
 /// (`MIR=false`, as LSDAO's has it). A run that turns them on, on its command line or by the
 /// make a recipe starts, fetches each mirror and cuts its module from what came; one that does

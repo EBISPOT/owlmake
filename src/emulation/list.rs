@@ -89,6 +89,15 @@ behaviours! {
     QueryHasNoFlagX("The flag `x` of `REGEX()` and `REPLACE()` in a query"): Fault(Refuses), Robot, EVERY;
         "Refuses the query.";
         "Leaves the blanks of the pattern out.";
+    ReportLosesASynonym("The synonym that `report` finds twice"): Fault(Loses), Robot, &[V1_5_1];
+        "Names each term of a `duplicate_exact_synonym` once, and not the synonym it shares.";
+        "Names the term with each synonym it shares.";
+    ReportRulesOf1_5("`duplicate_exact_synonym` and `invalid_xref` in ROBOT 1.9.5"): Convention, Robot, &[V1_5];
+        "Holds two exact synonyms for one only where their case is alike, those marked as an abbreviation among them. A cross-reference is valid where letters, digits, `_`, `-` and `|` stand before its colon, or nothing.";
+        "Has the rules of ROBOT 1.9.6 and later.";
+    ReportNamesDeprecatedLowercase("`lowercase_definition` before ROBOT 1.9.8"): Convention, Robot, BEFORE_1_6;
+        "Reports the definition of a deprecated term as well.";
+        "Has the rule of ROBOT 1.9.8 and later.";
     CatalogOfUriEntriesAlone("What a catalog says beside its `<uri>` entries"): Fault(Changes), Robot, EVERY;
         "Passes over `<nextCatalog>`, `<rewriteURI>`, `<uriSuffix>`, `<delegateURI>` and `xml:base`, and reads an import they are for from its own IRI on the web, whatever version of it is there. A path is taken as it is written, `%20` and all. OWLTools does the same.";
         "Reads the import where the catalog says it is, and `%20` in a path as a blank.";
