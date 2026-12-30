@@ -2002,6 +2002,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_by_its_age: mirror_by_its_age(repo, &p.id),
                 mirror_by_pattern: mirror_by_pattern(repo, &p.id),
                 mirror_tests_imports: mirror_tests_imports(repo, &p.id),
+                mirror_tests_its_switch: mirror_tests_its_switch(repo, &p.id),
                 mirror_branches: Vec::new(),
                 by_its_rule: false,
             });
@@ -7612,15 +7613,29 @@ fn has_a_recipe(repo: &OdkRepo, name: &str) -> bool {
         || repo.own_targets().iter().any(|t| t.target == name && !t.steps.is_empty())
 }
 
+/// The rules whose recipes make the mirror of `id`: the mirror's own, and that of the name
+/// which fetches it where the mirror's rule needs that.
+fn rules_of_the_mirror<'a>(repo: &'a OdkRepo, id: &str) -> [Option<&'a super::makefile::Rule>; 2] {
+    let mirror = repo.make.rule_for(&format!("{}/{id}.owl", mirror_dir(&repo.make))).map(|(rule, _)| rule);
+    let needs_its_name = mirror.is_none() || fetched_by_name(repo, id);
+    let name = needs_its_name.then(|| repo.make.rule_for(&format!("mirror-{id}"))).flatten();
+    [mirror, name.map(|(rule, _)| rule)]
+}
+
 /// Whether a recipe of the mirror of `id` tests the switch of the imports — see
 /// `ImportPlan::mirror_tests_imports`.
 fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
-    let mirror = repo.make.rule_for(&format!("{}/{id}.owl", mirror_dir(&repo.make)));
-    // What fetches it is no part of a mirror whose rule does not need it.
-    let needs_its_name = mirror.is_none() || fetched_by_name(repo, id);
-    let name = needs_its_name.then(|| repo.make.rule_for(&format!("mirror-{id}"))).flatten();
-    let rules = [mirror, name].into_iter().flatten();
-    rules.into_iter().any(|(rule, _)| rule.recipe.iter().any(|line| line.contains("$(IMP)")))
+    let mut rules = rules_of_the_mirror(repo, id).into_iter().flatten();
+    rules.any(|rule| rule.recipe.iter().any(|line| line.contains("$(IMP)")))
+}
+
+/// Whether a recipe of the mirror of `id` tests the switch of the mirrors, and the mirror has
+/// its rule whatever that is — see `ImportPlan::mirror_tests_its_switch`.
+fn mirror_tests_its_switch(repo: &OdkRepo, id: &str) -> bool {
+    let rules = rules_of_the_mirror(repo, id);
+    let goes = |rule: &super::makefile::Rule| repo.make.has_on("MIR") && rule.guards.iter().any(|guard| guard == "MIR");
+    let stands = rules[0].is_some() && !rules.into_iter().flatten().any(goes);
+    stands && rules.into_iter().flatten().any(|rule| rule.recipe.iter().any(|line| line.contains("$(MIR)")))
 }
 
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
@@ -7780,7 +7795,7 @@ fn attach_mirror_branches(
     let written = |b: &MirrorBranch| {
         let steps: Vec<_> = b.mirror_steps.iter().map(crate::spec::StepSpec::from_step).collect();
         let from = (&b.source, &b.mirror_inputs, &b.mirror_order_only);
-        let how = (b.mirror_intermediate, b.mirror_by_its_age, b.mirror_by_pattern, b.mirror_tests_imports);
+        let how = (b.mirror_intermediate, b.mirror_by_its_age, b.mirror_by_pattern, b.mirror_tests_imports, b.mirror_tests_its_switch);
         let mut said = serde_json::json!([from, steps, how]);
         crate::plan::listing::canonical(&mut said);
         said
@@ -8066,6 +8081,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_by_its_age: mirror_by_its_age(repo, id),
         mirror_by_pattern: mirror_by_pattern(repo, id),
         mirror_tests_imports: mirror_tests_imports(repo, id),
+        mirror_tests_its_switch: mirror_tests_its_switch(repo, id),
         mirror_branches: Vec::new(),
         by_its_rule: false,
     }

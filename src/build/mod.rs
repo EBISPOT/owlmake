@@ -1005,13 +1005,14 @@ fn mirror_made_of_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
 }
 
 /// Whether the mirror of `imp` has its rule in this run and the rule makes nothing: its
-/// recipe tests the switches itself and one of them is off
-/// ([`crate::plan::ImportPlan::mirror_tests_imports`]), nothing fetches what the rule puts in
+/// recipe tests the switch that is off itself ([`crate::plan::ImportPlan::mirror_tests_imports`],
+/// [`crate::plan::ImportPlan::mirror_tests_its_switch`]), nothing fetches what the rule puts in
 /// place ([`fetch_pin`]), the recipe only says something (`@echo "Not refreshing $@"`), or it
 /// has run and there is no mirror.
 fn mirror_rule_makes_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     match rule_pin(repo, imp) {
-        Some(_) => imp.mirror_tests_imports && (repo.mirrors_pinned || repo.imports_pinned),
+        Some(_) if repo.mirrors_pinned && decided_by_mir(repo, &mirror_file(repo.plan, imp)) => imp.mirror_tests_its_switch,
+        Some(_) => pinned_by_the_imports(repo, imp),
         None => fetch_pin(repo, imp).is_some() || Step::say_alone(&imp.mirror_steps) || made_no_mirror(repo, imp),
     }
 }
@@ -3020,6 +3021,15 @@ fn build_all_imports_planned(repo: &Repo, plan: &Plan) -> Result<()> {
     // yields a different module under the source ontology's IRI.
     if has_import_rules(repo) {
         return replay_import_rules(repo, plan);
+    }
+    // A module that is not there and that nothing makes in this run, as where the rule for it
+    // stands under a switch that is off, fails `all_imports` as it does any target.
+    let nothing_makes = |need: &&String| {
+        let is_merged = || plan.merged_import.as_deref().is_some_and(|merged| names_one_file(repo, merged, need));
+        !can_be_had(repo, need) && import_module_for(plan, need).is_none() && !is_merged()
+    };
+    if let Some(need) = repo.target("all_imports").and_then(|all| all.needs.iter().find(nothing_makes)) {
+        return Err(no_rule(need, "all_imports"));
     }
     if plan.imports.is_empty() {
         status!("make: no import products configured");
@@ -6876,7 +6886,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 fn mirror_always_made(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     made_again_anyway(repo, &mirror_file(repo.plan, imp))
         || stages_its_mirror(repo, imp)
-        || installs_what_it_fetched(repo, imp)
+        || fetched_by_its_name(repo, imp)
         || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(input))
 }
 
@@ -6919,16 +6929,23 @@ fn stages_its_mirror(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     mirror_writes(&imp.mirror_steps).iter().any(|p| repo.dir.join(p) == staged)
 }
 
-/// Whether the mirror's steps put the staged copy in place ([`staged_mirror`]) after those of
-/// the rule that fetches it, which a switch may have fetch nothing. That rule is a name, and a
-/// name is made in every run.
-fn installs_what_it_fetched(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+/// Whether the mirror's steps are those of the name that fetches it (`mirror-<id>`), which is
+/// made in every run: they put the staged copy in place ([`staged_mirror`]), or neither they
+/// nor the plan say that they are those of the mirror's own rule
+/// ([`crate::plan::ImportPlan::mirror_by_its_age`]). A switch may have them fetch nothing.
+fn fetched_by_its_name(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let staged = staged_mirror(repo, &imp.id);
-    !imp.mirror_inputs.contains(&mirror_name(&imp.id))
-        && Step::flattened(&imp.mirror_steps).any(|step| match step {
-            Step::File(recipe::FileOp::Copy { src, .. }) => src.iter().any(|from| repo.dir.join(from) == staged),
-            _ => false,
-        })
+    let installs = |step: &Step| match step {
+        Step::File(recipe::FileOp::Copy { src, .. }) => src.iter().any(|from| repo.dir.join(from) == staged),
+        _ => false,
+    };
+    let is_said_to_be_its_own = || {
+        let mirror = mirror_file(repo.plan, imp);
+        imp.mirror_by_its_age || mirror_writes(&imp.mirror_steps).iter().any(|path| names_one_file(repo, path, &mirror))
+    };
+    !imp.mirror_steps.is_empty()
+        && !imp.mirror_inputs.contains(&mirror_name(&imp.id))
+        && (Step::flattened(&imp.mirror_steps).any(installs) || !is_said_to_be_its_own())
 }
 
 /// Bring up to date each file a mirror's rule is made from that a rule of the

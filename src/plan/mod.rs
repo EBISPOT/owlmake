@@ -1294,6 +1294,11 @@ pub struct ImportPlan {
     /// recipe runs and does nothing: the mirror stands, there or not. The mirror is of the
     /// `imports` group as well then ([`RefreshGroup`]).
     pub mirror_tests_imports: bool,
+    /// The recipe that makes the mirror tests the switch of the mirrors, and no conditional
+    /// on it holds the mirror's rule: a run that turns the switch off has the rule, which
+    /// does nothing. Where a conditional does, such a run has no rule for the mirror, and
+    /// what needs one that is not there fails.
+    pub mirror_tests_its_switch: bool,
     /// How the mirror is made under other values of the switches, where another rule makes
     /// it there: a pattern rule outside `ifeq ($(MIR),true)`, with a rule of the mirror's
     /// own inside, or the half of an `else`. Where no rule does, and the plan's own is none
@@ -1321,6 +1326,7 @@ pub struct MirrorBranch {
     pub mirror_by_its_age: bool,
     pub mirror_by_pattern: bool,
     pub mirror_tests_imports: bool,
+    pub mirror_tests_its_switch: bool,
 }
 
 impl ImportPlan {
@@ -1335,6 +1341,7 @@ impl ImportPlan {
         self.mirror_by_its_age = branch.mirror_by_its_age;
         self.mirror_by_pattern = branch.mirror_by_pattern;
         self.mirror_tests_imports = branch.mirror_tests_imports;
+        self.mirror_tests_its_switch = branch.mirror_tests_its_switch;
     }
 
     /// The mirror as the import says it is made itself, as the case `of`.
@@ -1350,6 +1357,7 @@ impl ImportPlan {
             mirror_by_its_age: self.mirror_by_its_age,
             mirror_by_pattern: self.mirror_by_pattern,
             mirror_tests_imports: self.mirror_tests_imports,
+            mirror_tests_its_switch: self.mirror_tests_its_switch,
         }
     }
 

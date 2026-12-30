@@ -1,0 +1,23 @@
+exit 0
+make MIR=false mirror/a.owl || echo "nothing makes the mirror of a" >> runs.txt
+make MIR=false mirror/b.owl
+if [ false = true ]; then cp up.ofn mirror/b.owl; fi
+echo "that of b does nothing" >> runs.txt
+make MIR=false mirror/c.owl
+if [ false = true ] && [ true = true ]; then cp up.ofn tmp/mirror-c.owl; fi
+echo "looked at c" >> runs.txt
+if [ -f tmp/mirror-c.owl ]; then if cmp -s tmp/mirror-c.owl mirror/c.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-c.owl mirror/c.owl; fi; fi
+echo "that of c does nothing" >> runs.txt
+ls mirror > out.txt
+make mirror/a.owl mirror/b.owl mirror/c.owl
+if [ true = true ]; then cp up.ofn tmp/mirror-a.owl; fi
+cp tmp/mirror-a.owl mirror/a.owl
+if [ true = true ]; then cp up.ofn mirror/b.owl; fi
+if [ true = true ] && [ true = true ]; then cp up.ofn tmp/mirror-c.owl; fi
+echo "looked at c" >> runs.txt
+if [ -f tmp/mirror-c.owl ]; then if cmp -s tmp/mirror-c.owl mirror/c.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-c.owl mirror/c.owl; fi; fi
+make MIR=false mirror/c.owl
+if [ false = true ] && [ true = true ]; then cp up.ofn tmp/mirror-c.owl; fi
+echo "looked at c" >> runs.txt
+if [ -f tmp/mirror-c.owl ]; then if cmp -s tmp/mirror-c.owl mirror/c.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." && cp tmp/mirror-c.owl mirror/c.owl; fi; fi
+cat mirror/a.owl mirror/b.owl mirror/c.owl runs.txt >> out.txt

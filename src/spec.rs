@@ -552,6 +552,10 @@ pub struct ImportSpec {
     /// the mirror as it is, there or not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_tests_imports: bool,
+    /// The recipe that makes the mirror tests the switch of the mirrors, and the rule stands
+    /// whatever that is: a run that turns it off has a rule for the mirror that does nothing.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_tests_its_switch: bool,
     /// How the mirror is made where a run under other values of the switches makes it by
     /// another rule than this entry's own, or has none. An entry whole for each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -592,6 +596,8 @@ pub struct MirrorBranchSpec {
     pub mirror_by_pattern: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_tests_imports: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_tests_its_switch: bool,
 }
 
 impl MirrorBranchSpec {
@@ -610,6 +616,7 @@ impl MirrorBranchSpec {
             mirror_by_its_age: b.mirror_by_its_age,
             mirror_by_pattern: b.mirror_by_pattern,
             mirror_tests_imports: b.mirror_tests_imports,
+            mirror_tests_its_switch: b.mirror_tests_its_switch,
         }
     }
 
@@ -626,6 +633,7 @@ impl MirrorBranchSpec {
             mirror_by_its_age: self.mirror_by_its_age,
             mirror_by_pattern: self.mirror_by_pattern,
             mirror_tests_imports: self.mirror_tests_imports,
+            mirror_tests_its_switch: self.mirror_tests_its_switch,
         }
     }
 }
@@ -994,6 +1002,7 @@ impl ImportSpec {
             mirror_by_its_age: i.mirror_by_its_age,
             mirror_by_pattern: i.mirror_by_pattern,
             mirror_tests_imports: i.mirror_tests_imports,
+            mirror_tests_its_switch: i.mirror_tests_its_switch,
             mirror_branches: i.mirror_branches.iter().map(MirrorBranchSpec::from_branch).collect(),
         }
     }
@@ -1025,6 +1034,7 @@ impl ImportSpec {
             mirror_by_its_age: self.mirror_by_its_age,
             mirror_by_pattern: self.mirror_by_pattern,
             mirror_tests_imports: self.mirror_tests_imports,
+            mirror_tests_its_switch: self.mirror_tests_its_switch,
             mirror_branches: self.mirror_branches.into_iter().map(MirrorBranchSpec::into_branch).collect(),
             by_its_rule: false,
         };
@@ -4054,6 +4064,7 @@ fn said_of_a_mirror(
         mirror_by_its_age: true,
         mirror_by_pattern: true,
         mirror_tests_imports: false,
+        mirror_tests_its_switch: false,
     })
 }
 
@@ -8954,8 +8965,9 @@ mod format_floor_tests {
         //
         // An import may say that pattern rules alone make its mirror (`mirror_by_pattern`),
         // that a rule of its own does whose steps do not name it (`mirror_by_its_age`), or that
-        // the rule stands outside `MIR` (`mirror_outside_its_switch`). An older build refuses
-        // each of the keys. A target `made_by` another lists what it needs, and
+        // the rule stands outside `MIR` (`mirror_outside_its_switch`), or stands and has a recipe
+        // that asks for `MIR` (`mirror_tests_its_switch`). An older build refuses each of the
+        // keys. A target `made_by` another lists what it needs, and
         // not that one, which an older build refuses by name. So the floor stays.
         //
         // And how its mirror is made under other values of the switches (`mirror_branches`),
@@ -9005,7 +9017,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "ab7325b1c815628f";
+        const PLAN_SCHEMA_DIGEST: &str = "3e95cc298907c452";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -9058,6 +9070,7 @@ mod round_trip_tests {
                 mirror_by_its_age: true,
                 mirror_by_pattern: true,
                 mirror_tests_imports: true,
+                mirror_tests_its_switch: true,
                 mirror_branches: vec![crate::plan::MirrorBranch {
                     of: crate::plan::BranchOf::Switches(
                         [("BRI".to_string(), "false".to_string()), ("MIR".to_string(), "false".to_string())].into(),
@@ -9071,6 +9084,7 @@ mod round_trip_tests {
                     mirror_by_its_age: true,
                     mirror_by_pattern: true,
                     mirror_tests_imports: true,
+                    mirror_tests_its_switch: true,
                 }],
                 by_its_rule: false,
             }],
