@@ -2618,9 +2618,9 @@ impl<'a> Places<'a> {
             Plan::Statements(lookups) => {
                 for (nodes, by) in lookups {
                     // Where a statement stands in a table is told by its nodes.
-                    if self.q.tables.is_some() && self.graph.is_none() {
+                    if let (Some(tables), None) = (&self.q.tables, self.graph) {
                         let place_of = |node: &Node| match node {
-                            Node::Var(v) => solution.get(v.as_str()).map(tables::table_place),
+                            Node::Var(v) => solution.get(v.as_str()).map(|node| tables.place(node)),
                             Node::Named(_) | Node::Type(_) => Some(0),
                         };
                         if let [Some(s), Some(p), Some(o)] = nodes.each_ref().map(place_of) {
