@@ -1,0 +1,86 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/m.owl>
+
+
+
+Ontology: <http://example.org/m.owl>
+
+
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+ObjectProperty: <http://example.org/m#has_status>
+
+    
+Class: <http://example.org/m#Final>
+
+    Annotations: 
+        rdfs:label "final status"
+    
+    EquivalentTo: 
+        {<http://example.org/m#done>}
+    
+    SubClassOf: 
+        <http://example.org/m#Status>
+    
+    
+Class: <http://example.org/m#Punned>
+
+    
+Class: <http://example.org/m#Report>
+
+    Annotations: 
+        rdfs:label "report"
+    
+    SubClassOf: 
+        <http://example.org/m#Punned>,
+        <http://example.org/m#Thing>,
+        <http://example.org/m#has_status> value <http://example.org/m#noted>
+    
+    
+Class: <http://example.org/m#Status>
+
+    Annotations: 
+        rdfs:label "status"
+    
+    EquivalentTo: 
+        {<http://example.org/m#done> , <http://example.org/m#draft> , <http://example.org/m#reviewed>}
+    
+    SubClassOf: 
+        <http://example.org/m#Thing>
+    
+    
+Class: <http://example.org/m#Thing>
+
+    
+Individual: <http://example.org/m#done>
+
+    Annotations: 
+        rdfs:label "done"
+    
+    
+Individual: <http://example.org/m#draft>
+
+    Annotations: 
+        rdfs:label "draft"
+    
+    
+Individual: <http://example.org/m#noted>
+
+    Annotations: 
+        rdfs:label "noted"
+    
+    
+Individual: <http://example.org/m#reviewed>
+
+    Annotations: 
+        rdfs:label "reviewed"
+    
+    

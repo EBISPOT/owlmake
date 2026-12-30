@@ -1,0 +1,20 @@
+format-version: 1.2
+ontology: http://example.org/m.owl
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://example.org/m#Final>))\nDeclaration(Class(<http://example.org/m#Report>))\nDeclaration(Class(<http://example.org/m#Status>))\nDeclaration(ObjectProperty(<http://example.org/m#has_status>))\nDeclaration(NamedIndividual(<http://example.org/m#done>))\nDeclaration(NamedIndividual(<http://example.org/m#draft>))\nDeclaration(NamedIndividual(<http://example.org/m#noted>))\nDeclaration(NamedIndividual(<http://example.org/m#reviewed>))\n\n############################\n#   Classes\n############################\n\n# Class: <http://example.org/m#Final> (<http://example.org/m#Final>)\n\nEquivalentClasses(<http://example.org/m#Final> ObjectOneOf(<http://example.org/m#done>))\n\n# Class: <http://example.org/m#Report> (<http://example.org/m#Report>)\n\nSubClassOf(<http://example.org/m#Report> ObjectHasValue(<http://example.org/m#has_status> <http://example.org/m#noted>))\n\n# Class: <http://example.org/m#Status> (<http://example.org/m#Status>)\n\nEquivalentClasses(<http://example.org/m#Status> ObjectOneOf(<http://example.org/m#done> <http://example.org/m#draft> <http://example.org/m#reviewed>))\n\n\n\n)
+
+[Term]
+id: Final
+name: final status
+is_a: Status ! status
+
+[Term]
+id: Report
+name: report
+is_a: Punned
+is_a: Thing
+
+[Term]
+id: Status
+name: status
+is_a: Thing
+

@@ -1136,6 +1136,25 @@ fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("repair-with-imports", &commands));
 }
 
+/// `query --update` writes the ontology in the format `--format` names, whatever its file is
+/// called, and the command after it writes in the format of its own file. As ROBOT 1.9.10
+/// writes them (`scripts/gen_updated_ontologies_fixture.sh`).
+#[test]
+fn an_updated_ontology_is_written_in_the_format_the_query_names() {
+    let update = "query -i edit.ofn --update namespace.ru";
+    let commands = [
+        (&format!("{update} --format ofn"), "functional.tmp"),
+        (&format!("{update} -f ttl"), "turtle.owl"),
+        (&format!("{update} --format obo"), "tagged.txt"),
+        (
+            &format!("{update} --format ofn -o part-way.tmp annotate --ontology-iri http://purl.obolibrary.org/obo/y.owl"),
+            "goes-on.owl",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("updated-ontologies", &commands));
+}
+
 /// `explain` names every ontology that states an axiom: the examined one, where a `reason`
 /// before it asserted what an import states as well, and each import that does. After
 /// `reason --create-new-ontology true` the ontology has no import, so none is named; its
