@@ -15326,6 +15326,23 @@ fn owltools_run_reasoner_lists_inferences_in_hash_set_order() {
     );
 }
 
+/// `owltools --run-reasoner` without `-u` says of each unsatisfiable class that it is
+/// equivalent to `Nothing` and to every other, and which satisfiable classes stand right
+/// above them all; of a class everything is in, that it is equivalent to `Thing`. The lines
+/// are those OWLTools prints (`scripts/gen_owltools_inferences_fixture.sh`).
+#[test]
+fn owltools_run_reasoner_lists_what_equals_nothing_and_thing() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-inferences");
+    for name in ["unsatisfiable-classes", "thing-and-nothing"] {
+        let input = dir.join(format!("{name}.ofn"));
+        let out =
+            bin().args(["owltools", input.to_str().unwrap(), "--reasoner", "elk", "--run-reasoner"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let expected = std::fs::read_to_string(dir.join(format!("owltools/{name}.txt"))).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{name}");
+    }
+}
+
 /// A `SELECT DISTINCT` over one pattern with only its predicate bound, and one
 /// over a UNION of single-pattern groups, come out in the order the graph
 /// answers them: each branch in turn from the index its bound terms select,
