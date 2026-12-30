@@ -680,21 +680,12 @@ fn frames<'a>(d: &'a diff::Diff, stated: [usize; 2], names: &Renderer) -> anyhow
         .collect())
 }
 
-/// Whether a Markdown and an HTML report are written as the releases before 1.9.8 write
-/// them. Those list the changes of a frame by the type of their axioms alone
-/// ([`ChangeSet`]), and not by the axioms as they are written ([`sort_key`]), end a
-/// Markdown report without the last of its newlines, and lay an HTML one out otherwise
-/// ([`HtmlLayout::EARLY`]).
-static EARLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Set whether reports are written as the releases before 1.9.8 write them. Decided by
-/// the plan's `emulate_robot_version`.
-pub fn set_early(on: bool) {
-    EARLY.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
+/// Whether a Markdown and an HTML report list the changes of a frame by the type of their
+/// axioms alone ([`ChangeSet`]), and not by the axioms as they are written ([`sort_key`]).
+/// Such a Markdown report ends without the last of its newlines, and an HTML one is laid
+/// out otherwise ([`HtmlLayout::EARLY`]).
 fn early() -> bool {
-    EARLY.load(std::sync::atomic::Ordering::Relaxed)
+    crate::emulation::Behaviour::DiffListsByKind.is_reproduced()
 }
 
 /// Every change of a report in the order a set of them iterates in, for the frames
@@ -988,7 +979,7 @@ impl HtmlLayout {
         end: "</body>\n",
     };
 
-    /// The layout of the releases before 1.9.8 ([`EARLY`]).
+    /// The layout of the releases before 1.9.8 ([`early`]).
     const EARLY: HtmlLayout = HtmlLayout {
         page: r#"
 <!DOCTYPE html>

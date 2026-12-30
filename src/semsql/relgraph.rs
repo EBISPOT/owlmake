@@ -27,7 +27,7 @@ use horned_owl::model::{AnnotatedComponent, Class, ClassExpression, Component, D
 use horned_owl::visitor::immutable::{Visit, Walk};
 
 use crate::model::Model;
-use crate::sssom::release::Release;
+use crate::emulation::Behaviour;
 
 /// The OBO namespace, whose terms are written with their own prefix.
 const OBO_NS: &str = "http://purl.obolibrary.org/obo/";
@@ -84,11 +84,10 @@ fn holds_a_limit(component: &Component<RcStr>) -> bool {
     walk.into_visit().0
 }
 
-/// `model` with the axioms the graph follows in `release`
-/// ([`Release::graph_follows_ranges_and_limits`]). An axiom it passes over it passes over
+/// `model` with the axioms the graph follows. An axiom it passes over it passes over
 /// whole, and the classes that one names are classes of the ontology all the same.
-fn followed(mut model: Model, release: Release) -> Model {
-    if release.graph_follows_ranges_and_limits() {
+fn followed(mut model: Model) -> Model {
+    if !Behaviour::RelationGraphPassesOverLimits.is_reproduced() {
         return model;
     }
     let is_followed = |component: &Component<RcStr>| {
@@ -109,7 +108,7 @@ fn followed(mut model: Model, release: Release) -> Model {
 pub fn write_tsv(min_owl: &Path, prefixes: &[(String, String)], out: &Path) -> Result<()> {
     use crate::ubergraph::edges;
     let ranked = prefix_map(prefixes);
-    let model = followed(crate::io::load(min_owl)?, Release::current());
+    let model = followed(crate::io::load(min_owl)?);
     let graph = edges::redundant_graph(&model, &edges::classify(&model, false), &HashSet::new());
     let rows: BTreeSet<String> = graph
         .iter()

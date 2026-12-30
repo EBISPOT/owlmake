@@ -17,6 +17,7 @@ use super::deprecate::Profile;
 use super::{Change, NodeKind, Text, Way, What};
 use crate::changes::{in_place_of, Change as Edit};
 use crate::cmd::reason::ReasonerKind;
+use crate::emulation::Behaviour;
 use crate::model::{Model, OWL_DEPRECATED};
 use crate::sig::{described, kind, typed_signature};
 
@@ -155,7 +156,9 @@ impl<'m> Patcher<'m> {
             What::Unobsolete { node } => Ok(self.revived(node)),
             What::Delete { node } if !self.has(node, kind::CLASS) => Ok(Vec::new()),
             What::Delete { node } => {
-                Ok(self.model.ont.iter().filter(|ac| refers_to(ac, node)).map(|ac| Edit::Remove(ac.clone())).collect())
+                let stays = Behaviour::DeletedTermsStayAsValues.is_reproduced();
+                let goes = |ac: &&Axiom| refers_to(ac, node) || !stays && has_for_value(ac, node);
+                Ok(self.model.ont.iter().filter(goes).map(|ac| Edit::Remove(ac.clone())).collect())
             }
             What::Create { kind, node } => self.create(*kind, node, change),
             What::AddToSubset { node, subset } => {
@@ -264,7 +267,8 @@ impl<'m> Patcher<'m> {
 
     /// The annotations of `node` under `property` that have the text `change` takes away.
     fn matching(&self, property: &str, node: &str, change: &Change) -> Vec<&'m Axiom> {
-        self.with_text(property, node, &change.old, change.new.lang.as_deref())
+        let takes_away = matches!(change.what, What::RemoveDefinition { .. } | What::RemoveSynonym { .. });
+        self.with_text(property, node, &change.old, change.new.lang.as_deref(), takes_away)
     }
 
     fn synonyms(&self, node: &str, change: &Change) -> Vec<&'m Axiom> {
@@ -277,10 +281,11 @@ impl<'m> Patcher<'m> {
     /// One in a language is meant where `text` says that language or none, and where the text
     /// to come (`to_be`) is in that language or says none. One in no language is meant where
     /// `text` says none either, and where, if the text to come is in a language, there is
-    /// none in that. Of several in no language, it is the last the node has.
-    fn with_text(&self, property: &str, node: &str, text: &Text, to_be: Option<&str>) -> Vec<&'m Axiom> {
+    /// none in that. Of several in no language, a change that takes them away means every one,
+    /// and any other the last the node has.
+    fn with_text(&self, property: &str, node: &str, text: &Text, to_be: Option<&str>, takes_away: bool) -> Vec<&'m Axiom> {
         let mut found = Vec::new();
-        let mut in_no_language = None;
+        let mut in_no_language = Vec::new();
         for ac in self.assertions_of(node) {
             let Component::AnnotationAssertion(ax) = &ac.component else { continue };
             let AnnotationValue::Literal(literal) = &ax.ann.av else { continue };
@@ -288,7 +293,7 @@ impl<'m> Patcher<'m> {
                 continue;
             }
             match lang_of(literal) {
-                "" => in_no_language = Some((ac, literal)),
+                "" => in_no_language.push((ac, literal)),
                 lang => {
                     let wanted = |tag: Option<&str>| tag.is_none_or(|tag| tag == lang);
                     if wanted(text.lang.as_deref()) && wanted(to_be) {
@@ -297,9 +302,12 @@ impl<'m> Patcher<'m> {
                 }
             }
         }
-        if let Some((ac, literal)) = in_no_language {
+        let every = to_be.is_none() && takes_away && !Behaviour::OneOfSeveralIsRemoved.is_reproduced();
+        let of_no_language_alone = found.is_empty();
+        let from = if every { 0 } else { in_no_language.len().saturating_sub(1) };
+        for (ac, literal) in in_no_language.split_off(from) {
             let typed = text.datatype.as_deref().is_none_or(|datatype| datatype == datatype_of(self.model, literal));
-            if text.lang.is_none() && (to_be.is_none() || found.is_empty()) && typed {
+            if text.lang.is_none() && (to_be.is_none() || of_no_language_alone) && typed {
                 found.push(ac);
             }
         }
@@ -331,7 +339,7 @@ impl<'m> Patcher<'m> {
     /// A text the node is to have under `property`, unless it has it.
     fn new_text(&self, node: &str, property: &str, change: &Change) -> Made {
         self.exists(node)?;
-        if !self.with_text(property, node, &change.new, change.new.lang.as_deref()).is_empty() {
+        if !self.with_text(property, node, &change.new, change.new.lang.as_deref(), false).is_empty() {
             return Ok(Vec::new());
         }
         let text = AnnotationValue::Literal(self.literal(&change.new, None));
@@ -696,6 +704,12 @@ fn is_of_classes(component: &Component<RcStr>) -> bool {
             | Component::DisjointClasses(_)
             | Component::DisjointUnion(_)
     )
+}
+
+/// Whether an axiom is an annotation whose value is the IRI.
+fn has_for_value(ac: &Axiom, iri: &str) -> bool {
+    matches!(&ac.component, Component::AnnotationAssertion(ax)
+        if matches!(&ax.ann.av, AnnotationValue::IRI(value) if value.as_ref() == iri))
 }
 
 /// Whether an axiom has an entity of the IRI in it, or the IRI itself as what an annotation is

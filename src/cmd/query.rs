@@ -18,26 +18,6 @@ use oxigraph::io::RdfFormat;
 
 use crate::cmd::Switch;
 use crate::sparql::{QueryForm, QueryTable, Queryable};
-use std::sync::atomic::{AtomicBool, Ordering};
-
-/// Whether `--update`'s round trip keeps the document format's prefixes.
-///
-/// An update rebuilds the document from its triples, so a prefix no triple uses
-/// survives only if the document format's prefix map is carried across. Which
-/// way a repo wants it is resolved at INGEST and recorded as
-/// `Plan::emulate_robot_version` — execution sets this once, from the plan
-/// (`build::set_robot_behaviours`). There is deliberately no environment
-/// override: it decides artefact bytes.
-static UPDATE_KEEPS_PREFIXES: AtomicBool = AtomicBool::new(true);
-
-/// Set whether `--update` keeps the document's prefixes — see the static above.
-pub fn set_update_keeps_prefixes(on: bool) {
-    UPDATE_KEEPS_PREFIXES.store(on, Ordering::Relaxed);
-}
-
-fn update_keeps_prefixes() -> bool {
-    UPDATE_KEEPS_PREFIXES.load(Ordering::Relaxed)
-}
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -609,32 +589,16 @@ pub fn step(
         // `xsd:string`. Set AFTER carry_meta_from, which would copy the input's
         // value.
         out.plain_literals_typed = true;
-        // Whether the round trip also drops the document format's prefixes is
-        // decided by the one recorded fact `Plan::emulate_robot_version`, resolved at
-        // ingest. The boundary is 1.9.9:
-        //
-        // - Below 1.9.9 the prefix map does not survive the update, which is why
-        //   `subsets/mondo-clingen.owl` must not keep the `xmlns:doap` /
-        //   `xmlns:protege` it inherits from `mondo-base.owl`.
-        // - At 1.9.9 and above it does, including prefixes no entity uses: HPO's
-        //   `hp-fr.owl` carries `xmlns:HP` and `xmlns:IAO` out of its first merge
-        //   input, `translations/hp-fr.babelon.owl`, and neither appears as a
-        //   QName anywhere in the body.
-        //
-        // The same recorded fact decides how OBO Graphs JSON nests axiom
-        // annotations: both artefact conventions changed in the same generation, so
-        // `build::set_robot_behaviours` reads that one version and sets both — no
-        // repo can end up with the pre-1.9.9 JSON nesting and the post-1.9.9 prefix
-        // handling, a combination no release carries. It is a property of the repo
-        // and not of whoever invokes owlmake: MONDO pins its build toolchain, so
-        // MONDO gets the below-1.9.9 answer whatever image is on the machine.
+        // Prefixes no entity uses are kept as well: HPO's `hp-fr.owl` carries `xmlns:HP`
+        // and `xmlns:IAO` out of its first merge input, `translations/hp-fr.babelon.owl`,
+        // and neither appears as a QName anywhere in the body.
         //
         // Only the LOSING side is asserted here. Keeping the format's prefixes
         // means the update leaves the prefix map as it found it, so the value
         // `carry_meta_from` already copied stands — writing `false` would undo a
         // preceding `filter`, which builds a new ontology and clears the map for
         // its own reasons. `mondo-simple.owl` runs both, in that order.
-        if !update_keeps_prefixes() {
+        if crate::emulation::Behaviour::UpdateDropsPrefixes.is_reproduced() {
             out.new_document_format();
         }
         // Read back with no imports, it has no closure from before, nor the

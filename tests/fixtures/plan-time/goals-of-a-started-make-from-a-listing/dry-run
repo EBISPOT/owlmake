@@ -1,0 +1,13 @@
+exit 0
+make  check-de  check-fr  check-nl  check-zh.old
+echo "checked de with """ >> checked.txt
+echo "checked fr with """ >> checked.txt
+echo "checked nl with """ >> checked.txt
+echo "checked zh.old with """ >> checked.txt
+make all-tables RUN="-n 1"
+make  check-de  check-fr  check-nl  check-zh.old
+echo "checked de with -n 1" >> checked.txt
+echo "checked fr with -n 1" >> checked.txt
+echo "checked nl with -n 1" >> checked.txt
+echo "checked zh.old with -n 1" >> checked.txt
+cat checked.txt > out.txt
