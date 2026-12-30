@@ -262,20 +262,23 @@
             <owl:Class>
                 <owl:intersectionOf rdf:parseType="Collection">
                     <rdf:Description rdf:about="http://e.org/D"/>
-                    <rdf:Description rdf:nodeID="genid30"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://e.org/C"/>
+                    </owl:Restriction>
                 </owl:intersectionOf>
             </owl:Class>
         </rdfs:subClassOf>
-        <rdfs:subClassOf rdf:nodeID="genid30"/>
+        <rdfs:subClassOf rdf:nodeID="genid32"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid30">
+    <owl:Restriction rdf:nodeID="genid32">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/C"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A06"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid30"/>
+        <owl:annotatedTarget rdf:nodeID="genid32"/>
         <rdfs:comment>six</rdfs:comment>
     </owl:Axiom>
     
@@ -284,16 +287,16 @@
     <!-- http://e.org/A06-after -->
 
     <owl:Class rdf:about="http://e.org/A06-after">
-        <rdfs:subClassOf rdf:nodeID="genid33"/>
+        <rdfs:subClassOf rdf:nodeID="genid34"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid33">
+    <owl:Restriction rdf:nodeID="genid34">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A06-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A06-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid33"/>
+        <owl:annotatedTarget rdf:nodeID="genid34"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -355,16 +358,16 @@
     <!-- http://e.org/A07-after -->
 
     <owl:Class rdf:about="http://e.org/A07-after">
-        <rdfs:subClassOf rdf:nodeID="genid42"/>
+        <rdfs:subClassOf rdf:nodeID="genid43"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid42">
+    <owl:Restriction rdf:nodeID="genid43">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A07-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A07-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid42"/>
+        <owl:annotatedTarget rdf:nodeID="genid43"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -373,7 +376,7 @@
     <!-- http://e.org/A08 -->
 
     <owl:Class rdf:about="http://e.org/A08">
-        <rdfs:subClassOf rdf:nodeID="genid44"/>
+        <rdfs:subClassOf rdf:nodeID="genid45"/>
         <rdfs:subClassOf>
             <owl:Restriction>
                 <owl:onProperty rdf:resource="http://e.org/p"/>
@@ -387,7 +390,7 @@
             </owl:Restriction>
         </rdfs:subClassOf>
     </owl:Class>
-    <owl:Class rdf:nodeID="genid44">
+    <owl:Class rdf:nodeID="genid45">
         <owl:intersectionOf rdf:parseType="Collection">
             <owl:Restriction>
                 <owl:onProperty rdf:resource="http://e.org/p"/>
@@ -402,7 +405,7 @@
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A08"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid44"/>
+        <owl:annotatedTarget rdf:nodeID="genid45"/>
         <rdfs:comment>eight</rdfs:comment>
     </owl:Axiom>
     
@@ -411,16 +414,16 @@
     <!-- http://e.org/A08-after -->
 
     <owl:Class rdf:about="http://e.org/A08-after">
-        <rdfs:subClassOf rdf:nodeID="genid50"/>
+        <rdfs:subClassOf rdf:nodeID="genid51"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid50">
+    <owl:Restriction rdf:nodeID="genid51">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A08-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A08-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid50"/>
+        <owl:annotatedTarget rdf:nodeID="genid51"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -468,16 +471,16 @@
     <!-- http://e.org/A09-after -->
 
     <owl:Class rdf:about="http://e.org/A09-after">
-        <rdfs:subClassOf rdf:nodeID="genid60"/>
+        <rdfs:subClassOf rdf:nodeID="genid61"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid60">
+    <owl:Restriction rdf:nodeID="genid61">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A09-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A09-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid60"/>
+        <owl:annotatedTarget rdf:nodeID="genid61"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -532,16 +535,16 @@
     <!-- http://e.org/A10-after -->
 
     <owl:Class rdf:about="http://e.org/A10-after">
-        <rdfs:subClassOf rdf:nodeID="genid71"/>
+        <rdfs:subClassOf rdf:nodeID="genid72"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid71">
+    <owl:Restriction rdf:nodeID="genid72">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A10-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A10-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid71"/>
+        <owl:annotatedTarget rdf:nodeID="genid72"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -586,16 +589,16 @@
     <!-- http://e.org/A11-after -->
 
     <owl:Class rdf:about="http://e.org/A11-after">
-        <rdfs:subClassOf rdf:nodeID="genid79"/>
+        <rdfs:subClassOf rdf:nodeID="genid80"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid79">
+    <owl:Restriction rdf:nodeID="genid80">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A11-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A11-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid79"/>
+        <owl:annotatedTarget rdf:nodeID="genid80"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -641,16 +644,16 @@
     <!-- http://e.org/A12-after -->
 
     <owl:Class rdf:about="http://e.org/A12-after">
-        <rdfs:subClassOf rdf:nodeID="genid89"/>
+        <rdfs:subClassOf rdf:nodeID="genid90"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid89">
+    <owl:Restriction rdf:nodeID="genid90">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A12-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A12-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid89"/>
+        <owl:annotatedTarget rdf:nodeID="genid90"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -696,16 +699,16 @@
     <!-- http://e.org/A13-after -->
 
     <owl:Class rdf:about="http://e.org/A13-after">
-        <rdfs:subClassOf rdf:nodeID="genid99"/>
+        <rdfs:subClassOf rdf:nodeID="genid100"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid99">
+    <owl:Restriction rdf:nodeID="genid100">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A13-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A13-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid99"/>
+        <owl:annotatedTarget rdf:nodeID="genid100"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -732,16 +735,16 @@
     <!-- http://e.org/A14-after -->
 
     <owl:Class rdf:about="http://e.org/A14-after">
-        <rdfs:subClassOf rdf:nodeID="genid105"/>
+        <rdfs:subClassOf rdf:nodeID="genid106"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid105">
+    <owl:Restriction rdf:nodeID="genid106">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A14-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A14-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid105"/>
+        <owl:annotatedTarget rdf:nodeID="genid106"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -764,16 +767,16 @@
     <!-- http://e.org/A15-after -->
 
     <owl:Class rdf:about="http://e.org/A15-after">
-        <rdfs:subClassOf rdf:nodeID="genid108"/>
+        <rdfs:subClassOf rdf:nodeID="genid109"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid108">
+    <owl:Restriction rdf:nodeID="genid109">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A15-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A15-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid108"/>
+        <owl:annotatedTarget rdf:nodeID="genid109"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -813,16 +816,16 @@
     <!-- http://e.org/A16-after -->
 
     <owl:Class rdf:about="http://e.org/A16-after">
-        <rdfs:subClassOf rdf:nodeID="genid115"/>
+        <rdfs:subClassOf rdf:nodeID="genid116"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid115">
+    <owl:Restriction rdf:nodeID="genid116">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A16-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A16-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid115"/>
+        <owl:annotatedTarget rdf:nodeID="genid116"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -854,16 +857,16 @@
     <!-- http://e.org/A17-after -->
 
     <owl:Class rdf:about="http://e.org/A17-after">
-        <rdfs:subClassOf rdf:nodeID="genid122"/>
+        <rdfs:subClassOf rdf:nodeID="genid123"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid122">
+    <owl:Restriction rdf:nodeID="genid123">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A17-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A17-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid122"/>
+        <owl:annotatedTarget rdf:nodeID="genid123"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -883,9 +886,9 @@
                 </owl:someValuesFrom>
             </owl:Restriction>
         </rdfs:subClassOf>
-        <rdfs:subClassOf rdf:nodeID="genid126"/>
+        <rdfs:subClassOf rdf:nodeID="genid127"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid126">
+    <owl:Restriction rdf:nodeID="genid127">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:qualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">2</owl:qualifiedCardinality>
         <owl:onClass>
@@ -898,7 +901,7 @@
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A18"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid126"/>
+        <owl:annotatedTarget rdf:nodeID="genid127"/>
         <rdfs:comment>eighteen</rdfs:comment>
     </owl:Axiom>
     
@@ -907,16 +910,16 @@
     <!-- http://e.org/A18-after -->
 
     <owl:Class rdf:about="http://e.org/A18-after">
-        <rdfs:subClassOf rdf:nodeID="genid128"/>
+        <rdfs:subClassOf rdf:nodeID="genid129"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid128">
+    <owl:Restriction rdf:nodeID="genid129">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A18-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A18-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid128"/>
+        <owl:annotatedTarget rdf:nodeID="genid129"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -929,21 +932,21 @@
             <owl:Class>
                 <owl:intersectionOf rdf:parseType="Collection">
                     <rdf:Description rdf:about="http://e.org/C"/>
-                    <rdf:Description rdf:nodeID="genid132"/>
+                    <rdf:Description rdf:nodeID="genid133"/>
                 </owl:intersectionOf>
             </owl:Class>
         </owl:equivalentClass>
         <rdfs:subClassOf rdf:resource="http://e.org/C"/>
-        <rdfs:subClassOf rdf:nodeID="genid132"/>
+        <rdfs:subClassOf rdf:nodeID="genid133"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid132">
+    <owl:Restriction rdf:nodeID="genid133">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/D"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A19"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid132"/>
+        <owl:annotatedTarget rdf:nodeID="genid133"/>
         <rdfs:comment>nineteen</rdfs:comment>
     </owl:Axiom>
     
@@ -952,16 +955,289 @@
     <!-- http://e.org/A19-after -->
 
     <owl:Class rdf:about="http://e.org/A19-after">
-        <rdfs:subClassOf rdf:nodeID="genid135"/>
+        <rdfs:subClassOf rdf:nodeID="genid136"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid135">
+    <owl:Restriction rdf:nodeID="genid136">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/A19-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/A19-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid135"/>
+        <owl:annotatedTarget rdf:nodeID="genid136"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/A20 -->
+
+    <owl:Class rdf:about="http://e.org/A20">
+        <rdfs:subClassOf rdf:nodeID="genid138"/>
+        <rdfs:subClassOf rdf:nodeID="genid140"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid138">
+        <owl:onProperty rdf:resource="http://e.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/C"/>
+    </owl:Restriction>
+    <owl:Restriction rdf:nodeID="genid140">
+        <owl:onProperty rdf:resource="http://e.org/q"/>
+        <owl:someValuesFrom>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://e.org/D"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://e.org/C"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:someValuesFrom>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A20"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid138"/>
+        <rdfs:comment>twenty</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A20"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid140"/>
+        <rdfs:comment>twenty</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/A20-after -->
+
+    <owl:Class rdf:about="http://e.org/A20-after">
+        <rdfs:subClassOf rdf:nodeID="genid146"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid146">
+        <owl:onProperty rdf:resource="http://e.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/A20-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A20-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid146"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/A21 -->
+
+    <owl:Class rdf:about="http://e.org/A21">
+        <rdfs:subClassOf rdf:nodeID="genid148"/>
+        <rdfs:subClassOf rdf:nodeID="genid162"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Class>
+                        <owl:intersectionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://e.org/C"/>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+                            </owl:Restriction>
+                        </owl:intersectionOf>
+                    </owl:Class>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Class>
+                        <owl:intersectionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://e.org/D"/>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+                            </owl:Restriction>
+                        </owl:intersectionOf>
+                    </owl:Class>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Class rdf:nodeID="genid148">
+        <owl:intersectionOf rdf:parseType="Collection">
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Class>
+                        <owl:intersectionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://e.org/C"/>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+                            </owl:Restriction>
+                        </owl:intersectionOf>
+                    </owl:Class>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Class>
+                        <owl:intersectionOf rdf:parseType="Collection">
+                            <rdf:Description rdf:about="http://e.org/D"/>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+                            </owl:Restriction>
+                        </owl:intersectionOf>
+                    </owl:Class>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </owl:intersectionOf>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid162">
+        <owl:onProperty rdf:resource="http://e.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A21"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid148"/>
+        <rdfs:comment>twenty-one</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A21"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid162"/>
+        <rdfs:comment>twenty-one</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/A21-after -->
+
+    <owl:Class rdf:about="http://e.org/A21-after">
+        <rdfs:subClassOf rdf:nodeID="genid174"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid174">
+        <owl:onProperty rdf:resource="http://e.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/A21-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A21-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid174"/>
+        <rdfs:comment>after</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/A22 -->
+
+    <owl:Class rdf:about="http://e.org/A22">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://e.org/D"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:subClassOf rdf:resource="http://e.org/C"/>
+        <rdfs:subClassOf rdf:resource="http://e.org/D"/>
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://e.org/C"/>
+                    <rdf:Description rdf:nodeID="genid183"/>
+                </owl:intersectionOf>
+            </owl:Class>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://e.org/C"/>
+                    </owl:Restriction>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://e.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://e.org/C"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://e.org/C"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf rdf:nodeID="genid183"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://e.org/C"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid183">
+        <owl:onProperty rdf:resource="http://e.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/D"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A22"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid183"/>
+        <rdfs:comment>twenty-two</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/A22-after -->
+
+    <owl:Class rdf:about="http://e.org/A22-after">
+        <rdfs:subClassOf rdf:nodeID="genid195"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid195">
+        <owl:onProperty rdf:resource="http://e.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/A22-after"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/A22-after"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid195"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -976,16 +1252,16 @@
     <!-- http://e.org/C-after -->
 
     <owl:Class rdf:about="http://e.org/C-after">
-        <rdfs:subClassOf rdf:nodeID="genid137"/>
+        <rdfs:subClassOf rdf:nodeID="genid197"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid137">
+    <owl:Restriction rdf:nodeID="genid197">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/C-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/C-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid137"/>
+        <owl:annotatedTarget rdf:nodeID="genid197"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     
@@ -1000,16 +1276,16 @@
     <!-- http://e.org/D-after -->
 
     <owl:Class rdf:about="http://e.org/D-after">
-        <rdfs:subClassOf rdf:nodeID="genid139"/>
+        <rdfs:subClassOf rdf:nodeID="genid199"/>
     </owl:Class>
-    <owl:Restriction rdf:nodeID="genid139">
+    <owl:Restriction rdf:nodeID="genid199">
         <owl:onProperty rdf:resource="http://e.org/p"/>
         <owl:someValuesFrom rdf:resource="http://e.org/D-after"/>
     </owl:Restriction>
     <owl:Axiom>
         <owl:annotatedSource rdf:resource="http://e.org/D-after"/>
         <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
-        <owl:annotatedTarget rdf:nodeID="genid139"/>
+        <owl:annotatedTarget rdf:nodeID="genid199"/>
         <rdfs:comment>after</rdfs:comment>
     </owl:Axiom>
     

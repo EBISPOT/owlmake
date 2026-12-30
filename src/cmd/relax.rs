@@ -300,14 +300,26 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
     // weakened. Each is one node of both axioms.
     let mut held: Vec<(u64, u64, crate::model::SharedNode)> = Vec::new();
     let mut derived_once: std::collections::HashSet<Component<horned_owl::model::RcStr>> = Default::default();
-    // Of several axioms one superclass is derived from, the first in the natural order is the
-    // one it shares an expression with.
-    let in_order = |wanted: fn(&Component<horned_owl::model::RcStr>) -> bool| {
+    // The axioms of one type, in the order of the hash set that holds them, are gone through
+    // one by one. Of several that one superclass is derived from, the first is the one it
+    // shares an expression with. Two of one slot stand in the natural order.
+    type Of = fn(&Component<horned_owl::model::RcStr>) -> bool;
+    let order = model.natural_order();
+    let in_order = |of_type: Of, wanted: Of| {
+        let total = model.ont.iter().filter(|ac| of_type(&ac.component)).count();
         let mut axioms: Vec<_> = model.ont.iter().filter(|ac| wanted(&ac.component)).collect();
         axioms.sort_by(|a, b| cmp_annotated_axiom(a, b));
-        axioms
+        let hashes: Vec<i32> = axioms.iter().map(|ac| crate::owlapi_hash::any_axiom_hash(ac, order)).collect();
+        let slots = crate::owlapi_hash::hashset_order_of(&hashes, total);
+        slots.into_iter().map(|i| axioms[i]).collect::<Vec<_>>()
     };
-    for ac in in_order(|c| matches!(c, Component::EquivalentClasses(_))) {
+    let equivalence: Of = |c| matches!(c, Component::EquivalentClasses(_));
+    let subclass: Of = |c| matches!(c, Component::SubClassOf(_));
+    // A superclass that is a named class is stated as it is.
+    let anonymous: Of = |c| {
+        matches!(c, Component::SubClassOf(sc) if matches!(sc.sub, CE::Class(_)) && !matches!(sc.sup, CE::Class(_)))
+    };
+    for ac in in_order(equivalence, equivalence) {
         let shared_rec: Option<&Vec<crate::model::SharedNode>> = if model.shared_occurrences.is_empty() {
             None
         } else {
@@ -446,12 +458,7 @@ pub fn relax_with(mut model: crate::model::Model, opts: &RelaxOptions) -> crate:
     // gains `⊑ ∃RO_0002351.X` in `ecto-full.owl` — and only that one, since the
     // universal is not a shape `relax` emits.
     if opts.include_subclass_of {
-        // A superclass that is a named class is stated as it is.
-        let anonymous = |c: &Component<horned_owl::model::RcStr>| {
-            matches!(c, Component::SubClassOf(sc)
-                if matches!(sc.sub, CE::Class(_)) && !matches!(sc.sup, CE::Class(_)))
-        };
-        for ac in in_order(anonymous) {
+        for ac in in_order(subclass, anonymous) {
             if let Component::SubClassOf(sc) = &ac.component {
                 let recorded = match model.shared_occurrences.get(&crate::io::genid::axiom_identity(ac)) {
                     Some(nodes) => recorded_nodes(std::slice::from_ref(&sc.sup), nodes),

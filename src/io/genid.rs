@@ -348,6 +348,11 @@ pub struct Genids {
     /// two must agree exactly, or an operand renders as a reference to a node the
     /// pass never shared (or inline where it did).
     pub reused: HashMap<String, std::collections::HashSet<String>>,
+    /// The nodes that lie inside an expression an axiom of an owner states and that another
+    /// axiom has too (`Model::shared_occurrences`): by the owner and the signature of the
+    /// expression, the signature of each and its id. An expression of the same structure
+    /// inside another axiom of the owner is another object.
+    pub held_inside: HashMap<(String, String), HashMap<String, u64>>,
     /// The node an axiom of an owner states with a predicate, by the owner, the predicate
     /// and the expression's signature, where the source names that node from another place
     /// too and the owner has another node of the same signature.
@@ -569,6 +574,9 @@ pub struct Genids {
     /// The `axiom_identity` of the axiom being numbered, when its annotations
     /// carry annotations of their own.
     cur_axiom: Option<u64>,
+    /// The signature of the expression the axiom being translated states, where the axiom
+    /// has a node in common with another.
+    stating: Option<String>,
     /// The axioms about each anonymous individual, in the order they are
     /// numbered where it is first reached: those it is the subject of — a class
     /// assertion, a property assertion or negative assertion, a sameness or
@@ -1281,11 +1289,8 @@ impl Genids {
                         // of them resolves to it.
                         self.rewalk_children(ce, id);
                         self.subtree_nodes.insert(group, (id, self.graph_seq));
-                    } else {
-                        // Two axioms of one entity have the node: where an annotated one
-                        // gives it a name, the other refers to it by that.
-                        self.reused.entry(self.cur_owner.clone()).or_default().insert(ce_sig(ce));
                     }
+                    self.hold_inside(ce, id);
                     return Some(id);
                 }
                 // An axiom that says what an earlier one of the entity says, with other
@@ -1304,6 +1309,7 @@ impl Genids {
                     );
                 }
                 self.subtree_nodes.insert(group, (id, self.graph_seq));
+                self.hold_inside(ce, id);
                 return Some(id);
             }
         }
@@ -1443,6 +1449,14 @@ impl Genids {
         // It is NOT pushed into `shared_seq`: that is a positional contract over
         // annotated axioms, which the caller's own record keeps.
         self.translate_ce_fresh(ce)
+    }
+
+    /// Record that the expression being stated has `ce`, the node `id`, inside it.
+    fn hold_inside(&mut self, ce: &CE<RcStr>, id: u64) {
+        let sig = ce_sig(ce);
+        if let Some(stating) = self.stating.clone().filter(|stating| *stating != sig) {
+            self.held_inside.entry((self.cur_owner.clone(), stating)).or_default().insert(sig, id);
+        }
     }
 
     /// Walk the children of an expression whose own node is kept, exactly as a
@@ -1986,6 +2000,8 @@ fn walk_in(
         sub_sigs: Default::default(),
         shared_seq: Default::default(),
         reused: Default::default(),
+        held_inside: Default::default(),
+        stating: None,
         operand_minted: Default::default(),
         owner_shared_in_source: Default::default(),
         carried_shared: Default::default(),
@@ -2887,6 +2903,15 @@ impl Genids {
                 .get(&axiom_identity(ac))
                 .map(|nodes| shared_groups(nodes, &ac.component))
                 .unwrap_or_default()
+        };
+        self.stating = match &ac.component {
+            _ if self.axiom_shared.is_empty() => None,
+            Component::SubClassOf(ax) => Some(ce_sig(&ax.sup)),
+            Component::EquivalentClasses(ax) => {
+                let mut anonymous = ax.0.iter().filter(|c| !matches!(c, CE::Class(_)));
+                anonymous.next().filter(|_| anonymous.next().is_none()).map(ce_sig)
+            }
+            _ => None,
         };
         // A pending group belongs to ONE axiom's translation. A translation that
         // short-circuits before its take() leaves the flag armed, and the next

@@ -6870,6 +6870,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let mut operand_map: Genids = Genids::new();
         let mut ann_q: Vec<String> = Vec::new();
         let mut defs: Vec<(String, &CE<RcStr>)> = Vec::new();
+        // The writer's own signature of each annotated target, and its node, by the
+        // numbering pass's signature.
+        let mut named_nodes: HashMap<String, (String, String)> = HashMap::new();
         let mut gi = 0usize;
         for (ce, anns) in eqs.iter().chain(sups.iter()).chain(dj_ann_refs.iter()) {
             if matches!(ce, CE::Class(_)) || anns.is_empty() {
@@ -6886,6 +6889,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 // intersection operand point at an unrelated axiom's node whenever
                 // the two happened to share a structure.
                 map.entry(ce_sig(ce)).or_insert_with(|| g.clone());
+                if !genid_pass.held_inside.is_empty() {
+                    named_nodes.entry(crate::io::genid::ce_sig(ce)).or_insert_with(|| (ce_sig(ce), g.clone()));
+                }
                 // `map` answers "did an annotated axiom already emit this structure
                 // as `rdf:nodeID`?", which suppresses a plain axiom's duplicate
                 // rendering. `operand_map` answers the different question of whether
@@ -6908,6 +6914,19 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 defs.push((g, ce));
             }
         }
+        // The operands of one expression that are references: those of every expression of the
+        // class, and the nodes this one holds that an annotated axiom gives a name.
+        let operands_of = |ce: &CE<RcStr>| -> Genids {
+            let mut operands = operand_map.clone();
+            if !genid_pass.held_inside.is_empty() {
+                for (sig, id) in genid_pass.held_inside.get(&(iri.clone(), crate::io::genid::ce_sig(ce))).into_iter().flatten() {
+                    if let Some((own, node)) = named_nodes.get(sig).filter(|(_, node)| *node == format!("genid{id}")) {
+                        operands.entry(own.clone()).or_insert_with(|| node.clone());
+                    }
+                }
+            }
+            operands
+        };
         let mut aqi = 0usize; // consumes ann_q during the render walk (same order)
 
         // equivalentClass renders first. Same triple-set rule as subClassOf below:
@@ -6973,7 +6992,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         equiv_reif.push_str(&node_line(pair_node(eq, anns)));
                         equiv_reif.push_str(&edge_reif(iri, EQUIV_PROP, &target, anns, prefixes));
                     } else {
-                        let inner = render_ce(eq, 12, &operand_map);
+                        let inner = render_ce(eq, 12, &operands_of(eq));
                         body.push_str(&format!("        <owl:equivalentClass>\n{inner}        </owl:equivalentClass>\n"));
                     }
                 }
@@ -6992,7 +7011,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         // A chain's member holds the pair it is the subject of.
                         let inner = match chain_nested.get(&(iri.clone(), sig)) {
                             Some(node) => node.clone(),
-                            None => render_ce(eq, 12, &operand_map),
+                            None => render_ce(eq, 12, &operands_of(eq)),
                         };
                         if !inner.is_empty() {
                             body.push_str(&format!("        <owl:equivalentClass>\n{inner}        </owl:equivalentClass>\n"));
@@ -7061,7 +7080,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         let target = format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n");
                         sub_reif.push_str(&edge_reif(iri, SUB_PROP, &target, anns, prefixes));
                     } else {
-                        let inner = render_ce(sup, 12, &operand_map);
+                        let inner = render_ce(sup, 12, &operands_of(sup));
                         body.push_str(&format!("        <rdfs:subClassOf>\n{inner}        </rdfs:subClassOf>\n"));
                     }
                 }
@@ -7082,7 +7101,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             "        <rdfs:subClassOf rdf:nodeID=\"{gid}\"/>\n"
                         ));
                     } else {
-                        let inner = render_ce(sup, 12, &operand_map);
+                        let inner = render_ce(sup, 12, &operands_of(sup));
                         if !inner.is_empty() {
                             body.push_str(&format!("        <rdfs:subClassOf>\n{inner}        </rdfs:subClassOf>\n"));
                         }
@@ -7191,7 +7210,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let gid = &after_q[..after_q.find('"').unwrap_or(0)];
             if seen_gid.insert(gid) && emitted_defs.insert(gid.to_string()) {
                 if let Some(ce) = def_by_gid.get(gid) {
-                    let def = inject_nodeid(&render_ce(ce, 4, &operand_map), gid);
+                    let def = inject_nodeid(&render_ce(ce, 4, &operands_of(ce)), gid);
                     match chain_tail.get(gid) {
                         Some(pair) => anon_defs.push_str(&insert_before_close(&def, pair)),
                         None => anon_defs.push_str(&def),
