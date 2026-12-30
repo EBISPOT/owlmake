@@ -152,6 +152,18 @@ behaviours! {
     TurtleSaysNaN("A mapping with no confidence, in Turtle"): Fault(Changes), Sssom, &[V1_6_1];
         "Says that its confidence is `NaN` where another mapping of the set has one.";
         "Says nothing of it.";
+    ZeroIsNoNumber("A confidence of zero, in SSSOM JSON"): Fault(Loses), Sssom, EVERY;
+        "Leaves a number out of a mapping where it is zero, its confidence or its similarity.";
+        "Writes it.";
+    ConceptMapHoldsAnyText("Terms with no label and predicates FHIR has no code for, in a concept map"): Fault(Invalid), Sssom, EVERY;
+        "Writes an empty `display` for such a term, and the predicate itself as the `equivalence`. FHIR allows neither.";
+        "Leaves the `display` out, and writes `equivalent` for `owl:equivalentClass` and `relatedto` for any other.";
+    OntoportalTakesTheSetsDate("The date and the creators of a mapping, in OntoPortal JSON"): Fault(Changes), Sssom, EVERY;
+        "Gives a mapping the date of its set for its own, and writes a comma between every two letters of the creators it has itself.";
+        "Gives it its own date and creators.";
+    OntoportalLosesSharedSources("A source a set states for all its mappings, in OntoPortal JSON"): Fault(Loses), Sssom, EVERY;
+        "Leaves it out.";
+        "Writes it with each mapping.";
     SetSchemaOf1_6("The version of the SSSOM schema in ODK 1.6"): Convention, Sssom, &[V1_6];
         "Reads and writes a set by the first version of the schema: its slots and its nine justifications, `pav:authoredOn` for a mapping's date, and an address as a text.";
         "Uses the version ODK 1.7 has.";

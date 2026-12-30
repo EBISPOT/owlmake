@@ -9326,6 +9326,19 @@ fn obo_refuses_what_robot_refuses() {
     }
 }
 
+/// A term with one `intersection_of:` or `union_of:` line, or with the same line
+/// twice, is equivalent to an intersection or a union of that one class, and is
+/// written to OBO with the one line. As ROBOT 1.9.11 converts
+/// `obo-single-operand.obo` with `--check false`.
+#[test]
+fn a_definition_of_one_line_is_an_equivalence() {
+    for format in ["ofn", "obo"] {
+        let written =
+            convert_fixture("obo-single-operand.obo", &format!("obo-single-operand.{format}"), &["--check", "false"]);
+        assert_eq!(written, fixture_text(&format!("obo-single-operand.robot.{format}")), "{format}");
+    }
+}
+
 /// `om convert --check false` of `tests/fixtures/obo-from-owl/<src>` to OBO
 /// under ODK 1.6.1, whose ROBOT is 1.9.10; the text written.
 fn convert_obo_from_owl_fixture(src: &str) -> String {
@@ -15346,14 +15359,18 @@ fn owltools_makes_the_view_of_an_ontology_over_a_property() {
 /// `--merge-axiom-annotations true` it first merges the annotations of axioms
 /// that are otherwise the same, and migrates only if `--invalid-references
 /// true` says so. What is deprecated and its replacement may come from an
-/// import, whose own axioms are neither migrated nor merged. As ROBOT 1.9.11
-/// repairs `repair-deprecated.ofn` under each option, and to RDF/XML, and
-/// `repair-import.ofn`.
+/// import, whose own axioms are neither migrated nor merged. Of several
+/// replacements an entity has, in the ontology and in its import, it is given the
+/// last one in the order the ontologies hold them. As ROBOT 1.9.11
+/// repairs `repair-deprecated.ofn` under each option, and to RDF/XML,
+/// `repair-import.ofn` and `repair-replacements.ofn`.
 #[test]
 fn repair_migrates_references_to_deprecated_entities_as_robot_does() {
     let catalog = robot_fixture("repair-import-catalog.xml");
     let properties = robot_fixture("repair-deprecated.properties.txt");
     let (catalog, properties) = (catalog.to_str().unwrap(), properties.to_str().unwrap());
+    let replacements = robot_fixture("repair-replacements-catalog.xml");
+    let replacements = replacements.to_str().unwrap();
     for (src, args, expected) in [
         ("repair-deprecated.ofn", vec![], "repair-deprecated.robot.ofn"),
         ("repair-deprecated.ofn", vec!["-a", "oboInOwl:hasDbXref"], "repair-deprecated.migrate.robot.ofn"),
@@ -15363,6 +15380,7 @@ fn repair_migrates_references_to_deprecated_entities_as_robot_does() {
         ("repair-deprecated.ofn", vec![], "repair-deprecated.robot.owl"),
         ("repair-import.ofn", vec!["--catalog", catalog], "repair-import.robot.ofn"),
         ("repair-import.ofn", vec!["--catalog", catalog, "-m", "true"], "repair-import.merge.robot.ofn"),
+        ("repair-replacements.ofn", vec!["--catalog", replacements], "repair-replacements.robot.ofn"),
     ] {
         let out = tmp(&format!("repaired-{expected}"));
         let run =

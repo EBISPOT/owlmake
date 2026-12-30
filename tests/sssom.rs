@@ -66,6 +66,10 @@ fn tmp(name: &str, content: &str) -> std::path::PathBuf {
 /// the slots of the first version of the schema alone, a merged set says in its rows what
 /// the header of each says, and no command lifts what every row says into the header.
 ///
+/// A set in JSON has its slots in the order of the schema, each as the number, the list or
+/// the text it is, and the context of the release's schema. In a concept map of FHIR each
+/// term has its label and each mapping its justification.
+///
 /// A set in Turtle has the mappings with no IRI in the order of the set, and the recorded
 /// ones are in the order of their texts: they are compared so.
 ///
@@ -100,7 +104,8 @@ fn the_set_commands_write_what_is_recorded_of_them() {
         let (name, command) = line.split_once('\t').unwrap();
         let split = name.starts_with("split-") || name.starts_with("partition-");
         let is_turtle = name.starts_with("ttl-") || name.starts_with("owl-");
-        let extension = if is_turtle { ".ttl" } else { ".tsv" };
+        let is_json = ["json-", "fhir-", "ontoportal-"].iter().any(|format| name.starts_with(format));
+        let extension = if is_turtle { ".ttl" } else if is_json { ".json" } else { ".tsv" };
         let out = scratch::dir().join(format!("sssom-commands-{release}-{name}{}", if split { "" } else { extension }));
         let _ = std::fs::remove_dir_all(&out);
         let run = Command::new(BIN)
@@ -263,7 +268,26 @@ fn convert_to_json() {
     let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
     assert_eq!(v["mapping_set_id"], "https://example.org/set1");
     assert!(v["mappings"].as_array().unwrap().len() == 3, "{out}");
-    assert!(v["curie_map"]["HP"].is_string());
+    assert_eq!(v["@context"]["HP"], "http://purl.obolibrary.org/obo/HP_");
+    assert!(v.get("curie_map").is_none(), "{out}");
+}
+
+/// A set in JSON says what its prefixes stand for in its `@context` alone, among the ones of
+/// the schema. A set that declares every prefix it uses reads back as its table.
+#[test]
+fn a_set_in_json_reads_back_as_its_table() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-commands");
+    for set in ["every-slot", "header", "predicates"] {
+        let set = dir.join(format!("{set}.sssom.tsv"));
+        let (table, err, code) = run(&["sssom", "convert", set.to_str().unwrap()], None);
+        assert_eq!(code, 0, "{err}");
+        let (json, err, code) = run(&["sssom", "convert", set.to_str().unwrap(), "-O", "json"], None);
+        assert_eq!(code, 0, "{err}");
+        let json = tmp("read-back.json", &json);
+        let (read, err, code) = run(&["sssom", "convert", json.to_str().unwrap()], None);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(read, table, "{}", set.display());
+    }
 }
 
 #[test]

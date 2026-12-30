@@ -277,59 +277,19 @@ fn escape_cell(v: &str, sep: char) -> String {
 
 // ───────────────────────────────── JSON ─────────────────────────────────────
 
-/// Serialize a mapping set as SSSOM JSON (a JSON object with mapping-set metadata,
-/// `curie_map`, and a `mappings` array).
-pub fn to_json(ms: &MappingSet, condense: bool) -> Result<String> {
-    let mut ms = ms.clone();
-    if condense {
-        ms.condense();
-    }
-    let mut obj = serde_json::Map::new();
-    for (k, v) in &ms.metadata {
-        obj.insert(k.clone(), yaml_to_json(v));
-    }
-    if !ms.curie_map.is_empty() {
-        let cm: serde_json::Map<String, serde_json::Value> = ms
-            .curie_map
-            .iter()
-            .map(|(p, n)| (p.clone(), serde_json::Value::String(n.clone())))
-            .collect();
-        obj.insert("curie_map".into(), serde_json::Value::Object(cm));
-    }
-    let maps: Vec<serde_json::Value> = ms
-        .mappings
-        .iter()
-        .map(|m| {
-            let mut row = serde_json::Map::new();
-            for (k, v) in m.iter().filter(|(_, v)| !v.is_empty()) {
-                if super::is_multivalued(k) {
-                    row.insert(
-                        k.clone(),
-                        serde_json::Value::Array(
-                            super::split_multivalued(v)
-                                .into_iter()
-                                .map(serde_json::Value::String)
-                                .collect(),
-                        ),
-                    );
-                } else {
-                    row.insert(k.clone(), serde_json::Value::String(v.clone()));
-                }
-            }
-            serde_json::Value::Object(row)
-        })
-        .collect();
-    obj.insert("mappings".into(), serde_json::Value::Array(maps));
-    Ok(serde_json::to_string_pretty(&serde_json::Value::Object(obj))?)
-}
+pub use super::json::to_json;
 
-/// Parse SSSOM JSON into a mapping set.
+/// Parse SSSOM JSON into a mapping set. Its prefixes are those of a `curie_map`, and those
+/// its `@context` gives; of the ones the schema's own context has, only those the set uses.
 pub fn read_json(text: &str) -> Result<MappingSet> {
     let v: serde_json::Value = serde_json::from_str(text).context("parsing SSSOM JSON")?;
     let obj = v.as_object().context("SSSOM JSON: expected a top-level object")?;
     let mut ms = MappingSet::new();
+    let mut of_context = Vec::new();
     for (k, val) in obj {
         match k.as_str() {
+            "@type" => {}
+            "@context" => of_context = super::json::prefixes(val)?,
             "mappings" => {
                 if let Some(arr) = val.as_array() {
                     for m in arr {
@@ -355,6 +315,12 @@ pub fn read_json(text: &str) -> Result<MappingSet> {
             _ => {
                 ms.metadata.insert(k.clone(), json_to_yaml(val));
             }
+        }
+    }
+    let used = ms.prefixes_used();
+    for (prefix, namespace, of_the_schema) in of_context {
+        if !of_the_schema || used.contains(&prefix) {
+            ms.curie_map.entry(prefix).or_insert(namespace);
         }
     }
     ms.recompute_columns();

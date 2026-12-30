@@ -1,0 +1,140 @@
+[
+  {
+    "classes": [
+      "http://ex/x/1",
+      "http://ex/y/1"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "date": "2024-01-02",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "comment": "said \u201cso\u201d",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/2",
+      "http://ex/y/2"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src2",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "date": "2024-01-03",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/LexicalMatching",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#broadMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/3",
+      "http://ex/y/3"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#exactMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/4",
+      "http://ex/y/4"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2002/07/owl#equivalentClass"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/5",
+      "http://ex/y/5"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#closeMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/6",
+      "http://ex/y/6"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#relatedMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/7",
+      "http://ex/y/7"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2004/02/skos/core#narrowMatch"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/8",
+      "http://ex/y/8"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2000/01/rdf-schema#subClassOf"
+    ]
+  },
+  {
+    "classes": [
+      "http://ex/x/9",
+      "http://ex/y/9"
+    ],
+    "subject_source_id": "Z:src",
+    "object_source_id": "Y:src",
+    "source_name": "http://ex/sets/ms.sssom.tsv",
+    "source_contact_info": "orcid:0000-0001,orcid:0000-0002",
+    "name": "A set of na\u00efve mappings",
+    "source": "https://w3id.org/semapv/vocab/ManualMappingCuration",
+    "relation": [
+      "http://www.w3.org/2002/07/owl#disjointWith"
+    ]
+  }
+]
