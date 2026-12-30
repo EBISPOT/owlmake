@@ -97,13 +97,17 @@ const QUERIES: &[(&str, &str)] = &[
 pub(crate) const PROFILE: &str = include_str!("report_queries/report_profile.txt");
 
 /// The built-in prefix map, `obo_context.jsonld`, in each of its versions: the
-/// one of the 1.9.8 release, the one 1.9.9 and 1.9.10 carry, and the one of 1.9.11
+/// one of the 1.9.5 release, the one 1.9.6 and 1.9.7 carry, which adds `AfPO`,
+/// `GALLONT`, `OCCO` and `SLSO`, the one of 1.9.8, which adds `BMONT`, the one
+/// 1.9.9 and 1.9.10 carry, and the one of 1.9.11
 /// onward, which moves `CHEMINF`, `FMA`, `MAMO` and `SWO` off the OBO PURL space
 /// and adds `EMRO`, `PAIN`, `PBPKO` and `PREFER`. Report CURIEs are shortened with
 /// this map, not with the input document's — so an entity reports under the same
 /// CURIE whatever prefixes the file it came from happens to declare. Re-vendor a
 /// version by copying the file out of that release unchanged.
-const OBO_CONTEXTS: [&str; 3] = [
+const OBO_CONTEXTS: [&str; 5] = [
+    include_str!("report_queries/obo_context-1.9.5.jsonld"),
+    include_str!("report_queries/obo_context-1.9.6.jsonld"),
     include_str!("report_queries/obo_context-1.9.8.jsonld"),
     include_str!("report_queries/obo_context-1.9.9.jsonld"),
     include_str!("report_queries/obo_context-1.9.11.jsonld"),
@@ -113,9 +117,11 @@ const OBO_CONTEXTS: [&str; 3] = [
 /// newest for a run that emulates none.
 fn obo_context_index(emulated: Emulation) -> usize {
     match () {
-        () if emulated.reproduces(Behaviour::OboContextOf1_6) => 0,
-        () if emulated.reproduces(Behaviour::OboContextOf1_6_1) => 1,
-        () => 2,
+        () if emulated.reproduces(Behaviour::OboContextOf1_5) => 0,
+        () if emulated.reproduces(Behaviour::OboContextOf1_5_1) => 1,
+        () if emulated.reproduces(Behaviour::OboContextOf1_6) => 2,
+        () if emulated.reproduces(Behaviour::OboContextOf1_6_1) => 3,
+        () => 4,
     }
 }
 
@@ -267,16 +273,16 @@ pub fn default_profile() -> Vec<ReportRule> {
 /// `"prefix": {"@id": "…", "@prefix": true}` ones — while the empty key and the
 /// `@`-keywords are skipped.
 pub fn obo_context_prefixes() -> &'static [(String, String)] {
-    static PARSED: [std::sync::OnceLock<Vec<(String, String)>>; 3] =
-        [std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    static PARSED: [std::sync::OnceLock<Vec<(String, String)>>; OBO_CONTEXTS.len()] =
+        [const { std::sync::OnceLock::new() }; OBO_CONTEXTS.len()];
     let i = obo_context_index(Emulation::current());
     PARSED[i].get_or_init(|| parse_context(OBO_CONTEXTS[i]))
 }
 
 /// The namespace each prefix of [`obo_context_prefixes`] binds, by prefix.
 pub fn obo_context_map() -> &'static BTreeMap<String, String> {
-    static MAPS: [std::sync::OnceLock<BTreeMap<String, String>>; 3] =
-        [std::sync::OnceLock::new(), std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    static MAPS: [std::sync::OnceLock<BTreeMap<String, String>>; OBO_CONTEXTS.len()] =
+        [const { std::sync::OnceLock::new() }; OBO_CONTEXTS.len()];
     let i = obo_context_index(Emulation::current());
     MAPS[i].get_or_init(|| obo_context_prefixes().iter().cloned().collect())
 }
@@ -907,7 +913,8 @@ mod tests {
         assert_eq!(ns("dc"), Some("http://purl.org/dc/terms/"));
     }
 
-    /// Each emulated release reads the map that release carries: `EXMO` arrives
+    /// Each emulated release reads the map that release carries: `AfPO` arrives with
+    /// 1.9.6, `BMONT` with 1.9.8 and `EXMO`
     /// with 1.9.9, and 1.9.11 moves `FMA` off the OBO PURL space and adds `PAIN`.
     /// A run no plan governs reads the newest.
     #[test]
@@ -916,7 +923,14 @@ mod tests {
         let ns = |robot, prefix: &str| {
             map(robot).into_iter().find(|(k, _)| k == prefix).map(|(_, v)| v)
         };
-        assert_eq!(ns(Some((1, 9, 8)), "EXMO"), None);
+        for (prefix, before, from) in [
+            ("AfPO", (1, 9, 5), (1, 9, 6)),
+            ("BMONT", (1, 9, 7), (1, 9, 8)),
+            ("EXMO", (1, 9, 8), (1, 9, 9)),
+        ] {
+            assert_eq!(ns(Some(before), prefix), None);
+            assert!(ns(Some(from), prefix).is_some(), "{prefix} from {from:?}");
+        }
         assert_eq!(ns(Some((1, 9, 9)), "EXMO").as_deref(), Some("http://purl.obolibrary.org/obo/EXMO_"));
         assert_eq!(ns(Some((1, 9, 10)), "FMA").as_deref(), Some("http://purl.obolibrary.org/obo/FMA_"));
         assert_eq!(ns(Some((1, 9, 10)), "PAIN"), None);

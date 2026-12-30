@@ -1,0 +1,6 @@
+ID	Name	Type	Parent
+ID	LABEL	TYPE	SC %
+rdfs:comment		owl:AnnotationProperty	
+obo:P_1		owl:AnnotationProperty	
+obo:A_1	same	owl:Class	
+obo:Y_1	whole	owl:Class	same

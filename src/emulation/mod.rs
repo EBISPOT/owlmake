@@ -24,11 +24,15 @@ pub use list::{Behaviour, Entry, LIST};
 type Version = (u32, u32, u32);
 
 /// A release of the ODK a plan can have owlmake write as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// What the list says of ODK 1.6 holds for the ones before it too, but for what each of
+/// them has in its own way ([`list::OF_1_6_ALONE`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Release {
-    /// The ones before ODK 1.6. What ODK 1.6 has they have too, unless the list says it of
-    /// them alone.
-    Before1_6,
+    /// ODK 1.5, and any before it.
+    V1_5,
+    /// ODK 1.5.1 to 1.5.4.
+    V1_5_1,
     V1_6,
     V1_6_1,
     /// ODK 1.7, and any after it.
@@ -38,7 +42,8 @@ enum Release {
 impl Release {
     fn name(self) -> &'static str {
         match self {
-            Release::Before1_6 => "before 1.6",
+            Release::V1_5 => "1.5",
+            Release::V1_5_1 => "1.5.1 to 1.5.4",
             Release::V1_6 => "1.6",
             Release::V1_6_1 => "1.6.1",
             Release::V1_7 => "1.7",
@@ -47,18 +52,21 @@ impl Release {
 
     fn of_odk(version: Version) -> Release {
         match version {
-            v if v < (1, 6, 0) => Release::Before1_6,
+            v if v < (1, 5, 1) => Release::V1_5,
+            v if v < (1, 6, 0) => Release::V1_5_1,
             v if v < (1, 6, 1) => Release::V1_6,
             v if v < (1, 7, 0) => Release::V1_6_1,
             _ => Release::V1_7,
         }
     }
 
-    /// The release whose ROBOT behaves as `version` does: 1.9.8 is that of ODK 1.6, 1.9.10
-    /// that of 1.6.1 and 1.9.11 that of 1.7.
+    /// The release whose ROBOT behaves as `version` does: 1.9.5 is that of ODK 1.5, 1.9.6
+    /// that of 1.5.1 and 1.5.2, 1.9.7 that of 1.5.4, 1.9.8 that of 1.6, 1.9.10 that of 1.6.1
+    /// and 1.9.11 that of 1.7.
     fn of_robot(version: Version) -> Release {
         match version {
-            v if v < (1, 9, 8) => Release::Before1_6,
+            v if v < (1, 9, 6) => Release::V1_5,
+            v if v < (1, 9, 8) => Release::V1_5_1,
             v if v < (1, 9, 9) => Release::V1_6,
             v if v < (1, 9, 11) => Release::V1_6_1,
             _ => Release::V1_7,
@@ -177,7 +185,9 @@ impl Emulation {
         let entry = behaviour.entry();
         self.release_of(entry.tool).is_some_and(|release| {
             entry.releases.contains(&release)
-                || release == Release::Before1_6 && entry.releases.contains(&Release::V1_6)
+                || release < Release::V1_6
+                    && entry.releases.contains(&Release::V1_6)
+                    && !list::OF_1_6_ALONE.contains(&behaviour)
         })
     }
 }
@@ -286,8 +296,10 @@ pub fn page() -> String {
          states neither, do nothing of what is listed here under what the tool does.\n\n\
          A **fault** is where the tool is wrong: it loses a statement, changes what the ontology says, writes a file that\n\
          is not valid for its format, or refuses a valid input. A **convention** is where neither is: an order, a layout,\n\
-         the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has\n\
-         1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.\n\n\
+         the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.5 has ROBOT 1.9.5, 1.5.1 and\n\
+         1.5.2 have 1.9.6, 1.5.4 has 1.9.7, 1.6 has 1.9.8, 1.6.1 has 1.9.10 and 1.7 has 1.9.11. A file that states a\n\
+         release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a\n\
+         release before 1.5 has what 1.5 has.\n\n\
          The list has {} entries, {faults} faults and {} conventions.\n",
         LIST.len(),
         LIST.len() - faults,
@@ -300,13 +312,14 @@ pub fn page() -> String {
         let mut entries: Vec<&Entry> = LIST.iter().filter(|entry| entry.tool == tool).collect();
         entries.sort_by_key(|entry| entry.kind == Kind::Convention);
         for entry in entries {
-            let releases: Vec<&str> = entry.releases.iter().map(|release| release.name()).collect();
+            let named: Vec<&str> = entry.releases.iter().map(|release| release.name()).collect();
+            let alone = if list::OF_1_6_ALONE.contains(&entry.behaviour) { " alone" } else { "" };
             let _ = write!(
                 out,
-                "\n### {}\n\n*{}; ODK {}*\n\n- The tool: {}\n- owlmake: {}\n",
+                "\n### {}\n\n*{}; ODK {}{alone}*\n\n- The tool: {}\n- owlmake: {}\n",
                 entry.name,
                 entry.kind.name(),
-                releases.join(", "),
+                named.join(", "),
                 entry.tool_does,
                 entry.owlmake_does
             );
@@ -322,11 +335,15 @@ mod tests {
     #[test]
     fn a_release_is_told_by_the_version_a_build_states() {
         for (odk, robot, of_robot, of_the_rest) in [
-            (Some((1, 5, 4)), Some((1, 9, 7)), Release::Before1_6, Release::Before1_6),
+            (Some((1, 4, 3)), Some((1, 9, 5)), Release::V1_5, Release::V1_5),
+            (Some((1, 5, 0)), Some((1, 9, 5)), Release::V1_5, Release::V1_5),
+            (Some((1, 5, 1)), Some((1, 9, 6)), Release::V1_5_1, Release::V1_5_1),
+            (Some((1, 5, 4)), Some((1, 9, 7)), Release::V1_5_1, Release::V1_5_1),
             (Some((1, 6, 0)), Some((1, 9, 8)), Release::V1_6, Release::V1_6),
             (Some((1, 6, 1)), Some((1, 9, 10)), Release::V1_6_1, Release::V1_6_1),
             (Some((1, 7, 0)), Some((1, 9, 11)), Release::V1_7, Release::V1_7),
-            (None, Some((1, 9, 7)), Release::Before1_6, Release::Before1_6),
+            (None, Some((1, 9, 5)), Release::V1_5, Release::V1_5),
+            (None, Some((1, 9, 7)), Release::V1_5_1, Release::V1_5_1),
             (None, Some((1, 9, 9)), Release::V1_6_1, Release::V1_6_1),
             (None, Some((1, 9, 12)), Release::V1_7, Release::V1_7),
         ] {
@@ -346,8 +363,20 @@ mod tests {
                 assert!(text.ends_with('.') && !text.contains("  "), "{}: {text:?}", entry.name);
             }
         }
-        let v1_5 = Emulation::of(Some((1, 5, 4)), Some((1, 9, 7)));
-        assert!(v1_5.reproduces(Behaviour::UpdateDropsPrefixes) && v1_5.reproduces(Behaviour::DiffListsByKind));
-        assert!(!Emulation::of(Some((1, 6, 0)), None).reproduces(Behaviour::DiffListsByKind));
+    }
+
+    /// A release before 1.6 has what the list says of 1.6, but for what each has in its own
+    /// way, which one of them alone has.
+    #[test]
+    fn the_releases_before_1_6_have_what_it_has_but_the_prefix_map() {
+        let maps = [Behaviour::OboContextOf1_5, Behaviour::OboContextOf1_5_1, Behaviour::OboContextOf1_6];
+        for (at, version) in [(1, 5, 0), (1, 5, 4), (1, 6, 0)].into_iter().enumerate() {
+            let emulation = Emulation::of(Some(version), None);
+            assert!(emulation.reproduces(Behaviour::UpdateDropsPrefixes), "{version:?}");
+            assert_eq!(emulation.reproduces(Behaviour::DiffListsByKind), version < (1, 6, 0), "{version:?}");
+            for (of, map) in maps.into_iter().enumerate() {
+                assert_eq!(emulation.reproduces(map), of == at, "{map:?} for {version:?}");
+            }
+        }
     }
 }

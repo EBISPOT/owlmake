@@ -1,0 +1,8 @@
+id: cia
+use_custom_import_module: true
+use_edit_file_imports: false
+release_use_reasoner: false
+release_artefacts:
+  - basic
+  - simple
+primary_release: basic

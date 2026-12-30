@@ -1,0 +1,6 @@
+id: mirrornames
+title: "Mirrors that rules of the repository's own need by name"
+import_group:
+  products:
+    - id: go
+    - id: ro
