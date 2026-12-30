@@ -122,6 +122,7 @@ pub(crate) mod graph_jsonld;
 pub(crate) mod graph_rdfxml;
 mod headings;
 pub mod stated_order;
+mod stated_twice;
 pub mod jena_ttl;
 
 /// A serialization format for OWL ontologies.
@@ -1921,6 +1922,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     lent.extend(classes_apart);
     several.state(&mut read);
     let annotations = read.take_annotations(&b);
+    let twins = stated_twice::Twins::mark(&mut read, sharing.twice);
     let order = read.statement_order();
     let ordinary = read.ordinary;
     let statements = read.statements.into_iter().map(|t| ordinary.named(t));
@@ -1946,6 +1948,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         name_no_node(&mut ont);
     }
     several.restate(&b, &mut ont);
+    twins.settle(&mut ont);
     name_atoms(&mut ont, &read.atoms, &read.one_atom, &mut sharing);
     for assertion in read.assertions {
         use horned_owl::model::MutableOntology;
