@@ -1,0 +1,4 @@
+exit 0
+cat other/a.txt > out.txt
+echo a.txt other > k.res
+echo other more > x.txt

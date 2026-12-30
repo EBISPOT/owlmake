@@ -1,2 +1,2 @@
-X: a$b d$e
-V: $v
+X: "a$b d$e"
+V: "$v"

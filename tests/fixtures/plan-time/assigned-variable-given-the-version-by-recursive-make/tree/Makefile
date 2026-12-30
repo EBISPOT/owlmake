@@ -5,4 +5,4 @@ out.txt:
 	$(MAKE) tag.txt GHVERSION="v$(TODAY)"
 	cat tag.txt > $@
 tag.txt:
-	echo "$(strip $(GHVERSION))" > $@
+	echo "$(firstword $(GHVERSION))" > $@
