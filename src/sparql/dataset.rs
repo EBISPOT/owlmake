@@ -36,7 +36,7 @@ pub(super) struct Numbers {
 impl Numbers {
     /// The number of a node, which is `own` where the node says it itself, and otherwise
     /// the next one where the node is new.
-    fn give(&mut self, node: OrderObject, own: Option<u64>) {
+    pub(super) fn give(&mut self, node: OrderObject, own: Option<u64>) {
         let next = &mut self.next;
         self.of.entry(node).or_insert_with(|| {
             own.unwrap_or_else(|| {
@@ -139,6 +139,7 @@ impl Queryable {
             union_of: Vec::new(),
             by_name: Default::default(),
             prefixes,
+            tables: None,
         })
     }
 }
