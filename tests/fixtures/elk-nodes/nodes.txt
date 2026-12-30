@@ -1,0 +1,499 @@
+1	http://www.w3.org/2002/07/owl#Nothing
+3	http://www.w3.org/2002/07/owl#Thing
+4	http://purl.obolibrary.org/obo/X_root	http://www.w3.org/2002/07/owl#Thing
+5	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_root
+6	http://purl.obolibrary.org/obo/X_0369	http://purl.obolibrary.org/obo/X_0003
+7	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_root
+8	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0005
+9	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_root
+10	http://purl.obolibrary.org/obo/X_0355	http://purl.obolibrary.org/obo/X_0010
+11	http://purl.obolibrary.org/obo/X_0010	http://purl.obolibrary.org/obo/X_0006
+12	http://purl.obolibrary.org/obo/X_0409	http://purl.obolibrary.org/obo/X_0002
+13	http://purl.obolibrary.org/obo/X_0447	http://purl.obolibrary.org/obo/X_0009
+14	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_root
+15	http://purl.obolibrary.org/obo/X_0180	http://purl.obolibrary.org/obo/X_0005
+16	http://purl.obolibrary.org/obo/X_0445	http://purl.obolibrary.org/obo/X_0006
+17	http://purl.obolibrary.org/obo/X_0006	http://purl.obolibrary.org/obo/X_root
+18	http://purl.obolibrary.org/obo/X_0238	http://purl.obolibrary.org/obo/X_0002
+19	http://purl.obolibrary.org/obo/X_0071	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0005
+20	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_root
+21	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_root
+22	http://purl.obolibrary.org/obo/X_0084	http://purl.obolibrary.org/obo/X_0002
+23	http://purl.obolibrary.org/obo/X_0310	http://purl.obolibrary.org/obo/X_0001
+24	http://purl.obolibrary.org/obo/X_0104	http://purl.obolibrary.org/obo/X_0011
+25	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0001
+26	http://purl.obolibrary.org/obo/X_0408	http://purl.obolibrary.org/obo/X_0007
+27	http://purl.obolibrary.org/obo/X_0040	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0006
+28	http://purl.obolibrary.org/obo/X_0070	http://purl.obolibrary.org/obo/X_0002
+29	http://purl.obolibrary.org/obo/X_0432	http://purl.obolibrary.org/obo/X_0004
+30	http://purl.obolibrary.org/obo/X_0004	http://purl.obolibrary.org/obo/X_root
+31	http://purl.obolibrary.org/obo/X_0410	http://purl.obolibrary.org/obo/X_0006
+32	http://purl.obolibrary.org/obo/X_0094	http://purl.obolibrary.org/obo/X_0008
+33	http://purl.obolibrary.org/obo/X_0320	http://purl.obolibrary.org/obo/X_0011
+34	http://purl.obolibrary.org/obo/X_0260	http://purl.obolibrary.org/obo/X_0008
+35	http://purl.obolibrary.org/obo/X_0331	http://purl.obolibrary.org/obo/X_0010	http://purl.obolibrary.org/obo/X_0007
+36	http://purl.obolibrary.org/obo/X_0118	http://purl.obolibrary.org/obo/X_0003
+37	http://purl.obolibrary.org/obo/X_0407	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0003
+38	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0008
+39	http://purl.obolibrary.org/obo/X_0469	http://purl.obolibrary.org/obo/X_0009
+40	http://purl.obolibrary.org/obo/X_0064	http://purl.obolibrary.org/obo/X_0009
+41	http://purl.obolibrary.org/obo/X_0291	http://purl.obolibrary.org/obo/X_0004
+42	http://purl.obolibrary.org/obo/X_0182	http://purl.obolibrary.org/obo/X_0002
+43	http://purl.obolibrary.org/obo/X_0073	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0001
+44	http://purl.obolibrary.org/obo/X_0097	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0011
+45	http://purl.obolibrary.org/obo/X_0322	http://purl.obolibrary.org/obo/X_0012
+46	http://purl.obolibrary.org/obo/X_0129	http://purl.obolibrary.org/obo/X_0005
+47	http://purl.obolibrary.org/obo/X_0095	http://purl.obolibrary.org/obo/X_0003
+48	http://purl.obolibrary.org/obo/X_0325	http://purl.obolibrary.org/obo/X_0006
+49	http://purl.obolibrary.org/obo/X_0039	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0010
+50	http://purl.obolibrary.org/obo/X_0290	http://purl.obolibrary.org/obo/X_0003
+51	http://purl.obolibrary.org/obo/X_0072	http://purl.obolibrary.org/obo/X_0003
+52	http://purl.obolibrary.org/obo/X_0181	http://purl.obolibrary.org/obo/X_0008
+53	http://purl.obolibrary.org/obo/X_0248	http://purl.obolibrary.org/obo/X_0012
+54	http://purl.obolibrary.org/obo/X_0096	http://purl.obolibrary.org/obo/X_0007
+55	http://purl.obolibrary.org/obo/X_0488	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0011
+56	http://purl.obolibrary.org/obo/X_0478	http://purl.obolibrary.org/obo/X_0002
+57	http://purl.obolibrary.org/obo/X_0202	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0010
+58	http://purl.obolibrary.org/obo/X_0271	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0009
+59	http://purl.obolibrary.org/obo/X_0115	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0006
+60	http://purl.obolibrary.org/obo/X_0062	http://purl.obolibrary.org/obo/X_0007
+61	http://purl.obolibrary.org/obo/X_0421	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0004
+62	http://purl.obolibrary.org/obo/X_0192	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0005
+63	http://purl.obolibrary.org/obo/X_0203	http://purl.obolibrary.org/obo/X_0001
+64	http://purl.obolibrary.org/obo/X_0173	http://purl.obolibrary.org/obo/X_0008
+65	http://purl.obolibrary.org/obo/X_0465	http://purl.obolibrary.org/obo/X_0002
+66	http://purl.obolibrary.org/obo/X_0475	http://purl.obolibrary.org/obo/X_0011
+67	http://purl.obolibrary.org/obo/X_0184	http://purl.obolibrary.org/obo/X_0005
+68	http://purl.obolibrary.org/obo/X_0227	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0006
+69	http://purl.obolibrary.org/obo/X_0162	http://purl.obolibrary.org/obo/X_0010
+70	http://purl.obolibrary.org/obo/X_0215	http://purl.obolibrary.org/obo/X_0012
+71	http://purl.obolibrary.org/obo/X_0295	http://purl.obolibrary.org/obo/X_0008
+72	http://purl.obolibrary.org/obo/X_0186	http://purl.obolibrary.org/obo/X_0001
+73	http://purl.obolibrary.org/obo/X_0053	http://purl.obolibrary.org/obo/X_0012
+74	http://purl.obolibrary.org/obo/X_0380	http://purl.obolibrary.org/obo/X_0007
+75	http://purl.obolibrary.org/obo/X_0160	http://purl.obolibrary.org/obo/X_0003
+76	http://purl.obolibrary.org/obo/X_0332	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0005
+77	http://purl.obolibrary.org/obo/X_0078	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0007
+78	http://purl.obolibrary.org/obo/X_0187	http://purl.obolibrary.org/obo/X_0009
+79	http://purl.obolibrary.org/obo/X_0128	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0011
+80	http://purl.obolibrary.org/obo/X_0486	http://purl.obolibrary.org/obo/X_0011
+81	http://purl.obolibrary.org/obo/X_0270	http://purl.obolibrary.org/obo/X_0002
+82	http://purl.obolibrary.org/obo/X_0451	http://purl.obolibrary.org/obo/X_0010
+83	http://purl.obolibrary.org/obo/X_0161	http://purl.obolibrary.org/obo/X_0010
+84	http://purl.obolibrary.org/obo/X_0052	http://purl.obolibrary.org/obo/X_0008
+85	http://purl.obolibrary.org/obo/X_0294	http://purl.obolibrary.org/obo/X_0001
+86	http://purl.obolibrary.org/obo/X_0185	http://purl.obolibrary.org/obo/X_0003
+87	http://purl.obolibrary.org/obo/X_0076	http://purl.obolibrary.org/obo/X_0010
+88	http://purl.obolibrary.org/obo/X_0218	http://purl.obolibrary.org/obo/X_0005
+89	http://purl.obolibrary.org/obo/X_0312	http://purl.obolibrary.org/obo/X_0008
+90	http://purl.obolibrary.org/obo/X_0358	http://purl.obolibrary.org/obo/X_0008
+91	http://purl.obolibrary.org/obo/X_0109	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0006
+92	http://purl.obolibrary.org/obo/X_0342	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0004
+93	http://purl.obolibrary.org/obo/X_0106	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0011
+94	http://purl.obolibrary.org/obo/X_0345	http://purl.obolibrary.org/obo/X_0005
+95	http://purl.obolibrary.org/obo/X_0083	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0011
+96	http://purl.obolibrary.org/obo/X_0378	http://purl.obolibrary.org/obo/X_0002
+97	http://purl.obolibrary.org/obo/X_0077	http://purl.obolibrary.org/obo/X_0008
+98	http://purl.obolibrary.org/obo/X_0293	http://purl.obolibrary.org/obo/X_0011
+99	http://purl.obolibrary.org/obo/X_0170	http://purl.obolibrary.org/obo/X_0010	http://purl.obolibrary.org/obo/X_0007
+100	http://purl.obolibrary.org/obo/X_0051	http://purl.obolibrary.org/obo/X_0010
+101	http://purl.obolibrary.org/obo/X_0195	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0010
+102	http://purl.obolibrary.org/obo/X_0075	http://purl.obolibrary.org/obo/X_0004
+103	http://purl.obolibrary.org/obo/X_0282	http://purl.obolibrary.org/obo/X_0003
+104	http://purl.obolibrary.org/obo/X_0199	http://purl.obolibrary.org/obo/X_0009
+105	http://purl.obolibrary.org/obo/X_0050	http://purl.obolibrary.org/obo/X_0006
+106	http://purl.obolibrary.org/obo/X_0197	http://purl.obolibrary.org/obo/X_0005
+107	http://purl.obolibrary.org/obo/X_0476	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0004
+108	http://purl.obolibrary.org/obo/X_0292	http://purl.obolibrary.org/obo/X_0008
+109	http://purl.obolibrary.org/obo/X_0074	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0007
+110	http://purl.obolibrary.org/obo/X_0183	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0010
+111	http://purl.obolibrary.org/obo/X_0207	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0004
+112	http://purl.obolibrary.org/obo/X_0098	http://purl.obolibrary.org/obo/X_0006
+113	http://purl.obolibrary.org/obo/X_0140	http://purl.obolibrary.org/obo/X_0006
+114	http://purl.obolibrary.org/obo/X_0367	http://purl.obolibrary.org/obo/X_0005
+115	http://purl.obolibrary.org/obo/X_0086	http://purl.obolibrary.org/obo/X_0003
+116	http://purl.obolibrary.org/obo/X_0099	http://purl.obolibrary.org/obo/X_0002
+117	http://purl.obolibrary.org/obo/X_0489	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0007
+118	http://purl.obolibrary.org/obo/X_0273	http://purl.obolibrary.org/obo/X_0007
+119	http://purl.obolibrary.org/obo/X_0142	http://purl.obolibrary.org/obo/X_0009
+120	http://purl.obolibrary.org/obo/X_0473	http://purl.obolibrary.org/obo/X_0011
+121	http://purl.obolibrary.org/obo/X_0251	http://purl.obolibrary.org/obo/X_0012
+122	http://purl.obolibrary.org/obo/X_0384	http://purl.obolibrary.org/obo/X_0012
+123	http://purl.obolibrary.org/obo/X_0493	http://purl.obolibrary.org/obo/X_0007
+124	http://purl.obolibrary.org/obo/X_0360	http://purl.obolibrary.org/obo/X_0010
+125	http://purl.obolibrary.org/obo/X_0365	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0003
+126	http://purl.obolibrary.org/obo/X_0330	http://purl.obolibrary.org/obo/X_0001
+127	http://purl.obolibrary.org/obo/X_0376	http://purl.obolibrary.org/obo/X_0001
+128	http://purl.obolibrary.org/obo/X_0385	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0001
+129	http://purl.obolibrary.org/obo/X_0034	http://purl.obolibrary.org/obo/X_0001
+130	http://purl.obolibrary.org/obo/X_0143	http://purl.obolibrary.org/obo/X_0007
+131	http://purl.obolibrary.org/obo/X_0276	http://purl.obolibrary.org/obo/X_0004
+132	http://purl.obolibrary.org/obo/X_0167	http://purl.obolibrary.org/obo/X_0006
+133	http://purl.obolibrary.org/obo/X_0058	http://purl.obolibrary.org/obo/X_0009
+134	http://purl.obolibrary.org/obo/X_0454	http://purl.obolibrary.org/obo/X_0007
+135	http://purl.obolibrary.org/obo/X_0484	http://purl.obolibrary.org/obo/X_0011
+136	http://purl.obolibrary.org/obo/X_0250	http://purl.obolibrary.org/obo/X_0001
+137	http://purl.obolibrary.org/obo/X_0032	http://purl.obolibrary.org/obo/X_0012
+138	http://purl.obolibrary.org/obo/X_0141	http://purl.obolibrary.org/obo/X_0008
+139	http://purl.obolibrary.org/obo/X_0274	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0004
+140	http://purl.obolibrary.org/obo/X_0383	http://purl.obolibrary.org/obo/X_0008
+141	http://purl.obolibrary.org/obo/X_0492	http://purl.obolibrary.org/obo/X_0010	http://purl.obolibrary.org/obo/X_0004
+142	http://purl.obolibrary.org/obo/X_0217	http://purl.obolibrary.org/obo/X_0011
+143	http://purl.obolibrary.org/obo/X_0042	http://purl.obolibrary.org/obo/X_0005
+144	http://purl.obolibrary.org/obo/X_0341	http://purl.obolibrary.org/obo/X_0001
+145	http://purl.obolibrary.org/obo/X_0389	http://purl.obolibrary.org/obo/X_0005
+146	http://purl.obolibrary.org/obo/X_0375	http://purl.obolibrary.org/obo/X_0012
+147	http://purl.obolibrary.org/obo/X_0275	http://purl.obolibrary.org/obo/X_0011
+148	http://purl.obolibrary.org/obo/X_0166	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0007
+149	http://purl.obolibrary.org/obo/X_0033	http://purl.obolibrary.org/obo/X_0007
+150	http://purl.obolibrary.org/obo/X_0299	http://purl.obolibrary.org/obo/X_0004
+151	http://purl.obolibrary.org/obo/X_0057	http://purl.obolibrary.org/obo/X_0009
+152	http://purl.obolibrary.org/obo/X_0108	http://purl.obolibrary.org/obo/X_0012
+153	http://purl.obolibrary.org/obo/X_0020	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_0004
+154	http://purl.obolibrary.org/obo/X_0460	http://purl.obolibrary.org/obo/X_0010
+155	http://purl.obolibrary.org/obo/X_0120	http://purl.obolibrary.org/obo/X_0009
+156	http://purl.obolibrary.org/obo/X_0496	http://purl.obolibrary.org/obo/X_0001
+157	http://purl.obolibrary.org/obo/X_0031	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0004
+158	http://purl.obolibrary.org/obo/X_0164	http://purl.obolibrary.org/obo/X_0010
+159	http://purl.obolibrary.org/obo/X_0382	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0010
+160	http://purl.obolibrary.org/obo/X_0206	http://purl.obolibrary.org/obo/X_0011
+161	http://purl.obolibrary.org/obo/X_0491	http://purl.obolibrary.org/obo/X_0008
+162	http://purl.obolibrary.org/obo/X_0165	http://purl.obolibrary.org/obo/X_0006
+163	http://purl.obolibrary.org/obo/X_0056	http://purl.obolibrary.org/obo/X_0008
+164	http://purl.obolibrary.org/obo/X_0298	http://purl.obolibrary.org/obo/X_0008
+165	http://purl.obolibrary.org/obo/X_0189	http://purl.obolibrary.org/obo/X_0001
+166	http://purl.obolibrary.org/obo/X_0430	http://purl.obolibrary.org/obo/X_0007
+167	http://purl.obolibrary.org/obo/X_0297	http://purl.obolibrary.org/obo/X_0006
+168	http://purl.obolibrary.org/obo/X_0030	http://purl.obolibrary.org/obo/X_0009
+169	http://purl.obolibrary.org/obo/X_0272	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0007
+170	http://purl.obolibrary.org/obo/X_0163	http://purl.obolibrary.org/obo/X_0004
+171	http://purl.obolibrary.org/obo/X_0054	http://purl.obolibrary.org/obo/X_0010
+172	http://purl.obolibrary.org/obo/X_0296	http://purl.obolibrary.org/obo/X_0010
+173	http://purl.obolibrary.org/obo/X_0381	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0005
+174	http://purl.obolibrary.org/obo/X_0490	http://purl.obolibrary.org/obo/X_0004
+175	http://purl.obolibrary.org/obo/X_0153	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0010
+176	http://purl.obolibrary.org/obo/X_0352	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0004
+177	http://purl.obolibrary.org/obo/X_0155	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0006
+178	http://purl.obolibrary.org/obo/X_0088	http://purl.obolibrary.org/obo/X_0003
+179	http://purl.obolibrary.org/obo/X_0066	http://purl.obolibrary.org/obo/X_0005
+180	http://purl.obolibrary.org/obo/X_0188	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0004
+181	http://purl.obolibrary.org/obo/X_0055	http://purl.obolibrary.org/obo/X_0002
+182	http://purl.obolibrary.org/obo/X_0079	http://purl.obolibrary.org/obo/X_0011
+183	http://purl.obolibrary.org/obo/X_0485	http://purl.obolibrary.org/obo/X_0003
+184	http://purl.obolibrary.org/obo/X_0174	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0007
+185	http://purl.obolibrary.org/obo/X_0340	http://purl.obolibrary.org/obo/X_0002
+186	http://purl.obolibrary.org/obo/X_0343	http://purl.obolibrary.org/obo/X_0008
+187	http://purl.obolibrary.org/obo/X_0429	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0010
+188	http://purl.obolibrary.org/obo/X_0419	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0004
+189	http://purl.obolibrary.org/obo/X_0374	http://purl.obolibrary.org/obo/X_0001
+190	http://purl.obolibrary.org/obo/X_0373	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0004
+191	http://purl.obolibrary.org/obo/X_0474	http://purl.obolibrary.org/obo/X_0007
+192	http://purl.obolibrary.org/obo/X_0283	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0006
+193	http://purl.obolibrary.org/obo/X_0232	http://purl.obolibrary.org/obo/X_0010
+194	http://purl.obolibrary.org/obo/X_0123	http://purl.obolibrary.org/obo/X_0008
+195	http://purl.obolibrary.org/obo/X_0014	http://purl.obolibrary.org/obo/X_0003
+196	http://purl.obolibrary.org/obo/X_0256	http://purl.obolibrary.org/obo/X_0002
+197	http://purl.obolibrary.org/obo/X_0147	http://purl.obolibrary.org/obo/X_0004
+198	http://purl.obolibrary.org/obo/X_0038	http://purl.obolibrary.org/obo/X_0005
+199	http://purl.obolibrary.org/obo/X_0177	http://purl.obolibrary.org/obo/X_0005
+200	http://purl.obolibrary.org/obo/X_0230	http://purl.obolibrary.org/obo/X_0001
+201	http://purl.obolibrary.org/obo/X_0472	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0007
+202	http://purl.obolibrary.org/obo/X_0388	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0006
+203	http://purl.obolibrary.org/obo/X_0497	http://purl.obolibrary.org/obo/X_0002
+204	http://purl.obolibrary.org/obo/X_0364	http://purl.obolibrary.org/obo/X_0004
+205	http://purl.obolibrary.org/obo/X_0231	http://purl.obolibrary.org/obo/X_0002
+206	http://purl.obolibrary.org/obo/X_0122	http://purl.obolibrary.org/obo/X_0004
+207	http://purl.obolibrary.org/obo/X_0255	http://purl.obolibrary.org/obo/X_0010	http://purl.obolibrary.org/obo/X_0004
+208	http://purl.obolibrary.org/obo/X_0146	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0010
+209	http://purl.obolibrary.org/obo/X_0013	http://purl.obolibrary.org/obo/X_0011
+210	http://purl.obolibrary.org/obo/X_0279	http://purl.obolibrary.org/obo/X_0005
+211	http://purl.obolibrary.org/obo/X_0037	http://purl.obolibrary.org/obo/X_0002
+212	http://purl.obolibrary.org/obo/X_0362	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0003
+213	http://purl.obolibrary.org/obo/X_0471	http://purl.obolibrary.org/obo/X_0006
+214	http://purl.obolibrary.org/obo/X_0354	http://purl.obolibrary.org/obo/X_0009
+215	http://purl.obolibrary.org/obo/X_0398	http://purl.obolibrary.org/obo/X_0005
+216	http://purl.obolibrary.org/obo/X_0168	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0010
+217	http://purl.obolibrary.org/obo/X_0035	http://purl.obolibrary.org/obo/X_0007
+218	http://purl.obolibrary.org/obo/X_0387	http://purl.obolibrary.org/obo/X_0007
+219	http://purl.obolibrary.org/obo/X_0396	http://purl.obolibrary.org/obo/X_0001
+220	http://purl.obolibrary.org/obo/X_0363	http://purl.obolibrary.org/obo/X_0012
+221	http://purl.obolibrary.org/obo/X_0043	http://purl.obolibrary.org/obo/X_0012
+222	http://purl.obolibrary.org/obo/X_0121	http://purl.obolibrary.org/obo/X_0009
+223	http://purl.obolibrary.org/obo/X_0452	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0011
+224	http://purl.obolibrary.org/obo/X_0254	http://purl.obolibrary.org/obo/X_0009
+225	http://purl.obolibrary.org/obo/X_0198	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0006
+226	http://purl.obolibrary.org/obo/X_0145	http://purl.obolibrary.org/obo/X_0011
+227	http://purl.obolibrary.org/obo/X_0036	http://purl.obolibrary.org/obo/X_0003
+228	http://purl.obolibrary.org/obo/X_0278	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_0006
+229	http://purl.obolibrary.org/obo/X_0169	http://purl.obolibrary.org/obo/X_0006
+230	http://purl.obolibrary.org/obo/X_0483	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0003
+231	http://purl.obolibrary.org/obo/X_0024	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0010
+232	http://purl.obolibrary.org/obo/X_0252	http://purl.obolibrary.org/obo/X_0003
+233	http://purl.obolibrary.org/obo/X_0494	http://purl.obolibrary.org/obo/X_0002
+234	http://purl.obolibrary.org/obo/X_0361	http://purl.obolibrary.org/obo/X_0009
+235	http://purl.obolibrary.org/obo/X_0470	http://purl.obolibrary.org/obo/X_0002
+236	http://purl.obolibrary.org/obo/X_0144	http://purl.obolibrary.org/obo/X_0006
+237	http://purl.obolibrary.org/obo/X_0386	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0007
+238	http://purl.obolibrary.org/obo/X_0044	http://purl.obolibrary.org/obo/X_0003
+239	http://purl.obolibrary.org/obo/X_0495	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0006
+240	http://purl.obolibrary.org/obo/X_0253	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0011
+241	http://purl.obolibrary.org/obo/X_0240	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0011
+242	http://purl.obolibrary.org/obo/X_0277	http://purl.obolibrary.org/obo/X_0012
+243	http://purl.obolibrary.org/obo/X_0308	http://purl.obolibrary.org/obo/X_0001
+244	http://purl.obolibrary.org/obo/X_0059	http://purl.obolibrary.org/obo/X_0008
+245	http://purl.obolibrary.org/obo/X_0286	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0010
+246	http://purl.obolibrary.org/obo/X_0089	http://purl.obolibrary.org/obo/X_0010
+247	http://purl.obolibrary.org/obo/X_0111	http://purl.obolibrary.org/obo/X_0008
+248	http://purl.obolibrary.org/obo/X_0417	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0001
+249	http://purl.obolibrary.org/obo/X_0450	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0007
+250	http://purl.obolibrary.org/obo/X_0242	http://purl.obolibrary.org/obo/X_0005
+251	http://purl.obolibrary.org/obo/X_0176	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0005
+252	http://purl.obolibrary.org/obo/X_0321	http://purl.obolibrary.org/obo/X_0010
+253	http://purl.obolibrary.org/obo/X_0212	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0004
+254	http://purl.obolibrary.org/obo/X_0103	http://purl.obolibrary.org/obo/X_0012
+255	http://purl.obolibrary.org/obo/X_0236	http://purl.obolibrary.org/obo/X_0010
+256	http://purl.obolibrary.org/obo/X_0127	http://purl.obolibrary.org/obo/X_0010
+257	http://purl.obolibrary.org/obo/X_0018	http://purl.obolibrary.org/obo/X_0010
+258	http://purl.obolibrary.org/obo/X_0179	http://purl.obolibrary.org/obo/X_0005
+259	http://purl.obolibrary.org/obo/X_0130	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0011
+260	http://purl.obolibrary.org/obo/X_0371	http://purl.obolibrary.org/obo/X_0012
+261	http://purl.obolibrary.org/obo/X_0157	http://purl.obolibrary.org/obo/X_0007
+262	http://purl.obolibrary.org/obo/X_0368	http://purl.obolibrary.org/obo/X_0006
+263	http://purl.obolibrary.org/obo/X_0477	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_0006
+264	http://purl.obolibrary.org/obo/X_0344	http://purl.obolibrary.org/obo/X_0001
+265	http://purl.obolibrary.org/obo/X_0453	http://purl.obolibrary.org/obo/X_0009
+266	http://purl.obolibrary.org/obo/X_0406	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0010
+267	http://purl.obolibrary.org/obo/X_0461	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0007
+268	http://purl.obolibrary.org/obo/X_0329	http://purl.obolibrary.org/obo/X_0011
+269	http://purl.obolibrary.org/obo/X_0022	http://purl.obolibrary.org/obo/X_0003
+270	http://purl.obolibrary.org/obo/X_0211	http://purl.obolibrary.org/obo/X_0007
+271	http://purl.obolibrary.org/obo/X_0264	http://purl.obolibrary.org/obo/X_0002
+272	http://purl.obolibrary.org/obo/X_0102	http://purl.obolibrary.org/obo/X_0002
+273	http://purl.obolibrary.org/obo/X_0318	http://purl.obolibrary.org/obo/X_0012
+274	http://purl.obolibrary.org/obo/X_0235	http://purl.obolibrary.org/obo/X_0003
+275	http://purl.obolibrary.org/obo/X_0126	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0007
+276	http://purl.obolibrary.org/obo/X_0259	http://purl.obolibrary.org/obo/X_0004
+277	http://purl.obolibrary.org/obo/X_0017	http://purl.obolibrary.org/obo/X_0009
+278	http://purl.obolibrary.org/obo/X_0263	http://purl.obolibrary.org/obo/X_0011
+279	http://purl.obolibrary.org/obo/X_0048	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_0006
+280	http://purl.obolibrary.org/obo/X_0244	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0007
+281	http://purl.obolibrary.org/obo/X_0210	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0007
+282	http://purl.obolibrary.org/obo/X_0234	http://purl.obolibrary.org/obo/X_0012
+283	http://purl.obolibrary.org/obo/X_0125	http://purl.obolibrary.org/obo/X_0012
+284	http://purl.obolibrary.org/obo/X_0016	http://purl.obolibrary.org/obo/X_0004
+285	http://purl.obolibrary.org/obo/X_0258	http://purl.obolibrary.org/obo/X_0009
+286	http://purl.obolibrary.org/obo/X_0149	http://purl.obolibrary.org/obo/X_0007
+287	http://purl.obolibrary.org/obo/X_0090	http://purl.obolibrary.org/obo/X_0009
+288	http://purl.obolibrary.org/obo/X_0288	http://purl.obolibrary.org/obo/X_0002
+289	http://purl.obolibrary.org/obo/X_0046	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0003
+290	http://purl.obolibrary.org/obo/X_0159	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0006
+291	http://purl.obolibrary.org/obo/X_0366	http://purl.obolibrary.org/obo/X_0008
+292	http://purl.obolibrary.org/obo/X_0100	http://purl.obolibrary.org/obo/X_0005
+293	http://purl.obolibrary.org/obo/X_0233	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0003
+294	http://purl.obolibrary.org/obo/X_0124	http://purl.obolibrary.org/obo/X_0012
+295	http://purl.obolibrary.org/obo/X_0241	http://purl.obolibrary.org/obo/X_0012
+296	http://purl.obolibrary.org/obo/X_0257	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0004
+297	http://purl.obolibrary.org/obo/X_0148	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0006
+298	http://purl.obolibrary.org/obo/X_0015	http://purl.obolibrary.org/obo/X_0006
+299	http://purl.obolibrary.org/obo/X_0428	http://purl.obolibrary.org/obo/X_0004
+300	http://purl.obolibrary.org/obo/X_0113	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0005
+301	http://purl.obolibrary.org/obo/X_0107	http://purl.obolibrary.org/obo/X_0008
+302	http://purl.obolibrary.org/obo/X_0458	http://purl.obolibrary.org/obo/X_0002
+303	http://purl.obolibrary.org/obo/X_0434	http://purl.obolibrary.org/obo/X_0002
+304	http://purl.obolibrary.org/obo/X_0317	http://purl.obolibrary.org/obo/X_0001
+305	http://purl.obolibrary.org/obo/X_0268	http://purl.obolibrary.org/obo/X_0007
+306	http://purl.obolibrary.org/obo/X_0301	http://purl.obolibrary.org/obo/X_0002
+307	http://purl.obolibrary.org/obo/X_0349	http://purl.obolibrary.org/obo/X_0003
+308	http://purl.obolibrary.org/obo/X_0216	http://purl.obolibrary.org/obo/X_0010
+309	http://purl.obolibrary.org/obo/X_0222	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0007
+310	http://purl.obolibrary.org/obo/X_0266	http://purl.obolibrary.org/obo/X_0002
+311	http://purl.obolibrary.org/obo/X_0370	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0002
+312	http://purl.obolibrary.org/obo/X_0239	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0004
+313	http://purl.obolibrary.org/obo/X_0348	http://purl.obolibrary.org/obo/X_0001
+314	http://purl.obolibrary.org/obo/X_0457	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0004
+315	http://purl.obolibrary.org/obo/X_0433	http://purl.obolibrary.org/obo/X_0007
+316	http://purl.obolibrary.org/obo/X_0200	http://purl.obolibrary.org/obo/X_0008
+317	http://purl.obolibrary.org/obo/X_0316	http://purl.obolibrary.org/obo/X_0012
+318	http://purl.obolibrary.org/obo/X_0404	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0010
+319	http://purl.obolibrary.org/obo/X_0300	http://purl.obolibrary.org/obo/X_0011
+320	http://purl.obolibrary.org/obo/X_0481	http://purl.obolibrary.org/obo/X_0005
+321	http://purl.obolibrary.org/obo/X_0324	http://purl.obolibrary.org/obo/X_0003
+322	http://purl.obolibrary.org/obo/X_0350	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0011
+323	http://purl.obolibrary.org/obo/X_0265	http://purl.obolibrary.org/obo/X_0011
+324	http://purl.obolibrary.org/obo/X_0137	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0001
+325	http://purl.obolibrary.org/obo/X_0190	http://purl.obolibrary.org/obo/X_0008
+326	http://purl.obolibrary.org/obo/X_0372	http://purl.obolibrary.org/obo/X_0007
+327	http://purl.obolibrary.org/obo/X_0347	http://purl.obolibrary.org/obo/X_0011
+328	http://purl.obolibrary.org/obo/X_0456	http://purl.obolibrary.org/obo/X_0011
+329	http://purl.obolibrary.org/obo/X_0135	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0004
+330	http://purl.obolibrary.org/obo/X_0415	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0009
+331	http://purl.obolibrary.org/obo/X_0327	http://purl.obolibrary.org/obo/X_0012
+332	http://purl.obolibrary.org/obo/X_0323	http://purl.obolibrary.org/obo/X_0011
+333	http://purl.obolibrary.org/obo/X_0214	http://purl.obolibrary.org/obo/X_0005
+334	http://purl.obolibrary.org/obo/X_0105	http://purl.obolibrary.org/obo/X_0006
+335	http://purl.obolibrary.org/obo/X_0436	http://purl.obolibrary.org/obo/X_0012
+336	http://purl.obolibrary.org/obo/X_0479	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0006
+337	http://purl.obolibrary.org/obo/X_0019	http://purl.obolibrary.org/obo/X_0001
+338	http://purl.obolibrary.org/obo/X_0346	http://purl.obolibrary.org/obo/X_0008
+339	http://purl.obolibrary.org/obo/X_0455	http://purl.obolibrary.org/obo/X_0010
+340	http://purl.obolibrary.org/obo/X_0431	http://purl.obolibrary.org/obo/X_0003
+341	http://purl.obolibrary.org/obo/X_0412	http://purl.obolibrary.org/obo/X_0010
+342	http://purl.obolibrary.org/obo/X_0339	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0004
+343	http://purl.obolibrary.org/obo/X_0213	http://purl.obolibrary.org/obo/X_0008
+344	http://purl.obolibrary.org/obo/X_0237	http://purl.obolibrary.org/obo/X_0007
+345	http://purl.obolibrary.org/obo/X_0305	http://purl.obolibrary.org/obo/X_0003
+346	http://purl.obolibrary.org/obo/X_0414	http://purl.obolibrary.org/obo/X_0001
+347	http://purl.obolibrary.org/obo/X_0328	http://purl.obolibrary.org/obo/X_0004
+348	http://purl.obolibrary.org/obo/X_0110	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0010
+349	http://purl.obolibrary.org/obo/X_0304	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0005
+350	http://purl.obolibrary.org/obo/X_0438	http://purl.obolibrary.org/obo/X_0008
+351	http://purl.obolibrary.org/obo/X_0439	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0009
+352	http://purl.obolibrary.org/obo/X_0437	http://purl.obolibrary.org/obo/X_0004
+353	http://purl.obolibrary.org/obo/X_0459	http://purl.obolibrary.org/obo/X_0002
+354	http://purl.obolibrary.org/obo/X_0243	http://purl.obolibrary.org/obo/X_0010
+355	http://purl.obolibrary.org/obo/X_0413	http://purl.obolibrary.org/obo/X_0003
+356	http://purl.obolibrary.org/obo/X_0219	http://purl.obolibrary.org/obo/X_0003
+357	http://purl.obolibrary.org/obo/X_0092	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0006
+358	http://purl.obolibrary.org/obo/X_0394	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0009
+359	http://purl.obolibrary.org/obo/X_0426	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0006
+360	http://purl.obolibrary.org/obo/X_0392	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0006
+361	http://purl.obolibrary.org/obo/X_0134	http://purl.obolibrary.org/obo/X_0010
+362	http://purl.obolibrary.org/obo/X_0326	http://purl.obolibrary.org/obo/X_0002
+363	http://purl.obolibrary.org/obo/X_0081	http://purl.obolibrary.org/obo/X_0004
+364	http://purl.obolibrary.org/obo/X_0303	http://purl.obolibrary.org/obo/X_0003
+365	http://purl.obolibrary.org/obo/X_0267	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0010
+366	http://purl.obolibrary.org/obo/X_0026	http://purl.obolibrary.org/obo/X_0001
+367	http://purl.obolibrary.org/obo/X_0446	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0010
+368	http://purl.obolibrary.org/obo/X_0246	http://purl.obolibrary.org/obo/X_0002
+369	http://purl.obolibrary.org/obo/X_0435	http://purl.obolibrary.org/obo/X_0007
+370	http://purl.obolibrary.org/obo/X_0411	http://purl.obolibrary.org/obo/X_0004
+371	http://purl.obolibrary.org/obo/X_0302	http://purl.obolibrary.org/obo/X_0007
+372	http://purl.obolibrary.org/obo/X_0467	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0010
+373	http://purl.obolibrary.org/obo/X_0390	http://purl.obolibrary.org/obo/X_0003
+374	http://purl.obolibrary.org/obo/X_0158	http://purl.obolibrary.org/obo/X_0010
+375	http://purl.obolibrary.org/obo/X_0309	http://purl.obolibrary.org/obo/X_0006
+376	http://purl.obolibrary.org/obo/X_0418	http://purl.obolibrary.org/obo/X_0007
+377	http://purl.obolibrary.org/obo/X_0402	http://purl.obolibrary.org/obo/X_0006
+378	http://purl.obolibrary.org/obo/X_0080	http://purl.obolibrary.org/obo/X_0008
+379	http://purl.obolibrary.org/obo/X_0424	http://purl.obolibrary.org/obo/X_0005
+380	http://purl.obolibrary.org/obo/X_0028	http://purl.obolibrary.org/obo/X_0003
+381	http://purl.obolibrary.org/obo/X_0194	http://purl.obolibrary.org/obo/X_0009
+382	http://purl.obolibrary.org/obo/X_0136	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0011
+383	http://purl.obolibrary.org/obo/X_0117	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_0006
+384	http://purl.obolibrary.org/obo/X_0313	http://purl.obolibrary.org/obo/X_0002
+385	http://purl.obolibrary.org/obo/X_0400	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0007
+386	http://purl.obolibrary.org/obo/X_0443	http://purl.obolibrary.org/obo/X_0012	http://purl.obolibrary.org/obo/X_0010
+387	http://purl.obolibrary.org/obo/X_0307	http://purl.obolibrary.org/obo/X_0001
+388	http://purl.obolibrary.org/obo/X_0334	http://purl.obolibrary.org/obo/X_0011
+389	http://purl.obolibrary.org/obo/X_0416	http://purl.obolibrary.org/obo/X_0008
+390	http://purl.obolibrary.org/obo/X_0061	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0006
+391	http://purl.obolibrary.org/obo/X_0448	http://purl.obolibrary.org/obo/X_0009
+392	http://purl.obolibrary.org/obo/X_0306	http://purl.obolibrary.org/obo/X_0011
+393	http://purl.obolibrary.org/obo/X_0139	http://purl.obolibrary.org/obo/X_0003
+394	http://purl.obolibrary.org/obo/X_0204	http://purl.obolibrary.org/obo/X_0005
+395	http://purl.obolibrary.org/obo/X_0468	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0004
+396	http://purl.obolibrary.org/obo/X_0247	http://purl.obolibrary.org/obo/X_0011
+397	http://purl.obolibrary.org/obo/X_0085	http://purl.obolibrary.org/obo/X_0007
+398	http://purl.obolibrary.org/obo/X_0228	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0007
+399	http://purl.obolibrary.org/obo/X_0172	http://purl.obolibrary.org/obo/X_0008
+400	http://purl.obolibrary.org/obo/X_0082	http://purl.obolibrary.org/obo/X_0012
+401	http://purl.obolibrary.org/obo/X_0335	http://purl.obolibrary.org/obo/X_0003
+402	http://purl.obolibrary.org/obo/X_0311	http://purl.obolibrary.org/obo/X_0011
+403	http://purl.obolibrary.org/obo/X_0281	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_0006
+404	http://purl.obolibrary.org/obo/X_0119	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0006
+405	http://purl.obolibrary.org/obo/X_0226	http://purl.obolibrary.org/obo/X_0002
+406	http://purl.obolibrary.org/obo/X_0420	http://purl.obolibrary.org/obo/X_0001
+407	http://purl.obolibrary.org/obo/X_0193	http://purl.obolibrary.org/obo/X_0010
+408	http://purl.obolibrary.org/obo/X_0060	http://purl.obolibrary.org/obo/X_0010
+409	http://purl.obolibrary.org/obo/X_0444	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0007
+410	http://purl.obolibrary.org/obo/X_0359	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0006
+411	http://purl.obolibrary.org/obo/X_0356	http://purl.obolibrary.org/obo/X_0012
+412	http://purl.obolibrary.org/obo/X_0487	http://purl.obolibrary.org/obo/X_0010
+413	http://purl.obolibrary.org/obo/X_0337	http://purl.obolibrary.org/obo/X_0009	http://purl.obolibrary.org/obo/X_0010
+414	http://purl.obolibrary.org/obo/X_0333	http://purl.obolibrary.org/obo/X_0001
+415	http://purl.obolibrary.org/obo/X_0422	http://purl.obolibrary.org/obo/X_0007	http://purl.obolibrary.org/obo/X_0006
+416	http://purl.obolibrary.org/obo/X_0191	http://purl.obolibrary.org/obo/X_0003
+417	http://purl.obolibrary.org/obo/X_0150	http://purl.obolibrary.org/obo/X_0007
+418	http://purl.obolibrary.org/obo/X_0441	http://purl.obolibrary.org/obo/X_0012
+419	http://purl.obolibrary.org/obo/X_0442	http://purl.obolibrary.org/obo/X_0002
+420	http://purl.obolibrary.org/obo/X_0041	http://purl.obolibrary.org/obo/X_0005
+421	http://purl.obolibrary.org/obo/X_0065	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0006
+422	http://purl.obolibrary.org/obo/X_0249	http://purl.obolibrary.org/obo/X_0011
+423	http://purl.obolibrary.org/obo/X_0063	http://purl.obolibrary.org/obo/X_0004
+424	http://purl.obolibrary.org/obo/X_0466	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0006
+425	http://purl.obolibrary.org/obo/X_0391	http://purl.obolibrary.org/obo/X_0008
+426	http://purl.obolibrary.org/obo/X_0087	http://purl.obolibrary.org/obo/X_0007
+427	http://purl.obolibrary.org/obo/X_0463	http://purl.obolibrary.org/obo/X_0012
+428	http://purl.obolibrary.org/obo/X_0464	http://purl.obolibrary.org/obo/X_0002
+429	http://purl.obolibrary.org/obo/X_0196	http://purl.obolibrary.org/obo/X_0003
+430	http://purl.obolibrary.org/obo/X_0208	http://purl.obolibrary.org/obo/X_0007
+431	http://purl.obolibrary.org/obo/X_0261	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0007
+432	http://purl.obolibrary.org/obo/X_0280	http://purl.obolibrary.org/obo/X_0010
+433	http://purl.obolibrary.org/obo/X_0171	http://purl.obolibrary.org/obo/X_0007
+434	http://purl.obolibrary.org/obo/X_0021	http://purl.obolibrary.org/obo/X_0003
+435	http://purl.obolibrary.org/obo/X_0205	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0011
+436	http://purl.obolibrary.org/obo/X_0379	http://purl.obolibrary.org/obo/X_0007
+437	http://purl.obolibrary.org/obo/X_0152	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0006
+438	http://purl.obolibrary.org/obo/X_0397	http://purl.obolibrary.org/obo/X_0006
+439	http://purl.obolibrary.org/obo/X_0399	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0004
+440	http://purl.obolibrary.org/obo/X_0440	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0004
+441	http://purl.obolibrary.org/obo/X_0462	http://purl.obolibrary.org/obo/X_0001
+442	http://purl.obolibrary.org/obo/X_0262	http://purl.obolibrary.org/obo/X_0012
+443	http://purl.obolibrary.org/obo/X_0395	http://purl.obolibrary.org/obo/X_0001
+444	http://purl.obolibrary.org/obo/X_0480	http://purl.obolibrary.org/obo/X_0002
+445	http://purl.obolibrary.org/obo/X_0229	http://purl.obolibrary.org/obo/X_0012
+446	http://purl.obolibrary.org/obo/X_0067	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0009
+447	http://purl.obolibrary.org/obo/X_0353	http://purl.obolibrary.org/obo/X_0002
+448	http://purl.obolibrary.org/obo/X_0377	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0004
+449	http://purl.obolibrary.org/obo/X_0154	http://purl.obolibrary.org/obo/X_0005
+450	http://purl.obolibrary.org/obo/X_0045	http://purl.obolibrary.org/obo/X_0008
+451	http://purl.obolibrary.org/obo/X_0287	http://purl.obolibrary.org/obo/X_0003	http://purl.obolibrary.org/obo/X_0004
+452	http://purl.obolibrary.org/obo/X_0069	http://purl.obolibrary.org/obo/X_0005
+453	http://purl.obolibrary.org/obo/X_0178	http://purl.obolibrary.org/obo/X_0001
+454	http://purl.obolibrary.org/obo/X_0285	http://purl.obolibrary.org/obo/X_0006
+455	http://purl.obolibrary.org/obo/X_0068	http://purl.obolibrary.org/obo/X_0011
+456	http://purl.obolibrary.org/obo/X_0151	http://purl.obolibrary.org/obo/X_0012
+457	http://purl.obolibrary.org/obo/X_0284	http://purl.obolibrary.org/obo/X_0011
+458	http://purl.obolibrary.org/obo/X_0175	http://purl.obolibrary.org/obo/X_0010
+459	http://purl.obolibrary.org/obo/X_0393	http://purl.obolibrary.org/obo/X_0002
+460	http://purl.obolibrary.org/obo/X_0220	http://purl.obolibrary.org/obo/X_0012
+461	http://purl.obolibrary.org/obo/X_0351	http://purl.obolibrary.org/obo/X_0004
+462	http://purl.obolibrary.org/obo/X_0025	http://purl.obolibrary.org/obo/X_0003
+463	http://purl.obolibrary.org/obo/X_0049	http://purl.obolibrary.org/obo/X_0009
+464	http://purl.obolibrary.org/obo/X_0319	http://purl.obolibrary.org/obo/X_0010
+465	http://purl.obolibrary.org/obo/X_0133	http://purl.obolibrary.org/obo/X_0010
+466	http://purl.obolibrary.org/obo/X_0131	http://purl.obolibrary.org/obo/X_0012
+467	http://purl.obolibrary.org/obo/X_0482	http://purl.obolibrary.org/obo/X_0005
+468	http://purl.obolibrary.org/obo/X_0023	http://purl.obolibrary.org/obo/X_0003
+469	http://purl.obolibrary.org/obo/X_0132	http://purl.obolibrary.org/obo/X_0004
+470	http://purl.obolibrary.org/obo/X_0156	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0006
+471	http://purl.obolibrary.org/obo/X_0047	http://purl.obolibrary.org/obo/X_0001
+472	http://purl.obolibrary.org/obo/X_0289	http://purl.obolibrary.org/obo/X_0001
+473	http://purl.obolibrary.org/obo/X_0209	http://purl.obolibrary.org/obo/X_0011	http://purl.obolibrary.org/obo/X_0010
+474	http://purl.obolibrary.org/obo/X_0357	http://purl.obolibrary.org/obo/X_0010
+475	http://purl.obolibrary.org/obo/X_0224	http://purl.obolibrary.org/obo/X_0012
+476	http://purl.obolibrary.org/obo/X_0221	http://purl.obolibrary.org/obo/X_0008	http://purl.obolibrary.org/obo/X_0006
+477	http://purl.obolibrary.org/obo/X_0223	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0009
+478	http://purl.obolibrary.org/obo/X_0114	http://purl.obolibrary.org/obo/X_0009
+479	http://purl.obolibrary.org/obo/X_0138	http://purl.obolibrary.org/obo/X_0003
+480	http://purl.obolibrary.org/obo/X_0029	http://purl.obolibrary.org/obo/X_0006
+481	http://purl.obolibrary.org/obo/X_0405	http://purl.obolibrary.org/obo/X_0002	http://purl.obolibrary.org/obo/X_0005
+482	http://purl.obolibrary.org/obo/X_0112	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0006
+483	http://purl.obolibrary.org/obo/X_0245	http://purl.obolibrary.org/obo/X_0001	http://purl.obolibrary.org/obo/X_0003
+484	http://purl.obolibrary.org/obo/X_0027	http://purl.obolibrary.org/obo/X_0004
+485	http://purl.obolibrary.org/obo/X_0269	http://purl.obolibrary.org/obo/X_0008
+486	http://purl.obolibrary.org/obo/X_0091	http://purl.obolibrary.org/obo/X_0008
+487	http://purl.obolibrary.org/obo/X_0336	http://purl.obolibrary.org/obo/X_0001
+488	http://purl.obolibrary.org/obo/X_0315	http://purl.obolibrary.org/obo/X_0011
+489	http://purl.obolibrary.org/obo/X_0403	http://purl.obolibrary.org/obo/X_0003
+490	http://purl.obolibrary.org/obo/X_0201	http://purl.obolibrary.org/obo/X_0006
+491	http://purl.obolibrary.org/obo/X_0225	http://purl.obolibrary.org/obo/X_0005
+492	http://purl.obolibrary.org/obo/X_0116	http://purl.obolibrary.org/obo/X_0005
+493	http://purl.obolibrary.org/obo/X_0427	http://purl.obolibrary.org/obo/X_0006
+494	http://purl.obolibrary.org/obo/X_0425	http://purl.obolibrary.org/obo/X_0005
+495	http://purl.obolibrary.org/obo/X_0401	http://purl.obolibrary.org/obo/X_0004
+496	http://purl.obolibrary.org/obo/X_0338	http://purl.obolibrary.org/obo/X_0002
+497	http://purl.obolibrary.org/obo/X_0449	http://purl.obolibrary.org/obo/X_0009
+498	http://purl.obolibrary.org/obo/X_0093	http://purl.obolibrary.org/obo/X_0005
+499	http://purl.obolibrary.org/obo/X_0423	http://purl.obolibrary.org/obo/X_0004
+500	http://purl.obolibrary.org/obo/X_0314	http://purl.obolibrary.org/obo/X_0005	http://purl.obolibrary.org/obo/X_0006
