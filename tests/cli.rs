@@ -6829,6 +6829,32 @@ fn a_label_of_two_entities_names_the_last_of_them_in_a_template() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// A cell names an entity that an earlier table made by the end of its IRI as well, whether
+/// or not that table gives it a label, and a name that two tables give is the one's its own
+/// table gives it. As ROBOT 1.9.7 and 1.9.10 build `template-tables`:
+/// `robot template --template first.tsv --template second.tsv --ontology-iri
+/// http://purl.obolibrary.org/obo/t.owl convert -f ofn -o tables.robot.ofn`.
+#[test]
+fn a_cell_names_what_an_earlier_table_made_by_the_end_of_its_iri() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/template-tables");
+    let out = tmp("template-tables.ofn");
+    let run = bin()
+        .args(["template", "--ontology-iri", "http://purl.obolibrary.org/obo/t.owl", "--template"])
+        .arg(dir.join("first.tsv"))
+        .arg("--template")
+        .arg(dir.join("second.tsv"))
+        .args(["convert", "-f", "ofn", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(dir.join("tables.robot.ofn")).unwrap()
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
 /// An id that holds a brace is written with the brace escaped in every
 /// clause that names it and in the header, and is read back as the id it is, so
 /// `is_a: http://e.org/a\{1\} {source="s"}` has a parent and a qualifier. The

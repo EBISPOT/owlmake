@@ -1,0 +1,14 @@
+id: nv
+title: "Options without a value"
+github_org: x
+contact:
+import_group:
+  products:
+  exclude_iri_patterns:
+components:
+  products:
+    - filename: a.owl
+      source:
+      base_iris:
+subset_group:
+  products:

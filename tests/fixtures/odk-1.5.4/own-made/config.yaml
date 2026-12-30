@@ -1,0 +1,8 @@
+id: ownmade
+title: "Targets of its own that the standard build makes by pattern rules"
+release_artefacts: [base, full]
+export_formats: [owl, json]
+use_templates: true
+components:
+  products:
+    - filename: extra.owl

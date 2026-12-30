@@ -14,10 +14,12 @@ states neither, do nothing of what is listed here under what the tool does.
 
 A **fault** is where the tool is wrong: it loses a statement, changes what the ontology says, writes a file that
 is not valid for its format, or refuses a valid input. A **convention** is where neither is: an order, a layout,
-the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.6 has ROBOT 1.9.8, 1.6.1 has
-1.9.10 and 1.7 has 1.9.11. A file that states a release before 1.6 has what is listed for 1.6 as well.
+the version of a vocabulary. The releases are those of the ODK whose tool does it: 1.5 has ROBOT 1.9.5, 1.5.1 and
+1.5.2 have 1.9.6, 1.5.4 has 1.9.7, 1.6 has 1.9.8, 1.6.1 has 1.9.10 and 1.7 has 1.9.11. A file that states a
+release before 1.6 has what is listed for 1.6 as well, but for what is listed for 1.6 alone. One that states a
+release before 1.5 has what 1.5 has.
 
-The list has 90 entries, 63 faults and 27 conventions.
+The list has 67 entries, 38 faults and 29 conventions.
 
 ## ROBOT
 
@@ -34,181 +36,6 @@ The list has 90 entries, 63 faults and 27 conventions.
 
 - The tool: Stops at the first `[Instance]` frame and keeps what stands before it.
 - owlmake: Reads the frame and what follows it.
-
-### Several definitions of one class, in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes the `intersection_of` lines of all of them in one frame, which read as one definition with every part of each. It does the same with several `union_of`.
-- owlmake: Writes one of them as lines and the others in `owl-axioms`.
-
-### A definition OBO has no lines for, beside another of the class
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes the parts of it that have a line, such as its parent class, among the lines of the other definition.
-- owlmake: Writes it whole in `owl-axioms`, and nothing of it as a line.
-
-### A class or a range stated by the inverse of a relation, in an OBO file
-
-*fault: refuses a valid input; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Refuses the whole ontology for `SubClassOf(A inverse(R) some B)` and for the range of an inverse.
-- owlmake: Writes the statement in `owl-axioms`.
-
-### Three or more relations that are equivalent or disjoint, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes the first and the last of them and loses the others. Of three or more disjoint classes it writes the first two as a line, beside all of them in `owl-axioms`.
-- owlmake: Writes the statement in `owl-axioms` alone.
-
-### A domain that is no named class, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Leaves it out.
-- owlmake: Writes it in `owl-axioms`, as it does a range of that kind.
-
-### Definitions beside `logical-definition-view-relation`, in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Takes every definition for one by that relation: it leaves out one that is no `R some X`, and writes one by another relation without the relation, so that it reads as one by this.
-- owlmake: Writes the lines of a definition by that relation, and any other in `owl-axioms` as the two subclass axioms it is made of, which it reads as the definition.
-
-### Short names that stand for another address, in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes `http://a.org/x#foo` and `http://b.org/y#foo` both as `foo`, one term with the parents of both, and `foo` reads as a name of the ontology's own. A class, a relation, a subset, a value and the ontology itself are named so.
-- owlmake: Writes a name the reader takes for the address, and the address in full where there is none.
-
-### A relation known by its shorthand alone, in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes `id: part_of` for a relation that states no cross-reference to its address, which the file then has nowhere.
-- owlmake: Names the relation by its address, and by the shorthand only where a cross-reference says what that stands for.
-
-### `rdfs:seeAlso` in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes `seeAlso`, which reads as a property of the ontology's own or of oboInOwl.
-- owlmake: Writes `rdfs:seeAlso`.
-
-### An exclamation mark in a text, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes it as it is in a comment, a name and any other unquoted value, where it starts a remark: a reader drops the rest.
-- owlmake: Writes it as `\!`.
-
-### What is said of a thing that has no frame, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Leaves out the annotations of data properties, datatypes, annotation properties, unnamed individuals and addresses that are no entity, their labels too.
-- owlmake: Writes them in `owl-axioms`.
-
-### An annotation whose value is an unnamed individual, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Leaves it out.
-- owlmake: Writes it in `owl-axioms`.
-
-### An annotation of an annotation of a statement, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Leaves it out.
-- owlmake: Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.
-
-### The language of a text, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes the text of a name, a definition, a synonym or another value without its language.
-- owlmake: Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.
-
-### A name or a synonym that is an address, in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes the address as a text, and a text as an address where a line holds addresses.
-- owlmake: Writes the line, and the statement in full in `owl-axioms`, which a reader of the file takes in the place of what the line says.
-
-### Values a line cannot have, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Leaves out `owl:deprecated false`, a `date` that is none, an `oboInOwl:id` other than the frame's, the datatype of a value whose line is a text, a relation below `owl:topObjectProperty`, and one of two statements that come to one line.
-- owlmake: Writes `is_obsolete: false`, and the others in `owl-axioms`.
-
-### A class or a relation that is only declared, in an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Leaves it out.
-- owlmake: Writes a frame with its `id`.
-
-### Characters that break a line of an OBO file
-
-*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes them as they are: the spaces of `replaced_by: General Research Use`, a quote or a brace in a cross-reference, a carriage return, the line break of a label in a remark that names a class. No reader takes the file, ROBOT included.
-- owlmake: Escapes what OBO has an escape for, and writes a statement whose value is more than the word its line holds in `owl-axioms`. A carriage return, which OBO has no way to write, becomes a line break, with a warning.
-
-### A subset or a synonym type without a description, in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Reads the empty description its line has to have, `subsetdef: slim ""`, as a comment or a label with no text.
-- owlmake: Reads it as no description.
-
-### An ontology that cannot be written as OBO
-
-*fault: writes an invalid file; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Fails, for a class with two names for example, and leaves an empty file, which reads as an ontology that says nothing.
-- owlmake: Fails and leaves no file.
-
-### `only` inside an `and`, in an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Writes `R some X and R only Y` as two plain lines, `relationship: R X` and `relationship: R Y`, and the second reads as `R some Y`.
-- owlmake: Writes a line for each part with what that part says, `relationship: R Y {all_only="true"}` for the second.
-
-### The description of a reference, read from an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Drops it where the reference stands in a list, `def: "text" [A:1 "described"]`, and leaves it out of a list it writes.
-- owlmake: Reads it as the label of the reference, and writes it.
-
-### What a relation is defined by and related to, read from an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Drops the `intersection_of`, `union_of` and `relationship` lines of a relation, and what stands behind the first name in a line of a metadata tag.
-- owlmake: Reads each as an annotation by the property of its tag, since OWL has no statement for it, and writes it as the line it was.
-
-### The parent of a metadata tag, read from an OBO file
-
-*fault: loses a statement; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Drops the `is_a` line of a relation that has `is_metadata_tag: true`.
-- owlmake: Reads it as an annotation property below another, and writes that as the line.
-
-### A date there is not, in the header of an OBO file
-
-*fault: changes what is said; ODK 1.6, 1.6.1, 1.7*
-
-- The tool: Reads `date: 32:13:2020 10:11` as 1 February 2021.
-- owlmake: Refuses the file and names the date.
 
 ### An individual's relation to a class, in OBO Graphs JSON
 
@@ -275,14 +102,28 @@ The list has 90 entries, 63 faults and 27 conventions.
 
 ### The layout of a Markdown or an HTML diff
 
-*convention; ODK before 1.6*
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
 
 - The tool: Lists the changes of a frame by the kind of their axioms alone.
 - owlmake: Lists them by the axioms as they are written.
 
+### The built-in prefix map of ROBOT 1.9.5
+
+*convention; ODK 1.5*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.5 has, without `AfPO`, `GALLONT`, `OCCO` and `SLSO`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
+### The built-in prefix map of ROBOT 1.9.6 and 1.9.7
+
+*convention; ODK 1.5.1 to 1.5.4*
+
+- The tool: Shortens and expands CURIEs by the map ROBOT 1.9.6 and 1.9.7 have, without `BMONT`.
+- owlmake: Uses the map of ROBOT 1.9.11.
+
 ### The built-in prefix map of ROBOT 1.9.8
 
-*convention; ODK 1.6*
+*convention; ODK 1.6 alone*
 
 - The tool: Shortens and expands CURIEs by the map ROBOT 1.9.8 has.
 - owlmake: Uses the map of ROBOT 1.9.11.
@@ -645,7 +486,7 @@ The list has 90 entries, 63 faults and 27 conventions.
 
 ### Where `tsvalid` writes what it finds
 
-*convention; ODK before 1.6*
+*convention; ODK 1.5, 1.5.1 to 1.5.4*
 
 - The tool: Writes it to standard output.
 - owlmake: Writes it to standard error.

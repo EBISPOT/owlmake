@@ -21,7 +21,9 @@
 //! - the **SPARQL queries** of the standard build are written over whatever is
 //!   there, as ODK does: they belong to the standard build, not the repository.
 //!
-//! `manage_import_declarations: false` leaves the catalog and the edit file alone.
+//! `manage_import_declarations: false` leaves the catalog and the edit file alone, and so
+//! does the `odk-1.5` standard build, which has no such option and writes a catalog only
+//! where there is none.
 //!
 //! What ODK's target also writes and this does not is what is about ODK itself:
 //! the generated Makefile and its `run.sh` wrapper, the CI workflows that run the
@@ -77,6 +79,14 @@ const CHECKS: &[(&str, &str)] = &[
     ("dc-properties", include_str!("update/checks/dc-properties-violation.sparql")),
 ];
 
+/// The queries that only the `odk-1.5` standard build reads: the labels of a subset's terms,
+/// and what declares each subset and synonym type of a module as one.
+const LABELS_IN_1_5: &str = include_str!("update/sparql/labels.sparql");
+const DECLARATIONS_IN_1_5: [(&str, &str, &str); 2] = [
+    ("inject-subset-declaration.ru", "SubsetProperty", "inSubset"),
+    ("inject-synonymtype-declaration.ru", "SynonymTypeProperty", "hasSynonymType"),
+];
+
 /// `<uribase>/<suffix or id>`: what the ontology's modules hang off.
 fn base(c: &Config) -> String {
     format!("{}/{}", c.uribase, c.uribase_suffix.as_deref().unwrap_or(&c.id))
@@ -120,14 +130,23 @@ pub fn update_repo(repo: &OdkRepo) -> Result<()> {
     if config.is_1_7() {
         date_new_components(config, &repo.dir)?;
     }
-    if config.manage_import_declarations {
+    if config.manages_import_declarations() {
         let imports = declared_imports(config);
         update_catalog(&repo.dir.join(&config.catalog_file), &imports)?;
         update_import_declarations(config, &repo.dir, &imports)?;
     } else {
+        let catalog = repo.dir.join(&config.catalog_file);
+        if config.is_1_5() && !catalog.exists() {
+            update_catalog(&catalog, &declared_imports(config))?;
+        }
         status!(
-            "update_repo: `manage_import_declarations` is off, so the edit file and the XML \
-             catalog are yours to update for any import or component added or removed"
+            "update_repo: {}, so the edit file and the XML catalog are yours to update for any \
+             import or component added or removed",
+            if config.is_1_5() {
+                "the odk-1.5 standard build leaves the import declarations to the editors"
+            } else {
+                "`manage_import_declarations` is off"
+            }
         );
     }
     status!("update_repo: done ({wrote} file(s) written besides the edit file and the catalog)");
@@ -318,6 +337,16 @@ fn write_queries(c: &Config, dir: &Path) -> Result<usize> {
             Some((_, by)) => always(&sparql.join(name), &format!("{}\nORDER BY {by}\n", text.trim_end()))?,
             None => always(&sparql.join(name), text)?,
         };
+    }
+    if c.is_1_5() {
+        n += always(&sparql.join("labels.sparql"), LABELS_IN_1_5)?;
+        for (name, parent, property) in DECLARATIONS_IN_1_5 {
+            let text = include_str!("update/inject-declaration.ru")
+                .replace("@URIBASE@", &c.uribase)
+                .replace("@PARENT@", parent)
+                .replace("@PROPERTY@", property);
+            n += always(&sparql.join(name), &text)?;
+        }
     }
     // One pack again (see `stubs`): the last of these ends in a blank line.
     let report = &c.report;

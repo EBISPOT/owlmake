@@ -1,0 +1,5 @@
+id: mem
+owltools_memory: 12G
+subset_group:
+  ids:
+    - slim_a
