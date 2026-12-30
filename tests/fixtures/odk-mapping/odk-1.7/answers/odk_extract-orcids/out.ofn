@@ -1,0 +1,24 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://xmlns.com/foaf/0.1/Person>))
+Declaration(NamedIndividual(<https://orcid.org/0000-0000-0000-0001>))
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <https://orcid.org/0000-0000-0000-0001> (One)
+
+AnnotationAssertion(rdfs:label <https://orcid.org/0000-0000-0000-0001> "One")
+ClassAssertion(<http://xmlns.com/foaf/0.1/Person> <https://orcid.org/0000-0000-0000-0001>)
+
+
+)

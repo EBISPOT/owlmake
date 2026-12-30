@@ -1,0 +1,4 @@
+[Term]
+id: X:0000003
+name: hind leg
+is_a: X:0000002 ! leg

@@ -39,9 +39,12 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
+/// The command that is run.
+pub(crate) const COMMAND: &str = "make";
+
 fn run_args(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
-        Some("make") => {
+        Some(COMMAND) => {
             let Some(db) = args.get(1) else {
                 bail!("make: expected a `<name>.db` target");
             };

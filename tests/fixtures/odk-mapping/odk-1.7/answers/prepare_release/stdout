@@ -1,0 +1,1 @@
+echo prepare_release nobody > made.txt

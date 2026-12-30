@@ -108,11 +108,8 @@ pub struct Args {
 
     /// Print every target this repo can build, one per line, and exit.
     ///
-    /// The only stable machine-readable view of the runnable target surface:
-    /// `--plan-only` prints the plan's Display, which never enumerates
-    /// `prerequisites` by name, so the recipe targets — the whole point of
-    /// recording them — were invisible. `tests/plan_only.rs` compares this
-    /// between a repo with its Makefile and the same repo without one.
+    /// This is the stable machine-readable view of the runnable target surface, by name
+    /// alone: `--plan-only` prints the targets with their steps, for a person to read.
     #[arg(long)]
     pub list_targets: bool,
 
@@ -124,8 +121,8 @@ pub struct Args {
     #[arg(long, conflicts_with = "list_targets")]
     pub list_files: bool,
 
-    /// Only print the plan; do not build anything, and write nothing. Add
-    /// `--regenerate` to write the plan file as well.
+    /// Only print the plan, each of its targets with its steps; do not build
+    /// anything, and write nothing. Add `--regenerate` to write the plan file as well.
     #[arg(long)]
     pub plan_only: bool,
 
@@ -482,12 +479,17 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         "all" | "prepare_release" | "prepare_release_fast" if !plan.id.is_empty() || !plan.artefacts.is_empty() => {
             Kind::Release
         }
-        // The name that builds the imports is a target of a build that defines it.
+        // The name that builds the imports is a target of a build that defines it, and one
+        // like any other where the build has no import.
         // The ones that refresh them are recipes like any other: a make of
         // `all_imports` under the switches the recipe gives, with what it names ahead
         // of it (`refresh-imports`) or the files it treats as new
         // (`no-mirror-refresh-imports`).
-        "all_imports" if spelled_target(plan, target) => Kind::AllImports,
+        "all_imports"
+            if spelled_target(plan, target) && (plan.merged_import.is_some() || !plan.imports.is_empty()) =>
+        {
+            Kind::AllImports
+        }
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
         "seed" | "seed_via_docker" => {
