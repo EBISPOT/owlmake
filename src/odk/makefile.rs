@@ -615,8 +615,9 @@ pub struct MakeModel {
     taken: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The values each of them had, in every resolution of the one configuration.
     held: Shared<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
-    /// The variables whose value is taken so in the runs this resolution is for, by it or by
-    /// one under other values of its switches.
+    /// The parameters whose default stands as text in what is built in the runs this resolution
+    /// is for, by it or by one under other values of its switches: in a name, say, where a step
+    /// refers to the value a run gives.
     taken_in_these_runs: Shared<std::collections::BTreeSet<String>>,
     /// The variables an assignment inside a conditional on a switch gives a
     /// value, in either half, or an `undefine` there takes from it, each as
@@ -5389,7 +5390,6 @@ impl MakeModel {
                 let compared = compared.is_some();
                 let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
                 if !compared && !tested && self.taken.borrow_mut().insert(name.to_string()) {
-                    self.taken_in_these_runs.borrow_mut().insert(name.to_string());
                     let mut held = self.held.borrow_mut();
                     held.entry(name.to_string()).or_default().insert(value.trim_start().to_string());
                 }
@@ -5413,14 +5413,7 @@ impl MakeModel {
                     false => value,
                 }
             }
-            None => {
-                let compared = self.comparing.borrow().iter().any(|(n, _)| n == name);
-                let tested = depth == 0 && self.tested.borrow().iter().any(|n| n == name);
-                if !compared && !tested {
-                    self.taken_in_these_runs.borrow_mut().insert(name.to_string());
-                }
-                self.unassigned(name)
-            }
+            None => self.unassigned(name),
         }
     }
 
@@ -5496,6 +5489,7 @@ impl MakeModel {
                 if self.in_needs.get() {
                     self.name_a_file_by(name);
                 }
+                self.taken_in_these_runs.borrow_mut().insert(name.to_string());
                 value
             }
         }
@@ -11680,6 +11674,7 @@ impl MakeModel {
             ));
             return String::new();
         }
+        self.taken_in_these_runs.borrow_mut().insert(name.to_string());
         // A run that names no value has the default, and this resolution is of one.
         let is_named_in_needs = self.named_in_needs.borrow().contains(name) && !self.holds_to_its_default(name);
         if is_named_in_needs && (self.only_looked_at.get() || !self.is_assumed_named(name)) {

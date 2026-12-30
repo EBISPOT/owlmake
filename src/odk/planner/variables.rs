@@ -19,6 +19,18 @@ type Values = BTreeMap<String, String>;
 /// command line can spell.
 pub(super) type Assigned = BTreeMap<String, Option<String>>;
 
+/// The variables that `make` assigns, each with the blank its value ends with where that may show
+/// in what is built: two halves that give a variable the same value but for that give it another
+/// one each. A plan says so of the ones no step says it of ([`super::blanks`]).
+pub(super) fn with_blanks(make: &MakeModel) -> Assigned {
+    let shown = make.ending_blanks.borrow();
+    let as_it_ends = |(name, value): (String, Option<String>)| {
+        let value = value.map(|value| if shown.contains(&name) { make.default_of_assigned(&name) } else { value });
+        (name, value)
+    };
+    make.assigned().into_iter().map(as_it_ends).collect()
+}
+
 /// What one reading of a configuration assigns its variables, and under other values of the
 /// switches than those it is read under.
 #[derive(Clone, Copy)]
@@ -118,7 +130,8 @@ pub(super) fn state_by_case(
     };
     let left: BTreeSet<&String> = told_apart.iter().map(|(name, _)| name).filter(|name| left_to_some(name)).collect();
     plan.assigned.retain(|name, _| !left.contains(name));
-    let said = Variables { assigned: &plan.assigned, under: &plan.switch_variables };
+    let here: Assigned = with_blanks(written).into_iter().filter(|(name, _)| plan.assigned.contains_key(name)).collect();
+    let said = Variables { assigned: &here, under: &plan.switch_variables };
     // A plan that says what is built for every value a command line gives one holds no run to
     // any ([`crate::plan::Parameter::is_told_by_name`]).
     let is_told = |name: &str| {
@@ -150,6 +163,13 @@ pub(super) fn state_by_case(
             };
             let of = BranchOf::Parameters(cases.clone());
             let mut stated = stated_for(&of, said, reading.variables(), &is_one);
+            // Whether one that a switch gives a value ends with a blank there is not known here,
+            // and so no command line spells it.
+            let of_a_switch = |name: &String| reading.switch_variables.iter().any(|case| case.assigned.contains_key(name));
+            let is_unknown = |name: &String| make.ending_blanks.borrow().contains(name) && of_a_switch(name);
+            for case in stated.iter_mut().filter(|case| case.of.switches_named().is_some()) {
+                case.assigned.iter_mut().filter(|(name, _)| is_unknown(name)).for_each(|(_, value)| *value = None);
+            }
             // One that the run's environment has a part in there is no value a command line
             // names.
             let is_both = |name: &str| plan.parameters.contains_key(name) && !reading.alone.contains(name);
@@ -160,12 +180,18 @@ pub(super) fn state_by_case(
             let unsaid = names.iter().filter(|name| left.contains(**name) && reading.assigns.contains(**name) && !is_said(name));
             let unsaid: Assigned = unsaid.filter(|name| is_one(name)).map(|name| (name.to_string(), None)).collect();
             // One that is a switch in other runs and has nothing but a default here is held to
-            // that: what its values build is stated for those runs alone.
+            // that: what its values build is stated for those runs alone. So is one whose default
+            // ends with a blank that may show, which is another value without it.
             let is_held = |name: &str| plan.parameters.get(name).is_some_and(|parameter| parameter.fixed);
             let is_a_default = |name: &String| !reading.assigns.contains(name) && make.looks_up(name);
             let is_a_switch = |name: &str| readings.iter().any(|reading| reading.switches.contains_key(name));
-            let held = names.iter().filter(|name| is_one(name) && is_held(name) && is_a_switch(name) && is_a_default(name));
-            let fixed: Values = held.map(|name| (name.to_string(), make.default_of_assigned(name))).collect();
+            let shown = |name: &str| {
+                let default = make.default_of_assigned(name);
+                if make.ending_blanks.borrow().contains(name) { default } else { default.trim_end().to_string() }
+            };
+            let held = names.iter().filter(|name| is_one(name) && is_held(name) && is_a_default(name));
+            let held = held.map(|name| (name.to_string(), shown(name)));
+            let fixed: Values = held.filter(|(name, default)| is_a_switch(name) || default.ends_with([' ', '\t'])).collect();
             let told = fixed.keys().filter_map(|name| Some((name.clone(), make.told_by_conditionals_alone(name)?)));
             let told_by: BTreeMap<String, SwitchWords> = told.collect();
             if !(unsaid.is_empty() && fixed.is_empty()) {
@@ -210,18 +236,20 @@ pub(super) fn state_by_case(
 }
 
 /// What `plan` states of its variables for a run that a recipe gives `values`, which `of`
-/// selects and `there` is the plan of. Those of `values` have what they are given.
+/// selects and `there` is the plan of; `here` is what the configuration assigns in a run that
+/// is given none ([`with_blanks`]). Those of `values` have what they are given.
 ///
 /// What is stated of such a run stands over what a case of its parameters says. A variable
 /// that such a case gives another value there than in `plan` has none a run can name.
-pub(super) fn of_a_set(of: &BranchOf, values: &Values, plan: &Plan, there: &Plan) -> Vec<AssignedCase> {
+pub(super) fn of_a_set(of: &BranchOf, values: &Values, (plan, here): (&Plan, &Assigned), there: &Plan) -> Vec<AssignedCase> {
+    let here: Assigned = here.iter().filter(|(name, _)| plan.assigned.contains_key(*name)).map(|(n, v)| (n.clone(), v.clone())).collect();
     let cases = |plan: &Plan, name: &str| -> Vec<(BranchOf, Option<String>)> {
         let stated = plan.assigned_cases.iter().filter_map(|case| Some((case.of.clone(), case.assigned.get(name)?.clone())));
         stated.collect()
     };
     let alike = |name: &str| cases(plan, name) == cases(there, name);
     let by_no_case = |plan: &Plan, name: &str| cases(plan, name).is_empty();
-    let said = Variables { assigned: &plan.assigned, under: &plan.switch_variables };
+    let said = Variables { assigned: &here, under: &plan.switch_variables };
     let given = Variables { assigned: &there.assigned, under: &there.switch_variables };
     let is_one = |name: &str| !values.contains_key(name);
     // One that a case of the parameters gives another value here and none there has the one it
@@ -231,7 +259,7 @@ pub(super) fn of_a_set(of: &BranchOf, values: &Values, plan: &Plan, there: &Plan
     let mut out = stated_for(of, said, given, &|name| is_one(name) && by_no_case(plan, name) && by_no_case(there, name));
     out.extend(stated_for(of, unsaid, given, &|name| is_one(name) && !by_no_case(plan, name) && by_no_case(there, name)));
     let in_cases = there.assigned_cases.iter().flat_map(|case| case.assigned.keys());
-    let base_differs = |name: &str| plan.assigned.get(name) != there.assigned.get(name);
+    let base_differs = |name: &str| here.get(name) != there.assigned.get(name);
     let held: Assigned = in_cases.filter(|name| is_one(name) && (!alike(name) || base_differs(name))).map(|name| (name.clone(), None)).collect();
     if !held.is_empty() {
         out.push(AssignedCase { assigned: held, ..AssignedCase::of(of.clone()) });

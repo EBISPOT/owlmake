@@ -51,12 +51,23 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     if !of_every_run.is_empty() {
         return super::build(&read_without(repo, &of_every_run)?, only);
     }
-    // Nor does it hold one for the runs of a case of its parameters: the value a variable has in
-    // those is named with its blank.
-    let of_cases = plan.assigned_cases.iter_mut().flat_map(|case| &mut case.assigned).filter(|(name, _)| unsaid.contains(name));
-    for value in of_cases.filter_map(|(_, value)| value.as_mut()).filter(|value| !value.ends_with([' ', '\t'])) {
-        value.push(' ');
+    // A variable whose blank each step says to be its own may be named without it in the runs of a
+    // case of the parameters too. Any other is stated there with the blank its value has
+    // ([`super::variables::state_by_case`]).
+    let said: Vec<String> = ending(repo, &plan).into_iter().filter(|name| !unsaid.contains(name)).collect();
+    for case in &mut plan.assigned_cases {
+        let assigned = case.assigned.iter_mut().filter_map(|(name, value)| Some((name, value.as_mut()?)));
+        let of_these = assigned.chain(&mut case.fixed).filter(|(name, _)| said.contains(name));
+        of_these.for_each(|(_, value)| value.truncate(value.trim_end().len()));
     }
+    // One that the halves tell apart by that blank alone is then the same in every run.
+    let Plan { assigned, assigned_cases, .. } = &mut plan;
+    let is_another = |name: &String| assigned_cases.iter().any(|case| case.assigned.get(name).is_some_and(|value| assigned.get(name) != Some(value)));
+    let alike: Vec<String> = said.into_iter().filter(|name| !is_another(name)).collect();
+    for case in assigned_cases.iter_mut() {
+        case.assigned.retain(|name, _| !alike.contains(name));
+    }
+    assigned_cases.retain(|case| *case != crate::plan::AssignedCase::of(case.of.clone()));
     if unsaid.is_empty() || describe(repo, only, &mut plan, &unsaid)? {
         return Ok(plan);
     }
@@ -65,14 +76,21 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     Ok(plan)
 }
 
-/// `plan` with each blank that decides a text or a step said to be a variable's, and the
-/// variables whose blank decides something else.
-fn say(repo: &OdkRepo, only: &[String], mut plan: Plan) -> Result<(Plan, Vec<String>)> {
+/// The variables whose value ends with a blank that may show in what `plan` builds, but for
+/// those it says so of in another way.
+fn ending(repo: &OdkRepo, plan: &Plan) -> Vec<String> {
     let mut ending: Vec<String> = repo.make.ending_blanks.borrow().iter().cloned().collect();
     // Each target says how it is built in a run that names one of these.
     ending.retain(|name| !plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name));
     // So does the other half of a switch that the value without its blank selects.
     ending.retain(|name| !plan.gating_flags.get(name).is_some_and(|value| plan.selects_the_other_half(name, value.trim())));
+    ending
+}
+
+/// `plan` with each blank that decides a text or a step said to be a variable's, and the
+/// variables whose blank decides something else.
+fn say(repo: &OdkRepo, only: &[String], mut plan: Plan) -> Result<(Plan, Vec<String>)> {
+    let ending = ending(repo, &plan);
     if ending.is_empty() {
         return Ok((plan, Vec::new()));
     }

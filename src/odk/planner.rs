@@ -421,7 +421,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
             // did not know for one.
             let parameters = make.parameters();
             // So it may have read a variable that they did not.
-            readings.iter_mut().for_each(|reading| reading.assigned = reading.make.as_ref().unwrap_or(make).assigned());
+            readings.iter_mut().for_each(|reading| reading.assigned = variables::with_blanks(reading.make.as_ref().unwrap_or(make)));
             let told_apart = ToldApart::by(&readings, names.len(), &parameters);
             // What depends on several parameters is built some way under each choice of
             // their cases.
@@ -1055,7 +1055,7 @@ fn record_recipe_assignments(
                 branches.extend(differ);
                 goals.extend(goal);
                 exports.extend(exported);
-                variables.extend(variables::of_a_set(&of, &values, plan, &alt_plan));
+                variables.extend(variables::of_a_set(&of, &values, (plan, &variables::with_blanks(&repo.make)), &alt_plan));
                 planned.push((values.clone(), alt_plan, Vec::new()));
                 planned.len() - 1
             }
@@ -1254,13 +1254,15 @@ fn state_ways(plan: &mut Plan, told: Told, branches: Vec<crate::plan::Branch>) {
 }
 
 /// The build a make given `values` makes: the configuration resolved under
-/// them and planned whole, every parameter's cases with it. `None` where it
-/// cannot be planned.
+/// them and planned whole, every parameter's cases with it, and what it assigns with the blanks
+/// that may show ([`variables::with_blanks`]). `None` where it cannot be planned.
 fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> {
     let given: Vec<(String, String)> = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
     let alt = repo.given(&given)?;
     let mut alt_plan = build_as_resolved(&alt, only).ok()?;
     record_parameter_cases(&alt, only, &mut alt_plan).ok()?;
+    let assigned = variables::with_blanks(&alt.make);
+    alt_plan.assigned.extend(assigned.into_iter().filter(|(name, _)| alt_plan.assigned.contains_key(name)).collect::<Vec<_>>());
     // One it leaves to the environment of some runs is told so in the build this is one of.
     alt.make.left_to_some_runs().is_subset(&repo.make.left_to_some_runs()).then_some(alt_plan)
 }

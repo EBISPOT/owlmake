@@ -675,7 +675,7 @@ impl AssignedCase {
     /// Whether a run of these that gives the variable `name` the value `given` is the one the
     /// plan states, which has it as `default` there ([`AssignedCase::fixed`]).
     pub fn is_as_good(&self, name: &str, default: &str, given: &str) -> bool {
-        !is_another_value(default, given) || self.told_by.get(name).is_some_and(|words| words.alike(default, given))
+        same_value(default, given) || self.told_by.get(name).is_some_and(|words| words.alike(default, given))
     }
 }
 
@@ -823,12 +823,11 @@ impl Plan {
         let assigned: Vec<(String, Option<String>)> = selected.flat_map(|case| case.assigned.clone()).collect();
         self.assigned.extend(assigned.iter().cloned());
         let selected = self.assigned_cases.iter().filter(|case| selects(&case.of));
-        for (name, default, told_by) in selected.flat_map(|case| case.fixed.iter().map(|(name, value)| (name, value, &case.told_by))) {
+        for (name, default) in selected.flat_map(|case| &case.fixed) {
             self.assigned.remove(name);
             let parameter = self.parameters.entry(name.clone()).or_default();
-            // Which values such a run may give one that conditionals alone read is asked of it
-            // before ([`AssignedCase::is_as_good`]).
-            (parameter.fixed, parameter.computed, parameter.default) = (!told_by.contains_key(name), false, default.clone());
+            // Which values such a run may give it is asked before ([`AssignedCase::is_as_good`]).
+            (parameter.fixed, parameter.computed, parameter.default) = (false, false, default.clone());
         }
         assigned.into_iter().filter_map(|(name, value)| value.map(|_| name)).collect()
     }
