@@ -3,5 +3,5 @@ ontology: ex
 
 [Term]
 id: EX:1
-equivalent_to: EX:2 {http://purl.org/dc/terms/created="2024-01-02", author:label="Ann", https://w3id.org/sssom/confidence="0.9", mapping:justification="https://w3id.org/semapv/vocab/ManualMappingCuration", object:label="two", object:type="owl:Class", subject:label="one", subject:type="owl:Class"}
+equivalent_to: EX:2 {http://purl.org/dc/terms/created="2024-01-02", https://w3id.org/sssom/author_label="Ann", https://w3id.org/sssom/confidence="0.9", https://w3id.org/sssom/mapping_justification="https://w3id.org/semapv/vocab/ManualMappingCuration", https://w3id.org/sssom/object_label="two", https://w3id.org/sssom/object_type="owl:Class", https://w3id.org/sssom/subject_label="one", https://w3id.org/sssom/subject_type="owl:Class"}
 

@@ -299,17 +299,13 @@ SubClassOf(obo:TST_0000001 obo:TST_0000002)
 }
 
 #[test]
-fn obo_writer_shortens_iris_the_way_oboformat_does() {
-    // `subset:` values are OBO short forms, not full IRIs (`obo/cl#cellxgene_subset`
-    // → `cellxgene_subset`, `obo/ubprop#_upper_level` → `ubprop:upper_level`).
-    //
-    // Only a prefix the DOCUMENT declares may shorten anything, and it shortens
-    // under the name the document gave it — the `oboInOwl` namespace is bound to
-    // `oio` here, so that is the `idspace:` line. A namespace nothing declared gets
-    // no CURIE and no `idspace:`: `foaf:depiction` and `terms:date` stay full IRIs,
-    // and the sssom qualifier key falls to the mechanical id rule, which takes the
-    // last path segment and splits it on `_` — `mapping_justification` becomes
-    // `mapping:justification`.
+fn an_id_is_short_only_where_it_reads_back_as_the_address() {
+    // Only a prefix the document declares may shorten anything, and it shortens under the
+    // name the document gave it: the `oboInOwl` namespace is bound to `oio` here, so that is
+    // the `idspace:` line. An address no declared prefix covers is written in full, a subset's
+    // and a qualifier's included, since `cellxgene_subset` is another address in this
+    // ontology, `ubprop:upper_level` is `obo/ubprop_upper_level`, and `mapping:justification`
+    // is `obo/mapping_justification`.
     let obo = to_obo(&format!(
         "{PREAMBLE}Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
 Ontology(<http://purl.obolibrary.org/obo/test.owl>
@@ -324,9 +320,9 @@ AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> \"
     assert_eq!(
         stanza(&obo, "TST:0000001"),
         "id: TST:0000001\n\
-         subset: cellxgene_subset\n\
-         subset: ubprop:upper_level\n\
-         xref: FBbt:00005106 {mapping:justification=\"semapv:ManualMappingCuration\"}\n\
+         subset: http://purl.obolibrary.org/obo/cl#cellxgene_subset\n\
+         subset: http://purl.obolibrary.org/obo/ubprop#_upper_level\n\
+         xref: FBbt:00005106 {https://w3id.org/sssom/mapping_justification=\"semapv:ManualMappingCuration\"}\n\
          property_value: http://purl.org/dc/terms/date \"2020-01-01\" xsd:string\n\
          property_value: http://xmlns.com/foaf/0.1/depiction \"http://img\" xsd:anyURI"
     );

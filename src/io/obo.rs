@@ -33,6 +33,10 @@ use crate::model::{default_prefixes, Model};
 use crate::io::natural_order::NaturalOrder;
 use crate::owlapi_hash::axiom_annotations_hash;
 
+mod unsaid;
+
+use unsaid::Unsaid;
+
 const OBO_BASE: &str = "http://purl.obolibrary.org/obo/";
 const OIO: &str = "http://www.geneontology.org/formats/oboInOwl#";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -290,8 +294,18 @@ fn expanded_shorthand_id(id: &str) -> Option<String> {
 /// [`expand_curie`] says.
 fn property_iri(id: &str) -> String {
     let equivalent =
-        document(|d| d.typedef_xrefs.get(id)?.iter().find(|x| *x == "RO" || x.starts_with("RO:")).cloned());
+        document(|d| d.typedef_xrefs.get(id)?.iter().find(|x| names_relation_of_ro(x)).cloned());
     expand_curie(equivalent.as_deref().unwrap_or(id))
+}
+
+/// Whether an `xref:` of a `[Typedef]` with this id says which relation it is.
+fn names_relation_of_ro(xref: &str) -> bool {
+    xref == "RO" || xref.starts_with("RO:")
+}
+
+/// Whether an id of the document is read as the address `iri`, whatever clause it is in.
+fn reads_as(id: &str, iri: &str) -> bool {
+    !id.contains(' ') && !id.is_empty() && expand_curie(id) == iri && property_iri(id) == iri
 }
 
 /// The IRI an `owl:`, `rdf:`, `rdfs:` or `xsd:` id names when its local name is a
@@ -3129,6 +3143,12 @@ struct Ctx {
     /// The natural order of the document's objects, in which the axioms the
     /// writer hashes store their sets.
     order: NaturalOrder,
+    /// Whether an id is written only where a reader of the document takes it for the
+    /// address it stands for ([`Ctx::read_back`]).
+    reads_back: bool,
+    /// The relations with an `xref:` that makes a reader take the `[Typedef]` for another
+    /// relation, one of RO, whatever its id.
+    renamed_by_xref: HashSet<String>,
 }
 
 /// The OBO identifier of an entity, as the writer spells it: a CURIE in the
@@ -3321,7 +3341,101 @@ impl Ctx {
             used: std::cell::RefCell::new(BTreeSet::new()),
             owlapi_456: model.owlapi_456,
             order: model.natural_order(),
+            reads_back: false,
+            renamed_by_xref: HashSet::new(),
         }
+    }
+
+    /// Have every id be one a reader of the document takes for its address, and make
+    /// [`DOCUMENT`] say what the reader goes by: the document's prefixes, its name, and the
+    /// `xref:`s of the relations whose ids are shorthands. A shorthand no `xref:` explains is
+    /// no id.
+    fn read_back(&mut self, model: &Model) {
+        self.reads_back = true;
+        let ontology = model.ont.iter().find_map(|ac| match &ac.component {
+            Component::OntologyID(id) => id.iri.as_ref().map(|iri| ontology_name(iri)),
+            _ => None,
+        });
+        let relations: HashSet<&str> = model
+            .ont
+            .iter()
+            .filter_map(|ac| match &ac.component {
+                Component::DeclareObjectProperty(p) => Some(p.0 .0.as_ref()),
+                Component::DeclareAnnotationProperty(p) if self.metadata_tags.contains(p.0 .0.as_ref()) => {
+                    Some(p.0 .0.as_ref())
+                }
+                _ => None,
+            })
+            .collect();
+        let xref = format!("{OIO}hasDbXref");
+        let mut xrefs: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for ac in model.ont.iter() {
+            let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+            let (AnnotationSubject::IRI(subject), AnnotationValue::Literal(value)) = (&aa.subject, &aa.ann.av) else {
+                continue;
+            };
+            if aa.ann.ap.0.as_ref() == xref && relations.contains(subject.as_ref()) {
+                xrefs.entry(subject.as_ref()).or_default().push(value.literal().clone());
+            }
+        }
+        document(|d| {
+            d.id_spaces = self.idspaces.iter().cloned().collect();
+            d.default_id_space = format!("{OBO_BASE}{}#", ontology.unwrap_or_default());
+        });
+        let ids = |mut xrefs: Vec<String>| -> Vec<String> {
+            xrefs.sort_by_cached_key(|xref| (fold(xref), xref.clone()));
+            xrefs.iter().filter_map(|xref| Some(xref.split_whitespace().next()?.to_string())).collect()
+        };
+        // The first relation of a shorthand has it.
+        let mut shorthands: Vec<(String, String)> = std::mem::take(&mut self.shorthands).into_iter().collect();
+        shorthands.sort();
+        for (iri, shorthand) in shorthands {
+            if document(|d| d.typedef_xrefs.contains_key(&shorthand)) {
+                continue;
+            }
+            let of_it = ids(xrefs.get(iri.as_str()).cloned().unwrap_or_default());
+            document(|d| d.typedef_xrefs.insert(shorthand.clone(), of_it));
+            if reads_as(&shorthand, &iri) {
+                xrefs.remove(iri.as_str());
+                self.shorthands.insert(iri, shorthand);
+            } else {
+                document(|d| d.typedef_xrefs.remove(&shorthand));
+            }
+        }
+        for (iri, xrefs) in xrefs {
+            let mut of_it = ids(xrefs);
+            document(|d| d.typedef_xrefs.insert(iri.to_string(), of_it.clone()));
+            if !reads_as(iri, iri) {
+                self.renamed_by_xref.insert(iri.to_string());
+                of_it.retain(|xref| !names_relation_of_ro(xref));
+            }
+            let id = self.short_id(iri);
+            document(|d| {
+                d.typedef_xrefs.insert(iri.to_string(), of_it.clone());
+                d.typedef_xrefs.entry(id).or_insert(of_it);
+            });
+        }
+    }
+
+    /// The id of an address: the short one, in a document whose ids read back only where it
+    /// does ([`Ctx::read_back`]). Any other address stands in full, but for a term of the
+    /// OWL, RDF, RDFS and XML Schema vocabularies.
+    fn id(&self, iri: &str) -> String {
+        let short = self.short_id(iri);
+        if !self.reads_back || reads_as(&short, iri) {
+            return short;
+        }
+        for (prefix, ns) in [
+            ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
+            ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+            ("xsd", "http://www.w3.org/2001/XMLSchema#"),
+        ] {
+            let term = iri.strip_prefix(ns).map(|local| format!("{prefix}:{local}"));
+            if let Some(id) = term.filter(|id| reads_as(id, iri)) {
+                return id;
+            }
+        }
+        if reads_as(iri, iri) { iri.to_string() } else { short }
     }
 
     /// The OBO id for an IRI: a declared idspace prefix first, then OBO 1.4 table
@@ -3334,7 +3448,7 @@ impl Ctx {
     /// `seeAlso UBPROP:0000113` and `replaced_by: RO:0002131`, though the first is a
     /// property with the shorthand `dental_formula` and the second one with `overlaps`.
     /// An object or annotation property has the id [`Ctx::property_id`] gives it.
-    fn id(&self, iri: &str) -> String {
+    fn short_id(&self, iri: &str) -> String {
         for (prefix, ns) in &self.idspaces {
             if let Some(local) = iri.strip_prefix(ns.as_str()) {
                 // An empty local part is allowed: an IRI that *is* a declared
@@ -4059,7 +4173,8 @@ const OBO_TAGS: &[&str] = &[
 fn frame_tag(ctx: &Ctx, prop: &str) -> Option<&'static str> {
     let tag = match annotation_tag(prop) {
         Some(tag) => tag,
-        None if prop.starts_with(OIO) => return None,
+        // A reader takes the tag for the property the tag stands for, and for no other.
+        None if prop.starts_with(OIO) || ctx.reads_back => return None,
         None => {
             let id = ctx.id(prop);
             OBO_TAGS.iter().find(|t| **t == id).copied()?
@@ -4645,7 +4760,13 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             crate::io::owlfunc::render_component_line(ac)
         );
     }
-    let ctx = Ctx::new(model);
+    let mut ctx = Ctx::new(model);
+    let _reader = Parsing::begin();
+    if !Behaviour::OboIdsNameOtherAddresses.is_reproduced() {
+        ctx.read_back(model);
+    }
+    let ctx = ctx;
+    let unsaid = Unsaid::of(&ctx, model);
     let mut classes: BTreeSet<String> = BTreeSet::new();
     let mut obj_props: BTreeSet<String> = BTreeSet::new();
     let mut ann_props: BTreeSet<String> = BTreeSet::new();
@@ -4690,7 +4811,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         };
         if matches!(ac.component, Component::EquivalentClasses(_)) {
             equivs.push(ac);
-        } else if !untranslated {
+        } else if !untranslated && unsaid.has_clause(ac) {
             record_ac(ac, &ctx, &mut classes, &mut obj_props, &mut ann_props, &mut individuals, &mut data, &mut property_axioms, &mut ont_iri, &mut ont_version_iri, &mut header_anns, &mut imports);
         }
         match &ac.component {
@@ -4723,8 +4844,10 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     let rewritten: Vec<horned_owl::model::AnnotatedComponent<RcStr>> =
         if let Some(relation) = view_relation(model) {
             report_definitions_outside_the_view(&ctx, relation, &equivs);
+            equivs.retain(|ac| unsaid.has_clause(ac));
             equivs.iter().map(|ac| rewrite_logical_definition_view(ac)).collect()
         } else {
+            equivs.retain(|ac| unsaid.has_clause(ac));
             Vec::new()
         };
     let equivs: Vec<&horned_owl::model::AnnotatedComponent<RcStr>> =
@@ -5109,6 +5232,9 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             if model.obo_drop_untranslatable { Vec::new() } else { collect_untranslatable(model, &merged) };
         if model.owlapi_456 && !model.obo_drop_untranslatable {
             unt.extend(conflicting_ids(&ctx, model));
+        }
+        if !model.obo_drop_untranslatable {
+            unt = unsaid.with(unt);
         }
         // A definition in the clause is under the view relation as an
         // `intersection_of:` is, so it is written without it.
@@ -6248,7 +6374,13 @@ fn record_annotation(
             Some("hasNarrowSynonym") => e.synonyms.push(("NARROW".into(), val, axanns.clone(), hash())),
             Some("hasBroadSynonym") => e.synonyms.push(("BROAD".into(), val, axanns.clone(), hash())),
             Some("hasRelatedSynonym") => e.synonyms.push(("RELATED".into(), val, axanns.clone(), hash())),
-            Some("hasDbXref") => e.xrefs.push((val, axanns.clone(), hash())),
+            Some("hasDbXref") => {
+                let val = match &ann.av {
+                    AnnotationValue::IRI(i) if ctx.reads_back => i.to_string(),
+                    _ => val,
+                };
+                e.xrefs.push((val, axanns.clone(), hash()))
+            }
             Some("hasOBONamespace") => {
                 // A term/typedef may carry several `hasOBONamespace` values — e.g.
                 // BSPO's `ventral_to` keeps both "spatial" and the base-merge
@@ -6595,6 +6727,10 @@ fn ann_pieces(
     for (rank, a) in ordered.into_iter().enumerate() {
         let p = a.ap.0.as_ref();
         let (val, is_iri, _dt) = match &a.av {
+            // The type of a synonym is an id.
+            AnnotationValue::IRI(i) if ctx.reads_back && synonym && p.strip_prefix(OIO) == Some("hasSynonymType") => {
+                (ctx.id(i.as_ref()), true, None)
+            }
             AnnotationValue::IRI(i) => (qualifier_iri_value(ctx, i.as_ref()), true, None),
             _ => ann_value_ctx(ctx, &a.av),
         };
@@ -6640,6 +6776,7 @@ fn ann_pieces(
                 } else {
                     ctx.id(p)
                 };
+                let key = if ctx.reads_back && tag_iri(&key) != p { ctx.id(p) } else { key };
                 let (raw, dtf, langf, _) = av_lit_parts(&a.av);
                 quals.push((p.to_string(), key, val, is_iri, dtf, langf, raw, rank));
             }

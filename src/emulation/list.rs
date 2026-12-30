@@ -60,6 +60,9 @@ behaviours! {
     OboReadingStopsAtInstance("Reading an OBO file with `[Instance]` frames"): Fault(Loses), Robot, EVERY;
         "Stops at the first `[Instance]` frame and keeps what stands before it.";
         "Reads the frame and what follows it.";
+    OboIdsNameOtherAddresses("Short names in an OBO file"): Fault(Changes), Robot, EVERY;
+        "Shortens an address by its last part alone, so that a file has one name for two classes, or a name that reads back as another address.";
+        "Writes a short name only where it reads back as the address, and any other address in full.";
     GraphLosesIndividualsRelations("An individual's relation to a class, in OBO Graphs JSON"): Fault(Loses), Robot, EVERY;
         "Leaves out that an individual is an instance of `p some F`.";
         "Writes the edge from the individual to F by p, as it does for a class.";

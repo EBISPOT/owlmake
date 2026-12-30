@@ -1,0 +1,17 @@
+format-version: 1.2
+subsetdef: slim ""
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:1
+subset: http://other.org/y#slim
+
+[Term]
+id: X:2
+subset: slim
+
+[Term]
+id: X:3
+subset: slim
+

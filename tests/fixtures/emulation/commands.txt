@@ -19,3 +19,9 @@
 1.6 1.6.1 1.7|twice.tsv|sssom-cli twice.sssom.tsv -o twice.tsv
 1.6 1.6.1 1.7|twice-own.tsv|sssom-cli --accept-extra-metadata undefined twice-own.sssom.tsv -o twice-own.tsv
 1.6 1.6.1 1.7|twice-parsed.tsv|sssom parse twice.sssom.tsv -o twice-parsed.tsv
+1.6 1.6.1 1.7|obo-one-name-two-classes.obo|robot convert -i obo-one-name-two-classes.ofn -o obo-one-name-two-classes.obo
+1.6 1.6.1 1.7|obo-other-namespace.obo|robot convert -i obo-other-namespace.ofn -o obo-other-namespace.obo
+1.6 1.6.1 1.7|obo-shorthand.obo|robot convert -i obo-shorthand.ofn -o obo-shorthand.obo
+1.6 1.6.1 1.7|obo-subset.obo|robot convert -i obo-subset.ofn -o obo-subset.obo
+1.6 1.6.1 1.7|obo-see-also.obo|robot convert -i obo-see-also.ofn -o obo-see-also.obo
+1.6 1.6.1 1.7|obo-address-without-id.obo|robot convert -i obo-address-without-id.ofn -o obo-address-without-id.obo
