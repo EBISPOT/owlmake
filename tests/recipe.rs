@@ -7370,3 +7370,36 @@ fn an_update_on_disk_is_of_the_ontology_in_hand() {
     let out = om(&["make", "-k", "all"]);
     held(&dir, "in a build", &String::from_utf8_lossy(&out.stderr));
 }
+
+/// `java`, `perl` and `amm` are the machine's but for the programs owlmake serves through
+/// them, in the recipe of a make that a recipe starts as well, however deep.
+#[test]
+fn a_make_that_a_recipe_starts_runs_the_programs_of_the_machine() {
+    let dir = workdir("programs_of_the_machine");
+    for name in ["java", "perl", "amm"] {
+        let program = dir.join("bin").join(name);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\necho the {name} of the machine: \"$@\"\n")).unwrap();
+        assert!(std::process::Command::new("chmod").arg("+x").arg(&program).status().unwrap().success());
+    }
+    let runs = "out.txt:\n\tfor p in java perl amm; do $$p -a 'b c'; done > $@\n";
+    std::fs::create_dir_all(dir.join("sub/sub")).unwrap();
+    std::fs::write(dir.join("sub/sub/Makefile"), runs).unwrap();
+    std::fs::write(dir.join("sub/Makefile"), format!("{runs}one:\n\tcd sub && $(MAKE) out.txt && cp out.txt ..\n")).unwrap();
+    let makefile = format!(
+        "{runs}one:\n\tcd sub && $(MAKE) out.txt && cp out.txt ..\n\
+         two:\n\tcd sub && $(MAKE) one && cp out.txt ..\n"
+    );
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let path = format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap());
+    let expected = "the java of the machine: -a b c\nthe perl of the machine: -a b c\nthe amm of the machine: -a b c\n";
+    for goal in ["out.txt", "one", "two"] {
+        let _ = std::fs::remove_file(dir.join("out.txt"));
+        // A program that is looked for in a circle is looked for without end.
+        let mut om = std::process::Command::new("timeout");
+        let out = om.args(["60", BIN, "make", goal]).current_dir(&dir).env("PATH", &path).output().unwrap();
+        assert!(out.status.success(), "{goal}: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), expected, "{goal}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

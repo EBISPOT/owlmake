@@ -1627,14 +1627,16 @@ fn shim_dir(exe: &Path) -> Result<PathBuf> {
 /// ahead of the subcommand, so a script a recipe runs writes as the build does.
 fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Result<()> {
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
-    // The machine's program `name`: the first on the `PATH` after this
-    // directory, given what the shim was given.
+    // The machine's program `name`, given what the shim was given: the first on the
+    // `PATH` in no directory of shims. A build that a recipe of another build starts has
+    // the directories of both there.
+    let shims = super::run_dirs::SHIMS;
     let machines = |name: &str| {
         format!(
             "set -f\n\
              IFS=:\n\
              for d in $PATH; do\n\
-             \x20 [ \"$d\" = {dir:?} ] && continue\n\
+             \x20 case \"$d\" in {dir:?}|*/{shims}*) continue;; esac\n\
              \x20 [ -f \"$d/{name}\" ] && [ -x \"$d/{name}\" ] && exec \"$d/{name}\" \"$@\"\n\
              done\n\
              echo \"{name}: command not found\" >&2\n\
