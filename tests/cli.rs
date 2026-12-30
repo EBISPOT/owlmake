@@ -15080,6 +15080,81 @@ fn an_updated_graph_numbers_its_anonymous_individuals_as_it_is_written() {
     }
 }
 
+/// A graph holds the imports an ontology names by their IRIs, whatever order its document
+/// names them in. A query for them has them the last first where the ontology states
+/// little else, and as a hash table does where it names more; and what an update leaves
+/// is read back with each of them numbered where the graph names it. Each import here
+/// has one anonymous individual. As ROBOT 1.9.11 answers the query, and as it numbers
+/// the individuals after `query --update … merge`, the same in each of three runs.
+#[test]
+fn a_graph_names_imports_in_an_order_of_its_own() {
+    /// What a document names, the rows of a query for it, and the imports by the numbers
+    /// their individuals have after an update.
+    type Named = (&'static [&'static str], &'static [&'static str], &'static [&'static str]);
+    const FEW: &[&str] = &["im296", "go_import879", "go_import120", "core147"];
+    const EIGHT: &[&str] =
+        &["zeta985", "x79", "x358", "go_import816", "go_import586", "go_import508", "core431", "a348"];
+    let cases: [Named; 3] = [
+        (&["go_import879", "im296", "core147", "go_import120"], FEW, FEW),
+        (
+            &["core431", "zeta985", "x79", "go_import586", "a348", "x358", "go_import508", "go_import816"],
+            EIGHT,
+            EIGHT,
+        ),
+        (
+            &["x425", "a699", "core980", "im154", "zeta180", "im237", "x238", "zeta496", "go_import186", "a288"],
+            &["x238", "im154", "zeta180", "zeta496", "a288", "core980", "im237", "x425", "go_import186", "a699"],
+            &["x238", "zeta496", "zeta180", "im154", "a288", "core980", "im237", "go_import186", "x425", "a699"],
+        ),
+    ];
+    for (names, rows, numbered) in cases {
+        let dir = tmp(&format!("graph-imports-{}", names.len()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+        let mut catalog = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n".to_string();
+        let mut root = "Prefix(:=<http://e.org/root#>)\nOntology(<http://e.org/root>\n".to_string();
+        for name in names {
+            catalog += &format!("<uri name=\"http://e.org/{name}\" uri=\"{name}.ofn\"/>\n");
+            root += &format!("Import(<http://e.org/{name}>)\n");
+            write(
+                &format!("{name}.ofn"),
+                format!(
+                    "Prefix(:=<http://e.org/{name}#>)\nOntology(<http://e.org/{name}>\nDeclaration(Class(:A))\n\
+                     ClassAssertion(:A _:x)\n)\n"
+                ),
+            );
+        }
+        write("catalog-v001.xml", catalog + "</catalog>\n");
+        write("root.ofn", root + "Declaration(Class(:R))\n)\n");
+        write("imports.rq", "SELECT ?i WHERE { ?o <http://www.w3.org/2002/07/owl#imports> ?i }\n".to_string());
+        write(
+            "label.ru",
+            "INSERT DATA { <http://e.org/root#R> <http://www.w3.org/2000/01/rdf-schema#label> \"a\" }\n".to_string(),
+        );
+        let om = |args: &[&str]| {
+            let run = bin().current_dir(&dir).args(args).output().unwrap();
+            assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        };
+        om(&["query", "-i", "root.ofn", "--query", "imports.rq", "imports.csv"]);
+        let written = std::fs::read_to_string(dir.join("imports.csv")).unwrap();
+        let of_imports: Vec<&str> = written.lines().filter_map(|row| row.strip_prefix("http://e.org/")).collect();
+        assert_eq!(of_imports, rows, "the rows of a query for {names:?}");
+
+        om(&["query", "-i", "root.ofn", "--update", "label.ru", "merge", "-o", "merged.ofn"]);
+        let written = std::fs::read_to_string(dir.join("merged.ofn")).unwrap();
+        // The document was read once before, with as many individuals.
+        let first = 2_147_483_648 + names.len();
+        let expected: Vec<String> = (numbered.iter().enumerate())
+            .map(|(i, name)| format!("ClassAssertion(<http://e.org/{name}#A> _:genid{})", first + i))
+            .collect();
+        let mut stated: Vec<&str> = written.lines().filter(|line| line.contains("_:genid")).collect();
+        stated.sort_by_key(|line| line.rsplit("genid").next().map(str::to_string));
+        assert_eq!(stated, expected, "the individuals of {names:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// The imports a Manchester document's header names are a set, and what they hold is
 /// numbered in the order a hash set of them is read in. `d.omn` imports `b` and
 /// then `c`, which imports `a`. As ROBOT 1.9.11 validates it.
